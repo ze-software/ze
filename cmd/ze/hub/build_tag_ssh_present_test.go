@@ -50,8 +50,8 @@ system {
 `
 
 func TestBuildTag_SSH_Present(t *testing.T) {
-	if sshBuild == nil || sshWirePostStart == nil || sshBuildStandalone == nil {
-		t.Fatal("ze_ssh build: ssh seam not installed (sshBuild/sshWirePostStart/sshBuildStandalone)")
+	if sshBuild == nil {
+		t.Fatal("ze_ssh build: ssh seam not installed (sshBuild)")
 	}
 }
 

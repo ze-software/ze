@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -45,9 +46,10 @@ func TestStandaloneSSHLiveViewAdmission(t *testing.T) {
 			server, accounting := startedMonitorServer(t)
 			srv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 			require.NoError(t, err)
-			factory := standaloneSSHSessionFactory(srv, &sshStandaloneInputs{
-				APIServer: server, ConfigOwner: &configMutationOwner{},
-			})
+			srv.SetLineResolver(server.Dispatcher().LineResolver())
+			factory := buildSessionModelFactory(srv, infra.HookParams{
+				APIServer: func() *pluginserver.Server { return server },
+			}, nil, nil)
 			_, generic := srv.MonitorFactoryForUser(tc.user, remote, tc.policy)
 			require.False(t, generic)
 			created, err := factory(t.Context(), tc.user, remote, tc.policy, zessh.SessionRequest{})
@@ -120,11 +122,10 @@ func TestStandaloneSSHCompletesRuntimeArguments(t *testing.T) {
 
 	srv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)
-	dispatch := serverDispatcher(server, "ssh")
-	srv.SetExecutorFactory(standaloneSSHExecutorFactory(dispatch))
-	factory := standaloneSSHSessionFactory(srv, &sshStandaloneInputs{
-		APIServer: server, ConfigOwner: &configMutationOwner{},
-	})
+	wireSSHServer(srv, server, nil)
+	factory := buildSessionModelFactory(srv, infra.HookParams{
+		APIServer: func() *pluginserver.Server { return server },
+	}, nil, nil)
 
 	created, err := factory(t.Context(), "operator", "192.0.2.25:1234", standaloneCompletionPolicy{}, zessh.SessionRequest{})
 	require.NoError(t, err)

@@ -66,13 +66,31 @@ removal steps above. Apply interface changes first, then SSH access and
 listener settings, then routing configuration. Skip unchanged work. A move
 still restores affected bindings even when their configuration is unchanged.
 
-Follow the [hub order](../hub-architecture.md#management-before-routing)
-when several routing protocols have changes (using `rib distance ebgp` when any
-eBGP peer is configured, else `rib distance ibgp`, for BGP). Measure the
-one-second gap between the beginnings of their configuration applies. Processes
-can already be running. Verification, rollback and plugin failure rules stay
-in force.
+On live commits, the transaction solver splits Phase 5 into Phase 5a and
+Phase 5b. `RoutingPrioritiesFromParticipants` maps each routing participant to
+its configured `rib distance` priority (using `rib distance ebgp` when any eBGP
+peer is configured, or `rib distance ibgp` when only iBGP peers are configured).
+`TopologicalSortWithPriorities` and `placeZone3Nodes` place non-routing binders
+in Phase 5a and sort routing protocol groups in Phase 5b by ascending
+`(RoutingPriority, ownerName)`.
+
+Between Zone 2 (addressing) and Zone 3 (binders), `OperationExecutor.Execute`
+runs the hub's `ManagementApplyHook` at `ManagementBoundaryIndex`. That hook
+applies changed AAA, SSH, and local-user settings atomically and returns a
+rollback callback stored on `TxResult.ManagementUndo`.
+
+Inside Phase 5b, `OperationExecutor.Execute` enforces a one-second start-to-start
+stagger (`DefaultRoutingStagger`) through an injected `clock.Clock` across
+distinct routing owners. The first routing owner starts immediately. Each later
+routing owner waits only for the remaining portion of one second since the
+previous owner started, with zero intra-owner wait. `computeApplyDeadline` adds
+`RoutingStaggerAllowance` to the base apply deadline. Rollback runs unstaggered
+under `computeRollbackDeadline` and undoes Zone 3 operations, the management
+hook, Zone 1 and Zone 2 operations, and coarse sections in reverse order.
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 13 through 17 -->
+<!-- source: internal/component/config/transaction/solver.go -- RoutingPrioritiesFromParticipants, TopologicalSortWithPriorities, ManagementBoundaryIndex, placeZone3Nodes -->
+<!-- source: internal/component/config/transaction/executor.go -- DefaultRoutingStagger, ManagementApplyHook, OperationExecutor.Execute, waitRoutingStagger, rollbackApplied -->
+<!-- source: internal/component/config/transaction/orchestrator_budget.go -- RoutingStaggerAllowance, computeApplyDeadline, computeRollbackDeadline -->
 
 ### When an address is disturbed
 
@@ -165,13 +183,8 @@ value installs an empty registry that still accepts registrations.
 
 ## What is not built
 
-The four entries below are the distance between the design above and the code.
+The three entries below are the distance between the design above and the code.
 The rest of this page describes the code.
-
-**Management-before-routing apply order is not built yet.** On boot,
-`cmd/ze/hub/main.go` still branches on `hasBGPBlock` so BGP's reactor hook
-starts SSH when BGP is configured; neither boot nor live commits yet order
-routing protocols by `rib distance` with a one-second stagger.
 
 **Phase 2 reaches a binder that decomposes.** BGP is the only one. What it does
 for BGP is in "Phases 2 and 5, for BGP" below. For every other binder it does
@@ -183,7 +196,7 @@ move and a start after. A participant with no decomposer gets one coarse
 section-apply node, and one node cannot be split in two. Two roots register a
 decomposer, `interface` and `bgp`, so every other binder has one lump.
 <!-- source: internal/component/config/transaction/operation.go -- RegisterOperationDecomposer -->
-<!-- source: internal/component/config/transaction/solver.go -- placeSectionNodes, appendSectionNodes -->
+<!-- source: internal/component/config/transaction/solver.go -- placeZone3Nodes, appendSectionNodes -->
 
 **The wildcard carve-out is verified for BGP only.** Ze's BGP binds specific
 addresses. `CreateReactorFromTree` sets no global listen address.
@@ -372,15 +385,18 @@ are aliases.
 
 ## The pipeline
 
-`BuildOperationGraph` builds the graph. `TopologicalSort` orders it, taking the
-ready operation of the lowest phase first, so a stop, an addressing change and a
-start fall in that order over the whole commit and not only over the operations
-one resource relates. The executor runs `Verify`, then `Execute`, then `Commit`.
+`BuildOperationGraph` builds the graph. `TopologicalSortWithPriorities` (and
+`TopologicalSort` when no routing priorities apply) orders it by taking the
+ready operation of the lowest phase first. Stops, addressing changes,
+non-routing starts (Phase 5a), and distance-ordered routing starts (Phase 5b)
+therefore run in that order across the commit. The executor runs `Verify`, then
+`Execute` (invoking `ManagementApplyHook` at `ManagementBoundaryIndex` and
+staggering distinct Phase 5b routing owners), then `Commit`.
 
 <!-- source: internal/component/config/transaction/operation.go -- Operation, the graph foundation -->
 <!-- source: internal/component/config/transaction/depgraph.go -- BuildOperationGraph -->
-<!-- source: internal/component/config/transaction/solver.go -- TopologicalSort, kahnSort, operationPhase -->
-<!-- source: internal/component/config/transaction/executor.go -- Verify, Execute, Commit, rollback -->
+<!-- source: internal/component/config/transaction/solver.go -- TopologicalSort, TopologicalSortWithPriorities, kahnSort, operationPhase, ManagementBoundaryIndex -->
+<!-- source: internal/component/config/transaction/executor.go -- Verify, Execute, Commit, rollbackApplied -->
 
 When an inverse operation fails, the executor preserves the operation’s
 original error and marks the rollback incomplete. The reload coordinator
@@ -479,10 +495,16 @@ One node still cannot carry phases 2 and 5 both, so a coarse binder is started
 against the new addresses and never stopped before the old ones go. That is the
 limit "What is not built" above states.
 
-The position is a placement rather than an edge, and `placeSectionNodes` takes
+The position is a placement rather than an edge, and `placeZone3Nodes` takes
 it once the sort is done. A coarse node stands for a whole participant section,
-so it names no resource and nothing in the graph can state where it goes; an
+so it names no resource and nothing in the graph can state where it goes. An
 edge invented for it would join cycles the operator never wrote.
+
+`placeZone3Nodes` places non-routing coarse sections and decomposed operations
+in Phase 5a ahead of Phase 5b routing protocols. Inside Phase 5b, it groups
+operations by routing owner and orders groups by ascending
+`(RoutingPriority, ownerName)`. `verifyEdgeOrder` verifies that no explicit
+graph edge was violated by Zone 3 placement.
 
 One insertion point can satisfy both bounds only because the sort puts every
 addressing addition ahead of every binder start. The graph orders what one
@@ -505,7 +527,7 @@ The two bounds can still cross where an EDGE holds a binder start ahead of an
 address the commit adds, which no first-party declaration produces. The
 addressing bound wins there, because a binder started before its address is the
 failure the requirement exists to prevent.
-<!-- source: internal/component/config/transaction/solver.go -- placeSectionNodes, sectionNodePosition -->
+<!-- source: internal/component/config/transaction/solver.go -- placeZone3Nodes, verifyEdgeOrder, sectionNodePosition -->
 <!-- source: internal/component/iface/operation.go -- iface-owned decomposition -->
 <!-- source: internal/component/bgp/plugin/operation.go -- BGP-owned decomposition -->
 <!-- source: internal/component/bgp/reactor/operation.go -- peer add, remove and modify primitives -->

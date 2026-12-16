@@ -107,6 +107,15 @@ func stage1Cases() map[string]stage1Case {
 				return mustFail(t, validateDrainDecl(stage1Subject, in.DrainBudget, in.DrainHandler))
 			},
 		},
+		"routing-distance": {
+			failing: &rpc.DeclareRegistrationInput{
+				ProtocolVersion:    rpc.ProtocolVersion,
+				RoutingDistanceKey: "INVALID_KEY",
+			},
+			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
+				return mustFail(t, validateRoutingDistanceDecl(stage1Subject, in, programAlone()))
+			},
+		},
 		"resolver-caches": {
 			failing: &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
@@ -421,7 +430,7 @@ func TestTheServerFillsTheDeclarationJudgeSeam(t *testing.T) {
 func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	cases := stage1Cases()
-	sinkChecks := []string{"drain", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
+	sinkChecks := []string{"drain", "routing-distance", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
 
 	s, _ := newLifecycleStartupServer(t)
 	newSink := func() *engineStartupSink {

@@ -44,7 +44,7 @@ var sourcesOnce sync.Once
 
 // pendingSection holds one parsed delivery until its apply consumes it. Its
 // zero value holds no delivery. Safe for concurrent use. Startup uses one until
-// all-ready; transaction verify and apply share a separate one. The routes
+// routing-activate; transaction verify and apply share a separate one. The routes
 // carry the interface classification parsing gave them against the candidate
 // interface section (classifyDeclared), so apply never asks iface's published
 // state which names are dynamic.
@@ -67,7 +67,7 @@ type pendingSection struct {
 // nil routes argument is a delivered section that declares no route, which is
 // what a deletion looks like. A transaction's verify callback MUST call reset
 // before set, so its delivery belongs to that transaction. Startup MUST use a
-// separate, initially empty pendingSection and consume it with take at all-ready.
+// separate, initially empty pendingSection and consume it with take at routing-activate.
 func (p *pendingSection) set(routes []staticRoute) {
 	p.setWithDataPlane(routes, "")
 }
@@ -101,7 +101,7 @@ func (p *pendingSection) reset() {
 
 // take returns the parsed routes and reports whether a section was delivered.
 // Transaction callers MUST reset at verify, so this reports only their current
-// transaction. Startup MUST consume its separate delivery at all-ready. It clears
+// transaction. Startup MUST consume its separate delivery at routing-activate. It clears
 // the state, so a second apply reports false rather than replaying the section.
 func (p *pendingSection) take() ([]staticRoute, bool) {
 	routes, _, delivered := p.takeWithDataPlane()
@@ -196,6 +196,7 @@ func init() {
 		// answers its late-join replay request, and a build or config without
 		// BGP never asks (./le plugin coupling check).
 		StartAfter:              []string{"bfd", "redistribute-orchestrator"},
+		RoutingDistance:         registry.RoutingDistanceDecl{Key: pluginName},
 		InProcessConfigVerifier: verifyStaticConfig,
 		DoctorChecks:            staticDoctorChecks(),
 		Sends:                   staticSends(),
@@ -553,11 +554,12 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 		// (server reloadConfigSections): an interface-only reload re-parses the
 		// unchanged static section and applyRoutes diffs it to a no-op
 		// (spec-fixit-static-interface-nexthops C-8/R-10/R-11).
-		WantsConfig:  []string{pluginName, "interface"},
-		VerifyBudget: 1,
-		ApplyBudget:  2,
-		Commands:     commandDecls(),
-		Sends:        staticSends(),
+		WantsConfig:        []string{pluginName, "interface"},
+		RoutingDistanceKey: pluginName,
+		VerifyBudget:       1,
+		ApplyBudget:        2,
+		Commands:           commandDecls(),
+		Sends:              staticSends(),
 	})
 	if err != nil {
 		logger().Error("static plugin failed", "error", err)
@@ -630,10 +632,12 @@ func registerStaticCallbacksWithInit(p *sdk.Plugin, rm *routeManager, onFirstCon
 		return nil
 	})
 
-	// Initial installs need runtime engine operations, and redistribution needs
-	// subscribers in later startup phases. Configuration MUST only retain the
-	// validated set above; all-ready MUST consume it after OnStarted binds BFD.
-	p.OnAllPluginsReady(func() error {
+	// Initial installs run in ascending rib/distance order when the engine
+	// delivers routing-activate (after Stage 5 handshakes and OnStarted BFD
+	// wiring). Configuration MUST only retain the validated set above;
+	// routing-activate MUST consume it and switch configure redelivery to
+	// immediate runtime apply.
+	p.OnRoutingActivate(func(_ context.Context) error {
 		if routes, dataPlane, delivered := startup.takeWithDataPlane(); delivered {
 			if err := applyConfigured(routes, dataPlane); err != nil {
 				return err

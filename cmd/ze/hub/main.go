@@ -25,9 +25,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/config/infra"
-
-	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	zecli "github.com/ze-software/ze/internal/component/cli/client"
 	showCmd "github.com/ze-software/ze/internal/component/cmd/show"
@@ -35,6 +32,7 @@ import (
 	commandregistry "github.com/ze-software/ze/internal/component/command/registry"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/system"
@@ -467,34 +465,6 @@ func recoverableLoadError(err error) bool {
 	return !errors.Is(err, zeconfig.ErrCustomValidation)
 }
 
-// noBGPAAAWiring returns the authenticator and authorizer standalone SSH takes
-// on a daemon that runs without BGP.
-//
-// Both are LIVE indirections over the atomic bundle slot rather than the built
-// bundle's own fields. SSH reads its authenticator once, at construction, so a
-// captured chain keeps authenticating against the RADIUS or TACACS+ server the
-// BOOT tree named after a reload has replaced it (aaa_lifecycle.go).
-//
-// A nil bundle returns a nil pair, because a nil authenticator is what tells ssh
-// to fall back to local users; a live indirection over an absent bundle would
-// reject every login instead.
-func noBGPAAAWiring(bundle *aaa.Bundle) (aaa.Authenticator, aaa.Authorizer) {
-	if bundle == nil {
-		return nil, nil
-	}
-	return liveAAABundleAuthenticator{}, liveAAABundleAuthorizer{}
-}
-
-// installNoBGPAAADispatch installs live bundle adapters on the shared
-// management dispatcher used by API, MCP, and standalone SSH.
-func installNoBGPAAADispatch(d *pluginserver.Dispatcher) {
-	if d == nil {
-		return
-	}
-	d.SetAuthorizer(liveAAABundleAuthorizer{})
-	d.SetAccountingHook(newLiveAAABundleAccountant())
-}
-
 func runYANGConfig(store storage.Storage, configPath string, data []byte, plugins []string, chaosSeed int64, chaosRate float64, stdinOpen, webEnabled bool, webListenAddr string, insecureWeb bool, mcpAddr, mcpToken string, cliAttach bool, buildClient ManagedClientBuilder) (exitStatus int) { //nolint:cyclop // startup orchestration
 	// Nil means every observed cleanup succeeded. This first defer runs after
 	// all borrowers, including deferred service owners, and is the final verdict
@@ -657,7 +627,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			}
 			return 1
 		}
-		for _, declaration := range declarations {
+		for i := range declarations {
+			declaration := &declarations[i]
 			if declaration.Err != nil {
 				// ze holds no config schema of this plugin. The daemon still
 				// starts when the config holds no section of it, and doctor
@@ -1050,7 +1021,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		bootAuthz,
 		resolveCandidateUsers,
 		apiCfg.Token,
-	).withLoginSets(bootLoginSets))
+	).withLoginSets(bootLoginSets).withZefsUsers(zefsAuthUsers))
 	coordinator := zePlugin.NewCoordinator(configTree)
 	sessionMutations.runningConfig = coordinator.GetConfigTree
 
@@ -1210,8 +1181,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 	})
 	defer stopAPI()
-	// The listener migrator exists before the infrastructure hook, which hands
-	// it the SSH server it builds (setupInfraHook).
+	// The listener migrator exists before Stage 2 management startup, which hands
+	// it the SSH server it builds (setupHubManagement).
 	lm := newListenerMigrator()
 	// The reload gate judges the looking-glass entries of a config against the
 	// store this daemon runs with, also when no looking glass runs.
@@ -1220,7 +1191,16 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	lm.setSSHExcluded(excludedBlocks[blockPathSSH])
 	lm.setActiveSourceAccess(buildBootHubSourceAccessPolicies(loadResult.Tree, hubListenHost))
 	defer clearActiveTelemetryExporter(nil)
-	setupInfraHook(apiServer, auditLog, sessionMutations, liveAcceptedLocalUsers, lm)
+	setupHubManagement(apiServer, hubManagementConfig{
+		ConfigTree: loadResult.Tree,
+		ConfigDir:  loadResult.ConfigDir,
+		ConfigPath: configPath,
+		Store:      store,
+		Recorder:   auditLog,
+		Mutations:  sessionMutations,
+		LiveUsers:  liveAcceptedLocalUsers,
+		LM:         lm,
+	})
 	apiServer.SetProcessSpawner(pm)
 	apiServer.Dispatcher().SetAuditRecorder(auditLog)
 	registry.SetPluginServer(apiServer)
@@ -1309,19 +1289,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		webPortalServices = append(webPortalServices, portals...)
 	}
 
-	_, hasBGPBlock := configTree["bgp"]
-	// A reactorless daemon has no GR state to prepare and no session to stop
-	// in silence. Its restart and its reboot still record the drain cause
-	// before the shared handler signals Server.Wait, and its reboot also asks
-	// for the host reboot this function performs after teardown. With BGP,
-	// infraSetup installs both actions over the existing GR/StopForRestart
-	// stop once the reactor is ready; requests before that point are refused.
-	if !hasBGPBlock {
-		apiServer.SetRestartFunc(func() { requestRestartStop(rpc.DrainRestartInPlace) })
-		apiServer.SetRebootFunc(func() { requestRebootStop(func() {}) })
-	}
-	// Install the registry before plugins construct their metric handles.
-	if _, hasTelemetry := configTree["telemetry"]; hasTelemetry && !hasBGPBlock {
+	// Install default reactorless restart/reboot unconditionally before
+	// eng.Start. If a protocol reactor starts in Stage 3, infraSetup upgrades
+	// both actions atomically via SetCapabilityRestartLifecycle.
+	apiServer.SetRestartFunc(func() { requestRestartStop(rpc.DrainRestartInPlace) })
+	apiServer.SetRebootFunc(func() { requestRebootStop(func() {}) })
+	// Install the metrics registry before plugins construct their metric handles.
+	if _, hasTelemetry := configTree["telemetry"]; hasTelemetry {
 		if st := startStandaloneTelemetry(loadResult.Tree); st != nil {
 			lm.setPrometheus(st.closer)
 			defer st.Close()
@@ -1478,7 +1452,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// directly). Each is the unified plugin.CommandDispatcher with fixed audit
 	// surface attribution; text surfaces flatten via plugin.CommandDispatcher.JSON.
 	webDispatch := serverDispatcher(apiServer, audit.Web)
-	sshDispatch := serverDispatcher(apiServer, audit.SSH)
 	mcpDispatch := serverDispatcher(apiServer, audit.MCP)
 	cliDispatch := serverDispatcher(apiServer, audit.CLI)
 
@@ -1504,74 +1477,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	defer stopBackend()
 	startArchiveGeneration(loadResult.Tree, configPath, store, apiServer, data, loadResult.ExcludedBlocks)
 	defer stopArchiveScheduler()
-
-	// Without BGP, main owns the AAA bundle for every management surface. Build
-	// and install it before standalone SSH, MCP, REST, or gRPC can bind. The BGP
-	// path remains owned by infraSetup through the reactor hook.
-	var noBGPAuthenticator aaa.Authenticator
-	var noBGPAuthorizer aaa.Authorizer
-	if !hasBGPBlock {
-		aaaLog := slogutil.Logger("hub.aaa")
-		aaaBundle, aaaErr := buildAAABundle(loadResult.Tree, bootUsers, liveAcceptedLocalUsers, aaaLog)
-		if aaaErr != nil {
-			// A backend that would not build is dropped and the rest of the
-			// chain still composed, so KEEP what Build returned. Discarding it
-			// here took the local backend down with the broken one and left
-			// the daemon with no authenticator at all.
-			aaaLog.Error("AAA backend build failed, that backend cannot authenticate", "error", aaaErr)
-		}
-		registerAAAAccountingProvider(aaaBundle)
-		swapAAABundle(aaaBundle, aaaLog)
-		noBGPAuthenticator, noBGPAuthorizer = noBGPAAAWiring(aaaBundle)
-
-		// Resolve authorization and accounting per dispatch so later swaps take
-		// effect without rewiring. This belongs to no-BGP startup, not to
-		// optional SSH.
-		if d := apiServer.Dispatcher(); d != nil {
-			installNoBGPAAADispatch(d)
-			aaaLog.Info("authorization and accounting configured", "source", "live aaa bundle", "path", "no-bgp")
-		}
-	}
-
-	// Start SSH directly when configured without BGP. The shared boot snapshot
-	// and already-installed no-BGP AAA authenticator cross the compile-out seam;
-	// SSH does not own either producer. A dropped environment/ssh block keeps
-	// both configured SSH and the ze.ssh.ephemeral fallback down (AC-33).
-	sshCfg, sshSourceAccess, sshDown := planSSHStartup(loadResult.Tree, excludedBlocks[blockPathSSH], !hasBGPBlock, configPath)
-	if sshDown != nil {
-		reportServiceNotStarted(slogutil.Logger("hub.ssh"), os.Stderr, *sshDown)
-	}
-	ephemeralFile := ""
-	if !excludedBlocks[blockPathSSH] {
-		ephemeralFile = env.Get("ze.ssh.ephemeral")
-	}
-	if sshCfg.HasConfig && !hasBGPBlock && sshBuildStandalone != nil {
-		configDir := loadResult.ConfigDir
-		if configDir == "" {
-			configDir = env.Get("ze.config.dir")
-		}
-		inputs := &sshStandaloneInputs{
-			Config:        sshCfg,
-			Users:         bootUsers,
-			UsersFunc:     liveAcceptedLocalUsers,
-			Authenticator: noBGPAuthenticator,
-			Authorizer:    noBGPAuthorizer,
-			Recorder:      auditLog,
-			ConfigDir:     configDir,
-			Storage:       store,
-			ConfigPath:    configPath,
-			EphemeralFile: ephemeralFile,
-			Dispatch:      sshDispatch,
-			APIServer:     apiServer,
-			ConfigOwner:   sessionMutations,
-			SourceAccess:  sshSourceAccess,
-			Log:           slogutil.Logger("hub.ssh"),
-			Migrator:      lm,
-		}
-		if stop := sshBuildStandalone(inputs); stop != nil {
-			defer stop()
-		}
-	}
 
 	if apiCfgOK {
 

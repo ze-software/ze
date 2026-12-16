@@ -33,10 +33,11 @@ import (
 //
 // The declaration written here is the argument exactly as it is given. A nil
 // declaration is refused with exit code 1 in both modes, before activate runs. Run
-// derives two fields from the callbacks a Plugin registered, WantsValidateOpen
-// (OnValidateOpen) and DrainHandler (OnDrain); no Plugin exists under a query,
-// so a plugin that wants either field in its query answer states it in the
-// declaration it passes here.
+// derives fields from the callbacks a Plugin registered, including
+// WantsValidateOpen (OnValidateOpen), DrainHandler (OnDrain), and
+// DeferRoutingActivate (OnRoutingActivate); no Plugin exists under a query,
+// so a plugin that wants any of those fields in its query answer states them in
+// the declaration it passes here.
 func RunOrDeclare(reg *Registration, activate func() int) int {
 	return runOrDeclare(os.Stdout, reg, activate)
 }

@@ -1672,7 +1672,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	// its first state change ahead of the publish would have that event
 	// dropped -- a fail-closed guard reading as a dead daemon. In external
 	// server mode the peers start later still, from StartPeers (bgp/plugin/
-	// register.go, OnPostStartup).
+	// register.go, OnRoutingActivate).
 	r.publishDeliveryGraphLocked()
 
 	// Copy peer map before releasing lock — map alias would race with

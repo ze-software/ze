@@ -344,6 +344,15 @@ func (s *Server) selectAutoLoadWithReasons(newTree map[string]any, addedRoots []
 // Both modes receive the exact selected tree under ctx; recovery alone grants
 // the restoration startup's explicit fatal-policy exemption.
 func (s *Server) startAutoLoaded(ctx context.Context, plugins []plugin.PluginConfig, newTree map[string]any, recovery bool) ([]string, error) {
+	return s.startAutoLoadedWithMode(ctx, plugins, newTree, recovery, false)
+}
+
+// startAutoLoadedWithMode starts plugins that selectAutoLoad chose. When
+// deferRoutingActivate is true, plugins declaring DeferRoutingActivate finish
+// Stage 5 runtime-ready without receiving routing-activate or post-startup yet;
+// the caller (reloadConfig) activates them in ascending (distance, name) order
+// with start-to-start stagger once the transaction and management hook settle.
+func (s *Server) startAutoLoadedWithMode(ctx context.Context, plugins []plugin.PluginConfig, newTree map[string]any, recovery, deferRoutingActivate bool) ([]string, error) {
 	if len(plugins) == 0 {
 		return nil, nil
 	}
@@ -379,11 +388,7 @@ func (s *Server) startAutoLoaded(ctx context.Context, plugins []plugin.PluginCon
 		return nil, refusal
 	}
 
-	// Tell the reactor that a plugin phase has settled. The reactor's own
-	// startup channel is a sync.Once, so on a reload that part changes
-	// nothing, but the Coordinator runs the post-startup callback again, and
-	// the bgp one places the filter insertions the new plugins declare. A
-	// refusal there refuses the reload, and the plugins it started stop.
+	// Tell the reactor that a plugin phase has settled.
 	if s.reactor != nil {
 		if err := s.reactor.SignalPluginStartupComplete(); err != nil {
 			logger().Error("config reload: the reactor refused the config after the auto-loaded plugins started", "error", err,
@@ -396,17 +401,42 @@ func (s *Server) startAutoLoaded(ctx context.Context, plugins []plugin.PluginCon
 		}
 	}
 
-	// Deliver the post-startup callback to the plugins this phase started, and
-	// to nobody else (poststartup.go). Nothing else delivers it to them: the
-	// daemon-wide fan-out runs once, and it has already happened by the time a
-	// reload can add a config root, except in the window where the daemon still
-	// holds it for its subsystems (HoldPostStartup). There this call delivers
-	// nothing, and the release reaches these plugins with the rest. A plugin that
-	// takes an exclusive role over from a plugin already running announces it
-	// from its OnAllPluginsReady handler, which is what this callback runs, and
-	// the Stage-2 declaration cannot reach the running plugin because Stage 2
-	// runs per handshake.
-	s.sendPostStartupToNames(started)
+	if !deferRoutingActivate {
+		stagger := s.RoutingStagger()
+		if recovery {
+			stagger = 0
+		}
+		if err := s.activateRoutingNames(ctx, started, newTree, stagger); err != nil {
+			logger().Error("config reload: routing protocol activation refused", "error", err,
+				"code", CodeDoctorConfigReloadRefused)
+			stopErr := s.autoStopStartedPlugins(started, !recovery)
+			refusal := errors.Join(fmt.Errorf("config-path auto-load routing activate: %w", err), stopErr)
+			raiseReloadRefused(reloadRefusalMessage(autoLoadRefusalProblem(recovery,
+				"started, and routing activation failed, so ze stopped them"), started, refusal), refusal)
+			return nil, refusal
+		}
+		s.sendPostStartupToNames(started)
+		return started, nil
+	}
+
+	// Non-deferred plugins receive post-startup immediately; deferred routing
+	// plugins receive routing-activate and post-startup together once the
+	// reload transaction and management hook complete.
+	var nonDeferred []string
+	pm := s.procManager.Load()
+	for _, name := range started {
+		if pm != nil {
+			if proc := pm.GetProcess(name); proc != nil {
+				if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate {
+					continue
+				}
+			}
+		}
+		nonDeferred = append(nonDeferred, name)
+	}
+	if len(nonDeferred) > 0 {
+		s.sendPostStartupToNames(nonDeferred)
+	}
 
 	return started, nil
 }

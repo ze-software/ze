@@ -11,7 +11,20 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/clock"
 )
+
+// DefaultRoutingStagger is the start-to-start interval between successive
+// distinct routing protocol owners in Phase 5b.
+const DefaultRoutingStagger = time.Second
+
+// ManagementApplyHook applies management-plane configuration updates (such as
+// AAA, service access lists, and SSH listeners) at the Zone 2 -> Zone 3
+// boundary, after addressing settles and before routing protocols apply.
+// On success, the returned undo closure (if non-nil) restores the prior
+// management state when Zone 3 or outer reload publication fails.
+type ManagementApplyHook func(ctx context.Context) (undo func(context.Context) error, err error)
 
 // IncompleteRollbackError reports that runtime restoration failed. Its text is
 // the original operator-facing error; callers can identify the outcome even
@@ -28,13 +41,24 @@ type SectionDiffs func(name string) ([]DiffSection, bool)
 
 // OperationExecutor applies sorted operations through config operation events.
 type OperationExecutor struct {
-	gateway        EventGateway
-	txID           string
-	deadlineMS     int64
-	rollbackBudget time.Duration
-	sectionDiffs   SectionDiffs
+	gateway              EventGateway
+	txID                 string
+	deadlineMS           int64
+	rollbackBudget       time.Duration
+	sectionDiffs         SectionDiffs
+	clk                  clock.Clock
+	routingStagger       time.Duration
+	routingPriorities    RoutingPriorities
+	managementApplyHook  ManagementApplyHook
+	routingActivateHooks map[string]func(context.Context) error
 	// The coordinator restores dependent sections after infrastructure undo.
 	afterRollback func(context.Context, error) error
+	// mgmtApplied, mgmtBoundary, and mgmtUndo track management state applied
+	// during Execute so rollback (or outer publication compensation) can undo it
+	// cleanly at the Zone 2 -> Zone 3 boundary.
+	mgmtApplied  bool
+	mgmtBoundary int
+	mgmtUndo     func(context.Context) error
 	// failedOwner and failedErr capture the owner and error of the first
 	// failing operation or section apply for reload-history diagnostics.
 	failedOwner string
@@ -43,7 +67,12 @@ type OperationExecutor struct {
 
 // NewOperationExecutor creates an executor for one transaction.
 func NewOperationExecutor(gateway EventGateway, txID string) *OperationExecutor {
-	return &OperationExecutor{gateway: gateway, txID: txID}
+	return &OperationExecutor{
+		gateway:        gateway,
+		txID:           txID,
+		clk:            clock.RealClock{},
+		routingStagger: DefaultRoutingStagger,
+	}
 }
 
 // SetDeadlineMS sets the Unix-millis deadline propagated to per-operation events.
@@ -58,6 +87,79 @@ func (e *OperationExecutor) SetRollbackBudget(budget time.Duration) { e.rollback
 // executor cannot say what that participant receives, and it refuses the node
 // rather than applying an empty section.
 func (e *OperationExecutor) SetSectionDiffs(fn SectionDiffs) { e.sectionDiffs = fn }
+
+// SetClock injects the clock used to measure and wait for Phase 5b routing
+// stagger intervals. A nil clock resets to clock.RealClock{}.
+func (e *OperationExecutor) SetClock(clk clock.Clock) {
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	e.clk = clk
+}
+
+// SetRoutingStagger configures the start-to-start spacing between distinct
+// Phase 5b routing protocol owners. A non-positive duration disables stagger.
+func (e *OperationExecutor) SetRoutingStagger(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	e.routingStagger = d
+}
+
+// SetRoutingPriorities configures the routing protocol owners belonging to
+// Phase 5b so Execute applies inter-protocol stagger only between distinct
+// routing owners in Zone 3.
+func (e *OperationExecutor) SetRoutingPriorities(priorities RoutingPriorities) {
+	e.routingPriorities = priorities
+}
+
+// SetManagementApplyHook installs the hook invoked at the Zone 2 -> Zone 3
+// boundary after addressing settles and before Zone 3 applies.
+func (e *OperationExecutor) SetManagementApplyHook(fn ManagementApplyHook) {
+	e.managementApplyHook = fn
+}
+
+// SetRoutingActivateHooks installs per-owner activation hooks invoked for
+// synthesized coarse nodes belonging to newly auto-loaded routing protocols
+// inside Phase 5b under the same continuous stagger as running routing plugins.
+func (e *OperationExecutor) SetRoutingActivateHooks(hooks map[string]func(context.Context) error) {
+	e.routingActivateHooks = hooks
+}
+
+// ManagementUndo returns the undo closure returned by ManagementApplyHook when
+// management applied and has not yet been rolled back. Callers use it to undo
+// management changes if outer reload publication fails after Execute succeeds.
+func (e *OperationExecutor) ManagementUndo() func(context.Context) error {
+	return e.mgmtUndo
+}
+
+func (e *OperationExecutor) clock() clock.Clock {
+	if e.clk == nil {
+		return clock.RealClock{}
+	}
+	return e.clk
+}
+
+func (e *OperationExecutor) isRoutingOwner(owner string) bool {
+	if len(e.routingPriorities) == 0 {
+		return false
+	}
+	if owner == "" {
+		return false
+	}
+	_, ok := e.routingPriorities[owner]
+	return ok
+}
+
+func (e *OperationExecutor) runManagementApplyHook(ctx context.Context) error {
+	undo, err := e.managementApplyHook(ctx)
+	if err != nil {
+		return fmt.Errorf("management apply failed: %w", err)
+	}
+	e.mgmtApplied = true
+	e.mgmtUndo = undo
+	return nil
+}
 
 // Verify asks operation owners to validate every operation before mutation.
 func (e *OperationExecutor) Verify(ctx context.Context, ops []ConfigOperation) error {
@@ -169,10 +271,50 @@ func (e *OperationExecutor) Execute(ctx context.Context, ops []ConfigOperation) 
 
 	e.failedOwner = ""
 	e.failedErr = ""
+	e.mgmtApplied = false
+	e.mgmtUndo = nil
+	e.mgmtBoundary = ManagementBoundaryIndex(ops)
+
+	clk := e.clock()
+	stagger := e.routingStagger
+	mgmtRan := false
+	var lastRoutingOwner string
+	var lastRoutingStart time.Time
+
 	executed := make([]ConfigOperation, 0, len(ops))
 	for i := range ops {
+		if !mgmtRan && i == e.mgmtBoundary {
+			mgmtRan = true
+			if e.managementApplyHook != nil {
+				if err := e.runManagementApplyHook(ctx); err != nil {
+					e.failedErr = err.Error()
+					return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
+				}
+			}
+		}
 		op := &ops[i]
+		if i >= e.mgmtBoundary && e.isRoutingOwner(op.Owner) && lastRoutingOwner != op.Owner {
+			if lastRoutingOwner != "" && stagger > 0 {
+				wait := min(stagger-clk.Now().Sub(lastRoutingStart), stagger)
+				if err := waitRoutingStagger(ctx, clk, wait); err != nil {
+					e.failedOwner = op.Owner
+					e.failedErr = err.Error()
+					return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
+				}
+			}
+			lastRoutingOwner = op.Owner
+			lastRoutingStart = clk.Now()
+		}
 		if IsSectionApply(op) {
+			if hook := e.routingActivateHooks[op.Owner]; hook != nil {
+				if err := hook(ctx); err != nil {
+					e.failedOwner = op.Owner
+					e.failedErr = err.Error()
+					return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
+				}
+				executed = append(executed, *op)
+				continue
+			}
 			if err := e.applySection(ctx, op, sectionOKCh, sectionFailedCh, sectionFilter); err != nil {
 				e.failedOwner = op.Owner
 				e.failedErr = err.Error()
@@ -217,6 +359,12 @@ func (e *OperationExecutor) Execute(ctx context.Context, ops []ConfigOperation) 
 			return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
 		}
 		unsubWaiters(waiters)
+	}
+	if !mgmtRan && e.managementApplyHook != nil {
+		if err := e.runManagementApplyHook(ctx); err != nil {
+			e.failedErr = err.Error()
+			return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
+		}
 	}
 	return nil
 }
@@ -375,14 +523,19 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 	if budget <= 0 {
 		budget = 90 * time.Second
 	}
-	// One rollback context bounds the operation undo AND the section restore
-	// afterRollback runs: the restore gets what the undo left of the budget.
+	// One rollback context bounds the operation undo, management undo, and the
+	// section restore afterRollback runs: each gets what earlier steps left.
 	ctx, cancel := RollbackContext(ctx, budget)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
-	for i := len(executed) - 1; i >= 0; i-- {
-		// A shutdown that arrives mid-undo ends it: every owner is about to
-		// be stopped, and an inverse sent now waits on a closing connection.
+
+	split := len(executed)
+	if e.mgmtApplied {
+		split = min(e.mgmtBoundary, len(executed))
+	}
+
+	// Undo applied Zone 3 operations in reverse order (unstaggered).
+	for i := len(executed) - 1; i >= split; i-- {
 		if canceledByShutdown(ctx) {
 			return cause
 		}
@@ -390,6 +543,35 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 		// Coarse sections have no per-operation inverse. The coordinator MUST
 		// restore them after original operation undo: an installer may bind
 		// to an interface that an inverse recreates.
+		if IsSectionApply(op) {
+			continue
+		}
+		if _, err := e.rollbackOne(ctx, op, deadline, okCh, failedCh, filter); err != nil {
+			cause = errors.Join(cause, &IncompleteRollbackError{Cause: err})
+		}
+	}
+
+	// Undo management changes applied at the Zone 2 -> Zone 3 boundary before
+	// undoing Zone 1-2 addressing and binder operations.
+	if e.mgmtApplied && e.mgmtUndo != nil {
+		if canceledByShutdown(ctx) {
+			return cause
+		}
+		undo := e.mgmtUndo
+		e.mgmtUndo = nil
+		if err := undo(ctx); err != nil {
+			cause = errors.Join(cause, &IncompleteRollbackError{Cause: fmt.Errorf("management rollback failed: %w", err)})
+		}
+	}
+
+	// Undo applied Zone 1-2 operations in reverse order (unstaggered).
+	for i := split - 1; i >= 0; i-- {
+		// A shutdown that arrives mid-undo ends it: every owner is about to
+		// be stopped, and an inverse sent now waits on a closing connection.
+		if canceledByShutdown(ctx) {
+			return cause
+		}
+		op := &executed[i]
 		if IsSectionApply(op) {
 			continue
 		}
@@ -406,6 +588,26 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 		return e.afterRollback(ctx, cause)
 	}
 	return cause
+}
+
+// waitRoutingStagger pauses for wait on clk while respecting ctx cancellation.
+// Kept in a helper so timer.Stop is deferred per wait rather than inside the
+// execution loop.
+func waitRoutingStagger(ctx context.Context, clk clock.Clock, wait time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if wait <= 0 {
+		return nil
+	}
+	timer := clk.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C():
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // rollbackOne sends the inverse of one applied operation with the shared

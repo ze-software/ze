@@ -47,6 +47,7 @@ var (
 	errBgpNoPluginServerAvailable    = errors.New("bgp: no plugin server available")
 	errBgpServerReactorIsNotA        = errors.New("bgp: server reactor is not a Coordinator")
 	errBgpNoReactorFactoryRegistered = errors.New("bgp: no reactor factory registered")
+	errBgpNoDistanceKeyResolver      = errors.New("bgp: no routing distance key resolver registered")
 	errBgpApplyNoReactorAvailable    = errors.New("bgp apply: no reactor available")
 )
 
@@ -181,6 +182,7 @@ func init() {
 		// Synchronous kernel apply creates our listener's devices and addresses;
 		// deferred VPP work is not settled by this edge. BGP-only boot is unchanged.
 		StartAfter:         []string{"interface"},
+		RoutingDistance:    registry.RoutingDistanceDecl{ResolveKey: resolveBGPDistanceKey},
 		FatalOnConfigError: true,
 		RunEngine:          runBGPEngine,
 		ConfigureEngineLogger: func(loggerName string) {
@@ -366,6 +368,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 	defer func() { _ = p.Close() }()
 
 	var bgpReactor registry.BGPReactorHandle
+	initialPeers := &initialPeerConfig{}
 	var reactorMu sync.RWMutex
 	var attachedCoord registry.CoordinatorAccessor
 	var attachment any
@@ -421,6 +424,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		}
 		reactorMu.Lock()
 		bgpReactor = createdReactor
+		initialPeers = &initialPeerConfig{}
 		reactorMu.Unlock()
 
 		// The startup config gets the bfd-profile check a commit gets, before
@@ -483,37 +487,44 @@ func runBGPEngine(conn net.Conn) (result int) {
 			return bgpReactor.RebuildRunningPeers()
 		})
 
-		// Register peer startup as post-startup callback. The coordinator
-		// calls this when SignalPluginStartupComplete fires (after all tiers
-		// and explicit plugins finish their 5-stage protocol).
-		var initialPeers initialPeerConfig
-		coord.OnPostStartup(func() error {
-			// A third-party plugin's filter insertions arrive at its Stage 1,
-			// and a compiled-in plugin's apply only once it runs, which may be
-			// after the peers were built from the config, so the peers are
-			// rebuilt once before they start (spec-filter-wire-6-stage-filters
-			// A-12). A config whose filter list names, moves or deactivates a
-			// required insertion is refused here, and the error is the
-			// daemon's startup error: ze exits with the refusal `ze config
-			// validate` prints for the same config, never runs on with no
-			// peer started.
-			// Runtime dissemination declarations require this gate even when
-			// no plugin inserts filters. A reload's auto-load uses its candidate
-			// later, in ApplyConfigDiff; applying its declaration to the old map
-			// here could refuse grants that the same candidate completes.
-			if rebuildErr := initialPeers.resolve(bgpReactor.RebuildRunningPeers); rebuildErr != nil {
-				return rebuildErr
-			}
-			// The daemon keeps running when StartPeers refuses (a configured
-			// family with no decoder): each held peer is named in an error
-			// log (docs/architecture/api/process-protocol.md).
-			if peerErr := bgpReactor.StartPeers(); peerErr != nil {
-				log.Error("bgp: start peers failed", "code", configop.CodeDoctorBGPPeersNotStarted, "fix", "ze show doctor", "error", peerErr)
-				return nil
-			}
-			return nil
-		})
+		return nil
+	})
 
+	// Activate BGP peers when the hub dispatches Stage 3 routing-activate
+	// in administrative-distance order (after management services and all
+	// lower-distance routing protocols have applied).
+	p.OnRoutingActivate(func(_ context.Context) error {
+		reactorMu.RLock()
+		r := bgpReactor
+		peers := initialPeers
+		reactorMu.RUnlock()
+		if r == nil {
+			return errBgpApplyNoReactorAvailable
+		}
+		// A third-party plugin's filter insertions arrive at its Stage 1,
+		// and a compiled-in plugin's apply only once it runs, which may be
+		// after the peers were built from the config, so the peers are
+		// rebuilt once before they start (spec-filter-wire-6-stage-filters
+		// A-12). A config whose filter list names, moves or deactivates a
+		// required insertion is refused here, and the error is the
+		// daemon's startup error: ze exits with the refusal `ze config
+		// validate` prints for the same config, never runs on with no
+		// peer started.
+		// Runtime dissemination declarations require this gate even when
+		// no plugin inserts filters. A reload's auto-load uses its candidate
+		// later, in ApplyConfigDiff; applying its declaration to the old map
+		// here could refuse grants that the same candidate completes.
+		if rebuildErr := peers.resolve(r.RebuildRunningPeers); rebuildErr != nil {
+			return rebuildErr
+		}
+		// The daemon keeps running when StartPeers refuses (a configured
+		// family with no decoder): each held peer is named in an error
+		// log (docs/architecture/api/process-protocol.md).
+		// refuse-by-default: guards runBGPEngine -- held peers remain down with a doctor warning rather than crashing the daemon.
+		if peerErr := r.StartPeers(); peerErr != nil {
+			log.Error("bgp: start peers failed", "code", configop.CodeDoctorBGPPeersNotStarted, "fix", "ze show doctor", "error", peerErr)
+			return nil
+		}
 		return nil
 	})
 
@@ -709,6 +720,17 @@ func runBGPEngine(conn net.Conn) (result int) {
 	}
 
 	return 0
+}
+
+// resolveBGPDistanceKey delegates to the distance-key resolver registered by
+// internal/component/bgp/config's init(), keeping bgp/plugin free of a bgp/config
+// import cycle.
+func resolveBGPDistanceKey(tree map[string]any) (string, error) {
+	resolver := registry.GetRoutingDistanceResolver(pluginNameBGP)
+	if resolver == nil {
+		return "", errBgpNoDistanceKeyResolver
+	}
+	return resolver(tree)
 }
 
 // recordBGPRollbackFailure publishes the verdict at the journal owner. The

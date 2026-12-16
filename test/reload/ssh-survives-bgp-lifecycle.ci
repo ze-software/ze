@@ -1,0 +1,25 @@
+# Test: Does a single persistent SSH session opened before BGP is configured
+# stay connected with zero disconnect across live reloads that add BGP, modify
+# the BGP peer, and remove BGP completely?
+# A unit test cannot decide whether the real hub SSH server, SIGHUP reload
+# pipeline, dynamic BGP plugin start/stop, and active TCP/SSH transport remain
+# decoupled across all three BGP lifecycle transitions.
+#
+# VALIDATES: spec-config-apply-order-management-before-routing.md (Functional
+#            Test 3 & SSH Independence from BGP Lifecycle) -- an operator's
+#            existing SSH session continues executing commands without
+#            reconnecting while BGP is added, changed, and removed.
+# PREVENTS:  BGP startup, reload, or teardown restarting or tearing down the
+#            hub's SSH listener or severing active operator SSH sessions.
+#
+# DISCRIMINATION: bind SSH listener lifecycle to the BGP reactor or restart the
+# SSH server whenever BGP is added or removed; the held ssh.Client session
+# fails with EOF on the next command.
+
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture reload/ssh-survives-bgp-lifecycle $PORT $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: persistent SSH session survived BGP add, modify, and remove with zero disconnect
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

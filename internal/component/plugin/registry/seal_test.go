@@ -116,6 +116,7 @@ func sealedCalls() map[string]sealedCall {
 	noError := func(fn func()) func() error { return func() error { fn(); return nil } }
 	funcIdentity := func(fn any) uintptr { return reflect.ValueOf(fn).Pointer() }
 	reactorFactoryBefore := funcIdentity(GetReactorFactory())
+	routingDistResolverBefore := funcIdentity(GetRoutingDistanceResolver("seal-routing"))
 	packetDecoderBefore := funcIdentity(GetPacketDecoder())
 	ribDumpBefore := GetRIBDumpCallback()
 	mrtMessageBefore := GetMRTMessageCallback()
@@ -187,6 +188,14 @@ func sealedCalls() map[string]sealedCall {
 				RegisterReactorFactory(func(CoordinatorAccessor, map[string]any) (BGPReactorHandle, error) { return nil, nil })
 			}),
 			unchanged: func() bool { return funcIdentity(GetReactorFactory()) == reactorFactoryBefore },
+		},
+		"RegisterRoutingDistanceResolver": {
+			call: noError(func() {
+				RegisterRoutingDistanceResolver("seal-routing", func(map[string]any) (string, error) { return "ospf", nil })
+			}),
+			unchanged: func() bool {
+				return funcIdentity(GetRoutingDistanceResolver("seal-routing")) == routingDistResolverBefore
+			},
 		},
 		"SetPacketDecoder": {
 			call:      noError(func() { SetPacketDecoder(func(string, string, string, bool) (string, error) { return "", nil }) }),

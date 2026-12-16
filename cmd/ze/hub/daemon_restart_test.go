@@ -52,7 +52,7 @@ func TestDaemonRestartInfraUsesExistingGracefulStop(t *testing.T) {
 	r := &daemonRestartReactor{dispatcher: s.Dispatcher()}
 	infraSetup(infra.HookParams{
 		Reactor: r, APIServer: func() *pluginserver.Server { return s },
-	}, nil, &configMutationOwner{}, nil)
+	}, nil)
 	require.NotNil(t, r.postStart)
 	r.postStart()
 	resp, err := serverDispatcher(s, audit.Web)(context.Background(),

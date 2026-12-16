@@ -19,6 +19,7 @@ import (
 	"log/slog"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -90,8 +91,10 @@ type Participant struct {
 	ConfigRoots      []string // Roots this plugin owns.
 	WantsConfig      []string // Roots this plugin reads (not owner).
 	ConfigOperations []ConfigOperationDecl
-	VerifyBudget     int // Estimated verify seconds.
-	ApplyBudget      int // Estimated apply seconds.
+	VerifyBudget     int  // Estimated verify seconds.
+	ApplyBudget      int  // Estimated apply seconds.
+	RoutingPriority  int  // Configured RIB administrative distance for Phase 5b ordering.
+	IsRouting        bool // True when participant is a routing protocol ordered in Phase 5b.
 }
 
 // maxStepErrorBytes caps per-plugin error strings stored in PluginStepResult.
@@ -114,6 +117,10 @@ type TxResult struct {
 	// Operations retains actual applied order until the outer reload settles.
 	// The caller MUST undo these in reverse order on outer rejection.
 	Operations []ConfigOperation
+	// ManagementUndo is the undo closure returned by ManagementApplyHook when
+	// management applied and the transaction committed. Nil when no management
+	// hook ran, when it returned nil, or when rollback already invoked it.
+	ManagementUndo func(context.Context) error
 	// PluginSteps records per-plugin verify/apply/rollback timings and outcomes,
 	// sorted deterministically by plugin name.
 	PluginSteps []PluginStepResult
@@ -143,20 +150,26 @@ type OperationPlanner func(context.Context, OperationPlanRequest) ([]ConfigOpera
 // TxCoordinator coordinates a single config transaction across participants.
 // One TxCoordinator instance per transaction. Not reusable.
 type TxCoordinator struct {
-	gateway          EventGateway
-	participants     []Participant
-	restartFn        RestartFunc
-	operationPlanner OperationPlanner
-	operationCutover func(context.Context) (context.Context, error)
-	txID             string
+	gateway              EventGateway
+	participants         []Participant
+	restartFn            RestartFunc
+	operationPlanner     OperationPlanner
+	operationCutover     func(context.Context) (context.Context, error)
+	managementApplyHook  ManagementApplyHook
+	routingActivateHooks map[string]func(context.Context) error
+	clk                  clock.Clock
+	routingStagger       time.Duration
+	txID                 string
 
 	// Deadline overrides for testing.
 	verifyDeadlineOverride time.Duration
 	applyDeadlineOverride  time.Duration
 
-	// Computed apply deadline (the sum of the participants' budgets,
-	// orchestrator_budget.go).
-	applyDeadline time.Duration
+	// Computed apply deadlines (orchestrator_budget.go): applyBaseDeadline is
+	// the unstaggered sum of participant budgets used for rollback, while
+	// applyDeadline adds RoutingStaggerAllowance for Phase 5b apply.
+	applyBaseDeadline time.Duration
+	applyDeadline     time.Duration
 
 	// Ack collection.
 	mu           sync.Mutex
@@ -212,6 +225,8 @@ func NewTxCoordinator(gateway EventGateway, participants []Participant, restartF
 		gateway:          gateway,
 		participants:     participants,
 		restartFn:        restartFn,
+		clk:              clock.RealClock{},
+		routingStagger:   DefaultRoutingStagger,
 		txID:             textbuf.StrInt("tx-", time.Now().UnixNano()),
 		verifyAcks:       make(map[string]VerifyAck),
 		applyAcks:        make(map[string]ApplyAck),
@@ -251,6 +266,44 @@ func (o *TxCoordinator) SetOperationPlanner(fn OperationPlanner) { o.operationPl
 // has acknowledged every Apply and before owners Commit a prepared snapshot.
 func (o *TxCoordinator) SetOperationCutover(fn func(context.Context) (context.Context, error)) {
 	o.operationCutover = fn
+}
+
+// SetManagementApplyHook installs the hook invoked at the Zone 2 -> Zone 3
+// boundary (after addressing settles, before routing protocols apply).
+func (o *TxCoordinator) SetManagementApplyHook(fn ManagementApplyHook) {
+	o.managementApplyHook = fn
+}
+
+// SetRoutingActivateHooks installs per-owner activation hooks for newly
+// auto-loaded routing protocol participants whose Stage 2 configuration already
+// ran and whose Phase 5b activation must interleave in unified ascending
+// (RoutingPriority, Owner) order with running routing protocols. Hooked
+// participants skip verify/rollback events and run their hook inside
+// OperationExecutor.Execute under the same continuous Phase 5b stagger.
+func (o *TxCoordinator) SetRoutingActivateHooks(hooks map[string]func(context.Context) error) {
+	o.routingActivateHooks = hooks
+}
+
+func (o *TxCoordinator) hasRoutingActivateHook(name string) bool {
+	return len(o.routingActivateHooks) > 0 && o.routingActivateHooks[name] != nil
+}
+
+// SetClock injects the clock used for Phase 5b inter-protocol routing stagger.
+// A nil clock resets to clock.RealClock{}.
+func (o *TxCoordinator) SetClock(clk clock.Clock) {
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	o.clk = clk
+}
+
+// SetRoutingStagger configures the start-to-start interval between distinct
+// Phase 5b routing protocol owners. A non-positive duration disables stagger.
+func (o *TxCoordinator) SetRoutingStagger(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	o.routingStagger = d
 }
 
 // ParticipantBudgets returns the current budgets for a participant.
@@ -316,18 +369,33 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 
 	// Phase 2, unordered: the section apply, which is the path when no
 	// operation planner is installed.
+	var mgmtUndo func(context.Context) error
+	if o.managementApplyHook != nil {
+		undo, err := o.managementApplyHook(ctx)
+		if err != nil {
+			if canceledByShutdown(ctx) {
+				return o.abortForShutdown("apply", err)
+			}
+			return o.rollBack(ctx, fmt.Errorf("management apply failed: %w", err))
+		}
+		mgmtUndo = undo
+	}
 	if err := o.runApply(ctx, diffs); err != nil {
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("apply", err)
 		}
-		return o.rollBack(ctx, err)
+		return o.rollBackWithManagementUndo(ctx, err, mgmtUndo)
 	}
 
 	// Phase 3: Commit.
 	o.publishCommitted()
 	o.publishApplied()
 
-	return &TxResult{State: StateCommitted, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
+	return &TxResult{
+		State:          StateCommitted,
+		ManagementUndo: mgmtUndo,
+		PluginSteps:    o.snapshotPluginSteps(StateCommitted),
+	}
 }
 
 // subscribeAcks registers engine handlers for all config ack event types.
@@ -467,6 +535,9 @@ func (o *TxCoordinator) runVerify(ctx context.Context, diffs map[string][]DiffSe
 	deadlineMS := time.Now().Add(deadline).UnixMilli()
 
 	for _, p := range o.participants {
+		if o.hasRoutingActivateHook(p.Name) {
+			continue
+		}
 		pluginDiffs := p.FilterDiffs(diffs)
 		if len(pluginDiffs) == 0 {
 			continue
@@ -540,6 +611,7 @@ func (o *TxCoordinator) runVerify(ctx context.Context, diffs map[string][]DiffSe
 // runApply publishes apply events and collects acks.
 func (o *TxCoordinator) runApply(ctx context.Context, diffs map[string][]DiffSection) error {
 	o.mu.Lock()
+	o.applyBaseDeadline = o.computeBaseApplyDeadline()
 	o.applyDeadline = o.computeApplyDeadline()
 	deadline := o.applyDeadline
 	o.mu.Unlock()
@@ -547,6 +619,15 @@ func (o *TxCoordinator) runApply(ctx context.Context, diffs map[string][]DiffSec
 	deadlineMS := time.Now().Add(deadline).UnixMilli()
 
 	for _, p := range o.participants {
+		if o.hasRoutingActivateHook(p.Name) {
+			o.recordApplyStart(p.Name, time.Now())
+			if err := o.routingActivateHooks[p.Name](ctx); err != nil {
+				o.recordApplyResult(p.Name, true, err.Error())
+				return err
+			}
+			o.recordApplyResult(p.Name, false, "")
+			continue
+		}
 		pluginDiffs := p.FilterDiffs(diffs)
 		if len(pluginDiffs) == 0 {
 			continue
@@ -642,9 +723,10 @@ func emitSectionApply(gateway EventGateway, txID, name string, diffs []DiffSecti
 // Its position is therefore not decided here. The solver places it between the
 // addresses this commit adds and the starts that bind them, because the core
 // cannot tell whether a root with no operations binds one and the fail-safe
-// default says it does (placeSectionNodes in solver.go). The order this
-// function appends them in decides only the order of two coarse nodes against
-// each other.
+// default says it does (placeZone3Nodes in solver.go). The order this
+// function appends them in decides only the order of two non-routing coarse
+// nodes against each other; routing coarse nodes are ordered by ascending
+// (RoutingPriority, ownerName) in Phase 5b.
 func (o *TxCoordinator) operationNodes(ops []ConfigOperation, diffs map[string][]DiffSection) []ConfigOperation {
 	uncovered := o.participantsWithoutOperations(ops, diffs)
 	nodes := make([]ConfigOperation, 0, len(ops)+len(uncovered))
@@ -683,14 +765,21 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 		o.publishAbort(ctx, "operation ordering", err.Error())
 		return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
 	}
-	sorted, err := TopologicalSort(graph)
+	priorities := RoutingPrioritiesFromParticipants(o.participants)
+	sorted, err := TopologicalSortWithPriorities(graph, priorities)
 	if err != nil {
 		o.publishAbort(ctx, "operation ordering", err.Error())
 		return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
 	}
 	executor := NewOperationExecutor(o.gateway, o.txID)
 	executor.SetSectionDiffs(o.sectionDiffsFor(diffs))
+	executor.SetRoutingPriorities(priorities)
+	executor.SetClock(o.clk)
+	executor.SetRoutingStagger(o.routingStagger)
+	executor.SetManagementApplyHook(o.managementApplyHook)
+	executor.SetRoutingActivateHooks(o.routingActivateHooks)
 	o.mu.Lock()
+	o.applyBaseDeadline = o.computeBaseApplyDeadline()
 	o.applyDeadline = o.computeApplyDeadline()
 	deadline := o.applyDeadline
 	o.mu.Unlock()
@@ -779,7 +868,20 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 	}
 	o.publishCommitted()
 	o.publishApplied()
-	return &TxResult{State: StateCommitted, Operations: sorted, PluginSteps: o.snapshotPluginSteps(StateCommitted)}
+	return &TxResult{
+		State:          StateCommitted,
+		Operations:     sorted,
+		ManagementUndo: executor.ManagementUndo(),
+		PluginSteps:    o.snapshotPluginSteps(StateCommitted),
+	}
+}
+
+// HasRoutingPriority reports whether p is a routing protocol participant
+// ordered in Phase 5b. Setting IsRouting allows administrative distance 0 to
+// be distinguished from a zero-value non-routing Participant{}, while a
+// positive RoutingPriority also marks p as routing.
+func (p Participant) HasRoutingPriority() bool {
+	return p.IsRouting || p.RoutingPriority > 0
 }
 
 // OwnedDiffs returns the effective sections for one of this participant's
@@ -858,14 +960,10 @@ func (p Participant) FilterDiffs(allDiffs map[string][]DiffSection) []DiffSectio
 // no address operation, so the core read no disturbance and every binder bound
 // to that address stayed up while the section apply moved it.
 //
-// The order decides only how two coarse nodes sit against each other: where
-// they sit against the decomposed operations is placeSectionNodes (solver.go),
-// which puts them after the addresses this commit adds and before the starts
-// that bind them. This function sorted its names until 2026-09-11, when the
-// sort was removed so that a sort of the PARTICIPANTS, which moved the one
-// named "bgp" to the tail, could decide it. That sort is deleted, and no
-// participant's position is pinned by name any more (buildTxInputs,
-// internal/component/plugin/server/reload_tx.go).
+// The order decides only how two non-routing coarse nodes sit against each
+// other: where they sit against the decomposed operations and Phase 5b routing
+// nodes is placeZone3Nodes (solver.go), which puts non-routing coarse sections
+// after the addresses this commit adds and before routing protocols.
 func (o *TxCoordinator) participantsWithoutOperations(ops []ConfigOperation, diffs map[string][]DiffSection) []string {
 	owners := make(map[string]struct{}, len(ops))
 	for i := range ops {
@@ -875,7 +973,7 @@ func (o *TxCoordinator) participantsWithoutOperations(ops []ConfigOperation, dif
 	}
 	var uncovered []string
 	for _, p := range o.participants {
-		if len(p.FilterDiffs(diffs)) == 0 {
+		if !o.hasRoutingActivateHook(p.Name) && len(p.FilterDiffs(diffs)) == 0 {
 			continue
 		}
 		if _, ok := owners[p.Name]; !ok {
@@ -957,6 +1055,9 @@ func (o *TxCoordinator) checkOperationRootCoverage(ops []ConfigOperation, diffs 
 func (o *TxCoordinator) expectedParticipants(diffs map[string][]DiffSection) map[string]struct{} {
 	expected := make(map[string]struct{}, len(o.participants))
 	for _, p := range o.participants {
+		if o.hasRoutingActivateHook(p.Name) {
+			continue
+		}
 		if len(p.FilterDiffs(diffs)) > 0 {
 			expected[p.Name] = struct{}{}
 		}
@@ -1014,8 +1115,17 @@ func (o *TxCoordinator) abortForShutdown(phase string, err error) *TxResult {
 // apply timeout or an ordinary caller cancellation still completes the
 // rollback and restarts CodeBroken plugins, and a shutdown ends it.
 func (o *TxCoordinator) rollBack(ctx context.Context, err error) *TxResult {
+	return o.rollBackWithManagementUndo(ctx, err, nil)
+}
+
+func (o *TxCoordinator) rollBackWithManagementUndo(ctx context.Context, err error, mgmtUndo func(context.Context) error) *TxResult {
 	rollbackCtx, cancel := RollbackContext(ctx, o.computeRollbackDeadline())
 	defer cancel()
+	if mgmtUndo != nil && !canceledByShutdown(rollbackCtx) {
+		if undoErr := mgmtUndo(rollbackCtx); undoErr != nil {
+			err = errors.Join(err, &IncompleteRollbackError{Cause: fmt.Errorf("management rollback failed: %w", undoErr)})
+		}
+	}
 	return o.rollBackWithin(rollbackCtx, err)
 }
 
@@ -1073,6 +1183,9 @@ func (o *TxCoordinator) rollbackOutcome() (string, bool) {
 	var lines []string
 	restored := true
 	for _, p := range o.participants {
+		if o.hasRoutingActivateHook(p.Name) {
+			continue
+		}
 		ack, answered := o.rollbackAcks[p.Name]
 		if !answered {
 			restored = false
@@ -1200,6 +1313,9 @@ func (o *TxCoordinator) collectRollbackAcks(ctx context.Context) {
 	participantNames := make([]string, 0, len(o.participants))
 	nameToIndex := make(map[string]int, len(o.participants))
 	for i, p := range o.participants {
+		if o.hasRoutingActivateHook(p.Name) {
+			continue
+		}
 		participantNames = append(participantNames, p.Name)
 		nameToIndex[p.Name] = i
 	}

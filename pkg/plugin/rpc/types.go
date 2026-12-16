@@ -328,6 +328,17 @@ const MethodRuntimeReady = "ze-plugin-callback:runtime-ready"
 // plugin whenever the daemon rebuilds its compiled bus delivery graph.
 const MethodParticipantFilter = "ze-plugin-callback:participant-filter"
 
+// MethodRoutingActivate activates a routing protocol plugin that declared
+// DeferRoutingActivate at Stage 1, delivered in ascending configured
+// rib/distance order after management (interfaces and SSH) is ready.
+const MethodRoutingActivate = "ze-plugin-callback:routing-activate"
+
+// RoutingActivateInput is the input for MethodRoutingActivate.
+type RoutingActivateInput struct{}
+
+// RoutingActivateOutput is the output for MethodRoutingActivate.
+type RoutingActivateOutput struct{}
+
 // ProtocolVersion is the plugin protocol version this engine and this SDK
 // speak. Version 1 is the first versioned contract: a filter declares the
 // route fields it reads and sets, and its filter-update message carries those
@@ -475,6 +486,17 @@ type DeclareRegistrationInput struct {
 	// SignalsSessionReady; the plugin MUST report the captured session token
 	// after its replay is out. Neither flag grants receive or send permission.
 	FencesLiveForwards bool `json:"fences-live-forwards,omitempty"`
+
+	// RoutingDistanceKey names the rib/distance leaf (e.g., "static", "ospf",
+	// "isis", "rsvp-te", or an externally augmented leaf) used to order this
+	// plugin's routing configuration apply relative to other routing protocols.
+	RoutingDistanceKey string `json:"routing-distance-key,omitempty"`
+
+	// DeferRoutingActivate declares that this plugin defers active routing
+	// engagement (route installation, neighbor sockets, circuits, LSP signaling,
+	// peer startup) until the engine delivers MethodRoutingActivate. The Go SDK
+	// sets this automatically when OnRoutingActivate is registered.
+	DeferRoutingActivate bool `json:"defer-routing-activate,omitempty"`
 }
 
 // ParticipantNodeDecl declares a YANG schema node whose configured entries are

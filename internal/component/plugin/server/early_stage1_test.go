@@ -94,8 +94,10 @@ func TestEarlyStage1HoldsAtBarrier(t *testing.T) {
 	assert.Equal(t, "urn:acme:monitor", declarations[0].Schemas[0].Namespace)
 	assert.Equal(t, "module acme-monitor-conf {}", declarations[0].Schemas[0].YANGText)
 	assert.Empty(t, spawner.failed, "a plugin that declared is not failed")
-	coord := plugin.NewCoordinator(map[string]any{})
-	s, err := NewServer(&ServerConfig{}, coord)
+	reactor := &startupCompleteRefusalReactor{
+		Coordinator: plugin.NewCoordinator(map[string]any{}),
+	}
+	s, err := NewServer(&ServerConfig{}, reactor)
 	require.NoError(t, err)
 	s.procManager.Store(manager)
 	private := family.Family{AFI: family.AFIIPv4, SAFI: 246}
@@ -110,11 +112,11 @@ func TestEarlyStage1HoldsAtBarrier(t *testing.T) {
 
 	// No provider installed this declaration. Even while this connection
 	// remains open the final reactor callback must use live families only.
-	coord.OnPostStartup(func() error {
+	reactor.onComplete = func() error {
 		_, known := s.HeldConfigFamily("ipv4/held-private")
 		require.False(t, known)
 		return errPostStartupRefusal
-	})
+	}
 	s.signalStartupComplete()
 	require.ErrorIs(t, s.WaitForStartupComplete(ctx), errPostStartupRefusal)
 

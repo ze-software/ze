@@ -23,10 +23,12 @@ and system ID, runs the SDK lifecycle, and installs the PDU receive dispatcher.
 
 The component is a `registry.Registration` created in `init()`, modeled on LDP:
 name `isis`, the embedded YANG, `ConfigRoots ["isis"]`, dependencies on
-`sysctl` and the policy plugin, `NeedsDataPlane` (so the engine loads the FIB
-writer of the configured backend, `fib-kernel` or `fib-vpp`), and the logger, metrics, event-bus and CLI hooks. Core
-discovers IS-IS through the registry and never imports it. The only import of the
-component outside itself is the generated composition root.
+`sysctl` and the policy plugin, `StartAfter ["interface"]`,
+`RoutingDistance: {Key: "isis"}` (default `rib distance isis` 115),
+`NeedsDataPlane` (so the engine loads the FIB writer of the configured backend,
+`fib-kernel` or `fib-vpp`), and the logger, metrics, event-bus and CLI hooks.
+Core discovers IS-IS through the registry and never imports it. The only import
+of the component outside itself is the generated composition root.
 
 The logger hook (`ConfigureEngineLogger` in process, `ConfigLogger` when forked)
 makes one logger and hands it to the component and to the transport's
@@ -59,14 +61,16 @@ messages").
 ## Decision: one transaction owns runtime config and the export chain
 
 `sdk.ConfigTx` retains the parsed IS-IS config and its compiled export chain as
-one value. Startup installs that value without opening circuits; `OnStarted`
-opens them after the SDK completes startup. Verify parses a candidate without
-changing the running engine. Apply reconciles that candidate and keeps the value
-it replaced. Rollback reinstalls the prior config, circuits and export chain.
-The SDK gate makes a duplicate rollback, or one after commit, a no-op.
+one value. Startup installs that value without opening circuits. `OnStarted`
+wires BGP-LS, locator-origin publishing, and redistribution. `OnRoutingActivate`
+then opens circuits and raw Layer 2 sockets (`openCircuits`) in ascending
+configured `rib distance` order. Verify parses a candidate without changing the
+running engine. Apply reconciles that candidate and keeps the value it replaced.
+Rollback reinstalls the prior config, circuits and export chain. The SDK gate
+makes a duplicate rollback, or one after commit, a no-op.
 
 <!-- source: internal/plugins/isis/config_tx.go -- runtimeConfig, parseRuntimeConfig -->
-<!-- source: internal/plugins/isis/register.go -- runISISPlugin -->
+<!-- source: internal/plugins/isis/register.go -- registerISIS, runISISPlugin, runISISPluginWithFactory -->
 <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx -->
 <!-- source: pkg/plugin/sdk/config_tx_gate.go -- configTxGate -->
 

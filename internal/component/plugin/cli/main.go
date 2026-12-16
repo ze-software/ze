@@ -80,11 +80,13 @@ func configurePluginProfiling() {
 // (spec-plugin-declaration-fields-on-registration).
 func answerQuery(out io.Writer, reg *registry.Registration) int {
 	declaration := rpc.DeclareRegistrationInput{
-		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        reg.Commands,
-		Pipes:           reg.Pipes,
-		Claims:          reg.Claims,
-		Dissemination:   reg.Dissemination,
+		ProtocolVersion:      rpc.ProtocolVersion,
+		Commands:             reg.Commands,
+		Pipes:                reg.Pipes,
+		Claims:               reg.Claims,
+		Dissemination:        reg.Dissemination,
+		RoutingDistanceKey:   reg.RoutingDistance.Key,
+		DeferRoutingActivate: reg.RoutingDistance.Key != "",
 	}
 
 	if err := rpc.WriteDeclaration(out, &declaration); err != nil {

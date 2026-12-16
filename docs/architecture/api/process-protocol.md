@@ -53,7 +53,7 @@ GR addresses each of them with its own purge and release.
 | The direct rail keeps a per-peer record of what each process announced on it and replays it at session up and on reactor-answered refreshes. `directOriginTable` holds, per Peer incarnation and per participant, the family, NLRI and build of each route a process wrote or queued on the direct rail. A session end removes nothing from it: an entry leaves on an explicit withdrawal, on its process's exit without `keep`, on the peer's removal and at reactor stop. Its readers are session-up replay (`replayDirectOriginsForSession`), reactor-answered refresh and `clear bgp rib out` for `rib from disable` peers (`ResendDirectAndConfiguredForPeer`), condition-flip direct rebuild (`rebuildDirectOriginsForFamily`), exit cleanup (`endOwner`), peer removal (`removePeer`), reactor stop (`clear`) and the refresh's replay offer (`isContributionCurrent`). `restoreConfigured` reads the peer's configured routes when a withdrawal leaves no displaced RIB route. | internal/component/bgp/reactor/origin_direct.go directOriginTable, internal/component/bgp/reactor/peer_initial_sync.go replayDirectOriginsForSession, internal/component/bgp/reactor/reactor_rib_refresh.go ResendDirectAndConfiguredForPeer, internal/component/bgp/reactor/origin_runtime.go completeOriginPeerRemoval, internal/component/bgp/reactor/peer_static_restore.go restoreConfigured | verified: updated with direct session-up replay, reactor refresh, and direct-slot arbitration | 2026-12-06 |
 | The engine delivers a peer's up state to one process at a time and waits for each result, and tracks per-process peer-up delivery on `sessionPluginReadiness` for every process (`BeginPeerUpDelivery`, `EndPeerUpDelivery`, `AcknowledgeProcessPeerUp`) in addition to the peer-up barrier for `bgp-rs`. `offerOriginBatch` waits on the deciding process's acknowledgement (`waitOwnerPeerUp`) for Established sessions while exempting callers currently inside `BeginPeerUpDelivery` so a plugin announcing from its peer-up handler cannot deadlock. | internal/component/bgp/server/events.go deliverPeerState, internal/component/bgp/reactor/doctor_plugin_readiness.go sessionPluginReadiness, internal/component/bgp/reactor/peer_up_delivery.go BeginPeerUpDelivery EndPeerUpDelivery AcknowledgeProcessPeerUp waitOwnerPeerUp, internal/component/bgp/reactor/origin_intake.go offerOriginBatch | verified: read `deliverPeerState` tracker calls and `sessionPluginReadiness` / `waitOwnerPeerUp` | 2026-12-06 |
 | `selectedStatePeer` projects `ordinary-replay-owned`, `rib-from-disable`, and `rib-to-disable` onto captured UP events (and `selectedRefreshPeer` projects `rib-from-disable` onto received ROUTE-REFRESH events). When `rib-from-disable` is set, `bgp-adj-rib-in` skips automatic peer-up replay (stored routes and FlowSpec) while still signaling session ready and refuses `request bgp adj-rib-in replay peer` for that peer, and `bgp-rib` skips peer-up replay, ROUTE-REFRESH, and `clear bgp rib out` for it. When `rib-to-disable` is set, `bgp-adj-rib-in` purges pre-UP routes, stores nothing from that peer, ignores validation decisions naming it, and treats it as eligible for live forwarding. | internal/component/bgp/server/selected_state.go selectedStatePeer selectedRefreshPeer, internal/component/bgp/plugins/adj_rib_in/rib.go handleStructuredState handleState, internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go routeEligible, internal/component/bgp/plugins/adj_rib_in/rib_commands.go replayCommand, internal/component/bgp/plugins/rib/rib_structured.go handleRefreshStructured | verified: updated with `rib-from-disable` and `rib-to-disable` projection and plugin handlers | 2026-12-06 |
-| Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, then reaches the per-process post-startup fan-out. It starts the fan-out there unless the daemon holds it for the engine's subsystems; then it leaves it owed, and the release starts it after the last subsystem started. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator and signalStartupComplete, internal/component/plugin/server/poststartup.go HoldPostStartup / owePostStartup / releasePostStartup, internal/component/bgp/plugin/register.go OnPostStartup | verified: traced the Stage-2 projection and the actual call order through the reactor’s peer rebuild and StartPeers, and the hold through signalStartupComplete and Engine.Start | 2026-12-04 |
+| Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, runs staggered `routing-activate` callbacks in ascending `rib distance` order (including BGP peer rebuild and `StartPeers`), then reaches the per-process post-startup fan-out. It starts the fan-out there unless the daemon holds it for the engine's subsystems. Then it leaves it owed, and the release starts it after the last subsystem started. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator signalStartupComplete, internal/component/plugin/server/routing_activate.go activateBootRoutingPlugins, internal/component/plugin/server/poststartup.go HoldPostStartup owePostStartup releasePostStartup, internal/component/bgp/plugin/register.go runBGPEngine | verified: traced Stage-2 projection, reactor startup completion, staggered routing activation through BGP peer rebuild and StartPeers, and the hold through signalStartupComplete and Engine.Start | 2026-12-16 |
 | A graph swap is serialized, but its participant notifications are enqueued after the swap lock is released. The worker considers running processes with a connection. The SDK stores each filter it receives and then invokes the registered handler after releasing its state lock. | internal/component/plugin/server/delivery_graph.go publishDeliveryGraphPostSwap, internal/component/plugin/server/participant_filter_delivery.go enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced graph publication, recipient selection and the SDK handler | 2026-11-30 |
 | Each running connection receives its current participant projection. Startup and live changes share its delivery slot, and both recheck the installed graph after an acknowledgement. | internal/component/plugin/server/participant_filter_delivery.go settleParticipantFilter and enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced the graph publication, delivery and SDK callback paths | 2026-11-30 |
 | The early startup reader and the query reader both return a typed operator error from `rpc.DecodeDeclaration` unchanged. For other decoding errors the early reader reports unreadable JSON and the query reader returns no declaration. | internal/component/plugin/server/early_stage1.go readEarlyDeclaration, internal/component/plugin/declarations.go declarationFromStdout | verified: compared the operator error branches and fallbacks in both readers | 2026-12-13 |
@@ -401,25 +401,29 @@ Parent cancellation still wins.
 **No BGP peer starts before the last barrier.** The bgp plugin starts its
 reactor, and so opens its listeners, from its own configure callback, while
 other plugins are still in their stages. Its peers start only from
-`Reactor.StartPeers`, which the post-startup callback runs once every phase
-has finished. Until then the reactor's `peersStarted` flag is false, and three
-paths read it: the configured set, a peer `AddPeer` adds, and a member a
-dynamic group creates for an accepted connection. A peer created in that
-window stays inert, a passive one keeps its inbound socket in its inbound slot,
-and `StartPeers` starts it with the rest. A dynamic member therefore cannot
-reach Established before the filter plugins its import chain names are
-connected, where its first UPDATE would meet "plugin not connected".
+`Reactor.StartPeers`, which BGP's `OnRoutingActivate` handler runs during
+`activateBootRoutingPlugins` after every startup phase has finished and every
+lower-distance routing protocol has started its slot. Until then the reactor's
+`peersStarted` flag is false, and three paths read it: the configured set, a
+peer `AddPeer` adds, and a member a dynamic group creates for an accepted
+connection. A peer created in that window stays inert, a passive one keeps its
+inbound socket in its inbound slot, and `StartPeers` starts it with the rest.
+A dynamic member therefore cannot reach Established before the filter plugins
+its import chain names are connected, where its first UPDATE would meet
+"plugin not connected".
 
-Before `StartPeers`, the post-startup callback rebuilds the peers once to
-place the filter insertions the running plugins declared. That first rebuild
+Before `StartPeers`, BGP's `OnRoutingActivate` handler rebuilds the peers once
+to place the filter insertions the running plugins declared. That first rebuild
 reads the reactor's current running map, which retains inactive member intent.
-Startup, reload and compensation therefore use the same authority; a
+Startup, reload and compensation therefore use the same authority. A
 deactivated member remains visible to insertion validation.
 When the rebuild refuses the config (an operator names, moves or deactivates a
-required insertion), the callback returns the refusal, the plugin server makes
-it the startup error, and `ze` prints it and exits 1, as `ze config validate`
-refuses the same config. A daemon never runs on with its peers held.
-<!-- source: internal/component/bgp/plugin/register.go -- OnPostStartup -->
+required insertion), `OnRoutingActivate` returns the refusal, the plugin server
+makes it the startup error, and `ze` prints it and exits 1, as
+`ze config validate` refuses the same config. A daemon never runs on with its
+peers held.
+<!-- source: internal/component/bgp/plugin/register.go -- runBGPEngine -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins -->
 <!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete -->
 <!-- source: internal/component/bgp/reactor/reload_tree.go -- RebuildRunningPeers -->
 
@@ -463,7 +467,27 @@ A failed callback on an already open barrier leaves running peers in service.
 | 3. Capability | Plugin to Engine | `ze-plugin-engine:declare-capabilities` | `DeclareCapabilitiesInput` |
 | 4. Registry | Engine to Plugin | `ze-plugin-callback:share-registry` | `ShareRegistryInput` |
 | 5. Ready | Plugin to Engine | `ze-plugin-engine:ready` | `ReadyInput` |
+| Routing activate | Engine to Plugin | `ze-plugin-callback:routing-activate` | `RoutingActivateInput` (empty) |
 | Post | Engine to Plugin | `ze-plugin-callback:post-startup` | (empty) |
+
+**Routing distance declaration and deferred activation:** In Stage 1
+(`ze-plugin-engine:declare-registration`), a routing protocol plugin can declare
+optional `routing-distance-key` (string matching `[a-z][a-z0-9-]*`, length
+1 to 64) and `defer-routing-activate` (boolean). `stage1Checks` validates both
+fields through `validateRoutingDistanceDecl`: `defer-routing-activate` requires
+a distance key (either from Stage 1 or a compiled `RoutingDistance`
+declaration), and an invalid key name fails Stage 1. After Stage 3 handshakes
+complete, the engine calls `SendRoutingActivate`
+(`ze-plugin-callback:routing-activate`) for each deferred plugin in ascending
+`rib distance` order with a one-second start-to-start stagger. A restarted
+plugin (`restartHandshake`) receives `routing-activate` immediately without
+stagger once initial activation has begun.
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
+<!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc routing-activate -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl, activateBootRoutingPlugins -->
+<!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
+<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
 
 Stage 1 `Receives` entries name the messages the process accepts, including
 messages from different namespaces. At Stage 5, `onReady` registers them before
@@ -2560,6 +2584,7 @@ site.
 | `config-operation-commit` | `ConfigOperationCommitInput` | `ConfigOperationCommitOutput` | Commit a config operation transaction |
 | `config-complete` | `ConfigCompleteInput` (`transaction-id`, `accepted`, `deadline-ms`) | `ConfigCompleteOutput` echoes identity and decision with explicit `status` | Acknowledged whole-reload cleanup for Stage-1 `config-completion` owners; operation commit does not release their undo |
 | `source-policy` | `SourcePolicyInput` | `SourcePolicyOutput` echoes transaction, operation, source and target epoch with explicit `status` | Acknowledged prepare/apply/abort/finalize for declared retained-source owners |
+| `routing-activate` | `RoutingActivateInput` (empty) | `RoutingActivateOutput` (empty) | Activate a deferred routing protocol in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes finish |
 | `post-startup` | None | `ok` | Report that all plugin startup phases are complete |
 | `validate-open` | `ValidateOpenInput` | `ValidateOpenOutput` | Validate an OPEN message |
 | `encode-nlri` | `EncodeNLRIInput` | `{"hex":"..."}` | Encode NLRI |
@@ -4928,14 +4953,16 @@ So a plugin that emits an event an external plugin must see MUST NOT start the
 work that emits it from its configure callback. It starts that work from
 `OnAllPluginsReady`, which the engine fans out after every plugin in every phase
 is running and both registries are frozen. BGP does this by starting its reactor
-at configure and its peers from `coord.OnPostStartup`. IKE does it by stashing
+at configure and its peers from `OnRoutingActivate`. IKE does it by stashing
 the parsed configuration and reconciling peers from `OnAllPluginsReady`, which is
 why the first `sa-up` of a session now has a reader.
 
 The handler MUST NOT wait on the activity it starts. `sendPostStartupToAll` is
 not ordered against peer startup, so a handler that blocks on peer activity
 deadlocks.
-<!-- source: internal/component/plugin/server/startup.go -- phase order; internal/component/ike/engine/register.go -- OnAllPluginsReady; internal/component/bgp/plugin/register.go -- OnPostStartup -->
+<!-- source: internal/component/plugin/server/startup.go -- runPluginStartup -->
+<!-- source: internal/component/ike/engine/register.go -- OnAllPluginsReady -->
+<!-- source: internal/component/bgp/plugin/register.go -- runBGPEngine -->
 
 ### DirectBridge Optimization
 

@@ -9,6 +9,13 @@ lifecycle callbacks, transport enrollment and config validation.
   component.** Protocol runtime, YANG, doc anchors and tests stay together, as
   they do for IS-IS and LDP.
   <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
+- **Initial engine activation waits for `OnRoutingActivate`.** OSPF registers
+  `RoutingDistance: {Key: "ospf"}` (default `rib distance ospf` 110).
+  `OnConfigure` stages the initial configuration. `OnStarted` wires durable
+  state, redistribution, and the default-route watcher, and leaves raw sockets
+  closed. `OnRoutingActivate` then calls `inst.start` for OSPFv2 and `v6.start`
+  for OSPFv3 when the plugin server reaches OSPF's distance-ordered boot slot.
+  <!-- source: internal/plugins/ospf/register.go -- registerOSPF, runOSPFEngine -->
 - **The plugin, the OSPFv2 transport and the OSPFv3 transport log through one
   logger.** The registration's logger hook (`ConfigureEngineLogger` in process,
   `ConfigLogger` when forked) makes it once and hands it to the component and

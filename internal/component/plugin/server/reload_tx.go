@@ -70,15 +70,68 @@ type reloadAcceptance struct {
 	// (txLock.setCancel). A scope that never entered owns no compensation,
 	// no removal and no place in the owner chain, so its abort has nothing
 	// to wait for.
-	entered       bool
-	accepted      bool
-	settled       bool
-	completeOnce  sync.Once
-	batches       []*reloadOperationBatch
-	finishDone    chan struct{}
-	finishErr     error
-	prepared      []configPrepared
-	filterRestore *serverFilterRestore
+	entered        bool
+	accepted       bool
+	settled        bool
+	completeOnce   sync.Once
+	batches        []*reloadOperationBatch
+	finishDone     chan struct{}
+	finishErr      error
+	prepared       []configPrepared
+	filterRestore  *serverFilterRestore
+	managementUndo func(context.Context) error
+}
+
+func (a *reloadAcceptance) setManagementUndo(fn func(context.Context) error) {
+	if a == nil {
+		return
+	}
+	if fn == nil {
+		return
+	}
+	a.mu.Lock()
+	a.managementUndo = fn
+	a.mu.Unlock()
+}
+
+func (a *reloadAcceptance) runManagementUndo(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	fn := a.managementUndo
+	a.managementUndo = nil
+	a.mu.Unlock()
+	// refuse-by-default: guards compensateReload -- an unset management undo slot means no management hook ran or its undo already ran
+	if fn == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = a.lifetime
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), reloadCompletionBudget)
+	defer cancel()
+	return fn(bounded)
+}
+
+// RunPendingManagementUndo executes and clears any recorded management-plane
+// undo closure attached to ctx's reload acceptance scope. Safe to call multiple
+// times; runs at most once.
+func (s *Server) RunPendingManagementUndo(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
+	if pending == nil {
+		return nil
+	}
+	if pending.server != s {
+		return nil
+	}
+	return pending.runManagementUndo(ctx)
 }
 
 // DeferReloadAcceptance keeps irreversible plugin cleanup pending across the
@@ -155,6 +208,9 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	a.finished = true
 	a.finishDone = make(chan struct{})
 	a.accepted = accepted
+	if accepted {
+		a.managementUndo = nil
+	}
 	transactions := a.transactions
 	claimed, previous, entered := a.claimed, a.previous, a.entered
 	a.mu.Unlock()
@@ -196,6 +252,8 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	if !accepted {
 		if claimed {
 			result = a.server.compensateReload(ctx)
+		} else {
+			result = a.runManagementUndo(ctx)
 		}
 		if result == nil && !a.server.reloadScopePendingBehind(a) {
 			a.complete(false)
@@ -450,15 +508,46 @@ func (s *Server) completeShutdown(ctx context.Context, batch *reloadOperationBat
 // returned error verbatim as the reload error so operators see the same
 // message they did on the legacy RPC loop.
 func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin, diff *config.ConfigDiff, runningTree, candidateTree map[string]any, inputOperations ...transaction.ConfigOperation) error {
+	return s.runTxCoordinatorWithDeferred(ctx, affected, nil, diff, runningTree, candidateTree, inputOperations...)
+}
+
+func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []affectedPlugin, deferredRoutingNames []string, diff *config.ConfigDiff, runningTree, candidateTree map[string]any, inputOperations ...transaction.ConfigOperation) error {
 	restore := restoreReloadFrom(ctx)
-	if len(affected) == 0 {
+	var deferredProcs []*process.Process
+	if len(deferredRoutingNames) > 0 {
+		if pm := s.procManager.Load(); pm != nil {
+			seen := make(map[string]bool, len(affected)+len(deferredRoutingNames))
+			for _, ap := range affected {
+				seen[ap.proc.Name()] = true
+			}
+			for _, name := range deferredRoutingNames {
+				if seen[name] {
+					continue
+				}
+				proc := pm.GetProcess(name)
+				if proc == nil {
+					continue
+				}
+				reg := proc.Registration()
+				if reg == nil {
+					continue
+				}
+				if !reg.DeferRoutingActivate {
+					continue
+				}
+				seen[name] = true
+				deferredProcs = append(deferredProcs, proc)
+			}
+		}
+	}
+	if len(affected) == 0 && len(deferredProcs) == 0 {
 		if len(inputOperations) > 0 {
 			return fmt.Errorf("configuration input operation %s has no running owner %q", inputOperations[0].ID, inputOperations[0].Owner)
 		}
 		return nil
 	}
 
-	participants, diffs, verifySections, err := buildTxInputs(affected, diff)
+	participants, diffs, verifySections, err := buildTxInputsWithDeferred(affected, deferredProcs, diff, candidateTree)
 	if err != nil {
 		return fmt.Errorf("build transaction inputs: %w", err)
 	}
@@ -479,11 +568,22 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 	}
 
 	gateway := newConfigEventGatewayWithContext(s, ctx)
-	bridge := newConfigTxBridge(s, gateway, participantNames(participants), verifySections)
+	bridgeNames := make([]string, 0, len(affected))
+	for _, ap := range affected {
+		bridgeNames = append(bridgeNames, ap.proc.Name())
+	}
+	bridge := newConfigTxBridge(s, gateway, bridgeNames, verifySections)
 	// The bridge's final capability check waits for exactly the verifiers
-	// runVerify sends to, not operation-only participants with no section diff.
-	bridge.capabilities.verifiers = make(map[string]bool, len(participants))
+	// runVerify sends to, not operation-only or deferred-activate participants.
+	deferredHookSet := make(map[string]bool, len(deferredProcs))
+	for _, proc := range deferredProcs {
+		deferredHookSet[proc.Name()] = true
+	}
+	bridge.capabilities.verifiers = make(map[string]bool, len(affected))
 	for _, participant := range participants {
+		if deferredHookSet[participant.Name] {
+			continue
+		}
 		if len(participant.FilterDiffs(diffs)) > 0 {
 			bridge.capabilities.verifiers[participant.Name] = false
 		}
@@ -501,6 +601,28 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 	coordinator, err := transaction.NewTxCoordinator(gateway, participants, s.restartPluginFn())
 	if err != nil {
 		return fmt.Errorf("create transaction coordinator: %w", err)
+	}
+	coordinator.SetClock(s.clock())
+	coordinator.SetRoutingStagger(s.RoutingStagger())
+	if mgmtHook := managementApplyHookFrom(ctx); mgmtHook != nil {
+		coordinator.SetManagementApplyHook(mgmtHook)
+	}
+	if len(deferredProcs) > 0 {
+		hooks := make(map[string]func(context.Context) error, len(deferredProcs))
+		for _, proc := range deferredProcs {
+			p := proc
+			hooks[p.Name()] = func(actCtx context.Context) error {
+				conn := p.Conn()
+				if conn == nil {
+					return fmt.Errorf("routing activate %s: plugin has no connection", p.Name())
+				}
+				if err := conn.SendRoutingActivate(actCtx); err != nil {
+					return fmt.Errorf("routing activate %s: %w", p.Name(), err)
+				}
+				return nil
+			}
+		}
+		coordinator.SetRoutingActivateHooks(hooks)
 	}
 	coordinator.SetOperationPlanner(operationPlannerFromTrees(gateway, runningTree, candidateTree, participants, inputOperations...))
 	if restore != nil {
@@ -578,6 +700,9 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 			pending.batches = append(pending.batches, &reloadOperationBatch{
 				txID: coordinator.TransactionID(), operations: result.Operations, participants: bridge.participants,
 			})
+			if result.ManagementUndo != nil {
+				pending.managementUndo = result.ManagementUndo
+			}
 			pending.mu.Unlock()
 		}
 	}
@@ -1001,17 +1126,28 @@ func marshalOperationRoot(tree map[string]any, root string) (string, error) {
 // Wildcard config roots (["*"]) are expanded to the concrete (sorted)
 // list of roots present in the diff, because Participant.FilterDiffs does exact
 // match lookups and has no wildcard awareness.
-func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
+func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff, candidateTree map[string]any) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
+	return buildTxInputsWithDeferred(affected, nil, diff, candidateTree)
+}
+
+func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*process.Process, diff *config.ConfigDiff, candidateTree map[string]any) ([]transaction.Participant, map[string][]transaction.DiffSection, map[string][]rpc.ConfigSection, error) {
 	// Group the diff by the roots the participants actually declared, so the
 	// exact-match Participant.FilterDiffs can find a nested root's section
 	// (see buildDiffSections). Collected before grouping because the grouping
 	// decides the section roots, which allRoots (and therefore wildcard
 	// expansion) is derived from below.
 	declaredRoots := make([]string, 0, len(affected))
+	procs := make([]*process.Process, 0, len(affected)+len(deferredProcs))
 	for _, ap := range affected {
+		procs = append(procs, ap.proc)
 		if reg := ap.proc.Registration(); reg != nil {
 			declaredRoots = append(declaredRoots, reg.WantsConfigRoots...)
 		}
+	}
+	procs = append(procs, deferredProcs...)
+	routingPriorities, err := resolveRoutingDistancesForProcesses(procs, candidateTree, nil)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
 	diffMap := make(map[string][]transaction.DiffSection)
@@ -1029,7 +1165,7 @@ func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff) ([]transa
 	}
 	slices.Sort(allRoots)
 
-	participants := make([]transaction.Participant, 0, len(affected))
+	participants := make([]transaction.Participant, 0, len(affected)+len(deferredProcs))
 	verifySections := make(map[string][]rpc.ConfigSection, len(affected))
 	for _, ap := range affected {
 		reg := ap.proc.Registration()
@@ -1047,6 +1183,7 @@ func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff) ([]transa
 		owned := slices.DeleteFunc(slices.Clone(reg.WantsConfigRoots), func(root string) bool {
 			return slices.Contains(reg.ConfigReads, root)
 		})
+		routingPriority, isRouting := routingPriorities[ap.proc.Name()]
 		participants = append(participants, transaction.Participant{
 			Name:             ap.proc.Name(),
 			Projected:        maps.Clone(ap.projected),
@@ -1055,10 +1192,29 @@ func buildTxInputs(affected []affectedPlugin, diff *config.ConfigDiff) ([]transa
 			ConfigOperations: reg.ConfigOperations,
 			VerifyBudget:     reg.VerifyBudget,
 			ApplyBudget:      reg.ApplyBudget,
+			RoutingPriority:  routingPriority,
+			IsRouting:        isRouting,
 		})
 		copied := make([]rpc.ConfigSection, len(ap.sections))
 		copy(copied, ap.sections)
 		verifySections[ap.proc.Name()] = copied
+	}
+	for _, proc := range deferredProcs {
+		if err := transaction.ValidatePluginName(proc.Name()); err != nil {
+			return nil, nil, nil, fmt.Errorf("plugin %q: %w", proc.Name(), err)
+		}
+		routingPriority, isRouting := routingPriorities[proc.Name()]
+		reg := proc.Registration()
+		applyBudget := 0
+		if reg != nil {
+			applyBudget = reg.ApplyBudget
+		}
+		participants = append(participants, transaction.Participant{
+			Name:            proc.Name(),
+			ApplyBudget:     applyBudget,
+			RoutingPriority: routingPriority,
+			IsRouting:       isRouting,
+		})
 	}
 
 	// The participants come back in the order buildTxInputs read them, and
@@ -1086,17 +1242,6 @@ func expandWildcardRoots(declared, allRoots []string) []string {
 	out := make([]string, len(declared))
 	copy(out, declared)
 	return out
-}
-
-// participantNames projects participant names for the RPC bridge. Kept as
-// a helper so the caller does not hand the bridge the full participant slice
-// (it only needs names; decoupling the two keeps the bridge simple).
-func participantNames(participants []transaction.Participant) []string {
-	names := make([]string, len(participants))
-	for i, p := range participants {
-		names[i] = p.Name
-	}
-	return names
 }
 
 // txResultToError converts a TxResult into the error shape reload.go's

@@ -25,6 +25,7 @@ func TestRSVPTERegistrationNeedsDataPlane(t *testing.T) {
 	reg := registry.Lookup(Namespace)
 	require.NotNil(t, reg, "rsvp-te is not registered")
 	assert.True(t, reg.NeedsDataPlane, "rsvp-te must declare NeedsDataPlane so a writer is loaded for its label entries")
+	assert.Equal(t, Namespace, reg.RoutingDistance.Key, "rsvp-te must declare its rib/distance key")
 	assert.Contains(t, reg.Dependencies, "interface")
 	assert.Contains(t, reg.Dependencies, "sysctl")
 	for _, dep := range reg.Dependencies {

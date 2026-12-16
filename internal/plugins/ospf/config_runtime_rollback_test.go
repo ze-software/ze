@@ -148,8 +148,9 @@ func newOSPFRuntimeRollbackFixture(t *testing.T, mode string) *ospfRuntimeRollba
 	e.waitFor(t, ctx, "ze-plugin-engine:declare-capabilities")
 	e.callback(t, ctx, "ze-plugin-callback:share-registry", rpc.ShareRegistryInput{})
 	e.waitFor(t, ctx, "ze-plugin-engine:ready")
-	// This callback runs only after OnStarted completes. It is an ordering
-	// barrier, not a wait based on elapsed time, and no apply is open yet.
+	f.callback(t, rpc.MethodRoutingActivate, struct{}{})
+	// This callback runs only after OnStarted and OnRoutingActivate complete.
+	// It is an ordering barrier, not a wait based on elapsed time, and no apply is open yet.
 	f.callback(t, "ze-plugin-callback:config-committed", map[string]string{"transaction-id": "startup"})
 	return f
 }

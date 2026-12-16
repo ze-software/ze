@@ -1,0 +1,29 @@
+# Test: Does a live reload that overrides rib/distance (isis=15, ospf=30,
+# ebgp=50) alongside protocol config changes apply the changed routing
+# protocols in exact ascending candidate distance order (isis -> ospf -> bgp)
+# with ~1s stagger while skipping unchanged static?
+# A unit test cannot decide whether candidate rib/distance resolution in
+# buildTxInputs, Phase 5b staggered apply in the transaction coordinator, and
+# unchanged-root pruning work together across a live daemon reload.
+#
+# VALIDATES: spec-config-apply-order-management-before-routing.md (Functional
+#            Test 4 & Candidate Distance Ordering on Live Commit) -- live
+#            reloads resolve candidate rib/distance overrides, apply only
+#            changed routing protocols in ascending distance order with ~1s
+#            stagger, and skip unchanged protocols.
+# PREVENTS:  live commits sorting routing protocols by stale running distances
+#            or hardcoded defaults, omitting inter-protocol stagger, or
+#            re-applying unchanged static routes.
+#
+# DISCRIMINATION: resolve reload priorities from runningTree instead of
+# candidateTree, drop routing stagger on TxCoordinator, or force static into
+# every transaction; event order, duration-ms, or the static absence check fails.
+
+option=needs-linux
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture reload/live-commit-custom-distance-order $PORT $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: live commit applied custom distance order isis(15) -> ospf(30) -> bgp(50) with stagger and skipped unchanged static
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

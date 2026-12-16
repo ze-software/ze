@@ -235,17 +235,21 @@ func registerISIS() {
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.
 		Dependencies: []string{"sysctl", policy.PluginName},
+		// Order IS-IS after the interface plugin when both are selected so
+		// logical interfaces and devices are present before IS-IS activates.
+		StartAfter: []string{"interface"},
 		// IS-IS's routes reach forwarding only through the writer of the data
 		// plane `interface { backend }` selects (fib-kernel on kernel, fib-vpp
 		// on VPP), so the engine resolves and loads that writer. Naming
 		// fib-kernel here would load the kernel writer on a VPP deployment.
-		NeedsDataPlane: true,
-		RFCs:           []string{"1195", "5301", "5303", "5305", "5308", "5310"},
-		Sends:          isisSends(),
-		Receives:       isisReceives(),
-		RunEngine:      runISISEngine,
-		Commands:       commandDecls(),
-		Pipes:          pipeDecls(),
+		NeedsDataPlane:  true,
+		RoutingDistance: registry.RoutingDistanceDecl{Key: componentName},
+		RFCs:            []string{"1195", "5301", "5303", "5305", "5308", "5310"},
+		Sends:           isisSends(),
+		Receives:        isisReceives(),
+		RunEngine:       runISISEngine,
+		Commands:        commandDecls(),
+		Pipes:           pipeDecls(),
 		// The component and its transport share one logger. The transport's
 		// own default discards, so without this its warnings (a circuit whose
 		// receive path ended among them) never reach the daemon log. One
@@ -539,9 +543,9 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 		return e.drain(drainCtx, input)
 	})
 
-	// OnStarted: open a circuit per enabled interface via the spec-isis-3
-	// transport and launch the per-circuit workers (AC-1). A config with
-	// no NET leaves the engine idle (like LDP with no lsr-id).
+	// OnStarted wires non-activating dependency, event, and redistribution
+	// plumbing after Stage 5 ready. Circuit and raw L2 socket activation waits
+	// for OnRoutingActivate so protocols start in ascending rib/distance order.
 	p.OnStarted(func(_ context.Context) error {
 		e := ensureInitialized()
 		e.startBGPLS()
@@ -576,10 +580,17 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 			redistReplayUnsub()
 		}
 		redistReplayUnsub = source.SubscribeReplay()
-		cfgMu.Unlock()
-
-		cfgMu.Lock()
 		redistConsumer = consumer
+		cfgMu.Unlock()
+		return nil
+	})
+
+	// OnRoutingActivate opens a circuit per enabled interface via the spec-isis-3
+	// transport and launches per-circuit workers in ascending rib/distance order.
+	// A config with no NET leaves the engine idle (like LDP with no lsr-id).
+	p.OnRoutingActivate(func(_ context.Context) error {
+		e := ensureInitialized()
+		cfgMu.Lock()
 		started = true
 		cfg := activeCfg.cfg
 		cfgMu.Unlock()
@@ -616,14 +627,15 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{configRoot, policy.RootName},
-		VerifyBudget: 1,
-		ApplyBudget:  1,
-		DrainBudget:  isisDrainBudgetSeconds,
-		Commands:     commandDecls(),
-		Pipes:        pipeDecls(),
-		Sends:        isisSends(),
-		Receives:     isisReceives(),
+		WantsConfig:        []string{configRoot, policy.RootName},
+		RoutingDistanceKey: componentName,
+		VerifyBudget:       1,
+		ApplyBudget:        1,
+		DrainBudget:        isisDrainBudgetSeconds,
+		Commands:           commandDecls(),
+		Pipes:              pipeDecls(),
+		Sends:              isisSends(),
+		Receives:           isisReceives(),
 	})
 	if err != nil {
 		log.Error("isis engine failed", "error", err)

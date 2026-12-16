@@ -1,23 +1,24 @@
 // Design: docs/architecture/hub-architecture.md -- infrastructure server setup
 //
-// The ssh compile-out seam. Always-on daemon-startup code (infraSetup, the
-// no-bgp{} path in main.go) builds AAA/authorization/accounting and then, if an
-// ssh implementation is registered, builds and wires the ssh server THROUGH
-// this seam -- never importing internal/component/ssh directly. The seam
-// carries only generic infra types (infra.HookParams, AAA, audit); the opaque
-// sshServer handle hides *zessh.Server. When ze_ssh is compiled out, the seam
-// vars stay nil, ssh is never built, and the ssh package is dropped. The
-// looking-glass seam was the pilot for this shape and uses the same one.
+// The ssh compile-out seam. Always-on daemon-startup code (setupHubManagement
+// in infra_setup.go) builds AAA/authorization/accounting and then, if an ssh
+// implementation is registered, builds and wires the ssh server THROUGH this
+// seam -- never importing internal/component/ssh directly. The seam carries
+// only generic infra types (AAA, audit, storage, plugin server); the opaque
+// sshServer handle hides *zessh.Server. When ze_ssh is compiled out, sshBuild
+// stays nil, ssh is never built, and the ssh package is dropped.
 
 package hub
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
-
-	"github.com/ze-software/ze/internal/component/config/infra"
+	"sync"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -33,47 +34,83 @@ type sshServer interface {
 	Stop(context.Context) error
 }
 
-// sshBuildInputs carries everything the gated ssh builder needs to construct
-// and start the server. Generic types only -- no zessh.
+// hubReactorCallbacks holds optional protocol-reactor callbacks attached after
+// Stage 2 SSH startup (e.g., BGP login warnings and response formatting). SSH
+// reads through this pointer lazily per session/command so Stage 2 SSH startup
+// never waits for any routing protocol and never restarts when BGP starts,
+// reloads, or stops.
+type hubReactorCallbacks struct {
+	mu                   sync.RWMutex
+	collectLoginWarnings func(plugin.ReactorIntrospector) []infra.LoginWarning
+	formatResponseData   func(any) string
+}
+
+// Attach installs protocol-reactor callbacks on the shared hub callback holder.
+// Nil arguments leave the corresponding callback unset or unchanged.
+func (c *hubReactorCallbacks) Attach(
+	collectLoginWarnings func(plugin.ReactorIntrospector) []infra.LoginWarning,
+	formatResponseData func(any) string,
+) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if collectLoginWarnings != nil {
+		c.collectLoginWarnings = collectLoginWarnings
+	}
+	if formatResponseData != nil {
+		c.formatResponseData = formatResponseData
+	}
+	c.mu.Unlock()
+}
+
+// CollectLoginWarnings invokes the attached reactor login-warning collector,
+// returning nil when no reactor collector is attached.
+func (c *hubReactorCallbacks) CollectLoginWarnings(rl plugin.ReactorIntrospector) []infra.LoginWarning {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	fn := c.collectLoginWarnings
+	c.mu.RUnlock()
+	// refuse-by-default: guards SSH login banner -- no reactor callback attached means zero protocol-sourced login warnings
+	if fn == nil {
+		return nil
+	}
+	return fn(rl)
+}
+
+// FormatResponseData formats a command response Data payload using the attached
+// reactor formatter when present, falling back to indented JSON encoding.
+func (c *hubReactorCallbacks) FormatResponseData(data any) string {
+	if c != nil {
+		c.mu.RLock()
+		fn := c.formatResponseData
+		c.mu.RUnlock()
+		if fn != nil {
+			return fn(data)
+		}
+	}
+	if data == nil {
+		return ""
+	}
+	b, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return fmt.Sprintf("%v", data)
+	}
+	return string(b)
+}
+
+// sshBuildInputs carries everything the unified gated ssh builder needs to
+// construct, wire, and start the hub-owned SSH server at Stage 2. Generic types
+// only -- no zessh.
 type sshBuildInputs struct {
 	Config infra.SSHExtractedConfig
 	Users  []aaa.UserCredential
-	// UsersFunc is the running-config credential source (liveLocalUsers in
-	// main_servers.go). Public-key authentication answers from it, so a user a
-	// reload removed loses their key access without a daemon restart. It
+	// UsersFunc is the running-config credential source (liveAcceptedLocalUsers
+	// in aaa_lifecycle.go). Public-key authentication answers from it, so a user
+	// a reload removed loses their key access without a daemon restart. It
 	// REPLACES Users at the server rather than adding to it.
-	UsersFunc     func() ([]aaa.UserCredential, error)
-	Authenticator aaa.Authenticator
-	Authorizer    aaa.Authorizer
-	Recorder      audit.Recorder
-	EphemeralFile string
-	Params        infra.HookParams
-	ConfigOwner   *configMutationOwner
-	SourceAccess  *sourceaccess.Policy
-	Log           *slog.Logger
-}
-
-// sshWireInputs carries the inputs for the post-start setter wiring (command
-// executors, monitor and login warnings). The gated wire
-// step re-derives the dispatcher and api server from the reactor/params.
-//
-// Reactor is the reactor-free infra.ReactorHandle, not *reactor.Reactor: this
-// file is always-on, so naming the BGP type here would pin internal/component/bgp
-// into every binary and defeat //go:build ze_bgp.
-type sshWireInputs struct {
-	Reactor infra.ReactorHandle
-	Params  infra.HookParams
-}
-
-// sshStandaloneInputs carries the inputs for the no-bgp{} startup path
-// (main.go): an ssh-only daemon (e.g. a gokrazy appliance with just an
-// environment{} block) that wires a session model + a simple dispatch executor
-// and starts the server. The AAA bundle is built always-on by the caller (it
-// may also serve MCP/API); only the resolved authenticator crosses the seam.
-type sshStandaloneInputs struct {
-	Config infra.SSHExtractedConfig
-	Users  []aaa.UserCredential
-	// UsersFunc is the running-config credential source, as in sshBuildInputs.
 	UsersFunc     func() ([]aaa.UserCredential, error)
 	Authenticator aaa.Authenticator
 	Authorizer    aaa.Authorizer
@@ -82,30 +119,14 @@ type sshStandaloneInputs struct {
 	Storage       storage.Storage
 	ConfigPath    string
 	EphemeralFile string
-	Dispatch      plugin.CommandDispatcher
-	// APIServer owns the dispatcher Dispatch runs on. Interactive live
-	// views need it to authorize and account the line before opening.
-	APIServer    *pluginserver.Server
-	ConfigOwner  *configMutationOwner
-	SourceAccess *sourceaccess.Policy
-	Log          *slog.Logger
-	// Migrator receives the started server, so a reload that changes the SSH
-	// listener list moves it. Nil leaves the server out of the migration.
-	Migrator *listenerMigrator
+	APIServer     *pluginserver.Server
+	Callbacks     *hubReactorCallbacks
+	ConfigOwner   *configMutationOwner
+	SourceAccess  *sourceaccess.Policy
+	Log           *slog.Logger
 }
 
-// sshBuild builds and starts the ssh server, returning a handle (or nil if ssh
-// is not configured / failed to start). Set by register_ssh.go under
-// //go:build ze_ssh; nil when ssh is compiled out. Inputs are passed by pointer
-// (the struct embeds the heavy infra.HookParams).
+// sshBuild builds, wires, and starts the hub-owned ssh server, returning a
+// handle (or nil if ssh is not configured / failed to start). Set by
+// register_ssh.go under //go:build ze_ssh; nil when ssh is compiled out.
 var sshBuild func(in *sshBuildInputs) sshServer
-
-// sshWirePostStart wires the ssh command executors and lifecycle callbacks onto
-// a built server, inside the reactor's post-start callback. Set alongside
-// sshBuild; nil when ssh is compiled out.
-var sshWirePostStart func(srv sshServer, in *sshWireInputs)
-
-// sshBuildStandalone builds + wires + starts ssh for the no-bgp{} path and
-// returns a shutdown func (nil if ssh did not start). Set alongside sshBuild;
-// nil when ssh is compiled out.
-var sshBuildStandalone func(in *sshStandaloneInputs) func()

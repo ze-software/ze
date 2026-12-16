@@ -332,6 +332,9 @@ func TestRunStaticInertOnStage1Abort(t *testing.T) {
 		}
 		waitStage(ready, "ready")
 
+		if _, err := mux.CallRPC(ctx, rpc.MethodRoutingActivate, struct{}{}); err != nil {
+			t.Fatalf("routing-activate failed: %v", err)
+		}
 		if _, err := mux.CallRPC(ctx, cbPostStartupMethod, struct{}{}); err != nil {
 			t.Fatalf("post-startup failed: %v", err)
 		}

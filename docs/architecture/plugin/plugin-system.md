@@ -41,10 +41,10 @@ way: `AddConfigRead` returns the sealed error naming the plugin and the root,
 `RegisterDataPlaneFeature` returns the sealed error naming the feature and its
 config path, and `RegisterBuiltinFamilies`, `AddRPCHandlers`, `RegisterSessionFact`,
 `RegisterDoctorPlatforms`, `RecordSetup`, `RegisterReactorFactory`,
-`SetPacketDecoder`, `SetRIBDumpCallback`, `SetMRTMessageCallback`,
-`SetMRTPeerCallback` and `SetFilterDeclarationCheck`, which return nothing,
-panic with a `BUG:` message naming the function. A refused call writes
-nothing. The setters the daemon calls while it starts (`SetEventBus`,
+`RegisterRoutingDistanceResolver`, `SetPacketDecoder`, `SetRIBDumpCallback`,
+`SetMRTMessageCallback`, `SetMRTPeerCallback` and `SetFilterDeclarationCheck`,
+which return nothing, panic with a `BUG:` message naming the function. A refused
+call writes nothing. The setters the daemon calls while it starts (`SetEventBus`,
 `SetPluginServer`, `SetMetricsRegistry`, `InjectPluginMetrics`, the
 `SetRuntime*` seams, `SetPeerDeclarationsChanged`, `SetNTPSyncProvider`,
 `RunBootEffects`) are runtime seams and stay callable; each says so in its
@@ -162,6 +162,8 @@ Optional metadata:
 | `OptionalDependencies` | `[]string` | Plugin names the owner uses when present. A missing name is skipped in silence. A name a single-provider `ConfigNeeds` entry lists is pulled only when the config holds that need; a name only a need of several providers lists is never pulled; any other is pulled whenever it is registered |
 | `ConfigNeeds` | `[]ConfigNeed` | Config values of the owner's that need one of its `OptionalDependencies`. Each need names a leaf `Path` as the operator writes it, the `Value` that needs a provider (or `registry.AnyValue` to match any present value on the leaf or leaf-list), and the `Providers`, any one of which meets it. `Register` refuses a need with an empty path or path element, no value, no provider, or a provider outside `OptionalDependencies`, naming the plugin. An edge plugin may also attach a need to an existing owner via `registry.AddConfigNeed` from `init()` (used by `address-group` to attach `policy/address-group/*/url` and `policy/address-group/*/dns` with `registry.AnyValue` so static `cidr`-only policy configs never auto-load `address-group`). The config component judges the needs at load (`LoadConfig`) and at validate and commit (`VerifyPluginConfigMapTransition`) through one check, `refuseAbsentOptionalProviders`. A need holds when the leaf at `Path`, reached through containers in the `ToPluginMap` form, carries `Value` (a leaf-list holds it when `Value` is a member; `registry.AnyValue` holds when the leaf or leaf-list is present and non-empty); an absent node or a node of another shape means it does not hold. A path crosses a YANG list by following the list keyword with `registry.AnyEntry` (`*`), and then holds when any entry carries `Value` at the rest of the path; the refusal names each such entry (`bgp ls-export domain core source isis`). `Register` refuses `*` as the first or last element, and each owner's `TestConfigNeedPathsExistInSchema` (`configneedtest.PathFault`) refuses a list not followed by it. A held need whose providers are none of them registered in this build is refused with `ErrAbsentOptionalProvider`, naming the setting and the build tag of each provider (see `feature-gates.md`, "Naming a plugin the build left out"). The verdict is about the build only, never whether a provider is configured. The same evaluator, `config.ConfigNeedHolds`, decides the pull: `ResolveDependencies` pulls the provider of a need that names one provider only when the config holds that need. A need that names several providers names alternatives and pulls none of them, even when it holds: the source the operator configured loads from its own config root (`ConfigNeed.PullsProvider`, see Dependencies). Flow export declares one: `flow-export enrichment bgp` set to `true` needs `bgp-rib`; the BGP-LS exporter declares `bgp ls-export domain * source` set to `isis` or `ospf`, needing that IGP |
 | `StartAfter` | `[]string` | Order-only prerequisites when both plugins are selected. Never auto-loads a plugin |
+| `ApplyStage` | `ApplyStage` | Boot partition stage (`ApplyStageDefault` or `ApplyStageInterface`). Plugins marked `ApplyStageInterface` (`interface`, `iface-dhcp`) and their transitive dependencies handshake in Boot Stage 1 before hub Stage 2 `OnManagementReady` starts AAA and SSH |
+| `RoutingDistance` | `RoutingDistanceDecl` | Declares this plugin as a routing protocol ordered by configured `rib distance` (`Key` for static keys like `"ospf"`, `"isis"`, `"static"`, `"rsvp-te"`, or `ResolveKey` for config-dependent keys like BGP's `"ebgp"` vs `"ibgp"`). Key and `ResolveKey` are mutually exclusive. Compiled-in plugins with config-dependent distance register a resolver via `RegisterRoutingDistanceResolver` in `init()` (read through `GetRoutingDistanceResolver`). External plugins declare a static `routing-distance-key` at Stage 1 |
 | `Sends` | `[]rpc.MessageSendDecl` | Bus messages (events and `cli:` command prefixes) this participant sends by default, replacing the deleted lazy `EventTypes`/`SendTypes` declarations |
 | `Receives` | `[]rpc.MessageReceiveDecl` | Bus messages this participant receives by default (with optional default source and tag filters). An absent sender leaves a reception dormant and named by `\| implied` and `show doctor` (custom event/send token auto-load is deleted) |
 | `Claims` | `[]string` | Exclusive runtime roles this plugin takes over from another plugin's default |
@@ -189,6 +191,7 @@ Optional metadata:
 | `SupportsCapa` | `bool` | The plugin decodes capabilities from the CLI |
 
 <!-- source: internal/component/config/dataplane_start_exclude.go -- leavesOutBootHolder -->
+<!-- source: internal/component/plugin/registry/apply_order.go -- ApplyStage, ApplyStageInterface, RoutingDistanceDecl, RegisterRoutingDistanceResolver, GetRoutingDistanceResolver, validateApplyOrderDecl -->
 <!-- source: internal/component/policy/register.go -- init -->
 <!-- source: internal/component/policy/address_holds_boot_test.go -- TestPolicyRegistrationHoldsBoot -->
 
@@ -814,13 +817,34 @@ displaced writer has unsubscribed.
 | Callback | What belongs in it |
 |----------|--------------------|
 | `OnStarted(fn)` | Local setup: long-lived goroutines, subscriptions, per-plugin state; return only when the initialized resources are usable |
+| `OnRoutingActivate(fn)` | Deferred routing protocol activation (starting BGP peers, opening OSPF or IS-IS sockets, installing static startup routes, opening RSVP-TE transport). Runs after Stage 2 management is ready and Stage 3 handshakes finish, ordered by ascending `rib distance` with a one-second start-to-start stagger across protocols |
 | `OnAllPluginsReady(fn)` | Any `DispatchCommand` that targets another plugin's command at startup. The callback fires through the event loop once the dispatcher command registry is frozen, so cross-plugin dispatch resolves, and in the daemon once every engine subsystem has started, so a subsystem's command answers (`docs/architecture/hub-architecture.md`, "Startup Sequence") |
 
 `bgp-rpki` is the reference. Its `adj-rib-in enable-validation` dispatch runs
 from `OnAllPluginsReady`. From `OnStarted` it can run before `bgp-adj-rib-in`
 loads and fail with "unknown command".
 
+### Boot stage partitioning and routing activation
+
+At boot, `partitionBootStages` splits selected plugins into Stage 1
+(`ApplyStageInterface` plugins and their transitive prerequisites) and Stage 3
+(all other plugins). After Stage 1 completes, the server invokes its Stage 2
+`OnManagementReady` callback so the hub configures AAA and binds SSH before any
+routing protocol activates.
+
+Once Stage 3 handshakes complete, `activateBootRoutingPlugins` resolves each
+routing plugin's `rib distance` and invokes `SendRoutingActivate`
+(`OnRoutingActivate`) in ascending `(distance, name)` order with a one-second
+start-to-start stagger. Reload-added routing plugins use `activateRoutingNames`
+with the same stagger. A restarted plugin (`restartHandshake`) receives
+`SendRoutingActivate` immediately with zero stagger once boot routing
+activation has started. This callback replaces the retired single-slot
+`Coordinator.OnPostStartup` hook.
+
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- OnAllPluginsReady dispatch -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- partitionBootStages, activateBootRoutingPlugins, activateRoutingNames, activateRoutingProcesses -->
+<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
+<!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
 
 ## Exclusive role claims
 
@@ -1163,6 +1187,7 @@ a hook for a feature a third-party external plugin must also reach:
 |------|------------------|------------------------------|
 | `PeerUpBarrier` | Yes (`registry.RequiresPeerUpBarrier` reads the compiled registry; Stage 1 has no field for it) | None (`internal/component/plugin/registry/registry.go`, `pkg/plugin/rpc/types.go`) |
 | `SignalsSessionReady` | No | Stage 1 `signals-session-ready`, recorded via `registry.SetRuntimeSessionReady` |
+| `RoutingDistance` / `OnRoutingActivate` | No (`ResolveKey` is compiled-in, and static keys work across processes) | Stage 1 `routing-distance-key` and `defer-routing-activate`, callback `ze-plugin-callback:routing-activate` (`OnRoutingActivate`) |
 | `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, and other `InProcess*` fields | Fast path only | External plugins answer the same operations over RPC (`OnDecodeNLRI`, `OnEncodeNLRI`) |
 
 <!-- source: internal/component/plugin/registry/registry.go -- Registration, RequiresPeerUpBarrier, SetRuntimeSessionReady -->

@@ -450,6 +450,23 @@ module ze-plugin-engine {
                 ze:help "Declare acknowledged event settlement";
                 description "Derived from SDK OnEventSettlement registration. After event application, the engine can await asynchronous downstream work on a separate bounded worker.";
             }
+            leaf routing-distance-key {
+                type string {
+                    length "1..64";
+                    pattern '[a-z][a-z0-9-]*';
+                }
+                ze:help "Configured rib/distance leaf ordering this routing protocol.";
+                description "Optional leaf name under rib/distance used to order this plugin's routing configuration apply relative to other routing protocols.";
+            }
+            leaf defer-routing-activate {
+                type boolean;
+                default false;
+                must ". = 'false' or ../routing-distance-key" {
+                    error-message "defer-routing-activate requires routing-distance-key";
+                }
+                ze:help "Defer initial routing activation until routing-activate callback.";
+                description "When true, the plugin defers opening neighbor sockets, circuits, or installing initial routes until the engine delivers ze-plugin-callback:routing-activate in ascending rib/distance order. Requires routing-distance-key to be set.";
+            }
             list dissemination {
                 key "namespace role";
                 ze:help "Declare peer output roles and required grants";

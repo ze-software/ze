@@ -85,6 +85,13 @@ type Registration struct {
 	// are selected for startup. It never loads a plugin, unlike either kind
 	// of dependency. Cycles among selected plugins are still refused.
 	StartAfter []string
+	// ApplyStage classifies when this plugin's configuration is applied during
+	// boot and recovery relative to hub-owned management (AAA and SSH).
+	ApplyStage ApplyStage
+	// RoutingDistance declares this plugin's rib/distance key (static or
+	// dynamically resolved from the config tree) for ascending distance-ordered
+	// routing apply sequencing.
+	RoutingDistance RoutingDistanceDecl
 	// ParticipantNodes declares the YANG schema nodes whose configured entries
 	// are participants of this plugin's kind on the message bus. Empty means
 	// the plugin is a single endpoint participant under /bus/endpoint/<name>.
@@ -742,6 +749,9 @@ func Register(reg Registration) error { //nolint:gocritic // hugeParam: Registra
 		}
 	}
 	if err := validateDataPlaneDecl(&reg); err != nil {
+		return err
+	}
+	if err := validateApplyOrderDecl(&reg); err != nil {
 		return err
 	}
 

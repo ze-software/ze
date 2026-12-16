@@ -221,7 +221,7 @@ func TestBuildTxInputsSplitsOwnedFromReadRoots(t *testing.T) {
 	joinConfigReads(reg, []string{"bfd"})
 	proc.SetRegistration(reg)
 
-	participants, _, _, err := buildTxInputs([]affectedPlugin{{proc: proc}}, &config.ConfigDiff{})
+	participants, _, _, err := buildTxInputs([]affectedPlugin{{proc: proc}}, &config.ConfigDiff{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

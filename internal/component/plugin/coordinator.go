@@ -28,11 +28,10 @@ var ErrNoReactor = errors.New("no reactor loaded")
 //
 // Created by the hub at startup. Safe for concurrent use.
 type Coordinator struct {
-	mu          sync.RWMutex
-	configTree  map[string]any
-	reactors    map[string]any        // named protocol reactors (e.g., "bgp", "ospf")
-	bootstrap   registry.BGPBootstrap // config-load state handed to the BGP reactor factory
-	postStartup func() error          // called by SignalPluginStartupComplete (e.g., start peers)
+	mu         sync.RWMutex
+	configTree map[string]any
+	reactors   map[string]any        // named protocol reactors (e.g., "bgp", "ospf")
+	bootstrap  registry.BGPBootstrap // config-load state handed to the BGP reactor factory
 
 	// cacheConsumers records every live cache-consumer declaration: plugin name
 	// to its ack ordering (true = unordered). A config-path plugin declares this
@@ -164,7 +163,6 @@ func (c *Coordinator) DetachReactor(expected any) error {
 	}
 	c.configTree = lifecycle.GetConfigTree()
 	delete(c.reactors, "bgp")
-	c.postStartup = nil
 	return nil
 }
 
@@ -434,36 +432,13 @@ func (c *Coordinator) AddAPIProcessCount(count int) {
 	}
 }
 
-// SignalPluginStartupComplete signals that all plugin phases are done, then
-// runs the post-startup callback. Its error is the reactor's or the
-// callback's refusal of the config the daemon loaded: the plugin server makes
-// it the startup error, so the daemon exits with it rather than running with
-// no peer started. Without a reactor or a callback there is nothing to refuse.
+// SignalPluginStartupComplete signals to the attached protocol reactor that
+// all plugin startup phases have finished.
 func (c *Coordinator) SignalPluginStartupComplete() error {
 	if r := c.getReactor(); r != nil {
-		if err := r.SignalPluginStartupComplete(); err != nil {
-			return err
-		}
+		return r.SignalPluginStartupComplete()
 	}
-	c.mu.RLock()
-	fn := c.postStartup
-	c.mu.RUnlock()
-	// refuse-by-default: guards OnPostStartup -- no callback registered means no protocol deferred work to startup
-	if fn == nil {
-		return nil
-	}
-	return fn()
-}
-
-// OnPostStartup registers a callback invoked when all plugin startup phases
-// complete (after SignalPluginStartupComplete). Used by protocol reactors
-// to defer peer/neighbor establishment until plugins finish their handshake.
-// A non-nil error refuses the loaded config: SignalPluginStartupComplete
-// returns it, and at boot the daemon exits with it.
-func (c *Coordinator) OnPostStartup(fn func() error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.postStartup = fn
+	return nil
 }
 
 // SignalPeerAPIReady signals that a peer-specific API initialization is complete. No-op without reactor.

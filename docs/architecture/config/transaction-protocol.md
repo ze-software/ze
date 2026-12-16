@@ -596,9 +596,10 @@ apply deadline is computed.
 
 Plugins estimate only their own work, and the engine adds those estimates up:
 
-- Total deadline = `sum_p(budget(p))` over the participants of this transaction
+- Base apply deadline = `sum_p(budget(p))` over the participants of this transaction (`computeBaseApplyDeadline`)
 - A participant that declares no budget adds nothing
 - A participant set that declares nothing at all takes a 30-second default
+- Total apply deadline = base apply deadline + `RoutingStaggerAllowance` (`computeApplyDeadline`), which adds `(routingOwners - 1) * routingStagger` for distinct routing participants with diffs
 
 The sum is what a phase can cost, because a phase reaches its participants one
 at a time. An engine handler runs inside the emitter's goroutine and the bridge
@@ -607,15 +608,18 @@ the plugin has answered. The ordered path then applies one node at a time, and
 every node carries the one absolute instant the phase computed, which the
 bridge turns into each RPC's context deadline.
 
-Example: bgp (10s), rib (5s) and fib-kernel (3s) apply in turn, so the deadline
-is 18s. A deadline of `max(10, 5, 3)` would abort the transaction while
-fib-kernel was still applying correctly.
+Example: bgp (10s), rib (5s) and fib-kernel (3s) apply in turn, so the base
+apply deadline is 18s. A deadline of `max(10, 5, 3)` would abort the transaction
+while fib-kernel was still applying correctly. When two routing protocols both
+have diffs under the default one-second stagger, `RoutingStaggerAllowance` adds
+1s so the stagger never steals time from plugin execution.
 
 The cost of the sum is the time a hung plugin takes to be noticed, and it grows
 with the participant count. That is the trade the engine takes: a late abort of
 a broken reload, against a false abort of a working one. The rollback deadline
-is three times the apply deadline, so it grew with the sum
-(`computeRollbackDeadline`).
+(`computeRollbackDeadline`) is three times the unstaggered base apply deadline
+(90s default) because rollback runs with zero stagger.
+<!-- source: internal/component/config/transaction/orchestrator_budget.go -- RoutingStaggerAllowance, computeBaseApplyDeadline, computeApplyDeadline, computeRollbackDeadline -->
 
 Every participant is in the sum, including one that joined with no diff. A
 plugin that declares a decomposition joins every reload
@@ -1651,19 +1655,18 @@ named by a per-peer operation, carries no `reconcile-peers`.
 <!-- source: internal/component/bgp/reactor/operation.go -- ApplyConfigOperation -->
 <!-- source: internal/core/bgp/configop/configop.go -- ReconcilePeers -->
 
-Components that do not register a decomposer (DNS, telemetry, DHCP) are each
-one coarse node. The node is placed after the addresses and interfaces the
-commit adds, and before the first operation that creates or modifies something
-which binds them, which is the gap between phase 4 and phase 5 of the
-requirement (`apply-ordering.md`). An operation that declares no resource kind
-counts as addressing, so the coarse nodes wait for it: the engine cannot
-establish what such an operation does, and the requirement's fail-safe stops
-and restarts rather than guesses. Two coarse nodes are ordered against each
-other by participant name, because nothing else orders them and the applied
-order must be the same on every run. Each is ordered against the operations the
-other roots emit, and not within itself. No code change is needed in those
-components.
-<!-- source: internal/component/config/transaction/solver.go -- placeSectionNodes, sectionNodePosition -->
+Components that do not register a decomposer (DNS, telemetry, DHCP, OSPF, IS-IS,
+static, RSVP-TE) are each one coarse node. Each `Participant` can declare
+`IsRouting` and `RoutingPriority` (populated from `rib distance` by the server's
+`buildTxInputs`, checked with `HasRoutingPriority`). `placeZone3Nodes` places
+non-routing coarse nodes and decomposed starts in Phase 5a once Zone 2 address
+operations complete, ordered by participant name. It then places Phase 5b routing nodes
+grouped by owner in ascending `(RoutingPriority, ownerName)` order. An operation
+that declares no resource kind counts as addressing, so Zone 3 nodes wait for
+it. Each coarse node is ordered against the operations the other roots emit,
+and not within itself.
+<!-- source: internal/component/config/transaction/orchestrator.go -- Participant, Participant.HasRoutingPriority -->
+<!-- source: internal/component/config/transaction/solver.go -- RoutingPrioritiesFromParticipants, TopologicalSortWithPriorities, placeZone3Nodes, verifyEdgeOrder, sectionNodePosition -->
 
 ### Graph construction and topological sort
 
@@ -1675,9 +1678,36 @@ and the resource relation holds. It then pairs every `Produces` entry with every
 for. Duplicate edges (same from/to pair) are suppressed, whichever way produced
 them.
 
-`TopologicalSort` (in `solver.go`) runs Kahn's algorithm on the graph. If all
-operations are emitted, the sort is complete. If some operations remain, the
-graph holds a cycle and the transaction aborts with `ErrOperationCycle`.
+`TopologicalSortWithPriorities` (and `TopologicalSort` when no routing
+priorities apply, in `solver.go`) runs Kahn's algorithm on the graph, places
+Zone 3 nodes into Phase 5a and Phase 5b, and validates edges with
+`verifyEdgeOrder`. If all operations are emitted, the sort is complete. If some
+operations remain, the graph holds a cycle and the transaction aborts with
+`ErrOperationCycle`.
+
+#### Zone 2 to Zone 3 management hook and Phase 5b routing stagger
+
+`ManagementBoundaryIndex` computes the exact index after all Zone 1 stops and
+Zone 2 addressing operations and before the first Zone 3 node. During
+`OperationExecutor.Execute`, when the coordinator configured a
+`ManagementApplyHook` (`TxCoordinator.SetManagementApplyHook`), the executor
+invokes that hook once at `ManagementBoundaryIndex`. If the hook succeeds, it
+returns an optional undo callback that the executor preserves on
+`TxResult.ManagementUndo` so reload publication failure can also revert
+management state. If the hook fails, the transaction rolls back Zone 1 and
+Zone 2 immediately and skips every Zone 3 node.
+
+Once execution enters Phase 5b (`RoutingBoundaryIndex` and onward),
+`OperationExecutor.Execute` spaces distinct routing owners by
+`DefaultRoutingStagger` (1 second, configurable through `SetRoutingStagger` and
+timed through `clock.Clock` via `SetClock`). The first routing owner starts
+immediately. Each subsequent distinct owner waits only for the remaining part
+of the stagger interval measured from the previous owner's start timestamp.
+Multiple operations belonging to the same routing owner incur zero intra-owner
+stagger.
+<!-- source: internal/component/config/transaction/orchestrator.go -- TxCoordinator.SetManagementApplyHook, TxCoordinator.SetClock, TxCoordinator.SetRoutingStagger, TxResult -->
+<!-- source: internal/component/config/transaction/solver.go -- ManagementBoundaryIndex, RoutingBoundaryIndex -->
+<!-- source: internal/component/config/transaction/executor.go -- DefaultRoutingStagger, ManagementApplyHook, OperationExecutor.Execute, OperationExecutor.ManagementUndo, waitRoutingStagger -->
 
 #### Cycle detection
 
@@ -1770,27 +1800,29 @@ context of the execution order.
 
 ### Rollback ordering
 
-When an operation apply or settlement fails, the executor rolls back all
-previously applied operations in reverse order:
+When an operation apply, management hook, or settlement fails, the executor
+rolls back all previously applied changes in reverse order with zero stagger:
 
-1. **Per-operation reverse rollback.** For each applied operation, starting from
-   the most recent, the executor emits
-   `(config, operation-rollback-<owner>)` with that single operation. The owner
-   undoes it and responds with `operation-rollback-ok` or
-   `operation-rollback-failed`.
+1. **Per-operation reverse rollback and management undo.** Starting from the
+   most recent applied operation, `rollbackApplied` undoes Zone 3 decomposed
+   operations, invokes the management hook undo callback at the Zone 2 to
+   Zone 3 boundary if the hook succeeded, and then undoes Zone 1 and Zone 2
+   operations. For each decomposed operation, the executor emits
+   `(config, operation-rollback-<owner>)` and waits for `operation-rollback-ok`
+   or `operation-rollback-failed`.
 
 2. **Broadcast full-config rollback.** After per-operation rollback completes,
    the orchestrator emits the standard `(config, rollback)` broadcast (section 2,
-   Phase 3) so that all transaction participants can undo via their journals.
-   This is what undoes a coarse node: its owner applied a section and answers
-   `config-rollback`, so the executor emits no per-operation rollback for it.
+   Phase 3) so that all transaction participants can undo through their
+   journals. This undoes coarse section nodes.
 
 3. **Reverse-tier ack collection.** Rollback acks are collected in reverse
-   dependency-tier order, exactly as described in section 2.
+   dependency-tier order, as described in section 2.
 
-This two-layer rollback ensures that operation-level changes are undone in the
-correct reverse dependency order before the broader journal-based rollback
-handles any remaining state.
+This rollback order ensures that routing and binder changes undo first,
+management changes revert ahead of Zone 2 address undo, and coarse journal
+rollbacks restore remaining state.
+<!-- source: internal/component/config/transaction/executor.go -- rollbackApplied -->
 
 ### Operation commit
 

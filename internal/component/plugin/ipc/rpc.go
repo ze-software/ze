@@ -325,6 +325,15 @@ func (pc *PluginConn) SendPostStartup(ctx context.Context) error {
 	return err
 }
 
+// SendRoutingActivate invokes ze-plugin-callback:routing-activate on the plugin
+// over whichever transport is active (DirectBridge for internal plugins,
+// MuxConn for external plugins). Returning an error indicates the plugin
+// refused activation or the transport failed.
+func (pc *PluginConn) SendRoutingActivate(ctx context.Context) error {
+	_, err := pc.CallRPC(ctx, rpc.MethodRoutingActivate, &rpc.RoutingActivateInput{})
+	return err
+}
+
 // --- Runtime RPCs ---
 
 // SendDeliverEvent sends a BGP event to the plugin via callback.

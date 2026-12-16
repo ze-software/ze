@@ -145,6 +145,14 @@ type PluginRegistration struct {
 	// It counts only with SignalsSessionReady and grants no peer permission.
 	FencesLiveForwards bool
 
+	// RoutingDistanceKey names the rib/distance leaf declared at Stage 1 for
+	// ascending administrative-distance apply ordering.
+	RoutingDistanceKey string
+
+	// DeferRoutingActivate reports that this plugin defers active routing
+	// engagement until the engine delivers rpc.MethodRoutingActivate.
+	DeferRoutingActivate bool
+
 	// FailurePolicy is what this plugin asked ze to do when it fails, declared
 	// in Stage 1. FailureUnspecified means the plugin declared nothing, and
 	// pluginFailurePolicy (server/failure_policy.go) is the one place that turns

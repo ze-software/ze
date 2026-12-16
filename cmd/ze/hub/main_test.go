@@ -67,7 +67,7 @@ func TestEphemeralDaemonStartsSSH(t *testing.T) {
 	// ssh is compile-out-able (//go:build ze_ssh). Under the default
 	// ze_core unit build ssh is absent, so the ephemeral ssh daemon cannot start;
 	// the ze_ssh build (TestBuildTags) runs this test fully. Not weakened coverage.
-	if sshBuildStandalone == nil {
+	if sshBuild == nil {
 		t.Skip("ssh compiled out (ze_ssh off): ephemeral ssh daemon is unavailable")
 	}
 	addrFile := filepath.Join(t.TempDir(), "ephemeral-ssh.addr")

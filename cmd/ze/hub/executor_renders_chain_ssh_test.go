@@ -6,7 +6,6 @@
 package hub
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
@@ -49,15 +47,11 @@ func TestSSHDaemonExecutorRendersResidualChain(t *testing.T) {
 		return plugin.NewResponse(plugin.StatusDone, rows), nil
 	}, "Read two fixture rows", pluginserver.RegisterOptions{ReadOnly: true}))
 
-	reactor := &lifecycleReactor{dispatcher: apiServer.Dispatcher()}
-	params := infra.HookParams{
-		Reactor:            reactor,
-		APIServer:          func() *pluginserver.Server { return apiServer },
-		FormatResponseData: func(any) string { return "formatted" },
-	}
+	var callbacks hubReactorCallbacks
+	callbacks.Attach(nil, func(any) string { return "formatted" })
 	sshSrv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)
-	sshWireImpl(sshSrv, &sshWireInputs{Reactor: reactor, Params: params})
+	wireSSHServer(sshSrv, apiServer, &callbacks)
 
 	executor := sshSrv.ExecutorForUser(t.Context(), "operator", "192.0.2.46:2200", sshRunAllowPolicy())
 	require.NotNil(t, executor)
@@ -75,27 +69,35 @@ func TestSSHDaemonExecutorRendersResidualChain(t *testing.T) {
 	assert.JSONEq(t, string(want), string(got), "the residual | count is the channel's to apply, never the dispatcher's")
 }
 
-// TestSSHStandaloneExecutorRendersResidualChain asks the same of the
-// standalone SSH server's exec executor (standaloneSSHExecutorFactory), the
-// one sshBuildStandaloneImpl installs: it must send the line as typed, under
-// the session's identity, as a caller that renders the residual chain.
-//
-// Method: the factory over a dispatcher that records the caller and the line.
-//
-// MUTATION: drop RendersResidualChain from the factory's CallerIdentity, or
-// send a line with the chain cut off; either assertion fails.
+// TestSSHStandaloneExecutorRendersResidualChain verifies that the unified SSH
+// executor (wireSSHServer) without any attached protocol reactor still sends
+// the typed line under the session's identity with RendersResidualChain=true.
 func TestSSHStandaloneExecutorRendersResidualChain(t *testing.T) {
-	const line = "show fixture ssh-standalone rows | count"
+	const path = "show fixture ssh-standalone rows"
+	const line = path + " | count"
+	apiServer, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(apiServer.Stop)
+	require.NoError(t, apiServer.StartWithContext(t.Context()))
 	var seen []plugin.CallerIdentity
-	var sent []string
-	dispatch := plugin.CommandDispatcher(func(_ context.Context, caller plugin.CallerIdentity, input string) (*plugin.Response, error) {
-		seen = append(seen, caller)
-		sent = append(sent, input)
+	require.NoError(t, apiServer.Dispatcher().RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		seen = append(seen, plugin.CallerIdentity{
+			Username:             ctx.Username,
+			RemoteAddr:           ctx.RemoteAddr,
+			Authorizer:           ctx.Authorizer,
+			RendersResidualChain: ctx.RendersResidualChain,
+		})
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"ok": true}), nil
-	})
+	}, "Read fixture standalone rows", pluginserver.RegisterOptions{ReadOnly: true}))
+
+	sshSrv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+	require.NoError(t, err)
+	wireSSHServer(sshSrv, apiServer, nil)
+
 	policy := sshRunAllowPolicy()
-	executor := standaloneSSHExecutorFactory(dispatch)(t.Context(), "operator", "192.0.2.47:2200", policy)
-	_, err := executor(line)
+	executor := sshSrv.ExecutorForUser(t.Context(), "operator", "192.0.2.47:2200", policy)
+	require.NotNil(t, executor)
+	_, err = executor(line)
 	require.NoError(t, err)
 
 	require.Len(t, seen, 1)
@@ -103,7 +105,6 @@ func TestSSHStandaloneExecutorRendersResidualChain(t *testing.T) {
 	assert.Equal(t, "operator", seen[0].Username)
 	assert.Equal(t, "192.0.2.47:2200", seen[0].RemoteAddr)
 	assert.Equal(t, policy, seen[0].Authorizer)
-	assert.Equal(t, []string{line}, sent, "the typed line, pipe chain included")
 }
 
 // sshRunAllowPolicy is a session policy that lets "operator" run every

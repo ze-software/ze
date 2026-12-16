@@ -240,7 +240,7 @@ Configuration changes go through two phases:
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| The hub selects standalone AAA and configured standalone SSH only when the configuration has no BGP block. | cmd/ze/hub/main.go runYANGConfig | verified: checked both branches guarded by hasBGPBlock | 2026-12-13 |
+| The hub owns Stage 2 AAA and SSH startup uniformly through `setupHubManagement` and `OnManagementReady`, regardless of whether BGP is configured. | cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/infra_setup.go setupHubManagement startHubManagement installHubAAADispatch | verified: traced Stage 2 management callback and removed BGP branch | 2026-12-16 |
 | A startup runner failure triggers manager cleanup. On success the engine starts its subsystems and releases the ready callback after the last one. | internal/component/plugin/manager/startup_runner.go startAll, internal/component/engine/engine.go Start, cmd/ze/hub/ready_announcement.go announceReadyAfterSubsystems | verified: traced the error and success paths from the runner to the engine callback | 2026-12-13 |
 | The plugin server calls `SpawnMore` on the phase before it waits at a tier barrier. | internal/component/plugin/server/startup.go runPluginPhaseWithin | verified: checked the call order before tier processing | 2026-12-13 |
 | Hard setup failures can name plugins that have no registration. | internal/component/plugin/registry/setup.go SetupResults HardSetupFailures | verified: compared the setup records with the registered names | 2026-12-13 |
@@ -302,6 +302,8 @@ rib {
 }
 ```
 
+<!-- source: internal/component/config/rib_distance.go -- ResolveRIBDistances -->
+<!-- source: internal/component/bgp/config/distance_key.go -- ResolveBGPDistanceKey -->
 <!-- source: internal/component/sysrib/sysrib.go -- parseAdminDistanceConfig -->
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
 
@@ -315,28 +317,45 @@ It does not guarantee arrival order. Keep the existing startup timeouts.
 
 ### Current implementation
 
-The current startup path still branches on the presence of a BGP block.
-With BGP configured, `CreateReactorFromTree` calls `infra.Run` to reach
-the hub's `infraSetup`. Without BGP the hub sets up standalone AAA and SSH.
-Both branches must converge on one hub-owned startup path to meet the
-order above.
-<!-- source: internal/component/bgp/config/loader_create.go -- CreateReactorFromTree -->
-<!-- source: cmd/ze/hub/infra_setup.go -- setupInfraHook, infraSetup -->
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+Boot runs one hub-owned management path regardless of whether BGP is configured.
+`runYANGConfig` calls `setupHubManagement`, which registers
+`hubManagementOwner.Start` as the plugin server's Stage 2 `OnManagementReady`
+callback. During Stage 2, `hubManagementOwner.Start` runs `startHubManagement`
+and installs live AAA dispatch through `installHubAAADispatch`. The former
+BGP-versus-standalone branching (`hasBGPBlock`, `sshBuildStandalone`, and
+`installNoBGPAAADispatch`) is deleted.
 
-The hub constructs the plugin server and binds its complete startup as the
-plugin manager's runner before Engine.Start. StartAll joins configuration,
-dependency tiers and any declared post-ready initialization; only then does
-the engine start registered subsystems. Ordinary handshake waits follow the
-tier's existing progress bound, and initialization honors the accepted apply
-allowance. There is no competing fixed thirty-second deadline around that
-runner. Cancellation still ends its manager lifetime.
-Note that `Coordinator.postStartup` (`internal/component/plugin/coordinator.go`,
-`OnPostStartup`) holds a single closure slot: BGP uses it to defer peer startup
-until plugin phases complete, so a second caller would overwrite BGP's callback.
+`runPluginStartup` partitions selected plugins with `partitionBootStages`:
+
+1. **Stage 1 (Interfaces):** Plugins declaring `ApplyStageInterface`
+   (`interface`, `iface-dhcp`) and their transitive dependencies handshake and
+   configure addresses first.
+2. **Stage 2 (Management):** `OnManagementReady` runs `startHubManagement`. It
+   builds AAA, enforces SSH source access control, and binds the SSH listener.
+   It does not wait for VPP firewall programming or routing protocols. SSH
+   lifetime binds strictly to the plugin server stop hook.
+3. **Stage 3 (Remaining plugins and staggered routing activation):** Remaining
+   plugins complete their 5-stage handshakes. Deferred routing protocols hold
+   active sessions and sockets behind `OnRoutingActivate`. Once handshakes
+   finish, `activateBootRoutingPlugins` resolves each protocol's `rib distance`
+   key and sends `routing-activate` in ascending `(distance, name)` order with
+   a one-second start-to-start stagger driven by `clock.Clock`.
+
+The narrowed `infraSetup` hook no longer constructs SSH or AAA. When a BGP
+reactor starts during Stage 3, `infraSetup` only attaches graceful-restart
+lifecycle callbacks, lazy login warnings, and response formatting through
+`hubManagementOwner.AttachReactor`.
+
+The hub binds plugin startup as the plugin manager's runner before
+`Engine.Start`. `startAll` joins all three boot stages before the engine starts
+registered subsystems. Single-slot `Coordinator.OnPostStartup` is retired. Every
+deferred routing protocol (BGP, OSPF, IS-IS, static, RSVP-TE) activates through
+the uniform `OnRoutingActivate` callback.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/infra_setup.go -- setupHubManagement, hubManagementOwner.Start, hubManagementOwner.AttachReactor, startHubManagement, installHubAAADispatch, infraSetup -->
+<!-- source: internal/component/plugin/server/startup.go -- runPluginStartup, signalStartupComplete -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- SetOnManagementReady, partitionBootStages, activateBootRoutingPlugins -->
 <!-- source: internal/component/plugin/manager/startup_runner.go -- startAll -->
-<!-- source: internal/component/plugin/coordinator.go -- Coordinator.OnPostStartup -->
 
 ### Build flavors
 
@@ -356,8 +375,11 @@ The repository defines five shipped build flavors in
 
 The boot order is:
 
-1. Every plugin phase runs, the registries freeze, and the reactor starts its
-   peers. The plugin startup is then complete, and `StartAll` returns.
+1. Stage 1 interface plugins configure addresses, Stage 2 `OnManagementReady`
+   starts hub AAA and SSH, Stage 3 remaining plugins handshake and freeze
+   registries, and `activateBootRoutingPlugins` activates routing protocols in
+   ascending `rib distance` order with a one-second start-to-start stagger.
+   `StartAll` then returns.
 2. The engine starts each registered subsystem, in registration order.
 3. The plugins are told that the daemon started: the `post-startup` callback,
    which a plugin handles in `OnAllPluginsReady`.
@@ -453,11 +475,21 @@ reload's own candidate.
 <!-- source: cmd/ze/hub/main_reload.go -- reloadSource, signalReload, promoteReloadCandidate -->
 
 Publishing the candidate is where a change is saved: the config transaction
-writes no file. When publication fails after the runtime applied, the hub puts
-the previous runtime back and refuses the change with an operator error that
-says the change could not be saved, carries the cause, and names `ze doctor` as
-the fix; a restore that also fails takes its own line before the fix.
+writes no file. During a live reload in `runReloadContext`, the hub extends the
+outer reload context timeout by `ReloadRoutingStaggerAllowance` so a
+multi-protocol Phase 5b stagger does not trigger a false outer timeout. When
+AAA, SSH, or local-user settings changed, `runReloadContext` passes a
+`ManagementApplyHook` through `WithManagementApplyHook`. The transaction
+executor runs that hook at the Zone 2 to Zone 3 boundary once Zone 2 address
+operations settle and ahead of Phase 5b protocol changes. It runs the returned
+undo callback on rollback. When publication fails after the runtime applied, the hub puts
+the previous runtime back (including pending management undo) and refuses the
+change with an operator error that says the change could not be saved, carries
+the cause, and names `ze doctor` as the fix. A restore that also fails takes
+its own line before the fix.
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext, promotionRefusal -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- WithManagementApplyHook, ReloadRoutingStaggerAllowance -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- RunPendingManagementUndo -->
 
 The staging reads the source and writes the candidate under one hold of the
 config lock (`storage.StageSourceCandidate`). A commit holds the candidate from

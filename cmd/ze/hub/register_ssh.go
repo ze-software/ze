@@ -11,6 +11,4 @@ package hub
 
 func init() {
 	sshBuild = sshBuildImpl
-	sshWirePostStart = sshWireImpl
-	sshBuildStandalone = sshBuildStandaloneImpl
 }

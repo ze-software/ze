@@ -62,6 +62,10 @@ type stage1Site struct {
 	// compiledIn says the operator's block runs a plugin compiled into ze,
 	// whose YANG modules ze registered at init() and judges when ze is built.
 	compiledIn bool
+	// compiledIdentity names the compiled registration backing this block
+	// (equal to cfg.CompiledIdentity()), so aliased compiled plugins resolve
+	// their compiled Registration during isolated checks.
+	compiledIdentity string
 	// routing is what decides, beside the declaration, which plugin a command
 	// line reaches: the builtin names and the commands other plugins
 	// registered so far.
@@ -80,7 +84,10 @@ func programAlone() stage1Site {
 // registry holds beside the plugin now (CommandRegistry.routingBeside).
 func (e *engineStartupSink) site() stage1Site {
 	cfg := e.proc.Config()
-	site := stage1Site{compiledIn: cfg.IsCompiled()}
+	site := stage1Site{
+		compiledIn:       cfg.IsCompiled(),
+		compiledIdentity: cfg.CompiledIdentity(),
+	}
 	// A server with no dispatcher, or a dispatcher with no command registry,
 	// routes no command: no builtin and no other plugin's command can take a
 	// node from this plugin, so the site knows none.
@@ -227,6 +234,14 @@ var stage1Checks = []stage1Check{
 		isolated: func(plugin string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
 			return validateDrainDecl(plugin, input.DrainBudget, input.DrainHandler)
 		},
+	},
+	{
+		// Routing-distance declarations control boot and live-reload activation
+		// order: an invalid or unknown rib/distance key, or defer-routing-activate
+		// without a key (outside a compiled dynamic resolver), is refused fail-closed.
+		name: "routing-distance", section: sectionStage1, phase: stage1PhaseSink,
+		isolated:   validateRoutingDistanceDecl,
+		refusalLog: "plugin routing distance declaration refused",
 	},
 	{
 		// A misspelled resolver cache would leave the plugin out of every

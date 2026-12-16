@@ -88,20 +88,18 @@ func TestSSHLifecycleEndsServerWait(t *testing.T) {
 
 			reactor := &lifecycleReactor{dispatcher: apiServer.Dispatcher()}
 			apiServer.SetShutdownFunc(func() {})
+			var callbacks hubReactorCallbacks
 			params := infra.HookParams{
 				Reactor:            reactor,
 				APIServer:          func() *pluginserver.Server { return apiServer },
 				FormatResponseData: func(any) string { return "accepted" },
 			}
-			infraSetup(params, nil, &configMutationOwner{}, nil)
+			infraSetup(params, &callbacks)
 			require.NotNil(t, reactor.postStart)
 			reactor.postStart()
 			sshSrv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 			require.NoError(t, err)
-			sshWireImpl(sshSrv, &sshWireInputs{
-				Reactor: reactor,
-				Params:  params,
-			})
+			wireSSHServer(sshSrv, apiServer, &callbacks)
 			policy := authz.NewStore()
 			policy.AddProfile(authz.Profile{Name: "lifecycle-admin", Edit: authz.Section{
 				Default: authz.Deny,

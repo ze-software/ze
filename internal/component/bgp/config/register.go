@@ -144,6 +144,7 @@ func init() {
 	zeconfig.RegisterBusRequirementValidator("bgp-features", validateBGPBusRequirements)
 	zeconfig.RegisterImpliedFilterProvider(attachmentOwnerBGP, collectBGPImpliedFilters)
 	registry.RegisterReactorFactory(createReactorFromCoordinator)
+	registry.RegisterRoutingDistanceResolver(attachmentOwnerBGP, ResolveBGPDistanceKey)
 
 	// Fill the always-on infra seams (internal/component/config/infra) so
 	// `ze config dump|diff|validate` and the daemon reboot path reach BGP

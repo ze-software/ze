@@ -208,6 +208,7 @@ func init() {
 		BootHoldRoots:        []string{bootHoldRootWireguard},
 		Dependencies:         []string{"sysctl"},
 		OptionalDependencies: []string{vppPlugin},
+		ApplyStage:           registry.ApplyStageInterface,
 		ConfigNeeds: []registry.ConfigNeed{{
 			Path:      []string{"interface", "backend"},
 			Value:     vppBackendName,

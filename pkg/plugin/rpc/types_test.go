@@ -661,3 +661,39 @@ func TestCommandDeclFailuresRoundTripAndOmitEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, string(legacy), string(reencoded))
 }
+
+// TestDeclareRegistrationInputRoutingDistance verifies Stage 1 routing-distance
+// fields round-trip under kebab-case JSON keys and omit cleanly when unset.
+//
+// VALIDATES: RoutingDistanceKey ("routing-distance-key") and
+// DeferRoutingActivate ("defer-routing-activate") round-trip through
+// DeclareRegistrationInput and DecodeDeclaration, while older declarations
+// omitting both decode cleanly with zero values.
+// PREVENTS: Stage 1 wire drift or strict-decoder rejection of routing apply
+// ordering declarations.
+func TestDeclareRegistrationInputRoutingDistance(t *testing.T) {
+	input := DeclareRegistrationInput{
+		ProtocolVersion:      ProtocolVersion,
+		RoutingDistanceKey:   "ospf",
+		DeferRoutingActivate: true,
+	}
+	data, err := json.Marshal(input)
+	require.NoError(t, err)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(data, &raw))
+	assert.Equal(t, "ospf", raw["routing-distance-key"])
+	assert.Equal(t, true, raw["defer-routing-activate"])
+
+	decoded, err := DecodeDeclaration("ospf", data)
+	require.NoError(t, err)
+	assert.Equal(t, "ospf", decoded.RoutingDistanceKey)
+	assert.True(t, decoded.DeferRoutingActivate)
+
+	emptyData, err := json.Marshal(DeclareRegistrationInput{ProtocolVersion: ProtocolVersion})
+	require.NoError(t, err)
+	var emptyRaw map[string]any
+	require.NoError(t, json.Unmarshal(emptyData, &emptyRaw))
+	assert.NotContains(t, emptyRaw, "routing-distance-key")
+	assert.NotContains(t, emptyRaw, "defer-routing-activate")
+}

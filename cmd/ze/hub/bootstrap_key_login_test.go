@@ -121,7 +121,7 @@ func bootstrapSSHServer(t *testing.T, store storage.Storage, configured []authz.
 		t.Fatal(err)
 	}
 	addressFile := filepath.Join(dir, "ssh.addr")
-	stop := sshBuildStandaloneImpl(&sshStandaloneInputs{
+	sshSrv := sshBuildImpl(&sshBuildInputs{
 		Config:        infra.SSHExtractedConfig{Listen: "127.0.0.1:0", HostKeyPath: hostPath, HasConfig: true},
 		Users:         users,
 		UsersFunc:     liveAcceptedLocalUsers,
@@ -133,10 +133,14 @@ func bootstrapSSHServer(t *testing.T, store storage.Storage, configured []authz.
 		EphemeralFile: addressFile,
 		Log:           slogutil.Logger("hub.ssh.bootstrap-key-test"),
 	})
-	if stop == nil {
+	if sshSrv == nil {
 		t.Fatal("daemon SSH builder did not start")
 	}
-	t.Cleanup(stop)
+	t.Cleanup(func() {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer shutdownCancel()
+		_ = sshSrv.Stop(shutdownCtx)
+	})
 	address, err := os.ReadFile(addressFile)
 	if err != nil {
 		t.Fatal(err)

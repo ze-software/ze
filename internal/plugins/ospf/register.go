@@ -216,6 +216,7 @@ func registerOSPF() {
 		// on VPP), so the engine resolves and loads that writer. Naming
 		// fib-kernel here would load the kernel writer on a VPP deployment.
 		NeedsDataPlane:          true,
+		RoutingDistance:         registry.RoutingDistanceDecl{Key: Namespace},
 		RFCs:                    []string{"2328", "5709", "7474", "9129"},
 		Sends:                   ospfSends(),
 		RunEngine:               runOSPFEngine,
@@ -760,7 +761,7 @@ func runOSPFEngine(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(_ context.Context) error {
-		e, inst, v6 := ensureInitialized()
+		e, _, v6 := ensureInitialized()
 		cfgMu.Lock()
 		cfg := active.cfg
 		cfgMu.Unlock()
@@ -808,6 +809,17 @@ func runOSPFEngine(conn net.Conn) int {
 		// while OSPF is otherwise idle. Started before the idle check; the worker stops
 		// on engine shutdown.
 		e.watchDefaultRoute()
+		return nil
+	})
+
+	// OnRoutingActivate starts the OSPFv2 instance engines and OSPFv3 address
+	// family engines (opening raw sockets and neighbor state machines) in
+	// ascending configured rib/distance order.
+	p.OnRoutingActivate(func(_ context.Context) error {
+		e, inst, v6 := ensureInitialized()
+		cfgMu.Lock()
+		cfg := active.cfg
+		cfgMu.Unlock()
 
 		if !cfg.Present() {
 			// Config-apply remains a live startup path even when this handshake
@@ -826,7 +838,7 @@ func runOSPFEngine(conn net.Conn) int {
 		// Stand up the base (Instance 0) engine and one engine per configured non-zero
 		// Instance ID (RFC 6549), each subscribing to interface events and opening its own
 		// transport. The base engine keeps the redistribution consumer and default-route
-		// watcher wired above.
+		// watcher wired in OnStarted.
 		if err := inst.start(cfg); err != nil {
 			return err
 		}
@@ -855,13 +867,14 @@ func runOSPFEngine(conn net.Conn) int {
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{Namespace, policy.RootName},
-		VerifyBudget: 1,
-		ApplyBudget:  1,
-		DrainBudget:  ospfDrainBudgetSeconds,
-		Commands:     commandDecls(),
-		Pipes:        pipeDecls(),
-		Sends:        ospfSends(),
+		WantsConfig:        []string{Namespace, policy.RootName},
+		RoutingDistanceKey: Namespace,
+		VerifyBudget:       1,
+		ApplyBudget:        1,
+		DrainBudget:        ospfDrainBudgetSeconds,
+		Commands:           commandDecls(),
+		Pipes:              pipeDecls(),
+		Sends:              ospfSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{{
 			Name: "ospf-state", Phase: rpc.DoctorPhasePostConfig,
 			Codes: []string{codeOSPFGracefulRestartNVS},

@@ -19,10 +19,12 @@ import (
 )
 
 // VALIDATES: the real static configuration callbacks complete the five-stage
-// SDK handshake without issuing a runtime route-install operation. All-ready
-// then installs the configured blackholes with their tag presence intact.
+// SDK handshake without issuing a runtime route-install operation, and wait
+// until routing-activate (not post-startup) to install the configured
+// blackholes with their tag presence intact.
 // PREVENTS: external static exhausting its route-install retries during
-// configure, closing its SDK and aborting the daemon's startup tier.
+// configure, closing its SDK and aborting the daemon's startup tier, or
+// installing routes before Stage 3 distance-ordered routing-activate.
 func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	pluginEnd, engineEnd := net.Pipe()
@@ -42,7 +44,7 @@ func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 	ready := make(chan struct{})
 	served := make(chan error, 1)
 	run := make(chan error, 1)
-	go func() { run <- p.Run(ctx, &sdk.Registration{}) }()
+	go func() { run <- p.Run(ctx, &sdk.Registration{RoutingDistanceKey: pluginName}) }()
 	go func() {
 		for {
 			select {
@@ -140,10 +142,14 @@ func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 		t.Fatalf("static issued %d route installs before runtime admission", got)
 	}
 	if got := len(rm.showRoutes()); got != 0 {
-		t.Fatalf("static applied %d routes before all-ready", got)
+		t.Fatalf("static applied %d routes before routing-activate", got)
 	}
 	runtime.Store(true)
 	call("ze-plugin-callback:post-startup", nil)
+	if got := len(rm.showRoutes()); got != 0 {
+		t.Fatalf("static applied %d routes on post-startup before routing-activate", got)
+	}
+	call(rpc.MethodRoutingActivate, nil)
 	want := map[string]struct {
 		tag    uint32
 		hasTag bool
@@ -166,7 +172,7 @@ func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 		}
 	}
 	if got := len(rm.showRoutes()); got != 3 {
-		t.Fatalf("static holds %d routes after all-ready, want 3", got)
+		t.Fatalf("static holds %d routes after routing-activate, want 3", got)
 	}
 	rm.shutdown()
 	if len(removed) != 3 {

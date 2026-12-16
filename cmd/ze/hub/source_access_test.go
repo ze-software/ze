@@ -18,8 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/config/infra"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
@@ -82,13 +80,6 @@ type fakePluginHubTarget struct {
 
 func (f *fakePluginHubTarget) SourceAccessListenHost() string { return f.listenHost }
 
-type stubReactorHandle struct{}
-
-func (stubReactorHandle) Dispatcher() *pluginserver.Dispatcher { return nil }
-func (stubReactorHandle) SetPostStartFunc(func())              {}
-func (stubReactorHandle) Stop()                                {}
-func (stubReactorHandle) StopForRestart()                      {}
-
 func TestDroppedBlockKeepsSurfaceDown(t *testing.T) {
 	t.Cleanup(env.ResetCache)
 
@@ -116,12 +107,14 @@ func TestDroppedBlockKeepsSurfaceDown(t *testing.T) {
 		}
 		t.Cleanup(func() { sshBuild = prevBuild })
 
-		srv := infraSetup(infra.HookParams{
-			Reactor:    stubReactorHandle{},
+		lm := newListenerMigrator()
+		lm.setSSHExcluded(true)
+		srv := startHubManagement(nil, hubManagementConfig{
 			ConfigTree: zeconfig.NewTree(),
-		}, nil, nil, nil, true)
+			LM:         lm,
+		}, nil)
 		assert.Nil(t, srv)
-		assert.False(t, buildCalled, "dropped environment/ssh block must prevent infraSetup from starting ephemeral SSH")
+		assert.False(t, buildCalled, "dropped environment/ssh block must prevent Stage 2 management from starting ephemeral SSH")
 	})
 
 	t.Run("web_flag_and_env", func(t *testing.T) {

@@ -19,12 +19,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
@@ -172,9 +174,13 @@ type Server struct {
 	busCatalogMu     sync.Mutex
 	busDeclaredSends map[string][]rpc.MessageSendDecl
 
-	startupDone        chan struct{} // closed when signalStartupComplete runs
-	startupDoneOnce    sync.Once
-	postStartupStarted atomic.Bool // Replacements admitted during the initial fan-out owe the same callback.
+	startupDone              chan struct{} // closed when signalStartupComplete runs
+	startupDoneOnce          sync.Once
+	routingActivationStarted atomic.Bool                 // Replacements admitted after boot routing activation begins activate immediately.
+	postStartupStarted       atomic.Bool                 // Replacements admitted during the initial fan-out owe the same callback.
+	clk                      clock.Clock                 // Clock for routing activation stagger waits; guarded by lifecycleMu.
+	routingStagger           time.Duration               // Start-to-start stagger between routing protocol activations; guarded by lifecycleMu.
+	onManagementReady        func(context.Context) error // Stage 2 management callback (after interfaces, before routing); guarded by lifecycleMu.
 	// postStartupHeld is true from HoldPostStartup until its release: the
 	// daemon-wide fan-out and every single delivery wait for the owner that
 	// starts after the plugins (poststartup.go).
@@ -437,6 +443,8 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		shutdownRequested: make(chan struct{}),
 		loadedPlugins:     make(map[string]bool),
 		runtimeFamilies:   make(map[string][]family.FamilyRegistration),
+		clk:               clock.RealClock{},
+		routingStagger:    transaction.DefaultRoutingStagger,
 	}
 	if config != nil && config.HasCandidateSelection {
 		s.runningSelection = slices.Clone(config.CandidateSelection)
@@ -1160,6 +1168,15 @@ func (s *Server) StartWithContext(ctx context.Context) error {
 		return nil
 	}
 	s.lifecycleMu.Unlock()
+	// Stage 2 (management) runs even when no plugins are configured to start
+	// (e.g., an SSH-only daemon with no interface or routing plugins).
+	// refuse-by-default: guards WaitForStartupComplete -- a Stage 2 refusal is published as startupErr on WaitForStartupComplete, matching runPluginStartup
+	if err := s.runManagementReady(s.ctx); err != nil {
+		logger().Error("management plane startup failed", "error", err, "code", CodeDoctorPluginFatalStop)
+		s.recordStartupFailure(fmt.Errorf("management plane startup failed: %w", err))
+		s.signalStartupComplete()
+		return nil
+	}
 	// No plugins to start -- signal immediately so WaitForStartupComplete
 	// does not block. A standalone reactor arms the startupComplete channel
 	// (SetAPIProcessCount) before starting this server, and without

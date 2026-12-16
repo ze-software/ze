@@ -1,18 +1,18 @@
 // Design: docs/architecture/hub-architecture.md -- infrastructure setup hook
-// Related: ssh.go -- SSH server config extraction feeding HookParams.SSHConfig
-// Related: authz.go -- authorization extraction feeding HookParams.AuthzStore
+// Related: ssh.go -- SSH server config extraction used by hub Stage 2 and reload
+// Related: authz.go -- authorization extraction used by hub Stage 2 and reload
 
 // Package infra holds the always-on daemon-startup contract between the hub and
 // whichever routing engine constructs a reactor.
 //
 // It exists because both sides must survive the other being compiled out. The
-// hub builds AAA/authorization/accounting and (when ze_ssh is on) the SSH server
-// from a parsed config tree; the BGP engine, once it has built its reactor,
-// calls back through Hook so that infrastructure is wired into the reactor's
-// post-start. Neither the extraction nor the hook contract is BGP-specific, so
-// keeping them here lets internal/component/bgp compile out entirely
-// (//go:build ze_bgp) while `ze config validate`, the SSH-only startup path, and
-// the AAA stack keep working.
+// hub owns AAA/authorization/accounting and (when ze_ssh is on) the SSH server
+// independently of BGP; the BGP engine, once it has built its reactor, calls
+// back through Hook so reactor GR lifecycle, login warnings, and response
+// formatting attach dynamically without coupling SSH lifetime to BGP. Neither
+// the extraction nor the hook contract is BGP-specific, so keeping them here
+// lets internal/component/bgp compile out entirely (//go:build ze_bgp) while
+// `ze config validate`, the SSH startup path, and the AAA stack keep working.
 //
 // This is a CHILD of internal/component/config on purpose: the extractors need
 // internal/component/authz and internal/component/aaa, and both of those already
@@ -20,7 +20,6 @@
 package infra
 
 import (
-	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -71,14 +70,13 @@ type ReactorHandle interface {
 	StopForRestart()
 }
 
-// HookParams holds the data passed to the infrastructure setup hook.
+// HookParams holds the reactor-attachment data passed to the infrastructure hook.
+// SSH and AAA startup are owned by the hub independently of the reactor.
 type HookParams struct {
 	RunningConfig func() map[string]any // Current accepted daemon configuration for its own SSH editor.
 
 	Reactor    ReactorHandle
-	SSHConfig  SSHExtractedConfig
 	ConfigTree *config.Tree // full config tree for component-specific extraction
-	AuthzStore *authz.Store
 	ConfigDir  string
 	ConfigPath string
 	Store      storage.Storage
@@ -94,9 +92,9 @@ type HookParams struct {
 	APIServer func() *pluginserver.Server
 }
 
-// Hook sets up infrastructure servers (SSH, auth) after reactor creation.
-// Provided by the hub, which imports ssh/cli/web packages.
-// Set via SetHook before the engine starts.
+// Hook attaches reactor lifecycle (graceful-restart marker wiring, dynamic
+// login warnings, and response formatting) to the hub after reactor creation.
+// Provided by the hub via SetHook before the engine starts.
 type Hook func(params HookParams)
 
 // hook is the package-level hook for infrastructure setup.

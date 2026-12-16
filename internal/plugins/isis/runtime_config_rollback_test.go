@@ -336,8 +336,11 @@ func startISISRuntimeRollbackPluginWithBackend(t *testing.T, bridged bool, initi
 		}
 		return nil
 	}
+	if err := call(rpc.MethodRoutingActivate, struct{}{}); err != nil {
+		t.Fatalf("routing-activate: %v", err)
+	}
 	// A pre-apply rollback is a no-op under the SDK gate. Its receipt is also
-	// a barrier proving OnStarted finished and the runtime event loop is live.
+	// a barrier proving OnStarted and OnRoutingActivate finished and the runtime event loop is live.
 	if err := call("ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "startup-barrier"}); err != nil {
 		t.Fatalf("startup barrier: %v", err)
 	}

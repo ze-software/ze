@@ -14,6 +14,7 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -60,6 +61,7 @@ type pluginHubSourceAccessTarget interface {
 }
 
 type telemetrySourceAccessSlot struct {
+	reg    *metrics.PrometheusRegistry
 	closer io.Closer
 	target sourceAccessUpdatable
 }
@@ -67,18 +69,23 @@ type telemetrySourceAccessSlot struct {
 var activeTelemetryExporter atomic.Pointer[telemetrySourceAccessSlot]
 
 // recordActiveTelemetryExporter retains the active Prometheus exporter handle
-// returned by metrics.StartExporter (started either by startStandaloneTelemetry
-// or by the BGP reactor path) so config reloads swap its source-access policy
-// without importing the gated exporter package.
+// returned by metrics.StartExporter so config reloads swap its source-access
+// policy without importing the gated exporter package.
 func recordActiveTelemetryExporter(closer io.Closer) {
-	if closer == nil {
+	recordActiveTelemetryExporterWithRegistry(nil, closer)
+}
+
+// recordActiveTelemetryExporterWithRegistry retains both the Prometheus
+// registry and closer started by the hub before eng.Start so a later protocol
+// plugin call to metrics.StartExporter reuses the active listener instead of
+// double-binding its port.
+func recordActiveTelemetryExporterWithRegistry(reg *metrics.PrometheusRegistry, closer io.Closer) {
+	if closer == nil && reg == nil {
 		return
 	}
-	target, ok := closer.(sourceAccessUpdatable)
-	if !ok {
-		return
-	}
+	target, _ := closer.(sourceAccessUpdatable)
 	activeTelemetryExporter.Store(&telemetrySourceAccessSlot{
+		reg:    reg,
 		closer: closer,
 		target: target,
 	})
@@ -540,7 +547,10 @@ func planSSHStartup(tree *zeconfig.Tree, excluded, allowEphemeral bool, configPa
 	if excluded {
 		return infra.SSHExtractedConfig{}, nil, nil
 	}
-	sshCfg := infra.ExtractSSHConfig(tree)
+	var sshCfg infra.SSHExtractedConfig
+	if tree != nil {
+		sshCfg = infra.ExtractSSHConfig(tree)
+	}
 	ephemeralFile := env.Get("ze.ssh.ephemeral")
 	if !sshCfg.HasConfig && allowEphemeral && ephemeralFile != "" {
 		sshCfg = infra.SSHExtractedConfig{
@@ -551,7 +561,11 @@ func planSSHStartup(tree *zeconfig.Tree, excluded, allowEphemeral bool, configPa
 	if !sshCfg.HasConfig {
 		return sshCfg, nil, nil
 	}
-	policy, err := sourceaccess.Build(sourcePathSSH, sshCfg.AllowFrom, sshCfg.DenyFrom, zeconfig.PolicyLookup(tree))
+	var lookup policygroup.Lookup
+	if tree != nil {
+		lookup = zeconfig.PolicyLookup(tree)
+	}
+	policy, err := sourceaccess.Build(sourcePathSSH, sshCfg.AllowFrom, sshCfg.DenyFrom, lookup)
 	if err != nil {
 		down := notStarted(serviceNameSSH, blockUnservable(serviceNameSSH, sourcePathSSH, configPath, err))
 		return infra.SSHExtractedConfig{}, nil, &down

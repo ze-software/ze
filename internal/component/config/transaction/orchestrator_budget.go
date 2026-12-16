@@ -6,6 +6,32 @@ package transaction
 
 import "time"
 
+// RoutingStaggerAllowance returns the total inter-protocol stagger time owed
+// for distinct routing protocol participants in Phase 5b:
+// max(0, distinctRoutingOwners-1) * stagger. Zero or one routing owner incurs
+// zero stagger allowance. Callers such as plugin/server and cmd/ze/hub add this
+// allowance to the outer reload timeout so multi-protocol staggered commits do
+// not hit a fixed timeout.
+func RoutingStaggerAllowance(participants []Participant, stagger time.Duration) time.Duration {
+	if stagger <= 0 {
+		return 0
+	}
+	seen := make(map[string]struct{}, len(participants))
+	for _, p := range participants {
+		if !p.HasRoutingPriority() {
+			continue
+		}
+		if p.Name == "" {
+			continue
+		}
+		seen[p.Name] = struct{}{}
+	}
+	if len(seen) < 2 {
+		return 0
+	}
+	return time.Duration(len(seen)-1) * stagger
+}
+
 func (o *TxCoordinator) computeVerifyDeadline() time.Duration {
 	if o.verifyDeadlineOverride > 0 {
 		return o.verifyDeadlineOverride
@@ -13,11 +39,21 @@ func (o *TxCoordinator) computeVerifyDeadline() time.Duration {
 	return o.computeSequentialDeadline(func(p Participant) int { return p.VerifyBudget })
 }
 
-func (o *TxCoordinator) computeApplyDeadline() time.Duration {
+// computeBaseApplyDeadline returns the unstaggered apply deadline: the override
+// if set, otherwise the sequential sum of participant apply budgets (30s when
+// none are declared). Rollback uses this base because rollback runs unstaggered.
+func (o *TxCoordinator) computeBaseApplyDeadline() time.Duration {
 	if o.applyDeadlineOverride > 0 {
 		return o.applyDeadlineOverride
 	}
 	return o.computeSequentialDeadline(func(p Participant) int { return p.ApplyBudget })
+}
+
+func (o *TxCoordinator) computeApplyDeadline() time.Duration {
+	if o.applyDeadlineOverride > 0 {
+		return o.applyDeadlineOverride
+	}
+	return o.computeBaseApplyDeadline() + RoutingStaggerAllowance(o.participants, o.routingStagger)
 }
 
 // computeSequentialDeadline sums every participant's budget, because a phase
@@ -113,10 +149,13 @@ func (o *TxCoordinator) updateParticipantVerifyBudget(name string, secs int) {
 
 func (o *TxCoordinator) computeRollbackDeadline() time.Duration {
 	o.mu.Lock()
-	applyDL := o.applyDeadline
+	baseDL := o.applyBaseDeadline
+	if baseDL == 0 {
+		baseDL = o.applyDeadline
+	}
 	o.mu.Unlock()
-	if applyDL == 0 {
+	if baseDL == 0 {
 		return 90 * time.Second
 	}
-	return 3 * applyDL
+	return 3 * baseDL
 }

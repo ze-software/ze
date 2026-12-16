@@ -192,6 +192,7 @@ func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {
 	eng.waitFor(t, ctx, "ze-plugin-engine:declare-capabilities")
 	eng.callback(t, ctx, "ze-plugin-callback:share-registry", rpc.ShareRegistryInput{})
 	eng.waitFor(t, ctx, "ze-plugin-engine:ready")
+	eng.callback(t, ctx, rpc.MethodRoutingActivate, struct{}{})
 
 	var consumer configredist.RedistConsumer
 	for consumer == nil {

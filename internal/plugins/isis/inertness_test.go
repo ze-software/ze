@@ -152,6 +152,9 @@ func TestRunISISInertOnStage1Abort(t *testing.T) {
 		if _, err := bridge.SendCallback(ctx, rpc.MethodRuntimeReady, nil); err != nil {
 			t.Fatalf("runtime-ready barrier: %v", err)
 		}
+		if _, err := bridge.SendCallback(ctx, rpc.MethodRoutingActivate, nil); err != nil {
+			t.Fatalf("routing-activate: %v", err)
+		}
 
 		// Redeliver Stage 2 configure and verify initialization is idempotent.
 		rawCfg, err := json.Marshal(cfgInput)

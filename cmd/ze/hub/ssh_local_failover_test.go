@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
-	"github.com/ze-software/ze/internal/component/config/infra"
 )
 
 // sshChainAuthn stands in for a composed chain: it answers for exactly one
@@ -30,9 +29,9 @@ func (c sshChainAuthn) Authenticate(req aaa.AuthRequest) (aaa.AuthResult, error)
 	return aaa.AuthResult{Source: "tacacs"}, aaa.ErrAuthRejected
 }
 
-// sshBuiltBy runs infraSetup with the ssh seam stubbed and answers whether ssh
-// was constructed, plus the inputs it received.
-func sshBuiltBy(t *testing.T, params infra.HookParams) (bool, *sshBuildInputs) {
+// sshBuiltBy runs startHubManagement with the ssh seam stubbed and answers
+// whether ssh was constructed, plus the inputs it received.
+func sshBuiltBy(t *testing.T, cfg hubManagementConfig) (bool, *sshBuildInputs) {
 	t.Helper()
 	original := sshBuild
 	t.Cleanup(func() { sshBuild = original })
@@ -42,7 +41,10 @@ func sshBuiltBy(t *testing.T, params infra.HookParams) (bool, *sshBuildInputs) {
 		got = in
 		return authWiringSSHServer{}
 	}
-	_ = infraSetup(params, nil, &configMutationOwner{}, nil)
+	if cfg.Mutations == nil {
+		cfg.Mutations = &configMutationOwner{}
+	}
+	_ = startHubManagement(nil, cfg, nil)
 	return got != nil, got
 }
 
@@ -60,13 +62,12 @@ func sshBuiltBy(t *testing.T, params infra.HookParams) (bool, *sshBuildInputs) {
 func TestSSHIsNotStartedWhenNothingComposed(t *testing.T) {
 	resetAAABundleForTest(t)
 
-	// Consume the single boot attempt, so infraSetup skips the build and sees
-	// the empty slot a total build failure leaves behind.
-	require.True(t, claimAAABundleBoot(), "the test must own the boot claim before infraSetup asks for it")
+	// Consume the single boot attempt, so startHubManagement skips the build and
+	// sees the empty slot a total build failure leaves behind.
+	require.True(t, claimAAABundleBoot(), "the test must own the boot claim before startHubManagement asks for it")
 
-	built, _ := sshBuiltBy(t, infra.HookParams{
-		Reactor:   &authWiringReactor{},
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
+	built, _ := sshBuiltBy(t, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
 	})
 
 	require.Nil(t, aaaBundle.Load(), "the boot claim was consumed, so no bundle is installed")
@@ -80,9 +81,8 @@ func TestSSHIsStartedWhenTheChainComposed(t *testing.T) {
 	resetAAABundleForTest(t)
 	swapAAABundle(&aaa.Bundle{Authenticator: sshChainAuthn{user: "opsadmin", pass: "opspw"}}, nil)
 
-	built, inputs := sshBuiltBy(t, infra.HookParams{
-		Reactor:   &authWiringReactor{},
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
+	built, inputs := sshBuiltBy(t, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
 	})
 
 	require.True(t, built, "a composed chain must get an ssh listener")

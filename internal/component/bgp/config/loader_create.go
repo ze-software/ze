@@ -173,26 +173,14 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 		}
 	}
 
-	// Validate authorization config (AC-8: reject undefined profile references).
-	if err := infra.ValidateAuthzConfig(tree); err != nil {
-		return nil, fmt.Errorf("authorization config: %w", err)
-	}
-
-	// Extract authz profiles from config (independent of SSH).
-	authzStore, err := infra.ExtractAuthzStore(tree)
-	if err != nil {
-		return nil, fmt.Errorf("authorization config: %w", err)
-	}
-
-	// Infrastructure setup: SSH server, authz, CLI wiring.
+	// Reactor lifecycle attachment hook (CLI/API/GR wiring).
 	// Delegated to the hub-provided hook to avoid bgpconfig importing
-	// ssh, cli, and web packages. infra.Run is a no-op when no hub registered
-	// a hook (offline CLI loads).
+	// cli and web packages. Management services (SSH, authz) are started in
+	// Stage 2 before routing plugins apply. infra.Run is a no-op when no hub
+	// registered a hook (offline CLI loads).
 	infra.Run(infra.HookParams{
 		Reactor:              r,
-		SSHConfig:            infra.ExtractSSHConfig(tree),
 		ConfigTree:           tree,
-		AuthzStore:           authzStore,
 		ConfigDir:            configDir,
 		ConfigPath:           configPath,
 		Store:                store,

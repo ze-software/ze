@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/netip"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -170,7 +171,7 @@ type listenerMigrator struct {
 	grpc        Reconfigurable
 	logger      *slog.Logger
 
-	// ssh is set from the infrastructure hook (setupInfraHook), which runs
+	// ssh is set from hub Stage 2 management startup (setupHubManagement), which runs
 	// during plugin startup on another goroutine than the reload workers, so
 	// it is guarded by sshMu. Read it through sshHandle.
 	sshMu sync.Mutex
@@ -284,6 +285,17 @@ func (m *listenerMigrator) pluginHubListenHost() string {
 // listeners never briefly open beyond the intersection of old and new lists,
 // and returns a restore function that reverts to prior on reload failure.
 func (m *listenerMigrator) stageSourceAccessForMigration(candidate *hubSourceAccessPolicies) func() {
+	return m.stageSourceAccessForMigrationMode(candidate, false)
+}
+
+// stageSourceAccessForMigrationExcludingSSH stages source-access policies for
+// every non-SSH surface when SSH was already migrated at the Zone 2 -> 3
+// management boundary.
+func (m *listenerMigrator) stageSourceAccessForMigrationExcludingSSH(candidate *hubSourceAccessPolicies) func() {
+	return m.stageSourceAccessForMigrationMode(candidate, true)
+}
+
+func (m *listenerMigrator) stageSourceAccessForMigrationMode(candidate *hubSourceAccessPolicies, excludeSSH bool) func() {
 	if candidate == nil {
 		return func() {}
 	}
@@ -291,12 +303,49 @@ func (m *listenerMigrator) stageSourceAccessForMigration(candidate *hubSourceAcc
 	prior := m.activeSourceAccess
 	m.sourceAccessMu.Unlock()
 	composed := composeHubSourceAccessPolicies(prior, candidate)
-	m.installSourceAccessPolicies(composed)
+	m.installSourceAccessPoliciesMode(composed, excludeSSH)
 	return func() {
 		if prior != nil {
-			m.installSourceAccessPolicies(prior)
+			m.installSourceAccessPoliciesMode(prior, excludeSSH)
 		}
 	}
+}
+
+// activeSSHSourceAccess returns the currently active SSH source-access policy.
+func (m *listenerMigrator) activeSSHSourceAccess() *sourceaccess.Policy {
+	m.sourceAccessMu.Lock()
+	defer m.sourceAccessMu.Unlock()
+	if m.activeSourceAccess == nil {
+		return nil
+	}
+	return m.activeSourceAccess.ssh
+}
+
+// sshSourceAccessChanged reports whether candidate's SSH allow/deny policy
+// differs from the active SSH policy.
+func (m *listenerMigrator) sshSourceAccessChanged(candidate *sourceaccess.Policy) bool {
+	if candidate == nil {
+		return false
+	}
+	return !sourceAccessPolicyEqual(m.activeSSHSourceAccess(), candidate)
+}
+
+func sourceAccessPolicyEqual(a, b *sourceaccess.Policy) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil {
+		return false
+	}
+	if b == nil {
+		return false
+	}
+	ra, oka := a.Regions()
+	rb, okb := b.Regions()
+	if oka != okb {
+		return false
+	}
+	return reflect.DeepEqual(ra, rb)
 }
 
 // applySourceAccess commits candidate source access policies atomically to
@@ -308,14 +357,16 @@ func (m *listenerMigrator) applySourceAccess(candidate *hubSourceAccessPolicies)
 	m.sourceAccessMu.Lock()
 	m.activeSourceAccess = candidate
 	m.sourceAccessMu.Unlock()
-	m.installSourceAccessPolicies(candidate)
+	m.installSourceAccessPoliciesMode(candidate, false)
 }
 
-func (m *listenerMigrator) installSourceAccessPolicies(policies *hubSourceAccessPolicies) {
+func (m *listenerMigrator) installSourceAccessPoliciesMode(policies *hubSourceAccessPolicies, excludeSSH bool) {
 	if policies == nil {
 		return
 	}
-	applySourceAccessPolicy(m.sshHandle(), policies.ssh)
+	if !excludeSSH {
+		applySourceAccessPolicy(m.sshHandle(), policies.ssh)
+	}
 	applySourceAccessPolicy(m.web, policies.web)
 	applySourceAccessPolicy(m.rest, policies.rest)
 	applySourceAccessPolicy(m.grpc, policies.grpc)
@@ -781,6 +832,56 @@ type resolvedAuth struct {
 	intent authIntent
 }
 
+// hasSSHChange reports whether tree changes the running SSH server's listen
+// addresses.
+func (m *listenerMigrator) hasSSHChange(tree *zeconfig.Tree) bool {
+	if tree == nil {
+		return false
+	}
+	_, ok := m.buildSSHChange(tree)
+	return ok
+}
+
+func (m *listenerMigrator) buildSSHChange(tree *zeconfig.Tree) (serviceChange, bool) {
+	sshSrv := m.sshHandle()
+	if sshSrv == nil {
+		return serviceChange{}, false
+	}
+	if tree == nil {
+		return serviceChange{}, false
+	}
+	sshCfg := infra.ExtractSSHConfig(tree)
+	if !sshCfg.HasConfig {
+		return serviceChange{}, false
+	}
+	if len(sshCfg.ListenAddrs) == 0 {
+		return serviceChange{}, false
+	}
+	return m.buildChange(svcSSH, sshSrv, sshCfg.ListenAddrs)
+}
+
+// reloadSSHListener migrates ONLY the SSH listener at the Zone 2 -> 3
+// management boundary, returning an undo closure that restores the prior SSH
+// listen addresses on rollback.
+func (m *listenerMigrator) reloadSSHListener(ctx context.Context, tree *zeconfig.Tree) (func(context.Context) error, error) {
+	sc, ok := m.buildSSHChange(tree)
+	// refuse-by-default: guards runReloadContext -- no SSH address diff means the existing SSH listener remains untouched
+	if !ok {
+		return func(context.Context) error { return nil }, nil
+	}
+	m.log().Info("reconfiguring listeners", "service", svcSSH, "add", sc.add, "remove", sc.remove)
+	if err := sc.server.Reconfigure(ctx, sc.newAddr); err != nil {
+		return func(context.Context) error { return nil }, fmt.Errorf("reconfigure %s: %w", svcSSH, err)
+	}
+	return func(rbCtx context.Context) error {
+		m.log().Warn("rolling back listener migration", "service", svcSSH, "addr", sc.oldAddr)
+		if err := sc.server.Reconfigure(rbCtx, sc.oldAddr); err != nil {
+			return fmt.Errorf("rollback %s: %w", svcSSH, err)
+		}
+		return nil
+	}, nil
+}
+
 // reloadListeners validates candidate authentication modes, re-runs the
 // exposure guard over the final (address, mode) pair, and migrates listeners.
 // It returns an undo for every listener that may still be on its candidate
@@ -788,7 +889,20 @@ type resolvedAuth struct {
 // incomplete, so the reload transaction can retry restoration before making
 // accepted credentials visible again.
 func (m *listenerMigrator) reloadListeners(ctx context.Context, tree *zeconfig.Tree) (func() error, error) {
+	return m.reloadListenersMode(ctx, tree, false)
+}
+
+// reloadListenersExcludingSSH migrates every non-SSH listener when SSH was
+// already migrated at the Zone 2 -> 3 management boundary.
+func (m *listenerMigrator) reloadListenersExcludingSSH(ctx context.Context, tree *zeconfig.Tree) (func() error, error) {
+	return m.reloadListenersMode(ctx, tree, true)
+}
+
+func (m *listenerMigrator) reloadListenersMode(ctx context.Context, tree *zeconfig.Tree, excludeSSH bool) (func() error, error) {
 	changes := m.buildChanges(tree)
+	if excludeSSH {
+		changes = slices.DeleteFunc(changes, func(sc serviceChange) bool { return sc.name == svcSSH })
+	}
 	intents, err := m.resolveAuthIntents(tree)
 	if err != nil {
 		return noListenerRestore, err
@@ -1092,7 +1206,7 @@ func (m *listenerMigrator) migrateListeners(ctx context.Context, changes []servi
 func (m *listenerMigrator) rollbackAppliedListeners(ctx context.Context, applied []serviceChange) error {
 	var rollbackErrs []error
 	for _, change := range slices.Backward(applied) {
-		m.log().Warn("rolling back listener migration", "service", change.name, "addr", change.oldAddr)
+		m.log().Warn("rolling back listener migration", "service", change.name, "addr", change.oldAddr, "code", pluginserver.CodeDoctorConfigReloadRefused)
 		if err := change.server.Reconfigure(ctx, change.oldAddr); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("rollback %s: %w", change.name, err))
 		}

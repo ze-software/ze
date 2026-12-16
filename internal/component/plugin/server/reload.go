@@ -644,6 +644,15 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		}
 	}
 
+	// Newly auto-loaded routing plugins carrying DeferRoutingActivate have
+	// already received newTree in Stage 2 OnConfigure and wait for distance-
+	// ordered staggered SendRoutingActivate after the transaction and
+	// management hook settle. Exclude them from affected so they do not
+	// receive a duplicate OnConfigApply before activation.
+	allAutoLoaded := slices.Clone(autoLoaded)
+	deferredRoutingSet := make(map[string]bool)
+	deferredRoutingNames := s.appendDeferredRoutingNames(nil, deferredRoutingSet, autoLoaded)
+
 	// An input operation enrolls its owner independently of the section diff.
 	var affected []affectedPlugin
 	inputOwners := make(map[string]bool, len(inputOperations))
@@ -654,6 +663,9 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	pm := s.procManager.Load()
 	if pm != nil {
 		for _, proc := range pm.AllProcesses() {
+			if deferredRoutingSet[proc.Name()] {
+				continue
+			}
 			reg := proc.Registration()
 			if reg == nil || len(reg.WantsConfigRoots) == 0 {
 				continue
@@ -661,7 +673,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 
 			sections, projected, err := reloadConfigSections(acceptance.schema.Projection(proc.Name()), running, newTree, pluginDiff, reg)
 			if err != nil {
-				return errors.Join(err, s.autoStopPluginNames(autoLoaded))
+				return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
 			}
 
 			if len(sections) > 0 || inputOwners[proc.Name()] {
@@ -678,6 +690,13 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if trace := reloadTraceFrom(ctx); trace != nil {
 			trace.recordTx("no-op", nil)
 		}
+		if mgmtHook := managementApplyHookFrom(ctx); mgmtHook != nil {
+			mgmtUndo, mgmtErr := mgmtHook(ctx)
+			if mgmtErr != nil {
+				return errors.Join(mgmtErr, s.autoStopPluginNames(allAutoLoaded))
+			}
+			acceptance.setManagementUndo(mgmtUndo)
+		}
 		recordReloadCompensation(ctx, running, newTree, nil, created)
 		prevBusCfg := s.BusConfig()
 		var prevBusTree map[string]any
@@ -686,29 +705,53 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		}
 		s.SetBusConfig(busCfg)
 		s.SetBusConfigTree(newTree)
-		if err := s.reactor.ApplyConfigDiff(newTree); err != nil {
-			s.SetBusConfig(prevBusCfg)
-			s.SetBusConfigTree(prevBusTree)
-			return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx))
+		deferReactorDiff := len(deferredRoutingNames) > 0 || len(deferredAutoLoad) > 0
+		if !deferReactorDiff {
+			if err := s.reactor.ApplyConfigDiff(newTree); err != nil {
+				s.SetBusConfig(prevBusCfg)
+				s.SetBusConfigTree(prevBusTree)
+				return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+			}
 		}
 		// No plugins care about these changes. Recompute orphan ownership after
 		// auto-load, stop removed config owners and displaced FIB writers, start
-		// any same-name FIB endpoint replacements, then update the running config.
+		// any same-name FIB endpoint replacements, activate deferred routing
+		// plugins in distance order, then update the running config.
 		logger().Info("config reload: no affected plugins, updating config")
 		if err := s.stopCollectedProcesses(s.collectReloadStopProcesses(running, newTree, addedKeys, removedKeys, candidateSelection, hasSelection)); err != nil {
 			s.SetBusConfig(prevBusCfg)
 			s.SetBusConfigTree(prevBusTree)
 			s.RefreshDeliveryGraph()
-			return errors.Join(err, s.compensateReload(ctx))
+			return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 		}
 		s.reattributeAutoLoadReasons(newTree)
 		if len(deferredAutoLoad) > 0 {
 			s.recordAutoLoadReasons(deferredAutoLoad)
-			if _, err := s.startAutoLoaded(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false); err != nil {
+			startedDeferred, err := s.startAutoLoadedWithMode(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false, true)
+			if err != nil {
 				s.SetBusConfig(prevBusCfg)
 				s.SetBusConfigTree(prevBusTree)
 				s.RefreshDeliveryGraph()
-				return errors.Join(err, s.compensateReload(ctx))
+				return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+			}
+			allAutoLoaded = append(allAutoLoaded, startedDeferred...)
+			deferredRoutingNames = s.appendDeferredRoutingNames(deferredRoutingNames, deferredRoutingSet, startedDeferred)
+		}
+		if len(deferredRoutingNames) > 0 {
+			if err := s.activateRoutingNames(ctx, deferredRoutingNames, newTree, s.RoutingStagger()); err != nil {
+				s.SetBusConfig(prevBusCfg)
+				s.SetBusConfigTree(prevBusTree)
+				s.RefreshDeliveryGraph()
+				return errors.Join(fmt.Errorf("config reload routing activate: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+			}
+			s.sendPostStartupToNames(deferredRoutingNames)
+		}
+		if deferReactorDiff {
+			if err := s.reactor.ApplyConfigDiff(newTree); err != nil {
+				s.SetBusConfig(prevBusCfg)
+				s.SetBusConfigTree(prevBusTree)
+				s.RefreshDeliveryGraph()
+				return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 		}
 		s.reactor.SetConfigTree(newTree)
@@ -742,7 +785,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	s.SetBusConfig(busCfg)
 	s.SetBusConfigTree(newTree)
 	logger().InfoContext(ctx, "config reload: verify+apply phase", "plugins", len(affected))
-	if err := s.runTxCoordinator(ctx, affected, pluginDiff, running, newTree, inputOperations...); err != nil {
+	if err := s.runTxCoordinatorWithDeferred(ctx, affected, deferredRoutingNames, pluginDiff, running, newTree, inputOperations...); err != nil {
 		s.SetBusConfig(prevBusCfg)
 		s.SetBusConfigTree(prevBusTree)
 		if errors.Is(err, transaction.ErrShutdown) {
@@ -773,6 +816,13 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			reloadRefusalFix(err))
 		return err
 	}
+	// Deferred routing plugins started before runTxCoordinatorWithDeferred
+	// already ran SendRoutingActivate inside Phase 5b in unified ascending
+	// (distance, name) order with continuous stagger alongside running routing
+	// protocols. Keep their names so post-startup fires once stop/deferred steps
+	// settle.
+	txActivatedRouting := slices.Clone(deferredRoutingNames)
+	deferredRoutingNames = nil
 	recordReloadCompensationWithBus(ctx, running, newTree, affected, created, prevBusCfg, prevBusTree)
 
 	// Transaction committed. Recompute against the post-auto-load process set
@@ -783,19 +833,36 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if s.deliveryGraph.Load() != nil {
 			s.RefreshDeliveryGraph()
 		}
-		return errors.Join(err, s.compensateReload(ctx))
+		return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 	}
 	s.reattributeAutoLoadReasons(newTree)
 	if len(deferredAutoLoad) > 0 {
 		s.recordAutoLoadReasons(deferredAutoLoad)
-		if _, err := s.startAutoLoaded(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false); err != nil {
+		startedDeferred, err := s.startAutoLoadedWithMode(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false, true)
+		if err != nil {
 			s.SetBusConfig(prevBusCfg)
 			s.SetBusConfigTree(prevBusTree)
 			if s.deliveryGraph.Load() != nil {
 				s.RefreshDeliveryGraph()
 			}
-			return errors.Join(err, s.compensateReload(ctx))
+			return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 		}
+		allAutoLoaded = append(allAutoLoaded, startedDeferred...)
+		deferredRoutingNames = s.appendDeferredRoutingNames(deferredRoutingNames, deferredRoutingSet, startedDeferred)
+	}
+	if len(deferredRoutingNames) > 0 {
+		if err := s.activateRoutingNames(ctx, deferredRoutingNames, newTree, s.RoutingStagger()); err != nil {
+			s.SetBusConfig(prevBusCfg)
+			s.SetBusConfigTree(prevBusTree)
+			if s.deliveryGraph.Load() != nil {
+				s.RefreshDeliveryGraph()
+			}
+			return errors.Join(fmt.Errorf("config reload routing activate: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+		}
+		s.sendPostStartupToNames(deferredRoutingNames)
+	}
+	if len(txActivatedRouting) > 0 {
+		s.sendPostStartupToNames(txActivatedRouting)
 	}
 
 	if err := s.reactor.ApplyConfigDiff(newTree); err != nil {
@@ -804,7 +871,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if s.deliveryGraph.Load() != nil {
 			s.RefreshDeliveryGraph()
 		}
-		return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx))
+		return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 	}
 	// Update running config tree after the orchestrator commits. Plugins
 	// have already persisted their per-root state via apply; reconciling
@@ -818,6 +885,30 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	s.RefreshDeliveryGraph()
 	logger().InfoContext(ctx, "config reload completed")
 	return nil
+}
+
+// appendDeferredRoutingNames appends any process names from started whose live
+// registration carries DeferRoutingActivate: true into names and seen.
+func (s *Server) appendDeferredRoutingNames(names []string, seen map[string]bool, started []string) []string {
+	pm := s.procManager.Load()
+	if pm == nil {
+		return names
+	}
+	if len(started) == 0 {
+		return names
+	}
+	for _, name := range started {
+		if seen[name] {
+			continue
+		}
+		if proc := pm.GetProcess(name); proc != nil {
+			if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }
 
 // reloadRestartDownNames returns the configured down plugins that reloadConfig

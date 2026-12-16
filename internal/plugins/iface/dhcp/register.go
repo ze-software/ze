@@ -45,6 +45,7 @@ func init() {
 		Name:         "iface-dhcp",
 		Description:  "DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal",
 		Dependencies: []string{"interface"},
+		ApplyStage:   registry.ApplyStageInterface,
 		Sends:        ifaceDHCPSends(),
 		RunEngine:    runDHCPPlugin,
 	}

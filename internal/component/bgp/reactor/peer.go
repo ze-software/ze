@@ -2512,7 +2512,7 @@ func (p *Peer) StartWithContext(ctx context.Context) {
 	// Reactor.StartWithContext, which clears it for every peer under the same
 	// r.mu that Reactor.stop sets it under (reactor.go). This method has no such
 	// lock and cannot order itself against a stop: Reactor.StartPeers reaches it
-	// through coord.OnPostStartup with r.mu released, so a SIGTERM landing
+	// through OnRoutingActivate with r.mu released, so a SIGTERM landing
 	// during plugin startup used to be answered by re-opening the outbound rail
 	// on a peer the stop had already marked and notified.
 

@@ -124,6 +124,10 @@ type StartedHandler func(ctx context.Context) error
 // This is the only safe place to DispatchCommand targeting another plugin at startup.
 type AllPluginsReadyHandler func() error
 
+// RoutingActivateHandler activates a routing protocol plugin when the engine
+// delivers ze-plugin-callback:routing-activate in ascending rib/distance order.
+type RoutingActivateHandler func(ctx context.Context) error
+
 // initCallbackDefaults registers default handlers for callbacks that have
 // graceful no-handler behavior (accept/no-op). Called from constructors.
 func (p *Plugin) initCallbackDefaults() {
@@ -1044,6 +1048,36 @@ func (p *Plugin) OnAllPluginsReady(fn AllPluginsReadyHandler) {
 			return nil, nil
 		}
 		return nil, handler()
+	}
+}
+
+// OnRoutingActivate sets the handler invoked when the engine activates this
+// routing protocol plugin via ze-plugin-callback:routing-activate in ascending
+// configured rib/distance order. Registering a non-nil handler automatically
+// sets DeferRoutingActivate in Stage 1 declare-registration.
+//
+// Returning an error propagates an RPC error response to the engine so startup
+// or reload refuses cleanly.
+func (p *Plugin) OnRoutingActivate(fn func(context.Context) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.onRoutingActivate = fn
+	if fn == nil {
+		delete(p.callbacks, rpc.MethodRoutingActivate)
+		return
+	}
+	p.callbacks[rpc.MethodRoutingActivate] = func(json.RawMessage) (json.RawMessage, error) {
+		p.mu.Lock()
+		handler := p.onRoutingActivate
+		ctx := p.runCtx
+		p.mu.Unlock()
+		if handler == nil {
+			return nil, errors.New("routing-activate handler not registered")
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return nil, handler(ctx)
 	}
 }
 

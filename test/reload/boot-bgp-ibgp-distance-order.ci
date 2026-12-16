@@ -1,0 +1,26 @@
+# Test: Does an iBGP-only configuration resolve BGP's activation distance to
+# rib/distance/ibgp (200) so BGP activates after OSPF (110) and IS-IS (115)
+# instead of at eBGP (20), with ~1s start-to-start stagger?
+# A unit test cannot decide whether the live YANG tree, bgp/config's registered
+# distance-key resolver, and the plugin server's Stage 3 boot activator agree
+# on iBGP ordering across real OSPF, IS-IS, and BGP plugins.
+#
+# VALIDATES: spec-config-apply-order-management-before-routing.md (Functional
+#            Test 2 & iBGP-only Distance Resolution) -- an iBGP-only peer
+#            (local-as 65000, remote-as 65000) resolves rib/distance/ibgp (200)
+#            and activates strictly after ospf (110) and isis (115).
+# PREVENTS:  BGP hardcoding the ebgp distance key (20) for iBGP-only configs,
+#            which would activate BGP before the IGPs that supply its next-hop
+#            reachability.
+#
+# DISCRIMINATION: make resolveBGPDistanceKey return "ebgp" unconditionally;
+# bgp then activates before ospf and this test fails immediately.
+
+option=needs-linux
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture reload/boot-bgp-ibgp-distance-order $PORT $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: iBGP-only boot ordered ssh -> ospf -> isis -> bgp(ibgp=200) with stagger
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

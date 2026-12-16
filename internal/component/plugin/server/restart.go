@@ -511,6 +511,28 @@ func (s *Server) restartHandshake(ctx context.Context, proc *process.Process, bu
 	s.clearOpenPolicyOwedForRunning(proc)
 	s.markPluginConfigLoaded(proc.Config())
 	s.wg.Go(func() { s.superviseProcess(proc) })
+
+	// A restarted routing plugin whose boot activation has already passed
+	// activates immediately (0s stagger) after Stage 5 runtime-ready. Starting
+	// superviseProcess first ensures any engine-bound RPC invoked by the
+	// plugin's OnRoutingActivate handler is served.
+	if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate &&
+		(s.startupComplete() || s.routingActivationStarted.Load()) {
+		conn := proc.Conn()
+		if conn == nil {
+			err := fmt.Errorf("plugin %q: connection closed before routing activation", proc.Name())
+			proc.SetStartupError(err)
+			s.rollbackReplacement(proc)
+			return err
+		}
+		if err := conn.SendRoutingActivate(ctx); err != nil {
+			proc.SetStartupError(err)
+			logger().Error("plugin restart failed during routing activation",
+				"plugin", proc.Name(), "error", err, "code", diagnostic.CodeDoctorPluginStopped)
+			s.rollbackReplacement(proc)
+			return err
+		}
+	}
 	return nil
 }
 

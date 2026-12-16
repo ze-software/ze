@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- initial runtime grants.
-// Related: register.go -- the reactor's post-startup callback owns this guard.
+// Related: register.go -- the OnRoutingActivate callback owns this guard.
 package plugin
 
 import "sync"

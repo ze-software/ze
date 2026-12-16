@@ -31,7 +31,7 @@ import (
 )
 
 func TestBuildTag_SSH_Absent(t *testing.T) {
-	if sshBuild != nil || sshWirePostStart != nil || sshBuildStandalone != nil {
+	if sshBuild != nil {
 		t.Fatal("non-ze_ssh build: ssh seam unexpectedly installed (ssh not compiled out)")
 	}
 }
@@ -104,8 +104,7 @@ func assertNoSSHImplementationSymbols(t *testing.T, bin, tags string) {
 		"internal/component/ssh.",
 		"internal/component/ssh/",
 		"sshBuildImpl",
-		"sshWireImpl",
-		"sshBuildStandaloneImpl",
+		"wireSSHServer",
 	}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		for _, needle := range needles {

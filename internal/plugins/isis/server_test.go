@@ -128,6 +128,12 @@ func TestISISComponentStart(t *testing.T) {
 	if r.YANG == nil {
 		t.Error("isis registration has no YANG")
 	}
+	if r.RoutingDistance.Key != componentName {
+		t.Errorf("RoutingDistance.Key = %q, want %q", r.RoutingDistance.Key, componentName)
+	}
+	if !slices.Contains(r.StartAfter, "interface") {
+		t.Errorf("StartAfter = %v, want to contain %q", r.StartAfter, "interface")
+	}
 
 	// AC-1: the engine opens a circuit per enabled interface over a fake backend.
 	cfg, err := parseISISConfig(sec(`{"isis":{"net":"49.0001.0000.0000.0001.00","interfaces":{"interface":{"eth0":{},"eth1":{}}}}}`))

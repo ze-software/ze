@@ -36,6 +36,10 @@ type EarlyDeclaration struct {
 	ParticipantNodes []rpc.ParticipantNodeDecl
 	Sends            []rpc.MessageSendDecl
 	Receives         []rpc.MessageReceiveDecl
+	// RoutingDistanceKey and DeferRoutingActivate mirror the Stage 1 routing
+	// apply-ordering declarations for early inspection.
+	RoutingDistanceKey   string
+	DeferRoutingActivate bool
 	// Err says why the daemon holds no declaration from this plugin: it could
 	// not be started, it sent nothing within its bound, its connection ended,
 	// or what it sent is not a declaration. It names the plugin, the reason
@@ -136,6 +140,8 @@ func HoldDeclaredPlugins(ctx context.Context, spawner DeclaredSpawner, configs [
 		declarations[i].ParticipantNodes = input.ParticipantNodes
 		declarations[i].Sends = input.Sends
 		declarations[i].Receives = input.Receives
+		declarations[i].RoutingDistanceKey = input.RoutingDistanceKey
+		declarations[i].DeferRoutingActivate = input.DeferRoutingActivate
 	}
 	return declarations
 }

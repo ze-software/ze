@@ -32,6 +32,12 @@ type Records = plugin.Records
 // Registration is the SDK name for the declare-registration input (Stage 1).
 type Registration = rpc.DeclareRegistrationInput
 
+// RoutingActivateInput is the input for ze-plugin-callback:routing-activate.
+type RoutingActivateInput = rpc.RoutingActivateInput
+
+// RoutingActivateOutput is the output for ze-plugin-callback:routing-activate.
+type RoutingActivateOutput = rpc.RoutingActivateOutput
+
 // FailurePolicy is what a plugin asks ze to do when the plugin fails. A plugin
 // declares it in Registration.FailurePolicy, and omitting it means "carry on
 // without me".

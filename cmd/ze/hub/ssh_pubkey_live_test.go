@@ -19,7 +19,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
-	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -95,17 +94,13 @@ func TestInfraSetupSSHPublicKeyFollowsRunningConfig(t *testing.T) {
 		return running, nil
 	}
 
-	params := infra.HookParams{
-		Reactor: reactor.New(&reactor.Config{}),
-		SSHConfig: infra.SSHExtractedConfig{
-			Listen:      "127.0.0.1:0",
-			HostKeyPath: t.TempDir() + "/test_host_key",
-			HasConfig:   true,
-		},
-	}
-
-	sshSrv := infraSetup(params, nil, &configMutationOwner{}, liveUsers)
-	require.NotNil(t, sshSrv, "infraSetup should return a running SSH server")
+	tree := sshTestConfigTree("127.0.0.1", "0", t.TempDir()+"/test_host_key")
+	sshSrv := startHubManagement(nil, hubManagementConfig{
+		ConfigTree: tree,
+		Mutations:  &configMutationOwner{},
+		LiveUsers:  liveUsers,
+	}, nil)
+	require.NotNil(t, sshSrv, "startHubManagement should return a running SSH server")
 	addr := sshSrv.Address()
 	stopper, ok := sshSrv.(interface{ Stop(context.Context) error })
 	require.True(t, ok, "the SSH test server must expose its shutdown method")
@@ -132,14 +127,13 @@ func TestInfraSetupSSHPublicKeyFollowsRunningConfig(t *testing.T) {
 		"AC-12: a user the reload kept must still authenticate by key")
 }
 
-// TestSSHStandaloneBuildPublicKeyFollowsRunningConfig covers the OTHER server
-// construction site. sshBuildStandaloneImpl serves the no-bgp{} daemon (the
-// gokrazy appliance, an environment{}-only config), which never reaches
-// infraSetup, so the test above says nothing about it.
+// TestSSHStandaloneBuildPublicKeyFollowsRunningConfig covers building SSH
+// through sshBuild directly (the unified Stage-2 hub management path for both
+// bgp{} and no-bgp{} daemons, including the gokrazy appliance).
 //
-// VALIDATES: AC-11, AC-12 on the no-bgp{} startup path.
-// PREVENTS: one of the two zessh.NewServer call sites keeping the boot snapshot,
-// which would leave the appliance -- the most exposed deployment -- unfixed.
+// VALIDATES: AC-11, AC-12 on the direct sshBuild path.
+// PREVENTS: zessh.NewServer keeping the boot user snapshot across a reload,
+// which would leave removed users able to authenticate by public key.
 func TestSSHStandaloneBuildPublicKeyFollowsRunningConfig(t *testing.T) {
 	keptSigner, keptKey := sshKeyPair(t)
 	goneSigner, goneKey := sshKeyPair(t)
@@ -159,7 +153,7 @@ func TestSSHStandaloneBuildPublicKeyFollowsRunningConfig(t *testing.T) {
 	running := []aaa.UserCredential{kept, gone}
 
 	addrFile := filepath.Join(t.TempDir(), "ssh.addr")
-	stop := sshBuildStandaloneImpl(&sshStandaloneInputs{
+	sshSrv := sshBuildImpl(&sshBuildInputs{
 		Config: infra.SSHExtractedConfig{
 			Listen:      "127.0.0.1:0",
 			HostKeyPath: t.TempDir() + "/test_host_key",
@@ -176,8 +170,12 @@ func TestSSHStandaloneBuildPublicKeyFollowsRunningConfig(t *testing.T) {
 		EphemeralFile: addrFile,
 		Log:           slogutil.Logger("hub.ssh.test"),
 	})
-	require.NotNil(t, stop, "the standalone builder should return a shutdown func")
-	t.Cleanup(stop)
+	require.NotNil(t, sshSrv, "the unified SSH builder should return a running server")
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, sshSrv.Stop(ctx))
+	})
 
 	// The builder writes the bound address to the ephemeral file after Start,
 	// which is how `ze config edit` finds its daemon.

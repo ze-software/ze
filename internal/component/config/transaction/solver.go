@@ -3,10 +3,39 @@
 
 package transaction
 
-import "errors"
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // ErrOperationCycle reports that graph dependencies contain a cycle.
 var ErrOperationCycle = errors.New("operation dependency cycle")
+
+// RoutingPriorities maps a routing protocol participant name to its configured
+// RIB administrative distance (ascending order: lower values apply first in
+// Phase 5b). Presence in the map identifies a participant as a routing protocol
+// belonging to Phase 5b; absence means non-routing (Phase 5a). An explicit
+// entry with value 0 represents a routing protocol with distance 0.
+type RoutingPriorities map[string]int
+
+// RoutingPrioritiesFromParticipants extracts the Phase 5b routing priority map
+// from a transaction's participants.
+func RoutingPrioritiesFromParticipants(participants []Participant) RoutingPriorities {
+	var priorities RoutingPriorities
+	for _, p := range participants {
+		if !p.HasRoutingPriority() {
+			continue
+		}
+		if priorities == nil {
+			priorities = make(RoutingPriorities)
+		}
+		priorities[p.Name] = p.RoutingPriority
+	}
+	return priorities
+}
 
 // TopologicalSort returns operations in dependency order, and rejects a graph
 // that holds a cycle.
@@ -28,6 +57,19 @@ var ErrOperationCycle = errors.New("operation dependency cycle")
 // The last step places the coarse section-apply nodes, which carry no edge and
 // which the graph therefore orders against nothing.
 func TopologicalSort(graph *OperationGraph) ([]ConfigOperation, error) {
+	return TopologicalSortWithPriorities(graph, nil)
+}
+
+// TopologicalSortWithPriorities returns operations in dependency order and
+// splits Zone 3 (post-addressing) into Phase 5a (non-routing coarse sections
+// and non-routing decomposed starts) followed by Phase 5b (routing protocol
+// owner groups ordered by ascending (RoutingPriority, ownerName), preserving
+// internal dependency edges within each routing owner).
+//
+// Zone 1 (phaseStopBinder, including routing protocol stops for disturbed
+// addresses) and Zone 2 (phaseAddressing) remain intact ahead of Zone 3. When
+// priorities is empty, the result matches TopologicalSort.
+func TopologicalSortWithPriorities(graph *OperationGraph, priorities RoutingPriorities) ([]ConfigOperation, error) {
 	if graph == nil {
 		return nil, nil
 	}
@@ -35,40 +77,72 @@ func TopologicalSort(graph *OperationGraph) ([]ConfigOperation, error) {
 	if len(remaining) > 0 {
 		return nil, ErrOperationCycle
 	}
-	return placeSectionNodes(sorted), nil
+	result := placeZone3Nodes(sorted, priorities)
+	if len(priorities) > 0 {
+		if err := verifyEdgeOrder(result, graph.edges); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
-// placeSectionNodes moves the coarse section-apply nodes into the gap between
-// phase 4 and phase 5 of the requirement: after the addresses and the
-// interfaces this commit adds, and before the first operation that starts
-// something which binds them
-// (docs/architecture/config/apply-ordering.md, "The five phases").
+// ManagementBoundaryIndex returns the index in sorted ops where Zone 2
+// (addressing) ends and Zone 3 (post-addressing: Phase 5a and Phase 5b) begins.
+// OperationExecutor invokes ManagementApplyHook immediately before this index,
+// after all Zone 1-2 operations settle and before any Zone 3 coarse section
+// apply or binder start runs.
+func ManagementBoundaryIndex(ops []ConfigOperation) int {
+	addressingDone := 0
+	for i := range ops {
+		if !IsSectionApply(&ops[i]) && addsAddressing(&ops[i]) {
+			addressingDone = i + 1
+		}
+	}
+	for i := addressingDone; i < len(ops); i++ {
+		if IsSectionApply(&ops[i]) {
+			return i
+		}
+		if startsABinder(&ops[i]) {
+			return i
+		}
+	}
+	return len(ops)
+}
+
+// RoutingBoundaryIndex returns the index in sorted ops where Phase 5a
+// (non-routing post-addressing work) ends and Phase 5b (distance-ordered
+// routing protocol work) begins. Returns len(ops) when no operation belongs to
+// Phase 5b.
+func RoutingBoundaryIndex(ops []ConfigOperation, priorities RoutingPriorities) int {
+	if len(priorities) == 0 {
+		return len(ops)
+	}
+	boundary := ManagementBoundaryIndex(ops)
+	for i := boundary; i < len(ops); i++ {
+		if _, isRouting := priorities[ops[i].Owner]; isRouting {
+			return i
+		}
+	}
+	return len(ops)
+}
+
+// placeZone3Nodes places coarse section-apply nodes at the Zone 2 -> Zone 3
+// boundary and, when priorities is non-empty, partitions Zone 3 into Phase 5a
+// (non-routing coarse sections then non-routing decomposed starts) followed by
+// Phase 5b (routing protocol owner groups ordered by ascending
+// (RoutingPriority, ownerName)).
 //
-// The core knows nothing about a root nobody decomposes, so the fail-safe
-// default reads that participant as a binder, and a binder belongs in phase 5.
-// Inside phase 5 it runs BEFORE the decomposed starts, because a binder has to
-// find the subsystems it uses already configured: the `bgp` root's peers start
-// after the plugins that configure the RIB, the graceful-restart state and the
-// filters have applied their own sections.
-//
-// That order is derived from the verb and the resource kind every operation
-// already declares. It names no root, no participant and no operation label,
-// and it replaced a sort that moved the participant called "bgp" to the tail of
-// the slice (ai/rules/principles.md).
-//
-// The position is a placement rather than an edge, and that is the whole reason
-// this function exists. A coarse node stands for a whole participant section,
-// so it carries no resource identity, and nothing in the graph can state where
-// it goes. An edge invented for it would join it to cycles the operator never
-// wrote.
-func placeSectionNodes(sorted []ConfigOperation) []ConfigOperation {
+// Zone 1 (binder stops) and Zone 2 (addressing removals/additions) stay ahead
+// of Zone 3 intact, so a routing protocol's disturbed-address stop still runs
+// in Zone 1 before addressing changes and before management applies.
+func placeZone3Nodes(sorted []ConfigOperation, priorities RoutingPriorities) []ConfigOperation {
 	sections := 0
 	for i := range sorted {
 		if IsSectionApply(&sorted[i]) {
 			sections++
 		}
 	}
-	if sections == 0 {
+	if sections == 0 && len(priorities) == 0 {
 		return sorted
 	}
 
@@ -81,10 +155,77 @@ func placeSectionNodes(sorted []ConfigOperation) []ConfigOperation {
 	}
 
 	at := sectionNodePosition(ordered)
+	zone12 := ordered[:at]
+	zone3Decomposed := ordered[at:]
+
+	if len(priorities) == 0 {
+		result := make([]ConfigOperation, 0, len(sorted))
+		result = append(result, zone12...)
+		result = appendSectionNodes(result, sorted)
+		return append(result, zone3Decomposed...)
+	}
+
+	var section5a []ConfigOperation
+	routingByOwner := make(map[string][]ConfigOperation)
+	for i := range sorted {
+		if !IsSectionApply(&sorted[i]) {
+			continue
+		}
+		owner := sorted[i].Owner
+		if _, isRouting := priorities[owner]; isRouting {
+			routingByOwner[owner] = append(routingByOwner[owner], sorted[i])
+			continue
+		}
+		section5a = append(section5a, sorted[i])
+	}
+
+	var decomposed5a []ConfigOperation
+	for i := range zone3Decomposed {
+		owner := zone3Decomposed[i].Owner
+		if _, isRouting := priorities[owner]; isRouting {
+			routingByOwner[owner] = append(routingByOwner[owner], zone3Decomposed[i])
+			continue
+		}
+		decomposed5a = append(decomposed5a, zone3Decomposed[i])
+	}
+
+	routingOwners := make([]string, 0, len(routingByOwner))
+	for owner := range routingByOwner {
+		routingOwners = append(routingOwners, owner)
+	}
+	slices.SortFunc(routingOwners, func(a, b string) int {
+		if c := cmp.Compare(priorities[a], priorities[b]); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+
 	result := make([]ConfigOperation, 0, len(sorted))
-	result = append(result, ordered[:at]...)
-	result = appendSectionNodes(result, sorted)
-	return append(result, ordered[at:]...)
+	result = append(result, zone12...)
+	result = append(result, section5a...)
+	result = append(result, decomposed5a...)
+	for _, owner := range routingOwners {
+		result = append(result, routingByOwner[owner]...)
+	}
+	return result
+}
+
+// verifyEdgeOrder confirms that Phase 5a/5b partitioning did not invert any
+// dependency edge in the operation graph.
+func verifyEdgeOrder(ops []ConfigOperation, edges []OperationEdge) error {
+	if len(edges) == 0 {
+		return nil
+	}
+	pos := make(map[string]int, len(ops))
+	for i := range ops {
+		pos[ops[i].ID] = i
+	}
+	for _, edge := range edges {
+		if pos[edge.FromID] >= pos[edge.ToID] {
+			return fmt.Errorf("%w: routing priority conflicts with dependency %s -> %s", ErrOperationCycle, edge.FromID, edge.ToID)
+		}
+	}
+	return nil
 }
 
 // sectionNodePosition returns the index in ops at which the coarse nodes are
@@ -271,7 +412,7 @@ const (
 // rather than a vocabulary of its own.
 //
 // A coarse section-apply node declares nothing, so it lands on the addressing
-// rung here. Its real position is a placement placeSectionNodes takes after the
+// rung here. Its real position is a placement placeZone3Nodes takes after the
 // sort.
 func operationPhase(op *ConfigOperation) int {
 	switch {

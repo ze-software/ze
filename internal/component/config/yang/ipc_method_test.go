@@ -53,6 +53,7 @@ func TestPluginIPCMethodsKeepTheirSpelling(t *testing.T) {
 		rpc.MethodUnsubscribeEvents,
 		rpc.MethodEmitEvent,
 		rpc.MethodRouteMetrics,
+		rpc.MethodRoutingActivate,
 	} {
 		if declared[sent] != sent {
 			t.Errorf("the engine sends %q, which no IPC rpc declares", sent)

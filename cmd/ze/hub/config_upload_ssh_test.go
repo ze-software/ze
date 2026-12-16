@@ -140,7 +140,7 @@ func newSSHUploadFixture(t *testing.T, refuseReload bool) *sshUploadFixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	stop := sshBuildStandaloneImpl(&sshStandaloneInputs{
+	sshSrv := sshBuildImpl(&sshBuildInputs{
 		Config: infra.SSHExtractedConfig{Listen: "127.0.0.1:0", HostKeyPath: hostPath, HasConfig: true},
 		Users: []authz.UserConfig{
 			{Name: "operator", PublicKeys: []aaa.SSHPublicKey{publicKey}},
@@ -148,17 +148,20 @@ func newSSHUploadFixture(t *testing.T, refuseReload bool) *sshUploadFixture {
 		},
 		Authorizer: sshUploadPolicy{}, Storage: store, ConfigDir: dir,
 		ConfigPath: path, EphemeralFile: addressFile,
-		Migrator:    migrator,
 		ConfigOwner: mutations,
 		Log:         slogutil.Logger("hub.upload-test"),
 	})
-	if stop == nil {
-		t.Fatal("production standalone SSH builder did not start")
+	if sshSrv == nil {
+		t.Fatal("production SSH builder did not start")
 	}
-	stopServer := stop
-	stop = func() {
+	if migrator != nil {
+		migrator.attachSSH(sshSrv)
+	}
+	stop := func() {
 		mutations.close()
-		stopServer()
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer shutdownCancel()
+		_ = sshSrv.Stop(shutdownCtx)
 	}
 	t.Cleanup(stop)
 	address, err := os.ReadFile(addressFile)

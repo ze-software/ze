@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P2 |
 | Subsystem | daemon |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-16 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -400,12 +400,12 @@ Today Ze's configuration apply sequence has three defects on boot, recovery, and
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No plugin declaring `ApplyStageInterface` (`interface`, `iface-dhcp`) has a transitive dependency on `firewall` or any routing protocol (`static`, `bgp`, `ospf`, `isis`, `rsvp-te`). | Verified `internal/component/iface/register.go` (`Dependencies: ["sysctl"]`, `OptionalDependencies: ["vpp"]`) and `internal/plugins/iface/dhcp/register.go` (`Dependencies: ["interface"]`). | Stage 1 would pull firewall or routing ahead of SSH, violating Requirement 14. | Unit test asserting `interfaceStageSet` excludes `firewall` and all routing plugins. | unvalidated |
-| A-2 | `static`, `bgp`, `rsvp-te`, `ospf`, and `isis` are the only in-tree routing protocols that own `rib distance` keys and activate routing state (`connected` declares `DeclareAppliesNothing` and directly mirrors Step 1 interface addresses). | Verified `internal/component/sysrib/yang/ze-rib-conf.yang` (7 distance leaves) and `internal/plugins/connected/connected.go` (`DeclareAppliesNothing`). | Another routing protocol would activate early in `OnStarted` outside distance ordering. | Grep of `internal/plugins/` and `internal/component/` for `NeedsDataPlane` and `RouteInstall` callers, plus `TestAllRIBDistanceProtocolsRegisterRoutingDistance`. | unvalidated |
-| A-3 | `peerSettingsFromTree` (`internal/component/bgp/config/dissemination_config.go`) resolves all active static peers and dynamic groups (pruning inactive nodes, expanding group inheritance, and computing RFC 7705 `IsEBGP()`) without side effects or reactor construction. | Verified `internal/component/bgp/config/dissemination_config.go` and `internal/component/bgp/reactor/peer_settings.go`. | BGP eBGP/iBGP distance classification could disagree with actual peer sessions or mutate state. | Unit tests covering static eBGP, static iBGP, mixed eBGP+iBGP, inactive eBGP peer with active iBGP peer, inherited group `peer-as`, dynamic group with fixed eBGP/iBGP `peer-as`, dynamic group with open `peer-as`, and RFC 7705 AS migration. | unvalidated |
-| A-4 | When `sysrib` (`ze-rib-conf`) is compiled out in a minimal build, at most one routing protocol (`bgp`) can be present because `static`, `ospf`, `isis`, and `rsvp-te` all require `rib`. | Verified `Dependencies: ["rib"]` in `static`, `ospf`, `isis`, `rsvp-te` registrations. | A minimal build with two routing protocols and no `ze-rib-conf` would lack a schema distance map. | Build-tag test and explicit handling in `ResolveRIBDistances` (when `rib/distance` is absent and >1 routing protocol is configured, fail closed rather than guessing). | unvalidated |
-| A-5 | Moving `static` initial `applyConfigured` from `OnAllPluginsReady` to `OnRoutingActivate` still runs after `rib`, `fib-*`, `bfd`, and `redistribute-orchestrator` are ready because all Stage 5 handshakes complete before `signalStartupComplete` invokes `routing-activate`. | Verified `internal/component/plugin/server/startup.go` phase sequence. | Static routes could fail to find `rib` or `bfd` service at activation time. | Unit and `.ci` boot tests with `static` + `bfd` + `bgp` + `ospf`. | unvalidated |
-| A-6 | Moving `ospf`, `isis`, and `rsvp-te` initial activation from `OnStarted` to `OnRoutingActivate` does not break any plugin that depends on them during Stage 5. | Checked `Dependencies` / `StartAfter` across `internal/plugins/` and `internal/component/`: no plugin depends on `ospf`, `isis`, or `rsvp-te` being active before Stage 5 completes. | A dependent plugin's `OnStarted` could observe unstarted protocol state. | Grep of all `Dependencies`/`StartAfter` declarations across the tree + existing `ospf`/`isis`/`rsvp-te` unit and functional tests. | unvalidated |
+| A-1 | No plugin declaring `ApplyStageInterface` (`interface`, `iface-dhcp`) has a transitive dependency on `firewall` or any routing protocol (`static`, `bgp`, `ospf`, `isis`, `rsvp-te`). | Verified `internal/component/iface/register.go` (`Dependencies: ["sysctl"]`, `OptionalDependencies: ["vpp"]`) and `internal/plugins/iface/dhcp/register.go` (`Dependencies: ["interface"]`). | Stage 1 would pull firewall or routing ahead of SSH, violating Requirement 14. | Unit test asserting `interfaceStageSet` excludes `firewall` and all routing plugins. | validated |
+| A-2 | `static`, `bgp`, `rsvp-te`, `ospf`, and `isis` are the only in-tree routing protocols that own `rib distance` keys and activate routing state (`connected` declares `DeclareAppliesNothing` and directly mirrors Step 1 interface addresses). | Verified `internal/component/sysrib/yang/ze-rib-conf.yang` (7 distance leaves) and `internal/plugins/connected/connected.go` (`DeclareAppliesNothing`). | Another routing protocol would activate early in `OnStarted` outside distance ordering. | Grep of `internal/plugins/` and `internal/component/` for `NeedsDataPlane` and `RouteInstall` callers, plus `TestAllRIBDistanceProtocolsRegisterRoutingDistance`. | validated |
+| A-3 | `peerSettingsFromTree` (`internal/component/bgp/config/dissemination_config.go`) resolves all active static peers and dynamic groups (pruning inactive nodes, expanding group inheritance, and computing RFC 7705 `IsEBGP()`) without side effects or reactor construction. | Verified `internal/component/bgp/config/dissemination_config.go` and `internal/component/bgp/reactor/peer_settings.go`. | BGP eBGP/iBGP distance classification could disagree with actual peer sessions or mutate state. | Unit tests covering static eBGP, static iBGP, mixed eBGP+iBGP, inactive eBGP peer with active iBGP peer, inherited group `peer-as`, dynamic group with fixed eBGP/iBGP `peer-as`, dynamic group with open `peer-as`, and RFC 7705 AS migration. | validated |
+| A-4 | When `sysrib` (`ze-rib-conf`) is compiled out in a minimal build, at most one routing protocol (`bgp`) can be present because `static`, `ospf`, `isis`, and `rsvp-te` all require `rib`. | Verified `Dependencies: ["rib"]` in `static`, `ospf`, `isis`, `rsvp-te` registrations. | A minimal build with two routing protocols and no `ze-rib-conf` would lack a schema distance map. | Build-tag test and explicit handling in `ResolveRIBDistances` (when `rib/distance` is absent and >1 routing protocol is configured, fail closed rather than guessing). | validated |
+| A-5 | Moving `static` initial `applyConfigured` from `OnAllPluginsReady` to `OnRoutingActivate` still runs after `rib`, `fib-*`, `bfd`, and `redistribute-orchestrator` are ready because all Stage 5 handshakes complete before `signalStartupComplete` invokes `routing-activate`. | Verified `internal/component/plugin/server/startup.go` phase sequence. | Static routes could fail to find `rib` or `bfd` service at activation time. | Unit and `.ci` boot tests with `static` + `bfd` + `bgp` + `ospf`. | validated |
+| A-6 | Moving `ospf`, `isis`, and `rsvp-te` initial activation from `OnStarted` to `OnRoutingActivate` does not break any plugin that depends on them during Stage 5. | Checked `Dependencies` / `StartAfter` across `internal/plugins/` and `internal/component/`: no plugin depends on `ospf`, `isis`, or `rsvp-te` being active before Stage 5 completes. | A dependent plugin's `OnStarted` could observe unstarted protocol state. | Grep of all `Dependencies`/`StartAfter` declarations across the tree + existing `ospf`/`isis`/`rsvp-te` unit and functional tests. | validated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -598,8 +598,8 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | External routing plugin distance declaration | (a) Recommended: external plugins may declare static `routing-distance-key` + `defer-routing-activate` in Stage 1 (matching any leaf of `rib/distance`, including augmented leaves), while compiled-in plugins may declare either a static `Key` or a dynamic `ResolveKey(tree)` callback (used by BGP for eBGP vs iBGP); (b) Compiled-in registration only, leaving external routing plugins outside distance ordering | |
-| C-2 | Scope of `connected` in the 1s routing stagger | (a) Recommended: `connected` (which already calls `DeclareAppliesNothing` and directly mirrors Step 1 interface addresses) does NOT consume a 1-second routing stagger slot, so `static` (or the first configured routing protocol) begins immediately at T+0s after management; (b) Include `connected` as a 1-second stagger slot before `static` | |
+| C-1 | External routing plugin distance declaration | (a) Recommended: external plugins may declare static `routing-distance-key` + `defer-routing-activate` in Stage 1 (matching any leaf of `rib/distance`, including augmented leaves), while compiled-in plugins may declare either a static `Key` or a dynamic `ResolveKey(tree)` callback (used by BGP for eBGP vs iBGP); (b) Compiled-in registration only, leaving external routing plugins outside distance ordering | (a) approved by owner (`C-1: a`, 2026-12-14) |
+| C-2 | Scope of `connected` in the 1s routing stagger | (a) Recommended: `connected` (which already calls `DeclareAppliesNothing` and directly mirrors Step 1 interface addresses) does NOT consume a 1-second routing stagger slot, so `static` (or the first configured routing protocol) begins immediately at T+0s after management; (b) Include `connected` as a 1-second stagger slot before `static` | (a) approved by owner (`C-2: a`, 2026-12-14) |
 
 ## Implementation Steps
 
@@ -730,3 +730,202 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Shared YANG-backed administrative distance resolver:** Added `config.ResolveRIBDistances` (`internal/component/config/rib_distance.go`) reading `rib/distance` and its `ze-rib-conf.yang` defaults via `ApplyDefaults`; delegated `sysrib.parseAdminDistanceConfig` (`internal/component/sysrib/sysrib.go`) to it so `sysrib`, boot staging, and live commit transactions share one source of truth.
+- **Registration & IPC/SDK contract:** Added `ApplyStage` (`ApplyStageInterface`) and `RoutingDistanceDecl` (`Key` or `ResolveKey`, plus `RegisterRoutingDistanceResolver`/`GetRoutingDistanceResolver`) in `internal/component/plugin/registry/apply_order.go`; added Stage-1 `routing-distance-key` and `defer-routing-activate` in `internal/core/ipc/yang/ze-plugin-engine.yang` and `ze-plugin-callback:routing-activate` in `internal/core/ipc/yang/ze-plugin-callback.yang`; wired `pkg/plugin/rpc`, `pkg/plugin/sdk` (`OnRoutingActivate`), `internal/component/plugin/ipc` (`SendRoutingActivate`), and retired single-slot `Coordinator.OnPostStartup`.
+- **BGP eBGP/iBGP distance seam & decoupling:** Added `ResolveBGPDistanceKey` in `internal/component/bgp/config/distance_key.go` (reusing `peerSettingsFromTree`, `PeerSettings.IsEBGP()`, and `dynamicGroupFixedRemoteAS`); stopped extracting `SSHConfig`/`AuthzStore` in `CreateReactorFromTree` and narrowed `infra.HookParams`; moved BGP peer rebuild and `StartPeers` to `OnRoutingActivate` in `internal/component/bgp/plugin/register.go`.
+- **Unified hub Stage 2 management & three-stage boot:** Partitioned plugin boot in `internal/component/plugin/server/routing_activate.go` and `startup.go` into Stage 1 (`ApplyStageInterface` + prerequisites excluding `firewall` and routing) -> Stage 2 hub `OnManagementReady` -> Stage 3 remaining handshakes + distance-ordered staggered `SendRoutingActivate` via injectable `clock.Clock`, with immediate 0s activation on `restartHandshake`. Unified `cmd/ze/hub` onto `setupHubManagement` / `hubManagementOwner.Start` / `startHubManagement` / `installHubAAADispatch` and deleted `hasBGPBlock`, `sshBuildStandalone`, and `installNoBGPAAADispatch`.
+- **Plugin registrations:** Declared `ApplyStageInterface` on `interface` and `iface-dhcp`; declared `RoutingDistance` and moved initial activation to `OnRoutingActivate` on `static`, `bgp`, `rsvp-te`, `ospf`, and `isis` (adding `StartAfter: ["interface"]` on `isis`).
+- **Live commit Zone 2->3 management hook, Phase 5a/5b split & continuous stagger:** Extended `internal/component/config/transaction` (`solver.go`, `executor.go`, `orchestrator.go`, `orchestrator_budget.go`) with `Participant.RoutingPriority`/`IsRouting`, `TopologicalSortWithPriorities`, `ManagementApplyHook` at Zone 2->3 with rollback undo, `SetRoutingActivateHooks` so mixed running + newly auto-loaded routing protocols share unified Phase 5b ascending `(distance, name)` ordering and one continuous 1s start-to-start stagger, and `RoutingStaggerAllowance` on apply and hub outer reload deadlines (rollback unstaggered).
+
+### Bugs Found/Fixed
+- **Dynamic BGP group fixed remote AS detection:** `ParseDynamicGroupTemplate` passes `peerAS = 0` unconditionally, storing fixed remote ASNs on `group.Template["session"]["asn"]["remote"]`. Fixed `ResolveBGPDistanceKey` via `dynamicGroupFixedRemoteAS` and covered in `TestBGPDistanceKeyResolver`.
+- **Live reload local SSH user edits:** `cmd/ze/hub/main_reload.go` gated `stageManagementLocalIdentity` on `aaaLocalChanged` alone, missing `system/authentication` local user changes (`aaaAuthChanged`). Guarded on `aaaLocalChanged || aaaAuthChanged` and covered by `test/reload/live-commit-management-before-routing.ci`.
+- **API auth restore after Zone 2->3 local identity rollback (Review Gate B-2):** Serialized `stageAPIAuthentication` and its restore closure under `publishLocalIdentity` with monotonic `apiAuthStageToken` so listener rollback restores prior API authentication onto the restored local identity while keeping `{Required: true}` if listener rollback fails. Covered by `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback`.
+- **Early `restoreReload` error skipping management undo (Review Gate B-3):** Unconditionally invoked idempotent `pending.runManagementUndo(ctx)` in `compensateReload` even when `undo.err != nil`. Covered by `TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly`.
+- **Mixed running + auto-loaded routing reload ordering (Review Gate B-4):** Enrolled `deferredRoutingNames` into `runTxCoordinatorWithDeferred` via `SetRoutingActivateHooks` so running and newly auto-loaded routing protocols share one unified Phase 5b ascending `(distance, name)` sequence and continuous 1s stagger. Covered by `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified`.
+- **Nil tree guard in `source_access.go` & partial AAA bundle cleanup in `main_reload.go`:** Guarded `tree != nil` in `source_access.go`, assigned `txCandidateBundle = built` before error check, and closed `txRetiredBundle` unconditionally when `txBundleInstalled` is true.
+
+### Documentation Updates
+- Updated `docs/architecture/config/apply-ordering.md`, `docs/architecture/config/transaction-protocol.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/ospf/ospf-4-component-config.md`, `docs/architecture/isis/isis-4-component-config.md`, `docs/plugin-development/protocol.md`, `docs/plugin-development/handlers.md`, and added `website/changes/fragments/config-apply-order-management-before-routing.md`.
+- Verified with `./bin/le-spec9/le doc ste check` (`ste check: OK`), `./bin/le-spec9/le doc check hierarchy` (`documentation hierarchy is complete`), and `./bin/le-spec9/le doc check links` (zero broken links across all updated Spec 9 docs).
+
+### Deviations from Plan
+- Functional test 5 was named `test/reload/live-commit-management-before-routing.ci` (matching the TDD Functional Tests table and Wiring Test table) rather than the short alias `live-commit-management-rollback.ci` in End-to-End User Stories row 5; it validates both management-before-routing live application and atomic SSH/AAA + routing rollback on Phase 5b failure.
+- Added `SetRoutingActivateHooks` on `TxCoordinator`/`OperationExecutor` and `runTxCoordinatorWithDeferred` in `reload_tx.go` so mixed live reloads modifying a running routing protocol while auto-loading new routing protocols preserve unified ascending `(distance, name)` order and continuous 1s stagger across both sets.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | First live reload pass ran `activateRoutingNames` for newly auto-loaded routing plugins after `runTxCoordinator` finished running plugins. | A mixed commit modifying higher-distance running `isis` while auto-loading lower-distance `static`/`ospf` inverted distance order. | Independent Review Gate Round 1 (B-4). | Enrolled `deferredRoutingNames` into `TxCoordinator` Phase 5b via `SetRoutingActivateHooks` and added `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified`. |
+| approach | `stageAPIAuthentication` used a pointer CAS `&staged -> previous` on restore, which failed after Zone 2->3 `restoreManagementLocalIdentity` stored a restored snapshot while `apiAuthStaged` was true. | Listener rollback left `apiAuthentication` stuck at `{Required: true}`. | Independent Review Gate Round 1 (B-2). | Serialized `stageAPIAuthentication` and restore under `publishLocalIdentity` with `apiAuthStageToken` and added `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback`. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Preserve existing 5-phase stop/remove/add ordering for disturbed addresses and address moves | Done | `internal/component/config/transaction/solver.go`, `executor.go` | Zones 1–2 unchanged; `TestSolverPhase5aAnd5bRoutingDistanceOrder` and `TestTxLiveCommitRollbackUndoesManagementAndRouting` verify. |
+| Apply interfaces first, then hub-owned SSH/AAA independent of BGP and without waiting for VPP firewall, then routing protocols in ascending configured `rib distance` | Done | `internal/component/plugin/server/routing_activate.go`, `startup.go`, `cmd/ze/hub/infra_setup.go`, `main.go` | `hasBGPBlock`, `sshBuildStandalone`, `installNoBGPAAADispatch` deleted; verified by unit and `.ci` boot/reload tests. |
+| Order BGP by `ebgp` if any active eBGP peer is configured else `ibgp`, respecting RFC 7705 and group inheritance | Done | `internal/component/bgp/config/distance_key.go`, `register.go` | Reuses `peerSettingsFromTree`, `PeerSettings.IsEBGP()`, and `dynamicGroupFixedRemoteAS`. |
+| Strictly registration-driven ordering with zero hardcoded protocol names in hub, `plugin/server`, or `config/transaction` | Done | `internal/component/plugin/registry/apply_order.go`, `internal/component/plugin/all/routing_distance_test.go` | Enforced by `TestAllRIBDistanceProtocolsRegisterRoutingDistance`. |
+| First routing protocol starts at T+0s, subsequent eligible routing protocols spaced 1s start-to-start via injectable `clock.Clock`, without waiting for convergence | Done | `internal/component/plugin/server/routing_activate.go`, `internal/component/config/transaction/executor.go`, `orchestrator_budget.go` | Apply and outer reload deadlines extended by `RoutingStaggerAllowance`; rollback unstaggered. |
+| Keep existing plugin failure handling unchanged (no mandatory-plugin or recovery-mode scope creep) | Done | `internal/component/plugin/server/startup.go`, `restart.go` | Single-plugin mid-life restart invokes immediate 0s `SendRoutingActivate`. |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestBootStagePartitionExcludesFirewallAndRouting`, `TestBootManagementBeforeRoutingAndDistanceStagger`, `test/reload/boot-management-before-routing.ci` | Proves Stage 1 interfaces -> Stage 2 AAA/SSH (without firewall/routing wait) -> Stage 3 ascending distance order (`static`, `bgp`, `rsvp-te`, `ospf`, `isis`). |
+| AC-2 | Done | `TestHubSSHIndependentOfBGPLifecycle`, `test/reload/ssh-survives-bgp-lifecycle.ci` | Proves single hub-owned SSH/AAA path with zero `hasBGPBlock` branching and zero SSH disconnect across BGP add/modify/remove. |
+| AC-3 | Done | `TestBGPDistanceKeyResolver`, `TestBootBGPDistanceEBGPvsIBGPOrder`, `test/reload/boot-bgp-ibgp-distance-order.ci` | Proves eBGP=20 vs iBGP=200 resolution, custom `rib distance` overrides, and name tie-breaks. |
+| AC-4 | Done | `TestBootManagementBeforeRoutingAndDistanceStagger`, `TestExecutorManagementHookAndRoutingStagger`, `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified` | Proves 0s before first protocol, exact 1s start-to-start spacing, 0 extra wait when apply >1s, 0s intra-protocol, and 0s when N<=1. |
+| AC-5 | Done | `TestSolverPhase5aAnd5bRoutingDistanceOrder`, `TestReloadAutoLoadRoutingProtocolsStaggeredByDistance`, `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified`, `test/reload/live-commit-custom-distance-order.ci`, `test/reload/live-commit-management-before-routing.ci` | Proves Zone 1->2->ManagementApplyHook->Phase 5a->Phase 5b, skip-unchanged-work, and unified mixed running + auto-load ordering. |
+| AC-6 | Done | `TestComputeApplyDeadlineIncludesRoutingStagger`, `TestTxLiveCommitRollbackUndoesManagementAndRouting`, `TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly`, `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback`, `test/reload/live-commit-management-before-routing.ci` | Proves extended apply/reload deadlines, unstaggered rollback, and full management + API auth + routing restoration on failure. |
+| AC-7 | Done | `TestStage1RoutingDistanceValidation`, `TestExternalPluginRoutingDistanceActivation`, `TestAllRIBDistanceProtocolsRegisterRoutingDistance` | Proves Stage-1 external plugin validation/refusal fail-closed, external `SendRoutingActivate` over `MuxConn`, and zero hardcoded protocol names. |
+| AC-8 | Done | `TestBootRoutingActivateRefusalAbortsStartup`, `TestRestartedRoutingPluginActivatesImmediately`, `TestBuildTag_SSH_Absent` (`-tags ze_core`) | Proves existing failure policies preserved, immediate 0s restart activation, and minimal-build compatibility. |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestResolveRIBDistancesDefaultsAndOverrides` | Done | `internal/component/config/rib_distance_test.go` | Passed (`-race`). |
+| `TestBGPDistanceKeyResolver` | Done | `internal/component/bgp/config/distance_key_test.go` | Passed (`-race`) + revert-red discrimination verified. |
+| `TestStage1RoutingDistanceValidation` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestBootStagePartitionExcludesFirewallAndRouting` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestBootManagementBeforeRoutingAndDistanceStagger` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestBootBGPDistanceEBGPvsIBGPOrder` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestBootRoutingActivateRefusalAbortsStartup` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestRestartedRoutingPluginActivatesImmediately` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestReloadAutoLoadRoutingProtocolsStaggeredByDistance` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestHubSSHIndependentOfBGPLifecycle` | Done | `cmd/ze/hub/hub_ssh_independent_test.go` | Passed (`-race`). |
+| `TestSolverPhase5aAnd5bRoutingDistanceOrder` | Done | `internal/component/config/transaction/routing_order_test.go` | Passed (`-race`). |
+| `TestExecutorManagementHookAndRoutingStagger` | Done | `internal/component/config/transaction/routing_order_test.go` | Passed (`-race`). |
+| `TestTxLiveCommitRollbackUndoesManagementAndRouting` | Done | `internal/component/config/transaction/routing_order_test.go` | Passed (`-race`). |
+| `TestComputeApplyDeadlineIncludesRoutingStagger` | Done | `internal/component/config/transaction/routing_order_test.go` | Passed (`-race`). |
+| `TestExternalPluginRoutingDistanceActivation` | Done | `internal/component/plugin/server/routing_activate_test.go` | Passed (`-race`). |
+| `TestAllRIBDistanceProtocolsRegisterRoutingDistance` | Done | `internal/component/plugin/all/routing_distance_test.go` | Passed (`-race`). |
+| `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified` | Done | `internal/component/plugin/server/routing_activate_test.go` | Added for Review Gate B-4; passed (`-race`). |
+| `TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly` | Done | `internal/component/plugin/server/routing_activate_test.go` | Added for Review Gate B-3; passed (`-race`). |
+| `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback` | Done | `cmd/ze/hub/hub_ssh_independent_test.go` | Added for Review Gate B-2; passed (`-race`). |
+| `test/reload/boot-management-before-routing.ci` | Done | `test/reload/boot-management-before-routing.ci` | Passed promoted (4.2s) and 2/2 draft runs. |
+| `test/reload/boot-bgp-ibgp-distance-order.ci` | Done | `test/reload/boot-bgp-ibgp-distance-order.ci` | Passed promoted (3.2s) and 2/2 draft runs. |
+| `test/reload/ssh-survives-bgp-lifecycle.ci` | Done | `test/reload/ssh-survives-bgp-lifecycle.ci` | Passed promoted (3.2s) and 2/2 draft runs. |
+| `test/reload/live-commit-custom-distance-order.ci` | Done | `test/reload/live-commit-custom-distance-order.ci` | Passed promoted (6.5s) and 2/2 draft runs. |
+| `test/reload/live-commit-management-before-routing.ci` | Done | `test/reload/live-commit-management-before-routing.ci` | Passed promoted (11.6s) and 2/2 draft runs. |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config/rib_distance.go`, `rib_distance_test.go`, `internal/component/sysrib/sysrib.go` | Done | Shared YANG distance resolver. |
+| `internal/component/plugin/registry/apply_order.go`, `apply_order_test.go`, `registry.go`, `interfaces.go` | Done | `ApplyStage`, `RoutingDistanceDecl`, resolver registry, retired `OnPostStartup`. |
+| `internal/core/ipc/yang/{ze-plugin-engine.yang,ze-plugin-callback.yang}`, `pkg/plugin/rpc/types.go`, `pkg/plugin/sdk/*`, `internal/component/plugin/ipc/rpc.go` | Done | Stage-1 wire fields and `ze-plugin-callback:routing-activate` over `MuxConn` and `DirectBridge`. |
+| `internal/component/bgp/config/{distance_key.go,distance_key_test.go,register.go,loader_create.go}`, `internal/component/bgp/plugin/{register.go,initial_peers.go}` | Done | BGP eBGP/iBGP distance seam and `OnRoutingActivate` peer startup. |
+| `internal/component/config/transaction/{solver.go,executor.go,orchestrator.go,orchestrator_budget.go,routing_order_test.go}` | Done | Phase 5a/5b split, `ManagementApplyHook`, `SetRoutingActivateHooks`, 1s stagger, and stagger budget. |
+| `internal/component/plugin/server/{routing_activate.go,routing_activate_test.go,startup.go,restart.go,reload.go,reload_tx.go,reload_compensation.go,stage1_checks.go,early_stage1.go,server.go}` | Done | 3-stage boot, Stage-1 checks, distance-ordered staggered activation, immediate restart activation, unified live reload Phase 5b. |
+| `cmd/ze/hub/{main.go,main_reload.go,infra_setup.go,aaa_lifecycle.go,ssh_infra.go,service_ssh.go,source_access.go,listener_migrate.go,register_ssh.go,register_telemetry.go,hub_ssh_independent_test.go}` | Done | Unified Stage-2 hub management, live Zone 2->3 management hook, rollback compensation, outer timeout allowance. |
+| `internal/component/iface/register.go`, `internal/plugins/{iface/dhcp,static,rsvpte,ospf,isis}/register.go`, `internal/component/plugin/all/routing_distance_test.go` | Done | All built-in interface/routing declarations and invariant test. |
+| `internal/test/fixture/{register_apply_order.go,apply_order_fixtures.go}`, 5 `test/reload/*.ci` files, 9 architecture/plugin-dev docs, 1 news fragment | Done | End-to-end `.ci` functional tests and complete documentation updates. |
+
+### Audit Summary
+- **Total items:** 29 (6 requirements + 8 ACs + 24 tests + 9 file groups; all verified)
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations from Plan)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Interfaces apply first, then hub-owned SSH/AAA independent of BGP and firewall, then routing protocols in ascending `rib distance` with 1s stagger | Functional `.ci` + unit tests | `test/reload/boot-management-before-routing.ci` PASS (4.2s: `OK: boot management-before-routing ordered ssh -> static -> bgp -> ospf -> isis with stagger`), `TestBootStagePartitionExcludesFirewallAndRouting` PASS, `TestBootManagementBeforeRoutingAndDistanceStagger` PASS. |
+| BGP ordered by `ebgp` (20) when any active eBGP peer exists and `ibgp` (200) otherwise, respecting overrides and RFC 7705 | Functional `.ci` + unit tests + revert-red discrimination | `test/reload/boot-bgp-ibgp-distance-order.ci` PASS (3.2s: `OK: iBGP-only boot ordered ssh -> ospf -> isis -> bgp(ibgp=200) with stagger`), `TestBGPDistanceKeyResolver` PASS (revert-red confirmed). |
+| Unified hub-owned SSH/AAA survives BGP add, edit, and remove with zero disconnect and zero `hasBGPBlock` branching | Functional `.ci` + unit + `ze_core` build-tag test | `test/reload/ssh-survives-bgp-lifecycle.ci` PASS (3.2s: `OK: persistent SSH session survived BGP add, modify, and remove with zero disconnect`), `TestHubSSHIndependentOfBGPLifecycle` PASS, `go test -tags ze_core ./cmd/ze/hub -run TestBuildTag_SSH_Absent` PASS, grep for `hasBGPBlock`/`sshBuildStandalone`/`installNoBGPAAADispatch` returns empty. |
+| Live commits preserve disturbed-address 5-phase order, apply SSH/AAA before routing, order routing by candidate `rib distance` with 1s stagger, skip unchanged work, and roll back atomically | Functional `.ci` + unit tests | `test/reload/live-commit-custom-distance-order.ci` PASS (6.5s), `test/reload/live-commit-management-before-routing.ci` PASS (11.6s), `internal/component/config/transaction` full suite PASS (95.2s), `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified` PASS, `TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly` PASS, `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback` PASS. |
+| Strictly registration-driven across compiled-in and external plugins with fail-closed validation and immediate mid-life restart activation | Unit tests | `TestExternalPluginRoutingDistanceActivation` PASS, `TestStage1RoutingDistanceValidation` PASS, `TestRestartedRoutingPluginActivatesImmediately` PASS, `TestAllRIBDistanceProtocolsRegisterRoutingDistance` PASS. |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | Every in-scope requirement, AC, wiring test, unit test, functional `.ci` test, and doc update was completed and verified. | N/A |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/config-apply-order-management-before-routing-07c24f72-a2e3-454a-bd90-05a536518ff9.md` |
+| `./le spec review check` | `clean` (111 code files pinned, verified after Round 2) |
+| Rounds | 2 |
+| Reviewer lenses used | Independent read-only research reviewer (`6c9fff4d-bc7f-4833-949e-a6c46ddd200e`) covering spec compliance, transaction/reload atomicity, SSH/AAA concurrency & rollback security, Stage-1 validation, external plugin parity, and documentation accuracy |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| B-1 | BLOCKER | `sshTestConfigTree` lost `listenIP` parameter during lint pass, breaking `cmd/ze/hub` test compile. | `cmd/ze/hub/hub_ssh_independent_test.go` | Restored 3-param `sshTestConfigTree(listenIP, listenPort, hostKeyPath string)` and exercised non-default args across flavors. |
+| B-2 | BLOCKER | `stageAPIAuthentication` restore CAS failed after Zone 2->3 `restoreManagementLocalIdentity`, leaving API auth fail-closed after successful listener rollback. | `cmd/ze/hub/aaa_lifecycle.go` | Serialized `stageAPIAuthentication` and restore under `publishLocalIdentity` with `apiAuthStageToken`; added `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback`. |
+| B-3 | BLOCKER | `compensateReload` skipped `pending.runManagementUndo` when `restoreReload` returned early with error. | `internal/component/plugin/server/reload_compensation.go` | Invoked idempotent `pending.runManagementUndo(ctx)` unconditionally in `compensateReload`; added `TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly`. |
+| B-4 | BLOCKER | Mixed live reload modifying running routing protocol while auto-loading lower-distance routing protocols inverted distance order and split stagger. | `internal/component/config/transaction/{orchestrator.go,executor.go}`, `internal/component/plugin/server/{reload.go,reload_tx.go}` | Added `SetRoutingActivateHooks` and `runTxCoordinatorWithDeferred` for unified Phase 5b ordering and continuous stagger; added `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified`. |
+| I-5 | ISSUE | `txCandidateBundle` assigned after error check; `closeRetiredAAABundle` gated on `finalizeReloadedAAAOrder`. | `cmd/ze/hub/main_reload.go` | Assigned `txCandidateBundle = built` before error check and closed `txRetiredBundle` unconditionally when `txBundleInstalled` is true. |
+| I-6 | ISSUE | Protocol doc falsely stated unknown `routing-distance-key` fell back to 255. | `docs/plugin-development/protocol.md` | Updated to document fail-closed Stage-1 refusal against `rib distance` schema. |
+| I-7 | ISSUE | Six doc inaccuracies (`iface-dhcp`, `"rsvp-te"`, compiled vs external resolver registration, `SignalPluginStartupComplete` order, unconditional `OnRoutingActivate` refusal, `setupHubManagement` -> `hubManagementOwner.Start`). | `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/handlers.md`, `website/changes/fragments/config-apply-order-management-before-routing.md` | Corrected all six inaccuracies; verified with `doc ste check`, `doc check hierarchy`, and `doc check links`. |
+| I-8 | ISSUE | Stale comments referencing deleted `sshBuildStandaloneImpl` and `coord.OnPostStartup`. | `cmd/ze/hub/ssh_pubkey_live_test.go`, `internal/component/ike/engine/apply.go`, `internal/component/bgp/reactor/{reactor.go,peer.go}` | Updated comments to unified `sshBuild` and `OnRoutingActivate`. |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/config/rib_distance.go`, `rib_distance_test.go` | Yes | `ls -l` (4116B, 4277B) |
+| `internal/component/plugin/registry/apply_order.go`, `apply_order_test.go` | Yes | `ls -l` (4747B, 3944B) |
+| `internal/component/bgp/config/distance_key.go`, `distance_key_test.go` | Yes | `ls -l` (3263B, 7232B) |
+| `internal/component/config/transaction/routing_order_test.go` | Yes | `ls -l` (56409B) |
+| `internal/component/plugin/ipc/routing_activate_test.go`, `pkg/plugin/sdk/routing_activate_test.go` | Yes | `ls -l` (2510B, 5909B) |
+| `internal/component/plugin/server/routing_activate.go`, `routing_activate_test.go` | Yes | `ls -l` (16972B, 44954B) |
+| `cmd/ze/hub/hub_ssh_independent_test.go`, `internal/component/plugin/all/routing_distance_test.go` | Yes | `ls -l` (11346B, 7160B) |
+| `internal/test/fixture/register_apply_order.go`, `apply_order_fixtures.go` | Yes | `ls -l` (914B, 37758B) |
+| 5 `test/reload/*.ci` files + `website/changes/fragments/config-apply-order-management-before-routing.md` | Yes | `ls -l` verified all 6 files (`boot-management-before-routing.ci` 1631B, `boot-bgp-ibgp-distance-order.ci` 1400B, `ssh-survives-bgp-lifecycle.ci` 1374B, `live-commit-custom-distance-order.ci` 1669B, `live-commit-management-before-routing.ci` 1743B, fragment 2234B) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Stage 1 interfaces -> Stage 2 SSH/AAA -> Stage 3 ascending `rib distance` | `./bin/le-spec9/le test bgp reload boot-management-before-routing`: PASS (4.2s); `./bin/le-spec9/le test unit pkg path ./internal/component/plugin/server/ run 'TestBootStages|TestBootRouting'`: exit 0 (6.9s). |
+| AC-2 | Single hub-owned SSH/AAA independent of BGP lifecycle | `grep -rn "hasBGPBlock\|sshBuildStandalone\|installNoBGPAAADispatch" cmd/ze/hub/`: NONE; `./bin/le-spec9/le test bgp reload ssh-survives-bgp-lifecycle`: PASS (3.2s); `TestHubSSHIndependentOfBGPLifecycle`: exit 0. |
+| AC-3 | BGP eBGP=20 vs iBGP=200 and custom `rib distance` overrides | `./bin/le-spec9/le test bgp reload boot-bgp-ibgp-distance-order`: PASS (3.2s); `TestResolveRIBDistances`: exit 0 (1.2s); `TestBGPDistanceKeyResolver` + `TestBootBGPDistanceEBGPvsIBGPOrder`: exit 0. |
+| AC-4 | 1s start-to-start stagger across N>=2 routing protocols, 0s for N<=1 | `internal/component/config/transaction` full suite: exit 0 (95.2s); `TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified`: exit 0 (2.0s). |
+| AC-5 | Live commit disturbed-address 5-phase + management before routing + skip unchanged | `./bin/le-spec9/le test bgp reload live-commit-custom-distance-order live-commit-management-before-routing`: PASS 2/2 (6.5s, 11.6s). |
+| AC-6 | Extended apply/reload deadline + unstaggered atomic rollback of management, API auth, and routing | `TestComputeApplyDeadlineIncludesRoutingStagger`, `TestTxLiveCommitRollbackUndoesManagementAndRouting`, `TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly`, `TestStageAPIAuthRestorePreservesCredentialsAfterLocalIdentityRollback`: all exit 0. |
+| AC-7 | Registration-driven compiled-in and external routing plugins, fail-closed Stage-1 validation | `TestStage1RoutingDistanceValidation`, `TestExternalPluginRoutingDistanceActivation`, `TestAllRIBDistanceProtocolsRegisterRoutingDistance`: all exit 0. |
+| AC-8 | Existing failure handling unchanged, immediate 0s restart activation, `ze_core` build clean | `TestBootRoutingActivateRefusalAbortsStartup`, `TestRestartedRoutingPluginActivatesImmediately`, `go test -tags ze_core ./cmd/ze/hub -run TestBuildTag_SSH_Absent`: all exit 0. |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start` boot with interfaces + SSH + `static` + `bgp` + `ospf` + `isis` | `test/reload/boot-management-before-routing.ci` | Read file; invokes `le test fixture reload/boot-management-before-routing`, asserts `OK: boot management-before-routing ordered ssh -> static -> bgp -> ospf -> isis with stagger`; PASS (4.2s). |
+| `ze start` boot with iBGP-only `bgp` + `ospf` + `isis` | `test/reload/boot-bgp-ibgp-distance-order.ci` | Read file; invokes `le test fixture reload/boot-bgp-ibgp-distance-order`, asserts `OK: iBGP-only boot ordered ssh -> ospf -> isis -> bgp(ibgp=200) with stagger`; PASS (3.2s). |
+| `ze start` without BGP + persistent SSH across BGP add/modify/remove | `test/reload/ssh-survives-bgp-lifecycle.ci` | Read file; invokes `le test fixture reload/ssh-survives-bgp-lifecycle`, asserts `OK: persistent SSH session survived BGP add, modify, and remove with zero disconnect`; PASS (3.2s). |
+| Live commit overriding `rib distance` + multi-routing changes + unchanged skip | `test/reload/live-commit-custom-distance-order.ci` | Read file; invokes `le test fixture reload/live-commit-custom-distance-order`, asserts `OK: live commit applied custom distance order isis(15) -> ospf(30) -> bgp(50) with stagger and skipped unchanged static`; PASS (6.5s). |
+| Live commit changing SSH/AAA + routing + Phase 5b rollback | `test/reload/live-commit-management-before-routing.ci` | Read file; invokes `le test fixture reload/live-commit-management-before-routing`, asserts `OK: live commit applied management before routing and rolled back SSH/AAA and routing on Phase 5b failure`; PASS (11.6s). |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | validated | `TestBootStagePartitionExcludesFirewallAndRouting` and `TestAllRIBDistanceProtocolsRegisterRoutingDistance` verify `interface` and `iface-dhcp` transitive deps exclude `firewall` and all routing plugins. |
+| A-2 | validated | `TestAllRIBDistanceProtocolsRegisterRoutingDistance` verifies every `ze-rib-conf.yang` leaf except `connected` has a compiled registration with `RoutingDistance` and zero hardcoded protocol names. |
+| A-3 | validated | `TestBGPDistanceKeyResolver` verifies static peers, inactive pruning, group inheritance, fixed/open dynamic groups, and RFC 7705 AS migration. |
+| A-4 | validated | `TestResolveRIBDistancesDefaultsAndOverrides` and `resolveRoutingDistancesForProcesses` verify minimal builds without `ze-rib-conf` assign 0 for <=1 routing protocol and fail closed for >1; `go test -tags ze_core ./cmd/ze/hub -run TestBuildTag_SSH_Absent` PASS. |
+| A-5 | validated | `test/reload/boot-management-before-routing.ci` and `internal/plugins/static` unit tests confirm `static` activation in `OnRoutingActivate` runs cleanly after `rib`/`fib`/`bfd` Stage 5 handshakes. |
+| A-6 | validated | `internal/plugins/{ospf,isis,rsvpte}` unit tests and all 5 promoted `test/reload/*.ci` tests confirm moving activation from `OnStarted` to `OnRoutingActivate` breaks zero dependents. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Apply ordering & transaction protocol (`apply-ordering.md`, `transaction-protocol.md`) | Verified against `internal/component/config/transaction/{solver.go,executor.go,orchestrator.go,orchestrator_budget.go}` and `cmd/ze/hub/main_reload.go`; `doc ste check` OK, `doc check links` 0 broken links. | Yes |
+| Hub architecture & three-stage boot (`hub-architecture.md`) | Verified against `cmd/ze/hub/{main.go,infra_setup.go}` and `internal/component/plugin/server/{startup.go,routing_activate.go}`; `doc ste check` OK. | Yes |
+| Plugin system, IPC protocol, SDK handlers (`plugin-system.md`, `process-protocol.md`, `docs/plugin-development/{protocol.md,handlers.md}`) | Verified against `internal/core/ipc/yang/{ze-plugin-engine.yang,ze-plugin-callback.yang}`, `pkg/plugin/sdk/sdk_callbacks.go`, and `internal/component/plugin/server/routing_activate.go`; `doc ste check` OK, `doc check hierarchy` OK. | Yes |
+| OSPF/IS-IS component config docs & news fragment (`ospf-4-component-config.md`, `isis-4-component-config.md`, `website/changes/fragments/config-apply-order-management-before-routing.md`) | Verified against `internal/plugins/{ospf,isis}/register.go`; `doc ste check` OK. | Yes |
+| Config syntax / CLI commands / Prometheus metrics (`No` rows) | No user-facing config grammar, CLI command, or Prometheus metric changed (reuses existing `rib/distance` YANG container). | Yes |

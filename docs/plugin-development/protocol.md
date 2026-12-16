@@ -210,6 +210,14 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `started-handler` | `bool` | You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted |
 | `signals-session-ready` | `bool` | Your routes belong to a peer's initial routing update, and you report `plugin session ready` once they are out ("The session-ready report") |
 | `fences-live-forwards` | `bool` | Hold live changes behind initial replay until the session-ready report; requires `signals-session-ready` |
+| `routing-distance-key` | `string` | Optional `rib distance` key for routing protocol apply ordering (lowercase identifier `[a-z][a-z0-9-]*`, length 1 to 64). Stage 1 refuses malformed or unknown keys fail-closed against the linked `rib distance` YANG schema |
+| `defer-routing-activate` | `bool` | Wait for `ze-plugin-callback:routing-activate` until the engine opens this protocol's slot for sockets or sessions. Requires `routing-distance-key` (or a compiled `RoutingDistance` declaration). The Go SDK sets it automatically when `OnRoutingActivate` is registered |
+
+Stage 1 validation (`validateRoutingDistanceDecl`) refuses malformed or unknown
+`routing-distance-key` values against the linked `rib distance` schema, and
+refuses `defer-routing-activate: true` when no routing distance key is declared.
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl -->
 
 **Ze reads every key of a declaration, and refuses one it does not know.** A
 key ze skipped would start your plugin without what the key declares, so a key
@@ -799,6 +807,7 @@ each wire method to its registered handler.
 | `ze-plugin-callback:doctor-check` | `OnDoctorCheck` | `DoctorCheckInput` | `DoctorCheckOutput` | Run a doctor check. Each answered diagnostic carries `code`, `severity`, `message`, and `fix`: the command or config statement that clears the problem, alone and with no label (`show rpki cache`, not `fix: show rpki cache`). Set `fix` on every finding a command can clear; ze draws it on a line of its own under the message on every surface, and omits the key when you leave it empty |
 | `ze-plugin-callback:resolver-cache-clear` | `OnResolverCacheClear` | `ResolverCacheClearInput` | `ResolverCacheClearOutput` | Clear a declared resolver cache of the plugin's current clients, answering the entries removed |
 | `ze-plugin-callback:enrich-show` | `OnEnrichShow` | `EnrichShowInput` | `EnrichShowOutput` | Add data to show output |
+| `ze-plugin-callback:routing-activate` | `OnRoutingActivate` | `rpc.RoutingActivateInput` (empty) | `rpc.RoutingActivateOutput` (empty) | Activate a deferred routing protocol in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes complete |
 | `ze-plugin-callback:post-startup` | `OnAllPluginsReady` | None | None | Signal that all plugins are ready |
 | No wire method (DirectBridge only) | `OnStructuredEvent` | `[]any` of `*rpc.StructuredEvent` | None | Deliver structured events without JSON |
 | `ze-plugin-callback:drain` | `OnDrain` | `rpc.DrainInput` | `rpc.DrainOutput` | Pre-stop routing drain before daemon teardown (`kind`: `stop` or `restart`, optional `restart-cause`: `in-place` or `reboot`, and `deadline`). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind `drain` in state `stopping` is refused by the event loop |

@@ -32,8 +32,8 @@ func (s *infraHookHeldSSH) Stop(context.Context) error {
 	return nil
 }
 
-func runInfraHookOwner(params infra.HookParams, done chan<- struct{}) {
-	infra.Run(params)
+func runInfraHookOwner(mgmt *hubManagementOwner, done chan<- struct{}) {
+	_ = mgmt.Start(context.Background())
 	close(done)
 }
 
@@ -138,13 +138,13 @@ func TestInfraHookJoinsRefusedSSHOwner(t *testing.T) {
 			<-constructorRelease
 			return resource
 		}
-		setupInfraHook(owner, nil, &configMutationOwner{}, func() ([]aaa.UserCredential, error) {
-			return []aaa.UserCredential{operator}, nil
-		}, nil)
-		params := infra.HookParams{
-			Reactor:   &authWiringReactor{},
-			SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
-		}
+		mgmt := setupHubManagement(owner, hubManagementConfig{
+			ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+			Mutations:  &configMutationOwner{},
+			LiveUsers: func() ([]aaa.UserCredential, error) {
+				return []aaa.UserCredential{operator}, nil
+			},
+		})
 		constructed := make(chan struct{})
 		releaseConstructor := sync.OnceFunc(func() { close(constructorRelease) })
 		releaseResource := sync.OnceFunc(func() { close(resource.release) })
@@ -155,7 +155,7 @@ func TestInfraHookJoinsRefusedSSHOwner(t *testing.T) {
 			releaseResource()
 			<-constructed
 		}()
-		go runInfraHookOwner(params, constructed)
+		go runInfraHookOwner(mgmt, constructed)
 		synctest.Wait()
 		select {
 		case <-constructorEntered:
@@ -217,15 +217,16 @@ func TestInfraHookRefusesFirstConstructionAfterStop(t *testing.T) {
 		return nil
 	}
 	liveCalls := 0
-	setupInfraHook(owner, nil, &configMutationOwner{}, func() ([]aaa.UserCredential, error) {
-		liveCalls++
-		return []aaa.UserCredential{{Name: "operator"}}, nil
-	}, nil)
-	owner.Stop()
-	infra.Run(infra.HookParams{
-		Reactor:   &authWiringReactor{},
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
+	mgmt := setupHubManagement(owner, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+		LiveUsers: func() ([]aaa.UserCredential, error) {
+			liveCalls++
+			return []aaa.UserCredential{{Name: "operator"}}, nil
+		},
 	})
+	owner.Stop()
+	_ = mgmt.Start(context.Background())
 	if liveCalls != 0 {
 		t.Errorf("live-user resolutions after stop = %d, want 0", liveCalls)
 	}
@@ -265,13 +266,14 @@ func TestInfraHookReportsSSHCleanupFailure(t *testing.T) {
 	resource := &infraHookFailedSSH{cause: cause}
 	sshBuild = func(*sshBuildInputs) sshServer { return resource }
 	operator := authWiringBcryptUser(t, "owner-secret", "admin")
-	setupInfraHook(owner, nil, &configMutationOwner{}, func() ([]aaa.UserCredential, error) {
-		return []aaa.UserCredential{operator}, nil
-	}, nil)
-	infra.Run(infra.HookParams{
-		Reactor:   &authWiringReactor{},
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
+	mgmt := setupHubManagement(owner, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+		LiveUsers: func() ([]aaa.UserCredential, error) {
+			return []aaa.UserCredential{operator}, nil
+		},
 	})
+	_ = mgmt.Start(context.Background())
 	owner.Stop()
 	if resource.stops != 1 {
 		t.Errorf("SSH cleanup calls = %d, want 1", resource.stops)

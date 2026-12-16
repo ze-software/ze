@@ -598,7 +598,7 @@ func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) e
 	// yet: the event is routed correctly and delivered to nobody
 	// (plugin/server/subscribe.go getMatching returns an empty set). BGP already
 	// answers this by starting its reactor at configure and its peers from
-	// coord.OnPostStartup (bgp/plugin/register.go).
+	// OnRoutingActivate (bgp/plugin/register.go).
 	//
 	// A reload has no such window, so it reconciles here as it always did.
 	s.reCtx.Store(&reEstablishCtx{cfg: plan.cfg, sockets: s.socketSnapshot(plan)})

@@ -180,15 +180,43 @@ func (s *Server) runPluginStartup() {
 		s.signalStartupComplete()
 		return
 	}
-	if len(configPhase) > 0 {
-		logger().Debug("auto-loading plugins for config paths",
-			"count", len(configPhase))
-
-		if s.reactor != nil {
-			s.reactor.AddAPIProcessCount(autoCount)
+	// Partition boot plugins into Stage 1 (ApplyStageInterface + transitive
+	// prerequisites), Stage 2 (management plane callback), and Stage 3
+	// (remaining config-path and explicit plugins, then staggered routing
+	// activation in signalStartupComplete).
+	stage1Phase, stage3ConfigPhase, stage3ExplicitPhase := partitionBootStages(configPhase, explicitPhase)
+	if len(configPhase) > 0 && s.reactor != nil {
+		s.reactor.AddAPIProcessCount(autoCount)
+	}
+	if len(stage1Phase) > 0 {
+		logger().Debug("starting stage 1 interface plugins", "count", len(stage1Phase))
+		if err := s.runPluginPhase(stage1Phase); err != nil {
+			logger().Error("stage 1 interface plugin startup failed", "error", err, "code", CodeDoctorPluginFatalStop)
+			s.takeBackAPIShares(configNames(autoLoadConfigPaths))
+			s.recordStartupFailure(fmt.Errorf("stage 1 interface plugin startup failed: %w", err))
+			s.signalStartupComplete()
+			return
 		}
+	}
 
-		if err := s.runPluginPhase(configPhase); err != nil {
+	// Stage 2: Management plane (AAA, SSH, management listeners) comes online
+	// immediately after interfaces are up and strictly before Stage 3 (firewall,
+	// remaining plugins, and routing protocols).
+	if err := s.runManagementReady(s.ctx); err != nil {
+		logger().Error("management plane startup failed", "error", err, "code", CodeDoctorPluginFatalStop)
+		s.takeBackAPIShares(configNames(autoLoadConfigPaths))
+		s.recordStartupFailure(fmt.Errorf("management plane startup failed: %w", err))
+		s.signalStartupComplete()
+		return
+	}
+
+	// Stage 3: Remaining config-path plugins (policy, rib, fib, bfd, bgp,
+	// firewall, routing protocols, etc.).
+	if len(stage3ConfigPhase) > 0 {
+		logger().Debug("auto-loading stage 3 config-path plugins",
+			"count", len(stage3ConfigPhase))
+
+		if err := s.runPluginPhase(stage3ConfigPhase); err != nil {
 			logger().Error("auto-load config path plugin startup failed", "error", err)
 			s.takeBackAPIShares(configNames(autoLoadConfigPaths))
 			s.recordStartupFailure(fmt.Errorf("config-path plugin startup failed: %w", err))
@@ -197,11 +225,11 @@ func (s *Server) runPluginStartup() {
 		}
 	}
 
-	// Phase 2: Explicit plugins (from config bus { endpoint ... } section).
+	// Stage 3 (continued): Remaining explicit plugins (from config bus { endpoint ... } section).
 	// These run after config-path plugins so infrastructure is available.
-	if len(explicitPhase) > 0 {
-		logger().Debug("starting explicit plugins", "count", len(explicitPhase))
-		if err := s.runPluginPhase(explicitPhase); err != nil {
+	if len(stage3ExplicitPhase) > 0 {
+		logger().Debug("starting explicit plugins", "count", len(stage3ExplicitPhase))
+		if err := s.runPluginPhase(stage3ExplicitPhase); err != nil {
 			logger().Error("explicit plugin startup failed", "error", err)
 			s.recordStartupFailure(fmt.Errorf("explicit plugin startup failed: %w", err))
 			s.signalStartupComplete()
@@ -406,19 +434,9 @@ func (s *Server) signalStartupComplete() {
 	// or OnAllPluginsReady handler runs.
 	s.RefreshDeliveryGraph()
 
-	// A reactor's post-startup step can refuse the loaded config: the bgp
-	// plugin places the filter insertions every running plugin declared
-	// before it starts its peers, and a config that names or deactivates a
-	// required one is refused there (Coordinator.OnPostStartup). That refusal
-	// is the startup error, so WaitForStartupComplete answers it and
-	// cmd/ze/hub exits with it, as `ze config validate` refuses the same
-	// config. An earlier startup refusal already returned above, so this step
-	// runs only when every startup phase succeeded.
-	//
-	// Run this BEFORE sendPostStartupToAll so RebuildRunningPeers and StartPeers
-	// settle before any OnAllPluginsReady handler dispatches routes or commands
-	// against the live peers, and so a refused startup never fires post-startup
-	// callbacks.
+	// Signal reactor startup completion before routing activation and
+	// post-startup fan-out. A reactor callback may refuse the loaded config
+	// or stop the daemon; an earlier startup refusal already returned above.
 	if s.reactor != nil {
 		if err := s.reactor.SignalPluginStartupComplete(); err != nil {
 			logger().Error("plugin startup: the reactor refused the loaded config after every plugin phase", "error", err)
@@ -428,6 +446,25 @@ func (s *Server) signalStartupComplete() {
 	}
 	// The reactor callback can itself stop the daemon. It MUST run without
 	// lifecycleMu held, and its return cannot turn that stop into a clean boot.
+	if s.startupCompletionStopped() {
+		return
+	}
+
+	// Activate deferred routing protocols in ascending (administrative distance,
+	// plugin name) order with start-to-start stagger before post-startup fan-out.
+	// A routing activation refusal (for example BGP filter-insertion refusal)
+	// aborts startup cleanly so WaitForStartupComplete returns it and
+	// post-startup callbacks never fire.
+	s.routingActivationStarted.Store(true)
+	activateCtx := s.ctx
+	if activateCtx == nil {
+		activateCtx = context.Background()
+	}
+	if err := s.activateBootRoutingPlugins(activateCtx); err != nil {
+		logger().Error("plugin startup: routing protocol activation refused", "error", err, "code", CodeDoctorPluginFatalStop)
+		s.recordStartupFailure(err)
+		return
+	}
 	if s.startupCompletionStopped() {
 		return
 	}
@@ -1783,6 +1820,8 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 		FailurePolicy:         input.FailurePolicy,
 		ResolverCaches:        slices.Clone(input.ResolverCaches),
 		FilterInsertions:      slices.Clone(input.FilterInsertions),
+		RoutingDistanceKey:    input.RoutingDistanceKey,
+		DeferRoutingActivate:  input.DeferRoutingActivate,
 		Done:                  true,
 		// The declared ordering edges, read by the state delivery order for
 		// a process that runs an external program.

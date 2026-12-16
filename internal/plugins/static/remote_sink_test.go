@@ -116,12 +116,12 @@ func TestStaticRemoteSinkStopsWithPluginContext(t *testing.T) {
 	}
 	waitStage(ready, "ready")
 
-	// Trigger initial route install from OnAllPluginsReady asynchronously so
+	// Trigger initial route install from OnRoutingActivate asynchronously so
 	// the test can observe the unanswered route-install RPC and cancel runCtx.
 	postStarted = true
 	go func() {
 		defer close(postDone)
-		_, _ = mux.CallRPC(engineCtx, "ze-plugin-callback:post-startup", nil)
+		_, _ = mux.CallRPC(engineCtx, rpc.MethodRoutingActivate, nil)
 	}()
 
 	select {

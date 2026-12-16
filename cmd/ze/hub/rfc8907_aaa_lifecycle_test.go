@@ -264,7 +264,7 @@ func TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap(t *testing.T) {
 	}), nil)
 
 	dispatcher := pluginserver.NewDispatcher()
-	installNoBGPAAADispatch(dispatcher)
+	installHubAAADispatch(dispatcher)
 	const commandName = "test live accounting"
 	if err := dispatcher.Register(commandName, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		swapAAABundle(&aaa.Bundle{Accountant: second}, nil)

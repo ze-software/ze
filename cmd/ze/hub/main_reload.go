@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/opid"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // reloadSelection is the candidate plugin selection LoadConfig judged and
@@ -737,8 +738,6 @@ func runReload(s *pluginserver.Server, cp *zeconfig.Provider, load func() (map[s
 // Production callers go through doReloadContext, which wraps this to record
 // the reload fence.
 func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, store storage.Storage, configPath string, load func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error), lm *listenerMigrator) (result error) {
-	reloadCtx, reloadCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer reloadCancel()
 	filterRestore := liveFilterRestoreFrom(ctx)
 	ordinaryCandidate := filterRestore == nil && store != nil && configPath != "" && configPath != "-"
 	if filterRestore != nil {
@@ -754,17 +753,6 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			return err
 		}
 	}
-	// The plugin transaction commits before listener migration and publication.
-	// Only this whole-reload boundary may release irreversible plugin cleanup.
-	reloadCtx, acceptReload := s.DeferReloadAcceptance(reloadCtx)
-	acceptedDecision := false
-	defer func() {
-		if !acceptedDecision {
-			if acceptErr := acceptReload(false); acceptErr != nil {
-				result = errors.Join(result, wrapIncompleteRollback(acceptErr))
-			}
-		}
-	}()
 	candidateSet := false
 	if ordinaryCandidate {
 		_, _, ok, err := storage.ReadCandidateConfig(store, configPath)
@@ -781,11 +769,13 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	}
 
 	if load == nil {
+		reloadCtx, reloadCancel := context.WithTimeout(ctx, 30*time.Second)
+		defer reloadCancel()
+		reloadCtx, acceptReload := s.DeferReloadAcceptance(reloadCtx)
 		// stdin-config daemons have no reload source. Fall back to the
 		// plugin server's own ReloadFromDisk (which also errors if no
 		// loader is configured) so the error message stays familiar.
 		err := s.ReloadFromDisk(reloadCtx)
-		acceptedDecision = true
 		return errors.Join(err, acceptReload(err == nil))
 	}
 
@@ -795,6 +785,22 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	if loadErr != nil {
 		return withUnwind(fmt.Errorf("reload: %w", loadErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
 	}
+	// Extend the outer reload timeout by the inter-protocol routing stagger
+	// allowance so multi-protocol staggered commits never falsely time out.
+	staggerAllowance := s.ReloadRoutingStaggerAllowance(newTree)
+	reloadCtx, reloadCancel := context.WithTimeout(ctx, 30*time.Second+staggerAllowance)
+	defer reloadCancel()
+	// The plugin transaction commits before listener migration and publication.
+	// Only this whole-reload boundary may release irreversible plugin cleanup.
+	reloadCtx, acceptReload := s.DeferReloadAcceptance(reloadCtx)
+	acceptedDecision := false
+	defer func() {
+		if !acceptedDecision {
+			if acceptErr := acceptReload(false); acceptErr != nil {
+				result = errors.Join(result, wrapIncompleteRollback(acceptErr))
+			}
+		}
+	}()
 	if ordinaryCandidate {
 		if err := storage.RefusePendingFilterRestore(store, configPath); err != nil {
 			return err
@@ -954,16 +960,147 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		return restorePKIAfter(priorPKI, clearCandidate, fmt.Errorf("reload: %w", lgNextHopRangesErr))
 	}
 
+	// When SSH listeners, SSH source access, or AAA config changed between
+	// active and candidate trees, pass a ManagementApplyHook into the plugin
+	// transaction so AAA + SSH apply at the Zone 2 -> 3 boundary (after
+	// addressing settles, before routing protocols apply) and roll back
+	// atomically if Zone 3 routing or outer publication fails. When unchanged,
+	// pass no hook so SSH and AAA are never touched.
+	sshListenerChanged := lm != nil && parsedTree != nil && lm.hasSSHChange(parsedTree)
+	sshSourceAccessChanged := lm != nil && candidateSourceAccess != nil && lm.sshSourceAccessChanged(candidateSourceAccess.ssh)
+	aaaAuthChanged := aaaBundle.Load() != nil && parsedTree != nil && aaaAuthenticationChanged(priorProvider, newTree)
+	aaaLocalChanged := parsedTree != nil && localAAAConfigChanged(priorProvider, s, newTree)
+	mgmtChanged := sshListenerChanged || sshSourceAccessChanged || aaaAuthChanged || aaaLocalChanged
+
+	var mgmtAppliedInTx bool
+	var txCandidateBundle *aaa.Bundle
+	var txRetiredBundle *aaa.Bundle
+	var txBundleInstalled bool
+	defer func() {
+		if txBundleInstalled {
+			return
+		}
+		if txCandidateBundle == nil {
+			return
+		}
+		if closeErr := txCandidateBundle.Close(); closeErr != nil {
+			slogutil.Logger("hub.aaa").Warn("aaa: abandoned zone-2 reload bundle close error", "error", closeErr, "code", pluginserver.CodeDoctorConfigReloadRefused)
+		}
+	}()
+
+	txCtx := reloadCtx
+	if mgmtChanged {
+		mgmtHook := func(hookCtx context.Context) (func(context.Context) error, error) {
+			aaaLog := slogutil.Logger("hub.aaa")
+			var priorIdentity *acceptedLocalIdentityState
+			var priorBundle *aaa.Bundle
+			var stagedBundle *aaa.Bundle
+			var priorSSHPolicy *sourceaccess.Policy
+			var sshPolicyChanged bool
+			var undoSSHListener func(context.Context) error
+
+			var undoOnce sync.Once
+			var undoErr error
+			runUndo := func(rbCtx context.Context) error {
+				undoOnce.Do(func() {
+					var errs []error
+					if undoSSHListener != nil {
+						if err := undoSSHListener(rbCtx); err != nil {
+							errs = append(errs, err)
+						}
+					}
+					if sshPolicyChanged && lm != nil {
+						applySourceAccessPolicy(lm.sshHandle(), priorSSHPolicy)
+					}
+					if stagedBundle != nil {
+						restoreStagedAAA(stagedBundle, priorBundle, aaaLog)
+						stagedBundle = nil
+						txCandidateBundle = nil
+						txRetiredBundle = nil
+					}
+					if priorIdentity != nil {
+						restoreManagementLocalIdentity(priorIdentity)
+					}
+					undoErr = errors.Join(errs...)
+				})
+				return undoErr
+			}
+
+			if aaaLocalChanged || aaaAuthChanged {
+				if accepted := acceptedLocalIdentity.Load(); accepted != nil {
+					if users, ok := accepted.resolveUsersFromTree(newTree); ok {
+						candidateStore, authzErr := infra.ExtractAuthzStore(parsedTree)
+						if authzErr != nil {
+							return nil, fmt.Errorf("reload: candidate authorization config: %w", authzErr)
+						}
+						active := zeconfig.ActiveConfigMap(newTree)
+						sysMap, _ := active["system"].(map[string]any)
+						stagedIdentity := newAcceptedLocalIdentity(
+							users,
+							candidateStore,
+							accepted.resolveCandidateUsers,
+							accepted.apiToken,
+						).withLoginSets(infra.ExtractLoginServices(sysMap)).withZefsUsers(accepted.zefsUsers)
+						priorIdentity = stageManagementLocalIdentity(stagedIdentity)
+					}
+				}
+			}
+
+			if aaaAuthChanged {
+				built, buildErr := buildAAABundle(parsedTree, nil, liveAcceptedLocalUsers, aaaLog)
+				txCandidateBundle = built
+				if buildErr != nil {
+					_ = runUndo(hookCtx)
+					return nil, fmt.Errorf("reload: rebuild aaa bundle: %w", buildErr)
+				}
+				prior, ok := stageReloadedAAA(built)
+				if !ok {
+					_ = runUndo(hookCtx)
+					return nil, errDaemonStopping
+				}
+				stagedBundle = built
+				priorBundle = prior
+				txRetiredBundle = prior
+				txBundleInstalled = true
+			}
+
+			if lm != nil && (sshSourceAccessChanged || sshListenerChanged) {
+				priorSSHPolicy = lm.activeSSHSourceAccess()
+				if candidateSourceAccess != nil && candidateSourceAccess.ssh != nil {
+					composedSSH := sourceaccess.Compose(priorSSHPolicy, candidateSourceAccess.ssh)
+					applySourceAccessPolicy(lm.sshHandle(), composedSSH)
+					sshPolicyChanged = true
+				}
+				if sshListenerChanged {
+					undo, err := lm.reloadSSHListener(hookCtx, parsedTree)
+					if err != nil {
+						_ = runUndo(hookCtx)
+						return nil, fmt.Errorf("reload: ssh listener migration: %w", err)
+					}
+					undoSSHListener = undo
+				}
+				if candidateSourceAccess != nil && candidateSourceAccess.ssh != nil {
+					applySourceAccessPolicy(lm.sshHandle(), candidateSourceAccess.ssh)
+					sshPolicyChanged = true
+				}
+			}
+
+			mgmtAppliedInTx = true
+			return runUndo, nil
+		}
+		txCtx = pluginserver.WithManagementApplyHook(reloadCtx, mgmtHook)
+	}
+
 	var pluginReloadErr error
 	if filterRestore != nil {
-		pluginReloadErr = s.ReloadConfigWithFilterRestore(reloadCtx, newTree, selection, pluginserver.FilterRestorePlan{
+		pluginReloadErr = s.ReloadConfigWithFilterRestore(txCtx, newTree, selection, pluginserver.FilterRestorePlan{
 			OwnerRoots: filterRestore.owners, BGPFilterOwners: filterRestore.bgpOwners,
 			StatePublishers: filterRestore.statePublishers,
 			Lookup:          filterRestore.stage.Lookup, KeysPage: filterRestore.stage.KeysPage,
 			Prepare: filterRestore.prepare, Cutover: filterRestore.cutover,
 		})
 	} else {
-		pluginReloadErr = s.ReloadConfigWithSelection(reloadCtx, newTree, selection)
+		pluginReloadErr = s.ReloadConfigWithSelection(txCtx, newTree, selection)
 	}
 	if pluginReloadErr != nil {
 		return withUnwind(pluginReloadErr,
@@ -1030,6 +1167,9 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			accepted.resolveCandidateUsers,
 			candidateAPITokenValue,
 		).withLoginSets(candidateLoginSets)
+		if accepted.zefsUsers != nil {
+			candidateIdentity = candidateIdentity.withZefsUsers(accepted.zefsUsers)
+		}
 	}
 
 	// Rebuild the AAA chain from the reloaded tree. The local backend already
@@ -1060,7 +1200,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			slogutil.Logger("hub.aaa").Warn("aaa: abandoned reload bundle close error", "error", closeErr)
 		}
 	}()
-	if aaaBundle.Load() != nil && parsedTree != nil && aaaAuthenticationChanged(priorProvider, newTree) {
+	if !txBundleInstalled && aaaBundle.Load() != nil && parsedTree != nil && aaaAuthenticationChanged(priorProvider, newTree) {
 		// No snapshot users: the local backend prefers LocalUsersFunc, and the
 		// generation this reload publishes is accepted before the swap below.
 		built, buildErr := buildAAABundle(parsedTree, nil, liveAcceptedLocalUsers, slogutil.Logger("hub.aaa"))
@@ -1178,13 +1318,24 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
 
-		restoreSourceAccess = lm.stageSourceAccessForMigration(candidateSourceAccess)
-		undo, err := lm.reloadListeners(reloadCtx, parsedTree)
-		restoreListeners = undo
-		if err != nil {
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
-			return withUnwind(fmt.Errorf("reload: listener migration: %w", err),
-				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
+		if mgmtAppliedInTx {
+			restoreSourceAccess = lm.stageSourceAccessForMigrationExcludingSSH(candidateSourceAccess)
+			undo, err := lm.reloadListenersExcludingSSH(reloadCtx, parsedTree)
+			restoreListeners = undo
+			if err != nil {
+				rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+				return withUnwind(fmt.Errorf("reload: listener migration: %w", err),
+					unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
+			}
+		} else {
+			restoreSourceAccess = lm.stageSourceAccessForMigration(candidateSourceAccess)
+			undo, err := lm.reloadListeners(reloadCtx, parsedTree)
+			restoreListeners = undo
+			if err != nil {
+				rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+				return withUnwind(fmt.Errorf("reload: listener migration: %w", err),
+					unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
+			}
 		}
 
 		// Last, and only for a reload that parsed a tree: a reload with no tree
@@ -1226,10 +1377,15 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 				srv.ApplyManagedListeners(managedPlan)
 			}
 		}
-		retired, installed := acceptReloadedAAA(candidateIdentity, candidateBundle, configOrder)
-		closeRetiredAAABundle(retired, slogutil.Logger("hub.aaa"))
-		if !installed && candidateBundle != nil {
-			closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
+		if txBundleInstalled {
+			_ = finalizeReloadedAAAOrder(candidateIdentity, configOrder)
+			closeRetiredAAABundle(txRetiredBundle, slogutil.Logger("hub.aaa"))
+		} else {
+			retired, installed := acceptReloadedAAA(candidateIdentity, candidateBundle, configOrder)
+			closeRetiredAAABundle(retired, slogutil.Logger("hub.aaa"))
+			if !installed && candidateBundle != nil {
+				closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
+			}
 		}
 		storeAcceptedConfigTree(parsedTree)
 		return acceptReload(true)
@@ -1312,6 +1468,24 @@ func aaaAuthenticationChanged(prior map[string]map[string]any, next map[string]a
 func aaaAuthenticationSubtree(root map[string]any) any {
 	system, _ := root["system"].(map[string]any)
 	return system["authentication"]
+}
+
+// localAAAConfigChanged reports whether system/authorization or system/login
+// changed between the running configuration and next.
+func localAAAConfigChanged(prior map[string]map[string]any, s *pluginserver.Server, next map[string]any) bool {
+	var priorSystem map[string]any
+	if prior != nil {
+		priorSystem = prior["system"]
+	} else if s != nil && s.Reactor() != nil {
+		if running := s.Reactor().GetConfigTree(); running != nil {
+			priorSystem, _ = running["system"].(map[string]any)
+		}
+	}
+	nextSystem, _ := zeconfig.ActiveConfigMap(next)["system"].(map[string]any)
+	if !reflect.DeepEqual(priorSystem["authorization"], nextSystem["authorization"]) {
+		return true
+	}
+	return !reflect.DeepEqual(priorSystem["login"], nextSystem["login"])
 }
 
 // systemMapForLoginSets returns the active `system` subtree map used to extract
@@ -1400,6 +1574,9 @@ func restoreProviderSnapshot(cp *zeconfig.Provider, snapshot map[string]map[stri
 
 func rollbackReload(ctx context.Context, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, prior map[string]map[string]any, priorPKI *zepki.PKIConfig) error {
 	if prior == nil {
+		if s != nil {
+			return wrapIncompleteRollback(s.RunPendingManagementUndo(ctx))
+		}
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
@@ -1415,6 +1592,9 @@ func rollbackReload(ctx context.Context, s *pluginserver.Server, eng *engine.Eng
 	if s != nil {
 		if err := s.AbortReload(ctx); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("plugin rollback: %w", err))
+		}
+		if err := s.RunPendingManagementUndo(ctx); err != nil {
+			rollbackErrs = append(rollbackErrs, fmt.Errorf("management rollback: %w", err))
 		}
 	}
 	if cp != nil {
@@ -1523,6 +1703,7 @@ func reloadWebCertificate(parsedTree *zeconfig.Tree) string {
 	// Settings, not addresses: the certificate applies to a listener started by
 	// a flag or env var too (learned 1327).
 	cfg, ok := zeconfig.ExtractWebSettings(parsedTree)
+	// refuse-by-default: guards runReloadContext -- an absent web settings block names no certificate override
 	if !ok {
 		return ""
 	}

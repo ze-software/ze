@@ -138,10 +138,11 @@ func TestInfraSetupUsesLiveUsersWithoutSSHSnapshot(t *testing.T) {
 		return authWiringSSHServer{}
 	}
 
-	server := infraSetup(infra.HookParams{
-		Reactor:   &authWiringReactor{},
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
-	}, nil, &configMutationOwner{}, liveUsers)
+	server := startHubManagement(nil, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+		LiveUsers:  liveUsers,
+	}, nil)
 
 	require.NotNil(t, server, "the seam stub proves infraSetup reached optional SSH construction")
 	assert.Equal(t, 1, liveCalls, "infraSetup must resolve the shared live source exactly once for its boot snapshot")
@@ -174,10 +175,11 @@ func TestInfraSetupLiveUsersFailureFailsClosed(t *testing.T) {
 	}
 
 	stderr := captureHubStderr(t, func() {
-		_ = infraSetup(infra.HookParams{
-			Reactor:   &authWiringReactor{},
-			SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
-		}, nil, &configMutationOwner{}, liveUsers)
+		_ = startHubManagement(nil, hubManagementConfig{
+			ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+			Mutations:  &configMutationOwner{},
+			LiveUsers:  liveUsers,
+		}, nil)
 	})
 
 	assert.Contains(t, stderr, `msg="live local user source unavailable"`,
@@ -216,12 +218,12 @@ func TestInfraSetupInitialBootBuildsAAABundleOnce(t *testing.T) {
 	}))
 	aaa.Default = registry
 
-	params := infra.HookParams{Reactor: &authWiringReactor{}}
-	_ = infraSetup(params, nil, &configMutationOwner{}, nil)
+	cfg := hubManagementConfig{Mutations: &configMutationOwner{}}
+	_ = startHubManagement(nil, cfg, nil)
 	first := aaaBundle.Load()
 	require.NotNil(t, first)
 
-	_ = infraSetup(params, nil, &configMutationOwner{}, nil)
+	_ = startHubManagement(nil, cfg, nil)
 	assert.Same(t, first, aaaBundle.Load())
 	assert.Equal(t, 1, builds)
 	assert.False(t, closed, "hook reentry must not close the boot-owned bundle")
@@ -283,12 +285,15 @@ func TestInfraSetupReentryReusesNoBGPBootBundle(t *testing.T) {
 
 	dispatcher := pluginserver.NewDispatcher()
 	r := &authWiringReactor{dispatcher: dispatcher}
-	server := infraSetup(infra.HookParams{
-		Reactor:   r,
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
-		APIServer: func() *pluginserver.Server { return nil },
-	}, nil, &configMutationOwner{}, nil)
+	server := startHubManagement(nil, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+	}, nil)
 	require.NotNil(t, server)
+	infraSetup(infra.HookParams{
+		Reactor:   r,
+		APIServer: func() *pluginserver.Server { return nil },
+	}, nil)
 	require.NotNil(t, r.postStart)
 	r.postStart()
 
@@ -368,9 +373,21 @@ func TestInfraSetupReentryReusesNoBGPBootBundle(t *testing.T) {
 func TestNoBGPAAAWiringFollowsTheInstalledBundle(t *testing.T) {
 	resetAAABundleForTest(t)
 
-	absentAuthenticator, absentAuthorizer := noBGPAAAWiring(nil)
-	assert.Nil(t, absentAuthenticator, "a failed boot build must leave ssh on local users")
-	assert.Nil(t, absentAuthorizer)
+	originalSSHBuild := sshBuild
+	t.Cleanup(func() { sshBuild = originalSSHBuild })
+	var captured *sshBuildInputs
+	sshBuild = func(in *sshBuildInputs) sshServer {
+		captured = in
+		return authWiringSSHServer{}
+	}
+
+	require.True(t, claimAAABundleBoot())
+	srv := startHubManagement(nil, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+	}, nil)
+	assert.Nil(t, srv, "a failed boot build must not start SSH without an AAA bundle")
+	assert.Nil(t, captured)
 
 	bootClosed := false
 	boot := buildInfraBootBundle(t, &infraBootBackend{
@@ -382,7 +399,13 @@ func TestNoBGPAAAWiringFollowsTheInstalledBundle(t *testing.T) {
 	swapAAABundle(boot, nil)
 	t.Cleanup(func() { closeAAABundle(nil) })
 
-	authenticator, authorizer := noBGPAAAWiring(boot)
+	srv = startHubManagement(nil, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+	}, nil)
+	require.NotNil(t, srv)
+	require.NotNil(t, captured)
+	authenticator, authorizer := captured.Authenticator, captured.Authorizer
 	require.NotNil(t, authenticator)
 	require.NotNil(t, authorizer)
 
@@ -404,7 +427,7 @@ func TestNoBGPAAAWiringFollowsTheInstalledBundle(t *testing.T) {
 	reloaded, err := authenticator.Authenticate(aaa.AuthRequest{Username: "alice"})
 	require.NoError(t, err)
 	assert.Equal(t, "replacement", reloaded.Source,
-		"the value standalone ssh receives must resolve through the bundle slot")
+		"the value ssh receives must resolve through the bundle slot")
 	assert.False(t, authorizer.Authorize("alice", "", "show version", true))
 }
 
@@ -456,10 +479,13 @@ func TestInfraSetupReentryDoesNotRetryFailedNoBGPAAABoot(t *testing.T) {
 		return authWiringSSHServer{}
 	}
 
-	_ = infraSetup(infra.HookParams{
-		Reactor:   &authWiringReactor{},
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
-	}, nil, &configMutationOwner{}, nil)
+	_ = startHubManagement(nil, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+	}, nil)
+	infraSetup(infra.HookParams{
+		Reactor: &authWiringReactor{},
+	}, nil)
 
 	assert.Equal(t, 1, initialBuilds)
 	assert.Zero(t, candidateBuilds, "runtime hook reentry must not retry a failed boot build")
@@ -492,9 +518,8 @@ func postStartDispatcherForTest(t *testing.T, boot *aaa.Bundle) *pluginserver.Di
 	r := &authWiringReactor{dispatcher: dispatcher}
 	infraSetup(infra.HookParams{
 		Reactor:   r,
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
 		APIServer: func() *pluginserver.Server { return nil },
-	}, nil, &configMutationOwner{}, nil)
+	}, nil)
 	require.NotNil(t, r.postStart)
 	r.postStart()
 	return dispatcher
@@ -663,11 +688,14 @@ func TestPostStartDispatcherDeniesWhenTheAAABootBuildFailed(t *testing.T) {
 
 	dispatcher := pluginserver.NewDispatcher()
 	r := &authWiringReactor{dispatcher: dispatcher}
-	_ = infraSetup(infra.HookParams{
+	_ = startHubManagement(nil, hubManagementConfig{
+		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
+		Mutations:  &configMutationOwner{},
+	}, nil)
+	infraSetup(infra.HookParams{
 		Reactor:   r,
-		SSHConfig: infra.SSHExtractedConfig{HasConfig: true},
 		APIServer: func() *pluginserver.Server { return nil },
-	}, nil, &configMutationOwner{}, nil)
+	}, nil)
 	require.Nil(t, aaaBundle.Load(), "the boot build must have failed")
 	require.NotNil(t, r.postStart, "post-start wiring must be registered whatever boot produced")
 	r.postStart()

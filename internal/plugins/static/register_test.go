@@ -31,6 +31,9 @@ func TestStaticRouteRegistration(t *testing.T) {
 	if reg.YANG == nil {
 		t.Error("YANG schema is empty")
 	}
+	if reg.RoutingDistance.Key != "static" {
+		t.Errorf("routing distance key = %q, want %q", reg.RoutingDistance.Key, "static")
+	}
 }
 
 // TestStaticDeclaresOptionalInterfaceDependency

@@ -549,6 +549,7 @@ func registerRSVPTE() {
 		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyRSVPTEConfig,
 		Dependencies:            []string{"interface", "sysctl"},
+		RoutingDistance:         registry.RoutingDistanceDecl{Key: Namespace},
 		// RSVP-TE's label entries reach forwarding only through the writer of
 		// the data plane `interface { backend }` selects (fib-kernel on
 		// kernel, fib-vpp on VPP), so the engine resolves and loads that
@@ -795,10 +796,15 @@ func runRSVPTEEngine(conn net.Conn) int {
 	tx := newRSVPTETxState(log, lspTable, admission)
 
 	var workers sync.WaitGroup
+	var workersMu sync.Mutex
 	var stopWorkers context.CancelFunc
+	var activated bool
 	defer func() {
-		if stopWorkers != nil {
-			stopWorkers()
+		workersMu.Lock()
+		stop := stopWorkers
+		workersMu.Unlock()
+		if stop != nil {
+			stop()
 		}
 		workers.Wait()
 		if running := tx.detachEngine(); running != nil {
@@ -816,14 +822,49 @@ func runRSVPTEEngine(conn net.Conn) int {
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return tx.apply() })
 	p.OnConfigRollback(func(_ string) error { return tx.rollback() })
 
-	p.OnStarted(func(ctx context.Context) error {
+	p.OnStarted(func(_ context.Context) error {
+		cfg := tx.currentConfig()
+		// With several interfaces, admission maps each LSP to a link by matching
+		// the neighbor against the interfaces' configured `address` prefixes. Warn
+		// once at startup for any multi-interface config that omits prefixes,
+		// since those interfaces cannot be resolved and their LSPs go unaccounted.
+		if len(cfg.Interfaces) > 1 {
+			missing := 0
+			for _, ic := range cfg.Interfaces {
+				if !ic.Prefix.IsValid() {
+					missing++
+				}
+			}
+			if missing > 0 {
+				log.Warn("rsvp-te: multi-interface admission needs an `address` prefix per interface to map LSPs to links; interfaces without one are not admission-enforced",
+					"interfaces", len(cfg.Interfaces), "without-address", missing)
+			}
+		}
+		return nil
+	})
+
+	// OnRoutingActivate opens the raw IP protocol 46 transport, attaches the
+	// signaling engine and FIB, starts the refresh/cleanup workers, and signals
+	// configured LSPs in ascending rib/distance order.
+	p.OnRoutingActivate(func(ctx context.Context) error {
+		workersMu.Lock()
+		if activated {
+			workersMu.Unlock()
+			return nil
+		}
 		cfg := tx.currentConfig()
 		if !cfg.RouterID.IsValid() {
+			activated = true
+			workersMu.Unlock()
 			log.Warn("rsvp-te: no router-id configured, engine idle")
 			return nil
 		}
 		runCtx := ctx
-		ctx, stopWorkers = context.WithCancel(ctx) //nolint:gosec // the deferred cleanup at the top of this function calls stopWorkers
+		var cancelWorkers context.CancelFunc
+		ctx, cancelWorkers = context.WithCancel(ctx) //nolint:gosec // the deferred cleanup at the top of this function calls stopWorkers
+		stopWorkers = cancelWorkers
+		activated = true
+		workersMu.Unlock()
 
 		// Open the raw IP transport (protocol 46). On platforms without it, or
 		// without CAP_NET_RAW, the component stays up for config/show but cannot
@@ -862,23 +903,6 @@ func runRSVPTEEngine(conn net.Conn) int {
 				})
 			}
 			workers.Go(func() { e.run(ctx) })
-		}
-
-		// With several interfaces, admission maps each LSP to a link by matching
-		// the neighbor against the interfaces' configured `address` prefixes. Warn
-		// once at startup for any multi-interface config that omits prefixes,
-		// since those interfaces cannot be resolved and their LSPs go unaccounted.
-		if len(cfg.Interfaces) > 1 {
-			missing := 0
-			for _, ic := range cfg.Interfaces {
-				if !ic.Prefix.IsValid() {
-					missing++
-				}
-			}
-			if missing > 0 {
-				log.Warn("rsvp-te: multi-interface admission needs an `address` prefix per interface to map LSPs to links; interfaces without one are not admission-enforced",
-					"interfaces", len(cfg.Interfaces), "without-address", missing)
-			}
 		}
 
 		workers.Go(func() { runRefreshLoop(ctx, log, lspTable, cfg, eng) })
@@ -963,12 +987,13 @@ func runRSVPTEEngine(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{Namespace},
-		VerifyBudget: 1,
-		ApplyBudget:  1,
-		Commands:     commandDecls(),
-		Sends:        rsvpteSends(),
-		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl, routerIDRestartCheckDecl},
+		WantsConfig:        []string{Namespace},
+		RoutingDistanceKey: Namespace,
+		VerifyBudget:       1,
+		ApplyBudget:        1,
+		Commands:           commandDecls(),
+		Sends:              rsvpteSends(),
+		DoctorChecks:       []rpc.DoctorCheckDecl{labelEntriesCheckDecl, routerIDRestartCheckDecl},
 	})
 	if err != nil {
 		log.Error("rsvp-te engine failed", "error", err)
@@ -1004,7 +1029,7 @@ func tunnelKey(tc tunnelConfig, routerID netip.Addr) lspKey {
 func reconcileTunnels(log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, eng *engine, prev map[lspKey]bool) map[lspKey]bool {
 	// Tunnel and bypass keys derive from the router-id (addrToUint32 -> As4), which
 	// panics on the zero Addr. Without a router-id the engine is idle and nothing
-	// can be keyed/signaled. OnStarted guards this before calling us, but
+	// can be keyed/signaled. OnRoutingActivate guards this before calling us, but
 	// OnConfigApply (reload) does not, so guard here to cover every caller.
 	if !cfg.RouterID.IsValid() {
 		if len(cfg.Tunnels) == 0 {

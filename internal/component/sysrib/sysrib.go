@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -268,81 +267,32 @@ const adminDistanceSchemaPath = "rib/distance"
 
 // parseAdminDistanceConfig returns every protocol's administrative distance:
 // the operator's value where one is written, and the schema's declared value
-// everywhere else.
+// everywhere else. It delegates to config.ResolveRIBDistances so sysrib and
+// configuration apply ordering share one YANG-backed resolver.
 //
-// The map is COMPLETE whether or not the operator wrote the block, and that is
-// the point of it. It used to come back empty for a config with no `rib`
-// section, and effectivePriority read that emptiness as permission to trust
-// whatever the producing protocol had stamped. So which declaration decided
-// depended on whether a block written for some other protocol happened to
-// exist, and no log line marked the switch.
-//
-// A YANG `default` does not arrive on its own. config.ApplyDefaults is what
-// puts one into a tree, and the peer path is the only other caller
-// (applyPeerSchemaDefaults, internal/component/bgp/config/peers.go), so a
-// consumer reading a config section directly sees the leaf simply missing.
-//
-// The protocol set is DISCOVERED from the schema rather than listed here, so a
-// protocol added to the YANG gets a distance with no edit to this file.
-//
-// An unreadable schema is an ERROR rather than an empty map. This value decides
-// which route the kernel installs, so refusing to configure is the safe
-// direction and guessing is not: a silent empty map is the defect this function
-// was rewritten to remove, and reintroducing it here would move it rather than
-// fix it. applyPeerSchemaDefaults swallows the same two errors; do not copy that.
+// An unreadable or missing rib/distance schema is an ERROR rather than an empty
+// map: this value decides which route the kernel installs, so refusing to
+// configure is the safe direction.
 func parseAdminDistanceConfig(jsonData string) (map[string]int, error) {
 	var tree map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &tree); err != nil {
 		return nil, fmt.Errorf("unmarshal sysrib config: %w", err)
 	}
 
-	declared := map[string]any{}
-	if sysribTree, ok := tree["rib"].(map[string]any); ok {
-		if adTree, ok := sysribTree["distance"].(map[string]any); ok {
-			declared = adTree
-		}
+	distances, err := config.ResolveRIBDistances(tree, nil)
+	if err != nil {
+		return nil, fmt.Errorf("distance: %w", err)
+	}
+	if len(distances) == 0 {
+		return nil, fmt.Errorf("distance: resolve %s: absent from schema", adminDistanceSchemaPath)
 	}
 
-	schema, err := config.YANGSchema()
-	if err != nil {
-		return nil, fmt.Errorf("distance: load schema: %w", err)
-	}
-	node, err := schema.Lookup(adminDistanceSchemaPath)
-	if err != nil {
-		return nil, fmt.Errorf("distance: resolve %s: %w", adminDistanceSchemaPath, err)
-	}
-	config.ApplyDefaults(declared, node)
-
-	result := make(map[string]int, len(declared))
-	for proto, v := range declared {
-		num, err := adminDistanceValue(v)
-		if err != nil {
-			return nil, fmt.Errorf("distance %s: %w", proto, err)
-		}
-		result[proto] = num
+	result := make(map[string]int, len(distances))
+	for proto, num := range distances {
+		result[proto] = int(num)
 	}
 
 	return result, nil
-}
-
-// adminDistanceValue reads the three shapes a distance arrives in: a JSON
-// number, a native int from direct tree delivery, and the string a YANG default
-// carries (LeafNode.Default is declared as a string).
-func adminDistanceValue(v any) (int, error) {
-	switch n := v.(type) {
-	case float64:
-		return int(n), nil
-	case int:
-		return n, nil
-	case string:
-		parsed, err := strconv.Atoi(n)
-		if err != nil {
-			return 0, fmt.Errorf("expected number, got %q", n)
-		}
-		return parsed, nil
-	default:
-		return 0, fmt.Errorf("expected number, got %T", v)
-	}
 }
 
 // outgoingChange aliases the exported payload entry type so functions in

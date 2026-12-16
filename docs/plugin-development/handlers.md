@@ -24,8 +24,9 @@ p.DeclareAppliesNothing("why a reload has nothing for this plugin to apply")
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
 p.OnBye(func(reason string) error { ... })
 
-// Post-startup callback (safe to make engine calls here)
+// Post-startup callbacks (safe to make engine calls here)
 p.OnStarted(func(ctx context.Context) error { ... })
+p.OnRoutingActivate(func(ctx context.Context) error { ... })
 
 // NLRI handlers
 p.OnEncodeNLRI(func(family string, args []string) (string, error) { ... })
@@ -556,6 +557,37 @@ the callback's response, so they belong in `OnStarted`.
 For example, the VPP plugin calls its runtime’s `Start` method from
 `OnStarted` after the ready acknowledgement.
 <!-- source: internal/component/vpp/register.go -- runVPPEngine -->
+
+### OnRoutingActivate
+
+Called for routing protocol plugins that defer opening sockets, forming
+adjacencies, or installing startup routes until interfaces and hub management
+(AAA and SSH) are running. Registering `OnRoutingActivate` makes the Go SDK
+set `defer-routing-activate: true` in Stage 1 automatically. Pair it with
+`RoutingDistanceKey` in `sdk.Registration` (matching `[a-z][a-z0-9-]*`, length
+1 to 64).
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- RoutingActivateHandler, OnRoutingActivate -->
+<!-- source: pkg/plugin/sdk/sdk.go -- Plugin.Run -->
+<!-- source: pkg/plugin/rpc/types.go -- MethodRoutingActivate, RoutingActivateInput, RoutingActivateOutput -->
+
+```go
+p.OnRoutingActivate(func(ctx context.Context) error {
+    return engine.OpenSocketsAndStart(ctx)
+})
+
+err := p.Run(ctx, &sdk.Registration{
+    RoutingDistanceKey: "my-igp",
+})
+```
+
+During boot and reload auto-load, the engine calls `OnRoutingActivate` in
+ascending configured `rib distance` order with a one-second start-to-start
+stagger across distinct protocols. On a crash restart after initial boot
+activation has started, the engine calls `OnRoutingActivate` immediately with
+zero stagger. Returning a non-nil error refuses activation unconditionally and
+aborts startup or rolls back the live reload.
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingNames -->
+<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
 
 ### NLRI Handlers
 

@@ -54,10 +54,9 @@ func TestSessionFactoryLifecycleUsesCallerDispatcher(t *testing.T) {
 						params.ConfigPath = "router.conf"
 						require.NoError(t, params.Store.WriteFile(params.ConfigPath, nil, 0o600))
 					}
-					sshWireImpl(sshServer, &sshWireInputs{
-						Reactor: &authWiringReactor{dispatcher: server.Dispatcher()},
-						Params:  params,
-					})
+					var callbacks hubReactorCallbacks
+					callbacks.Attach(params.CollectLoginWarnings, params.FormatResponseData)
+					wireSSHServer(sshServer, server, &callbacks)
 					policy := &lifecycleSessionPolicy{policy: authz.StoreAuthorizer{
 						Store: daemonRestartSurfacePolicy(),
 					}}
@@ -162,14 +161,9 @@ func TestSSHSessionLifecycleRefusesMissingPolicy(t *testing.T) {
 	server.SetRestartFunc(func() { accepted++ })
 	sshServer, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)
-	sshWireImpl(sshServer, &sshWireInputs{
-		Reactor: &authWiringReactor{dispatcher: server.Dispatcher()},
-		Params: infra.HookParams{
-			APIServer:            func() *pluginserver.Server { return server },
-			FormatResponseData:   func(any) string { return "accepted" },
-			CollectLoginWarnings: func(plugin.ReactorIntrospector) []infra.LoginWarning { return nil },
-		},
-	})
+	var callbacks hubReactorCallbacks
+	callbacks.Attach(func(plugin.ReactorIntrospector) []infra.LoginWarning { return nil }, func(any) string { return "accepted" })
+	wireSSHServer(sshServer, server, &callbacks)
 	executor := sshServer.ExecutorForUser(t.Context(), "admin", "192.0.2.45:2200", nil)
 	require.NotNil(t, executor)
 	response, err := executor("request restart")

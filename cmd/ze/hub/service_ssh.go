@@ -16,12 +16,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"time"
-
-	"github.com/ze-software/ze/internal/component/config/infra"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -146,28 +144,17 @@ func admitSSHStream(d *pluginserver.Dispatcher, cmdCtx *pluginserver.CommandCont
 	return &sshAdmittedStream{line: line, handler: handler, args: validated, end: end}, nil
 }
 
-// standaloneSSHExecutorFactory is the exec-channel executor of the standalone
-// SSH server (sshBuildStandaloneImpl): each session's lines go to dispatch
-// under the session's own identity.
-func standaloneSSHExecutorFactory(dispatch plugin.CommandDispatcher) zessh.CommandExecutorFactory {
-	return func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer) zessh.CommandExecutor {
-		return func(input string) (*plugin.RenderedResponse, error) {
-			// Answer rather than JSON: the exec channel renders a row
-			// generator itself, and Records is walked once. Every caller of
-			// a zessh.CommandExecutor renders the residual chain itself.
-			return dispatch.Answer(sessionCtx, plugin.CallerIdentity{
-				Username: username, RemoteAddr: remoteAddr, Authorizer: sshSessionPolicy(authorizer),
-				RendersResidualChain: true,
-			}, input)
-		}
-	}
-}
-
-// sshBuildImpl builds and starts the ssh server from generic infra inputs and
-// returns it as the opaque sshServer handle (nil on config/start error).
+// sshBuildImpl builds, wires, and starts the single unified hub-owned SSH
+// server from generic infra inputs and returns it as the opaque sshServer
+// handle (nil on config/start error). All executors, streaming, monitor,
+// line resolver, plugin protocol, session model, and lazy login warnings are
+// wired BEFORE Start opens the listening socket.
 func sshBuildImpl(in *sshBuildInputs) sshServer {
 	log := in.Log
-	params := in.Params
+	configDir := in.ConfigDir
+	if configDir == "" {
+		configDir = coreenv.Get("ze.config.dir")
+	}
 
 	cfg := zessh.Config{
 		Listen:        in.Config.Listen,
@@ -181,14 +168,11 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 		Authenticator: in.Authenticator,
 		Authorizer:    in.Authorizer,
 		AuditRecorder: in.Recorder,
+		ConfigDir:     configDir,
+		Storage:       in.Storage,
+		ConfigPath:    in.ConfigPath,
 		SourceAccess:  in.SourceAccess,
 	}
-	cfg.ConfigDir = params.ConfigDir
-	if cfg.ConfigDir == "" {
-		cfg.ConfigDir = coreenv.Get("ze.config.dir")
-	}
-	cfg.Storage = params.Store
-	cfg.ConfigPath = params.ConfigPath
 
 	srv, sshErr := zessh.NewServer(cfg)
 	if sshErr != nil {
@@ -201,15 +185,28 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 	if reg := registry.GetMetricsRegistry(); reg != nil {
 		zessh.SetPanicMetrics(reg)
 	}
+
+	sessionParams := infra.HookParams{
+		ConfigDir:  configDir,
+		ConfigPath: in.ConfigPath,
+		Store:      in.Storage,
+		APIServer:  func() *pluginserver.Server { return in.APIServer },
+	}
+	var reloadFn func() error
+	if in.ConfigOwner != nil {
+		sessionParams.RunningConfig = in.ConfigOwner.runningConfig
+		reloadFn = func() error {
+			return in.ConfigOwner.Reload(context.Background())
+		}
+	}
+	srv.SetSessionModelFactory(buildSessionModelFactory(srv, sessionParams, in.Recorder, reloadFn))
+	wireSSHServer(srv, in.APIServer, in.Callbacks)
+
 	if startErr := srv.Start(context.Background(), nil, nil); startErr != nil {
 		log.Warn("SSH server failed to start", "error", startErr)
 		return nil
 	}
 	log.Info("SSH server listening", "address", srv.Address())
-	params.RunningConfig = in.ConfigOwner.runningConfig
-	srv.SetSessionModelFactory(buildSessionModelFactory(srv, params, in.Recorder, func() error {
-		return in.ConfigOwner.Reload(context.Background())
-	}))
 	if in.EphemeralFile != "" {
 		if writeErr := os.WriteFile(in.EphemeralFile, []byte(srv.Address()), 0o600); writeErr != nil {
 			log.Warn("failed to write ephemeral SSH address", "error", writeErr)
@@ -218,18 +215,21 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 	return srv
 }
 
-// sshWireImpl wires command executors, monitor and plugin-protocol handlers
-// onto a built ssh server. Called from the reactor post-start
-// callback in infraSetup (after authorization/accounting are configured).
-func sshWireImpl(handle sshServer, in *sshWireInputs) {
-	sshSrv, ok := handle.(*zessh.Server)
-	if !ok || sshSrv == nil {
+// wireSSHServer wires command executors, streaming, monitor, line resolver,
+// ad-hoc plugin protocol, and lazy reactor login warnings onto sshSrv using
+// apiServer and its shared dispatcher. Safe to call when apiServer is nil
+// (unit tests exercising construction without a dispatcher).
+func wireSSHServer(sshSrv *zessh.Server, apiServer *pluginserver.Server, callbacks *hubReactorCallbacks) {
+	if sshSrv == nil {
 		return
 	}
-	r := in.Reactor
-	params := in.Params
-	d := r.Dispatcher()
-	apiServer := params.APIServer()
+	if apiServer == nil {
+		return
+	}
+	d := apiServer.Dispatcher()
+	if d == nil {
+		return
+	}
 
 	sshSrv.SetExecutorFactory(func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer) zessh.CommandExecutor {
 		return func(input string) (*plugin.RenderedResponse, error) {
@@ -259,7 +259,7 @@ func sshWireImpl(handle sshServer, in *sshWireInputs) {
 				// answer of none.
 				return &plugin.RenderedResponse{Response: resp}, responseExecErr(resp, "")
 			}
-			formatted := params.FormatResponseData(resp.Data)
+			formatted := callbacks.FormatResponseData(resp.Data)
 			return &plugin.RenderedResponse{Output: formatted, Response: resp}, responseExecErr(resp, formatted)
 		}
 	})
@@ -273,9 +273,8 @@ func sshWireImpl(handle sshServer, in *sshWireInputs) {
 	sshSrv.SetPluginProtocolFunc(func(ctx context.Context, reader io.ReadCloser, writer io.WriteCloser) error {
 		return apiServer.HandleAdHocPluginSession(reader, writer)
 	})
-	rl := apiServer.Reactor()
 	sshSrv.SetLoginWarnings(func() []contract.LoginWarning {
-		bw := params.CollectLoginWarnings(rl)
+		bw := callbacks.CollectLoginWarnings(apiServer.Reactor())
 		warnings := make([]contract.LoginWarning, len(bw))
 		for i, w := range bw {
 			warnings[i] = contract.LoginWarning{Message: w.Message, Command: w.Command}
@@ -306,82 +305,4 @@ func responseExecErr(resp *plugin.Response, formatted string) error {
 		return errors.New(formatted)
 	}
 	return errStatusErrorNoMessage
-}
-
-// standaloneSSHSessionFactory wires the plugin server into the standalone
-// (no-bgp) SSH session model for live-view admission, operational command
-// recognition, and runtime argument completion. This server does not install
-// a generic monitor or streaming executor.
-func standaloneSSHSessionFactory(srv *zessh.Server, in *sshStandaloneInputs) zessh.SessionModelFactory {
-	server := in.APIServer
-	if server != nil {
-		srv.SetLineResolver(server.Dispatcher().LineResolver())
-	}
-	return buildSessionModelFactory(srv, infra.HookParams{
-		RunningConfig: in.ConfigOwner.runningConfig,
-		ConfigPath:    in.ConfigPath,
-		Store:         in.Storage,
-		APIServer:     func() *pluginserver.Server { return server },
-	}, in.Recorder, func() error {
-		return in.ConfigOwner.Reload(context.Background())
-	})
-}
-
-// sshBuildStandaloneImpl builds, wires (session model + dispatch executor), and
-// starts the ssh server for the no-bgp{} startup path, returning a shutdown
-// func (nil if ssh did not start). The caller (main.go) builds the AAA bundle
-// always-on and passes the resolved authenticator.
-func sshBuildStandaloneImpl(in *sshStandaloneInputs) func() {
-	log := in.Log
-	cfg := zessh.Config{
-		Listen:        in.Config.Listen,
-		ListenAddrs:   in.Config.ListenAddrs,
-		HostKeyPath:   in.Config.HostKeyPath,
-		HostCertPath:  in.Config.HostCertPath,
-		IdleTimeout:   in.Config.IdleTimeout,
-		MaxSessions:   in.Config.MaxSessions,
-		Users:         in.Users,
-		UsersFunc:     in.UsersFunc,
-		Authenticator: in.Authenticator,
-		Authorizer:    in.Authorizer,
-		AuditRecorder: in.Recorder,
-		ConfigDir:     in.ConfigDir,
-		Storage:       in.Storage,
-		ConfigPath:    in.ConfigPath,
-		SourceAccess:  in.SourceAccess,
-	}
-
-	srv, sshErr := zessh.NewServer(cfg)
-	if sshErr != nil {
-		log.Warn("SSH server config error", "error", sshErr)
-		return nil
-	}
-	if err := registerSSHConfigUpload(srv, in.ConfigOwner, in.Recorder); err != nil {
-		panic("BUG: SSH configuration upload registration failed: " + err.Error())
-	}
-	if reg := registry.GetMetricsRegistry(); reg != nil {
-		zessh.SetPanicMetrics(reg)
-	}
-
-	srv.SetSessionModelFactory(standaloneSSHSessionFactory(srv, in))
-	srv.SetExecutorFactory(standaloneSSHExecutorFactory(in.Dispatch))
-
-	if startErr := srv.Start(context.Background(), nil, nil); startErr != nil {
-		log.Warn("SSH server failed to start", "error", startErr)
-		return nil
-	}
-	if in.Migrator != nil {
-		in.Migrator.setSSH(srv)
-	}
-	log.Info("SSH server listening", "address", srv.Address())
-	if in.EphemeralFile != "" {
-		if writeErr := os.WriteFile(in.EphemeralFile, []byte(srv.Address()), 0o600); writeErr != nil {
-			log.Warn("failed to write ephemeral SSH address", "error", writeErr)
-		}
-	}
-	return func() {
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer shutdownCancel()
-		_ = srv.Stop(shutdownCtx)
-	}
 }

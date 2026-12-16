@@ -1,0 +1,29 @@
+# Test: Does a live reload changing SSH/AAA and routing protocols apply
+# management strictly before routing, and does a Phase 5b routing failure roll
+# back both the candidate SSH/AAA state and candidate routing runtimes?
+# A unit test cannot decide whether the Zone 2 -> Zone 3 ManagementApplyHook
+# runs before Phase 5b plugin applies, exposes live candidate SSH credentials
+# and listener changes before Phase 5b, and invokes its undo closure alongside
+# protocol rollback when a Phase 5b routing participant refuses.
+#
+# VALIDATES: spec-config-apply-order-management-before-routing.md (Functional
+#            Test 5 & Live Management-Before-Routing + Atomic Rollback) --
+#            (a) SSH listener migration and new local user apply before routing
+#            reloads and work immediately; (b) a Phase 5b routing failure after
+#            proving candidate SSH/AAA is live rolls back listener, local user,
+#            and routing runtimes to the prior committed state.
+# PREVENTS:  deferring SSH/AAA updates until after routing apply, or leaving
+#            candidate SSH listeners or users active after a routing rollback.
+#
+# DISCRIMINATION: skip staging local SSH users in the Zone 2 -> Zone 3
+# management hook (so candidate user fails the Phase 5b barrier), or omit the
+# management undo closure on rollback (so candidate SSH port or user survives).
+
+option=needs-linux
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture reload/live-commit-management-before-routing $PORT $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: live commit applied management before routing and rolled back SSH/AAA and routing on Phase 5b failure
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

@@ -21,7 +21,6 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 
 	"github.com/ze-software/ze/internal/component/authz"
-	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/cli"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
@@ -120,7 +119,7 @@ func testInfraSSHHistoryOwner(t *testing.T, startupFailure bool) {
 		t.Fatal(err)
 	}
 	previousEphemeral := env.Get("ze.ssh.ephemeral")
-	if err := env.Set("ze.ssh.ephemeral", ""); err != nil {
+	if err := env.Set("ze.ssh.ephemeral", filepath.Join(dir, "ephemeral-ssh.addr")); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = env.Set("ze.ssh.ephemeral", previousEphemeral) }()
@@ -141,7 +140,9 @@ func testInfraSSHHistoryOwner(t *testing.T, startupFailure bool) {
 	var builtServer *zessh.Server
 	sshBuild = func(in *sshBuildInputs) sshServer {
 		// The real listener/auth/session machinery stays intact. Pin only test
-		// credentials and the actual model whose accepted publication is held.
+		// credentials, host key path, and the actual model whose accepted
+		// publication is held.
+		in.Config.HostKeyPath = filepath.Join(dir, "host-key")
 		in.Authenticator = &authz.LocalAuthenticator{Users: []authz.UserConfig{credential}}
 		built := sshBuildImpl(in)
 		if built == nil {
@@ -169,13 +170,6 @@ func testInfraSSHHistoryOwner(t *testing.T, startupFailure bool) {
 	failure := errors.New("injected engine startup refusal after real infrastructure construction")
 	bngRegister = func(_ *zeconfig.Tree, _ map[string]any, _ string, eng *engine.Engine) ([]webPortalService, []serviceNotStarted) {
 		if err := eng.RegisterSubsystem(&infraHistoryStartupFailure{start: func(bus ze.EventBus) error {
-			infra.Run(infra.HookParams{
-				Reactor: reactor.New(&reactor.Config{}), Store: borrowed,
-				ConfigDir: dir, ConfigPath: path,
-				SSHConfig: infra.SSHExtractedConfig{
-					Listen: "127.0.0.1:0", HostKeyPath: filepath.Join(dir, "host-key"), HasConfig: true,
-				},
-			})
 			ready <- builtServer
 			<-failStartup
 			if startupFailure {

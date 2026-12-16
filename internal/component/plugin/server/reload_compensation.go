@@ -138,12 +138,20 @@ func (s *Server) compensateReload(ctx context.Context) error {
 				undo.attempted = true
 				undo.err = s.restoreReload(pending, undo)
 			}
+			// Always revert candidate management state (SSH credentials, access
+			// lists, listeners) even when restoreReload returned early on error,
+			// so rejected management credentials never remain live.
+			if mgmtErr := pending.runManagementUndo(ctx); mgmtErr != nil {
+				undo.err = errors.Join(undo.err, fmt.Errorf("restore management plane: %w", mgmtErr))
+			}
 			if undo.err != nil {
 				s.txLock.mu.Lock()
 				s.txLock.pendingCompensation = pending
 				s.txLock.mu.Unlock()
 				return &transaction.IncompleteRollbackError{Cause: fmt.Errorf("restore committed configuration: %w", undo.err)}
 			}
+		} else if err := pending.runManagementUndo(ctx); err != nil {
+			return &transaction.IncompleteRollbackError{Cause: fmt.Errorf("restore management plane: %w", err)}
 		}
 		s.txLock.mu.Lock()
 		if s.txLock.pendingCompensation == pending {
@@ -207,7 +215,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		s.SetBusConfigTree(undo.beforeBusTree)
 		s.RefreshDeliveryGraph()
 		s.txLock.configTransactions = maps.Clone(undo.beforeTransactions)
-		return errors.Join(s.restoreOriginalJournals(pending, undo, undo.before, nil), pending.completeBatchesBounded(false))
+		return errors.Join(pending.runManagementUndo(pending.lifetime), s.restoreOriginalJournals(pending, undo, undo.before, nil), pending.completeBatchesBounded(false))
 	}
 	if undo.restored == nil {
 		restoreCtx, _ := s.newReloadAcceptance(pending.lifetime, pending.schema, pending.schemaErr)
@@ -312,7 +320,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 	undo.after = undo.before
 	pending.transactions = s.txLock.configTransactions
 	pending.mu.Unlock()
-	return errors.Join(undo.restored.finishWithLock(true, false), pending.completeBatchesBounded(false))
+	return errors.Join(pending.runManagementUndo(pending.lifetime), undo.restored.finishWithLock(true, false), pending.completeBatchesBounded(false))
 }
 
 func (a *reloadAcceptance) operationOwners() map[string]bool {

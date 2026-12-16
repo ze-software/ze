@@ -15,6 +15,8 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/authz"
+	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/infra"
 )
 
 // aaaBundle holds the live AAA bundle. acceptedLocalIdentity holds every local
@@ -32,6 +34,7 @@ type acceptedLocalIdentityState struct {
 	loginSets             map[string][]string
 	authzGeneration       uint64
 	resolveCandidateUsers func() ([]aaa.UserCredential, error)
+	zefsUsers             []authz.UserConfig
 	apiToken              string
 	apiAuthentication     api.Authentication
 }
@@ -40,6 +43,7 @@ var (
 	aaaBundle               atomic.Pointer[aaa.Bundle]
 	aaaBundleBootClaimed    atomic.Bool
 	acceptedLocalIdentity   atomic.Pointer[acceptedLocalIdentityState]
+	apiAuthStaged           atomic.Bool
 	localIdentityGeneration atomic.Uint64
 	localAuthzGeneration    atomic.Uint64
 )
@@ -186,6 +190,57 @@ func acceptReloadedAAA(identity *acceptedLocalIdentityState, bundle *aaa.Bundle,
 	return installAAABundle(bundle), true
 }
 
+// stageReloadedAAA installs a newly built AAA bundle at the Zone 2 -> 3
+// management boundary without closing the replaced bundle yet. The caller
+// MUST either retire prior at acceptance (closeRetiredAAABundle) or roll back
+// via restoreStagedAAA.
+func stageReloadedAAA(bundle *aaa.Bundle) (prior *aaa.Bundle, ok bool) {
+	aaaAcceptance.Lock()
+	defer aaaAcceptance.Unlock()
+	if aaaAcceptanceRetired {
+		return nil, false
+	}
+	if bundle == nil {
+		return nil, false
+	}
+	registerAAAAccountingProvider(bundle)
+	return installAAABundle(bundle), true
+}
+
+// restoreStagedAAA reverses stageReloadedAAA on rollback, reinstalling prior
+// if staged is still active and closing staged outside aaaAcceptance.
+func restoreStagedAAA(staged, prior *aaa.Bundle, logger *slog.Logger) {
+	if staged == nil {
+		return
+	}
+	aaaAcceptance.Lock()
+	if !aaaAcceptanceRetired && aaaBundle.Load() == staged {
+		registerAAAAccountingProvider(prior)
+		_ = installAAABundle(prior)
+	}
+	aaaAcceptance.Unlock()
+	closeRetiredAAABundle(staged, logger)
+}
+
+// finalizeReloadedAAAOrder records acceptance of a reload whose AAA bundle was
+// already installed at the Zone 2 -> 3 boundary. Returns false when shutdown
+// retired AAA or a newer config order already won.
+func finalizeReloadedAAAOrder(identity *acceptedLocalIdentityState, order uint64) bool {
+	aaaAcceptance.Lock()
+	defer aaaAcceptance.Unlock()
+	if aaaAcceptanceRetired {
+		return false
+	}
+	if order <= aaaAcceptedConfigOrder {
+		return false
+	}
+	aaaAcceptedConfigOrder = order
+	if identity != nil {
+		publishAcceptedLocalIdentity(identity)
+	}
+	return true
+}
+
 // publishLocalIdentity serializes the read-decide-store sequence
 // publishAcceptedLocalIdentity runs.
 //
@@ -197,6 +252,14 @@ func acceptReloadedAAA(identity *acceptedLocalIdentityState, bundle *aaa.Bundle,
 // it, so nothing else stops one driver from deciding a generation against a
 // state the other is about to replace.
 var publishLocalIdentity sync.Mutex
+
+// apiAuthStageToken is a monotonic token guarded by publishLocalIdentity that
+// identifies the active stageAPIAuthentication generation. Full identity
+// publications (publishAcceptedLocalIdentity) and shutdown (closeAAABundle)
+// advance it so an older reload's deferred restore never overwrites a newer
+// accepted generation, while Zone 2 -> 3 local-identity staging/restoration
+// preserves it so listener rollback cleanly restores the saved API auth.
+var apiAuthStageToken uint64
 
 // publishAcceptedLocalIdentity installs one complete accepted identity
 // generation. Callers must finish every fallible reload step before publishing
@@ -219,7 +282,58 @@ func publishAcceptedLocalIdentity(state *acceptedLocalIdentityState) {
 		loginSets = map[string][]string{}
 	}
 	aaa.SetAcceptedLoginSets(loginSets)
+	apiAuthStageToken++
+	apiAuthStaged.Store(false)
 	acceptedLocalIdentity.Store(state)
+}
+
+// stageManagementLocalIdentity activates candidate local AAA users, authz
+// store, and login sets at the Zone 2 -> 3 management boundary while keeping
+// the prior API authentication state intact until API listener migration
+// settles, returning the prior state for rollback via
+// restoreManagementLocalIdentity.
+func stageManagementLocalIdentity(state *acceptedLocalIdentityState) *acceptedLocalIdentityState {
+	publishLocalIdentity.Lock()
+	defer publishLocalIdentity.Unlock()
+
+	prior := acceptedLocalIdentity.Load()
+	stampLocalIdentityGeneration(state)
+	if apiAuthStaged.Load() {
+		state.apiAuthentication = api.Authentication{Required: true}
+	} else if prior != nil {
+		state.apiAuthentication = prior.apiAuthentication
+	}
+	aaa.SetAcceptedLocalUsers(state.users)
+	loginSets := state.loginSets
+	if loginSets == nil {
+		loginSets = map[string][]string{}
+	}
+	aaa.SetAcceptedLoginSets(loginSets)
+	acceptedLocalIdentity.Store(state)
+	return prior
+}
+
+// restoreManagementLocalIdentity reverts stageManagementLocalIdentity on
+// rollback. If API authentication is currently fail-closed staged (for example
+// because API listener rollback failed), the fail-closed API gate is preserved.
+func restoreManagementLocalIdentity(prior *acceptedLocalIdentityState) {
+	if prior == nil {
+		return
+	}
+	publishLocalIdentity.Lock()
+	defer publishLocalIdentity.Unlock()
+
+	restored := *prior
+	if apiAuthStaged.Load() {
+		restored.apiAuthentication = api.Authentication{Required: true}
+	}
+	aaa.SetAcceptedLocalUsers(restored.users)
+	loginSets := restored.loginSets
+	if loginSets == nil {
+		loginSets = map[string][]string{}
+	}
+	aaa.SetAcceptedLoginSets(loginSets)
+	acceptedLocalIdentity.Store(&restored)
 }
 
 // stampLocalIdentityGeneration decides the per-user generation
@@ -347,6 +461,36 @@ func (s *acceptedLocalIdentityState) withLoginSets(sets map[string][]string) *ac
 	return s
 }
 
+// withZefsUsers records the immutable boot zefs power-user snapshot so
+// Zone 2 -> 3 management hooks can resolve candidate local users from a
+// candidate config tree before ConfigProvider is mutated. An empty slice is
+// normalized to non-nil so callers distinguish a wired empty store from an
+// unwired test state.
+func (s *acceptedLocalIdentityState) withZefsUsers(users []authz.UserConfig) *acceptedLocalIdentityState {
+	if len(users) == 0 {
+		s.zefsUsers = []authz.UserConfig{}
+		return s
+	}
+	s.zefsUsers = slices.Clone(users)
+	return s
+}
+
+func (s *acceptedLocalIdentityState) resolveUsersFromTree(tree map[string]any) ([]aaa.UserCredential, bool) {
+	if s == nil {
+		return nil, false
+	}
+	if s.zefsUsers == nil {
+		return nil, false
+	}
+	active := zeconfig.ActiveConfigMap(tree)
+	system, _ := active["system"].(map[string]any)
+	var current []authz.UserConfig
+	if system != nil {
+		current = infra.ExtractAuthUsers(system)
+	}
+	return mergeAuthUsers(s.zefsUsers, current), true
+}
+
 // checkAcceptedLocalLoginService checks whether username may authenticate on
 // service against the currently accepted local identity generation.
 //
@@ -398,22 +542,47 @@ func liveAcceptedAPIAuthentication() api.Authentication {
 
 // stageAPIAuthentication hides every accepted and candidate API credential
 // while listeners migrate. The returned restore is used only when the reload is
-// rejected; successful reload publishes the complete candidate instead.
+// rejected and listener rollback succeeds; successful reload publishes the
+// complete candidate instead.
 //
-// The restore is a compare-and-swap, not a store: the other reload driver can
-// publish a complete identity while this one is staged, and putting the older
-// state back would lower the accepted generation and revive the sessions that
-// publication revoked. When the staged state is no longer the accepted one,
-// somebody newer owns it and this restore has nothing to put back.
+// Both staging and restore serialize under publishLocalIdentity and check
+// apiAuthStageToken: a concurrent reload that publishes a complete identity (or
+// daemon shutdown via closeAAABundle) advances the token so an older restore
+// never downgrades the accepted generation, while a Zone 2 -> 3 local-identity
+// rollback (restoreManagementLocalIdentity) preserves the token so this restore
+// clears apiAuthStaged and puts the saved API credentials back on the restored
+// snapshot.
 func stageAPIAuthentication() func() {
+	publishLocalIdentity.Lock()
 	previous := acceptedLocalIdentity.Load()
 	if previous == nil {
+		publishLocalIdentity.Unlock()
 		return func() {}
 	}
+	savedAPIAuth := previous.apiAuthentication
 	staged := *previous
 	staged.apiAuthentication = api.Authentication{Required: true}
+	apiAuthStageToken++
+	myToken := apiAuthStageToken
+	apiAuthStaged.Store(true)
 	acceptedLocalIdentity.Store(&staged)
-	return func() { acceptedLocalIdentity.CompareAndSwap(&staged, previous) }
+	publishLocalIdentity.Unlock()
+
+	return func() {
+		publishLocalIdentity.Lock()
+		defer publishLocalIdentity.Unlock()
+		if apiAuthStageToken != myToken {
+			return
+		}
+		apiAuthStaged.Store(false)
+		current := acceptedLocalIdentity.Load()
+		if current == nil {
+			return
+		}
+		restored := *current
+		restored.apiAuthentication = savedAPIAuth
+		acceptedLocalIdentity.Store(&restored)
+	}
 }
 
 // liveAcceptedLocalUsers returns credentials from the accepted generation.
@@ -439,9 +608,13 @@ func closeAAABundle(logger *slog.Logger) {
 	aaaAccountingLifetime.Lock()
 	prev := aaaBundle.Swap(nil)
 	aaaAccountingLifetime.Unlock()
+	publishLocalIdentity.Lock()
 	acceptedLocalIdentity.Store(nil)
 	aaa.SetAcceptedLocalUsers(nil)
 	aaa.SetAcceptedLoginSets(nil)
+	apiAuthStageToken++
+	apiAuthStaged.Store(false)
+	publishLocalIdentity.Unlock()
 	aaaBundleBootClaimed.Store(false)
 	aaaAcceptanceRetired = true
 	aaaAcceptance.Unlock()

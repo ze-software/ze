@@ -1,0 +1,29 @@
+# Test: Does booting a real ze daemon bring Stage 2 SSH management online and
+# accepting logins strictly before Stage 3 routing protocols activate in
+# ascending rib/distance order (static=10 -> bgp=20 -> ospf=110 -> isis=115)
+# with ~1s start-to-start stagger?
+# A unit test cannot decide whether hub Stage 2 SSH setup, Stage 3 routing
+# activation deferral, rib/distance resolution across four real plugins, and
+# the production wall-clock stagger hold together in one running daemon.
+#
+# VALIDATES: spec-config-apply-order-management-before-routing.md (Functional
+#            Test 1 & Boot Staging / Distance-Ordered Staggered Activation) --
+#            SSH management listens and serves commands before static, eBGP,
+#            OSPF, and IS-IS activate in ascending distance order with ~1s
+#            start-to-start gaps.
+# PREVENTS:  routing protocols activating before SSH management is ready,
+#            activating in alphabetical or unordered startup sequence, or
+#            bursting concurrently without the start-to-start stagger.
+#
+# DISCRIMINATION: disable Stage 2 SetOnManagementReady ordering, remove
+# DeferRoutingActivate on any routing plugin, or zero the default 1s routing
+# stagger in cmd/ze/hub; this test must fail on ordering or stagger gap.
+
+option=needs-linux
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture reload/boot-management-before-routing $PORT $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: boot management-before-routing ordered ssh -> static -> bgp -> ospf -> isis with stagger
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

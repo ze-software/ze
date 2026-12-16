@@ -19,10 +19,24 @@ import (
 	"github.com/ze-software/ze/internal/core/metrics"
 )
 
+func activeTelemetryRegistration() (*metrics.PrometheusRegistry, io.Closer) {
+	slot := activeTelemetryExporter.Load()
+	if slot == nil {
+		return nil, nil
+	}
+	if slot.reg == nil {
+		return nil, nil
+	}
+	return slot.reg, slot.closer
+}
+
 func init() {
 	metrics.StartExporter = func(tree map[string]any, logger *slog.Logger) (*metrics.PrometheusRegistry, io.Closer) {
+		if reg, closer := activeTelemetryRegistration(); reg != nil {
+			return reg, closer
+		}
 		reg, closer := exporter.Start(tree, logger)
-		recordActiveTelemetryExporter(closer)
+		recordActiveTelemetryExporterWithRegistry(reg, closer)
 		return reg, closer
 	}
 }

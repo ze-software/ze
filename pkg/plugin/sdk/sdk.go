@@ -107,6 +107,14 @@ type Plugin struct {
 	// only safe place to dispatch commands to other plugins during startup.
 	onAllPluginsReady AllPluginsReadyHandler
 
+	// onRoutingActivate fires via the event loop when the engine delivers
+	// ze-plugin-callback:routing-activate in ascending configured rib/distance
+	// order. Registering it automatically sets DeferRoutingActivate at Stage 1.
+	onRoutingActivate RoutingActivateHandler
+	// runCtx stores the context passed to Run so callback wrappers (such as
+	// OnRoutingActivate) propagate Run's lifecycle cancellation.
+	runCtx context.Context
+
 	// Direct delivery handlers for bridge hot path (bypasses callback channel).
 	// onEvent is also captured by the deliver-event/deliver-batch map entries.
 	onEvent           EventHandler
@@ -612,6 +620,7 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	// so a plugin that declares it and does not want it is asked once for each
 	// session it has nothing to say about.
 	p.mu.Lock()
+	p.runCtx = ctx
 	if p.wantsValidateOpen {
 		reg.WantsValidateOpen = true
 	}
@@ -619,6 +628,9 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	// DrainBudget that no handler answers.
 	if p.onDrain != nil {
 		reg.DrainHandler = true
+	}
+	if p.onRoutingActivate != nil {
+		reg.DeferRoutingActivate = true
 	}
 	reg.StartedHandler = p.onStarted != nil
 	reg.ConfigCompletion = p.callbacks[callbackConfigComplete] != nil
