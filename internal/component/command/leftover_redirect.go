@@ -185,15 +185,16 @@ func writeRedirectWhy(why *textbuf.Buffer, sentence string) {
 // writeRedirectFix writes, for word, the one word left over after path on a
 // line that selected no protocol provider, the `| limit` stage of the fix read
 // from the registered redirects in the one order of the leftover-word redirect
-// (docs/architecture/api/commands.md, "A word left over after the command"):
-// the command's own redirect (LeftoverRedirectForCommand), then each protocol
-// provider's, protocols sorted (providerRedirects). The first redirect of the
-// command that takes the word decides; an entry naming no key stops the search
-// there, written false, so the caller writes the selector's usage. With one
-// provider taking the word, the fix selects that protocol before the stage;
-// with several, why names the line of each, protocols sorted, nothing is
-// written to fix, and several is true: the caller's one fix is the command's
-// help (C-2), so no protocol is preferred.
+// (docs/architecture/api/commands.md, "Every route validates"): the command's
+// own redirect (LeftoverRedirectForCommand), then each protocol provider's,
+// protocols sorted (providerRedirects). The first redirect of the command that
+// takes the word decides; an entry naming no key stops the search there,
+// written false, so the caller writes the selector's usage. With one provider
+// taking the word, the fix selects that protocol before the stage; with
+// several, why names the line of each, protocols sorted, nothing is written to
+// fix, and several is true: the caller's one fix is the command's help, since a
+// refusal holds one fix line (docs/architecture/cli/error-surface.md, "The
+// operator error"), so no protocol is preferred.
 func writeRedirectFix(fix, why *textbuf.Buffer, path, word string) (written, several bool) {
 	own := operationsForProtocol(path, "")
 	entries, _ := LeftoverRedirectForCommand(path)

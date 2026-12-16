@@ -241,7 +241,7 @@ func isProtocolStage(words []string) bool {
 // twoProtocolsRefusal refuses a line naming two or more protocols, at least
 // one of which a provider of path answers for: one provider answers a line.
 // The why names the line of each protocol and the line of no protocol, and
-// the fix is the command's help (C-2). It answers "" when no named protocol
+// the fix is the command's help (commandHelpFix). It answers "" when no named protocol
 // has a provider, since the command's own handler then answers the line.
 func twoProtocolsRefusal(path string, protocols []string) string {
 	provided := false
@@ -336,8 +336,8 @@ func (l *lineOperations) otherProviders(declares func(provider *ProtocolProvider
 // declare: the problem names them, the why says a provider's operations join
 // the command only on a line that selects it, and the fix is the operator's
 // line with that protocol selected when one owner declares it; with several,
-// the why names the line of each and the fix is the command's help (C-2: one
-// fix, the candidates in the why).
+// the why names the line of each and the fix is the command's help
+// (commandHelpFix: one fix, the candidates in the why).
 func (l *lineOperations) ownerRefused(subject string, owners []string, ops []pipeOp) string {
 	var problem, why textbuf.Buffer
 	problem.Str(subject).Str(" of ").Str(l.path).Str(" belongs to the protocol")
@@ -466,7 +466,7 @@ func commandHelpFix(path string) string {
 // and value is none of them; nil otherwise. A provider that declares no family
 // narrows nothing. The why names the supported families; the fix is the line
 // of the one supported family (familyLine), or, with several, the command's
-// help, the why naming the line of each (C-2).
+// help, the why naming the line of each (commandHelpFix).
 func (l *lineOperations) familyRefusal(fixHead, key, value string) *opererr.Error {
 	if !l.selected {
 		return nil

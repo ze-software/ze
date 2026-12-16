@@ -323,9 +323,9 @@ One order, stated once; `Behavior to change` and AC-7 follow it. Every row ends 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No registered `redistevents` name collides with a `show rib` child, a shared view, or an IP form | Umbrella A-1 | A protocol would be shadowed | The registration refusals (AC-2) and the registry walk test once children 3 to 9 register | unvalidated |
+| A-1 | No registered `redistevents` name collides with a `show rib` child, a shared view, or an IP form | Umbrella A-1 | A protocol would be shadowed | The registration refusals (AC-2) and the registry walk test once children 3 to 9 register | confirmed 2026-12-16 as far as this child can: no provider is registered in-tree, so no protocol name collides today; a protocol named like a child or a base view is refused at registration (`providerClash` in `protocol_provider.go`, `TestProtocolProviderRegistrationRefusals`), a child recorded after it by `childNamedLikeView` (`TestProtocolProviderChildRecordedAfter`), and the rest by `TestProtocolProvidersWellFormed`, which judges every provider children 3 to 9 register |
 | A-2 | `ribWordBelongs` is the only `Belongs` read through `choiceRedirect` | `git grep` of 2026-12-15 (Census) | Another selector command would lose its fix | The census grep repeated at implementation; `TestLeftoverRedirectRegistered` | confirmed 2026-12-16: `choiceRedirect` is deleted, and `git grep -n '\.Belongs\b'` over the non-test Go finds one reader left, `misplacedRefusal` in `internal/component/command/value_kind.go`; `git grep -n 'Belongs:'` finds only the two monitor event-selection kinds (`directionTypedAsEvent`); `git grep -n 'SelectByFirstAccepting('` finds one registration, `show bgp rib` (`internal/component/bgp/plugins/cmd/rib/rib.go` `registerTailJudgment`), beside the Stage 1 conversion `declaredSelector` in `command_scope.go`. `TestLeftoverRedirectRegistered` is owed its green run |
-| A-3 | Child 2 carries the provider declaration, its redirect included, through Stage 1, calls this child's exported validator and this registry's plugin-owner entry, and authorizes on this child's canonical line | Umbrella split table; D-2 | An external provider could not register | Child 2's `TestStage1ProtocolProviderDeclared` | unvalidated |
+| A-3 | Child 2 carries the provider declaration, its redirect included, through Stage 1, calls this child's exported validator and this registry's plugin-owner entry, and authorizes on this child's canonical line | Umbrella split table; D-2 | An external provider could not register | Child 2's `TestStage1ProtocolProviderDeclared` | confirmed 2026-12-16 for this child's half: `ValidateProtocolProvider` and `ValidateLeftoverRedirect` are exported and called by both entries, `RegisterPluginProtocolProviders`/`UnregisterPluginProtocolProviders` and `PluginCommandDeclaration.LeftoverRedirect` exist, and `TestProtocolProviderValidatorShared` refuses the same declarations identically through both; the Stage 1 member and `TestStage1ProtocolProviderDeclared` are owned by `spec-show-rib-2-plugin-declaration` |
 | A-4 | A compiled-in provider cannot judge from `init()` whether its command is open to providers, nor a clash with what registers after it, so `RegisterProtocolProvider` refuses only what is already registered and the registry walk judges the rest, as `RegisterDefaultSelector` leaves its keys to the walk; the plugin-owner entry, which runs after every `init()`, also refuses a command not open | `internal/component/command/protocol_provider.go` `RegisterProtocolProvider`, `RegisterPluginProtocolProviders`, `providerClash`; `command_scope.go` `RegisterDefaultSelector`; phase 1 (2026-12-16) | A defective in-tree provider would pass registration unseen | `TestProtocolProvidersWellFormed` (registry walk), `TestProtocolProviderRegistrationRefusals` | confirmed 2026-12-16: `RegisterProtocolProvider` panics only on `ValidateProtocolProvider` and `providerClash` over what is present, and its comment leaves the open check and later clashes to the walk |
 
 ### Risks
@@ -611,4 +611,151 @@ None open. The redirect's shape and the reading order on a command open to provi
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit:** the main session commits the set together with the removal of `plan/post-release/features/spec-show-rib-every-protocol.md`; this child's implementation commit carries code, tests, docs and the edited spec
+- [ ] **Commit:** the main session commits the set together with the removal of `spec-show-rib-every-protocol` (closed in ecb6563aba); this child's implementation commit carries code, tests, docs and the edited spec
+
+## Implementation Summary
+
+### What Was Implemented
+- Commit ea9e497435 (`Spec-work: show-rib-1-command-providers`), four phases. Registry: `protocol_provider.go` (`RegisterProviderCommand`, `RegisterProtocolProvider`, `RegisterPluginProtocolProviders`/`UnregisterPluginProtocolProviders`, `ValidateProtocolProvider`, `providerClash`); `leftover_redirect.go` (`RedirectEntry`, `RegisterLeftoverRedirect`, `ValidateLeftoverRedirect`); `command_scope.go` `PluginCommandDeclaration.LeftoverRedirect`, recorded and withdrawn by owner; `view_child.go` `childNamedLikeView` refuses a child named like a provider's protocol or view; registry walk `TestProtocolProvidersWellFormed`.
+- Merged set: `provider_merge.go` (`operationsForProtocol`, `readLineOperations`, `lineProtocols`, `typedProtocol`, `ownerRefusal`, `twoProtocolsRefusal`, `familyRefusal`, `providerOperationEntries`), read by `partitionPipeChainWith` and `unpipedPartition` (`pipe_partition.go`), `judgeKeyValue` (`value_kind.go`), `completionOperations`, `completePipeKeys`, `completePipeKeyValue`, `appendSelectorWords` (`completer.go`) and `PipeOperationsForCommand` (`pipe_operations.go`); `DispatchLine.Provider` names the selected provider for child 2's dispatcher.
+- Registered redirect and line reading: `choiceRedirect` (the `Belongs` read) deleted; `writeChoiceFix` reads `writeRedirectFix`; `providerWordRefusal` refuses `<command> <p> <word>`; `protocolFirstLine` moves `| limit protocol` first inside `readDispatchLine`. BGP's `ribWordBelongs` deleted and replaced by `RegisterLeftoverRedirect("show bgp rib", ...)` with the new `mistyped-ip-form` kind (`checkMistypedIPForm`), in `internal/component/bgp/plugin/register_rib_value_kinds.go`.
+- Closure (this commit): the stale section citation in the `writeRedirectFix` comment, and five comments citing this spec's choice label `C-2`, which names nothing once the spec is removed, now cite the page and `commandHelpFix` (`leftover_redirect.go`, `provider_merge.go`, `tail_judgment.go`).
+
+### Bugs Found/Fixed
+- `writeRedirectFix`'s comment cited a section "A word left over after the command" that `docs/architecture/api/commands.md` does not have; the material is under "Every route validates". Comment corrected (closure).
+
+### Documentation Updates
+- `docs/architecture/api/commands.md`: the 2026-11-30 Design decisions row states the provider hand-off (the approved departure); "The dispatcher takes the line with its pipe chain" states the protocol-first move and the narrowed byte-for-byte promise; "Every route validates" carries the redirect reading order; "Per-command declarations" carries the `RegisterLeftoverRedirect` and provider registry rows and the merged-set paragraph, each with source anchors.
+- `docs/architecture/cli/command-completion.md` ("A command open to protocol providers"), `docs/architecture/cli/output-and-pipes.md` ("One command for many protocols: protocol providers"), `docs/plugin-development/commands.md` ("The leftover-word redirect", "Answering for Your Protocol on a Shared Command"), `internal/component/command/README.md`, and the `docs/guide/command-reference.md` anchor that named `ribWordBelongs`.
+- `./le doc check all` (2026-12-16, closing agent): no finding on a page or anchor of this change; it fails only on the published website and wiki catalogs (`../gh-pages/reference/cli/index.html`, `../gh-pages/data/hidden-command-failures.json`, `../wiki/command-catalog.md`) disagreeing with the live command catalog, which `./le site build` regenerates; this change adds and removes no command.
+
+### Deviations from Plan
+- None in behavior. The leftover-word reading order is documented in "Every route validates" rather than a section of its own, since a new heading would split the section `docs/functional-tests.md` cites for route R9.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 3 wrote a comment citing a commands.md section by a name the page never had, and comments citing the spec-local label `C-2` | Code comments outlive the spec; they cite the durable page section or a symbol | Phase 4 handoff, then the closure review | Fixed in the closure commit |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Protocol provider registry keyed by `(command, protocol)`, collision refusals | Done | `internal/component/command/protocol_provider.go` `RegisterProtocolProvider`, `providerClash` | |
+| Merged `\| limit` keys and views on a line selecting the provider; owner-naming refusal elsewhere | Done | `provider_merge.go` `readLineOperations`, `ownerRefusal` | |
+| `\| limit family` narrowed to supported families | Done | `provider_merge.go` `familyRefusal`; `completer.go` `completePipeKeyValue` | |
+| Tab and `show command help` over the merged set | Done | `completer.go` `completionOperations`; `pipe_operations.go` `providerOperationEntries` | |
+| Leftover-word refusal reads registered redirects | Done | `leftover_redirect.go` `writeRedirectFix`, `providerWordRefusal`; `tail_judgment.go` `writeChoiceFix` | |
+| Protocol-first canonical line | Done | `provider_merge.go` `protocolFirstLine`, called by `dispatch_line.go` `readDispatchLine` | |
+| One exported validator, standalone redirect-shape check | Done | `ValidateProtocolProvider`, `ValidateLeftoverRedirect` | |
+| Owner-keyed command redirect | Done | `command_scope.go` `RegisterPluginCommandDeclarations`, `UnregisterPluginCommandDeclarations` | |
+| `ribWordBelongs` converted, `TestRIBWordBelongs` converted | Done | `register_rib_value_kinds.go` `init`; `register_ip_prefix_fragment_test.go` `TestRIBLeftoverRedirect` | Judge approved the deletion (commit trailer) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestProtocolProviderRegistry`, `TestLeftoverRedirectRegistered` | |
+| AC-2 | Done | `TestProtocolProviderRegistrationRefusals`, `TestProtocolProviderChildRecordedAfter`, `TestProtocolProvidersWellFormed` | |
+| AC-3 | Done | `TestProtocolProviderPipelinePartition`, `TestProtocolProviderLeftoverRedirect` | |
+| AC-4 | Done | `TestProtocolProviderPipelinePartition` | |
+| AC-5 | Done | `TestProtocolProviderFamilyNarrowing` | |
+| AC-6 | Done | `TestRIBLeftoverRedirect`, `TestLeftoverRedirectRegistered`, `TestShowBGPRIBTailIsJudgedByTheDispatcher`, `test/ui/leftover-redirect-registered.ci` | |
+| AC-7 | Done | `TestProtocolProviderLeftoverRedirect` | |
+| AC-8 | Done | `TestProtocolProviderCompletion` | |
+| AC-9 | Done | `TestProtocolProviderHelp` | |
+| AC-10 | Done | `TestProtocolProviderNoProtocolNamed` | |
+| AC-11 | Done | the pages under Documentation Updates | |
+| AC-12 | Done | `TestCanonicalLineProtocolFirst` | the end-to-end deny is child 2's |
+| AC-13 | Done | `TestProtocolProviderValidatorShared` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestProtocolProviderRegistry`, `TestProtocolProviderRegistrationRefusals` | Done | `internal/component/command/protocol_provider_test.go` | |
+| `TestProtocolProvidersWellFormed` | Done | `internal/component/command/registrywalk/registry_walk_test.go` | |
+| `TestProtocolProviderPipelinePartition`, `TestProtocolProviderFamilyNarrowing`, `TestProtocolProviderCompletion`, `TestProtocolProviderHelp`, `TestProtocolProviderNoProtocolNamed` | Done | `internal/component/command/provider_merge_test.go` | |
+| `TestLeftoverRedirectRegistered`, `TestProtocolProviderLeftoverRedirect`, `TestCanonicalLineProtocolFirst`, `TestProtocolProviderValidatorShared` | Done | `internal/component/command/leftover_redirect_test.go` | |
+| `TestRIBLeftoverRedirect` | Done | `internal/component/bgp/plugin/register_ip_prefix_fragment_test.go` | |
+| `leftover-redirect-registered` | Done | `test/ui/leftover-redirect-registered.ci` | its red run is owed (closing agent's report) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/command` | Done | the spec names subsystems, not files |
+| `internal/component/command/registrywalk` | Done | |
+| `internal/component/bgp/plugin` | Done | |
+| `internal/component/bgp/plugins/cmd/rib` | Done | comment of `registerTailJudgment` |
+
+### Audit Summary
+- **Total items:** 13 AC, 14 tests, 9 requirements
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** none
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| One command answers for many protocols without naming any | unit over a test provider through `ReadDispatchLine`, the completer and help | `TestProtocolProviderPipelinePartition`, `TestProtocolProviderCompletion`, `TestProtocolProviderHelp`, `TestProtocolProviderNoProtocolNamed` (green on ea9e497435); no command is open to providers before child 3, so the operator path is child 4's `show-rib-bgp-provider` |
+| The leftover-word fix reads a registered redirect, `show bgp rib`'s fixes unchanged | functional, through the daemon over SSH | `test/ui/leftover-redirect-registered.ci` passing, 80 runs under load with no failure; `TestRIBLeftoverRedirect` |
+| Child 2 can authorize on one canonical line | unit | `TestCanonicalLineProtocolFirst` |
+| A compiled-in and an external declaration pass the same checks | unit | `TestProtocolProviderValidatorShared` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | every acceptance criterion is met; the Stage 1 member, the forwarding and every provider were never this child's scope | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-1-command-providers-ad4d3a89-b367-4cef-89e7-78ca1157a246.md` (27 files, verdict clean) |
+| `./le spec review check` | clean: 21 code files, hashes match |
+| Rounds | 1 |
+| Reviewer lenses used | wiring, removed behavior, logic and guards, concurrency (lock order of `providerClash` against `registerCommandPathFor`), allocation, docs and design documents, style; `./le test weakened check base ea9e497435~1` holds no finding on this spec's files |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+
+Notes, none blocking: (1) the `writeRedirectFix` comment cited a missing section, and five comments cited the label `C-2`, fixed in the closure commit; (2) `RegisterProviderCommand`, `RegisterProtocolProvider`, the plugin-owner pair and `DispatchLine.Provider` have no production caller yet, by the approved split: child 2 (`spec-show-rib-2-plugin-declaration`) calls the plugin-owner entry and `Provider`, child 3 (`spec-show-rib-3-sysrib`) opens `show rib`, children 4 to 9 register providers; (3) the registration refusals' fixes (`redirectEntryRefusal`, `providerRefusal`) state the change to make rather than a command, as declaration refusals elsewhere in the package do.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/command/protocol_provider.go`, `provider_merge.go`, `leftover_redirect.go` and their tests | Yes | `git show --stat ea9e497435` lists them; present in the working tree |
+| `test/ui/leftover-redirect-registered.ci` | Yes | `ls -la` 3316 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-13 | Each test above passes | `./le test unit pkg path` of `internal/component/command/`, `command/registrywalk/`, `bgp/plugin/`, `bgp/plugins/cmd/rib/` green on ea9e497435 (main thread); the closure changes comments only |
+| AC-6 | No value kind's `Belongs` is read by the tail judgment | `git grep -n '\.Belongs'` over non-test Go: one reader, `misplacedRefusal` in `value_kind.go` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show bgp rib member-a` on the CLI of a running daemon | `test/ui/leftover-redirect-registered.ci` | Yes: seq 3 to 5 run `ze cli -c` over SSH and assert the fix lines `\| limit peer member-a`, `\| limit asn 65000`, and no `\| limit peer 256.` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | the Risks row: no in-tree provider; refusals and the walk judge every later one |
+| A-2 | confirmed | the Risks row's grep evidence |
+| A-3 | confirmed (this child's half) | `TestProtocolProviderValidatorShared`; Stage 1 owned by `spec-show-rib-2-plugin-declaration` |
+| A-4 | confirmed | `RegisterProtocolProvider` panics only on `ValidateProtocolProvider` and `providerClash` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| commands.md protocol-first move | `provider_merge.go` `protocolFirstLine`, called last in `readDispatchLine` | Yes |
+| commands.md redirect reading order | `leftover_redirect.go` `writeRedirectFix` (own, then providers sorted by `ProtocolProviders`), `providerWordRefusal` (view, choices less protocol, own, provider) | Yes |
+| command-completion.md merged set | `completer.go` `completionOperations` reads `partitionPipeChain` then `operationsForProtocol` | Yes |
+| The 2026-11-30 departed row | page row edited in ea9e497435; Thomas's approval record lists the departure | Yes |

@@ -1478,7 +1478,7 @@ func writeLimitUsage(fix *textbuf.Buffer, path, key string) {
 // edge1` is fixed by `show bgp rib | limit peer edge1`; else, and for two or
 // more words, the usage form of the first choice's key. It answers true when
 // several protocol providers' redirects take the word: why then names the line
-// of each, and the refusal's one fix is the command's help (C-2).
+// of each, and the refusal's one fix is the command's help (commandHelpFix).
 func writeChoiceFix(fix, why *textbuf.Buffer, path string, choices []SelectorChoice, leftover []string) (helpFix bool) {
 	if len(leftover) == 1 {
 		written, several := writeRedirectFix(fix, why, path, leftover[0])

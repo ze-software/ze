@@ -86,3 +86,7 @@ plan/release/fixes/spec-ssh-editor-authorization.md
 plan/release/validation/spec-doctor-coverage-12-plugin-infra.md
 plan/release/fixes/spec-ipsec-vpp-policy-interface.md
 plan/spec-ipsec-vpp-policy-interface.md
+# Closed 2026-12-16. Cited by the umbrella's split table, inside its approved
+# Design presentation, where a repoint would stale Thomas's approval of the
+# umbrella, and by child 5's Existing Mechanisms row.
+plan/release/features/spec-show-rib-1-command-providers.md
