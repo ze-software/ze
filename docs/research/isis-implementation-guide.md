@@ -762,7 +762,7 @@ The IS-IS plugin should expose:
    - `show isis neighbors`: List adjacencies and their status.
    - `show isis database`: List LSPs in the LSPDB.
    - `show isis spf`: Show SPF results (per level).
-   - `show isis routes`: Show routes computed by SPF.
+   - `show rib isis`: Show routes computed by SPF.
    - `isis clear counters`: Reset statistics.
 
 4. **Metrics** (if ze supports them): Adjacency count, LSP count, SPF runs, authentication failures, etc.

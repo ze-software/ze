@@ -11,7 +11,9 @@
 #                                                 with every row marked `own` true
 #              - show isis database | recursive -> rows carrying decoded TLVs      (AC-2)
 #                                                  and the same `own` marker
-#              - show isis route               -> JSON envelope {"routes": []}     (AC-3)
+#              - show rib isis                 -> the isis provider's routes      (AC-3)
+#                                                 envelope {"routes": []}, with
+#                                                 the IS-IS counters routes-l1/l2
 #              - show isis interface           -> the passive interface row        (AC-4)
 #              - show isis hostname            -> the local System ID -> hostname  (AC-5)
 #              - show isis spf-log             -> JSON envelope {"entries": [...]} (AC-6)

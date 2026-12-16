@@ -76,8 +76,8 @@ Up adjacency that cannot forward the family. The IS-IS fields go under
 Beside `routes-total` (rows), `prefixes-total` (routes) and `routes-selected`,
 the answer counts routes by family (`routes-ipv4`, `routes-ipv6`) and by level
 (`routes-l1`, `routes-l2`). The generic `| status` and `| summary` of `show rib`
-answer the top-level counters, so these four counts are still answered now that
-`show isis route` is deleted. The forwarded keys `family`, `longest-match`,
+answer the top-level counters, so `show rib isis | status` and `| summary`
+carry these four counts beside them. The forwarded keys `family`, `longest-match`,
 `exact`, `covering`, `longer`, `prefix`, `next-hop`, `protocol` and `table`, and
 the views `best`, `hidden`, `ecmp`, `totals` and `histogram`, narrow or replace
 the rows with the meaning they have on bare `show rib`. A key or view the

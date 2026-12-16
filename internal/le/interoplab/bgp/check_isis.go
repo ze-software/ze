@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ const (
 	// the scenario configures: the name Ze advertises in TLV 137, and the prefix
 	// only FRR originates.
 	isisMaxMetricZeHostname = "ze-maxmetric"
-	isisMaxMetricFRRPrefix  = "10.77.7.7"
+	isisMaxMetricFRRPrefix  = "10.77.7.7/32"
 )
 
 // checkISISMaxLinkMetric proves the RFC 5305 section 3 maximum-link-metric
@@ -101,11 +102,17 @@ func checkISISMaxLinkMetric(ctx context.Context, check *interoplab.CheckContext)
 		return fail(4, ctx.Err())
 	case <-settle.C:
 	}
-	routes, err := check.Lab.Query(ctx, "ze", zeCommand("show isis route"), queryEnvironment("ze", zeCommand("show isis route")))
+	// The table is read as rows, so an answer that is not Ze's IS-IS route
+	// table is refused rather than read as one without the prefix.
+	routes, err := queryISISRIB(ctx, check.Lab)
 	if err != nil {
 		return fail(4, err)
 	}
-	if strings.Contains(routes, isisMaxMetricFRRPrefix) {
+	held, err := isisRIBPrefixes(routes)
+	if err != nil {
+		return fail(4, err)
+	}
+	if held[netip.MustParsePrefix(isisMaxMetricFRRPrefix)] {
 		return fail(4, fmt.Errorf("ze installed %s over a link advertised at the maximum link metric %s, which RFC 5305 section 3 excludes from the normal SPF computation: %s",
 			isisMaxMetricFRRPrefix, isisMaxLinkMetric, strings.TrimSpace(routes)))
 	}

@@ -3,7 +3,8 @@
 # vocabulary, including its refusal when a word is left over?
 # WHY NOT A UNIT TEST: The SSH route combines the compiled command tree, BMP's
 # live alias, L2TP's own operation and the independent family declarations.
-# VALIDATES: spec-cli-command-rationalization-families AC-9, AC-10 and AC-11.
+# VALIDATES: spec-cli-command-rationalization-families AC-9, AC-10 and AC-11;
+# spec-show-rib-8-isis AC-9 (IS-IS's family checked on show rib isis).
 # PREVENTS: a shorthand silently returning the overview, a family being judged
 # by another command's kind, or a fix suggesting an unrelated BMP branch.
 
@@ -78,13 +79,22 @@ expect=stderr:contains=unknown neighbor family foo
 expect=stderr:contains=Registered neighbor families are all, any, ipv4, ipv6
 expect=stderr:contains=fix: show neighbor | limit family ipv4
 
-# IS-IS accepts the slash spelling. Its passive interface has no adjacency.
-cmd=foreground:seq=7:exec=ze cli -c "show isis route | limit family ipv4/unicast | json compact":exit=0
-expect=stdout:contains={"pipe":[{"arg":"family ipv4/unicast","op":"limit"}],"routes":[]}
-cmd=foreground:seq=8:exec=ze cli -c "show isis route | limit family ipv99":exit=1
-expect=stderr:contains=unknown IS-IS route family ipv99
-expect=stderr:contains=Registered IS-IS route families are ipv4, ipv4-unicast, ipv4/unicast, ipv6, ipv6-unicast, ipv6/unicast
-expect=stderr:contains=fix: show isis route | limit family ipv6
+# IS-IS's routes are the isis provider of show rib, whose family key takes the
+# canonical spelling. Its passive interface has no adjacency, so the answer is
+# the empty envelope; routes-l2 is a counter only the isis provider carries.
+# The empty table cannot show the family stage ran, so the pipe metadata,
+# which records every row-shaping stage of the typed chain, must name it.
+cmd=foreground:seq=7:exec=ze cli -c "show rib isis | limit family ipv4/unicast | json compact":exit=0
+expect=stdout:contains={"arg":"family ipv4/unicast","op":"limit"}
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-l2":0
+# A family the registry does not hold is refused by show rib's family kind,
+# its fix a show rib line typing a canonical IS-IS family.
+cmd=foreground:seq=8:exec=ze cli -c "show rib isis | limit family ipv99":exit=1
+expect=stderr:pattern=unknown [A-Za-z ]*family ipv99
+expect=stderr:contains=Registered address families are
+expect=stderr:pattern=fix: show rib.*\| limit family ipv[46]/unicast
+reject=stdout:contains="routes"
 
 # A branch name followed by an address is no longer a lone view word.
 cmd=foreground:seq=9:exec=ze cli -c "show bmp peers 192.0.2.1":exit=1

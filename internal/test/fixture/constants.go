@@ -340,6 +340,7 @@ const (
 	cmdShowPipehelpCounters      = "show pipehelp counters"
 	cmdShowRIBCandidates         = "show rib candidates"
 	cmdShowRIBCandidatesPrefix   = cmdShowRIBCandidates + " | limit prefix " // Followed by the prefix.
+	cmdShowRIBISIS               = "show rib isis"                           // IS-IS's SPF result, answered by the isis provider of show rib.
 	cmdShowShapeTypo             = "show shape typo"                         // The command the shape-typo case declares.
 	cmdShowTestCompletionHidden  = "show test-completion hidden"
 	cmdShowTestCompletionVisible = "show test-completion visible"

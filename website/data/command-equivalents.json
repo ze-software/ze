@@ -849,7 +849,7 @@
       "ze": [
         "show isis neighbor",
         "show isis database",
-        "show isis route",
+        "show rib",
         "show isis interface"
       ],
       "vendors": {

@@ -41,7 +41,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 		"ze cli -c show isis interface | json compact":                    {"isis-interface.json", `[{"interface":"eth1","level":"level-2"}]`},
 		"ze cli -c show isis neighbor | json compact":                     {"isis-neighbor.json", `[{"system-id":"0000.0000.0002","state":"up"}]`},
 		"ze cli -c show isis database | recursive | json compact":         {"isis-database-detail.json", `[{"lsp-id":"0000.0000.0002.00-00","prefixes":["10.0.0.2/32"]}]`},
-		"ze cli -c show isis route | json compact":                        {"isis-route.json", `[{"prefix":"10.0.0.2/32","metric":10}]`},
+		"ze cli -c show rib isis | json compact":                          {"isis-route.json", `{"routes":[{"prefix":"10.0.0.2/32","family":"ipv4/unicast","protocol":"isis","next-hop":"10.1.0.2","interface":"eth1","metric":10,"attributes":{"level":"l2"}}],"routes-l1":0,"routes-l2":1}`},
 		"ze cli -c show bfd | json compact":                               {"bfd.json", `[{"address":"10.1.0.2","state":"up"}]`},
 		"ze cli -c show rib | json compact":                               {"rib.json", `[{"prefix":"10.0.0.2/32","protocol":"ospf"}]`},
 		"ze cli -c show plugin list | json compact":                       {"plugins.json", `[{"name":"ospf","state":"running"}]`},

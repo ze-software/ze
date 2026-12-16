@@ -489,7 +489,7 @@ With `ipv6-unicast` enabled on at least one circuit, the node:
   through the same Loc-RIB path as IPv4 (declared IS-IS distance, default 115, tagged
   `RTPROT_ze`).
 
-Inspect the installed IPv6 routes with `show isis route | limit family ipv6`.
+Inspect the installed IPv6 routes with `show rib isis | limit family ipv6/unicast`.
 
 **Wide metrics only.** The TLV 236 prefix metric is a full 32-bit value. A prefix
 advertised with a metric greater than `MAX_V6_PATH_METRIC` (`0xFE000000`) is
@@ -515,15 +515,16 @@ simpler.
 
 ## Observing and clearing IS-IS
 
-The IS-IS engine exposes its state through `show isis <noun>`, and two runtime
-actions reset operational state without touching the configuration.
+The IS-IS engine exposes its state through `show isis <noun>` and its computed
+routes through `show rib isis`, and two runtime actions reset operational state
+without touching the configuration.
 
 ```
 show isis neighbor            # adjacencies: system-id, interface, level, state, hold time
 show isis database            # LSDB summary (one row per LSP)
 show isis database | recursive     # LSDB with each LSP's TLVs decoded
-show isis route               # IS-IS-computed IPv4 routes
-show isis route | limit family ipv6          # IS-IS-computed IPv6 routes
+show rib isis | limit family ipv4/unicast    # IS-IS-computed IPv4 routes
+show rib isis | limit family ipv6/unicast    # IS-IS-computed IPv6 routes
 show isis interface           # circuits: type, metric, hello/hold, passive, DIS, adjacency count
 show isis hostname            # system-id -> dynamic hostname (TLV 137, RFC 5301)
 show isis spf-log             # recent SPF runs: time, level, trigger, duration, node count
@@ -617,8 +618,12 @@ every own-LSP origination, refreshes and regenerations included.
 
 Every `show isis ...` command supports `| status` and `| summary`. Use
 `| json` or `| text` to choose the output format. For answers with rows,
-use `| table`, `| count` or `| match <pat>`. Only `show isis neighbor` and
-`show isis route` declare address fields for `| resolve` and `| origin`.
+use `| table`, `| count` or `| match <pat>`. Of the `show isis` commands, only
+`show isis neighbor` declares address fields for `| resolve` and `| origin`.
+The IS-IS routes of `show rib isis` carry `show rib`'s address fields,
+`prefix` and `next-hop`.
+<!-- source: internal/plugins/isis/register.go -- commandDecls -->
+<!-- source: internal/component/sysrib/register.go -- commandDecls -->
 
 `clear isis adjacency all` forces a full re-learn (LSP
 re-origination + SPF re-run) without closing the circuit; `clear isis counters`

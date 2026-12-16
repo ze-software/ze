@@ -121,9 +121,21 @@ func waitISISImportHidden(ctx context.Context, check *interoplab.CheckContext, h
 	operations := []operation{
 		{kind: opWaitAbsent, peer: "ze", command: zeCommand("show rib"), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}, timeout: importPolicyWait},
 		{kind: opWaitAbsent, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}, timeout: importPolicyWait},
-		{kind: opRequireContains, peer: "ze", command: zeCommand("show isis route"), contains: []string{isisImportHiddenPrefix, isisImportControlPrefix}},
 	}
-	return runISISImportOperations(ctx, check, operations)
+	if err := runISISImportOperations(ctx, check, operations); err != nil {
+		return err
+	}
+	return requireISISRIBStep(ctx, check, len(operations)+1, hidden, control)
+}
+
+// requireISISRIBStep requires every one of prefixes in Ze's IS-IS route table
+// (requireISISRIBPrefixes), naming a failure by step, the position it holds
+// after the operations before it.
+func requireISISRIBStep(ctx context.Context, check *interoplab.CheckContext, step int, prefixes ...netip.Prefix) error {
+	if err := requireISISRIBPrefixes(ctx, check.Lab, prefixes...); err != nil {
+		return fmt.Errorf("step %d: %w", step, err)
+	}
+	return nil
 }
 
 // waitISISImportAdmitted waits until hidden is installed like the control: its
@@ -141,9 +153,11 @@ func waitISISImportAdmitted(ctx context.Context, check *interoplab.CheckContext,
 	operations := []operation{
 		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib"), contains: both, timeout: importPolicyWait},
 		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, contains: both, timeout: importPolicyWait},
-		{kind: opRequireContains, peer: "ze", command: zeCommand("show isis route"), contains: both},
 	}
-	return runISISImportOperations(ctx, check, operations)
+	if err := runISISImportOperations(ctx, check, operations); err != nil {
+		return err
+	}
+	return requireISISRIBStep(ctx, check, len(operations)+1, hidden, control)
 }
 
 // runISISImportOperations runs operations in order and names the first that

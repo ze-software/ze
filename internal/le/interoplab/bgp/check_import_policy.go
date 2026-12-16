@@ -50,20 +50,29 @@ var (
 func checkISISImportPolicy(ctx context.Context, check *interoplab.CheckContext) error {
 	hidden := netip.MustParsePrefix(isisImportHiddenPrefix)
 	control := netip.MustParsePrefix(isisImportControlPrefix)
-	operations := []operation{
+	adjacenciesAndControl := []operation{
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: peerFRRSink, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib"), contains: []string{isisImportControlPrefix}, timeout: importPolicyWait},
-		// `show isis route` is the SPF result, in CIDR text, which the import chain
-		// runs after and never filters. `show isis database | recursive` prints TLV
-		// values as hex, so a prefix can never be found in it.
-		{kind: opRequireContains, peer: "ze", command: zeCommand("show isis route"), contains: []string{isisImportHiddenPrefix, isisImportControlPrefix}},
+	}
+	for index := range adjacenciesAndControl {
+		if err := runOperation(ctx, check.Network, check.Lab, &adjacenciesAndControl[index]); err != nil {
+			return fmt.Errorf("assertion %d: %w", index+1, err)
+		}
+	}
+	// Assertion 4. `show rib isis` is the SPF result, read as rows, which the
+	// import chain runs after and never filters. `show isis database |
+	// recursive` prints TLV values as hex, so a prefix can never be found in it.
+	if err := requireISISRIBPrefixes(ctx, check.Lab, hidden, control); err != nil {
+		return fmt.Errorf("assertion 4: %w", err)
+	}
+	hiddenAbsent := []operation{
 		{kind: opRequireAbsent, peer: "ze", command: zeCommand("show rib"), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}},
 		{kind: opRequireAbsent, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}},
 	}
-	for index := range operations {
-		if err := runOperation(ctx, check.Network, check.Lab, &operations[index]); err != nil {
-			return fmt.Errorf("assertion %d: %w", index+1, err)
+	for index := range hiddenAbsent {
+		if err := runOperation(ctx, check.Network, check.Lab, &hiddenAbsent[index]); err != nil {
+			return fmt.Errorf("assertion %d: %w", index+5, err)
 		}
 	}
 	if err := waitRIBCandidates(ctx, check.Lab, hidden, []ribCandidateWant{

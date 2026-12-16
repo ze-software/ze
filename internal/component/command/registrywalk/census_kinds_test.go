@@ -517,13 +517,6 @@ func censusTable() []censusRow {
 			canonical: map[string]string{"0001.0002.000A.0B-0C": "0001.0002.000a.0b-0c"},
 			refuses:   []string{"", "0001.0002.000a", "0001.0002.000a.00", "0001.0002.000a.00-gg"},
 		},
-		{
-			command: "show isis route", key: "family", kind: "isis-route-family",
-			handler:   "plugins/isis show_views.go parseISISRouteFamilyFilter",
-			accepts:   []string{"ipv4", "ipv4/unicast", "ipv4-unicast", "ipv6", "ipv6/unicast", "ipv6-unicast", "IPV4"},
-			canonical: map[string]string{"IPV4": "ipv4"},
-			refuses:   []string{"ipv99", "ipv4/multicast", "l2vpn/evpn"},
-		},
 		ospfRouterIDRow("show ospf neighbor"),
 		igpInterfaceRow("show ospf neighbor", "interface", "plugins/ospf parseOSPFRowLimits"),
 		igpInterfaceRow("show ospf interface", "name", "plugins/ospf parseOSPFRowLimits"),

@@ -2213,6 +2213,16 @@ ze show isis hostname                   # System ID -> dynamic hostname mapping 
 ze show isis spf-log                    # Recent SPF runs: timestamp, level, trigger, duration, node count
 ```
 
+The IS-IS-computed routes are the `isis` scope of `show rib`: one row per next
+hop, with the IS-IS fields (`level`, `up-down`, `external`, `external-metric`,
+`internal-metric`, `unsupported`) under `attributes`.
+
+```
+ze show rib isis | limit family ipv4/unicast   # IS-IS-computed IPv4 routes
+ze show rib isis | limit family ipv6/unicast   # IS-IS-computed IPv6 routes (RFC 5308)
+```
+<!-- source: internal/plugins/isis/show_rib_provider.go -- appendRIBRows -->
+
 The neighbour and database views are also available in the web UI at `/isis`
 and `/isis/database`, with live updates over SSE.
 

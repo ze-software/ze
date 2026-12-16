@@ -137,6 +137,31 @@ func routingEnvelopeRows(ctx context.Context, plugin *sdk.Plugin, command, key s
 	if err != nil {
 		return nil, err
 	}
+	return routingObjectRows(object, command, key)
+}
+
+// isisRIBCounters are the counters only the isis provider of show rib puts in
+// its routes envelope: the system RIB's own show rib answer carries neither.
+var isisRIBCounters = []string{"routes-l1", "routes-l2"}
+
+// isisRIBRows answers the rows of a `show rib isis` line, IS-IS's SPF result.
+// An answer without the IS-IS counters did not come from the isis provider,
+// so its rows say nothing about IS-IS and are refused.
+func isisRIBRows(ctx context.Context, plugin *sdk.Plugin, command string) ([]map[string]any, error) {
+	object, err := routingObject(ctx, plugin, command)
+	if err != nil {
+		return nil, err
+	}
+	for _, counter := range isisRIBCounters {
+		if _, present := object[counter]; !present {
+			return nil, fmt.Errorf("%s: missing the IS-IS counter %q, so the isis provider did not answer: %#v", command, counter, object)
+		}
+	}
+	return routingObjectRows(object, command, envelopeKeyRoutes)
+}
+
+// routingObjectRows answers the object rows of the list object holds under key.
+func routingObjectRows(object map[string]any, command, key string) ([]map[string]any, error) {
 	raw, present := object[key]
 	if !present {
 		return nil, fmt.Errorf("%s: missing %q key in %#v", command, key, object)
@@ -201,24 +226,25 @@ func routingBool(row map[string]any, key string) bool {
 }
 
 func isisIPv6Scenario(ctx context.Context, plugin *sdk.Plugin) error {
-	routes, err := routingEnvelopeRows(ctx, plugin, "show isis route | limit family ipv6", envelopeKeyRoutes)
+	const command = "show rib isis | limit family ipv6/unicast"
+	routes, err := isisRIBRows(ctx, plugin, command)
 	if err != nil {
 		return err
 	}
 	if len(routes) != 0 {
-		return fmt.Errorf("show isis route | limit family ipv6: expected empty list (no peer), got %#v", routes)
+		return fmt.Errorf("%s: expected empty list (no peer), got %#v", command, routes)
 	}
 	fmt.Fprintln(os.Stderr, "OK: IS-IS IPv6 route table empty with no adjacency (dual-stack SPF wired, no phantom routes)")
 	return nil
 }
 
 func isisRouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	routes, err := routingEnvelopeRows(ctx, plugin, "show isis route", envelopeKeyRoutes)
+	routes, err := isisRIBRows(ctx, plugin, cmdShowRIBISIS)
 	if err != nil {
 		return err
 	}
 	if len(routes) != 0 {
-		return fmt.Errorf("show isis route: expected empty list (no peer), got %#v", routes)
+		return fmt.Errorf("%s: expected empty list (no peer), got %#v", cmdShowRIBISIS, routes)
 	}
 	fmt.Fprintln(os.Stderr, "OK: IS-IS route table empty with no adjacency (SPF wired, no phantom routes)")
 	return nil
@@ -271,7 +297,7 @@ func isisShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			}
 		}
 	}
-	if _, err := routingEnvelopeRows(ctx, plugin, "show isis route", envelopeKeyRoutes); err != nil {
+	if _, err := isisRIBRows(ctx, plugin, cmdShowRIBISIS); err != nil {
 		return err
 	}
 	interfaces, err := routingEnvelopeRows(ctx, plugin, "show isis interface", envelopeKeyInterfaces)

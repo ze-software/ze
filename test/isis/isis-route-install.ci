@@ -2,12 +2,13 @@
 #
 # VALIDATES: spec-isis-9-spf-rib -- the IS-IS component boots with the real
 #            top-level `isis { ... }` schema, the SPF subsystem is wired
-#            (debounce trigger + Loc-RIB Installer), and `show isis route` returns
+#            (debounce trigger + Loc-RIB Installer), and `show rib isis` (the isis
+#            provider of show rib, its answer carrying the IS-IS counters) returns
 #            an EMPTY list when the node has no adjacency and so no remote prefix
 #            is reachable (no phantom routes). This proves the SPF -> Loc-RIB
 #            insertion path is plumbed end to end through the show RPC without
 #            fabricating convergence (User Story 1, the wiring half of AC-2).
-# PREVENTS:  a regression where `show isis route` is unwired (returns a stub /
+# PREVENTS:  a regression where `show rib isis` is unwired (returns a stub /
 #            error) or where SPF installs routes with no adjacency (phantom FIB
 #            entries), and a panic in the SPF trigger on a freshly started engine.
 #
@@ -25,7 +26,7 @@
 #     isis-lan-dis-frr (owned by spec-isis-13), which drive a real adjacency so a
 #     remote prefix reaches the kernel.
 # This functional test exercises the single-daemon half: config -> engine -> SPF
-# wiring -> `show isis route`, with no peer. The external dispatcher is anchored
+# wiring -> `show rib isis`, with no peer. The external dispatcher is anchored
 # under a BGP peer process (the hub/TLS acceptor mechanism), matching the LDP
 # convergence test.
 

@@ -72,7 +72,7 @@ func (c *Checker) keepLiveDiagnostics(ctx context.Context, directory, startupOut
 		{"ospf-interface.json", "show ospf interface"},
 		{"isis-interface.json", "show isis interface"},
 		{"ospf-route.json", "show ospf route"},
-		{"isis-route.json", "show isis route"},
+		{"isis-route.json", "show rib isis"},
 		{"ospf-database-router.json", "show ospf database | limit type router"},
 		{"isis-database-detail.json", "show isis database | recursive"},
 	} {

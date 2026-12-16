@@ -315,8 +315,8 @@ func TestISISProviderSharedViews(t *testing.T) {
 // routes, never rows: one IPv4 level-2 route over two equal-cost next hops is
 // one route and two rows. The generic | status and | summary of show rib read
 // these top-level counters (command.topLevelScalars).
-// PREVENTS: a per-level or per-family count lost with show isis route, or
-// counted per next hop.
+// PREVENTS: a per-level or per-family count lost in the move of IS-IS's routes
+// to show rib isis, or counted per next hop.
 func TestISISProviderStatusSummary(t *testing.T) {
 	answer := ribTestAnswer(t, ribTestRoutesV4()[:1], nil)
 	want := map[string]float64{

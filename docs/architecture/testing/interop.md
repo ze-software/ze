@@ -2302,7 +2302,7 @@ with no links runs every daemon on `eth0` alone.
 10.77.1.0/24 and the control 10.77.2.0/24; Ze's `isis filter import` rejects
 the first. The checker requires both adjacencies; the control in Ze's
 `show rib` and kernel FIB and the hidden prefix absent from both, read beside
-the control; both prefixes in Ze's `show isis route`, the SPF result the
+the control; both prefixes in Ze's `show rib isis`, the SPF result the
 chain runs after (`show isis database | recursive` prints TLV values as hex, so it
 cannot be searched for a prefix); the JSON of
 `show rib candidates | limit prefix <p>` with the hidden prefix's one IS-IS path

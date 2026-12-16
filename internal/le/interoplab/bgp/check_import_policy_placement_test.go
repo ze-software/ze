@@ -60,7 +60,7 @@ func newImportPolicyProofLab(protocol, placement string) *importPolicyProofLab {
 			put(peer, []string{cmdVtysh, "-c", frrShowISISNeighbor}, "Up")
 		}
 		put("ze", zeCommand("show rib"), isisImportControlPrefix)
-		put("ze", zeCommand("show isis route"), isisImportHiddenPrefix+"\n"+isisImportControlPrefix)
+		put("ze", zeCommand(zeShowRIBISIS), isisImportRIBAnswer(zeIPv4Unicast))
 		put("ze", []string{"ip", "-4", ipObjectRoute, ipActionShow}, isisImportControlPrefix+" via 10.101.0.3")
 		put("ze", zeCommand("show rib candidates | limit prefix "+isisImportHiddenPrefix), `[{"prefix":"10.77.1.0/24","paths":[{"source":"isis","hidden":true,"hidden-by":"source","chain":"isis import"}]}]`)
 		put("ze", zeCommand("show rib candidates | limit prefix "+isisImportControlPrefix), `[{"prefix":"10.77.2.0/24","paths":[{"source":"isis","selected":true}]}]`)

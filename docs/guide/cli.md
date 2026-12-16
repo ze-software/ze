@@ -213,7 +213,7 @@ show interface | limit name eth0 | extensive
 show interface | limit name eth0 | counters
 show bfd | limit address 192.0.2.2
 show ospf database | limit type router
-show isis route | limit family ipv6
+show rib isis | limit family ipv6/unicast
 show vpn ipsec | limit peer responder
 show log recent | limit level warn | limit component bgp.reactor | first 20
 show audit | limit actor alice | limit since 2026-05-24T10:00:00Z
