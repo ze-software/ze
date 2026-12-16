@@ -438,7 +438,11 @@ rule: it goes in the spec or commit it applies to.
   the digest his approval recorded and the edit changes only the `Status` row
   from `design` to `ready`, the main session makes it without the read gates,
   because his approval already covers the design and the status makes no new
-  claim. Its cost
+  claim. A fourth is an edit whose whole change is one added `Split from`
+  row in the spec's header table, naming the spec it was split from: the row
+  makes no design claim, so the read gates let it through as they do an added
+  Subsystem row, and the commit gate still verifies the split, accepting it
+  only in the commit that removes the named spec. Its cost
   is paid once per session, so spec bookkeeping is batched into a session or
   agent that has already read the doors rather than spread across fresh
   agents, and a spec whose edits need many doors is split into narrower
