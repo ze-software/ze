@@ -163,6 +163,7 @@ func (s *Server) getConfigPathPlugins() ([]plugin.PluginConfig, error) {
 // getConfigPathAutoLoaded selects config-path, data-plane, dependency, and
 // config-need auto-loaded endpoints with their typed reasons.
 func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
+	// refuse-by-default: guards runPluginStartup -- no configured path is a server that asks for no auto-load at all (the reactor's self-hosted server), the data-plane writer included
 	if len(s.config.ConfiguredPaths) == 0 {
 		return nil, nil
 	}
@@ -197,16 +198,19 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 		logger().Debug("auto-loading plugin for config path", "plugin", pluginName, "root", matchedRoot)
 	}
 
-	if len(needed) == 0 {
-		return nil, nil
-	}
-
+	// The judgement runs even when no config root selected a plugin: an
+	// explicit bus endpoint is a producer that will run too, and its writer
+	// starts in this phase, before the explicit phase starts the producer.
 	needed, err := s.appendDataPlaneWriterWithReason(needed, s.config.DataPlane, seedReasons)
 	if err != nil {
 		return nil, err
 	}
+	if len(needed) == 0 {
+		return nil, nil
+	}
 
-	// nil: hasConfiguredPlugin above excluded every configured name, so nothing
+	// nil: no name in needed is configured (the loop above skips one, and a
+	// configured writer is a chosen FIB, so none is added for it), so nothing
 	// here was declared by an `external` block.
 	//
 	// A failed resolution refuses the boot. Starting the plugins without their
@@ -220,9 +224,13 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 }
 
 // appendDataPlaneWriterWithReason returns needed plus the plugin that programs the
-// configured data plane, when some plugin in needed declares that its routes
-// reach forwarding only through one (Registration.NeedsDataPlane) and no
-// data-plane writer is in the set already.
+// configured data plane, when some plugin that will run declares that its
+// routes reach forwarding only through one (Registration.NeedsDataPlane) and no
+// data-plane writer is in the set already. The plugins that will run are
+// needed and the compiled-in plugins the config declares
+// (configuredCompiledPlugins): an explicit `bus { endpoint isis { internal
+// isis; } }`, in-process or `process separate`, is a producer as much as an
+// `isis { }` block is.
 //
 // A route producer names no FIB plugin, and no package holds a list of them:
 // the writer DECLARES the data plane it programs and the registry answers.
@@ -236,15 +244,16 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 // reasons, when not nil, records why each added writer was loaded.
 func (s *Server) appendDataPlaneWriterWithReason(needed []string, dataPlane string, reasons map[string]AutoLoadReason) ([]string, error) {
 	chosenFIB := s.bootChosenFIB(needed)
+	producers := append(slices.Clone(needed), s.configuredCompiledPlugins()...)
 	// The judgement boot, reload, and `ze doctor` share.
-	writer, err := registry.JudgeDataPlaneWriter(needed, chosenFIB, dataPlane)
+	writer, err := registry.JudgeDataPlaneWriter(producers, chosenFIB, dataPlane)
 	if err != nil {
 		return nil, err
 	}
 	if writer == "" {
 		return needed, nil
 	}
-	producer := needed[slices.IndexFunc(needed, registry.NeedsDataPlane)]
+	producer := producers[slices.IndexFunc(producers, registry.NeedsDataPlane)]
 	if reasons != nil {
 		var tb textbuf.Buffer
 		reasons[writer] = AutoLoadReason{
@@ -256,6 +265,20 @@ func (s *Server) appendDataPlaneWriterWithReason(needed []string, dataPlane stri
 	logger().Info("auto-loading the FIB plugin for the configured data plane",
 		"plugin", writer, "data-plane", dataPlane)
 	return append(needed, writer), nil
+}
+
+// configuredCompiledPlugins answers the compiled registration identity of every
+// plugin the boot config declares (a `bus > endpoint` block, `--plugin`, or a
+// dependency the loader expanded): the plugins the explicit phase starts after
+// the config-path phase. A foreign program an `external { run }` block names is
+// left out: it is not the compiled registration that shares its name, and it
+// declares its own needs over the protocol (config.dependencyRequest).
+func (s *Server) configuredCompiledPlugins() []string {
+	names := make([]string, 0, len(s.config.Plugins))
+	for _, p := range s.config.Plugins {
+		names = append(names, plugin.RegistryNames(p)...)
+	}
+	return names
 }
 
 // bootChosenFIB returns the registered ProgramsFIB plugin names already

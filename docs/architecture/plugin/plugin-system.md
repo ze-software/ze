@@ -789,7 +789,13 @@ single judgement `registry.JudgeDataPlaneWriter`. When any plugin that will run
 declares `NeedsDataPlane`, and no `ProgramsFIB` plugin is chosen by the
 configuration (through a `ConfigRoots` block, a compiled-in `bus > endpoint`,
 or `--plugin`), the engine adds the plugin whose `DataPlane` matches the
-backend `interface { backend }` selects. The producers that declare it are
+backend `interface { backend }` selects. A compiled-in `bus > endpoint` is a
+producer that will run, in-process or `process separate`, so boot's config-path
+phase counts it although the explicit phase starts it: the writer and its own
+dependencies (`rib` for `fib-kernel`) start first. A foreign program an
+`external { run }` block names is not the compiled registration that shares
+its name, declares its own needs, and counts as no producer. `ze doctor` and
+the offline `| implied` evaluation judge the same set. The producers that declare it are
 `static`, `ospf`, `isis`, `ldp`, `rsvp-te` and BGP EPE
 (`internal/component/bgp/plugins/epe`): none of them names a FIB plugin in
 `Dependencies`, and `TestNoRegistrationDependsOnAFIBWriter`
@@ -831,7 +837,8 @@ remaining data-plane label writer triggers a targeted label replay once the
 displaced writer has unsubscribed.
 
 <!-- source: internal/component/plugin/registry/dataplane_writer.go -- JudgeDataPlaneWriter, DataPlaneWriter -->
-<!-- source: internal/component/plugin/server/startup_autoload.go -- appendDataPlaneWriterWithReason, stopCollectedProcesses -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- appendDataPlaneWriterWithReason, configuredCompiledPlugins, stopCollectedProcesses -->
+<!-- source: internal/component/plugin/doctor/check_dataplane_writer.go -- dataPlaneWriterRows -->
 <!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- judgeReloadWriters, chosenFIBPlugins, stopOrderGraph -->
 
 | Callback | What belongs in it |

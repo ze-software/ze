@@ -45,20 +45,22 @@ func checkDataPlaneWriter(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagno
 }
 
 // dataPlaneWriterRows judges one selection through registry.JudgeDataPlaneWriter,
-// the one judgement boot and reload share: the first NeedsDataPlane producer it
-// holds needs a writer for dataPlane unless a plugin that ProgramsFIB is
-// selected or configured (an explicit `fib { ... }` block, bus endpoint, or
-// `--plugin` entry).
+// the one judgement boot and reload share. The plugins that will run are the
+// auto-load set (selected) and the compiled-in plugins the config declares
+// (configured, a foreign `external { run }` program left out), as boot counts
+// them: the first NeedsDataPlane producer among them needs a writer for
+// dataPlane unless one of them ProgramsFIB (an explicit `fib { ... }` block,
+// bus endpoint, or `--plugin` entry).
 func dataPlaneWriterRows(selected, configured []string, dataPlane string) []diagnostic.Diagnostic {
-	chosen := make([]string, 0, len(selected)+len(configured))
-	chosen = append(chosen, selected...)
-	chosen = append(chosen, configured...)
-	_, err := registry.JudgeDataPlaneWriter(selected, chosen, dataPlane)
+	willRun := make([]string, 0, len(selected)+len(configured))
+	willRun = append(willRun, selected...)
+	willRun = append(willRun, configured...)
+	_, err := registry.JudgeDataPlaneWriter(willRun, willRun, dataPlane)
 	if err == nil {
 		return nil
 	}
-	producerIndex := slices.IndexFunc(selected, registry.NeedsDataPlane)
-	producer := selected[producerIndex]
+	producerIndex := slices.IndexFunc(willRun, registry.NeedsDataPlane)
+	producer := willRun[producerIndex]
 	var message textbuf.Buffer
 	message.Str("this config loads ").Str(producer).Str(", whose routes reach forwarding only through a data-plane writer, ").
 		Str("so ze refuses to start or reload it: ").Err(err)

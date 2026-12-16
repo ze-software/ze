@@ -270,10 +270,14 @@ func checkPluginAutoload(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 }
 
 // autoloadSet is the plugins the config's roots select that no plugin block
-// configures: boot excludes a configured plugin before it resolves.
+// configures: boot excludes a configured plugin before it resolves, matching
+// a block by its compiled identity or by its endpoint name
+// (Server.hasConfiguredPlugin), so a foreign `external { run }` program named
+// like a compiled plugin keeps that plugin out of the set too.
 func autoloadSet(tree *config.Tree, configured []zeplugin.PluginConfig) []string {
 	names := make(map[string]bool)
 	for i := range configured {
+		names[configured[i].Name] = true
 		for _, name := range zeplugin.RegistryNames(configured[i]) {
 			names[name] = true
 		}

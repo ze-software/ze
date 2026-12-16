@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/iface/yang"
+	zeplugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
@@ -47,7 +48,9 @@ func dataPlaneWriterTree(fib bool, fibChild string) *config.Tree {
 // config, reports a NeedsDataPlane producer whose data plane no plugin
 // programs, that an empty `fib { }` block selects no writer and so still
 // reports, and that a `fib { <name> { } }` block naming a ProgramsFIB plugin
-// is the writer and reports nothing. Method: fixture registrations under a
+// is the writer and reports nothing; an explicit compiled endpoint of the
+// producer reports as the auto-loaded one does, and a foreign `external { run }`
+// program named like it reports nothing. Method: fixture registrations under a
 // registry snapshot (a producer owning one root, a FIB plugin owning
 // `fib/<name>`), then checkDataPlaneWriter over three trees, the path
 // `ze doctor` runs, from the tree through autoload selection and the
@@ -117,6 +120,25 @@ func TestDataPlaneWriterCheckFromTree(t *testing.T) {
 	rows := checkDataPlaneWriter(diagnostic.DoctorCheckContext{Tree: dataPlaneWriterTree(true, dataPlaneFIBName)})
 	if len(rows) != 0 {
 		t.Errorf("fib block naming %s: rows = %+v; want none, its plugin is the writer", dataPlaneFIBFixture, rows)
+	}
+
+	// An explicit compiled endpoint of the producer is a producer boot runs,
+	// as an auto-loaded one is (Server.appendDataPlaneWriterWithReason).
+	explicit := []zeplugin.PluginConfig{{Name: dataPlaneProducerFixture, Internal: true}}
+	rows = checkDataPlaneWriter(diagnostic.DoctorCheckContext{Tree: dataPlaneWriterTree(false, ""), Plugins: explicit})
+	if len(rows) != 1 {
+		t.Fatalf("explicit compiled producer endpoint: rows = %+v; want exactly one", rows)
+	}
+	if !strings.Contains(rows[0].Message, dataPlaneProducerFixture) {
+		t.Errorf("explicit compiled producer endpoint: message %q does not name the producer %q", rows[0].Message, dataPlaneProducerFixture)
+	}
+
+	// A foreign program named like the producer runs instead of it: boot
+	// auto-loads no compiled producer beside it and starts no writer for it.
+	foreign := []zeplugin.PluginConfig{{Name: dataPlaneProducerFixture, Run: "/usr/local/bin/foreign-producer"}}
+	rows = checkDataPlaneWriter(diagnostic.DoctorCheckContext{Tree: dataPlaneWriterTree(false, ""), Plugins: foreign})
+	if len(rows) != 0 {
+		t.Errorf("foreign external endpoint named %s: rows = %+v; want none, no compiled producer runs", dataPlaneProducerFixture, rows)
 	}
 }
 
@@ -195,6 +217,19 @@ func TestDoctorWriterRowUsesTheJudgement(t *testing.T) {
 			dataPlane: unprogrammed,
 			wantRows:  0,
 		},
+		{
+			name:       "configured producer on unprogrammed plane reports error",
+			configured: []string{producer},
+			dataPlane:  unprogrammed,
+			wantRows:   1,
+			wantCode:   codeDoctorPluginNoDataPlaneWriter,
+		},
+		{
+			name:       "configured producer with configured chosen FIB reports nothing",
+			configured: []string{producer, chosenFIB},
+			dataPlane:  unprogrammed,
+			wantRows:   0,
+		},
 	}
 
 	for _, tc := range cases {
@@ -206,10 +241,12 @@ func TestDoctorWriterRowUsesTheJudgement(t *testing.T) {
 			if tc.wantRows > 0 && rows[0].Code != tc.wantCode {
 				t.Errorf("code = %q; want %q", rows[0].Code, tc.wantCode)
 			}
-			chosen := make([]string, 0, len(tc.selected)+len(tc.configured))
-			chosen = append(chosen, tc.selected...)
-			chosen = append(chosen, tc.configured...)
-			_, judgeErr := registry.JudgeDataPlaneWriter(tc.selected, chosen, tc.dataPlane)
+			// Boot counts every plugin that will run, the configured compiled
+			// ones included, as a producer and as a FIB choice.
+			willRun := make([]string, 0, len(tc.selected)+len(tc.configured))
+			willRun = append(willRun, tc.selected...)
+			willRun = append(willRun, tc.configured...)
+			_, judgeErr := registry.JudgeDataPlaneWriter(willRun, willRun, tc.dataPlane)
 			if (judgeErr != nil) != (len(rows) > 0) {
 				t.Errorf("doctor rows (%d) disagree with JudgeDataPlaneWriter err (%v)", len(rows), judgeErr)
 			}
