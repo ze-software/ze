@@ -975,7 +975,7 @@ kind and the expected answer.
 
 | Registration | SSH, browser CLI completion, `ze cli` | Shell completion (`ze <verb>`) | Web admin, MCP, REST, gRPC |
 |--------------|---------------|--------------------------------|--------------------------------------------|
-| Hidden (`ze:hidden true` on the command or an ancestor, for a plugin command as for any other) | Not offered | Not offered | Not offered. It still runs when typed in full |
+| Hidden (`ze:hidden true` on the command or an ancestor, for a plugin command as for any other) | Not offered | Not offered | Not offered. It still runs when typed in full, save a protocol provider's hidden command, which an operator is refused ("Per-command declarations: what a command says about itself") |
 | Builtin RPC, local, local-data | Offered | Offered | Offered: the daemon serves each through its handler |
 | Local or local-data at an offline root, with a declared daemon path | Not offered: the daemon path is, as its own registration (only `ze cli -c` still answers local-data in its own process) | Offered | Not offered: the daemon path is, as its own registration |
 | Plugin command (Stage 1 declaration) of an external plugin: the path of a `ze:command` node in a module the plugin brings (Stage 1 refuses a command that is no node path, `commands-are-nodes`), which the shipped schema does not hold. Each command a compiled-in plugin declares is the path of a shipped `ze:command` node (`TestEveryPluginCommandIsItsNodePath`), so its builtin registration classifies it | Offered | Not offered: no plugin runs in the shell's process | Offered |
@@ -986,6 +986,7 @@ The producers that ask it: the SSH and web admin trees, the web terminal
 completer, `buildCommandMeta` (the MCP, REST and gRPC list) and the `ze cli`
 tree. `command-completion.md` names each one.
 <!-- source: internal/component/command/surface.go -- AnswerSurface, answerOfflineRoot, answerView, ListedOnDaemonSurfaces, OffersCommand -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- hiddenProviderRefusal -->
 <!-- source: cmd/ze/hub/surface_parity_test.go -- TestEveryCommandOnEverySurface -->
 <!-- source: internal/component/plugin/server/grammar_audit_test.go -- TestEveryPluginCommandIsItsNodePath -->
 
@@ -1337,7 +1338,7 @@ SSH policy refuses the command rather than using a daemon fallback policy.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig, rebootHost -->
 <!-- source: internal/core/reboot/reboot_linux.go -- Reboot -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
-<!-- source: cmd/ze/hub/service_ssh.go -- sshWireImpl -->
+<!-- source: cmd/ze/hub/service_ssh.go -- wireSSHServer -->
 <!-- source: internal/component/cli/model_keys.go -- handleKeyMsg -->
 <!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
 
@@ -3413,7 +3414,7 @@ nothing.
 <!-- source: internal/component/ssh/ssh.go -- Server.SetLineResolver -->
 <!-- source: internal/component/cli/model_monitor.go -- Model.SetLineResolver -->
 <!-- source: internal/component/web/cli_format.go -- EditorManager.SetLineResolver, EditorManager.LineResolver -->
-<!-- source: cmd/ze/hub/ssh_infra.go -- sshStandaloneInputs -->
+<!-- source: cmd/ze/hub/service_ssh.go -- wireSSHServer -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, scanDispatchLine -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.resolveLine, Dispatcher.lineCommand, Dispatcher.matchBuiltinTokens, Dispatcher.isCommandPath, headBoundLeaves, modelJudgedArgs -->
 <!-- source: internal/component/command/tail_judgment.go -- LongestDeclaredCommand, leftoverWords, leftoverRefusal -->
@@ -3536,7 +3537,7 @@ than dropped.
 <!-- source: internal/component/api/invocation.go -- buildInvocation -->
 <!-- source: internal/component/command/arguments.go -- WriteInvocation -->
 <!-- source: internal/component/api/engine.go -- APIEngine.Execute -->
-<!-- source: cmd/ze/hub/service_ssh.go -- sshWireImpl -->
+<!-- source: cmd/ze/hub/service_ssh.go -- wireSSHServer -->
 <!-- source: cmd/ze/hub/view_web.go -- webViewBinding -->
 
 A pipe inside double quotes is an argument value. `ScanInvocation` is shared by
@@ -4411,7 +4412,10 @@ queries remain failures rather than empty successful inventories.
   travel on that answer, so the tree carries the summary and the explanation. A
   plugin a later reload adds is absent until the operator attaches again.
 
-Hidden commands still dispatch when typed in full. A YANG command tree carries
+Hidden commands still dispatch when typed in full, save a protocol provider's
+hidden command: an operator's line naming it is refused with the line that
+selects the provider as the fix, and a plugin's own dispatch still reaches it
+("Per-command declarations: what a command says about itself"). A YANG command tree carries
 `ze:hidden true` on a command or ancestor through merged branches and copied
 nodes, and the node is the only source of the flag: a plugin declaration
 neither hides a command nor shows a hidden one. Hidden commands never appear in
@@ -4422,6 +4426,7 @@ hidden flag so attached clients apply the same rule. The help catalog also
 checks schema visibility before publishing builtin, local or plugin paths.
 
 <!-- source: internal/component/plugin/server/command_registry.go -- Complete, Hidden -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- hiddenProviderRefusal -->
 <!-- source: internal/component/config/yang/command.go -- BuildCommandTree, inheritCommandHidden -->
 <!-- source: internal/component/command/help.go -- HiddenAtPath, HelpEntries, listedChildren -->
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
@@ -4781,8 +4786,13 @@ which `declaredSelector` turns into `SelectByFirstAccepting`), the kinds of its 
 and the third through `commands[].leftover-redirect`, which
 `RedirectEntriesFromDecls` turns into one `RedirectEntry` for each declared
 entry, in the order declared; a command that declares none converts to no
-redirect, and none is recorded for it.
+redirect, and none is recorded for it. An external plugin declares a protocol
+provider through the Stage 1 `protocol-providers` member, which the server
+converts into a `ProtocolProvider` and registers under the plugin's name with
+`RegisterPluginProtocolProviders` (`process-protocol.md`, "Protocol Provider
+Declaration (Stage 1)").
 <!-- source: internal/component/command/command_scope.go -- declaredSelector, SelectByFirstAccepting, RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
+<!-- source: internal/component/plugin/server/stage1_providers.go -- protocolProviderFromDecl, registerPluginProtocolProviders -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 
 The flags typed after a command are declared in the one flag registry, the

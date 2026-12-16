@@ -416,6 +416,26 @@ cannot disagree about what a valid declaration is. A judge call writes no log
 line: the daemon asks for the refusal log and a checker does not.
 <!-- source: internal/component/plugin/server/stage1_checks.go -- JudgeDeclaration, stage1Check.refusal -->
 
+The `protocol-providers` entry shows how one member splits between the two
+kinds of entry. It is an isolated sink entry, after `command-declarations`,
+and `validateProtocolProviderDecls` judges each provider first with
+`command.ValidateProtocolProvider`, the one validator a compiled-in provider
+passes from `init()`. It then runs only the checks an external plugin owes,
+each for a reason the next section admits: the bounds of every list and text,
+because the declaration is read off a connection; the protocol, the key and
+redirect kinds, the redirect keys and the families, which the registry walk
+test judges for a compiled-in provider once every `init()` has run, and which
+a Stage 1 plugin arrives too late for; and the hidden command, a command of
+the same message whose node in the plugin's own modules carries `ze:hidden`,
+because its commands and modules arrive at Stage 1 (a compiled-in plugin's
+modules are judged when ze is built). What needs the live provider registry,
+a second provider of one command and protocol or a name the command already
+holds, is the inline `registration-conflicts` step: `onRegistration`
+registers the providers right after the pipes, and `JudgeDeclaration` answers
+it unjudged.
+<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
+
 The judge reaches `internal/component/plugin` through a seam. The server
 package holds the table and imports the plugin package, so the plugin package
 cannot import it back. The plugin package declares `DeclarationJudge`, and the
@@ -1139,6 +1159,8 @@ that transport, or from arriving after the compiled-in set:
 | Its declaration and modules change only when `ze` restarts | The set is published once at start (owner ruling) |
 | With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration. Detached restore uses the available schema and refuses an unresolved selection before staging | Offline validation can query a program's declaration. The restore source is a backup and cannot authorize execution |
 | A module name or namespace already in the set is refused | It arrives after the compiled-in set, so the name already exists |
+| A protocol provider's protocol, key and redirect kinds, redirect keys and families are judged at Stage 1, and its lists and texts are bounded there | It arrives after the compiled-in set fixed those names and after the registry walk test judged the compiled-in providers, and its declaration is read off a connection |
+<!-- source: internal/component/plugin/server/stage1_providers.go -- providerBoundsRefusal, providerArrivalRefusal -->
 
 When a detached configuration restore selects a configuration from a backup,
 it uses the available schema to identify the filter inputs. It refuses before

@@ -895,18 +895,40 @@ stops the search, and the fix shows the choices' forms. Ze reads no value
 kind for this: the order is the owner's, written once.
 
 A compiled-in plugin registers it from `init()` with
-`command.RegisterLeftoverRedirect`, as BGP does for `show bgp rib`. The engine
-records a plugin owner's redirect under the owner's name
-(`PluginCommandDeclaration.LeftoverRedirect`, recorded by
-`RegisterPluginCommandDeclarations` and withdrawn with the owner's other
-declarations), but the Stage 1 `CommandDecl` carries no redirect member yet,
-so an external plugin's choice selector answers a word no choice takes with
-the first choice's pipe form. Every redirect, wherever it comes from, is
+`command.RegisterLeftoverRedirect`, as BGP does for `show bgp rib`. An
+external plugin declares it at Stage 1 in `CommandDecl.LeftoverRedirect`
+(`leftover-redirect`), beside its `DefaultSelectorChoices`, each entry an
+`sdk.RedirectEntryDecl{Key, Kind, Why}`. Here the `limit` operation of the
+example above also declares the key `peer`, typed `name` in its `KeyValues`:
+
+```go
+Commands: []sdk.CommandDecl{{
+    Name:                   "show my-plugin routes",
+    DefaultSelectorChoices: []rpc.SelectorChoiceDecl{{Key: "covering"}, {Key: "exact"}},
+    // `show my-plugin routes edge1` is refused with the fix
+    // `show my-plugin routes | limit peer edge1`.
+    LeftoverRedirect: []sdk.RedirectEntryDecl{
+        {Key: "peer", Why: "a peer is selected by its name"},
+    },
+}},
+```
+
+The engine converts the entries in their declared order
+(`command.RedirectEntriesFromDecls`), records them under the plugin's name
+with its selector (`PluginCommandDeclaration.LeftoverRedirect`, recorded by
+`RegisterPluginCommandDeclarations`), and withdraws them with the plugin's
+other declarations when it stops. Every redirect, wherever it comes from, is
 judged by one shape check (`command.ValidateLeftoverRedirect`): each entry
-names a key or a kind, each a lowercase token, and no key twice. Whether each
-key is one of the command's `limit` keys and each kind is registered is
-judged once every registration has run.
+names a key or a kind, each a lowercase token, and no key twice. Stage 1 also
+refuses more than 16 entries, a `Why` that is empty, longer than 512 bytes or
+holds a control character, a key the command's own `limit` operation does
+not declare, and a kind no package in the build registers (the
+`command-declarations` check). For a compiled-in owner, its keys and kinds
+are judged once every registration has run.
 <!-- source: internal/component/command/leftover_redirect.go -- RedirectEntry, RegisterLeftoverRedirect, ValidateLeftoverRedirect, readRedirect -->
+<!-- source: internal/component/command/command_scope.go -- RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
+<!-- source: pkg/plugin/rpc/command_declarations.go -- validateLeftoverRedirect -->
+<!-- source: internal/component/plugin/server/startup.go -- validateLeftoverRedirectKinds -->
 <!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- init -->
 
 ## Answering for Your Protocol on a Shared Command
@@ -942,9 +964,9 @@ A compiled-in plugin registers its provider from `init()` with
 `command.RegisterProtocolProvider`. `command.RegisterPluginProtocolProviders`
 is the entry for a plugin owner, which records the providers under the
 owner's name and refuses the whole batch when one is refused, and
-`command.UnregisterPluginProtocolProviders` withdraws them; the Stage 1
-member that would carry a provider from an external plugin does not exist
-yet. Both entries judge a declaration with the one validator,
+`command.UnregisterPluginProtocolProviders` withdraws them; an external
+plugin reaches that entry through its Stage 1 `ProtocolProviders` member
+(below). Both entries judge a declaration with the one validator,
 `command.ValidateProtocolProvider` (the paths, the protocol, keys and kinds as
 lowercase tokens, views a command may declare, nothing named twice, the
 redirect's shape), then refuse a second provider of one command and protocol
@@ -958,6 +980,103 @@ command exists, each kind is registered, each redirect key is declared, and
 each family is one the kind of the command's `| limit family` key accepts.
 <!-- source: internal/component/command/protocol_provider.go -- ProtocolProvider, ProviderKey, RegisterProviderCommand, RegisterProtocolProvider, RegisterPluginProtocolProviders, UnregisterPluginProtocolProviders, ValidateProtocolProvider -->
 <!-- source: internal/component/command/provider_merge.go -- operationsForProtocol, lineOperations.ownerRefusal, providerOperationEntries -->
+
+### Declaring a provider from an external plugin
+
+An external plugin declares its providers in the Stage 1 `ProtocolProviders`
+member, one `sdk.ProtocolProviderDecl` for each protocol, with the same fields
+as `command.ProtocolProvider`. The protocol must be a name this build of ze
+registers: a plugin cannot add a protocol name. The hidden command is one of
+the plugin's own commands, declared in the same message and hidden in its
+`-cmd` module:
+
+```yang
+container request {
+    config false;
+
+    container acme {
+        config false;
+        ze:hidden true;
+        ze:help "Plumbing of the acme plugin.";
+
+        container rib {
+            config false;
+            ze:command "acme:rib-query";
+            ze:help "Answer show rib for the acme protocol.";
+        }
+    }
+}
+```
+
+```go
+err := p.Run(ctx, &sdk.Registration{
+    Schemas: []sdk.SchemaDecl{
+        {Module: "acme-cmd", Namespace: "urn:acme:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{{Name: "request acme rib"}},
+    ProtocolProviders: []sdk.ProtocolProviderDecl{{
+        Command:       "show rib",
+        Protocol:      "as112", // a name ze registers that no other plugin provides
+        HiddenCommand: "request acme rib",
+        Keys:          []rpc.KeyValueDecl{{Key: "zone", Kind: "name"}},
+        Views:         []sdk.ProviderViewDecl{{Name: "served", Description: "Routes the acme servers announce.", Argument: "none"}},
+        Families:      []string{"ipv4/unicast", "ipv6/unicast"},
+        Redirect:      []sdk.RedirectEntryDecl{{Key: "zone", Why: "a zone is selected by its name"}},
+    }},
+})
+```
+
+`show rib as112 | limit zone example | served` and `show rib | limit protocol
+as112 | limit zone example | served` are the same line. After the operator's
+profile allows it, ze forwards the line to `request acme rib`, and the
+handler receives in `pipe`, in typed order, the operations the command and the
+provider declare, without the `limit protocol as112` stage that selected the
+provider:
+
+```go
+p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    if command != "request acme rib" {
+        return "", nil, fmt.Errorf("acme does not serve %q", command)
+    }
+    // pipe holds {limit [zone example]} then {served}.
+    return "done", acmeRoutes(pipe), nil
+})
+```
+
+Answer in the data format of the command the provider answers, so ze runs the
+other operations of the line over the answer as it does over the command's own
+answer. A line that selects no protocol, or another one, runs the command's
+own handler, and so does a line that selects `as112` while the plugin is
+stopped: ze removes its providers with its other declarations.
+
+An operator who types `request acme rib` is refused, with the line that
+selects the provider as the fix (`show rib | limit protocol as112`). Another
+plugin's dispatch of the hidden command still reaches it. The operator's
+profile judges the line as read, with the `limit protocol` stage first among
+the `limit` stages, so an entry that matches `show rib | limit protocol
+as112` governs every spelling of it, and the hidden command needs no entry of
+its own.
+
+Stage 1 refuses the provider (the `protocol-providers` check) when it fails
+`command.ValidateProtocolProvider`, and also when it declares more than 16
+providers in one message, or more than 16 keys, 32 views, 16 families or 16
+redirect entries on one provider; a view whose argument is not one a pipe
+operation states, or whose description is not one line of at most 256 bytes;
+a redirect `Why` that is empty, longer than 512 bytes or holds a control
+character; a protocol, key kind or redirect kind this build does not
+register; a redirect key that is neither one of the command's `limit` keys
+nor one of the provider's; a family neither registered nor declared in the
+same message's `Families`; and a hidden command the message does not declare,
+or whose node in the plugin's own modules is missing or not hidden. When ze
+registers the provider, it refuses what the registry already holds: a second
+provider of one command and protocol, a command not open to providers, and a
+name the command already holds. `docs/architecture/api/process-protocol.md`,
+"Protocol Provider Declaration (Stage 1)", gives the wire form.
+<!-- source: pkg/plugin/rpc/protocol_providers.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
+<!-- source: pkg/plugin/sdk/sdk_types.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
+<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
 
 ## Complex Responses
 

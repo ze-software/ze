@@ -1837,7 +1837,8 @@ sends none.
 
 The `protocol-providers` check (`validateProtocolProviderDecls`, a sink-phase
 entry of the Stage 1 table, so `JudgeDeclaration` gives the daemon's verdict)
-refuses more than 16 providers in one message, then judges each provider first
+refuses more than 16 providers in one message, then refuses a view whose
+`argument` is not one a pipe operation states, then judges each provider
 with `command.ValidateProtocolProvider`, the one validator a compiled-in
 provider passes, and then with the checks a provider arriving at Stage 1 owes:
 the bounds above and each redirect `why` by `rpc.ValidateRedirectBounds`,
@@ -1854,12 +1855,31 @@ it), a command not open to providers, and a protocol, view or key named like a
 child, a view or a key of the command. Each later refusal of `onRegistration`
 takes the providers back, as do `releasePluginRegistrations` on its four paths
 and the stop hook (`command.UnregisterPluginProtocolProviders`).
-<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, registerPluginProtocolProviders -->
 <!-- source: internal/component/plugin/server/restart.go -- releasePluginRegistrations -->
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices, CommandDecl.LeftoverRedirect -->
 <!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, pipeKeyKinds -->
+
+At run time, an operator line whose `| limit protocol <p>` selects the
+provider, typed or rewritten from `show rib <p>`, is authorized as read and
+then forwarded to the hidden command. A plugin's hidden command receives an
+ordinary `execute-command` with no `args`, whose `pipe` holds the operations
+the command and the provider declare, in typed order, without the stage that
+selected the provider:
+
+```
+#9 ze-plugin-callback:execute-command {"serial":"abe","command":"request acme rib","pipe":[{"name":"limit","args":["family","ipv4/unicast"]},{"name":"served"}]}
+```
+
+It answers in the data format of the command it answers. The forwarded call
+is not authorized again, and an operator line that names the hidden command
+itself is refused with the selecting line as the fix; a plugin's own dispatch
+of it still reaches it (`docs/architecture/api/commands.md`, "Per-command
+declarations: what a command says about itself").
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- list protocol-provider, list leftover-redirect, list default-selector-choices -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
 

@@ -135,9 +135,26 @@ structure requires non-prefix patterns.
 
 ## What string gets matched
 
-The authorization check receives the **full command as typed by the
-user**, including all arguments, before the dispatcher strips selectors
-or validates argument types.
+The authorization check receives the **line as the dispatcher reads it**:
+the words typed, every argument and pipe operation included, with two
+rewrites. A word that a command's default selector takes is written in its
+pipe form, so `show l2tp session 7` is matched as `show l2tp session | limit
+id 7`. On a command its owner opens to protocol providers (`show rib` is the
+command built for this), the one word that selects a protocol is written as
+`| limit protocol <p>`, and that stage moves first among the `| limit`
+stages: `show rib bgp | limit family ipv4/unicast` and `show rib | limit
+family ipv4/unicast | limit protocol bgp` are both matched as `show rib |
+limit protocol bgp | limit family ipv4/unicast`. An entry that matches `show
+rib | limit protocol bgp` therefore governs every spelling of that line.
+
+The provider that answers such a line is reached through its hidden command,
+which is not authorized again, so it needs no entry of its own. An operator
+who types the hidden command is refused, with the line that selects the
+provider as the fix. A line the dispatcher refuses while it reads it, such
+as a `| limit` value of the wrong type, is refused before authorization.
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatch -->
 
 For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends `"peer"` to the command
@@ -147,7 +164,7 @@ the authorization string is `"peer show routes"`, not
 `"peer 10.0.0.1 show routes"`.
 
 For operational commands entered at the CLI (the common case), the
-authorization string is exactly what the user typed: `show bgp peer`,
+authorization string is that line as read: `show bgp peer`,
 `clear counters`, etc. Configuration mode is different, and the next section
 covers it.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->

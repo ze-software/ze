@@ -26,5 +26,5 @@ Owns the public Go SDK (`sdk`), shared wire RPC and answer protocol codec (`rpc`
 | Package | Responsibility |
 |---------|----------------|
 | `.` | Streaming record producer types (`Row`, `Record`, `Records`) shared between plugin command handlers and the answer protocol |
-| `rpc` | Wire RPC envelopes, capability/schema declarations, width-framed answer writer, and buffered record collapse helpers |
+| `rpc` | Wire RPC envelopes, capability/schema declarations, Stage 1 declaration types and their message-only checks (commands, pipes, protocol providers, leftover-word redirects), width-framed answer writer, and buffered record collapse helpers |
 | `sdk` | Public Go plugin SDK hiding internal vs external process transport (`Plugin`, lifecycle callbacks, state store RPCs, command and event handlers) |

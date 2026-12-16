@@ -188,15 +188,27 @@ PASS_ADD retains the request arguments and applies the response; PASS_REPL
 replaces them. The dispatcher executes the original command, so a response
 that removes, reorders or changes that command's arguments is denied.
 
-A line typed with a pipe chain is authorized as typed: after the command's own
-arguments, the `cmd-arg` values carry each operation of the chain as a `|`
-value, the operation's name and its argument words, so a per-command policy on
-the server sees `show bgp rib | received | count`, not `show bgp rib`. The
-tokens come from the dispatcher's one scan of the line, so a backslash in the
-chain (`| match a\b`) stays one literal word. They are for authorization only:
-the handler's arguments never hold a chain token, and the local fallback judges
-the same tokens.
+A line typed with a pipe chain is authorized as the dispatcher reads it: after
+the command's own arguments, the `cmd-arg` values carry each operation of the
+chain as a `|` value, the operation's name and its argument words, so a
+per-command policy on the server sees `show bgp rib | received | count`, not
+`show bgp rib`. The tokens come from the dispatcher's scan of the line, so a
+backslash in the chain (`| match a\b`) stays one literal word. They are for
+authorization only: the handler's arguments never hold a chain token, and the
+local fallback judges the same tokens.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
+
+The line as read differs from the line as typed in two ways. A word that the
+command's default selector takes arrives as its pipe stage (`show l2tp session
+7` as `show l2tp session | limit id 7`). On a command open to protocol
+providers, the word that selects a protocol arrives as `| limit protocol <p>`,
+and that stage comes first among the `| limit` stages, so `show rib bgp |
+limit family ipv4/unicast` and `show rib | limit family ipv4/unicast | limit
+protocol bgp` reach the server as the same sequence. The line is then
+forwarded to the provider's hidden command, which is not authorized again, and
+an operator who types that hidden command is refused.
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
 Command values use Go quoted-string escapes without surrounding quotes:
@@ -223,7 +235,9 @@ Accounting failures are logged and never refuse command execution; a full queue
 waits for capacity instead of discarding commands.
 
 Accounting receives the redacted display tokens from dispatch: the line as
-typed, pipe chain included, because the chain is part of the command entered
+read, the one authorization judged (the line as typed when the dispatcher
+refused it while reading it), pipe chain included, because the chain is part
+of the command entered
 (RFC 8907 Section 8.3). Each operation of the chain follows the command as a
 `|` token, its name and its argument words. After ASCII
 escaping, each AV is at most 255 bytes and each request has at most 255 AVs.
@@ -236,6 +250,7 @@ reconstructable full command, and its digest never includes the redacted secrets
 Both START and STOP use the same task ID and display digest. The original command
 still reaches execution; this accounting-only bound never approves lossy policy.
 <!-- source: internal/component/tacacs/command_text.go -- accountingArguments -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatch -->
 
 <!-- source: internal/component/plugin/server/command.go -- accountant hook in Dispatcher -->
 
