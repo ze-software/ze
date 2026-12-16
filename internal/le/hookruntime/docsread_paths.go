@@ -900,22 +900,31 @@ func proposedPrimaryDesignPath(subsystem string) string {
 }
 
 // formatDocsCoveredMessage builds the STE verdict for an uncovered subsystem or
-// file, naming the proposed README.md, dedicated primary design doc, and
+// file. A path inside a required subsystem whose README.md or dedicated
+// primary design doc is missing or invalid is refused for that, naming the
+// proposed README.md and design doc. Any other uncovered path (a valid
+// subsystem, or a tree such as third_party/ that owes none, as
+// docindex.ClassifyPathCoverage judges it) is refused for having no covering
+// page, naming the header or anchor that covers it. Both end with the
 // `./le doc coverage path <path>` command.
 func formatDocsCoveredMessage(checkout documentCheckout, rel string, cov *docindex.PathCoverage, mode docsGateOutcome) string {
-	subsystem := cov.SubsystemDir
-	if subsystem == "" {
-		subsystem = path.Dir(rel)
+	var tb textbuf.Buffer
+	if docindex.SubsystemIndexValid(*cov) {
+		tb.Str(docsHeaderLine(mode.code, mode.label+" "+checkout.name(rel)+" has no covering design document under docs/architecture/.")).Byte('\n')
+		tb.Str("  Why: an agent finds the design of a file through its // Design: header or a page's <!-- source: --> anchor, and this file has neither.\n")
+		tb.Str("  Fix: name a docs/architecture/ page in the file's // Design: header (Go, .templ), or name the file or its directory in a <!-- source: --> anchor on that page, then inspect coverage:\n")
+		tb.Str("    ./le doc coverage path ").Str(checkout.name(rel)).Byte('\n')
+		if mode.switchNote != "" {
+			tb.Str("  ").Str(mode.switchNote).Byte('\n')
+		}
+		tb.Str("  ").Str(docsRuleRef)
+		return tb.String()
 	}
+
+	subsystem := cov.SubsystemDir
 	proposedReadme := subsystem + "/" + docsReadmeName
 	proposedDesign := proposedPrimaryDesignPath(subsystem)
-
-	var tb textbuf.Buffer
-	if cov.SubsystemReadme == "" || cov.PrimaryDesignDoc == "" || len(cov.ReadmeProblems) > 0 {
-		tb.Str(docsHeaderLine(mode.code, mode.label+" "+checkout.name(subsystem)+" has no README.md or dedicated primary design doc under docs/architecture/.")).Byte('\n')
-	} else {
-		tb.Str(docsHeaderLine(mode.code, mode.label+" "+checkout.name(rel)+" has no covering design document under docs/architecture/.")).Byte('\n')
-	}
+	tb.Str(docsHeaderLine(mode.code, mode.label+" "+checkout.name(subsystem)+" has no README.md or dedicated primary design doc under docs/architecture/.")).Byte('\n')
 	tb.Str("  Why: every subsystem needs a local index and dedicated design doc so agents and humans find the architecture before changing code.\n")
 	if len(cov.ReadmeProblems) > 0 {
 		tb.Str("  README issues:\n")

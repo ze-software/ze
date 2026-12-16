@@ -409,6 +409,71 @@ func TestCoverageThirdPartyAnchorCovers(t *testing.T) {
 	}
 }
 
+// VALIDATES: a file that does not exist yet, of a governed extension, is
+// covered by an anchor naming its exact path or its own directory, and owes
+// that anchor page as an existing script does; a new file in the same
+// directory that no anchor names stays uncovered.
+// PREVENTS: the Write that creates a script a design page already anchors
+// (third_party/unkernel/install-toolchain.sh) refused as hard-uncovered,
+// because a path not on disk was looked up only by its nearest existing
+// ancestor directory and never by its own path.
+//
+// MUTATION: (covering_pages.go, the `!exists` branch's governed-extension
+// block that adds `own := directAnchorPages(root, rel, path.Dir(rel), anchored,
+// false)` removed) leaves the named new script with no anchor page and turns
+// the first case red.
+// MUTATION: (covering_pages.go, `useAnchorsAsRequired = isAnchoredNonGoExt(rel)
+// && len(own) > 0` removed from the `!exists` branch) drops the anchor page
+// from the new script's required reading and turns the first case red.
+func TestCoverageNewFileExactAnchorCovers(t *testing.T) {
+	const (
+		unkernelPage = "docs/architecture/third_party/unkernel.md"
+		labPage      = "docs/architecture/third_party/lab.md"
+	)
+	root := tree(t, map[string]string{
+		unkernelPage:                    "# Unkernel\n\n<!-- source: third_party/unkernel/build.sh, install-toolchain.sh -- toolchain -->\n",
+		labPage:                         "# Lab\n\n<!-- source: third_party/lab/ -- lab scripts -->\n",
+		"third_party/unkernel/build.sh": "#!/bin/sh\n",
+		"third_party/lab/run.sh":        "#!/bin/sh\n",
+	})
+
+	cases := []struct {
+		name    string
+		rel     string
+		anchors []string
+		covered bool
+	}{
+		{"exact-path-anchor", "third_party/unkernel/install-toolchain.sh", []string{unkernelPage}, true},
+		{"sibling-named-by-no-anchor", "third_party/unkernel/other.sh", nil, false},
+		{"own-directory-anchor", "third_party/lab/new.sh", []string{labPage}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cov, err := CoveringPages(root, tc.rel)
+			if err != nil {
+				t.Fatalf("CoveringPages(%s): %v", tc.rel, err)
+			}
+			if !slices.Equal(cov.AnchorPages, tc.anchors) {
+				t.Errorf("%s AnchorPages = %v, want %v", tc.rel, cov.AnchorPages, tc.anchors)
+			}
+			if !tc.covered {
+				if cov.Covered || cov.Class != CoverageClassHardUncovered {
+					t.Errorf("%s = (%v, %q), want (false, %q)", tc.rel, cov.Covered, cov.Class, CoverageClassHardUncovered)
+				}
+				return
+			}
+			if !cov.Covered || cov.Class != CoverageClassCovered {
+				t.Errorf("%s = (%v, %q), want (true, %q)", tc.rel, cov.Covered, cov.Class, CoverageClassCovered)
+			}
+			for _, page := range tc.anchors {
+				if !slices.Contains(cov.RequiredPages, page) {
+					t.Errorf("%s RequiredPages = %v, want it to hold anchor page %s", tc.rel, cov.RequiredPages, page)
+				}
+			}
+		})
+	}
+}
+
 func TestBaselineEntriesMissingEmptyAndPopulated(t *testing.T) {
 	root := tree(t, map[string]string{})
 	entries, active, err := BaselineEntries(root)

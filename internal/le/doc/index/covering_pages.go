@@ -117,6 +117,19 @@ func CoveringPagesWithCache(
 			anchorDir = anc
 		}
 		cov.AnchorPages = directAnchorPages(root, rel, anchorDir, anchored, true)
+		// A path not on disk that carries a governed file extension is a file
+		// a Write is creating, so an anchor naming its own path or its own
+		// directory covers it as it will cover the file once written; the
+		// nearest existing ancestor directory's anchors still count, as they
+		// did. A governed non-Go file owes the anchor pages it is covered by,
+		// as an existing one does.
+		if strings.HasSuffix(rel, goExt) || isAnchoredNonGoExt(rel) {
+			own := directAnchorPages(root, rel, path.Dir(rel), anchored, false)
+			pages := slices.Concat(own, cov.AnchorPages)
+			slices.Sort(pages)
+			cov.AnchorPages = slices.Compact(pages)
+			useAnchorsAsRequired = isAnchoredNonGoExt(rel) && len(own) > 0
+		}
 	case info.IsDir():
 		var err error
 		declared, err = packageProductionDesignPages(root, rel)
@@ -266,12 +279,7 @@ func ClassifyPathCoverage(rel string, cov PathCoverage) (covered bool, class str
 	links = append(links, cov.AnchorPages...)
 	hasLink := len(links) > 0
 
-	hasValidSubsystem := cov.SubsystemDir == ""
-	if cov.SubsystemDir != "" {
-		hasValidSubsystem = cov.SubsystemReadme != "" &&
-			cov.PrimaryDesignDoc != "" &&
-			len(cov.ReadmeProblems) == 0
-	}
+	hasValidSubsystem := SubsystemIndexValid(cov)
 
 	if !hasLink {
 		if exemptGo {
@@ -312,6 +320,18 @@ func ClassifyPathCoverage(rel string, cov PathCoverage) (covered bool, class str
 		return true, CoverageClassCovered
 	}
 	return false, CoverageClassMissingReadme
+}
+
+// SubsystemIndexValid reports whether cov's path has the subsystem index it
+// owes. A path outside every required subsystem directory owes none; one inside
+// owes a README.md naming a dedicated primary design doc, with no problems.
+// ClassifyPathCoverage and the edit gate's refusal text both judge by it, so
+// the refusal blames a missing index only where the verdict did.
+func SubsystemIndexValid(cov PathCoverage) bool {
+	if cov.SubsystemDir == "" {
+		return true
+	}
+	return cov.SubsystemReadme != "" && cov.PrimaryDesignDoc != "" && len(cov.ReadmeProblems) == 0
 }
 
 func directAnchorPages(root, rel, dir string, anchored map[string][]string, isDir bool) []string {

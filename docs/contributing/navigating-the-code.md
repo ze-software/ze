@@ -338,6 +338,19 @@ the code read that one list, so they split an anchor into the same paths.
 <!-- source: internal/le/doc/consistency/decisionsbinding.go -- anchorPathRoots, HasAnchorPathRoot -->
 <!-- source: internal/le/doc/index/codetodocs.go -- anchorSegments -->
 
+A file a Write creates is judged as it will be once written. A path not on
+disk with a governed extension (`.go`, `.yang`, `.templ`, `.ci`, `.et`, `.wb`,
+`.sh`) is covered by an anchor naming its own path or its own directory, so a
+page can anchor a script before the script exists, and by one naming its
+nearest existing ancestor directory, as before. A non-Go file that an anchor
+names by its path or its own directory owes that page, as an existing one does.
+When the gate refuses a file for want of coverage, it blames a missing
+`README.md` or primary design doc only for a path inside a required subsystem
+that lacks one; any other path, `third_party/` included, is refused for having
+no covering page.
+<!-- source: internal/le/doc/index/covering_pages.go -- CoveringPagesWithCache, SubsystemIndexValid -->
+<!-- source: internal/le/hookruntime/docsread_paths.go -- formatDocsCoveredMessage -->
+
 The edit gate judges a production `.go` file by the `// Design:` header the
 edit leaves it, and by an anchor naming its path or its own directory. A Write that creates a `_test.go` file is covered by the header it
 proposes together with the pages its package's production files declare, so a
