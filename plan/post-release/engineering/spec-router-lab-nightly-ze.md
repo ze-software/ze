@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Scope | tooling |
 | Priority | P3 |
 | Subsystem | evidence |
@@ -11,16 +11,9 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-16 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
-
-<!-- Held at skeleton on 2026-12-15: the spec write hook's daemon-proof gate
-     judges `third_party/unkernel` and `website/assets/js` as daemon code and
-     refuses this spec at `design` without a test/ .ci file. That is a hook
-     defect (neither tree is linked into ze); its fix in
-     internal/le/hookruntime/specproof.go `daemonProofExempt` is the next step,
-     then Status moves to `design`. -->
 
 ## Task
 
@@ -30,23 +23,51 @@ browser and runs two Ze daemons in it. Ze is compiled into the guest's
 initramfs, inside `unkernel.wasm`. Every Ze change the lab should show
 therefore needs a rebuild of the image with the whole LLVM, Zig and kernel
 toolchain, and every refresh is a new 49 MB commit on the website branch,
-which lives in the Ze repository and already holds a 1 GiB pack. So the lab
-is refreshed rarely and shows an old Ze.
+which lives in the Ze repository, where its 321 commits already take about
+200 MiB packed (209,333,691 bytes in the Ze checkout:
+`docs/contributing/gh-pages.md`, Facts). So the lab is refreshed rarely and
+shows an old Ze.
 
-Goal, in Thomas's words (transcribed by voice): a nightly build of the code,
-always under the same name, produced by CI/CD, and the lab image downloads Ze
-when it starts instead of carrying it. The image compresses better and the
-start is slower, because Ze is downloaded at start.
+Goal, in Thomas's words (voice-transcribed), the request that opened this
+spec on 2026-12-15: "currently the unkernel image need to be re-build when we
+change ze, so we do not do it often. Instead I would like to have a nightly
+build of the code for the right platform (arm, x64, i86), always under the
+same name in our CI/CD and have the unkernel image download that code instead
+of placing ze inside the image at start. the image should compress better and
+be slower but we will now need to download ze when it starts."
 
-Rulings Thomas gave in the session that opened this spec (2026-12-15):
+The agent's reading of the platforms, for Thomas to see when the design is
+presented: the nightly publishes Linux amd64 ("x64") and arm64 ("arm"; the
+lab guest is 64-bit ARM, `GOARM64=v8.0`), the two targets the preview
+producer builds. It publishes no 32-bit x86 ("i86") build, and no 32-bit ARM
+build either: Ze's release target matrix (`internal/le/build/release/targets.go`
+`AllTargets`) marks linux/386 unsupported with the reason "32-bit Linux 386
+build fails on 64-bit syscall and architecture assumptions", and linux/arm
+with "32-bit Linux ARM build fails on 64-bit syscall and architecture
+assumptions". The exclusion is the agent's, not Thomas's: publishing i86
+would first need the 32-bit build to work.
 
-| Ruling | What it settles |
-|--------|-----------------|
-| No extra infrastructure | No relay server, no virtual machine, no object bucket run by the project. Only what GitHub hosts |
-| Ze is downloaded by a program inside the guest image, not by the page | The guest launcher fetches Ze at start |
-| The nightly lives in a new public repository `ze-software/nightly`, local checkout `../../nightly` from the Ze checkout, named without a `ze-` prefix | Created 2026-12-15, GitHub Pages enabled with the "GitHub Actions" publishing source, so a deployment writes no git history. Default address `https://ze-software.github.io/nightly/` |
+What Thomas asked and the agent's reading, in the session that opened this
+spec (2026-12-15). The words in quotation marks are his, voice-transcribed;
+every other cell is the agent's record or reading of what he decided, not his
+words:
+
+| What Thomas asked | Reading, and what it settles (the agent's) |
+|--------|--------------------------------------------|
+| No extra infrastructure ("I do not want to run extra infrastructure") | The agent's reading of those words: no relay server, no virtual machine, no object bucket run by the project; only what GitHub hosts |
+| "we can run curl in the unkernel !!", "IT WILL NOT BE DOWNLOADED BY THE BROWSER !" and "it will be downloaded by CURL in the image" | The agent's reading of those messages and of "have the unkernel image download that code" in the Goal: Ze is downloaded by a program inside the guest image, not by the page, so the guest launcher fetches Ze at start. The program is BusyBox's own `wget`, which he selected (C-1), not `curl` |
+| The nightly lives in a new public repository `ze-software/nightly`, local checkout `../../nightly` from the Ze checkout, named without a `ze-` prefix | Created 2026-12-15, GitHub Pages enabled with the "GitHub Actions" publishing source, so a deployment writes no git history. The site's address is `https://nightly.ze-software.net/` (C-2 decided (b)): a CNAME record from `nightly` to `ze-software.github.io.` and the repository's Pages custom domain. Until the first deployment the name answers with GitHub's default certificate (`docs/contributing/gh-pages.md`, Facts), and the repository's `https_enforced` setting is switched on once the name's own certificate is issued (A-13) |
 | "we can then have more than just ze" | The repository is the home of nightly builds of several projects. Ze's files live under `ze/` on the site, and the layout leaves room for other projects beside it |
-| Landing (voice-transcribed): "when we land this work, we will first need to remove the old image from the respository, no reason to keep it, rewriting history, and then add the new file. It may be better to have the new image under a new name so we can do all the work, update the site and later perform the cleanup of the old name" | The image without Ze is published under a new name, `assets/router-lab/unkernel-base.wasm`, beside the old `unkernel.wasm`, and the site switches to it. Only after the site works on the new name is the old `unkernel.wasm` removed, and the website branch's history rewritten to drop every old image blob. The rewrite ends in a force push, which no agent may run (AGENTS.md hard bans). Thomas then said (voice-transcribed): "no you do the work normally and later give me the command to remove the old image from the repository and history": every other step is done as ordinary work, and at the end the agent gives him the exact commands for the removal and the history rewrite, which he runs |
+| Landing: "when we land this work, we will first need to remove the old image from the respository, no reason to keep it, rewriting history, and then add the new file. It may be better to have the new image under a new name so we can do all the work, update the site and later perform the cleanup of the old name" | By his choice of 2026-12-16 below ("if the nightly can hold all generated artifact - fabulous!"), no image goes to the website any more: the image without Ze is published on the nightly site under its new name, `unkernel-base.wasm`, in the `router-lab/` directory. The work is done as ordinary work. The lab page switches from the website's `assets/router-lab/unkernel.wasm` to the nightly image, while the old `unkernel.wasm` and its `image-sizes.json` stay on the website branch, unused. Thomas tests the site on the nightly image. Only then are the old `unkernel.wasm` and `image-sizes.json` removed from the website branch, and that branch's history rewritten to drop every old image blob. The old emulator SDK files in `assets/router-lab/` leave the website branch at the same time by an ordinary commit: their blobs weigh about 2.6 MB over the branch's whole history (`docs/contributing/gh-pages.md`, Facts: 120 blobs under `assets/router-lab/` totalling 51,670,180 bytes, of which the one `unkernel.wasm` blob is 49,041,295), so they need no history rewrite. The rewrite ends in a force push, which no agent may run (AGENTS.md hard bans). Thomas then said: "no you do the work normally and later give me the command to remove the old image from the repository and history": every other step is done as ordinary work, and at the end the agent gives him the exact commands for the removal and the history rewrite, which he runs |
+
+Thomas's words of 2026-12-16 (voice-transcribed). The "Reading" is the
+agent's, not his words:
+
+| His words | Reading, and what it settles |
+|-----------|------------------------------|
+| "and remove ze from the repository image." | The lab image carries no Ze. This is already the goal of this spec (deliverable 2); recorded as his confirmation |
+| "Also could we download the initial image from nightly as well ?", followed by "so the FS with the kernel is not on the website ?" | Both are questions, not a ruling. The agent read them as asking that the browser load the lab image itself (the kernel plus the base filesystem, `unkernel-base.wasm`) from the nightly site instead of from the website, so that no image is committed to the website branch again. Thomas confirmed that reading (next row) |
+| "if the nightly can hold all generated artifact - fabulous!" | His answer when asked whether those questions meant that the kernel and the filesystem leave the website completely, the website keeping only the homepage and its script, and the nightly site holding the image, the emulator SDK and Ze. Recorded as his confirmation of that reading: the lab image is published on the nightly site, never on the website. What follows from his choice, and is decided rather than open: the nightly site's `router-lab/` directory, the image built by the nightly workflow, the start card read at page load, and the rewrite of the `website/AI.md` prose that names the staged image and SDK (Documents departed from, item 2). That the emulator's browser SDK is built and published with the image in that directory, from the same commit, so the two can never disagree, and that the website keeps only the page and its own script (`website/assets/js/router-lab.js`), is the main session's decision on simplicity grounds, not his words; it follows from his choice, since an SDK left on the website would be the one generated lab artifact the website still carries. His answer covers the router lab's artifacts only: whether the other generated website artifacts (the demo recordings, the screenshots) move too was put to him separately, and this spec does not move them |
 
 What this spec delivers:
 
@@ -61,7 +82,19 @@ What this spec delivers:
    published checksums, and starts the daemons as today.
 3. The lab page switches on the emulator's guest network with exactly one
    mapped host name answered by the browser from the nightly site, and no
-   relay.
+   relay. A Ze patch to the emulator's guest network frames every answer to
+   the guest with chunked transfer encoding, so a file Pages compresses
+   reaches the guest whole.
+4. The lab image and the emulator's browser SDK are built together by the
+   same workflow, in CI, only when their recorded inputs change on main, and
+   published together in the nightly site's `router-lab/` directory. The
+   browser loads both from there; the website keeps only the page and its own
+   script, and carries no part of the emulator.
+5. A way to see a lab build in a browser before it reaches main and the
+   nightly: the router lab publication step writes into the website
+   checkout's unpublished `tmp/nightly/`, the review server Thomas already
+   runs serves it as a second origin, and a review render of the homepage
+   names that origin ("Reviewing a lab build before it is published").
 
 The rolling build is a development build. It is not the signed, dated,
 immutable nightly channel that `plan/release/delivery/spec-release-distribution.md`
@@ -69,31 +102,223 @@ and `plan/post-release/features/spec-release-repositories-and-nightlies.md`
 design, it creates no GitHub Release and no tag, and no page calls it a
 release.
 
-The site layout, agreed with Thomas on 2026-12-15 ("ok"). Each project
-directory holds only the latest successful build, under fixed names; the lab
-uses the normal arm64 archive and needs only its configs on top, so no second
-arm64 build is published:
+The site layout, agreed with Thomas on 2026-12-15 ("ok") for `ze/`, with the
+`router-lab/` directory following from his choice of 2026-12-16 ("if the
+nightly can hold all generated artifact - fabulous!") and its contents (the
+SDK beside the image) from the main session's decision. Each
+project directory holds only the latest successful build: `ze/` under fixed
+names, `router-lab/` as one build directory named by its lab build identity,
+for the cache reason in "One lab build, SDK and image together" below; the
+lab uses the normal arm64 archive and needs only its configs on top, so no
+second arm64 build is published:
 
 | Path | Holds |
 |------|-------|
 | `index.html` | One row per project: version, commit, build date, link. Generated from every project's `build.json` |
 | `index.json` | The same list, for scripts |
-| `ze/index.html` | What the build is (an unsigned development build of `main`, rebuilt each night, not a release), its commit, its files with size and SHA-256, and how to verify and install. Generated from `build.json` |
-| `ze/build.json` | Project, commit, preview version, build date, and each file's size and SHA-256. Every project uses this name |
-| `ze/SHA256SUMS` | Checksums of every file of the directory, in `sha256sum`'s format (published as `SHA256SUMS.gz` instead if A-1 finds Pages compresses it) |
-| `ze/preview-manifest.json` | The preview bundle's `manifest.json`, unchanged |
+| `ze/index.html` | What the build is (an unsigned development build of `main`, rebuilt each night, not a release), its commit, its files with size and SHA-256, how to verify and install, and `build.json`'s sentence on what the preview manifest's `"published": false` means. Generated from `build.json` |
+| `ze/build.json` | Project, commit, preview version, build date, and each file's size and SHA-256; the unpacked size of the arm64 `ze` binary and of the two lab configs, which the start card shows as today; and `preview-manifest-note`, one sentence saying that `preview-manifest.json` is the preview producer's own record, kept byte for byte, whose `"published": false` is a flag that producer sets on every bundle it prepares (`prepare`, `internal/le/build/preview/preview.go`, whose manifest "is never a publication receipt"): the bundle is not a signed release, and neither are these files, published here as an unsigned development build. Every project uses this name |
+| `ze/SHA256SUMS` | Checksums of every file of the directory, in `sha256sum`'s format |
+| `ze/preview-manifest.json` | The preview bundle's `manifest.json`, unchanged, its `"published": false` included (`preview-manifest-note` above says what that field means) |
 | `ze/ze-linux-amd64.tar.gz` | The preview's amd64 archive, byte for byte |
 | `ze/ze-linux-arm64.tar.gz` | The preview's arm64 archive, byte for byte; the lab unpacks `ze` from it |
 | `ze/ze-lab-configs.tar.gz` | The two lab configs derived from the quickstart of the same commit |
+| `router-lab/index.html` | What the lab build is (the emulator SDK and image the homepage lab loads, built from `main`, not a release), its files with size and SHA-256, and where its source is. Generated from `build.json` |
+| `router-lab/build.json` | Project `router-lab`; the lab build identity (the SHA-256 of the lab input record) and the build directory it names; the Ze commit the build came from; the build date; the toolchain versions; the image path, its SHA-256, and its image, kernel, compressed filesystem and base archive sizes in bytes (what `image-sizes.json` holds today, less `zeBytes` and `configBytes`); and the SDK's size in bytes, the entry module and every other `.mjs` module and worker file of the directory, as `homeRouterLabDownload` counts them today. The page reads it fresh at page load and again at Start lab |
+| `router-lab/<build12>/web.mjs` and its modules | The emulator's browser SDK, built by `build.sh` from the same commit as the image, in upstream's layout (`web.mjs`, `web/`, `core/`), with the three worker starts rewritten to Blob stubs ("One lab build, SDK and image together"). `<build12>` is the first twelve hex digits of the lab build identity |
+| `router-lab/<build12>/unkernel-base.wasm` | The lab image: the kernel, the base initramfs and the launcher, no Ze. Upstream's own bundled kernel is not published |
+| `router-lab/<build12>/` licence and notice files | The emulator's and the image's licence and notice files (`LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace`) and `SOURCE.md`, which the SDK distribution carries today, because the image carries GPL and LGPL programs |
+| `router-lab/SHA256SUMS` | Checksums of every file under `router-lab/` |
 
-Only gzip archives and small descriptors are published: no raw binary, both
-because Pages may compress it and because a raw binary is 114 MB against about
-40 MB compressed.
+No raw binary is published: the raw arm64 binary is 114 MB where gzip brings
+it under 40 MB (`third_party/unkernel/README.md`, Facts: the
+114,163,872-byte `ze` of the current lab image sits in a 39,659,921-byte
+compressed filesystem with the base archive and the configs), so Ze travels
+as the preview's gzip archives.
+
+Pages may compress any file it serves when the browser offers gzip: it
+compresses the `.wasm` image and the `.mjs` modules, and decides by type and
+by size (measured on the website: `docs/contributing/gh-pages.md`, Facts).
+The browser decodes such an answer itself, and that holds for the files the
+guest downloads too, since the browser fetches them for the guest. What the
+guest must never receive is the decoded body announced with the encoded
+length, which upstream warns of ("unseen, the decoded body goes out with the
+encoded length", `upstream/.agents/js.md`, Network): today `fetchRoutes` sends
+the guest a `Content-Length` taken from the browser's response whenever that
+response shows no `content-encoding` (`third_party/unkernel/README.md`, Facts,
+the `fetchRoutes` framing row), and Pages exposes no header beyond the ones a
+cross-origin response always shows (`docs/contributing/gh-pages.md`, Facts:
+no `Access-Control-Expose-Headers`). BusyBox's `wget` writes exactly the
+announced length and stops with no error (`third_party/unkernel/README.md`,
+Facts, the `wget` row), so such a download would end short. The Ze patch to
+the SDK that A-3 already carries closes it: `fetchRoutes` answers an HTTP/1.1
+request that has a body with `Transfer-Encoding: chunked`, one chunk per read
+of the decoded body, and never sends a `Content-Length` taken from the
+browser's response. `wget` sends HTTP/1.1 and reads chunked answers (same
+Facts row), so the length the guest reads is always the bytes it receives,
+whatever Pages compresses (A-1, AC-19). An HTTP/1.0 request, which no lab
+program sends, has its body ended by closing the connection instead, because
+an HTTP/1.0 client reads no chunked framing. `fetchRoutes` already writes
+chunked answers today, for a response that shows no length or shows a
+`content-encoding`, so the patch removes a branch rather than adding a
+mechanism. Buffering the whole decoded body in the page to send its true
+length would also be correct, but holds up to 40 MB in the page's memory
+before the guest sees a byte (Alternatives set aside).
 
 A Pages deployment replaces the whole site. So the workflow assembles every
 project's directory into the one deployment: when a second project joins, its
 build adds its own directory to the same artifact, and a project whose build
-fails keeps its previous files by copying them from the live site.
+fails keeps its previous files by copying them from the live site. That copy
+is new, written by this spec: no mechanism of Ze carries a live site's files
+forward today. It is one carry-forward script beside the publication steps in
+`third_party/unkernel/`, which takes a project directory of the live nightly
+site and writes its files unchanged into a new site directory; the workflow
+runs it for every project it does not rebuild (Data Flow, steps 2 and 5), and
+the review of a lab build runs it to fill `tmp/nightly/ze/`.
+
+### One lab build, SDK and image together
+
+The emulator's browser SDK and the lab image come from one build of one
+commit and are published in one directory of the nightly site, so no SDK can
+reach a visitor beside an image built from other sources, and nothing at run
+time checks one against the other. The website keeps only the page and its
+own script, `website/assets/js/router-lab.js`.
+
+- The lab input record is the runtime input record that
+  `third_party/unkernel/build.sh --runtime-inputs` prints (the emulator
+  sources, `build-browser.mjs`, the kernel and guest recipes) plus the SHA-256
+  of the image recipe (`build-image.sh`) and of the launcher (`ze-lab.sh`);
+  `build-image.sh` prints it on request. Its SHA-256 is the lab build
+  identity. It decides when the workflow rebuilds (AC-15) and names the build
+  directory.
+- The page loads the SDK cross-origin: `router-lab.js` reads
+  `router-lab/build.json` and imports `router-lab/<build12>/web.mjs` from the
+  nightly site. A module import is a CORS fetch. Pages serves a `.mjs` file as
+  `text/javascript` with `access-control-allow-origin: *`
+  (`docs/contributing/gh-pages.md`, Facts), and under the page's COEP
+  `require-corp` a response to a CORS-mode request needs no
+  `Cross-Origin-Resource-Policy` header (`third_party/unkernel/README.md`,
+  Facts).
+- A Worker cannot start from a file of that origin: a dedicated Worker's
+  top-level script is fetched in "same-origin" mode
+  (`third_party/unkernel/README.md`, Facts, the HTML Standard row). So
+  `build-browser.mjs` rewrites the one worker start in each of `web/worker.ts`,
+  `web/cpu.ts` and `web/wasi.ts`, `new Worker(new URL("./<entry>.ts",
+  import.meta.url), ...)`, to start the worker from `inlineWorkerUrl`,
+  `inlineCpuUrl` or `inlineWasiUrl` applied to a one-line stub module whose
+  only statement imports the entry module's absolute URL, resolved against
+  `import.meta.url` when the starter runs. That is the place upstream's own
+  package build puts its bundled worker code (`third_party/unkernel/README.md`,
+  Facts, the `inlineWorkerUrl` row). The Blob URL is created by the page (the
+  kernel worker's stub) or by the kernel worker (each CPU worker's stub), so it
+  is same-origin with its creator, the worker keeps its creator's embedder
+  policy, and it fetches the entry module and every module that imports in
+  "cors" mode from the nightly site (`third_party/unkernel/README.md`, Facts,
+  the Blob worker row). The CPU starter runs inside the kernel worker, where
+  `cpu.mjs`'s `import.meta.url` is its nightly URL, so its stub imports the
+  nightly `web-cpu-entry.mjs`. The rewrite keeps `build-browser.mjs`'s rules
+  (no bundler, no network, upstream's layout), and refuses a starter in which
+  the expression does not appear exactly once, as upstream's build does. A
+  browser run proves it under COEP (A-14).
+- Nothing else in the SDK the lab runs fetches a file named relative to
+  `import.meta.url` that must be same-origin (`third_party/unkernel/README.md`,
+  Facts, the `import.meta.url` row). `web.ts` names `unkernel.wasm`,
+  `virgl.mjs`, `virgl.wasm` and `kwvk-naga.wasm` that way, but the page always
+  passes its kernel URL as an absolute address and the lab uses no GL or
+  Vulkan, and such a URL would resolve to the nightly site and be fetched in
+  CORS mode anyway; a relative kernel, initrd or distro URL is resolved
+  against the page's `location.href`, never the SDK's, and the worker entry
+  modules find nothing through `import.meta.url`.
+- The build directory carries the identity for the browser cache. Pages
+  answers every file with `cache-control: max-age=600`
+  (`docs/contributing/gh-pages.md`, Facts), and a module's relative imports
+  carry no query, so under fixed names a visitor could, for up to ten minutes
+  after a deployment, run a new `web.mjs` with an old cached
+  `web/worker.mjs`. A directory per build gives every file of a build its own
+  URL. The deployment keeps only the current directory; the page reads
+  `router-lab/build.json` again at Start lab and loads the directory it names
+  then, so only a deployment during the seconds a boot loads its modules can
+  make one answer 404, and Start lab again recovers (R-15).
+- The image URL carries no `?v=` query any more. The build directory already
+  gives each build's image its own URL, and the SDK fetches the kernel with
+  `cache: "no-cache"`, which revalidates it at every boot
+  (`third_party/unkernel/README.md`, Facts). Today's query existed to version
+  a URL that every build reused, and to share its digest with the pause key,
+  which now has its own key (next point).
+- A paused lab is keyed on the lab build identity, the image's SHA-256, the
+  CPU count and the memory size, all from `router-lab/build.json` and the
+  start card, where today it is keyed on the image digest alone with the CPU
+  count and memory. A saved VM holds the kernel's memory and the SDK's device
+  and snapshot state, so it resumes only on the SDK and the image it was
+  saved with. The image digest alone does not say that: an SDK-only change
+  (`build-browser.mjs`, the wisp patch, a `js/` source) changes the lab build
+  identity and may leave the rebuilt image byte for byte the same, and the
+  previous build directory, whose SDK saved the VM, is no longer served. The
+  identity covers the SDK's and the image's inputs; the image's SHA-256 is
+  kept beside it because a rebuild with the same identity (the live
+  descriptor lost or unreadable, AC-15) is not proven byte-reproducible.
+  The SDK needs no digest beside them: `build-browser.mjs` only strips the
+  TypeScript type syntax with Node's `stripTypeScriptTypes`, rewrites quoted
+  `./...ts` paths to `.mjs` and keeps upstream's layout (read 2026-12-16;
+  under this design it also writes the three fixed worker stubs), so the code
+  it writes is a function of upstream's sources and of `build-browser.mjs`,
+  both hashed into the runtime input record (`build.sh` `runtime_inputs`) and
+  so into the lab build identity. The image, compiled by LLVM and Zig and
+  compressed by gzip, has no such guarantee, which is why its digest is kept.
+  The Ze build is not part of the key: the saved VM carries the Ze it
+  downloaded, in guest memory, and a resume downloads nothing, so a key on
+  `ze/build.json` would discard every pause at each night's Ze build and
+  protect nothing (AC-9's survivor).
+
+### Reviewing a lab build before it is published
+
+Today a lab change is seen before visitors see it: the image is built, copied
+into `../gh-pages/assets/router-lab/` and opened through
+`website/serve-website.sh`, the review server Thomas runs on the canonical
+website checkout. Under this design a change to the launcher, the image recipe
+or the emulator reaches visitors the night after it lands on main, so the same
+look must be possible before it lands. It is made from mechanisms that exist,
+with one word added:
+
+- The lab build is made from the working tree as today
+  (`bash third_party/unkernel/build-image.sh <dir>`, which calls `build.sh`
+  for a new directory), and the router lab publication step writes its
+  `router-lab/` directory into `../gh-pages/tmp/nightly/`, the output
+  directory it takes in the workflow too. `tmp/` of the website checkout is
+  the artifact's own ignored directory: never published, skipped by the
+  publication receipt and the checks, and the place where the fleet
+  demonstration is already reviewed (`docs/contributing/gh-pages.md`, "Render
+  the fleet demonstration"). Beside it, `tmp/nightly/ze/` holds the live
+  nightly's `ze/` files, copied by the same carry-forward script the workflow
+  runs for a project it does not rebuild; a review of a Ze change instead
+  runs the Ze publication step on a local preview bundle.
+- `website/serve-website.sh` serves `../gh-pages` on `ZE_PREVIEW_PORT` (8444)
+  as today and, with the same certificate, `../gh-pages/tmp/nightly/` on the
+  next port (8445), answering with `access-control-allow-origin: *` and no
+  COOP or COEP header, as Pages answers. It prints both addresses. Another
+  port is another origin, so the review exercises the cross-origin SDK
+  import, the Blob worker stubs and the CORS fetches as visitors meet them.
+  This is a second listener the script always starts, not an option.
+- The homepage learns the nightly base from the start card, where the site
+  build renders the one Go declaration. A review render names another one:
+  `./le --name session site build producer <homepage producer> nightly
+  https://<host>:8445/`. The `nightly` word exists only on
+  `site build producer`; a full `./le site build` always renders the declared
+  address. A producer render already voids whole-build provenance, so
+  `./le site record` refuses it (`docs/contributing/gh-pages.md`, "Record and
+  confirm reviewed publication bytes"), and `./le site check` refuses an
+  artifact whose homepage names any other nightly base, naming the full build
+  that restores it, as it refuses a trial looking-glass recording
+  (`website/AI.md`, "Looking glass replay").
+- The guest's mapped host name routes to the same base, so the launcher
+  downloads Ze from the review origin too.
+
+Thomas then opens `https://<host>:8444/`, accepts the certificate of the
+second address once as he does the first, and starts the lab. A query
+parameter on the page would need no le word, but it lets any visitor point the
+homepage at an origin whose script then runs as the website; a base the page
+derives from its own address when it is not `ze-software.net` is a branch
+production never takes (Alternatives set aside).
 
 ## Required Reading
 
@@ -101,39 +326,69 @@ fails keeps its previous files by copying them from the live site.
 - [ ] `ai/doors/system.md` - the platform door
   → Constraint: nothing here touches `pkg/`, plugins or the command registry; the only outside parties are website visitors and people who download the nightly by hand
 - [ ] `third_party/unkernel/README.md` - how the lab image is built, refreshed and published
-  → Decision: the image is a kernel plus two concatenated initramfs archives, the clean base and a Ze payload (`build-image.sh`); this spec removes the Ze payload archive and keeps the base
-  → Constraint: the runtime (kernel, base, SDK) is rebuilt only when its recorded inputs change (`build.sh --runtime-inputs`); adding BusyBox applets changes `build-guest.sh`, so the next image build needs a fresh build directory once
-  → Constraint: the README documents "Refresh Ze after a checkout change" and the startup log; both sections become wrong and are rewritten in the same work
+  → Decision: the image is a kernel plus two concatenated initramfs archives, the clean base and a Ze payload (`build-image.sh`); this spec removes Ze and the configs from the payload, keeps the base and the launcher, and publishes the image with the SDK on the nightly site
+  → Constraint: the runtime (kernel, base, SDK) is rebuilt only when its recorded inputs change (`build.sh --runtime-inputs`); adding BusyBox applets changes `build-guest.sh`, so it changes the runtime input record and the lab build identity, and the next image build needs a fresh build directory
+  → Constraint: the README documents "Refresh Ze after a checkout change", "Update the homepage image" and the startup log; all three become wrong and are rewritten in the same work
+  → Constraint: the "Build machine" section is the toolchain a CI runner must install for an image build: LLVM 22.1.8 with Clang, LLD, the WebAssembly target, development libraries and CMake files; Zig 0.16.x; Binaryen 133; Node.js 24 or later; the C/C++ build tools, CMake, Ninja, GNU Make, bc, flex, bison, m4, Perl, Python 3, curl, patch, tar with gzip, bzip2 and xz. Go is needed only by `build-ze.sh`, which this spec deletes
 - [ ] `docs/contributing/preview-artifacts.md` - the preview producer
   → Decision: `./le build preview run output <dir>` already builds static Linux amd64 and arm64 daemons with the default feature tags and the patched Go toolchain, and writes per-architecture binaries and archives, `manifest.json` and `SHA256SUMS`; `./le build preview check path <dir>` checks the bundle. The nightly reuses both and builds nothing of its own
-  → Constraint: the page says "A prepared preview must stay labeled preview until the owner authorizes the separate publication step". Thomas's ruling above is that authorization for this rolling publication; the page gains a section on it
+  → Constraint: the page says "A prepared preview must stay labeled preview until the owner authorizes the separate publication step". The agent reads Thomas's opening request ("a nightly build of the code ... always under the same name in our CI/CD", Goal) as the publication authorization the page reserves for this rolling build; that reading is the agent's, to be confirmed when the design is presented ("What approving this design also confirms, and what it trusts", Design presentation). The page gains a section on the publication
   → Constraint: file names carry the preview version (`ze-preview-<commit12>-<digest12>-linux-<arch>`, `previewVersion`), so the fixed names are copies made by the publication step, never a change to the preview bundle
 - [ ] `docs/architecture/testing/ci-workflows.md` - where every CI job runs
-  → Constraint: every workflow is listed with its trigger; the nightly runs in another repository, so the page gains a row naming it
+  → Constraint: every workflow is listed with its trigger; the nightly runs in another repository, so the page gains a row naming it and both of its projects
 - [ ] `website/AI.md` - the homepage design page, which holds the router lab's design rows
-  → Constraint: the start card shows the download estimate per component before boot; the Ze component moves from a static figure to one read from the nightly site
-- [ ] `ai/META-DECISIONS-SITUATIONAL.md`, "Website design" - lab artifacts regenerated only on explicit demand, replaced rather than accumulated; CI does not generate the website
-  → Constraint: the nightly workflow publishes Ze builds to another repository's Pages site; it generates no page of the website. The image itself stays an explicit-demand artifact
+  → Constraint: the "Owner rulings" row on the start card (the estimated first-launch download before Start lab, its components in a horizontal stacked bar with a legend, the kernel and compressed filesystem under a VM image subtotal, two-decimal MB, the displayed amounts added for the subtotals and the total, the published browser SDK and terminal assets included; pinned by `TestHomeRouterLabDownloadSize`) must hold. The terminal asset sizes (xterm) stay build-time; the image, SDK and Ze rows come from the two `build.json` files at page load, and the rounding and the sums run once, in the page script
+  → Constraint: "the build never reaches the network" (the facts snapshot and release data paragraphs): the build cannot know the nightly's sizes, so it renders the raw terminal asset bytes and the nightly base URL, and the page fills the rest
+  → Constraint: the start card prose under "Owner rulings" ("The start card measures the first-launch download from the staged image and browser assets ...", and "Start lab loads the local browser SDK, ...") and the "Reviewing a page while you edit it" sentence "It reuses the staged image and SDK in `assets/router-lab/`." become wrong and are rewritten in the same work; the rewrite follows from Thomas's choice of 2026-12-16 and the main session's SDK decision, so it is decided (Documents departed from, item 2)
+  → Constraint: owner rulings rules 3 and 4: `TestHomeRouterLabDownloadSize` pins the start card ruling and changes under this design while the ruling itself holds, so the change is Thomas's to see; it is presented under "A pinned test that changes" (Design presentation), not as a departure, and judged by `ze-test-judge` before it lands
+- [ ] `ai/META-DECISIONS-SITUATIONAL.md`, "Website design" - lab artifacts regenerated only on explicit demand, replaced rather than accumulated; CI does not generate the website; a changing website value lives in one JSON file rendered by JavaScript
+  → Constraint: the nightly workflow generates no page of the website, and the website is still generated on request
+  → Decision: the nightly workflow rebuilds the lab image when its recorded inputs change on main. That departs from "regenerated only on explicit demand" for the image and the SDK built with it (Documents departed from). The website's `assets/router-lab/` then holds nothing of the emulator; the page and `router-lab.js` stay explicit-demand, and no image accumulates in any git history
+  → Constraint: the start card's image, SDK and Ze sizes live in one JSON file each, the nightly's `build.json`, and the page renders them with JavaScript; the build holds no copy, so its fallback text says the size is being read, never a number. That departs from the rule's "a page keeps only the last build's value as fallback text inside the marked element": the build never reaches the network, so it has no last value to keep (Documents departed from, item 3). The terminal asset sizes are rendered into the HTML at build time and held in no JSON file, as today's start card already does for every browser asset; that departs from the same rule's "download artifacts and their sizes ... lives in exactly one JSON file" and is presented in the same item
+- [ ] `ai/META-DECISIONS-SITUATIONAL.md`, "Third-party dependencies and licensing" - a change Ze makes to third-party code it carries is released under that code's licence
+  → Constraint: the Ze patch to the emulator SDK (A-3) is MIT, like the SDK, and is kept as a patch applied by `build.sh`, as `guest-busybox.patch` is. The worker-start rewrite is done by Ze's own `build-browser.mjs` at build time, as its `.ts`-to-`.mjs` rewrite already is, and the SDK it writes stays under the SDK's MIT licence, published with its `LICENSE-MIT`
 - [ ] `third_party/unkernel/upstream/.agents/js.md`, "Network" - the emulator's guest network
-  → Constraint: `fetchRoutes` answers plain HTTP on port 80 to a mapped name with the browser's `fetch()`; other ports on that name go to the relay and are refused without one. The guest therefore downloads over `http://` from a mapped name, never `https://`
-  → Constraint: "one that compresses must expose Content-Encoding (... unseen, the decoded body goes out with the encoded length)". GitHub Pages sends no `Access-Control-Expose-Headers` (checked 2026-12-15 on ze-software.net), so every file the guest downloads must be one Pages does not compress: gzip archives and short text only
-  → Constraint: the wisp backend is always built under the routes; with an empty server list a connection to an unmapped name must be refused promptly, which A-3 validates
+  → Constraint: `fetchRoutes` answers plain HTTP on port 80 to a mapped name with the browser's `fetch()`; other ports on that name go to the inner backend and are refused without one. The guest therefore downloads over `http://` from a mapped name, never `https://`
+  → Constraint: "one that compresses must expose Content-Encoding (... unseen, the decoded body goes out with the encoded length)". GitHub Pages sends no `Access-Control-Expose-Headers` and compresses many answers, deciding by type and size (`docs/contributing/gh-pages.md`, Facts), and `fetchRoutes` takes the `Content-Length` it sends the guest from the browser's response whenever that response shows no `content-encoding` (`third_party/unkernel/README.md`, Facts, the `fetchRoutes` framing row)
+  → Decision: the Ze patch to the SDK (A-3) also makes `fetchRoutes` answer every HTTP/1.1 request that has a body with `Transfer-Encoding: chunked`, never with a `Content-Length` from the browser's response, and end an HTTP/1.0 answer by closing the connection; BusyBox `wget` sends HTTP/1.1 and reads chunked answers (`third_party/unkernel/README.md`, Facts, the `wget` row), so the guest receives every file whole whatever Pages compresses, and no published file needs to be one Pages leaves uncompressed (A-1)
+  → Constraint: "In a browser the target's CORS must allow those four headers" (Range, If-Range, If-Modified-Since, If-None-Match, the only guest headers a string route forwards: `third_party/unkernel/README.md`, Facts). Pages answers no CORS preflight for them, so the launcher's downloads send none of the four: no resumed or conditional download (`wget -c` is never used)
+  → Constraint: the wisp backend is built under the routes whatever the server list, and with an empty list a connection to an unmapped name waits 10 seconds before it is refused (`third_party/unkernel/README.md`, Facts, the `buildNet` and `connectWs` rows; A-3), so the page's network spec must give no inner backend at all
+  → Constraint: `fetchRoutes` maps the nightly host name to 198.51.100.1, from a range fixed in the SDK (`third_party/unkernel/README.md`, Facts); Ze2 announces 198.51.100.0/24 in the lab, and why that overlap is harmless is R-14
+- [ ] `third_party/unkernel/upstream/js/web/worker.ts` `spawnWebWorker` and `inlineWorkerUrl`, `web/cpu.ts` `spawnWebCpu` and `inlineCpuUrl`, `web/wasi.ts` `spawnWebWasi` and `inlineWasiUrl`, `upstream/build.config.ts` `WORKERS`, `third_party/unkernel/build-browser.mjs` - how the SDK starts its workers
+  → Constraint: the kernel worker is `new Worker(new URL("./web-worker-entry.ts", import.meta.url), { type: "module", name: "unkernel" })`, and the CPU and WASI workers the same way (`third_party/unkernel/README.md`, Facts). Loaded from the nightly site, that URL is cross-origin to the page, and the HTML Standard fetches a dedicated Worker's top-level script in "same-origin" mode, which Fetch answers with a network error (`third_party/unkernel/README.md`, Facts, the HTML Standard row)
+  → Decision: upstream's own package already starts each of the three workers from a Blob URL through `inline...Url(code)`, in place of that one expression (`third_party/unkernel/README.md`, Facts, the `inlineWorkerUrl` row). Ze's `build-browser.mjs`, which keeps upstream's layout with no bundler, puts a one-line stub there that imports the entry module's absolute URL, so the SDK moves to the nightly site with the image ("One lab build, SDK and image together", A-14)
+- [ ] `third_party/unkernel/upstream/js/core/load.ts` `fetchOk` and `loadKernelModule`, `core/worker-host.ts` `toWorkerSource`
+  → Constraint: the page's kernel URL is passed to the worker as an absolute href, and the worker fetches it with `fetch(url, { cache: "no-cache", signal })` (`third_party/unkernel/README.md`, Facts): CORS mode and `same-origin` credentials by default, so a cross-origin request carries no credentials and Pages' `access-control-allow-origin: *` admits it. Under COEP `require-corp`, which `website/serve-website.sh` and the router lab browser test set, a CORS-mode response needs no `Cross-Origin-Resource-Policy` header. The kernel is compiled while it streams, and a compressed answer is decoded by the browser
+  → Constraint: `cache: "no-cache"` revalidates every boot, so the image URL needs no `?v=` query: the build directory gives each build's image its own URL, and the paused-lab key is the lab build identity with the image's SHA-256 ("One lab build, SDK and image together")
+- [ ] `website/assets/js/router-lab.js` pause and resume (`snapshotVersion`, `savedSnapshot`, `hasSavedSnapshot`, `pauseLab`, `boot`)
+  → Constraint: the key is computed once at load from `data-image-sha256`, the CPU count and the memory; the page offers Resume only when the stored key equals it, and a resume boots the SDK and image the page names now with the saved VM. With the SDK and the image from the nightly, the key is computed after `router-lab/build.json` is read, from the lab build identity and the image's SHA-256 with the CPU count and memory, and Resume is offered only once that descriptor has been read
+- [ ] `website/serve-website.sh`, `docs/contributing/gh-pages.md` "Render the fleet demonstration" and "Record and confirm reviewed publication bytes", `website/AI.md` "Reviewing a page while you edit it" and "Looking glass replay"
+  → Decision: the review of an unpublished lab build reuses the canonical checkout's unpublished `tmp/`, the review server, the producer review render and the trial refusal of `./le site check` ("Reviewing a lab build before it is published")
 
 **Key insights:**
 - The guest has a network only when the page asks for one; today it boots without.
-- GitHub Release downloads carry no CORS header (checked 2026-12-15), so the browser cannot fetch them; Pages sends `access-control-allow-origin: *`.
+- GitHub Release downloads carry no CORS header, so the browser cannot fetch them; Pages sends `access-control-allow-origin: *` (`docs/contributing/gh-pages.md`, Facts).
 - The guest's BusyBox has no downloader, no `tar`, no `gunzip`, no `sha256sum`.
 - The preview producer already makes exactly the binaries the nightly needs.
+- A Worker's own script must come from the page's origin, but a Blob URL the page makes is of the page's origin, and the module it imports may come from any origin that answers CORS; so the SDK, like the image, may be served from the nightly site.
+- Built and published together, the SDK and the image cannot disagree, so no runtime identity check is needed; the runtime input record plus the image recipe and launcher only decide when to rebuild.
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `third_party/unkernel/build-image.sh` - builds the Ze payload (binary, licence, `ze-lab` launcher, two configs derived from `examples/quickstart/r1.conf` and `r2.conf` by an embedded Python transform), appends it as a second cpio to the base, gzips, bundles with the kernel into `dist/unkernel.wasm`, refuses an image over 100 MiB, writes `dist/image-sizes.json` with `sha256`, `imageBytes`, `kernelBytes`, `filesystemBytes`, `baseArchiveBytes`, `zeBytes`, `configBytes`
+- [ ] `third_party/unkernel/build.sh` - `runtime_inputs` hashes `SHA256SUMS`, `build.sh`, `build-kernel.sh`, `build-guest.sh`, `build-browser.mjs`, `guest-busybox.patch` and every tracked or untracked upstream source; `--runtime-inputs` prints that record; a build refuses an existing directory, builds the patched LLD, the kernel, the guest and the SDK, and writes `runtime-inputs.sha256` beside `dist/`
+- [ ] `third_party/unkernel/build-browser.mjs` - strips the upstream TypeScript into `.mjs` files in upstream's layout, rewriting quoted `./...ts` paths to `.mjs` (the worker starts' `new URL("./<entry>.ts", import.meta.url)` included, which it otherwise leaves in place), and copies upstream's bundle `unkernel.wasm` into the output
+- [ ] `third_party/unkernel/build-image.sh` - builds the Ze payload (binary, licence, `ze-lab` launcher, two configs derived from `examples/quickstart/r1.conf` and `r2.conf` by an embedded Python transform), appends it as a second cpio to the base, gzips, bundles with the kernel into `dist/unkernel.wasm`, refuses an image over 100 MiB, writes `dist/image-sizes.json` with `sha256`, `imageBytes`, `kernelBytes`, `filesystemBytes`, `baseArchiveBytes`, `zeBytes`, `configBytes`; it checks the runtime input record before and after
 - [ ] `third_party/unkernel/build-ze.sh` - compiles Ze for linux/arm64 `GOARM64=v8.0` with `ze_core,ze_distro` plus every feature gate, patched GOROOT, `-s -w`, `-buildvcs=true`, date-based version
-- [ ] `third_party/unkernel/build-guest.sh` - BusyBox `allnoconfig` plus an explicit applet list; it has `UDHCPC` and `IP` but no `WGET`, `TAR`, `GUNZIP` or `SHA256SUM`
+- [ ] `third_party/unkernel/build-guest.sh` - BusyBox `allnoconfig` plus an explicit applet list; it has `UDHCPC` and `IP` but no `WGET`, `TAR`, `GUNZIP` or `SHA256SUM`; it appends a static `strace` to the base archive
 - [ ] `third_party/unkernel/ze-lab.sh` - the guest launcher: under a lock, starts Ze1, follows its log until the readiness file appears, then Ze2; logs each command with a UTC timestamp to the startup log; `running_router` checks the exact argv `/usr/bin/ze start /etc/ze-lab/<router>/ze.conf`
-- [ ] `website/assets/js/router-lab.js` - `boot()` calls the SDK's `createKernel` with worker, CPUs, memory, the kernel URL keyed by the image digest, and no `net`; pause saves a snapshot keyed by image digest, CPU count and memory
-- [ ] `internal/le/site/home.go` - `homeRouterLabDownload` reads the staged image and `image-sizes.json`, refuses a manifest whose sizes do not match or whose `zeBytes` or `configBytes` is not positive, and renders the breakdown including `{ze}` and `{configs}`
+- [ ] `third_party/unkernel/upstream/js/web/worker.ts`, `web/cpu.ts`, `web/wasi.ts` - module workers from URLs relative to the starter module; each file also exports `inline...Url(code)`, which makes a `text/javascript` Blob URL of `code`, and `upstream/build.config.ts` `inlinePlugin` replaces each starter's one `new URL(...)` expression with it in upstream's package, refusing a starter that does not hold the expression exactly once
+- [ ] `third_party/unkernel/upstream/js/core/load.ts`, `core/worker-host.ts` - the worker fetches the kernel URL in CORS mode with `cache: "no-cache"`
+- [ ] `third_party/unkernel/upstream/js/core/net-wisp.ts` `connectWs`, `core/devices.ts` `buildNet`, `core/net-fetch.ts` `fetchRoutes` - with a wisp spec, `buildNet` always builds a wisp backend as `fetchRoutes`' inner backend; with no server, `connectWs` starts no socket, so only its 10 000 ms handshake timer refuses the first connection, then each call within 5 000 ms of a failure is refused at once; `fetchRoutes` with no inner backend answers a lookup of another name with ENOTFOUND and a connection with "connection refused" at once; `fetchRoutes`' `answer` writes an `HTTP/1.1` head with the `Content-Length` the browser's response shows when it shows no `content-encoding`, and chunked framing otherwise
+- [ ] `networking/wget.c` of `third_party/unkernel/busybox-1.37.0.tar.bz2` (extracted to read, not modified) `download_one_url`, `retrieve_file_data` - sends `HTTP/1.1` with `Connection: close`; reads `Transfer-Encoding: chunked` answers to the zero-size chunk and fails when the connection ends before it; with a `Content-Length` it writes exactly that many bytes and stops
+- [ ] `website/assets/js/router-lab.js` - imports the SDK from `./router-lab/web.mjs` beside the page (for boot and for the pause snapshot helpers); `boot()` calls the SDK's `createKernel` with worker, CPUs, memory, the kernel URL keyed by the image digest from `data-image-sha256`, and no `net`; without a digest it passes no kernel and the SDK falls back to its own; pause saves a snapshot keyed by image digest, CPU count and memory
+- [ ] `internal/le/site/home.go` - `homeRouterLabDownload` stats the staged image and the SDK modules and xterm assets, reads `image-sizes.json`, refuses a manifest whose sizes do not match or whose `zeBytes` or `configBytes` is not positive, rounds each component to hundredths of a megabyte, sums the displayed amounts, and renders the breakdown including `{ze}` and `{configs}`
+- [ ] `internal/le/site/browsertest/router_lab_test.go` - `TestHomepageRouterLabStartsOnClick` stages a fixture `unkernel.wasm` and `image-sizes.json` and checks the kernel URL; the local port pairing test serves the page with COOP `same-origin` and COEP `require-corp`
 - [ ] `internal/le/build/preview/preview.go` - `prepare` builds amd64 and arm64 through `compile.BuildDaemon`, inspects each binary, archives it, writes `manifest.json` (schema, channel `preview`, `published: false`, version, source identity, artifacts with SHA-256) and `SHA256SUMS` covering the artifacts and the manifest, then runs `check`
 
 **Behavior to preserve:**
@@ -142,11 +397,15 @@ fails keeps its previous files by copying them from the live site.
 - Pause and resume in the same browser
 - The preview bundle's contract, names and checks (`docs/contributing/preview-artifacts.md`)
 - The image's 100 MiB refusal and its recorded SHA-256
+- The emulator's workers start under the page's own origin and the page's COOP and COEP, so the guest keeps its shared memory and CPUs
+- The start card's owner ruling (website/AI.md, "Owner rulings", first row)
 
 **Behavior to change:**
 - Ze and the lab configs leave the image; the launcher downloads them
-- The page gives the guest one mapped host name
-- The download estimate reads Ze's size from the nightly site at runtime
+- The page gives the guest one mapped host name and no other network
+- The image and the SDK leave the website: the nightly workflow builds both from one commit when their inputs change and publishes them in one directory of the nightly site, and the browser loads both from there
+- The SDK's workers start from Blob stubs that import their entry modules cross-origin
+- The start card reads the image's, the SDK's and Ze's sizes from the nightly site at page load; the build measures only the terminal assets
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -154,9 +413,19 @@ fails keeps its previous files by copying them from the live site.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Preview producer and checker | `internal/le/build/preview/preview.go` `prepare`; `docs/contributing/preview-artifacts.md` | Builds and checks amd64 and arm64 Linux daemons with checksums and a manifest | extends: the nightly workflow runs it unchanged, and a new publication step copies its files under fixed names. No second build recipe |
 | Daemon compile | `internal/le/build/compile/daemon.go` `BuildDaemon` | The one recipe for a shipped daemon binary (tags from the feature manifest, toolchain, flags) | extends through the preview; `third_party/unkernel/build-ze.sh` is deleted, so the lab no longer carries its own compile recipe |
-| Lab image assembly | `third_party/unkernel/build-image.sh` | Builds Ze, derives configs, appends the Ze cpio, bundles the image, records sizes | replaces its Ze half: the image keeps the base and the launcher only; the config transform moves to the publication step |
-| Emulator guest network | `third_party/unkernel/upstream/js/core/net-fetch.ts` `fetchRoutes`; `js/core/devices.ts` net spec | Answers plain HTTP to mapped names with the browser's `fetch()` | extends: the lab page uses it with one route and no relay |
-| Homepage download estimate | `internal/le/site/home.go` `homeRouterLabDownload` | Static breakdown from the staged image and `image-sizes.json` | extends: the static part keeps kernel, filesystem and browser code; the Ze part is filled at runtime from the nightly descriptor |
+| Lab image assembly | `third_party/unkernel/build-image.sh` | Builds Ze, derives configs, appends the Ze cpio, bundles the image, records sizes | replaces its Ze half: the image keeps the base and the launcher only; the config transform moves to the Ze publication step; the size record feeds the router lab publication step instead of the website |
+| Runtime input record | `third_party/unkernel/build.sh` `runtime_inputs` (`--runtime-inputs`); `build-image.sh` `check_runtime_inputs` | Fingerprints the runtime sources and recipes, and refuses an image build on a stale runtime | extends: the lab input record adds the image recipe and the launcher to it, and its SHA-256, the lab build identity, decides the rebuild and names the build directory; no runtime check compares an SDK with an image |
+| SDK worker start | `third_party/unkernel/upstream/js/web/worker.ts` `spawnWebWorker`, `web/cpu.ts` `spawnWebCpu`, `web/wasi.ts` `spawnWebWasi` | Starts module workers from files beside the starter module | extends: unchanged upstream source; Ze's `build-browser.mjs` fills the one expression with a Blob stub at build time |
+| Upstream's inline worker start | `third_party/unkernel/upstream/js/web/worker.ts` `inlineWorkerUrl`, `web/cpu.ts` `inlineCpuUrl`, `web/wasi.ts` `inlineWasiUrl`; `upstream/build.config.ts` `WORKERS`, `inlinePlugin` | Upstream's package starts each worker from a Blob URL of its bundled code, put in place of the starter's one `new URL(...)` expression | extends: the same functions and the same place, given a one-line stub that imports the entry module's absolute URL in place of bundled code, so no bundler enters Ze's build |
+| SDK build | `third_party/unkernel/build-browser.mjs` | Strips types into `.mjs` files in upstream's layout and copies upstream's bundled kernel | extends: also rewrites the three worker starts; no longer copies upstream's bundled kernel, since the page always passes the lab image |
+| SDK kernel download | `third_party/unkernel/upstream/js/core/load.ts` `fetchOk`, `loadKernelModule` | Fetches the kernel URL in CORS mode, revalidated, compiled while streaming | extends: the unchanged code fetches the image from the nightly site, where the SDK itself now lives |
+| Emulator guest network | `third_party/unkernel/upstream/js/core/net-fetch.ts` `fetchRoutes`; `js/core/devices.ts` `buildNet` | Answers plain HTTP to mapped names with the browser's `fetch()`; other names go to the wisp backend | extends: the lab page uses it with one route; a Ze patch makes a wisp spec with no server build no inner backend, so other names are refused at once (A-3), and frames every HTTP/1.1 answer with a body with the chunked writer `fetchRoutes` already has, never with a length from the browser's response (A-1) |
+| Homepage download estimate | `internal/le/site/home.go` `homeRouterLabDownload` | Static breakdown from the staged image and `image-sizes.json` | replaces its image and SDK half: the build measures the terminal assets and renders their bytes and the nightly base URL; the page script reads both `build.json` files, rounds and sums every row, and draws the bar |
+| Lab snapshot key | `website/assets/js/router-lab.js` `snapshotVersion` | Image digest, CPU count and memory | extends: the key becomes the lab build identity and the image's SHA-256, both from `router-lab/build.json`, with the CPU count and memory, so a saved VM resumes only on the SDK and image that saved it |
+| Website review server | `website/serve-website.sh` | Serves `../gh-pages` over HTTPS with COOP and COEP on `ZE_PREVIEW_PORT`, with a fresh self-signed certificate | extends: a second listener on the next port serves `../gh-pages/tmp/nightly/` with only `access-control-allow-origin: *`, the review's nightly origin |
+| Unpublished review files in the website checkout | `../gh-pages/tmp/` (`internal/le/site/artifactignore.go`); the fleet demonstration's `tmp/fleet-demo/` | The artifact's ignored directory: never published, skipped by the receipt and the checks, reviewed through the review server | extends: the router lab publication step writes a review lab build into `tmp/nightly/` |
+| Producer review render | `./le site build producer` (`internal/le/site/buildproducer.go` `buildProducers`); provenance voided by a partial render (`publicationPartial`) | Renders one producer's pages from the working tree over the full artifact; a partial render cannot be recorded for publication | extends: the `nightly <url>` word names the review's nightly base for that render only |
+| Trial refusal in the site check | `./le site check` `checkLGReplay` (`internal/le/site/lgreplay_check.go`) | Refuses an artifact whose looking-glass replay is a trial recording, naming the command that fixes it | extends: the same check refuses a homepage that names a nightly base other than the declared one, naming the full build |
 | Preview CI workflow | `.github/workflows/preview.yml` | Manual run, Actions artifact, read-only token | does not apply: it stays as it is; the nightly workflow lives in `ze-software/nightly` because Pages deploys only the repository the workflow runs in |
 | Release nightly channel | `plan/release/delivery/spec-release-distribution.md`, "Nightly Entry Point" | Designed signed, immutable, dated nightly releases | does not apply: a different product (signed release channel); this spec publishes an unsigned rolling development build and names it so |
 
@@ -164,59 +433,207 @@ fails keeps its previous files by copying them from the live site.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/contributing/preview-artifacts.md` | Preparing a Ze preview | the preview producer the nightly reuses | "A prepared preview must stay labeled preview until the owner authorizes the separate publication step" | agrees | Thomas authorized this rolling publication; the published descriptor keeps the preview version and channel, and the page gains a section describing the publication |
+| `docs/contributing/preview-artifacts.md` | Preparing a Ze preview | the preview producer the nightly reuses | "A prepared preview must stay labeled preview until the owner authorizes the separate publication step" | agrees | The agent reads Thomas's opening request ("a nightly build of the code ... always under the same name in our CI/CD", Goal) as the publication authorization this sentence reserves to the owner; the reading is the agent's and is confirmed when the design is presented. The published descriptor keeps the preview version and channel, and the page gains a section describing the publication |
+| `website/AI.md` | Owner rulings | the start card's owner ruling the design must keep | "Before a visitor chooses Start lab, show the estimated total download for the first launch." | agrees | Every part of the row holds: the stacked bar and legend, the kernel and compressed filesystem under the VM image subtotal, two-decimal MB with the displayed amounts summed, the SDK and terminal assets included. The first launch now also downloads Ze's arm64 archive and the lab configs, so those join the estimate as rows. The image, SDK and Ze rows are read from the nightly at page load; while they cannot be read the card says the size is unavailable, never zero, and the lab cannot start then either. The pinned test `TestHomeRouterLabDownloadSize` changes (it stops staging an image, an SDK and `image-sizes.json`, and pins the build-time half: the terminal asset bytes, the nightly base URL and the marked rows the page fills), and the new browser test `TestRouterLabDownloadSizeFromNightly` pins the page-load half; the ruling row's test column gains it. Owner rulings rules 3 and 4 make that change Thomas's to see, so it is presented to him ("A pinned test that changes", Design presentation) and judged by `ze-test-judge`; it is not a departure, because the ruling it pins holds word for word |
+| `website/AI.md` | Owner rulings | the start card prose under the rulings table (not a ruling row) | "The start card measures the first-launch download from the staged image and browser assets." | departs | Neither the image nor the SDK is staged on the website any more. The prose is rewritten in the same work: the build measures the terminal assets, and the image's, the SDK's and Ze's sizes come from the nightly descriptors at page load, and the image's URL is versioned by its build directory. This follows from Thomas's choice of 2026-12-16 ("if the nightly can hold all generated artifact - fabulous!") and the main session's decision to publish the SDK with the image, so it is decided and recorded (Documents departed from, item 2) |
+| `website/AI.md` | Owner rulings | the start card prose under the rulings table (not a ruling row) | "Start lab loads the local browser SDK, boots Linux in a worker, starts the two Ze processes in the guest and opens Ze1’s CLI when Ze1 is ready." | departs | Start lab loads the browser SDK and the image of the build directory the nightly's `router-lab/build.json` names, not a local SDK; the rest of the sentence holds. Rewritten in the same work; decided for the same reason as the row above (Documents departed from, item 2) |
+| `website/AI.md` | Reviewing a page while you edit it | the producer review render | "It reuses the staged image and SDK in `assets/router-lab/`." | departs | The artifact stages no image and no SDK any more; the review render shows the lab of the nightly the start card names, the published one or, with the `nightly <url>` word, a review build under `tmp/nightly/` ("Reviewing a lab build before it is published"). Rewritten in the same work; decided for the same reason as the rows above (Documents departed from, item 2) |
+| `ai/META-DECISIONS-SITUATIONAL.md` | Website design | the rule on lab artifacts | "regenerated only on explicit demand, never because the website updates" | departs | The nightly workflow rebuilds the lab image and the SDK with it when their recorded inputs change on main, without anyone asking for it. The website's `assets/router-lab/` holds nothing of the emulator any more; the page and its script stay explicit-demand, and neither the image nor the SDK enters a git history. Presented under Documents departed from |
+| `ai/META-DECISIONS-SITUATIONAL.md` | Website design | the rule on lab artifact history | "it must replace the previous built artifact rather than accumulating large binary history in the git repository" | agrees | The image and the SDK live in a Pages deployment, which writes no git history (`docs/contributing/gh-pages.md`, Facts; the part about commits is unverified and settles on the first deployments); the nightly keeps one build, and the cleanup removes the old image from the website branch's history |
+| `ai/META-DECISIONS-SITUATIONAL.md` | Website design | the rule on CI and the website | "CI does not generate the website." | agrees | The nightly workflow builds Ze and the lab image for the nightly site; it generates no page of the website, which is still generated on request |
+| `ai/META-DECISIONS-SITUATIONAL.md` | Website design | the rule on changing values | "Every website value that changes over time (counts, percentages, release versions, download artifacts and their sizes) lives in exactly one JSON file, and pages render it with JavaScript. Site-wide values live in `data/site-facts.json`; RFC completion data lives in one file per RFC and one per profile under `data/rfc/`. Updating that file updates every page that shows the value; a page keeps only the last build's value as fallback text inside the marked element, never a copy of its own." | departs | Two parts depart. The image's, the SDK's and Ze's sizes live once, in the nightly's `build.json` files, and the page renders them with JavaScript, which holds; but the build never reaches the network, so it has no last value of them to keep, and the marked elements' fallback text says the size is being read instead of the last build's value. The terminal asset sizes (xterm) are download artifact sizes too; they are rendered into the HTML at build time and held in no JSON file, as today's start card already does for every browser asset, so they depart from "lives in exactly one JSON file, and pages render it with JavaScript". Presented under Documents departed from, item 3, with the alternative that keeps the rule for the terminal rows |
+| `third_party/unkernel/upstream/.agents/js.md` | Network (`js/core/net.ts`, `net-wisp.ts`, `js/node/net.ts`) | the guest network the launcher downloads through | "In a browser the target's CORS must allow those four headers" | agrees | The launcher sends none of the four headers, so no request needs a preflight Pages does not answer (R-11) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "The GitHub Pages response for `https://ze-software.net/` carries `access-control-allow-origin: *` and no `Access-Control-Expose-Headers`; the same page requested with `Accept-Encoding: gzip` is answered with `content-encoding: gzip`." | agrees | The page fetches the descriptors and the image cross-origin under that header (A-12). Because a compressed answer's `Content-Encoding` is not exposed, the patched `fetchRoutes` frames every answer to the guest chunked and never forwards a length from the browser's response (A-1) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "A GitHub Release asset download carries no CORS header: the `github.com/<owner>/<repo>/releases/download/<tag>/<file>` URL answers 302 to `release-assets.githubusercontent.com`, and neither that redirect nor the 200 answer carries `access-control-allow-origin`, even when the request sends an `Origin` header." | agrees | Why a rolling GitHub Release is set aside (Alternatives set aside): the browser cannot fetch it for the guest |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "Before the first Pages deployment of `ze-software/nightly`, its custom domain `nightly.ze-software.net` answers plain HTTP with 404 and HTTPS with GitHub's default certificate (subject `*.github.io`, carrying no name for the custom domain), so an HTTPS client refuses the connection." | agrees | No page may point at the nightly address before the first deployment and the issued certificate (A-13, Implementation step 5) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "GitHub issues a Pages custom domain's own HTTPS certificate only after the repository's first Pages deployment." | agrees | Unverified; A-13 rests on it and the first deployment settles it. Quoted under Choices for Thomas, C-2 |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "With a `wisp` backend spec, `buildNet` always builds the wisp backend from the spec's server list and, when the spec has routes, passes it to `fetchRoutes` as the inner backend; no field of the spec leaves the inner backend out, whatever the server list holds." | agrees | The reason for the Ze patch to the SDK (A-3): a wisp spec with no server builds no inner backend |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`connectWs` with zero server URLs opens no WebSocket: its `pending` count starts at 0, so only the `HANDSHAKE_TIMEOUT_MS` (10000 ms) timer fails the first connection, and every call within `RETRY_MS` (5000 ms) after that failure is refused at once with "wisp server unavailable"." | agrees | Without the patch, AC-8's one-second refusal fails for the first connection (A-3) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "A string route of `fetchRoutes` forwards only the guest's Range, If-Range, If-Modified-Since and If-None-Match request headers to `fetch()`." | agrees | The launcher sends none of them (R-11) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`fetchRoutes` resolves its routed host names to 198.51.100.1 upward, in route order, from the module constant `ROUTE_BASE` (198.51.100.0/24, at most `MAX_ROUTES`, 254, routes); no option or spec field changes the range." | agrees | The nightly name resolves to 198.51.100.1 in the guest, inside the prefix Ze2 announces; R-14 says why that is harmless and keeps the range unpatched |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`fetchRoutes` with no inner backend answers a lookup of a name it does not route with ENOTFOUND, and a connection to an address it does not route with "connection refused", without waiting on any timer." | agrees | What the patched SDK gives AC-8 |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`spawnWebWorker` starts the kernel worker with `new Worker(new URL("./web-worker-entry.ts", import.meta.url), { type: "module", name: "unkernel" })`, and `spawnWebCpu` starts each CPU worker the same way from `./web-cpu-entry.ts`: each worker's script is a file beside the module that starts it." | agrees | Served from the nightly site, these worker scripts are cross-origin to the page, which is why `build-browser.mjs` starts each worker from a Blob stub instead ("One lab build, SDK and image together", A-14) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "The SDK fetches the kernel with `fetch(url, { cache: "no-cache", signal })` in `fetchOk`, which `loadKernelModule` calls for a kernel URL; it passes no `mode` and no `credentials` option." | agrees | The image is fetched cross-origin with no credentials and revalidated each boot, so its URL needs no `?v=` query beside its build directory (A-12, AC-16) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "A dedicated Worker's top-level script is fetched with request mode "same-origin", and Fetch answers a same-origin-mode request for a URL of another origin with a network error; the worker's script is then null, "run a worker" fires `error` at the Worker, and the worker never runs. Modules that a module worker's script imports are fetched in "cors" mode." | agrees | No worker's top-level script is a file of the nightly site: each is a Blob stub of the page's origin, and the entry module it imports is fetched in "cors" mode, as the row's last sentence allows (A-14) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`inlineWorkerUrl`, `inlineCpuUrl` and `inlineWasiUrl` each take a worker's code as a string and return the URL of a Blob of that code with type `text/javascript`. `spawnWebWorker`, `spawnWebCpu` and `spawnWebWasi` each hold one `new URL("./<entry>.ts", import.meta.url)` expression, which upstream's package build replaces with the matching function applied to the bundled entry's code, and which Ze's `build-browser.mjs` leaves in place, rewriting only `.ts` to `.mjs`." | agrees | `build-browser.mjs` fills the same expression in the same three starters with the same functions, given a one-line stub instead of bundled code; the WASI starter is rewritten too, so no worker start is left that would fail cross-origin |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "Under COEP `require-corp`, a response to a CORS-mode request needs no `Cross-Origin-Resource-Policy` header. A `fetch()` of a URL string with no `mode` or `credentials` option is a CORS-mode request whose credentials mode is "same-origin", and a response carrying `access-control-allow-origin: *` passes its CORS check." | agrees | The image, both descriptors, the SDK modules and the guest's downloads all come from Pages, which sends `access-control-allow-origin: *` and no CORP header; the page keeps COOP `same-origin` and COEP `require-corp` (A-12) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "A module Worker started from a Blob URL that a page or a worker created is same-origin with its creator, keeps its creator's embedder policy, and fetches the modules its script imports in "cors" mode, so it may import a module from another origin that answers CORS." | agrees | The kernel worker's stub is made by the page and each CPU worker's by the kernel worker, so both start, keep `require-corp`, and import their entry modules from the nightly site (A-14) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "A GitHub Pages deployment is created for one repository from an Actions artifact of that same repository, which holds the site's static files, so a workflow publishes only the Pages site of the repository it runs in." | agrees | Why the nightly workflow lives in `ze-software/nightly` and not in `ze-software/ze` (Existing Mechanisms, the preview workflow row) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "Publishing a Pages site from a GitHub Actions workflow takes the site from an uploaded artifact and needs no branch holding the built files." | agrees | The nightly repository holds only its workflow and README; the builds live in the deployment (AC-1) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "A Pages deployment from an Actions artifact replaces the whole published site and adds no commit to any branch: a file the previous artifact held and the new one lacks is no longer served." | agrees | Unverified; A-15 rests on it. Quoted under Choices for Thomas, C-3. Every run assembles every project's directory into the one artifact (R-8, AC-12), and the old build directory of `router-lab/` disappears with each new build (R-15) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "GitHub Pages answers a CORS preflight with 405 and no `Access-Control-Allow-*` header." | agrees | No request from the page or the guest may need a preflight: the guest's downloads send none of the forwarded headers (R-11), and the page's fetches and imports are plain GETs |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "GitHub Pages serves a `.mjs` file with `content-type: text/javascript; charset=utf-8` and `access-control-allow-origin: *`." | agrees | A cross-origin module import needs a JavaScript MIME type and a CORS answer; the SDK's modules on the nightly site get both |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "GitHub Pages answers a stylesheet, a `.mjs` module and a `.wasm` file alike with `cache-control: max-age=600`, an `etag` and a `last-modified` header, so a browser may reuse a file it fetched for up to ten minutes without asking again." | agrees | The reason for one build directory per lab build: under fixed names a browser could pair a new `web.mjs` with a cached old worker module for up to ten minutes ("One lab build, SDK and image together", AC-16) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "Across every commit of the website branch `gh-pages` (tip 0d6585feb0), 120 distinct blobs have been stored under `assets/router-lab/`, totalling 51,670,180 bytes; the one `unkernel.wasm` blob is 49,041,295 bytes and the two `image-sizes.json` blobs are 244 bytes each, so every other file of that directory's history totals 2,628,397 bytes." | agrees | Why the cleanup rewrites history only for `unkernel.wasm` and `image-sizes.json` and removes the SDK files by an ordinary commit (the landing row of "What Thomas asked", AC-13) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "Asked with `Accept-Encoding: gzip, br`, GitHub Pages answers a `.wasm` file, a `.mjs` module, a 6,867-byte `.json` file and a `.txt` file with `content-encoding: gzip`, and a 244-byte `.json` file and a 15-byte file served as `application/octet-stream` with no `content-encoding`; asked with no `Accept-Encoding`, it answers the same `.wasm` and `.txt` files uncompressed." | agrees | The browser receives the image and the SDK modules compressed and decodes them itself, and it decodes a guest download the same way; since Pages decides by type and by size, the design does not depend on which files it compresses: the patched `fetchRoutes` frames each answer to the guest chunked (the site layout, A-1, A-6) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`fetchRoutes` answers every guest request with an `HTTP/1.1` status line, whatever HTTP version the request named. For an answer with a body, it sends a `Content-Length` equal to the `content-length` header the browser's `Response` shows when that `Response` shows no `content-encoding`, and otherwise `Transfer-Encoding: chunked`, one chunk per read of the body and a zero-size chunk at its end. The body it writes is the one `fetch()` delivers, unchanged." | agrees | Why a compressed download could reach the guest with the encoded length on its decoded body, and the chunked writer the Ze patch makes the only framing of an HTTP/1.1 answer with a body (A-1, AC-19) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "BusyBox 1.37.0's `wget` sends its request as `HTTP/1.1` with `Connection: close`. It reads an answer framed by `Transfer-Encoding: chunked`: each hexadecimal chunk size, that many bytes, then the next size, until a zero-size chunk, and it exits with "error getting response" when the connection ends before that chunk; it refuses any other transfer coding. With a `Content-Length` and no chunked framing it writes exactly that many bytes and stops, and exits with "connection closed prematurely" only when the connection ends sooner. No configuration option leaves the chunked reading out." | agrees | The guest's downloader reads the chunked answers the patched `fetchRoutes` sends, and a cut connection fails the download rather than leaving a short file; with the unpatched framing a too-small `Content-Length` would end the download short with no error, which only the checksum would catch (A-1, R-5) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "A standard GitHub-hosted Linux runner of a public repository (`ubuntu-latest` and `ubuntu-24.04` on x64, `ubuntu-24.04-arm` on arm64) has 4 processors, 16 GB of memory and 14 GB of SSD storage, and each job on a GitHub-hosted runner may run for up to 6 hours. GitHub states the storage size, not the free space the runner image leaves." | agrees | The runner the nightly workflow builds on, and the limits A-5 and A-8 are judged against; the free disk is measured on the first run (A-8) |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "GitHub Pages limits a published site to 1 GB and fails a deployment that takes longer than 10 minutes; it sets a soft bandwidth limit of 100 GB a month and may answer a request with HTTP 429 under its rate limits; its soft limit of 10 builds an hour does not apply to a site published by a custom GitHub Actions workflow." | agrees | The nightly site holds one build per project, far under 1 GB, and deploys from a custom workflow once a night at most; the bandwidth is A-6 |
+| `docs/contributing/gh-pages.md` | Facts | page this spec relies on | "The website branch `gh-pages` (tip 0d6585feb0) holds 321 commits and 101,530 objects totalling 7,082,098,596 bytes uncompressed; packed in the Ze checkout they take 209,333,691 bytes, and in the separate `../gh-pages` clone, packed less tightly, 341,041,447 bytes. That clone's 1.01 GiB pack also holds the Ze `main` history." | agrees | The size of the website branch the Task states, and why each 49 MB image commit matters to every clone of the Ze repository |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "In the SDK's browser entry `web.ts` and the modules it reaches, the only URLs named relative to `import.meta.url` are the default kernel (`unkernel.wasm`), the GL renderer (`virgl.mjs`, `virgl.wasm`), the Vulkan shader translator (`kwvk-naga.wasm`) and the three worker starts; a relative kernel, initrd or distro URL is resolved against the page's `location.href`, the Vulkan translator's URL against `location.href` before `import.meta.url`, and the kernel and CPU worker entry modules state that they find nothing through `import.meta.url`." | agrees | Only the three worker starts need rewriting for the SDK to run from the nightly site; the page passes absolute kernel URLs and the lab uses no GL or Vulkan ("One lab build, SDK and image together") |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "The homepage lab image of website commit 0d6585feb0 records a 114,163,872-byte arm64 `ze` binary (`zeBytes`) inside a gzip-compressed initramfs of 39,659,921 bytes (`filesystemBytes`) that also holds the 1,985,388-byte base archive (`baseArchiveBytes`) and 2,646 bytes of lab configs (`configBytes`); the whole image is 49,041,295 bytes and its kernel 9,381,374." | agrees | Why only gzip archives are published and no raw binary (the site layout), and the sizes R-6 and A-6 rest on: the image without Ze is about the kernel plus the base, near 11 MB |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "`examples/quickstart/r1.conf` and `r2.conf`, from which `build-image.sh` derives the two lab configs, hold no `fib` block, and the derivation adds none: the only plugin endpoint either names is `bgp-rib`." | agrees | Why the overlap of the mapped address with the announced 198.51.100.0/24 is harmless today (R-14) |
+| `third_party/unkernel/README.md` | Facts | page this spec relies on | "Upstream's own package is built by obuild: the `build` script of `upstream/package.json` is `obuild`, a development dependency at `^0.4.45`." | agrees | Why upstream's bundled package is set aside: its build needs obuild and its npm dependencies, which `build-browser.mjs` exists to avoid (Alternatives set aside) |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "use the in-process adapter and verified reads" | agrees | No hook or check chain changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "store the hash of the yang we pre-compiled" | agrees | The YANG cache is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A fresh download generates the built-in YANG cache on its first build" | agrees | The YANG cache is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "follow shell key conventions" | agrees | CLI keys are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The settings a client gives feature X" | agrees | No YANG node is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`)" | agrees | No BFD or BGP schema changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes" | agrees | No BFD client grammar changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A session editor (SSH, attached console) offers adoption when it opens" | agrees | The config editor is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The adoption offer is by identity (account and origin)" | agrees | The config editor is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Adopting requires the `config set` permission" | agrees | No permission changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Only the sessions of the same user and the same origin are offered for adoption" | agrees | The config editor is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The config editor's session verbs are verb first" | agrees | No command is added or renamed |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The allow and deny source lists of a service are checked by the service itself" | agrees | No service source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists" | agrees | WireGuard is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is Ze's one named list of addresses and prefixes" | agrees | No address list is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | No commit check changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | No address list grammar changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | No rule validation changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is superseded where it refuses a blocking rule naming a group that holds `none`" | agrees | No rule validation changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Every named definition a config references by `@name` lives under `policy`" | agrees | No named definition is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group names each source of its members by the form of its entries" | agrees | Address groups are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A list may name a defined empty group alongside other members" | agrees | Address groups are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Keep `address-group` with `cidr`, `port-group` with `port`" | agrees | No policy list is renamed |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A nonempty group with no address of the table" | agrees | Firewall tables are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The longest matching prefix wins across service `allow-from` and `deny-from`" | agrees | No service list matching changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Equal-length matches on both service lists deny access" | agrees | No service list matching changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A management access change that would lock out the committing session" | agrees | No commit behaviour changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | Startup pruning is untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Investigate chained set lookups and XFRM marks" | agrees | IPsec policies are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group has at most one membership source" | agrees | Address groups are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | Address groups are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | Address groups are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | Address groups are untouched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is narrowed under the Linux `nf_tables` limit" | agrees | Address groups are untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "Credit what ships" | agrees | No work is added to a shipped `ze`. The lab image is lab software: its licence and notice files are published beside it on the nightly site, as the SDK distribution carries them today, and nothing enters `ze thanks` |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "Each credit carries name, version, licence, copyright holder and the why sentence" | agrees | No credit changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "The curated list stays `website/data/dependencies.json`" | agrees | The curated list is untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "The appliance image's own contents are a spec of their own" | agrees | The lab image is not the appliance image, and the appliance is untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "The router's web interface gets no dedicated page" | agrees | The web interface is untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "The commands are spelled `ze thanks` and `ze thanks licence`" | agrees | No command changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "The traffic-usage plugin is Ze's own code" | agrees | The plugin is untouched |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "The root certificate data inside" | agrees | No credit changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "Where upstream does not state all of a licence" | agrees | No credit changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "What the licence is matters more than who holds the copyright" | agrees | No credit changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | derived | "`NOTICE` carries no per-work attribution" | agrees | `NOTICE` is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No commit verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A configuration that holds such a mismatch is refused at daemon start as well as at commit" | agrees | No data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The VPP firewall verifier, not a YANG annotation" | agrees | VPP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every data-plane selector names the plane it programs" | agrees | No selector changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Egress export chains configure next-hop rewriting through one underlying" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Within an export chain, explicit next-hop sets" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Explicit next-hop addresses in" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every automatic filter-chain member Ze inserts" | agrees | Filter chains are untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never makes" | agrees | The lab's daemons start as today; the launcher starts nothing when a download fails, which is the lab's choice, not Ze's |
+| `docs/architecture/core-design.md` | Design decisions | derived | "is superseded for the start: ze starts, that feature stays off" | agrees | No start behaviour changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | No service is reclassified |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Each plugin registers its own implied entry in `plugin { mandatory { } }`" | agrees | No plugin registration changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "ze keeps only the management plane running" | agrees | Plugin failure handling is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Keep existing plugin failure handling. This supersedes both plugin proposals" | agrees | Plugin failure handling is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | The reactor is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour" | agrees | BGP is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | The firewall is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | MPLS is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Authorization is untouched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A BGP prefix-list entry may name an address group" | agrees | BGP is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "The proposed alarm defaults apply together" | agrees | The fleet interface is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "Thomas chose the following rule for Resource high at reconnect" | agrees | The fleet interface is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "When a critical alarm becomes visible again after its cause clears" | agrees | The fleet interface is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "For Force complete on a staged rollout" | agrees | The fleet interface is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "The post-release device page offers the same authorized alarm rows" | agrees | The fleet interface is untouched |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived | "Do not build the fleet interface in ze by default" | agrees | The nightly publishes the preview's default-feature daemon, which never carries `ze_fleet_ui` |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "a command that parses a config starts each declared external program in query mode" | agrees | No config parsing changes |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | No interop suite changes |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "End the historical 4.2 api-flow comparison" | agrees | No interop scenario changes |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Repair the scoped VPN helper startup race in spec #4" | agrees | No interop scenario changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
 - A schedule in `ze-software/nightly` (once a day) and a manual dispatch
-- A visitor pressing Start lab on the homepage
+- A visitor opening the homepage, then pressing Start lab
+- An explicit refresh of the website (`./le site build`), which renders the page and `router-lab.js` and carries no emulator file
+- A review of an unpublished lab build: the publication step writing into `../gh-pages/tmp/nightly/`, `./le --name session site build producer <homepage producer> nightly <url>`, and `website/serve-website.sh` ("Reviewing a lab build before it is published")
 
 ### Transformation Path
 1. Nightly workflow checks out `ze-software/ze` main (public, no token) and the pinned Go
-2. It reads the commit in the live site's `ze/build.json`; if it equals the checked-out commit it copies the live `ze/` files into the new site directory unchanged and builds nothing
+2. Ze project: it reads the commit in the live site's `ze/build.json`; if it equals the checked-out commit it copies the live `ze/` files into the new site directory unchanged and builds nothing
 3. Otherwise `./le build preview run` then `./le build preview check` produce the checked bundle
 4. The Ze publication step (a script in `third_party/unkernel/`) builds `ze/` from the bundle, as the site layout in the Task lists: fixed-name copies of both architecture archives, the lab configs archive (the two configs derived from the quickstart), `SHA256SUMS` over the published files, the preview manifest, `build.json` (commit, preview version, build date, size and SHA-256 of each file) and `index.html` generated from `build.json`
-5. The workflow regenerates the root `index.html` and `index.json` from every project's `build.json`, uploads the site directory as the Pages artifact and deploys it, only when some project's files changed
-6. On page load the lab page fetches `ze/build.json` from the nightly site to show Ze's size and version; on Start lab it boots the guest with the network route
-7. In the guest, `ze-lab start` brings up the network, downloads `SHA256SUMS`, `ze-linux-arm64.tar.gz` and `ze-lab-configs.tar.gz` over `http://` from the mapped name, verifies both archives' lines, unpacks `ze` and the configs, logs the Ze version and commit, and starts the daemons as today
+5. Router lab project: the workflow asks `build-image.sh` for main's lab input record (the runtime input record plus the SHA-256 of the image recipe and of the launcher) and reads the live `router-lab/build.json`. When the live build carries the same lab build identity, it copies the live `router-lab/` files unchanged and builds nothing
+6. Otherwise it installs the toolchain the README's "Build machine" names, builds the runtime and the SDK in a fresh directory (`build.sh`, whose `build-browser.mjs` writes the worker-start stubs) and the image (`build-image.sh`, which no longer compiles Ze), and the router lab publication step (a script in `third_party/unkernel/`) writes `router-lab/<build12>/` with the SDK modules, `unkernel-base.wasm`, the licence and notice files and `SOURCE.md`, then `build.json`, `SHA256SUMS` and `index.html`. The previous build's directory is not carried into the new deployment
+7. The workflow regenerates the root `index.html` and `index.json` from every project's `build.json`, uploads the site directory as the Pages artifact and deploys it, only when some project's files changed
+8. Site build (on request): `homeRouterLabDownload` measures the terminal assets and renders their bytes into the start card with the nightly base URL; no image and no SDK is staged or read
+9. On page load the lab page fetches `router-lab/build.json` and `ze/build.json` from the nightly site (CORS, revalidated) and fills the start card: every row rounded to hundredths of a megabyte, subtotals and total summed from the displayed amounts. On an unreadable descriptor it says so and keeps Start lab disabled. From `router-lab/build.json` it computes the paused-lab key (the lab build identity, the image's SHA-256, the CPU count and the memory) and offers Resume only when the saved VM carries that key
+10. On Start lab or Resume it fetches `router-lab/build.json` again (Resume refuses, as today, when the key no longer matches), imports `https://nightly.ze-software.net/router-lab/<build12>/web.mjs` (a CORS module fetch) and boots the guest with `createKernel`, the kernel URL `https://nightly.ze-software.net/router-lab/<build12>/unkernel-base.wasm` and the net route; a pause saves the VM under the key of the build it runs. The SDK starts its kernel worker from a Blob stub the page creates, which imports `web-worker-entry.mjs` from the nightly site; the kernel worker starts its CPU workers the same way, and fetches the image
+11. In the guest, `ze-lab start` brings up the network, downloads `SHA256SUMS`, `ze-linux-arm64.tar.gz` and `ze-lab-configs.tar.gz` over `http://` from the mapped name, verifies both archives' lines, unpacks `ze` and the configs, logs the Ze version and commit, and starts the daemons as today
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `ze-software/nightly` workflow ↔ Ze checkout | Public clone of main, then `./le` commands and the publication script | No |
-| GitHub Pages ↔ browser | HTTPS GET, `access-control-allow-origin: *`, no exposed headers | No |
-| Browser ↔ guest | `fetchRoutes` plain HTTP server on port 80 of the mapped name | No |
+| `ze-software/nightly` workflow ↔ Ze checkout | Public clone of main, then `./le` commands, `build.sh`, `build-image.sh` and the publication scripts | No |
+| GitHub Pages ↔ browser page | HTTPS GET in CORS mode, `access-control-allow-origin: *`, no exposed headers, no credentials: the descriptors, the SDK module import and the image | Code and standards read (A-12); browser proof owed |
+| Page origin ↔ SDK workers | Blob stub of the page's origin, which imports the entry module cross-origin in "cors" mode | Standards read (A-14); browser proof owed |
+| Website page script ↔ nightly SDK | `router-lab.js` calls `createKernel`, `decodeSnapshot`, `gunzipIfNeeded`, `encodeSnapshot` and `gzipBlob` of the SDK the nightly publishes | No (R-9) |
+| Browser ↔ guest | `fetchRoutes` plain HTTP server on port 80 of the mapped name, its answers framed chunked by the Ze patch | Code read (`fetchRoutes`, BusyBox `wget`); browser proof owed (AC-19) |
 
 ### Changed-Wire Census
 
-**Search evidence:** scope is the Ze checkout (Go, JavaScript, shell, Python, templ) excluding `vendor/` and `third_party/unkernel/upstream/`, plus the new `ze-software/nightly` repository; terms `image-sizes`, `zeBytes`, `configBytes`, `baseArchiveBytes`, `imageDigest`, `unkernel.wasm`, `manifest.json`, `ze-lab`. Positive control: `zeBytes` is found at its writer (`third_party/unkernel/build-image.sh`) and its one reader (`internal/le/site/home.go` `homeRouterLabDownload`). The lab page reads only the digest (`data-image-sha256`), never the size manifest.
+**Search evidence:** scope is the Ze checkout (Go, JavaScript, shell, Python, templ, Markdown) excluding `vendor/`, `third_party/unkernel/upstream/` and `.claude/worktrees/`, plus the new `ze-software/nightly` repository; terms `image-sizes`, `zeBytes`, `configBytes`, `baseArchiveBytes`, `imageDigest`, `unkernel.wasm`, `unkernel-base`, `runtime-inputs`, `manifest.json`, `ze-lab`, `router-lab/web.mjs`, `inlineWorkerUrl`, `import.meta.url` (in `build-browser.mjs` and the SDK's `web/` starters). Positive control: `zeBytes` is found at its writer (`third_party/unkernel/build-image.sh`) and its one reader (`internal/le/site/home.go` `homeRouterLabDownload`). `unkernel.wasm` is named by `build-image.sh`, `build-browser.mjs`, `home.go`, `router-lab.js`, `home_test.go`, `browsertest/router_lab_test.go`, `third_party/unkernel/README.md`, `third_party/unkernel/THIRD-PARTY.md` and `ai/META-DECISIONS-SITUATIONAL.md`. The lab page reads only the digest (`data-image-sha256`), never the size manifest.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| `image-sizes.json` | writer | `third_party/unkernel/build-image.sh`, the size Python block | writes `zeBytes`, `configBytes` from the payload | change: drop both fields, since the image carries no Ze |
-| `image-sizes.json` | reader | `internal/le/site/home.go` `homeRouterLabDownload` | requires `zeBytes > 0` and `configBytes > 0` | change in the same commit: stop requiring them; Ze's row comes from `build.json` at runtime |
-| Nightly site files | writer | the new publication script in `third_party/unkernel/` | new | new contract, declared once in that script and documented in `third_party/unkernel/README.md` |
+| `image-sizes.json` | writer | `third_party/unkernel/build-image.sh`, the size Python block | writes `zeBytes`, `configBytes` from the payload, into `dist/` | replace: the sizes without `zeBytes` and `configBytes` go to the router lab publication step, which writes them into the image's `build.json` entry; nothing is written for the website |
+| `image-sizes.json` | reader | `internal/le/site/home.go` `homeRouterLabDownload` | requires `zeBytes > 0` and `configBytes > 0` | remove in the same commit: the build reads no image manifest; the page reads `router-lab/build.json` |
+| `image-sizes.json` | reader | `internal/le/site/home_test.go` `TestHomeRouterLabDownloadSize`; `internal/le/site/browsertest/router_lab_test.go` `TestHomepageRouterLabStartsOnClick` | stage it as a fixture | change: stage only the terminal assets, and serve fixture descriptors, SDK and image from a second origin; the pinned test's change is judged by `ze-test-judge` |
+| `unkernel.wasm` | writer | `third_party/unkernel/build-browser.mjs` (copies upstream's bundle into `dist/`), `build-image.sh` (replaces it with the lab image) | both write `dist/unkernel.wasm` | change: `build-browser.mjs` copies no bundled kernel, and `build-image.sh` writes `unkernel-base.wasm` for the router lab publication step |
+| `unkernel.wasm` | reader | `website/assets/js/router-lab.js` `boot` | kernel URL `./router-lab/unkernel.wasm?v=<digest>` beside the page | change: `router-lab/<build12>/unkernel-base.wasm` on the nightly site, from `router-lab/build.json`, with no `?v=` query; no fallback to the SDK's default kernel |
+| Paused-lab key | writer and reader | `website/assets/js/router-lab.js` `snapshotVersion`, `pauseLab`, `savedSnapshot`, `hasSavedSnapshot` (IndexedDB `ze-router-lab`, store `snapshots`) | image digest from `data-image-sha256`, CPU count, memory | change: lab build identity and image SHA-256 from `router-lab/build.json`, CPU count, memory; a VM saved under the old key is not offered for resume, as a VM of another image is not today |
+| `unkernel.wasm` | reader | `internal/le/site/home.go` `homeRouterLabDownload` | stats the staged image and refuses a missing one | remove in the same commit: the build measures only the terminal assets |
+| SDK distribution | writer | `third_party/unkernel/build-browser.mjs` (`web.mjs`, `web/`, `core/`) | strips types into `.mjs` in upstream's layout and keeps each worker start's `new URL("./<entry>.ts", import.meta.url)` as `.mjs` | change: the three worker starts become Blob stubs through `inline...Url`, refusing a starter without the expression exactly once; the router lab publication step publishes the distribution in `router-lab/<build12>/` |
+| SDK distribution | reader | `website/assets/js/router-lab.js` (boot and pause import `./router-lab/web.mjs`) | the SDK beside the page | change: `router-lab/<build12>/web.mjs` on the nightly site, the directory read from `router-lab/build.json` |
+| SDK distribution | reader | `internal/le/site/home.go` `homeRouterLabDownload` (`web.mjs` and every `.mjs` under `assets/router-lab/`) | sums their sizes | remove in the same commit: the router lab publication step records the same sum in `router-lab/build.json` |
+| SDK distribution | reader | `internal/le/site/browsertest/router_lab_test.go` `TestHomepageRouterLabStartsOnClick` (a fixture `web.mjs` served beside the page) | checks the kernel URL against its own `import.meta.url` | change: the fixture SDK is served from the second origin with only `access-control-allow-origin: *` |
+| SDK distribution | reader | the browser, through the SDK's own starters `spawnWebWorker`, `spawnWebCpu`, `spawnWebWasi` | start workers from files beside the starter | change: start them from the Blob stubs; the entry modules are imported cross-origin |
+| `unkernel.wasm` | reader | `internal/le/site/home_test.go` `TestHomeRouterLabDownloadSize`; `internal/le/site/browsertest/router_lab_test.go` `TestHomepageRouterLabStartsOnClick` | stage a fixture image beside the page and check its URL | change: serve a fixture image from a second origin and check the cross-origin URL; the pinned test's change is judged by `ze-test-judge` |
+| `unkernel.wasm` | reader | `third_party/unkernel/README.md`, `THIRD-PARTY.md`, `ai/META-DECISIONS-SITUATIONAL.md`, `website/AI.md` | name the image on the website | change: the pages name the nightly image |
+| Lab input record and lab build identity | writer | `third_party/unkernel/build-image.sh` (prints the record on request; its SHA-256 is the identity) | new | new, extends the runtime input record; computed once there |
+| Lab input record and lab build identity | reader | `ze-software/nightly` workflow (carry forward), router lab publication step (records it and names the build directory), `website/assets/js/router-lab.js` (reads the directory from `build.json`) | new | new |
+| Nightly site files | writer | the Ze and router lab publication scripts in `third_party/unkernel/` | new | new contract, declared once in those scripts and documented in `third_party/unkernel/README.md` |
 | Nightly site files | reader | `third_party/unkernel/ze-lab.sh` (the arm64 archive, the lab configs archive, `SHA256SUMS`) | new | new |
-| Nightly site files | reader | `website/assets/js/router-lab.js` (`build.json`) | new | new |
-| Nightly site files | reader | `ze-software/nightly` workflow (`build.json` commit for the skip; every project's `build.json` for the root index) | new | new |
+| Nightly site files | reader | `website/assets/js/router-lab.js` (`ze/build.json`, `router-lab/build.json`, the SDK, the image) | new | new |
+| Nightly site files | reader | `ze-software/nightly` workflow (`build.json` commit and input record for the carry forward; every project's `build.json` for the root index) | new | new |
 | Preview `manifest.json` | writer | `internal/le/build/preview/preview.go` `prepare` | unchanged | preserve: published verbatim as `preview-manifest.json`; its `published` field stays as the producer wrote it |
 | Preview `manifest.json` | reader | `internal/le/build/preview/check.go` `check` | unchanged | preserve |
 | Preview `manifest.json` | reader | the new publication script | new | reads the versioned file names it copies |
-| Mapped host name and nightly base URL | writer | `internal/le/site` (renders the base URL and the host name into the start card) | new | declared once in Go |
-| Mapped host name and nightly base URL | reader | `website/assets/js/router-lab.js` (the route) | new | new |
+| Mapped host name and nightly base URL | writer | `internal/le/site` (renders the base URL and the host name into the start card) | new | declared once in Go; a review render's `nightly <url>` word replaces the base for that render only, and `./le site check` refuses an artifact whose homepage names any base but the declared one |
+| Review nightly site | writer | the router lab publication step and the carry-forward script, into `../gh-pages/tmp/nightly/` | new | unpublished, under the artifact's ignored `tmp/` |
+| Review nightly site | reader | `website/serve-website.sh` (second listener on the next port) | new | new: only `access-control-allow-origin: *`, no COOP or COEP |
+| Mapped host name and nightly base URL | reader | `website/assets/js/router-lab.js` (the route, both descriptors, the image URL) | new | new |
 | Mapped host name and nightly base URL | reader | `third_party/unkernel/ze-lab.sh` (the download URL) | new | checked against the Go declaration by `TestNightlyHostNameAgrees` |
+| Guest HTTP answer framing | writer | `third_party/unkernel/upstream/js/core/net-fetch.ts` `fetchRoutes` (`serve`, `answer`), through the Ze patch applied by `build.sh` | `Content-Length` from the browser's response when it shows no `content-encoding`, chunked otherwise (`third_party/unkernel/README.md`, Facts) | change: an HTTP/1.1 answer with a body is always chunked and carries no `Content-Length` from the browser's response; an HTTP/1.0 answer carries none either and closes the connection; HEAD, 204 and 304 answers carry no length |
+| Guest HTTP answer framing | reader | BusyBox `wget` (`networking/wget.c` `retrieve_file_data`), run by `third_party/unkernel/ze-lab.sh` | reads chunked framing or a `Content-Length` (`third_party/unkernel/README.md`, Facts) | preserve: unchanged; it reads the chunked answers to the zero-size chunk |
 
 ### Integration Points
-- `createKernel` options in `router-lab.js` gain `net`
-- BusyBox applet list in `build-guest.sh` gains the download, unpack and checksum applets (subject to C-1)
+- `router-lab.js` imports the SDK from the nightly build directory, and `createKernel` options gain `net` and the nightly `kernel`
+- `build-browser.mjs` writes the Blob stub into each of the three worker starters ("One lab build, SDK and image together"), and copies no bundled kernel
+- BusyBox applet list in `build-guest.sh` gains the download, unpack and checksum applets (C-1)
+- A Ze patch to the SDK, applied by `build.sh` and listed in its runtime inputs: a wisp spec with no server builds no inner backend (A-3), and `fetchRoutes` frames every HTTP/1.1 answer with a body chunked, never with a length from the browser's response (A-1)
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | The binary comes from the preview producer, the only compile recipe left |
+| No bypassed layers (data flows through the intended path) | Yes | The binary comes from the preview producer, the only compile recipe left; the image comes from `build.sh` and `build-image.sh` only |
 | No unintended coupling (components stay isolated) | Yes | Shipped Ze is untouched |
-| No duplicated functionality (extends existing, does not recreate) | Yes | `build-ze.sh` is deleted; preview reused |
+| No duplicated functionality (extends existing, does not recreate) | Yes | `build-ze.sh` is deleted; preview reused; the lab build identity extends the existing runtime input record; the worker starts reuse upstream's own `inline...Url` functions |
 | Zero-copy preserved where applicable (refs, not copies) | N-A | No hot path |
 | Registration over hardcoding, outbound | N-A | No Ze feature, command or plugin is added |
 | Registration over hardcoding, inbound | N-A | No switch or list in Ze learns a name |
@@ -226,13 +643,20 @@ fails keeps its previous files by copying them from the live site.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | GitHub Pages serves every file the guest downloads (`.tar.gz` archives and `SHA256SUMS`) without `Content-Encoding`, whatever `Accept-Encoding` the browser sends | Pages compresses by content type; gzip data is not recompressed. Unknown for a small text file such as `SHA256SUMS` | The guest receives a body with the wrong length (js.md, Network). For `SHA256SUMS`, it is then published gzipped as `SHA256SUMS.gz` and the launcher reads that | First implementation step: deploy a test archive and a test `SHA256SUMS` and read the response headers with and without `Accept-Encoding` | unvalidated |
+| A-1 | Every file the guest downloads reaches it whole, whether or not Pages compresses it | Pages compresses by type and by size (`docs/contributing/gh-pages.md`, Facts), and a cross-origin answer's `Content-Encoding` is not exposed. Today `fetchRoutes` sends the guest the browser's `Content-Length` whenever no `content-encoding` shows (`third_party/unkernel/README.md`, Facts, the framing row), and BusyBox `wget` then writes exactly that many bytes with no error (same Facts, the `wget` row): a compressed file would arrive short. The Ze patch to the SDK frames every HTTP/1.1 answer with a body chunked and sends no length from the browser's response; `wget` sends HTTP/1.1 and reads chunked answers to the zero-size chunk, failing when the connection ends first (same row). Which files Pages compresses is no longer an input to the design: whether it compresses the archives and `SHA256SUMS` is an open observation (`docs/contributing/gh-pages.md`, Facts, the unverified `.tar.gz` row) that blocks nothing | A file arrives short or the download fails, and the launcher refuses it by its checksum (AC-5) | `TestRouterLabDownloadsACompressedArchive` (AC-19) serves every guest download gzip-encoded with the encoded length and no exposed headers, as Pages may | validated by reading the code of `fetchRoutes` and BusyBox `wget`; browser proof owed |
 | A-2 | The base initramfs configures `eth0` with DHCP when the page supplies a net device | `UDHCPC` is in the applet list for "network setup" (`build-guest.sh`) | The launcher must run `udhcpc` itself | Boot the local preview with net on and run `ip addr` | unvalidated |
-| A-3 | With an empty relay list, a connection to an unmapped name fails promptly | `wispBackend` with zero URLs; `connectWs` not yet read to its end | A guest program (Ze's NTP, DNS lookups) could hang a socket | Read `net-wisp.ts` `connectWs` fully; if it hangs, register a refusing backend through `extendDevices` | unvalidated |
+| A-3 | With an empty relay list, a connection to an unmapped name fails promptly | `wispBackend` with zero URLs | The design changed (Validated by) | `third_party/unkernel/README.md`, Facts (the `buildNet`, `connectWs` and no-inner-backend `fetchRoutes` rows). Read 2026-12-16: `connectWs` sets `pending = urls.length` (0) and its loop opens no socket, so only the `HANDSHAKE_TIMEOUT_MS` (10 000 ms) timer fails the first connection; each call within `RETRY_MS` (5 000 ms) of a failure is then refused at once; a lookup of an unmapped name gets a fake address from 198.18.0.0/15 (js.md), so a program fails only at connect. `buildNet` always builds the wisp backend as `fetchRoutes`' inner backend (`devices.ts`). The design therefore carries a Ze patch, applied by `build.sh` like `guest-busybox.patch` and released under the SDK's MIT licence: a wisp spec with no server builds no inner backend, and `fetchRoutes` without one answers a lookup with ENOTFOUND and a connection with "connection refused" at once (`net-fetch.ts`). AC-8 proves it in the browser | broken; design changed |
 | A-4 | Pause and resume work with a net device attached | Snapshot code carries device state (`snapshot.ts`) | Resume fails after this change | Browser test of pause then resume | unvalidated |
-| A-5 | A GitHub-hosted runner builds both architectures within the job limit | `preview.yml` runs the same producer with a 90 minute timeout | Nightly times out | First workflow run | unvalidated |
-| A-6 | Pages bandwidth (soft limit about 100 GB a month) covers lab starts at about 40 MB each | GitHub Pages usage limits | Pages throttles the site | Watch the repository's Pages usage after launch | unvalidated |
+| A-5 | A GitHub-hosted runner builds both Ze architectures within the job limit | `preview.yml` runs the same producer with a 90 minute timeout | Nightly times out | First workflow run | unvalidated |
+| A-6 | Pages bandwidth (a soft limit of 100 GB a month) covers lab starts at about 52 MB each (the image, the SDK and Ze), and the nightly site stays within Pages' 1 GB site limit and its 10-minute deployment limit | GitHub's "GitHub Pages limits" (`docs/contributing/gh-pages.md`, Facts): a published site of at most 1 GB, a deployment that fails after 10 minutes, a soft bandwidth limit of 100 GB a month, HTTP 429 under rate limits, and no 10-builds-an-hour limit for a custom Actions workflow. 100 GB is about 1,900 starts of 52 MB a month, fewer for visitors whose cache is cold, more where Pages compresses the image (49,041,295 bytes sent as 42,786,763 on the website, same Facts). The site holds two Ze archives, the lab configs, one image of about 11 MB and the SDK, far under 1 GB | Pages throttles the site, answers 429, or refuses a deployment | Watch the repository's Pages usage after launch; the first deployments log their duration | unvalidated |
 | A-7 | The preview binary behaves in the lab as the lab's own build did | Both use the feature manifest's daemon tags, the patched GOROOT and `GOARM64=v8.0`; the preview uses `-buildvcs=false` and a `preview-...` version where the lab used VCS info and a date version | The startup log or `ze version` reads differently | `TestRouterLabLauncherDownloadsNightly` reaches Established on the preview binary | unvalidated |
+| A-8 | A GitHub-hosted Linux runner builds the lab runtime and image (the patched LLD against an LLVM 22 SDK, the kernel with Zig 0.16, Binaryen 133, Node 24) within the job time limit and its free disk | The README's "Build machine" list; a standard GitHub-hosted Linux runner of a public repository has 4 processors, 16 GB of memory and 14 GB of SSD storage, and a job may run for up to 6 hours (GitHub's documentation, read 2026-12-16: `docs/contributing/gh-pages.md`, Facts). GitHub states the storage size, not the free space the runner image leaves, so the free disk is unknown until the first run; the build's disk and time are not measured | The job runs out of disk or time and the live image stays (R-10) | The first dispatch logs the duration and `df` before and after each stage; if disk runs short, the job removes the runner's preinstalled toolsets it does not use before building | unvalidated |
+| A-9 | The runner can install the LLVM 22.1.8 SDK the README pins (with the WebAssembly target, development libraries and CMake files) | The README pins 22.1.8; LLVM's apt repository may serve only the newest 22.x point release | The patched LLD may not apply or build, or the kernel may differ | The first dispatch; the workflow records each toolchain version in the run log and in the image entry | unvalidated |
+| A-11 | The SDK's worker files cannot be started as files from the nightly site, so the SDK moves there only with its worker starts rewritten | Code read 2026-12-16: `spawnWebWorker`, `spawnWebCpu` and `spawnWebWasi` start module workers from URLs beside the starter module, and Ze's `build-browser.mjs` keeps those files separate. The HTML Standard fetches a dedicated Worker's top-level script with request mode "same-origin", and Fetch's main fetch returns a network error for such a request to another origin (`third_party/unkernel/README.md`, Facts, the HTML Standard row) | Moot: the stubs are written either way | The code read and the HTML and Fetch Standards' text, read 2026-12-16 | validated by the HTML Standard and the Fetch Standard; its role is now the reason for the stubs (A-14), not for keeping the SDK on the website |
+| A-12 | The page imports the SDK, and the kernel worker fetches the image, cross-origin under COOP `same-origin` and COEP `require-corp` | Code read 2026-12-16: `fetchOk` calls `fetch(url, { cache: "no-cache", signal })`, CORS mode with `same-origin` credentials; a dynamic `import()` is a CORS fetch; Pages sends `access-control-allow-origin: *` and serves `.mjs` as `text/javascript` (`docs/contributing/gh-pages.md`, Facts); under COEP a response to a CORS-mode request needs no CORP header, and `*` passes the CORS check of a request without credentials (`third_party/unkernel/README.md`, Facts) | Start lab fails with a network error | `TestRouterLabLauncherDownloadsNightly` serves the SDK and the image from a second origin sending only `access-control-allow-origin: *` and a JavaScript content type for `.mjs` | validated by reading the standards; browser proof owed |
+| A-13 | The custom domain's HTTPS certificate is issued after the first deployment, and the page's HTTPS fetches then succeed | Observed 2026-12-16 before any deployment: `http://nightly.ze-software.net/` answered 404 and HTTPS presented GitHub's default certificate (`docs/contributing/gh-pages.md`, Facts); that GitHub issues the name's certificate after the first deployment is an unverified fact of the same page | Every fetch from the page fails certificate validation | After the first deployment, `curl -sSI https://nightly.ze-software.net/` answers 200 with a certificate for the name; then `https_enforced` is switched on in the repository's Pages settings | unvalidated |
+| A-14 | The SDK's workers start from Blob stubs under the page's COOP `same-origin` and COEP `require-corp`, import their entry modules from the nightly site, and run with shared memory: the kernel worker from a stub the page makes, each CPU worker from a stub the kernel worker makes | `third_party/unkernel/README.md`, Facts: the `inlineWorkerUrl` row (the functions and the place exist upstream), the Blob worker row (a Blob URL is of its creator's origin, the worker keeps its creator's policy container, imports are fetched in "cors" mode) and the COEP row; Pages answers CORS for `.mjs` (`docs/contributing/gh-pages.md`, Facts) | The SDK cannot move: the lab returns to the set-aside design with the SDK on the website and a runtime identity check (Alternatives set aside) | `TestRouterLabLauncherDownloadsNightly` serves the page with COOP and COEP from one origin and the SDK, built by `build-browser.mjs`, from a second origin sending only `access-control-allow-origin: *`; the guest boots with its CPU workers and both daemons reach Established | validated by reading the standards; browser proof owed |
+| A-15 | A Pages deployment replaces the whole site and adds no commit | `docs/contributing/gh-pages.md`, Facts (unverified row); GitHub's documentation describes the site as one uploaded artifact | A dropped project or build directory stays served, or the repository grows with each build | The first two deployments of `ze-software/nightly`, as that row's status says | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -245,74 +669,105 @@ fails keeps its previous files by copying them from the live site.
 | R-6 | Lab start becomes noticeably slower (40 MB download plus unpack under emulation) | Startup log timings | Log the download and unpack durations; the image itself shrinks from 49 MB to about 11 MB and stays cached |
 | R-7 | The mapped host name differs between page and launcher | Download fails with a name error | One Go declaration renders the page's value, and a test compares it with the launcher |
 | R-8 | A second project joins the repository and one project's failed build removes the other's files from the site | A project directory missing after a deploy | Each run copies the live files of any project it did not rebuild into the new deployment |
+| R-9 | The website's `router-lab.js` calls an SDK function or option that an emulator update on main changed: the nightly publishes the new SDK the next night, while the website keeps the page script it was last built with. This is the one contract left across the two sites; the SDK and the image can no longer disagree | Start lab fails with the SDK's error in the status bar | The page script uses five SDK exports (`createKernel`, `decodeSnapshot`, `gunzipIfNeeded`, `encodeSnapshot`, `gzipBlob`) and the `createKernel` options it passes; an emulator update that changes any of them changes `router-lab.js` in the same commit, and that commit asks for a website build (explicit demand) the same day. The page shows the SDK's error and the address of the build it loaded, never a blank terminal |
+| R-10 | A runner image update changes the toolchain and the image build fails or produces an image that does not boot | Failed workflow run; a browser report | The router lab directory is replaced only after the image build and its checks pass, so the last good image stays live; the toolchain versions are recorded in the entry |
+| R-11 | A guest download sends Range or a conditional header, needs a CORS preflight Pages does not answer, and fails | Download fails with a CORS error in the browser console | The launcher downloads each file whole with plain `wget`, never `-c`; `TestRouterLabLauncherDownloadsNightly` serves the files with only `access-control-allow-origin: *` |
+| R-12 | The nightly site is unreachable: the lab cannot boot, not only miss Ze | The start card's unavailable message | The card names the address it tried and says the lab cannot start until it answers; this is the same dependency the Ze download already has |
+| R-15 | A deployment lands while a visitor's browser loads a build's modules, so a module of the old build directory answers 404 | Start lab fails with a module load error | The page reads `router-lab/build.json` again at Start lab, so only the seconds of the load are exposed; the error message says to press Start lab again, which loads the new build |
+| R-13 | The image is distributed without the licence notices its GPL and LGPL programs require | A `router-lab/<build12>/` directory with the image alone | The router lab publication step refuses to publish an image without its licence and notice files and `SOURCE.md`; `TestNightlyRouterLabLayout` checks them |
+| R-14 | The guest resolves the nightly host name to 198.51.100.1, inside 198.51.100.0/24, the prefix Ze2 announces to Ze1 in the lab. The range is a module constant of the SDK, with no option to move it (`third_party/unkernel/README.md`, Facts), so it is kept rather than patched. The overlap is harmless: the launcher finishes every download before it starts either daemon, and the lab configs program no kernel route (they carry no `fib` block, only the `bgp-rib` endpoint: `third_party/unkernel/README.md`, Facts), so the announced prefix stays in Ze's RIB and never enters the guest kernel's routing table, which sends 198.51.100.1 to the emulator's network as before | A download that fails after a lab config gains kernel route programming; a reader confused by 198.51.100.1 in the startup log beside the announced 198.51.100.0/24 | The launcher logs the download URL by host name, not by address; a lab config change that installs routes into the guest kernel must move the announced prefix or patch `ROUTE_BASE`, and `TestRouterLabLauncherDownloadsNightly` downloads with the lab configs in place |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
 | What breaks if this is wrong? | The homepage lab fails to start for visitors; shipped Ze is untouched |
-| How is it reverted? | Republish the previous image and page assets to the website; the nightly repository can stay |
+| How is it reverted? | Republish an image and the SDK to the website and point the page at them; the nightly repository can stay |
 | Who else touches this path? | Website sessions editing `website/assets/js/router-lab.js` and `internal/le/site/home.go` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| Start lab click on the generated homepage | → | `router-lab.js` `boot` passes the net route for the nightly site | `TestHomepageRouterLabStartsOnClick` extended to assert the `net` option and its route base |
-| `ze-lab start` in the guest | → | download, verify, unpack, start | `TestRouterLabLauncherDownloadsNightly` (new, in `internal/le/site/browsertest`) boots the real image in a browser against a locally assembled nightly site served by the test |
-| Nightly publication step on a preview bundle | → | site directory with the declared files | `TestNightlySiteLayout` (new; exercises the script on a fixture bundle) |
+| Start lab click on the generated homepage | → | `router-lab.js` `boot` re-reads `router-lab/build.json`, imports the SDK from its build directory and passes the net route and the image URL | `TestHomepageRouterLabStartsOnClick` extended to serve the fixture SDK and descriptors from a second origin and to assert the SDK's URL, the `net` option, its route base and the cross-origin kernel URL in the build directory |
+| Pause, then Resume after a reload, on the generated homepage | → | `router-lab.js` keys the saved VM on the lab build identity and the image's SHA-256 from `router-lab/build.json` | `TestRouterLabResumeFollowsTheLabBuild` (new, in `internal/le/site/browsertest`) pauses against fixture descriptors from a second origin, then serves a descriptor with a new lab build identity and the same image SHA-256 and checks that Resume is not offered, then the original descriptor and checks that it is |
+| `./le site build producer <homepage producer> nightly <url>` | → | the homepage renders the review base in place of the declared one; `./le site check` refuses it | `TestReviewRenderNamesTheReviewNightly` (new, in `internal/le/site`) renders the homepage with and without the word and runs the check on both outputs |
+| Page load of the generated homepage | → | `router-lab.js` reads both `build.json` files and fills the start card | `TestRouterLabDownloadSizeFromNightly` (new, in `internal/le/site/browsertest`) serves fixture descriptors from a second origin and checks every row, subtotal and total |
+| SDK worker start from the nightly origin | → | the Blob stubs `build-browser.mjs` writes into `spawnWebWorker`, `spawnWebCpu` and `spawnWebWasi` | `TestRouterLabWorkersStartFromAnotherOrigin` (new, in `internal/le/site/browsertest`) serves the page with COOP and COEP from one origin and the SDK as `build-browser.mjs` writes it from a second origin with only `access-control-allow-origin: *`, and checks that the kernel worker and a nested CPU worker start, run cross-origin isolated, and raise no worker error |
+| `ze-lab start` in the guest | → | download, verify, unpack, start | `TestRouterLabLauncherDownloadsNightly` (new, in `internal/le/site/browsertest`) boots the real SDK and image, both fetched from a second origin, in a browser against a locally assembled nightly site served by the test |
+| A guest download that Pages compresses | → | the patched `fetchRoutes` frames the browser's decoded body chunked, and BusyBox `wget` reads it | `TestRouterLabDownloadsACompressedArchive` (new, in `internal/le/site/browsertest`) serves every guest download gzip-encoded from the local nightly origin |
+| Ze publication step on a preview bundle | → | `ze/` directory with the declared files | `TestNightlySiteLayout` (new; exercises the script on a fixture bundle) |
+| Router lab publication step on an image and SDK build | → | `router-lab/` directory with the declared build directory and files | `TestNightlyRouterLabLayout` (new; exercises the script on a fixture image and SDK) |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | The nightly workflow runs on a main commit not yet published | The Pages site serves the root `index.html` and `index.json`, and `ze/index.html`, `ze/build.json`, `ze/SHA256SUMS`, `ze/preview-manifest.json`, `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` and `ze/ze-lab-configs.tar.gz`, each at a fixed URL, with `access-control-allow-origin: *`; `build.json` and `ze/index.html` name that commit, and `ze/index.html` says it is an unsigned development build of `main`, not a release | The workflow file and README are the only files in the repository's git history, because the deployment is an Actions artifact |
+| AC-1 | The nightly workflow runs on a main commit not yet published | The Pages site serves the root `index.html` and `index.json`, and `ze/index.html`, `ze/build.json`, `ze/SHA256SUMS`, `ze/preview-manifest.json`, `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` and `ze/ze-lab-configs.tar.gz`, each at a fixed URL, with `access-control-allow-origin: *`; `build.json` and `ze/index.html` name that commit, and `ze/index.html` says it is an unsigned development build of `main`, not a release; `ze/build.json`'s `preview-manifest-note` and `ze/index.html` both say that `preview-manifest.json`'s `"published": false` is the preview producer's own flag that the bundle is not a signed release, while `preview-manifest.json` itself is byte for byte the bundle's `manifest.json` | The workflow file and README are the only files in the repository's git history, because the deployment is an Actions artifact |
 | AC-2 | The workflow runs when the published commit equals main's tip | The run succeeds, says the build is current, and the site keeps serving the same files | None: an unchanged source has no reason to rebuild |
-| AC-3 | `build-image.sh` builds the image | `unkernel.wasm` contains the kernel, the base initramfs and the launcher, and no `ze` binary and no lab config; `image-sizes.json` has no `zeBytes` or `configBytes` | The launcher stays in the image because it runs before any download |
+| AC-3 | `build-image.sh` builds the image | `unkernel-base.wasm` contains the kernel, the base initramfs and the launcher, and no `ze` binary and no lab config; its size record has no `zeBytes` or `configBytes`; the SDK distribution built beside it holds no Wasm image, and its three worker starters start their workers from Blob stubs that import the entry modules' absolute URLs | The launcher stays in the image because it runs before any download |
 | AC-4 | A visitor presses Start lab with the nightly site reachable | The startup log shows the download from the nightly site with its size and duration, the checksum check passing, the Ze version and commit, then Ze1 and Ze2 start and the BGP session reaches Established as today | The image's own base userland is unchanged |
 | AC-5 | A downloaded archive does not match its `SHA256SUMS` line | The launcher prints that the download failed its checksum, the expected and received digests, and that pressing Start lab again retries; no daemon starts | None: an unverified binary is never run |
-| AC-6 | The nightly site is unreachable | Within 60 seconds the launcher prints the address it tried, the error, and the fix (open the address in a browser tab, then Start lab again); no daemon starts | None |
-| AC-7 | The homepage start card before boot | Kernel, filesystem and browser sizes come from the staged image as today; Ze's size and version come from `build.json` at runtime; when `build.json` cannot be read the card says Ze's size is unavailable rather than showing zero | The static part stays static because the image changes only on explicit demand |
-| AC-8 | A guest program connects to any name other than the mapped one | The connection is refused promptly | The mapped name on port 80 is the only reachable destination, by Thomas's no-infrastructure ruling |
-| AC-9 | Pause after both daemons are ready, reload, resume | The lab resumes with the Ze it downloaded, both CLIs reconnect | A resumed lab keeps its older Ze until the next fresh start, because the saved VM is self-contained |
-| AC-10 | The publication step on a checked preview bundle | Each fixed-name archive is byte-identical to the versioned archive the preview manifest lists, and `SHA256SUMS` covers every published file | None |
-| AC-11 | The documentation | `third_party/unkernel/README.md`, `docs/contributing/preview-artifacts.md` and `docs/architecture/testing/ci-workflows.md` describe the rolling build, its address, that it is not a release, and how to refresh the image | None |
+| AC-6 | The nightly site is unreachable from the guest | Within 60 seconds the launcher prints the address it tried, the error, and the fix (open the address in a browser tab, then Start lab again); no daemon starts | None |
+| AC-7 | The homepage start card before boot | The terminal asset bytes come from the build. At page load the kernel and compressed filesystem rows come from `router-lab/build.json`, under the VM image subtotal, the SDK's size comes from the same file and is added to the terminal assets in the browser assets row, and the Ze arm64 archive and lab configs archive rows from `ze/build.json`. Beside the bar, outside the total, the card shows the unpacked sizes it shows today: Ze's arm64 binary and the two lab configs from `ze/build.json`, and the base tools from `router-lab/build.json`'s base archive size. Every row shows megabytes to two decimal places; each subtotal and the total are the sums of the displayed amounts; the rows form the horizontal stacked bar with its legend below, as the owner ruling fixes. When either descriptor cannot be read, the card names the address it tried and says the download size is unavailable and the lab cannot start until it answers, never a zero or a partial total | The terminal asset sizes stay build-time because those assets are the website's own; the descriptors and `SHA256SUMS` weigh a few kilobytes and are not rows |
+| AC-8 | A guest program resolves or connects to any name other than the mapped one | The lookup fails with "not found", or the connection is refused, within one second | The mapped name on port 80 is the only reachable destination, by Thomas's no-infrastructure ruling |
+| AC-9 | Pause after both daemons are ready, reload, resume | The lab resumes with the Ze it downloaded, both CLIs reconnect. The saved VM is keyed on the lab build identity and the image's SHA-256 of the `router-lab/build.json` it booted from, with the CPU count and memory: after a rebuild that changes either, even one that leaves the image byte for byte the same, Resume is not offered and Start lab boots a fresh guest | A resumed lab keeps its older Ze until the next fresh start, because the saved VM is self-contained and a resume downloads nothing, so a new nightly Ze build does not void a pause |
+| AC-10 | The Ze publication step on a checked preview bundle | Each fixed-name archive is byte-identical to the versioned archive the preview manifest lists, and `SHA256SUMS` covers every published file | None |
+| AC-11 | The documentation | `third_party/unkernel/README.md`, `third_party/unkernel/THIRD-PARTY.md`, `docs/contributing/preview-artifacts.md`, `docs/architecture/testing/ci-workflows.md` and the start card prose of `website/AI.md` describe the rolling build, the nightly lab build (SDK and image together, and the Blob worker stubs), its address, that neither is a release, that the website carries only the page and its script, and how a lab build is reviewed before it is published (the README's refresh and update sections and `website/AI.md` "Reviewing a page while you edit it"); once Thomas approves the departures, the "Website design" rules of `ai/META-DECISIONS-SITUATIONAL.md` name the image's new home and say how the start card's nightly sizes stand against the rule on values that change over time (Documents departed from, items 1 and 3) | None |
 | AC-12 | A run where Ze is current and another project's directory exists on the live site | The deployment still serves that directory unchanged | Every project's last good files survive a run that did not rebuild them |
-| AC-13 | The new image is live under `unkernel-base.wasm` and tested on the site, then Thomas runs the cleanup commands the agent gave him | The website branch serves the lab from `unkernel-base.wasm`, holds no `unkernel.wasm` in any commit of its history, and a fresh clone of the Ze repository is smaller by the old images' size | The current `unkernel-base.wasm` stays: it is the one image the lab boots |
+| AC-13 | The page boots the nightly image and Thomas has tested it on the site, then Thomas runs the cleanup commands the agent gave him | The website branch serves the lab page and `router-lab.js`, holds nothing under `assets/router-lab/` at its tip, holds no `unkernel.wasm` and no `image-sizes.json` in any commit of its history, the live lab still starts, and a fresh clone of the Ze repository is smaller by the old images' size | The old SDK files stay in the website branch's history (about 2.6 MB in total): their removal is an ordinary commit, and no history rewrite is spent on them |
+| AC-14 | The page loads the SDK from the nightly site under COOP `same-origin` and COEP `require-corp`, the nightly answering with only `access-control-allow-origin: *` | The kernel worker starts from a Blob stub the page created and each CPU worker from a Blob stub the kernel worker created; each imports its entry module from the nightly site, runs cross-origin isolated with shared memory, and the guest boots with its CPUs; no worker fires `error` and the console shows no uncaught error | None: a worker that cannot start means the lab cannot run |
+| AC-15 | A workflow run on main | When main's lab input record gives the lab build identity the live `router-lab/build.json` names, no SDK or image is built and every `router-lab/` file is served byte for byte as before. When it differs, the SDK and the image are rebuilt together and published in the new identity's build directory, and the previous build directory is not in the new deployment | None: the SDK and the image always come from one build |
+| AC-16 | A rebuilt lab build is published | The page loads its SDK and its image from the new build directory, URLs no earlier build used, so a returning visitor's browser fetches the new files and never mixes cached modules of two builds | None |
+| AC-17 | The router lab publication step | The one `router-lab/<build12>/` directory holds the SDK modules, the image, the licence and notice files and `SOURCE.md`; `build.json` names that directory and carries sizes matching its files (the SDK's size is the sum of its `.mjs` files); `SHA256SUMS` covers every file; a size record that does not match its image, a directory without its licence files, and an SDK whose worker starters still name a worker file are refused | None |
+| AC-18 | A lab build made from the working tree is published by the router lab publication step into `../gh-pages/tmp/nightly/`, with the live nightly's `ze/` files copied beside it; the homepage is rendered with `./le --name session site build producer <homepage producer> nightly https://<host>:8445/`; `website/serve-website.sh` runs | `serve-website.sh` prints the page's address on port 8444 and the review nightly's on port 8445, which answers with `access-control-allow-origin: *` and no COOP or COEP header. Opened at `https://<host>:8444/`, the start card shows the review build's sizes, Start lab imports the SDK and boots the image from `https://<host>:8445/router-lab/<build12>/`, the guest downloads Ze from the same origin and both daemons reach Established. `./le site check` refuses that artifact, naming the homepage, the base it names and `./le site build`; after a full `./le site build` the homepage names the declared nightly address again and the check passes. Nothing under `tmp/nightly/` is published | None: a change to the launcher, the image recipe or the emulator can be seen in a browser before the nightly publishes it |
+| AC-19 | The local nightly origin answers each file the guest downloads (`SHA256SUMS`, `ze-linux-arm64.tar.gz`, `ze-lab-configs.tar.gz`) gzip-encoded, as Pages may: `Content-Encoding: gzip`, a `Content-Length` of the encoded bytes, `access-control-allow-origin: *` and no `Access-Control-Expose-Headers` | The guest's `wget` receives each file decoded and whole, in an answer framed `Transfer-Encoding: chunked` with no `Content-Length`; every checksum passes, the startup log shows each file's decoded size, and both daemons reach Established. Without the Ze framing patch the same test fails: a file arrives cut to the encoded length and the launcher refuses it with the AC-5 message | None: a file Pages compresses must reach the guest as it was published |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestRouterLabDownloadWithoutZe` | `homeRouterLabDownload` accepts a manifest without `zeBytes` and `configBytes` and renders the breakdown with Ze's row left for runtime | |
-| `TestRouterLabDownloadRefusesMismatch` | Existing refusal of a manifest that does not match its image still holds | |
-| `TestNightlySiteLayout` | Publication step output: file set, fixed names byte-identical to versioned archives, `SHA256SUMS` lines, `build.json` fields, `index.html` generated from `build.json` | |
+| `TestHomeRouterLabDownloadSize` | Changed: the build renders the terminal asset bytes and the nightly base URL into the start card, and the marked rows the page fills, and writes no image or SDK size; the change to this pinned test is judged by `ze-test-judge` before it lands | |
+| `TestNightlySiteLayout` | Ze publication step output: file set, fixed names byte-identical to versioned archives, `SHA256SUMS` lines, `build.json` fields (the unpacked arm64 binary and lab config sizes and `preview-manifest-note` included), `index.html` generated from `build.json` and showing that note, `preview-manifest.json` byte-identical to the bundle's `manifest.json` | |
+| `TestNightlyRouterLabLayout` | Router lab publication step output: one build directory named by the lab build identity, holding the SDK modules, the image, the licence and notice files and `SOURCE.md`; `build.json` naming it, with the image and SDK sizes; `SHA256SUMS` | |
+| `TestNightlyRouterLabRefusesMismatch` | The step refuses a size record that does not match its image, a directory without its licence files, and an SDK whose worker starters still name a worker file | |
+| `TestRouterLabInputRecord` | The lab input record is the runtime input record plus the image recipe and launcher digests, and changes when any of them changes | |
+| `TestBuildBrowserWritesWorkerStubs` | `build-browser.mjs` run on the upstream tree writes, in each of `web/worker.mjs`, `web/cpu.mjs` and `web/wasi.mjs`, the matching `inline...Url` applied to a stub that imports the entry module's URL resolved against `import.meta.url`, leaves no `new URL("./...-entry` expression, and refuses a starter that does not hold the expression exactly once; it needs Node.js 24, as the build does | |
 | `TestNightlyHostNameAgrees` | The launcher's download host and base equal the Go declaration the page renders | |
+| `TestReviewRenderNamesTheReviewNightly` | AC-18: `site build producer` with `nightly <url>` renders that base into the start card and the route; without the word, and in a full build, the declared base; `./le site check` refuses the first output, naming the homepage, the base and `./le site build`, and passes the second; a full build refuses the word | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
 | Image size | 1 byte to 100 MiB | 100 MiB | 0 (empty image) | above 100 MiB |
+| Build directories under `router-lab/` | exactly 1 | 1 | 0 (no lab build) | 2 (two builds published side by side) |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `TestHomepageRouterLabStartsOnClick` | `internal/le/site/browsertest/` | Start lab passes the net route | |
-| `TestRouterLabLauncherDownloadsNightly` | `internal/le/site/browsertest/` | Real guest downloads, verifies and starts both daemons from a local nightly site | |
+| `TestHomepageRouterLabStartsOnClick` | `internal/le/site/browsertest/` | Start lab imports the SDK from the second origin's build directory and passes the net route and the cross-origin image URL | |
+| `TestRouterLabDownloadSizeFromNightly` | `internal/le/site/browsertest/` | AC-7: rows, subtotals and total from both descriptors; unavailable message when one cannot be read | |
+| `TestRouterLabWorkersStartFromAnotherOrigin` | `internal/le/site/browsertest/` | AC-14: the SDK as `build-browser.mjs` writes it, served from a second origin, starts its kernel worker and a nested CPU worker under COOP and COEP | |
+| `TestRouterLabLauncherDownloadsNightly` | `internal/le/site/browsertest/` | Real SDK and image fetched cross-origin; the guest downloads, verifies and starts both daemons from a local nightly site | |
 | `TestRouterLabLauncherRefusesBadChecksum` | `internal/le/site/browsertest/` | A corrupted archive is refused with the AC-5 message | |
-| `TestRouterLabPauseResumeWithNetwork` | `internal/le/site/browsertest/` | AC-9 | |
+| `TestRouterLabDownloadsACompressedArchive` | `internal/le/site/browsertest/` | AC-19: the real patched SDK and image; the local nightly origin answers every guest download gzip-encoded with the encoded length and no exposed headers; the guest receives each file whole through chunked answers, the checksums pass and both daemons reach Established. A browser test, not a Node unit test of `fetchRoutes`: only a browser hides `Content-Encoding` from a cross-origin answer, and Ze runs no Node test of the emulator's sources | |
+| `TestRouterLabRefusesUnmappedNames` | `internal/le/site/browsertest/` | AC-8: a guest lookup and connection to another name fail within one second | |
+| `TestRouterLabPauseResumeWithNetwork` | `internal/le/site/browsertest/` | AC-9: pause and resume with the net device attached | |
+| `TestRouterLabResumeFollowsTheLabBuild` | `internal/le/site/browsertest/` | AC-9: a new lab build identity with an unchanged image SHA-256 withdraws Resume; the original descriptor offers it again | |
+| Review of a lab build, by hand | Thomas's browser, `website/serve-website.sh` | AC-18: the review lab starts from `tmp/nightly/` on the second origin and both daemons reach Established | |
 
 ### Interop Tests (Scope: protocol)
 N-A: tooling, no wire protocol of Ze changes.
 
 ## Subsystems changed
 
-- `third_party/unkernel` - image without Ze; BusyBox gains the download, unpack and checksum applets; launcher downloads and verifies Ze; the config transform and the new publication step; `build-ze.sh` deleted; README rewritten for the new flow
-- `website/assets/js` - the lab page boots the guest with one network route and reads `build.json` for the start card
-- `internal/le/site` - the download estimate without Ze, the nightly base URL and host name declared once, and the browser tests
+- `third_party/unkernel` - image without Ze, written for the router lab publication step instead of the website; BusyBox gains the download, unpack and checksum applets; launcher downloads and verifies Ze; the config transform moves to the Ze publication step; the Ze and router lab publication steps; the lab input record; `build-browser.mjs` writes the Blob worker stubs and copies no bundled kernel; the Ze patch to the SDK (a wisp spec with no server builds no inner backend; `fetchRoutes` frames every HTTP/1.1 answer with a body chunked); `build-ze.sh` deleted; README and THIRD-PARTY rewritten for the new flow
+- `website/assets/js` - the lab page reads both `build.json` files, fills the start card, imports the SDK from the nightly build directory, and boots the nightly image with one network route
+- `internal/le/site` - the download estimate measures only the terminal assets; the site build carries no `assets/router-lab/` (the SDK files and the image leave the website); the nightly base URL and host name declared once; the `nightly <url>` word of the producer review render and the check that refuses a homepage naming another base; the browser tests
+- `website` - `serve-website.sh` serves the review nightly under `../gh-pages/tmp/nightly/` as a second origin
 
-Outside this repository: `ze-software/nightly` gains `.github/workflows/nightly.yml` and its README.
+Outside this repository: `ze-software/nightly` gains `.github/workflows/nightly.yml` (both projects, the toolchain install for the image) and its README.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -320,14 +775,14 @@ Outside this repository: `ze-software/nightly` gains `.github/workflows/nightly.
 | YANG schema (new RPCs/config) | N-A | No Ze config |
 | YANG validation constraints | N-A | No Ze config |
 | YANG custom validators | N-A | No Ze config |
-| CLI commands/flags | N-A | No Ze or le command is added |
-| CLI grammar (keyword before value) | N-A | No command |
+| CLI commands/flags | Yes | No Ze command changes. `./le site build producer` gains the word `nightly <url>` for a review render; `./le help site build producer` shows it (`ai/META-DECISIONS-SITUATIONAL.md`, "Developer tooling") |
+| CLI grammar (keyword before value) | Yes | `nightly <url>`: keyword, then its value, as `output <directory>` |
 | Editor autocomplete | N-A | No command |
 | Functional test for new RPC/API | N-A | No RPC |
 | Pipe completeness | N-A | No command output |
 | Env var registration | N-A | No env var |
 | Doctor check for runtime dependencies | N-A | The dependency is the website lab's, not the daemon's |
-| Doctor code per problem class | N-A | Launcher messages follow `ai/rules/user-facing-errors.md` in the guest log |
+| Doctor code per problem class | N-A | Launcher messages follow `ai/rules/user-facing-errors.md` in the guest log, and the start card's messages on the page |
 | Prometheus counters/metrics | N-A | None |
 | BGP family surface (new SAFI / capability / attribute) | N-A | None |
 
@@ -345,27 +800,81 @@ Outside this repository: `ze-software/nightly` gains `.github/workflows/nightly.
 | 9 | RFC behavior implemented, changed, or newly proven? | No | None |
 | 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/ci-workflows.md` |
 | 11 | Affects daemon comparison? | No | None |
-| 12 | Internal architecture changed? | Yes | `website/AI.md` start card rows; `docs/contributing/preview-artifacts.md` |
+| 12 | Internal architecture changed? | Yes | `website/AI.md` start card prose (the download estimate and "Start lab loads the local browser SDK"), the "Reviewing a page while you edit it" paragraph that names the staged image and SDK in `assets/router-lab/` and gains the review of a lab build, the serve script paragraph that gains the second listener, and the owner ruling row's test column; `docs/contributing/gh-pages.md` (the `nightly <url>` word and the check's refusal); `docs/contributing/preview-artifacts.md`; `third_party/unkernel/THIRD-PARTY.md`; `ai/META-DECISIONS-SITUATIONAL.md` once the departures (items 1 and 3) are approved |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | None |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | None |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived by `./le spec citation anchors` at implementation |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | The README's refresh commands |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | The README's refresh and update commands |
 
 ## Design presentation
 
 ### What changes
 
-Ze leaves the lab image. Each night a workflow in the new public repository
-`ze-software/nightly` builds Ze from main with the existing preview producer
-and publishes it to that repository's GitHub Pages site under fixed names in
-`ze/`, with no git history; other projects can later publish beside it. When
-a visitor starts the lab, the guest's launcher downloads Ze and the two lab
-configurations over the emulator's network, checks them against the
-published checksums and starts the daemons. The page maps one host name to
-the nightly site and gives the guest no other network. The image shrinks to
-the kernel and base system and is rebuilt only when the kernel or emulator
-changes.
+Ze and the lab image both leave the website. Each night a workflow in the new
+public repository `ze-software/nightly` builds Ze from main with the existing
+preview producer and publishes it to that repository's GitHub Pages site,
+`https://nightly.ze-software.net/`, under fixed names in `ze/`, with no git
+history; other projects can later publish beside it. The same workflow builds
+the lab image (the kernel plus the base system and the launcher, with no Ze)
+and the emulator's browser code together, from the same commit, but only when
+their recorded inputs change on main, and publishes them in one directory of
+`router-lab/`. When a visitor opens the homepage, the page reads both
+directories' descriptors and shows the first-launch download, the image, Ze
+and the browser files, as the owner ruling fixes. When they start the lab, the
+browser loads the emulator's code and the image from the nightly site, and
+the guest's launcher downloads Ze and the two lab configurations over the
+emulator's network, checks them against the published checksums and starts
+the daemons. The page maps one host name to the nightly site and gives the
+guest no other network. The website keeps only the homepage and its lab
+script. A browser starts a background worker only from the page's own site,
+so the emulator's code starts each worker from a one-line script the page
+itself creates in memory, which loads the worker's real code from the nightly
+site; the emulator's own published package already starts its workers from
+such in-memory scripts.
+
+GitHub Pages compresses some files it serves, and the browser decodes them
+before the emulator hands them to the guest. Today the emulator would then
+tell the guest the compressed length while giving it the decoded file, and
+the guest's downloader would stop early without an error. A small Ze change
+to the emulator's network code sends every answer to the guest in chunks
+that each carry their own length, which the guest's downloader already
+reads, so the guest always gets the whole file, whatever Pages compresses.
+
+### What approving this design also confirms, and what it trusts
+
+- Publishing the preview build. The page on preview builds
+  (`docs/contributing/preview-artifacts.md`) says a preview "must stay
+  labeled preview until the owner authorizes the separate publication step".
+  The agent reads Thomas's opening request ("a nightly build of the code ...
+  always under the same name in our CI/CD") as that authorization, for this
+  rolling build only. This is the agent's reading, not his words: approving
+  the design confirms it. The published `build.json` and preview manifest keep the
+  preview version and the `preview` channel, and the page on preview builds
+  gains a section on this publication.
+- Who the homepage then trusts. Today a compromised `ze-software/nightly`
+  could only hand a hostile Ze to the guest inside the emulator. With the
+  emulator's code loaded from the nightly site, the homepage runs script the
+  nightly workflow built, so whoever controls that repository or its
+  workflow could run script as the homepage itself in a visitor's browser:
+  change what the homepage shows, and read or replace what the website
+  stores in the browser, which is the theme choice and the paused lab. What
+  limits it: the workflow builds only from the public `ze-software/ze` main,
+  runs with read-only repository access plus the two Pages permissions
+  (`contents: read`, `pages: write`, `id-token: write`), holds no secret, pins
+  every third-party action by its commit hash, and checks every toolchain
+  download against a pinned SHA-256; the website keeps no account, password
+  or cookie for such script to take. What does not limit it: anyone who can
+  push to `ze-software/nightly` (or to `ze-software/ze` main, which already
+  decides what Ze the lab runs), a stolen GitHub login of such a person, and
+  GitHub itself. The page cannot check the script against a digest of its
+  own, because the address it loads is read from the nightly site at the
+  moment of loading.
+- The `"published": false` in `ze/preview-manifest.json`. The file is kept
+  byte for byte as the preview producer wrote it, as agreed; `ze/index.html`
+  and `ze/build.json` say in one sentence that the field is that producer's
+  own flag that the bundle is not a signed release, so a reader of a public
+  download site is not misled.
 
 ### Before and after
 
@@ -373,77 +882,257 @@ changes.
    `bash third_party/unkernel/build-image.sh tmp/browser-router-lab`, copy
    `dist/` into the website checkout, commit 49 MB, push. After: nothing; the
    next night's build is used by every new lab start.
-2. The start card. Before: the Ze executable's size, fixed at image build
-   time. After: the Ze row shows the size and version of the current nightly,
-   read when the page loads.
-3. The startup log. Before: starts with the Ze1 launch. After: starts with
+2. Changing the lab launcher. Before: the same image rebuild and 49 MB
+   website commit. After: the change lands on main, and the next night the
+   workflow rebuilds the image and publishes it on the nightly site; the
+   website is not touched.
+3. Updating the emulator or the kernel. Before: the same image rebuild and
+   website commit. After: the change lands on main; the next night the nightly
+   publishes the new emulator code and the new image together, and the page
+   loads both at the next Start lab. The website is touched only when the
+   update changes how the homepage script calls the emulator (R-9), and then
+   in the same commit.
+4. The start card. Before: the kernel, filesystem and browser rows from the
+   staged files, and the unpacked size of the Ze executable, fixed at image
+   build time. After: the terminal files' size from the build; the image
+   rows, the emulator code's size (added to the terminal files in the
+   browser row) and the Ze download rows (its arm64 archive and the lab
+   configs) read from the nightly site when the page loads, summed into the
+   same bar and total.
+   The unpacked sizes of Ze, the base tools and the two configs stay beside
+   the bar, read from the same descriptors. When the nightly site cannot be
+   read: "The download size is unavailable:
+   https://nightly.ze-software.net/router-lab/build.json did not answer. The
+   lab cannot start until it does."
+5. The emulator's code. Before: in the website's `assets/router-lab/`,
+   copied there with each image refresh. After: on the nightly site beside
+   the image it was built with; the website's `assets/router-lab/` is gone.
+6. The startup log. Before: starts with the Ze1 launch. After: starts with
    the download of `http://nightly.ze/ze-linux-arm64.tar.gz` and
    `ze-lab-configs.tar.gz`, their size
    and duration, the checksum passing, and the Ze version and commit, then
    the Ze1 launch as before.
-4. Downloading Ze by hand. Before: no public build. After:
+7. Downloading Ze by hand. Before: no public build. After:
    `https://nightly.ze-software.net/ze/ze-linux-amd64.tar.gz` always
    holds the latest successful build of main.
+8. Looking at a lab change before it is published. Before: build the image,
+   `rsync` `dist/` into `../gh-pages/assets/router-lab/`, run
+   `./le site build`, open the page served by `./website/serve-website.sh`.
+   After: build the image the same way, run the router lab publication step
+   into `../gh-pages/tmp/nightly/`, render the homepage with
+   `./le --name session site build producer <homepage producer> nightly
+   https://10.12.100.120:8445/`, run `./website/serve-website.sh`, and open
+   `https://10.12.100.120:8444/`. The lab boots the local build from the
+   second address; `./le site check` refuses the artifact until a full
+   `./le site build` puts the published nightly address back.
+9. Pausing the lab. Before: a saved VM resumes until the image changes.
+   After: it resumes until the lab build changes (the emulator code or the
+   image); a new nightly Ze build does not end it, since the saved VM carries
+   the Ze it downloaded.
 
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
 | A rolling GitHub Release on `ze-software/ze` | Release downloads carry no CORS header, so the browser cannot fetch them for the guest; it would also appear as a release before the release evidence gate |
-| A relay server so the guest reaches GitHub directly | Extra infrastructure, ruled out by Thomas |
+| A relay server so the guest reaches GitHub directly | Extra infrastructure, which Thomas does not want to run ("I do not want to run extra infrastructure") |
 | Unkernel's own relay or mirror | Their allow lists exclude ze-software.net, and the lab would depend on a third party |
 | Committing the nightly to the website branch | About 38 MB a night in the Ze repository's history, against the ruling that lab artifact history is not kept |
-| The page downloads Ze and hands it to the guest as a second initramfs | Works without guest networking, but Thomas ruled the download happens in the guest image |
+| The page downloads Ze and hands it to the guest as a second initramfs | Works without guest networking, but Thomas asked that "the unkernel image download that code" (Goal), which the agent reads as the download happening in the guest image |
 | Keeping `build-ze.sh` as the lab's compile recipe | A second recipe beside `BuildDaemon` that can drift; the preview already builds the same binary |
+| The emulator's browser SDK kept on the website, the image alone on the nightly site (the design before this revision) | It needs no change to how the SDK starts its workers, and the website's copy of the SDK changes only on explicit demand. Its cost: an SDK and an image built from different commits on different machines meet in the browser, so the page needs a runtime identity (the SHA-256 of the runtime input record) staged with the SDK and recorded per image, a check that refuses a mismatched image with a message, two images kept on the nightly site through each emulator change, and an outage from the second emulator change on main until someone refreshes the website's SDK; the website keeps a 2.5 MB emulator copy refreshed by hand. Set aside because a Blob URL the page creates is of the page's origin and may import a cross-origin module (`third_party/unkernel/README.md`, Facts), which upstream's own `inline...Url` starters already use, so the SDK can travel with the image and all of that machinery goes |
+| A bundled SDK (upstream's own `pnpm build` package, workers inlined as code) on the nightly site | Upstream's package is built by obuild (`third_party/unkernel/README.md`, Facts) and needs it and its npm dependencies at build time, which `build-browser.mjs` exists to avoid: no bundler and no network in Ze's build. The one-line stub reaches the same worker start with neither |
+| The image rebuilt only when someone dispatches the workflow (explicit demand, no departure from the Website design rule) | Keeps the rule's wording, but every launcher change then waits for a person to remember the dispatch, which is the rarely refreshed lab this spec removes |
+| A committed copy of the nightly sizes for a build-time start card | A second copy of the values the nightly owns, stale each time the nightly rebuilds, and the site build would have to reach the network to refresh it |
+| Fixed file names in `router-lab/`, no build directory | Simpler URLs, but a module's relative imports carry no cache key, so for the minutes of Pages' cache lifetime after a deployment a browser can run a new `web.mjs` with an old cached worker module; a directory per build gives each build's files their own URLs |
+| The image published on the website under the new name `unkernel-base.wasm` (the 2026-12-15 landing plan) | Set aside by Thomas's choice of 2026-12-16 ("if the nightly can hold all generated artifact - fabulous!"), after his questions "Also could we download the initial image from nightly as well ?" and "so the FS with the kernel is not on the website ?": each image refresh would still be a website commit |
+| The paused lab keyed on the image's SHA-256 alone, as today | An SDK-only rebuild can leave the image byte for byte the same while the SDK that saved the VM is gone from the site, so a resume would run a saved VM on another SDK; the lab build identity covers both |
+| The paused lab keyed on the Ze build too | A resume downloads nothing and the saved VM carries its own Ze, so the key would discard every pause at each night's Ze build and protect nothing |
+| Publishing only files Pages leaves uncompressed (`.tar.gz` archives, and `SHA256SUMS.gz` should Pages compress the plain list), so the browser's `Content-Length` stays true (the design before this revision) | It rests on which files Pages chooses to compress, which Pages decides by type and by size and does not document, so a change on GitHub's side would cut the guest's downloads short with no error from `wget`; and it needs a measurement on the nightly site before any later step. The patched `fetchRoutes` makes the length the guest reads independent of Pages |
+| `fetchRoutes` buffering the whole decoded body and sending its true `Content-Length` | Also correct, and needs no chunked reading in the guest, but holds the whole file in the page's memory (up to about 40 MB for the arm64 archive) before the guest receives a byte, and delays the download's first byte by the whole transfer; `fetchRoutes` already has a chunked writer and `wget` reads chunked answers |
+| A query parameter on the homepage naming the review nightly | No le word, but any visitor could then load script from an origin of their choosing into the website's origin, where the paused lab and the website's storage live |
+| The page deriving the review nightly from its own address (the next port when the page is not `ze-software.net`) | A branch production never takes and no production test runs, deciding where the website's script comes from |
+| The review nightly served from the page's own origin, under `/tmp/nightly/` on port 8444 | No second listener, but the review would not exercise the cross-origin SDK import and CORS fetches the visitors' browsers make |
 
 ### Documents departed from
 
-none
+1. `ai/META-DECISIONS-SITUATIONAL.md`, "Website design", the lab artifact
+   rule. This is an owner rule, so the main session presents it to Thomas.
+   - Before: "The browser router lab (`assets/router-lab/`, including
+     `unkernel.wasm`) is regenerated only on explicit demand, never because
+     the website updates." Today Thomas or an agent rebuilds the image on
+     request and copies it to the website.
+   - After: the website carries no emulator file; its lab page and
+     `router-lab.js` are still regenerated only on explicit demand. The lab
+     image and the emulator's browser SDK are built together by the nightly
+     workflow in `ze-software/nightly` whenever their recorded inputs (the
+     emulator runtime, the image recipe and the launcher) change on main, and
+     are published together on the nightly site, never in any git history.
+     The rule's second sentence (replace, never accumulate) holds unchanged.
+     Proposed wording for the rule: "The browser router lab's page and script
+     are regenerated only on explicit demand, never because the website
+     updates. The lab image and the emulator's browser code are built together
+     by the nightly workflow when their recorded inputs change on main and are
+     published on the nightly site, never in a git repository."
+   - Alternative that needs no departure: the image is rebuilt only on a
+     manual dispatch of the workflow (Alternatives set aside).
+2. `website/AI.md`, three sentences of prose that name the staged image and
+   SDK: the start card prose under "Owner rulings" (a description, not a
+   ruling row) and one sentence of "Reviewing a page while you edit it". The
+   rewrite follows from Thomas's choice of 2026-12-16 ("if the nightly can
+   hold all generated artifact - fabulous!"), which moved the image to the
+   nightly site, and from the main session's decision to publish the SDK
+   with it; no question is left in it, so it is decided and recorded here,
+   not asked, and the page is corrected in the same work.
+   - Before: "The start card measures the first-launch download from the
+     staged image and browser assets. When the image includes its build
+     manifest, the card breaks out the kernel, compressed filesystem and
+     browser assets and shows unpacked sizes for Ze, the base tools and the
+     two router configs. The same manifest's SHA-256 versions the image URL so
+     a rebuild reaches a returning visitor." A visitor sees, before Start lab,
+     the kernel, filesystem and browser rows, the total, and the unpacked
+     sizes of Ze, the base tools and the configs, all fixed when the image
+     was built.
+   - After: "The start card measures the terminal assets when the site is
+     built. When the page loads, it reads the lab image's kernel and
+     compressed filesystem sizes, the emulator code's size, and Ze's archive
+     and lab configs sizes from the nightly site's descriptors, and shows the unpacked sizes of Ze, the
+     base tools and the two router configs from the same descriptors. Each
+     lab build is published in a directory of its own, so a rebuild reaches a
+     returning visitor at new addresses." A visitor sees the same rows plus
+     the Ze archive and configs archive rows, with the image and Ze figures of
+     the latest nightly (AC-7).
+   - Before: "Start lab loads the local browser SDK, boots Linux in a worker,
+     starts the two Ze processes in the guest and opens Ze1’s CLI when Ze1 is
+     ready."
+   - After: "Start lab loads the browser SDK and the image of the lab build
+     the nightly site names and boots Linux in a worker; the guest downloads
+     Ze from the nightly site, starts the two Ze processes and opens Ze1’s
+     CLI when Ze1 is ready." A visitor sees the same start, with the download
+     lines in the startup log (AC-4).
+   - Before, in "Reviewing a page while you edit it": "It reuses the staged
+     image and SDK in `assets/router-lab/`." A homepage review shows the lab
+     image last copied into the website checkout.
+   - After: "It stages no lab image or SDK: the page loads the lab from the
+     nightly site its start card names, the published one, or a review build
+     under `tmp/nightly/` when the render names it with `nightly <url>`." A
+     reviewer sees either the published lab or the build under review
+     (AC-18).
+3. `ai/META-DECISIONS-SITUATIONAL.md`, "Website design", the rule on values
+   that change over time. This is an owner rule, so the main session presents
+   it to Thomas. The rule, whole: "Every website value that changes over time
+   (counts, percentages, release versions, download artifacts and their
+   sizes) lives in exactly one JSON file, and pages render it with
+   JavaScript. Site-wide values live in `data/site-facts.json`; RFC
+   completion data lives in one file per RFC and one per profile under
+   `data/rfc/`. Updating that file updates every page that shows the value;
+   a page keeps only the last build's value as fallback text inside the
+   marked element, never a copy of its own."
+   - Before, as a visitor sees the start card: every size, the image's
+     included, is a number written into the page when the site was built.
+     With JavaScript off, or before the script runs, the card shows the same
+     numbers.
+   - After: the image, emulator code and Ze sizes live once, in the
+     nightly's `build.json` files, and the page script fills them. The site build never reaches the
+     network, so it has no last value of them: before the script fills them,
+     and with JavaScript off, those rows read "the size is being read" in
+     place of a number, and the total waits for them. When a descriptor
+     cannot be read, the card says the download size is unavailable and
+     names the address (AC-7). The terminal asset sizes (xterm, the website's
+     own files) are written into the HTML at build time, as every browser
+     asset size is today, and no JSON file holds them: they too are
+     "download artifacts and their sizes", so they depart from "lives in
+     exactly one JSON file, and pages render it with JavaScript", a
+     departure today's card already makes and this design narrows to the
+     terminal assets.
+   - Alternative that needs no departure for the terminal rows: the build
+     writes the terminal asset bytes into `data/site-facts.json` and marks
+     the rows with `data-ze-stat`, keeping the last build's value as their
+     fallback text, as every other site-wide value is. For the image and Ze
+     rows no alternative keeps the rule without a committed copy of the
+     nightly's sizes, which the rule itself forbids ("never a copy of its
+     own") and Alternatives set aside rejects.
+
+### A pinned test that changes
+
+The start card ruling of `website/AI.md`, "Owner rulings", holds word for
+word, so the design agrees with it and no departure is recorded. Its pinned
+test and the row's "Test that pins it" cell change all the same, and that
+page's rules 3 and 4 ("Never change what a ruling fixes while doing other
+work ... stop and ask Thomas" and "Only Thomas changes a ruling, and then the
+style, the row and the test change together") make a change to a pinned test
+and to its ruling row his to see. So the main session presents it with the
+design, and `ze-test-judge` judges the test change before it lands.
+
+- Before: `TestHomeRouterLabDownloadSize` stages a fixture `unkernel.wasm`
+  and `image-sizes.json`, and checks the kernel, filesystem and browser rows,
+  the VM image subtotal, the total and the unpacked Ze, base and config sizes
+  the build renders.
+- After: it stages no image, no SDK and no `image-sizes.json`. It checks that
+  the build renders the terminal asset bytes, the nightly base URL and the
+  marked rows the page fills, and that no image or SDK size is written by the
+  build. The new browser test `TestRouterLabDownloadSizeFromNightly` checks
+  the rows, the VM image subtotal, the total, the two-decimal amounts, the
+  stacked bar and its legend, and the unpacked sizes, filled from fixture
+  descriptors served from a second origin; the ruling row's "Test that pins
+  it" column gains it beside the four tests it names. The ruling's wording is
+  unchanged.
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | The downloader in the guest | (a) BusyBox's own `wget`, `tar`, `gunzip` and `sha256sum` applets (recommended: BusyBox is already built from source here, adds a few kilobytes, no new third-party code or licence); (b) a static `curl` built from its release source like `strace` (a new third-party archive, licence notice and build recipe, larger) | (a). In Thomas's words (voice-transcribed), 2026-12-15: "BusyBox's own wget" |
-| C-2 | The address | (a) `https://ze-software.github.io/nightly/` (recommended for now: works today); (b) `https://nightly.ze-software.net/`, which needs one DNS record Thomas adds | (b). Thomas first answered "The default GitHub address", then (voice-transcribed, 2026-12-15) "give me the IP/cname i should use for nightly.ze-software.net"; read as choosing (b). The record is a CNAME from `nightly` to `ze-software.github.io.` |
-
+| C-1 | The downloader in the guest | (a) BusyBox's own `wget`, `tar`, `gunzip` and `sha256sum` applets (recommended: BusyBox is already built from source here, adds a few kilobytes, no new third-party code or licence); (b) a static `curl` built from its release source like `strace` (a new third-party archive, licence notice and build recipe, larger) | (a), selected by Thomas from the two options offered. His message (voice-transcribed), 2026-12-15: "The downloader. BusyBox's own wget" |
+| C-2 | The address | (a) `https://ze-software.github.io/nightly/` (recommended for now: works today); (b) `https://nightly.ze-software.net/`, which needs one DNS record Thomas adds | (b). Thomas first answered "The default GitHub address", then (voice-transcribed, 2026-12-15) "give me the IP/cname i should use for nightly.ze-software.net"; read as choosing (b). The record is a CNAME from `nightly` to `ze-software.github.io.` The design rests on an unverified fact of `docs/contributing/gh-pages.md`, Facts: "GitHub issues a Pages custom domain's own HTTPS certificate only after the repository's first Pages deployment." It settles after the first deployment of `ze-software/nightly`, when `curl -4 -sSI https://nightly.ze-software.net/` answers 200 with a certificate naming `nightly.ze-software.net`; until then the name presents GitHub's default certificate (observed 2026-12-16), and `https_enforced` is switched on after the name's certificate is issued (A-13) |
+| C-3 | Not a choice: an unverified fact the design rests on, quoted here as the page format requires. `docs/contributing/gh-pages.md`, Facts: "A Pages deployment from an Actions artifact replaces the whole published site and adds no commit to any branch: a file the previous artifact held and the new one lacks is no longer served." | None: a Pages deployment has no operation that deletes a file, so there is no other way to build it. Every run assembles every project's files into the one artifact anyway (R-8) | Nothing for Thomas to decide. It settles as A-15 says, on the first two deployments of `ze-software/nightly`: `git ls-remote https://github.com/ze-software/nightly` lists the same refs before and after each, and a file only the first artifact held answers 404 after the second. If a dropped file stays served, an old build directory stays reachable but unused, since the page loads only the one `router-lab/build.json` names |
 ## Implementation Steps
 
-1. **Phase: Wiring** -- the page boots with the net route; the launcher's download step exists and fails against an empty site
+1. **Phase: Wiring** -- the page imports the SDK from a second origin and boots with the net route; the launcher's download step exists and fails against an empty site
    - Tests: `TestHomepageRouterLabStartsOnClick` (extended), `TestRouterLabLauncherDownloadsNightly`
-   - Verify: A-1, A-2 and A-3 settled first, by a test archive on the nightly site and a local boot
-2. **Phase: Publication step** -- the script that turns a checked preview bundle into the `ze/` directory, with the config transform moved out of `build-image.sh`
-   - Tests: `TestNightlySiteLayout`, `TestNightlyHostNameAgrees`
-3. **Phase: Image without Ze** -- `build-image.sh` drops the Ze payload, BusyBox gains the applets, `build-ze.sh` is deleted, `image-sizes.json` loses two fields, the site reader follows
-   - Tests: `TestRouterLabDownloadWithoutZe`, `TestRouterLabDownloadRefusesMismatch`
-4. **Phase: Launcher** -- download, verify, unpack, log, refuse with the AC-5 and AC-6 messages
-   - Tests: `TestRouterLabLauncherDownloadsNightly`, `TestRouterLabLauncherRefusesBadChecksum`, `TestRouterLabPauseResumeWithNetwork`
-5. **Phase: Nightly workflow** -- `ze-software/nightly` workflow: schedule and dispatch, skip when current while keeping every project's live files, preview run and check, publication step, Pages deploy
-   - Verify: AC-1, AC-2 and AC-12 on consecutive runs
-6. **Phase: Docs and publication** -- README, preview page, CI page, `website/AI.md` rows; rebuild the image once and publish it to the website under the new name `assets/router-lab/unkernel-base.wasm`, beside the old `unkernel.wasm`, with the lab page booting the new name
-7. **Phase: Cleanup of the old image (after the site is proven on the new name)** -- remove `assets/router-lab/unkernel.wasm` from the website branch and rewrite that branch's history so no old image blob remains. The agent gives Thomas the exact commands, ready to paste, for the removal, the history rewrite and the force push, with the expected repository size before and after; he runs them, because a force push is a hard ban for agents
-   - Verify: the website branch holds no `unkernel.wasm` blob in any commit, the live lab still starts, and the fresh clone size drops by the old images' size
+   - Verify: A-2 settled first, by a local boot; A-13 settled by the first deployment
+2. **Phase: SDK workers from Blob stubs** -- `build-browser.mjs` writes the stub into the three worker starters and copies no bundled kernel
+   - Tests: `TestBuildBrowserWritesWorkerStubs`, `TestRouterLabWorkersStartFromAnotherOrigin`
+   - Verify: A-14 in the browser before any other step depends on it; if it fails, stop and return to the design (A-14, "If wrong")
+3. **Phase: Publication steps** -- the scripts that turn a checked preview bundle into the `ze/` directory, with the config transform moved out of `build-image.sh`, and an image and SDK build into the `router-lab/` build directory
+   - Tests: `TestNightlySiteLayout`, `TestNightlyRouterLabLayout`, `TestNightlyRouterLabRefusesMismatch`, `TestNightlyHostNameAgrees`
+4. **Phase: Image without Ze** -- `build-image.sh` drops the Ze payload and prints the lab input record, `build.sh` applies the Ze patch to the SDK (a wisp spec with no server builds no inner backend, A-3; `fetchRoutes` frames every HTTP/1.1 answer with a body chunked, A-1), BusyBox gains the applets, `build-ze.sh` is deleted, the image, the SDK and the size record go to the publication step instead of `dist/`
+   - Tests: `TestRouterLabInputRecord`, `TestRouterLabRefusesUnmappedNames`, `TestRouterLabDownloadsACompressedArchive` (red with the framing hunk left out, green with it)
+5. **Phase: Launcher and page** -- download, verify, unpack, log, refuse with the AC-5 and AC-6 messages; the page reads both descriptors, fills the start card, keys a pause on the lab build identity and the image's SHA-256, re-reads `router-lab/build.json` at Start lab, imports the SDK from the build directory and boots the nightly image; the site build measures only the terminal assets and carries no `assets/router-lab/`
+   - Tests: `TestRouterLabLauncherDownloadsNightly`, `TestRouterLabLauncherRefusesBadChecksum`, `TestRouterLabPauseResumeWithNetwork`, `TestRouterLabResumeFollowsTheLabBuild`, `TestRouterLabDownloadSizeFromNightly`, `TestHomeRouterLabDownloadSize` (changed, judged)
+6. **Phase: Review path** -- the `nightly <url>` word of `./le site build producer`, the site check's refusal of a homepage naming another base, the second listener of `website/serve-website.sh`, and the carry-forward script the workflow and the review share
+   - Tests: `TestReviewRenderNamesTheReviewNightly`; AC-18 by hand with Thomas before the switch (step 8)
+7. **Phase: Nightly workflow** -- `ze-software/nightly` workflow: schedule and dispatch; Ze: skip when current, preview run and check, publication step; router lab: compare the lab build identity, install the toolchain and build only when it changed, publication step writing the one build directory AC-15 names; every project's live files kept; Pages deploy; then the custom domain's certificate and `https_enforced`
+   - Verify: AC-1, AC-2, AC-12 and AC-15 on consecutive runs; A-5, A-8, A-9 and A-15 on the first runs
+8. **Phase: Docs and the switch** -- README, THIRD-PARTY, preview page, CI page, `docs/contributing/gh-pages.md` (the review word and the check's refusal), `website/AI.md` prose (the start card, "Reviewing a page while you edit it" and the serve script paragraph) and ruling row's test column, and the "Website design" rules once Thomas approves the departures. Thomas reviews a lab build through the review path (AC-18). Build the site: the lab page now loads the SDK and the image from the nightly site. The old `assets/router-lab/` files (the SDK, `unkernel.wasm` and `image-sizes.json`) stay on the website branch, unused, while Thomas tests the site
+   - Verify: AC-18 by hand on the local site server against a review build under `tmp/nightly/`, then AC-4, AC-7 and AC-14 against the published nightly
+9. **Phase: Cleanup of the old lab files (after Thomas has tested the site on the nightly build)** -- remove everything under `assets/router-lab/` from the website branch: the SDK files by an ordinary website commit, and `unkernel.wasm` and `image-sizes.json` with a rewrite of that branch's history so no blob of either remains. The agent gives Thomas the exact commands, ready to paste, for the removal, the history rewrite and the force push, with the expected repository size before and after; he runs them, because a force push is a hard ban for agents
+   - Verify: AC-13: the website branch holds nothing under `assets/router-lab/` at its tip and no `unkernel.wasm` or `image-sizes.json` blob in any commit, the live lab still starts, and the fresh clone size drops by the old images' size
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
 | Completeness | Every AC-N has an implementation |
-| Correctness | No published file is compressed by Pages (A-1); checksum checked before unpack |
-| Data flow | Binary built only by the preview producer; no second compile recipe remains |
-| Operator errors | Launcher failures name what failed, why, and the fix |
+| Correctness | Every answer the guest downloads is framed chunked by the patched `fetchRoutes`, never with a length from the browser's response (A-1, AC-19); checksum checked before unpack; the SDK and the image the page loads always come from one build directory |
+| Data flow | Binary built only by the preview producer; no second compile recipe remains; the lab build identity computed only by `build-image.sh` |
+| Operator errors | Launcher and start card failures name what failed, why, and the fix |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| Nightly site live | `curl -sSI https://nightly.ze-software.net/ze/build.json` shows 200 and `access-control-allow-origin: *` |
-| Image without Ze | `image-sizes.json` has no `zeBytes`; image about 11 MB |
+| Nightly Ze live | `curl -sSI https://nightly.ze-software.net/ze/build.json` shows 200 and `access-control-allow-origin: *` |
+| Nightly lab build live | `curl -sSI https://nightly.ze-software.net/router-lab/build.json` shows 200 and `access-control-allow-origin: *`; the build directory's `web.mjs` answers 200 with a JavaScript content type, and its image URL answers 200 |
+| Custom domain secured | `curl -sSI http://nightly.ze-software.net/` redirects to HTTPS once `https_enforced` is on |
+| Image without Ze | The image's size record has no `zeBytes`; image about 11 MB |
+| Website carries no emulator file | `git -C ../gh-pages log --all --format= --name-only -- assets/router-lab/unkernel.wasm assets/router-lab/image-sizes.json` prints nothing after the cleanup, and `git -C ../gh-pages ls-tree -r --name-only HEAD -- assets/router-lab` prints nothing |
 | `build-ze.sh` removed | file absent |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
 | Input validation | The launcher verifies each downloaded archive's SHA-256 against `SHA256SUMS` fetched over the same route; both come over HTTPS from Pages to the browser. This detects truncation and corruption, not a compromised `ze-software/nightly` repository, which is the trust root of an unsigned rolling build |
-| Workflow permissions | `contents: read`, `pages: write`, `id-token: write` only; no secrets; third-party actions pinned by SHA |
+| Code and image trust | The page runs the SDK and boots the image the nightly site's descriptor names, under the same trust root: a module the page imports runs in the page's realm, and the workers' Blob stubs are of the page's origin, so a compromised `ze-software/nightly` repository or workflow could run script with the homepage's origin in a visitor's browser, where before it could only serve a hostile image and Ze to the guest. That origin holds the paused lab (IndexedDB, and the Cache API copy an older preview saved) and the theme choice (`localStorage`), and no account or cookie; this widening of the trust root, what limits it and what does not, is presented with the design ("What approving this design also confirms, and what it trusts") |
+| Review base | The `nightly <url>` word changes where the homepage loads script from, so it exists only on a producer review render, never on a full build; a review render cannot be recorded for publication, and `./le site check` refuses a homepage naming any base but the declared one. No visitor-side input (query, fragment, storage) can change the base |
+| Workflow permissions | `contents: read`, `pages: write`, `id-token: write` only; no secrets; third-party actions pinned by SHA; toolchain downloads checked against pinned SHA-256 sums |
 
 ### Failure Routing
 
@@ -468,13 +1157,23 @@ none
 |----------|------------------------|-----------|
 | Pages deployed from Actions in `ze-software/nightly` | Rolling GitHub Release; website branch; bucket | The only GitHub-hosted option the browser can fetch from with no git history and no infrastructure |
 | Ze's files under `ze/` | Files at the site root | Thomas wants the repository to carry other projects' nightlies too |
-| Guest downloads through `fetchRoutes` over plain HTTP | Relay; page-side download | No infrastructure, and the download stays in the guest as ruled |
+| The lab image under `router-lab/` on the nightly site | The website under a new name | Thomas's choice of 2026-12-16 ("if the nightly can hold all generated artifact - fabulous!"); no image enters a git history |
+| A paused lab keyed on the lab build identity and the image's SHA-256, not on the Ze build | The image's SHA-256 alone; the Ze build too | A saved VM needs the SDK and the image that saved it and carries its own Ze |
+| A lab build reviewed under `../gh-pages/tmp/nightly/`, served as a second origin by `serve-website.sh`, the homepage pointed at it by the `nightly <url>` word of a producer render, refused by `./le site check` until a full build | A page query parameter; a base derived from the page's address; the review nightly on the page's own origin | Existing review mechanisms, no visitor-reachable switch, and the cross-origin path the visitors' browsers take |
+| The SDK built and published with the image, from the same commit, in one build directory | The SDK on the website with a runtime identity check and two images kept | The main session's decision, on simplicity grounds: the two can never disagree, so the identity check, the second image and the outage after a second emulator change disappear |
+| Workers started from Blob stubs that import their entry modules cross-origin | Upstream's bundled package; worker files served from the page's origin | A Blob URL is of its creator's origin and its imports are fetched in "cors" mode (`third_party/unkernel/README.md`, Facts); upstream's own starters already take a Blob URL there, and no bundler enters Ze's build |
+| One build directory named by the lab build identity | Fixed names | Every file of a build gets its own URL, so a browser never mixes cached modules of two builds |
+| Guest downloads through `fetchRoutes` over plain HTTP | Relay; page-side download | No infrastructure, and the download stays in the guest, the agent's reading of the Goal's "have the unkernel image download that code" |
+| A wisp spec with no server builds no inner backend | An empty wisp backend | Other names are refused at once instead of after 10 seconds |
+| `fetchRoutes` frames every HTTP/1.1 answer with a body chunked, never with a length from the browser's response | Publishing only files Pages does not compress; buffering the body to send its true length | The length the guest reads is always the bytes it receives, whatever Pages compresses, with the chunked writer `fetchRoutes` already has and that BusyBox `wget` reads |
 | Reuse the preview producer | Keep `build-ze.sh` | One compile recipe for every shipped-flavour binary |
 | Configs travel with the binary | Configs in the image | Repository configs follow the latest syntax, so they must come from the same commit |
 
 ## Known Limitations
-- The rolling build is unsigned; its trust root is the `ze-software/nightly` repository and GitHub Pages' HTTPS.
+- The rolling build and the nightly image are unsigned; their trust root is the `ze-software/nightly` repository and GitHub Pages' HTTPS.
 - A resumed lab keeps the Ze it downloaded when it was started.
+- An emulator update on main that changes how `router-lab.js` calls the SDK needs a website build on the day it lands (R-9).
+- A deployment during the seconds a browser loads a build's modules fails that Start lab once (R-15).
 
 ## Checklist
 
