@@ -4884,6 +4884,27 @@ the command's own operations, each provider's `| limit` keys and views under
 its protocol (`PipeOperationEntry.Protocol`, source `provider`).
 <!-- source: internal/component/command/provider_merge.go -- operationsForProtocol, readLineOperations, lineProtocols, typedProtocol, twoProtocolsRefusal, lineOperations.ownerRefusal, lineOperations.familyRefusal, providerOperationEntries -->
 
+The daemon dispatcher forwards such a line after it has authorized the line as
+read, on the builtin route and on the plugin-command route alike, and the
+command's own handler does not run. The provider's hidden command is resolved
+as a typed line resolves a command: an engine-side RPC handler first
+(`Dispatcher.Lookup`), called with its arguments validated against its own
+leaves, then a plugin command, reached through `ForwardToPluginWithPipe` in
+process or forked; a name neither holds answers `forwardRefusal`'s operator
+error. Either receives the line's declared operations in typed order, less the
+`| limit protocol <p>` stage that selected it, on its context and in its
+validated arguments, so `show rib bgp | limit family ipv4/unicast | received`
+reaches the `bgp` provider with `| limit family ipv4/unicast | received`. The
+forwarding never calls `Dispatch`: the line is not read, authorized or
+provider-selected a second time, so a profile is judged on the canonical line
+(`show rib | limit protocol <p> ...`) alone, and the hidden command's path
+needs no entry of its own. An operator who types a provider's hidden command
+is refused after authorization and before any handler runs, with the line
+that selects the provider as the fix (`show rib | limit protocol <p>`); a
+plugin's own dispatch of it, whose sender names a process, still reaches it.
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal, providerOfHiddenCommand -->
+<!-- source: internal/component/plugin/server/command.go -- dispatchLine -->
+
 One implementation resolves all five prefix-inheriting registries:
 `commandRegistry[T]` in `column_order.go`. The sixth (`failureRegistry`, on
 `declarationRegistry[[]CommandFailure]`) and seventh (`exampleRegistry`, on

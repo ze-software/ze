@@ -244,7 +244,7 @@ func providerHiddenCommandRefusal(name string, provider command.ProtocolProvider
 	own := false
 	if len(modules) > 0 {
 		own = slices.ContainsFunc(yang.ModuleCommands(schema, modules), func(node yang.ModuleCommand) bool {
-			return strings.ToLower(node.Path) == hidden
+			return strings.EqualFold(node.Path, hidden)
 		})
 	}
 	if !own {

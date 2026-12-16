@@ -1885,6 +1885,12 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			}, ErrUnauthorized
 		}
 
+		// A protocol provider's hidden command answers a line that selects
+		// its protocol; typed by the operator, it is refused with that line.
+		if refusal := hiddenProviderRefusal(ctx, matchedCmd.Name); refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+
 		// Reject flag-shaped leftovers before the handler sees them.
 		//
 		// matchCommandTokens walks only the KEY's tokens and never checks that
@@ -1950,6 +1956,14 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			}, refusal
 		}
 
+		// A line that selects a protocol provider is answered by the
+		// provider's hidden command, never by the command's own handler.
+		if protocol, hidden, selected := line.Provider(); selected {
+			resp, forwardErr := d.forwardToProvider(ctx, protocol, hidden, declared)
+			d.recordCommandAudit(ctx, matchedCmd, input, resp, forwardErr)
+			return resp, forwardErr
+		}
+
 		// Execute handler.
 		if matchedCmd.Handler == nil {
 			return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -1984,8 +1998,10 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 	if d.subsystems != nil {
 		subsystemHandler = d.subsystems.FindHandler(commandPart)
 	}
+	var matchedPlugin *RegisteredCommand
 	if subsystemHandler == nil {
-		if matched, _ := d.matchPluginCommand(pluginLower); matched == nil {
+		matchedPlugin, _ = d.matchPluginCommand(pluginLower)
+		if matchedPlugin == nil {
 			// dispatchPlugin re-resolves and logs the registry contents.
 			return d.dispatchPlugin(ctx, pluginInput, pluginLower, peerSelector)
 		}
@@ -1998,6 +2014,17 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 			Status: plugin.StatusError,
 			Error:  unauthorizedError(input),
 		}, ErrUnauthorized
+	}
+
+	// The two provider steps of the builtin path: a typed hidden command is
+	// refused, and a line that selects a provider is forwarded to it.
+	if matchedPlugin != nil {
+		if refusal := hiddenProviderRefusal(ctx, matchedPlugin.Name); refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+	}
+	if protocol, hidden, selected := line.Provider(); selected {
+		return d.forwardToProvider(ctx, protocol, hidden, declared)
 	}
 
 	if subsystemHandler != nil {

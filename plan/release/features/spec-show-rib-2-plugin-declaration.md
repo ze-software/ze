@@ -2,19 +2,19 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | config-cli |
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (the protocol provider registry this child registers into and reads, its single validator of a provider declaration and its collision refusals, and the reading of the line that names the selected provider). Closure also waits for `spec-show-rib-3-sysrib`, which opens `show rib` to providers: this child's code lands before child 3 (child 3 depends on its forwarding), and its functional test over `show rib` runs once child 3 has landed (D-2). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 3/5 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-16 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -332,10 +332,10 @@ This is child 2 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | An authorization entry naming `show rib \| limit protocol bgp` matches, at a word boundary, the typed tokens of `show rib \| limit protocol bgp \| advertised` | `DispatchLine.TypedTokens` carries the chain as pipe tokens for authorization (`dispatch_line.go`; `isAuthorized` comment in `command.go`) | A pipe-stage deny entry never matches; `internal/component/authz` joins Subsystems changed | AC-6 | unvalidated |
-| A-2 | Child 1's reading of the line places the provider-selecting `\| limit protocol <p>` first among the stages of the line as read (D-4) | Umbrella D-1 (`show rib <p>` and `show rib \| limit protocol <p>` give identical answers and authorization) | A deny entry fails open for `show rib \| limit family ipv4/unicast \| limit protocol bgp` | AC-6 | unvalidated |
-| A-3 | `ForwardToPluginWithPipe` performs no authorization of its own | `command.go`: it looks the command up and routes it | The forwarded call is judged on the hidden RPC's path, and a profile allowing `show rib` is refused | AC-6 | unvalidated |
-| A-4 | Child 1 offers a command owner's redirect an owner-keyed registration withdrawn with the owner (as `RegisterPluginCommandDeclarations` records a selector), and its exported validator's redirect-shape check can judge a command's redirect alone | Child 1 C-1 and C-5 (one validator for both transports), its A-3 (child 2 carries the redirect through Stage 1); child 1's Existing Mechanisms `PluginCommandDeclaration` row and AC-1 add the owner-keyed form beside the in-tree `command.RegisterLeftoverRedirect`, recorded by `RegisterPluginCommandDeclarations` and withdrawn by `UnregisterPluginCommandDeclarations` | An external command's redirect has no owner to be withdrawn with, or is judged by a second copy of the shape rule | AC-1, AC-2, AC-3 | unvalidated |
-| A-5 | An engine-side handler called by the forwarding reads the declared operations from its context, as a builtin called by `dispatchLine` does | `forwardRibRoutes` reads `validated.PipeOperations()` then `ctx.PipeOperations()` (`rib.go`); `dispatchLine` sets `ctx.pipeOperations` (`command.go`) | The `bgp` provider answers the unnarrowed table | AC-7 | unvalidated |
+| A-2 | Child 1's reading of the line places the provider-selecting `\| limit protocol <p>` first among the stages of the line as read (D-4) | Umbrella D-1 (`show rib <p>` and `show rib \| limit protocol <p>` give identical answers and authorization) | A deny entry fails open for `show rib \| limit family ipv4/unicast \| limit protocol bgp` | AC-6 | confirmed: `readDispatchLine` (`internal/component/command/dispatch_line.go`) calls `protocolFirstLine` (`provider_merge.go`) after `judgeDeclaredLimits` and reads the moved line again, so the line as read holds the protocol stage first; `TestProtocolProviderAuthorizedOnCanonicalLine` exercises it through authorization |
+| A-3 | `ForwardToPluginWithPipe` performs no authorization of its own | `command.go`: it looks the command up and routes it | The forwarded call is judged on the hidden RPC's path, and a profile allowing `show rib` is refused | AC-6 | confirmed: `Dispatcher.ForwardToPluginWithPipe` (`internal/component/plugin/server/command.go`) is a `registry.Lookup` then `routeToProcessWithEvents`, and neither body calls an authorizer |
+| A-4 | Child 1 offers a command owner's redirect an owner-keyed registration withdrawn with the owner (as `RegisterPluginCommandDeclarations` records a selector), and its exported validator's redirect-shape check can judge a command's redirect alone | Child 1 C-1 and C-5 (one validator for both transports), its A-3 (child 2 carries the redirect through Stage 1); child 1's Existing Mechanisms `PluginCommandDeclaration` row and AC-1 add the owner-keyed form beside the in-tree `command.RegisterLeftoverRedirect`, recorded by `RegisterPluginCommandDeclarations` and withdrawn by `UnregisterPluginCommandDeclarations` | An external command's redirect has no owner to be withdrawn with, or is judged by a second copy of the shape rule | AC-1, AC-2, AC-3 | confirmed: `RegisterPluginCommandDeclarations` (`internal/component/command/command_scope.go`) runs `ValidateLeftoverRedirect` over every declaration, then records the redirect with `leftoverRedirectRegistry.declareFor(owner, ...)`; `UnregisterPluginCommandDeclarations` withdraws it; `ValidateLeftoverRedirect` (`leftover_redirect.go`) takes one redirect alone |
+| A-5 | An engine-side handler called by the forwarding reads the declared operations from its context, as a builtin called by `dispatchLine` does | `forwardRibRoutes` reads `validated.PipeOperations()` then `ctx.PipeOperations()` (`rib.go`); `dispatchLine` sets `ctx.pipeOperations` (`command.go`) | The `bgp` provider answers the unnarrowed table | AC-7 | confirmed: `forwardRibRoutes` (`internal/component/bgp/plugins/cmd/rib/rib.go`) reads `validated.PipeOperations()` then `ctx.PipeOperations()`, and `Dispatcher.forwardToProvider` (`provider_forward.go`) sets both |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
