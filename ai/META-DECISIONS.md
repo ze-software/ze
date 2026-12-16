@@ -574,6 +574,13 @@ rule: it goes in the spec or commit it applies to.
   open. When he refuses, or is away and cannot be asked, the strongest-tier
   work runs on the development tier, and the report names the work that ran
   there.
+- Thomas may relay strongest-tier work himself: instead of asking to spawn
+  an agent on that tier, the main session writes a self-contained brief (the
+  question, the evidence found, the files and commands that reproduce it,
+  what a useful answer settles) and asks him to relay it to a stronger
+  agent. It carries on with the work that does not depend on the answer,
+  and acts on the relayed answer as on any agent's report, verifying it
+  against source.
 - The strongest tier pays for a decision, never for carrying one out. Once
   the cause of a defect is found, a review finding is written, Thomas has
   ruled or a design is approved, the work that follows is legwork and runs
