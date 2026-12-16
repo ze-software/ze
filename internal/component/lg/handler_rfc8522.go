@@ -1024,7 +1024,12 @@ func checkProtocolMatchesLookup(proto rfc8522Protocol, lookup prefixLookup) stri
 	return checkProtocolMatchesAddr(proto, addr)
 }
 
-// formatRFC8522KernelRouteLines formats kernel routing table entries into text lines.
+// formatRFC8522KernelRouteLines formats kernel routing table entries into text
+// lines. A route is read by the keys both producers write: a `show route` row
+// and the `show route lookup` answer each name the prefix `prefix`, the gateway
+// `next-hop` and the egress interface `interface` (iface.KernelRoute and the
+// backends' RouteLookup), so one reader serves both. The lookup's
+// `destination`, the address it asked about, is not the route's prefix.
 func formatRFC8522KernelRouteLines(routes []any) []string {
 	if len(routes) == 0 {
 		return []string{"% Network not in table"}
@@ -1037,22 +1042,15 @@ func formatRFC8522KernelRouteLines(routes []any) []string {
 			continue
 		}
 		tb.Reset()
-		dst := getStr(rt, "dst")
-		if dst == "" {
-			dst = getStr(rt, "prefix")
-		}
-		if dst == "" {
-			dst = getStr(rt, "destination")
-		}
 		proto := getStr(rt, "protocol")
 		if proto != "" {
 			tb.Str(proto).Byte(' ')
 		}
-		if dst != "" {
-			tb.Str(dst)
+		if prefix := getStr(rt, "prefix"); prefix != "" {
+			tb.Str(prefix)
 		}
-		if gw := getStr(rt, "gateway"); gw != "" {
-			tb.Str(" via ").Str(gw)
+		if nextHop := getStr(rt, "next-hop"); nextHop != "" {
+			tb.Str(" via ").Str(nextHop)
 		}
 		if iface := getStr(rt, "interface"); iface != "" {
 			tb.Str(" dev ").Str(iface)

@@ -260,7 +260,7 @@ func showRoutes08(ctx context.Context, p *sdk.Plugin, dest string) ([]map[string
 	var rows []map[string]any
 	for _, value := range values {
 		row, _ := value.(map[string]any)
-		if row["destination"] == dest {
+		if row["prefix"] == dest {
 			rows = append(rows, row)
 		}
 	}
@@ -302,11 +302,26 @@ func ifaceLearnedRouteMetric08(ctx context.Context, p *sdk.Plugin) error {
 			learned = row
 		}
 	}
-	if len(rows) != 2 || static == nil || static["nexthop"] != "198.51.100.194" || static["protocol"] != "static" {
+	if len(rows) != 2 {
 		return fmt.Errorf("expected intact static route and two routes, got %v", rows)
 	}
-	if learned == nil || learned["nexthop"] != "198.51.100.195" || learned["protocol"] != "ze-iface" {
-		return fmt.Errorf("wrong learned route: %v", learned)
+	if static == nil {
+		return fmt.Errorf("no static route with metric 0: %v", rows)
+	}
+	if static["next-hop"] != "198.51.100.194" {
+		return fmt.Errorf("wrong static route next-hop: %v", static)
+	}
+	if static["protocol"] != "static" {
+		return fmt.Errorf("wrong static route protocol: %v", static)
+	}
+	if learned == nil {
+		return fmt.Errorf("no learned route with metric %d: %v", metric, rows)
+	}
+	if learned["next-hop"] != "198.51.100.195" {
+		return fmt.Errorf("wrong learned route next-hop: %v", learned)
+	}
+	if learned["protocol"] != "ze-iface" {
+		return fmt.Errorf("wrong learned route protocol: %v", learned)
 	}
 	chosen, _, err := runCommand08(ctx, true, "ip", "route", "get", "203.0.113.197")
 	if err != nil || !strings.Contains(chosen, "via 198.51.100.194") {
@@ -371,8 +386,14 @@ func ifaceRouteProtocol08(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil || len(rows) == 0 {
 		return fmt.Errorf("iface route missing: %v: %w", rows, err)
 	}
-	if rows[0]["protocol"] != "ze-iface" || rows[0]["device"] != dev || rows[0]["nexthop"] != addrTestNet2Nexthop {
-		return fmt.Errorf("wrong iface route: %v", rows[0])
+	if rows[0]["protocol"] != "ze-iface" {
+		return fmt.Errorf("wrong iface route protocol: %v", rows[0])
+	}
+	if rows[0]["interface"] != dev {
+		return fmt.Errorf("wrong iface route interface: %v", rows[0])
+	}
+	if rows[0]["next-hop"] != addrTestNet2Nexthop {
+		return fmt.Errorf("wrong iface route next-hop: %v", rows[0])
 	}
 	rows, err = showRoutes08(ctx, p, "203.0.113.176/28")
 	if err != nil || len(rows) == 0 || rows[0]["protocol"] != "boot" {

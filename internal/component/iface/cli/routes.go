@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"text/tabwriter"
@@ -102,21 +103,7 @@ func cmdRoutes(args []string) int {
 		truncated = true
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	printRow(w, "DESTINATION", "NEXTHOP", "DEVICE", "PROTOCOL", "METRIC", "FAMILY")
-	printRow(w, "-----------", "-------", "------", "--------", "------", "------")
-	for _, r := range routes {
-		nh := r.NextHop
-		if nh == "" {
-			nh = "-"
-		}
-		dev := r.Device
-		if dev == "" {
-			dev = "-"
-		}
-		printRow(w, r.Destination, nh, dev, r.Protocol, fmt.Sprint(r.Metric), r.Family)
-	}
-	if err := w.Flush(); err != nil {
+	if err := writeRouteTable(os.Stdout, routes); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
@@ -124,4 +111,27 @@ func cmdRoutes(args []string) int {
 		fmt.Fprintf(os.Stderr, "warning: result truncated at --limit %d; raise --limit to see more\n", *limit)
 	}
 	return 0
+}
+
+// writeRouteTable prints the kernel routes as the offline route table. Its
+// column headers spell the `show route` row keys (`prefix`, `next-hop`,
+// `interface`, `protocol`, `metric`, `family`) in upper case, so the offline
+// table and the daemon answer name one field one way. A route with no gateway
+// or no egress interface prints `-` in that column.
+func writeRouteTable(out io.Writer, routes []ifacepkg.KernelRoute) error {
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	printRow(w, "PREFIX", "NEXT-HOP", "INTERFACE", "PROTOCOL", "METRIC", "FAMILY")
+	printRow(w, "------", "--------", "---------", "--------", "------", "------")
+	for _, r := range routes {
+		nextHop := r.NextHop
+		if nextHop == "" {
+			nextHop = "-"
+		}
+		device := r.Device
+		if device == "" {
+			device = "-"
+		}
+		printRow(w, r.Destination, nextHop, device, r.Protocol, fmt.Sprint(r.Metric), r.Family)
+	}
+	return w.Flush()
 }

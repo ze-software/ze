@@ -2056,11 +2056,20 @@ stale, delay, probe, failed, permanent, noarp, incomplete). Unresolved
 entries (no IP) are skipped. FAILED and INCOMPLETE entries are kept with
 an empty MAC so operators can diagnose neighbor discovery problems.
 
-**`show route`** renders the `protocol` field by name for well-known
-values (kernel, static, bgp, ra, dhcp, zebra, ze for RTPROT_ZE=250, plus
-ospf/isis/rip/eigrp/babel) and as a decimal string otherwise. Connected
-routes have an empty `nexthop`; the `source` field carries the
-preferred-source IP when the kernel reports one.
+**`show route`** returns one row per kernel route under `routes`, naming
+its prefix `prefix`, its gateway `next-hop` and its egress interface
+`interface`, the field names `show route lookup` uses, beside
+`protocol`, `metric` and `family` (`ipv4` or `ipv6`). It renders the
+`protocol` field by name for well-known values (kernel, static, bgp, ra,
+dhcp, zebra, ze for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
+decimal string otherwise. A connected route carries no `next-hop`; the
+`source` field carries the preferred-source IP when the kernel reports one.
+`show route lookup <ip>` answers the route a lookup of that address selects,
+with the same `prefix`, `next-hop` and `interface`, and `destination` for the
+address it was asked about.
+
+<!-- source: internal/component/iface/iface.go -- KernelRoute -->
+<!-- source: internal/component/iface/cmd/show_route.go -- init, handleShowRoute -->
 
 **`show ospf route`** returns the OSPF SPF route table: area, prefix,
 metric, path type, advertising router, and equal-cost next-hop set. **`show ospf

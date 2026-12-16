@@ -23,6 +23,10 @@ const (
 
 	pipeOpFirst    = "first"
 	limitKeyPrefix = "prefix"
+
+	// fieldNextHop is the gateway key of a `show route` row and of the
+	// `show route lookup` answer (iface.KernelRoute's JSON tag).
+	fieldNextHop = "next-hop"
 )
 
 // defaultRouteLimit caps the number of entries returned by `show route`
@@ -40,9 +44,9 @@ func init() {
 
 	command.RegisterShape([]string{cmdShowRoute}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowRoute},
-		command.ColumnOrder{"destination", "nexthop", fieldDevice, fieldProtocol, "metric", "family"},
+		command.ColumnOrder{limitKeyPrefix, fieldNextHop, fieldInterface, fieldProtocol, "metric", "family"},
 	)
-	command.RegisterAddressFields([]string{cmdShowRoute}, "destination", "nexthop")
+	command.RegisterAddressFields([]string{cmdShowRoute}, limitKeyPrefix, fieldNextHop)
 	command.RegisterPipeFilters([]string{cmdShowRoute},
 		command.PipeFilter{
 			Name:        pipeOpLimit,

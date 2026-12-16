@@ -19,9 +19,9 @@ const cmdShowRouteLookup = "show route lookup"
 func init() {
 	command.RegisterShape([]string{cmdShowRouteLookup}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowRouteLookup},
-		command.ColumnOrder{"destination", limitKeyPrefix, "next-hop", fieldInterface, fieldProtocol, "metric", "table"},
+		command.ColumnOrder{"destination", limitKeyPrefix, fieldNextHop, fieldInterface, fieldProtocol, "metric", "table"},
 	)
-	command.RegisterAddressFields([]string{cmdShowRouteLookup}, "destination", "next-hop")
+	command.RegisterAddressFields([]string{cmdShowRouteLookup}, "destination", fieldNextHop)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{

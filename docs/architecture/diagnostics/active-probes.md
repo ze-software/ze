@@ -331,11 +331,14 @@ outside the appliance.
 
 ## Route lookup
 
-`show ip route lookup <dest>` returns the kernel's longest-prefix answer:
-matching prefix, next hop, interface, protocol and metric. It calls
+`show route lookup <dest>` returns the kernel's longest-prefix answer:
+`destination` (the address asked about), the matching `prefix`, its
+`next-hop`, `interface`, `protocol`, `metric` and `table`. These are the
+`prefix`, `next-hop` and `interface` keys a `show route` row carries. It calls
 `RouteGet` from `vishvananda/netlink` on Linux and returns "not available"
-through a build-tag stub elsewhere. The existing `show ip route`, which filters
-on an exact prefix, is unchanged.
+through a build-tag stub elsewhere. `show route`, which filters on an exact
+prefix (`| limit prefix <cidr>`), lists the table rather than looking one
+address up.
 
 ## The offline wrapper was deleted, not kept
 

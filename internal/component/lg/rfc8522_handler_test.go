@@ -68,16 +68,16 @@ func rfc8522MockDispatch(recorded *[]string) CommandDispatcher {
 			out := `{"hops":[{"ttl":1,"address":"198.51.100.1","rtt-ms":1.5},{"ttl":2,"address":"192.0.2.8","rtt-ms":3.2}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		case cmd == "show route | limit prefix 192.0.2.0/24":
-			out := `{"routes":[{"dst":"192.0.2.0/24","gateway":"198.51.100.1","interface":"eth0","protocol":"bgp","metric":100}]}`
+			out := `{"routes":[{"prefix":"192.0.2.0/24","next-hop":"198.51.100.1","interface":"eth0","protocol":"bgp","metric":100,"family":"ipv4"}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		case cmd == "show route | limit prefix 2001:db8::/48":
-			out := `{"routes":[{"dst":"2001:db8::/48","gateway":"fe80::1","interface":"eth0","protocol":"static","metric":1}]}`
+			out := `{"routes":[{"prefix":"2001:db8::/48","next-hop":"fe80::1","interface":"eth0","protocol":"static","metric":1,"family":"ipv6"}]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		case cmd == "show route | limit prefix 198.51.100.0/24":
 			out := `{"routes":[]}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		case cmd == "show route lookup 192.0.2.1":
-			out := `{"dst":"192.0.2.0/24","gateway":"198.51.100.1","interface":"eth0","protocol":"bgp","metric":100}`
+			out := `{"destination":"192.0.2.1","prefix":"192.0.2.0/24","next-hop":"198.51.100.1","interface":"eth0","protocol":"bgp","metric":100,"table":254}`
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(out)), nil
 		case cmd == "show route lookup 198.51.100.9":
 			out := `{"error":"no route to host"}`
@@ -1251,5 +1251,44 @@ func TestRFC8522CommandsAreDeclared(t *testing.T) {
 		if !declared[cmd] {
 			t.Errorf("RFC 8522 handler dispatches %q, which the YANG command tree does not declare", cmd)
 		}
+	}
+}
+
+// TestRFC8522KernelRouteLinesReadProducerKeys proves that the RFC 8522 text
+// lines of `show route` print a kernel route's gateway and egress interface,
+// read from the keys the producers write: `prefix`, `next-hop` and `interface`
+// on a `show route` row (iface.KernelRoute) and on the `show route lookup`
+// answer (the backends' RouteLookup, which adds `destination`, the address
+// asked about).
+//
+// VALIDATES: spec-show-rib-10-kernel-route-keys AC-4, through the RFC 8522
+// handler in text format, for a prefix (`show route | limit prefix`) and for
+// an address (`show route lookup`).
+// PREVENTS: a reader keyed on names no producer writes (`dst`, `gateway`),
+// which printed no ` via` for any kernel route and no ` dev` for a
+// `show route` row while the stub that fed it used the same wrong names.
+func TestRFC8522KernelRouteLinesReadProducerKeys(t *testing.T) {
+	srv := newRFC8522TestServer(t, rfc8522MockDispatch(nil), 0)
+	cases := []struct {
+		name   string
+		target string
+		want   string
+	}{
+		{"show route row", "/.well-known/looking-glass/v1/show/route/192.0.2.0/24", "bgp 192.0.2.0/24 via 198.51.100.1 dev eth0 metric 100"},
+		{"show route ipv6 row", "/.well-known/looking-glass/v1/show/route/2001:DB8::/48?protocol=2,1", "static 2001:db8::/48 via fe80::1 dev eth0 metric 1"},
+		{"show route lookup", "/.well-known/looking-glass/v1/show/route/192.0.2.1", "bgp 192.0.2.0/24 via 198.51.100.1 dev eth0 metric 100"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := rfc8522Request(t, srv, http.MethodGet, tc.target)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			body := decodeJSend(t, rec)
+			assertJSendKeys(t, body, jsendSuccess)
+			if out := rfc8522OutputText(t, rfc8522Data(t, body)); out != tc.want {
+				t.Fatalf("data.output = %q, want %q", out, tc.want)
+			}
+		})
 	}
 }

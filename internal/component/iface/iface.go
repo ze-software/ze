@@ -441,6 +441,12 @@ func NeighborFamilyTokens() []string {
 // the kernel can report: protocol, metric, device, and source-address
 // fields.
 //
+// Its JSON keys name the prefix, gateway and egress interface `prefix`,
+// `next-hop` and `interface`: the core row fields `show rib` and
+// `show route lookup` use, so one key means one thing across the route
+// commands. The Go field names predate that vocabulary and are kept,
+// because the key is the contract the `show route` answer carries.
+//
 // The `protocol` field renders the numeric rtm_protocol as a name, and
 // an operator reads it in `show route` and on the web IP Routes page.
 // A route Ze installed is named by its producer, from rtproto.Name:
@@ -456,10 +462,10 @@ func NeighborFamilyTokens() []string {
 // comment is what let 42 read as "ra" until 2026-08-11: the wrong number
 // and the prose agreeing with each other proved nothing about either.
 type KernelRoute struct {
-	Destination string `json:"destination"`       // CIDR (e.g., "10.0.0.0/8", "::/0", "default")
-	NextHop     string `json:"nexthop,omitempty"` // gateway IP; empty for connected routes
-	Device      string `json:"device,omitempty"`  // egress interface name
-	Protocol    string `json:"protocol"`          // producer name (ze-iface, bgp, kernel, ...) or decimal
+	Destination string `json:"prefix"`              // CIDR (e.g., "10.0.0.0/8", "::/0", "default")
+	NextHop     string `json:"next-hop,omitempty"`  // gateway IP; absent for connected routes
+	Device      string `json:"interface,omitempty"` // egress interface name
+	Protocol    string `json:"protocol"`            // producer name (ze-iface, bgp, kernel, ...) or decimal
 	Metric      int    `json:"metric"`
 	Family      string `json:"family"`           // "ipv4" or "ipv6"
 	Source      string `json:"source,omitempty"` // IFA_LOCAL-style preferred source, if set

@@ -2,25 +2,27 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | config-cli |
 | Release reason | Rationalising the CLI command tree (one command per subject, one vocabulary for one concept, such as the unified `show rib` and the route keys it shares with `show route`) is release work filed under `plan/release/`: the commands and answers that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | - (child 10 of the set runs at any time, `spec-show-rib-0-umbrella` "The split") |
-| Phase | - |
+| Phase | 1/1 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-16 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
 This is child 10 of the `show-rib` spec set, whose umbrella is `plan/release/features/spec-show-rib-0-umbrella.md`; the set splits `spec-show-rib-every-protocol`, whose design Thomas approved on 2026-12-13. This child delivers one thing: the rows `show route` answers (the OS kernel routing table, served by the `iface` component) name a route's prefix, gateway and egress interface with the keys `prefix`, `next-hop` and `interface`, the core field names every `show rib` row carries (umbrella D-3), in place of today's `destination`, `nexthop` and `device`. `show route` and `show route lookup` stay their own subject, apart from `show rib` and `show fib *`. Under Ruling 2 of the set (no backward compatibility, `docs/architecture/api/commands.md` Design decisions row of 2026-12-13, and Thomas 2026-12-14, transcribed: "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move") the old keys are deleted outright, with no alias key and no period where both are emitted. Under Ruling 3 (Ze has no users, `ai/META-DECISIONS.md` "Ze is pre-release", Thomas 2026-12-14: "ZE IS NOT IN PRODUCTION ... THERE IS NO USERS TO WORRY ABOUT") no reader outside the repository is owed a migration. Every reader of the `show route` row keys the repository carries is converted in this child, in the same work: the iface fixture that `test/plugin/iface-route-protocol-name.ci` and `test/plugin/iface-learned-route-metric.ci` run, and the Looking Glass RFC 8522 kernel-route lines. The rule is `ai/META-DECISIONS.md`, "Ze is pre-release": a change to what Ze does, an output format included, converts in the same work every user of it the repository carries (configs, `.ci` bodies, fixtures, benchmarks, interop scenarios and docs). So the conversion window of umbrella D-6, where a child lands before child 11 converts the senders, does not apply to this child, and `spec-show-rib-11-senders` carries no reader of the `show route` row keys. Converting the Looking Glass reader also fixes a defect it has today: it reads the gateway from `gateway`, a key no producer emits, so its RFC 8522 text lines never show a kernel route's gateway, and on `show route` rows it never shows the interface either.
+
+Widened during implementation (a small fix found in the work, `ai/rules/completion.md`): the offline route table `ze interface routes` prints (the `iface` CLI) headed its columns `DESTINATION NEXTHOP DEVICE`, a second spelling of the same three fields; it now heads them `PREFIX NEXT-HOP INTERFACE`, the `show route` row keys in upper case (AC-6).
 
 ## Required Reading
 
@@ -331,13 +333,13 @@ This is child 10 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No reader outside the census reads the old keys | Census search above | A reader would silently miss the prefix, gateway or interface | `git grep` for the old keys next to `show route` at implementation | unvalidated |
+| A-1 | No reader outside the census reads the old keys | Census search above | A reader would silently miss the prefix, gateway or interface | `git grep` for the old keys next to `show route` at implementation | confirmed 2026-12-16: `git grep` over every tracked file naming `show route` with `destination`, `nexthop` or `device` found the census readers only; `internal/component/support/support.go` `collectRoutes` serializes the same `KernelRoute` (its keys follow the tags, no reader of them in the tree), `internal/test/fixture/misc_fixture_observers.go` reads `show route lookup` (unchanged), and `internal/component/web/page_ip_routes.go` reads the Go fields |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | A reader of the old keys is missed and reads nothing | A `.ci` or LG test red on a missing field | Every reader in the census is converted here; A-1's `git grep` at implementation |
-| R-2 | Changing the stub of an RFC-tagged LG test lowers what it proves | `./le rfc check` refuses a stale record | The new stub keys are the producers' keys, so the test proves more; the change goes to `ze-test-judge`, and the discrimination record is re-taken with `./le rfc record` by the main thread |
+| R-1 | A reader of the old keys is missed and reads nothing | A `.ci` or LG test red on a missing field | Every reader in the census is converted here; A-1's `git grep` at implementation. Evidence 2026-12-16: the iface fixture (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`) now reads `prefix`, `next-hop`, `interface`; a second `git grep` over every tracked non-history file naming `show route` (Go, `.ci` bodies, fixtures, docs, website, demos) found no other reader of `destination`, `nexthop` or `device` on a `show route` row: the `dst`/`gateway` structs in `internal/le/interoplab/bgp/check_fib_depth.go` decode iproute2's `ip -j route`, and `internal/component/iface/cli/routes.go` and `internal/component/web/page_ip_routes.go` read the Go fields. Open until `iface-route-protocol-name` and `iface-learned-route-metric` run green |
+| R-2 | Changing the stub of an RFC-tagged LG test lowers what it proves | `./le rfc check` refuses a stale record | The new stub keys are the producers' keys, so the test proves more; the change goes to `ze-test-judge`, and the discrimination record is re-taken with `./le rfc record` by the main thread. Status 2026-12-16: `rfc8522MockDispatch` (`internal/component/lg/rfc8522_handler_test.go`) answers rows keyed `prefix`, `next-hop`, `interface`, as `iface.KernelRoute` and both backends' `RouteLookup` emit them; the judge verdict and the re-taken record are still owed (main thread) |
 
 ## Blast Radius
 
@@ -364,6 +366,7 @@ This is child 10 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 | AC-3 | The iface fixture (`showRoutes08`, `ifaceLearnedRouteMetric08`, `ifaceRouteProtocol08`) reads `show route` rows | It matches rows on `prefix` and reads `next-hop` and `interface`; `test/plugin/iface-route-protocol-name.ci` and `test/plugin/iface-learned-route-metric.ci` stay green; no fixture reads `destination`, `nexthop` or `device` from a `show route` row | None |
 | AC-4 | The RFC 8522 `show route` API in text format, for a prefix (`show route` rows) and for an address (`show route lookup`), answered by the keys the producers emit, with a gateway and an interface | Each line prints the prefix, ` via <next-hop>` and ` dev <interface>`; the test fails against the old reader, which reads `gateway` and so prints no ` via` (and, on a `show route` row keyed `device`, no ` dev`); the reader reads no `dst`, `destination` or `gateway` | None |
 | AC-5 | `show route \| resolve`, `show route \| origin` and `show route \| table` | `\| resolve` and `\| origin` decorate `prefix` and `next-hop` and no other field; `\| table` orders the columns `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family`; the generated `docs/guide/command-catalogue.md` lists those names under Address fields and Column orders | None |
+| AC-6 | `ze interface routes` prints the offline route table for a gatewayed route and a connected route | The header reads `PREFIX NEXT-HOP INTERFACE PROTOCOL METRIC FAMILY` and names no `DESTINATION`, `NEXTHOP` or `DEVICE`; the gatewayed row prints its prefix, gateway and interface under those columns; the connected row prints `-` under `NEXT-HOP` | None |
 
 ## End-to-End User Stories
 
@@ -379,6 +382,7 @@ This is child 10 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 |------|-----------|--------|
 | `TestShowRouteKernelRouteKeys` | AC-1, AC-2: `show route` emits `prefix`, `next-hop`, `interface` and none of the old keys; pipes act on the new keys | |
 | `TestShowRouteDeclaredColumnsAndAddressFields` | AC-5: `show route \| resolve` and `\| origin` decorate `prefix` and `next-hop`; `\| table` orders `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family` | |
+| `TestRouteTableNamesTheShowRouteKeys` (in `internal/component/iface/cli`) | AC-6: the offline `ze interface routes` table heads its columns `PREFIX`, `NEXT-HOP`, `INTERFACE`, `PROTOCOL`, `METRIC`, `FAMILY` and fills them from the route; red against the old `DESTINATION NEXTHOP DEVICE` header | |
 | `TestRFC8522KernelRouteLinesReadProducerKeys` (in `internal/component/lg`) | AC-4: through the RFC 8522 handler, a `show route` row and a `show route lookup` answer keyed as the producers emit them render ` via <next-hop>` and ` dev <interface>`; red against the current reader | |
 | `TestRFC8522MandatoryCommands` (existing, RFC-tagged) | AC-4: its dispatcher stub answers with the producers' keys in place of `dst` and `gateway`; its assertions on the prefix and gateway stay (judged by `ze-test-judge`, record re-taken) | |
 

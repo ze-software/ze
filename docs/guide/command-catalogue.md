@@ -8489,8 +8489,8 @@ and cap the number of routes with '\| first \<n\>'.
 Mode: read-only | Wire: `ze-iface:show-route`
 Usage: `show route`
 Answer shape: `tab`
-Address fields: `destination`, `nexthop`
-Column orders: `destination`, `nexthop`, `device`, `protocol`, `metric`, `family`
+Address fields: `prefix`, `next-hop`
+Column orders: `prefix`, `next-hop`, `interface`, `protocol`, `metric`, `family`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
