@@ -418,6 +418,16 @@ rule: it goes in the spec or commit it applies to.
   a script file or any other wrapper, even when the refusal is false. It
   reports the refusal, with the command and the hook's message, and a false
   refusal is a hook defect recorded like any other defect met in passing.
+- Read the design before designing. Before any agent shapes a design, a fix,
+  or the premise a fix rests on (a claimed defect, an ordering or timing
+  assumption, what two processes share), it reads the design pages of the
+  code involved: `ai/doors/system.md`, the subsystem's `README.md` and primary
+  design document, and the page each touched file's `// Design:` header names.
+  A premise taken from another agent's report is checked against those pages
+  before anything is built on it. An agent is not omniscient: the design
+  documents hold what the code alone does not show. Checking a design against
+  the documentation before presenting it to Thomas is a fail-safe, never the
+  first time the documentation is read.
 - A design is never written without the constraints it must keep. Before an
   agent writes or edits a spec, or reports a design verdict, it reads
   `ai/doors/system.md`, each affected subsystem's `README.md` and primary design
