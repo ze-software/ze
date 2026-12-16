@@ -327,6 +327,25 @@ header through it.
 <!-- source: internal/le/doc/consistency/decisions.go -- DesignHeader, designTargets -->
 <!-- source: internal/le/doc/index/docstocode.go -- designRefs -->
 
+A file that has no such header is covered by a page's `<!-- source: -->`
+anchor that names it or its directory. The index reads only Go headers, so an
+anchor is the one edge that reaches a shell script, a Python file or a patch,
+and a `# Design:` line in a shell script counts for nothing. An anchor path
+starts at one of the roots `HasAnchorPathRoot` accepts, `third_party/` among
+them, and a name after a comma is read relative to the directory of the path
+before it. The anchor index and the check that binds a new decision row to
+the code read that one list, so they split an anchor into the same paths.
+<!-- source: internal/le/doc/consistency/decisionsbinding.go -- anchorPathRoots, HasAnchorPathRoot -->
+<!-- source: internal/le/doc/index/codetodocs.go -- anchorSegments -->
+
+The edit gate judges a production `.go` file by the `// Design:` header the
+edit leaves it, and by an anchor naming its path or its own directory. A Write that creates a `_test.go` file is covered by the header it
+proposes together with the pages its package's production files declare, so a
+new test file in a package that holds only tests is covered by its own header.
+An existing test file keeps the coverage it has on disk: its own header and
+its stem file's pages, or else its package's.
+<!-- source: internal/le/hookruntime/docsread_paths.go -- resolveCodePathCoverage, newTestFileCoverage -->
+
 A digest orients; it never proves. `ai/digests/*.md` are hand-maintained
 (`ai/digests/README.md`), so open the files a digest names before you state what
 code does (`ai/rules/evidence.md`).

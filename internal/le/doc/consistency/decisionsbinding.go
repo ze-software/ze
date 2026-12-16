@@ -56,8 +56,13 @@ var shippedSourceRoots = []string{
 }
 
 // anchorPathRoots are the repository path prefixes recognized as full paths in
-// `<!-- source: -->` comments (matches pathPrefixes in
-// internal/le/doc/index/codetodocs.go).
+// `<!-- source: -->` comments. It is the one declaration: the anchor index of
+// internal/le/doc/index/codetodocs.go reads it through HasAnchorPathRoot, so
+// the binding check and the index split an anchor into the same paths.
+//
+// `third_party/` is a root because the files Ze keeps there (shell build
+// scripts, Python, patches, vendored Go) carry no `// Design:` header the
+// index reads, so an anchor is the only edge that can cover one of them.
 var anchorPathRoots = []string{
 	"go.mod",
 	"internal/",
@@ -65,6 +70,7 @@ var anchorPathRoots = []string{
 	"pkg/",
 	"test/",
 	"standards/",
+	"third_party/",
 }
 
 var (
@@ -229,7 +235,7 @@ func sourceAnchorPaths(markdown string) map[string]bool {
 				if resolved == "" {
 					continue
 				}
-				if hasAnchorPathRoot(part) {
+				if HasAnchorPathRoot(part) {
 					if dir, _, found := strings.CutLast(part, "/"); found {
 						lastDir = dir
 					}
@@ -246,7 +252,7 @@ func sourceAnchorPaths(markdown string) map[string]bool {
 
 // resolveAnchorPath resolves a full path or a filename relative to lastDir.
 func resolveAnchorPath(part, lastDir string) string {
-	if hasAnchorPathRoot(part) {
+	if HasAnchorPathRoot(part) {
 		return part
 	}
 	if lastDir == "" {
@@ -259,8 +265,11 @@ func resolveAnchorPath(part, lastDir string) string {
 	return tb.Str(lastDir).Byte('/').Str(part).String()
 }
 
-// hasAnchorPathRoot reports whether part starts with one of anchorPathRoots.
-func hasAnchorPathRoot(part string) bool {
+// HasAnchorPathRoot reports whether part, a token of a `<!-- source: -->`
+// comment, names a path from the repository root: it starts with one of
+// anchorPathRoots. A token without one is relative to the previous full path's
+// directory.
+func HasAnchorPathRoot(part string) bool {
 	for _, prefix := range anchorPathRoots {
 		if strings.HasPrefix(part, prefix) {
 			return true

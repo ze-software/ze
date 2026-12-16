@@ -233,7 +233,8 @@ func isGeneratedGoTarget(ctx context, root, rel string) bool {
 // retaining CoveringPagesWithCache's own-dir anchor or nearest enclosing
 // package fallback. In both cases it rebuilds RequiredPages and recomputes
 // Covered and Class through docindex.BuildRequiredPages and
-// docindex.ClassifyPathCoverage.
+// docindex.ClassifyPathCoverage. A _test.go file goes to
+// newTestFileCoverage.
 func resolveCodePathCoverage(
 	ctx context,
 	checkout documentCheckout,
@@ -257,7 +258,7 @@ func resolveCodePathCoverage(
 		return cov, nil
 	}
 	if strings.HasSuffix(rel, docsTestGoSuffix) {
-		return cov, nil
+		return newTestFileCoverage(ctx, checkout.root, rel, cov)
 	}
 	if path.Base(rel) == docsDocGoName {
 		return cov, nil
@@ -289,6 +290,42 @@ func resolveCodePathCoverage(
 	}
 	cov.RequiredPages = docindex.BuildRequiredPages(
 		cov.SubsystemReadme, cov.PrimaryDesignDoc, cov.DeclaredPages, cov.AnchorPages, includeAnchors,
+	)
+	cov.Covered, cov.Class = docindex.ClassifyPathCoverage(rel, cov)
+	return cov, nil
+}
+
+// newTestFileCoverage adds the proposed // Design: pages of a _test.go file
+// the Write creates to the coverage docindex gave it. docindex covers a test
+// file by its own header together with its stem file's pages, or else the
+// pages of its package's production files; a file not yet on disk has no own
+// header there, so in a package that holds only tests (internal/le/site/
+// browsertest) a new test file was hard uncovered whatever its header named.
+// The proposed header adds pages and drops none, so the new file is covered as
+// it will be once written. An existing test file keeps its on-disk coverage,
+// as before: its stem file and package still cover it, and an edit that
+// rewrites its header changes no page they give it.
+func newTestFileCoverage(ctx context, root, rel string, cov docindex.PathCoverage) (docindex.PathCoverage, error) {
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	_, statErr := os.Stat(abs)
+	if statErr == nil {
+		return cov, nil
+	}
+	if !errors.Is(statErr, fs.ErrNotExist) {
+		return docindex.PathCoverage{}, statErr
+	}
+	proposed, ok := proposedEditContent(ctx)
+	// refuse-by-default: guards writeDocsCovered -- a proposal that cannot be built adds no page, so the file keeps the coverage docindex gave it
+	if !ok {
+		return cov, nil
+	}
+	for _, page := range validatedDesignPages(root, proposed) {
+		if !slices.Contains(cov.DeclaredPages, page) {
+			cov.DeclaredPages = append(cov.DeclaredPages, page)
+		}
+	}
+	cov.RequiredPages = docindex.BuildRequiredPages(
+		cov.SubsystemReadme, cov.PrimaryDesignDoc, cov.DeclaredPages, cov.AnchorPages, false,
 	)
 	cov.Covered, cov.Class = docindex.ClassifyPathCoverage(rel, cov)
 	return cov, nil

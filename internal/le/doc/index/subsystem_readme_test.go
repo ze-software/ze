@@ -374,6 +374,41 @@ func TestCoverageAncestorAnchorDoesNotCover(t *testing.T) {
 	}
 }
 
+// VALIDATES: a `<!-- source: -->` anchor naming a shell script under
+// third_party/ covers it, and so does the next name of the same anchor, read
+// relative to the first one's directory.
+// PREVENTS: every edit of a shell build script under third_party/ refused as
+// hard-uncovered. A shell file carries no `// Design:` header the index reads,
+// so an anchor is its only covering edge, and an anchor root list without
+// third_party/ dropped every such anchor.
+//
+// MUTATION: (internal/le/doc/consistency/decisionsbinding.go, `"third_party/",`
+// removed from anchorPathRoots) leaves both scripts with no anchor page, hard
+// uncovered, and turns the test red.
+func TestCoverageThirdPartyAnchorCovers(t *testing.T) {
+	const pageRel = "docs/architecture/third_party/unkernel.md"
+	scripts := []string{"third_party/unkernel/build.sh", "third_party/unkernel/build-image.sh"}
+	root := tree(t, map[string]string{
+		pageRel:    "# Unkernel\n\n<!-- source: third_party/unkernel/build.sh, build-image.sh -- guest image build -->\n",
+		scripts[0]: "#!/bin/sh\n",
+		scripts[1]: "#!/bin/sh\n",
+	})
+
+	for _, rel := range scripts {
+		cov, err := CoveringPages(root, rel)
+		if err != nil {
+			t.Fatalf("CoveringPages(%s): %v", rel, err)
+		}
+		if !slices.Equal(cov.AnchorPages, []string{pageRel}) {
+			t.Errorf("%s AnchorPages = %v, want [%s]", rel, cov.AnchorPages, pageRel)
+		}
+		if !cov.Covered || cov.Class != CoverageClassCovered {
+			t.Errorf("%s anchored by %s = (%v, %q), want (true, %q)",
+				rel, pageRel, cov.Covered, cov.Class, CoverageClassCovered)
+		}
+	}
+}
+
 func TestBaselineEntriesMissingEmptyAndPopulated(t *testing.T) {
 	root := tree(t, map[string]string{})
 	entries, active, err := BaselineEntries(root)

@@ -34,6 +34,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/stringsx"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 )
 
 // CodeOutputRel is where the reverse index is written, relative to the tree.
@@ -54,14 +55,6 @@ const (
 	namedRefs   = 3
 	namedInline = 3
 )
-
-// pathPrefixes are the roots that a source anchor CAN reference. A
-// comma-separated token without one is relative to the previous full path's
-// directory. Thus, an anchor names two files in one package and does not repeat
-// the directory.
-var pathPrefixes = []string{
-	"go.mod", "internal/", "cmd/", "pkg/", "test/", "standards/",
-}
 
 // These expressions define the scan. Each const is one string literal because
 // ai/rules/performance.md bans pattern concatenation. A single literal also
@@ -144,7 +137,10 @@ type Anchor struct {
 //
 // Two formats are handled. Semicolons separate segments, each `paths --
 // description`. Commas separate paths inside a segment, and a name that starts
-// with no known root is read relative to the last full path's directory.
+// with no known root is read relative to the last full path's directory, so an
+// anchor names two files of one directory without repeating it. The known
+// roots are docconsistency's, so the decision binding check splits an anchor
+// as this index does.
 func anchorSegments(content string) []Segment {
 	var segments []Segment
 	for raw := range strings.SplitSeq(content, ";") {
@@ -168,7 +164,7 @@ func anchorSegments(content string) []Segment {
 				continue
 			}
 			switch {
-			case hasKnownRoot(part):
+			case docconsistency.HasAnchorPathRoot(part):
 				paths = append(paths, part)
 				if dir, _, found := strings.CutLast(part, "/"); found {
 					lastDir = dir
@@ -183,16 +179,6 @@ func anchorSegments(content string) []Segment {
 		}
 	}
 	return segments
-}
-
-// hasKnownRoot reports whether a token names a path from the tree's root.
-func hasKnownRoot(part string) bool {
-	for _, prefix := range pathPrefixes {
-		if strings.HasPrefix(part, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 // anchorSymbolTokens answers the declaration claims in a description, in order.
