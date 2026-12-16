@@ -76,7 +76,7 @@ const routingTableNameBytesMax = 64
 func init() {
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindAddressFamily, Check: checkAddressFamily,
-		Noun: "BGP family", Plural: "address families", Example: family.IPv4Unicast.String(),
+		Noun: "address family", Plural: "address families", Example: family.IPv4Unicast.String(),
 		Enumerate: family.RegisteredFamilyNames,
 	})
 	command.RegisterValueKind(command.ValueKind{

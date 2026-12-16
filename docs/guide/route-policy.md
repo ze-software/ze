@@ -425,27 +425,30 @@ OSPF event and no SPF run. Tighten it and the path is withdrawn.
 
 ## Seeing the hidden paths
 
-`show rib` lists only selected paths, so a hidden path never appears there.
-`show rib candidates` lists every path each protocol offered, hidden ones
-included. Add `prefix <prefix>` to see one prefix:
+`show rib` lists every path each protocol offered, hidden ones included, one
+row per path. `show rib | best` keeps only the selected rows, so a hidden path
+never appears there, and `show rib | hidden` keeps only the hidden ones. Type
+a prefix after `show rib` to see that prefix alone (it runs as
+`show rib | limit exact 192.0.2.0/24`):
 
 ```
-show rib candidates | limit prefix 192.0.2.0/24
+show rib 192.0.2.0/24 | hidden
 ```
 
-Each path carries its source, next hop, interface, distance, metric, and the
-tag, IS-IS level or OSPF route type its protocol states. `selected` marks the
-path the Loc-RIB chose. A hidden path has `hidden` true, `hidden-by` set to
-`source` (its own protocol's chain) or `central` (the `rib` chain), and
-`chain` naming the attachment, such as `isis import` or `rib import`. The
-chain shown is the one whose verdict the Loc-RIB acted on, not a fresh
-evaluation, so a reload in flight cannot make the answer disagree with what
-was installed. The answer is structured, so `| json`, `| table` and `| match`
-apply. Anything after `candidates` other than `prefix <prefix>` is refused with
-the correct form.
+Each row carries its `protocol`, `next-hop`, `interface`, `distance`,
+`metric` and the OSPF `route-type`, and under `attributes` the instance, tag
+and IS-IS level its protocol states. `selected` marks the rows the Loc-RIB
+chose to forward over. A hidden row has `hidden` true and `hidden-reason`
+naming the attachment whose chain hid it, such as `isis import` or
+`rib import`, and `attributes` carries `hidden-by`, set to `source` (its own
+protocol's chain) or `central` (the `rib` chain). The chain shown is the one
+whose verdict the Loc-RIB acted on, not a fresh evaluation, so a reload in
+flight cannot make the answer disagree with what was installed. The answer is
+structured, so `| json`, `| table` and `| where` apply.
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- Candidates -->
 <!-- source: internal/component/sysrib/route_view_candidates.go -- readCandidates, scanCandidates -->
-<!-- source: internal/component/sysrib/candidates.go -- candidatesPrefix, candidateEntryOf, candidatePathOf -->
+<!-- source: internal/component/sysrib/candidates.go -- candidateEntryOf, candidatePathOf -->
+<!-- source: internal/component/sysrib/show_rib.go -- routeViewClient.ShowRIB, candidateRow, hiddenReasonOf -->
 <!-- source: internal/core/rib/locrib/policy.go -- admit, rejectingChain -->
 
 ## Internal and external system RIB
@@ -480,8 +483,8 @@ bus {
 <!-- source: internal/component/plugin/cli/cli.go -- RunPlugin -->
 
 Use the same `rib`, source import chains and `policy` instances with either
-block. `show rib candidates` reads the daemon's full candidates, including
-hidden paths. `show nexthop-table` and `show ecmp-groups` read the configured
+block. `show rib` reads the daemon's full candidates, including hidden
+paths. `show nexthop-table` and `show ecmp-groups` read the configured
 worker's resolved forwarding state. Changing placement does not change these
 commands or their selectors.
 <!-- source: internal/component/sysrib/register.go -- routeViewCommandHandler -->

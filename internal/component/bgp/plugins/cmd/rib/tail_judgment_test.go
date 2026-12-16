@@ -192,7 +192,7 @@ func TestShowBGPRIBLimitValuesAreTyped(t *testing.T) {
 	recordRibPaths(t)
 
 	refusal := canonicalRefusal(t, "show bgp rib | limit family ipv4")
-	assert.Equal(t, "unknown BGP family ipv4", refusal.Problem())
+	assert.Equal(t, "unknown address family ipv4", refusal.Problem())
 	assert.Equal(t, "show bgp rib | limit family ipv4/unicast", refusal.Fix())
 
 	refusal = canonicalRefusal(t, "show bgp rib | limit protocol foo")

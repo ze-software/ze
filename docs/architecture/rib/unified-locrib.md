@@ -556,16 +556,33 @@ after the envelope's own, where the generic `| status` and `| summary` read
 them. `| totals` and `| histogram` carry no producer counter.
 
 The dispatcher judges each `| limit` value by its key's value kind before a
-producer reads it, so the query's own refusals answer a line that reached it
-unjudged. Each one fixes the line with the key the operator typed and an
-example value of that key: `| limit exact` with no value is fixed by
+producer reads it and hands the producer the kind's canonical spelling, so
+the query reads the value and does not judge it again (the 2026-12-13 row of
+`docs/architecture/api/commands.md`). `| limit family` writes each row's
+family in its canonical spelling and compares it with the judged name, with
+no registry lookup of its own: the dispatcher judged the name against the
+daemon's family registry, which also holds the families plugins declare at
+Stage 1, while a forked producer holds only the families its own `init()`
+registered, so a family the producer does not hold narrows to no rows and is
+never refused. A forked system RIB still cannot read a scanned path of such a
+family, whose candidate record names a family its registry cannot decode, so
+bare `show rib` is refused there while the Loc-RIB holds one (open,
+`plan/journal/process-global-read-across-the-plugin-boundary.md`).
+
+The query's own refusals of what the dispatcher refuses first (a stage with
+no key or no value, a key show rib does not declare, an address or prefix
+that does not parse, a family not named `<afi>/<safi>`) are guards: each says
+that the line reached show rib unjudged, a defect in Ze. Each one fixes the
+line with the key the operator typed and an example value of that key:
+`| limit exact` with no value is fixed by
 `ze show rib | limit exact 192.0.2.0/24`, and a key show rib does not have by
 the `protocol` key. The example is the one the key's value kind declares in
 the command registry, which this core package cannot import, so the system
 RIB, which declares the keys' kinds, registers the lookup from `init()`
 (`RegisterKeyExamples`) and the examples have that one source.
 <!-- source: internal/core/rib/ribrows/row.go -- Core, Row, Distance -->
-<!-- source: internal/core/rib/ribrows/query.go -- Query.Add, Query.Exact, Query.Keeps, RegisterKeyExamples, limitFix -->
+<!-- source: internal/core/rib/ribrows/query.go -- Query.Add, Query.Exact, Query.Keeps, RegisterKeyExamples, limitFix, unjudgedValue -->
+<!-- source: internal/component/sysrib/candidates.go -- candidateEntry -->
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBKeyValues, showRIBKeyExample -->
 <!-- source: internal/core/rib/ribrows/answer.go -- Answer, AnswerCounting, PrefixCounter, CountedRoutes, Narrow, RoutesOf, TotalsOf, HistogramOf -->
 

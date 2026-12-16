@@ -63,7 +63,7 @@ type ValueKind struct {
 	Name string
 	// Check judges a value.
 	Check ValueCheck
-	// Noun names one value in a refusal (`IP prefix`, `BGP family`).
+	// Noun names one value in a refusal (`IP prefix`, `address family`).
 	Noun string
 	// Plural names the values the kind enumerates (`address families`).
 	Plural string

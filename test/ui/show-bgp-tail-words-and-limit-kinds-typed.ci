@@ -108,21 +108,21 @@ reject=stderr:contains=retired
 
 # AC-11: `| limit family` on `show bgp peer` takes registered names only.
 cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit family ipv4":exit=1
-expect=stderr:contains=unknown BGP family ipv4
+expect=stderr:contains=unknown address family ipv4
 expect=stderr:contains=Registered address families are
 expect=stderr:contains=fix: show bgp peer | limit family ipv4/unicast
 
 # AC-11: the same on `show bgp rib`, whose `family` key declares the same kind.
 # Red before AC-11: the RIB matched the raw string and answered no rows.
 cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit family ipv4":exit=1
-expect=stderr:contains=unknown BGP family ipv4
+expect=stderr:contains=unknown address family ipv4
 expect=stderr:contains=Registered address families are
 expect=stderr:contains=fix: show bgp rib | limit family ipv4/unicast
 
 # AC-11: a registered family is accepted and answers (an empty RIB counts 0).
 cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | limit family ipv4/unicast | count | json":exit=0
 expect=stdout:pattern="count": ?0
-reject=stderr:contains=unknown BGP family
+reject=stderr:contains=unknown address family
 
 # 2026-12-13: two words after `show bgp rib` are never its default selector's
 # value, so `protocol bgp` gets the leftover-word refusal, and its fix names

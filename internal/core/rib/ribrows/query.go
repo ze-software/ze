@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -98,8 +97,11 @@ type Query struct {
 }
 
 // Add reads one pipe operation of the line: only the command's own, each
-// value already judged by its key's kind. A value that kind should have
-// refused is still refused here rather than read as no narrowing.
+// value already judged by its key's kind and written in that kind's canonical
+// spelling. A value that kind refuses is not judged again: where a key must
+// parse the value it meets one only through a line that skipped the
+// dispatcher, and that guard says so (unjudgedValue) rather than reading it
+// as no narrowing.
 func (q *Query) Add(name string, args []string) error {
 	name = strings.ToLower(name)
 	switch name {
@@ -143,15 +145,17 @@ func (q *Query) Keeps(row *Core) bool {
 // once: two values of one key would select nothing, never more.
 func (q *Query) addLimit(args []string) error {
 	if len(args) != 2 {
-		// The fix types the key the operator typed, when there is one, so
-		// `| limit exact` is shown `| limit exact <prefix>`, never a line
-		// asking another question.
+		// A guard: the dispatcher's partition refuses a `| limit` with no
+		// key, a key typed with no value, and extra words. The fix types the
+		// key the operator typed, when there is one, so `| limit exact` is
+		// shown `| limit exact <prefix>`, never a line asking another
+		// question.
 		typed := KeyProtocol
 		if len(args) > 0 {
 			typed = strings.ToLower(args[0])
 		}
 		return opererr.New("show rib | limit takes one key and one value",
-			"Each | limit stage narrows the routes by one key", limitFix(typed))
+			"Each | limit stage narrows the routes by one key; "+whyUnjudged, limitFix(typed))
 	}
 	key, value := strings.ToLower(args[0]), args[1]
 	if slices.Contains(q.keys, key) {
@@ -163,45 +167,72 @@ func (q *Query) addLimit(args []string) error {
 	case KeyProtocol:
 		q.limits = append(q.limits, func(row *Core) bool { return row.Protocol == value })
 	case KeyFamily:
-		fam, ok := family.LookupFamily(value)
-		if !ok {
-			return limitValueRefusal(key, value, limitFix(key))
+		// The value is the address-family kind's canonical name, judged by
+		// the dispatcher against the daemon's family registry, which also
+		// holds the families plugins declare at Stage 1. A forked producer's
+		// own registry holds only the families its init() registered, so the
+		// value is not looked up again here: the row's family is written in
+		// its canonical spelling, the one the answer's JSON carries
+		// (family.Family.AppendTo), and compared with the judged name. A
+		// family this process does not hold narrows to no rows, the truthful
+		// answer, never a refusal of a value the dispatcher accepted.
+		// Every registered name is `<afi>/<safi>`, both parts named
+		// (family.RegisterFamilyBatch, and the Stage 1 declaration), so a
+		// value of another shape, such as the shorthand `ipv4` the kind
+		// refuses, reached the query unjudged; it is caught by its shape
+		// alone, with no registry read.
+		afiName, safiName, paired := strings.Cut(value, "/")
+		if !paired {
+			return unjudgedValue(key, value, limitFix(key))
 		}
-		q.limits = append(q.limits, func(row *Core) bool { return row.Family == fam })
+		if afiName == "" {
+			return unjudgedValue(key, value, limitFix(key))
+		}
+		if safiName == "" {
+			return unjudgedValue(key, value, limitFix(key))
+		}
+		judged := []byte(value)
+		// The row's family is written into one reused buffer, the line being
+		// read by one goroutine.
+		var spelled []byte
+		q.limits = append(q.limits, func(row *Core) bool {
+			spelled = row.Family.AppendTo(spelled[:0])
+			return bytes.Equal(spelled, judged)
+		})
 	case KeyLongestMatch:
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return limitValueRefusal(key, value, limitFix(key))
+			return unjudgedValue(key, value, limitFix(key))
 		}
 		q.longestMatch = addr
 	case KeyCovering:
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return limitValueRefusal(key, value, limitFix(key))
+			return unjudgedValue(key, value, limitFix(key))
 		}
 		q.limits = append(q.limits, func(row *Core) bool { return row.Prefix.Contains(addr) })
 	case KeyNextHop:
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return limitValueRefusal(key, value, limitFix(key))
+			return unjudgedValue(key, value, limitFix(key))
 		}
 		q.limits = append(q.limits, func(row *Core) bool { return netip.Addr(row.NextHop) == addr })
 	case KeyExact:
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil {
-			return limitValueRefusal(key, value, limitFix(key))
+			return unjudgedValue(key, value, limitFix(key))
 		}
 		if prefix != prefix.Masked() {
 			// The operator's own prefix with its host bits cleared is the
 			// line they meant, closer than the kind's example.
-			return limitValueRefusal(key, value, limitLine(key, prefix.Masked().String()))
+			return unjudgedValue(key, value, limitLine(key, prefix.Masked().String()))
 		}
 		q.exact = prefix
 		q.limits = append(q.limits, func(row *Core) bool { return row.Prefix == prefix })
 	case KeyLonger:
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil {
-			return limitValueRefusal(key, value, limitFix(key))
+			return unjudgedValue(key, value, limitFix(key))
 		}
 		prefix = prefix.Masked()
 		// The prefix itself is contained in it, so it is listed too.
@@ -220,19 +251,32 @@ func (q *Query) addLimit(args []string) error {
 	case KeyTable:
 		q.limits = append(q.limits, func(row *Core) bool { return string(row.Table) == value })
 	default:
+		// A guard: the dispatcher's partition refuses a key show rib does
+		// not declare.
 		return opererr.New("show rib has no | limit key "+key,
-			"show rib narrows by protocol, family, longest-match, covering, next-hop, exact, longer, prefix and table",
+			"show rib narrows by protocol, family, longest-match, covering, next-hop, exact, longer, prefix and table; "+whyUnjudged,
 			limitFix(KeyProtocol))
 	}
 	return nil
 }
 
-// limitValueRefusal refuses a value the key's kind accepted and this key
-// cannot read: a dispatcher defect, answered as a refusal rather than as no
-// narrowing. fix is the line that corrects it.
-func limitValueRefusal(key, value, fix string) error {
-	return opererr.New("show rib | limit "+key+" cannot read "+value,
-		"The value reached the producer in a form its key does not take", fix)
+// whyUnjudged ends the why of every guard below: what the guard met is
+// refused by the dispatcher before a producer reads the line, so meeting it
+// here means the line skipped that judgment.
+const whyUnjudged = "the dispatcher refuses it before show rib reads the line, so its reaching show rib is a defect in Ze"
+
+// unjudgedValue is the guard of a value the key's value kind refuses, which
+// the dispatcher judges with the same parse before any producer runs
+// (the 2026-12-13 row of docs/architecture/api/commands.md forbids a second
+// operator refusal of the value beside the key's type). Only a line that
+// skipped the dispatcher reaches it, and it says so rather than reading the
+// value as no narrowing. fix is the line that corrects the value.
+func unjudgedValue(key, value, fix string) error {
+	var problem textbuf.Buffer
+	problem.Str("show rib | limit ").Str(key).Str(" was handed ").Str(value).Str(", which its value kind refuses")
+	var why textbuf.Buffer
+	why.Str("Every | limit value is judged by its key's value kind, and ").Str(whyUnjudged)
+	return opererr.New(problem.String(), why.String(), fix)
 }
 
 // limitFix answers the line that fixes a refused `| limit` stage typed with

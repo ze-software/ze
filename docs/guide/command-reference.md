@@ -3302,7 +3302,7 @@ registered address family, including those that are down, and each row then
 carries `family-negotiated`, which says whether the session negotiated it. When
 no peer is configured for the family, the list is empty. `| limit family`
 takes registered names only, so `show bgp peer | limit family ipv4` is refused
-with `unknown BGP family ipv4` and the fix
+with `unknown address family ipv4` and the fix
 `show bgp peer | limit family ipv4/unicast`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- parseLimitFamilies, filterPeersByFamilies -->
 

@@ -84,23 +84,29 @@ func TestQueryLimitKeysKeepTheirRows(t *testing.T) {
 // VALIDATES: a line the shared query cannot read is refused with an operator
 // error naming the fix: a `| limit` with no value, a key given twice, a key or
 // an operation show rib does not have, two answer-replacing views, and a value
-// its key cannot read (host bits set, not an address, not a registered
-// family).
+// its key cannot parse (host bits set, not an address, a family not named
+// `<afi>/<safi>`). The refusals of what
+// the dispatcher refuses first (a missing value, an undeclared key, a value
+// its kind refuses) are guards, and their why names the dispatcher defect
+// that let the line through.
 // PREVENTS: a line read as no narrowing, which answers rows the operator
-// excluded.
+// excluded, and a guard that reads as an ordinary operator refusal.
 func TestQueryRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
-		ops  [][]string
-		want string
+		ops   [][]string
+		want  string
+		guard bool
 	}{
-		"missing value": {[][]string{{OperationLimit, KeyExact}}, "takes one key and one value"},
-		"key twice":     {[][]string{{OperationLimit, KeyProtocol, "bgp"}, {OperationLimit, KeyProtocol, "ospf"}}, "is given twice"},
-		"unknown key":   {[][]string{{OperationLimit, "peer", "edge1"}}, "has no | limit key peer"},
-		"unknown view":  {[][]string{{"detail"}}, "has no operation detail"},
-		"two answers":   {[][]string{{ViewTotals}, {ViewHistogram}}, "answers one of"},
-		"host bits":     {[][]string{{OperationLimit, KeyExact, "10.0.0.1/24"}}, "cannot read 10.0.0.1/24"},
-		"not address":   {[][]string{{OperationLimit, KeyCovering, "10.0.0.0/8"}}, "cannot read 10.0.0.0/8"},
-		"family":        {[][]string{{OperationLimit, KeyFamily, "ipv4"}}, "cannot read ipv4"},
+		"missing value":  {[][]string{{OperationLimit, KeyExact}}, "takes one key and one value", true},
+		"key twice":      {[][]string{{OperationLimit, KeyProtocol, "bgp"}, {OperationLimit, KeyProtocol, "ospf"}}, "is given twice", false},
+		"unknown key":    {[][]string{{OperationLimit, "peer", "edge1"}}, "has no | limit key peer", true},
+		"unknown view":   {[][]string{{"detail"}}, "has no operation detail", false},
+		"two answers":    {[][]string{{ViewTotals}, {ViewHistogram}}, "answers one of", false},
+		"host bits":      {[][]string{{OperationLimit, KeyExact, "10.0.0.1/24"}}, "limit exact was handed 10.0.0.1/24", true},
+		"not address":    {[][]string{{OperationLimit, KeyCovering, "10.0.0.0/8"}}, "limit covering was handed 10.0.0.0/8", true},
+		"family":         {[][]string{{OperationLimit, KeyFamily, "ipv4"}}, "limit family was handed ipv4", true},
+		"family no afi":  {[][]string{{OperationLimit, KeyFamily, "/unicast"}}, "limit family was handed /unicast", true},
+		"family no safi": {[][]string{{OperationLimit, KeyFamily, "ipv4/"}}, "limit family was handed ipv4/", true},
 	} {
 		var q Query
 		var err error
@@ -117,5 +123,52 @@ func TestQueryRefusals(t *testing.T) {
 		if !strings.Contains(refusal.Problem(), tc.want) || !strings.HasPrefix(refusal.Fix(), "ze show rib") {
 			t.Errorf("%s: refusal %v, want a problem naming %q and a show rib fix", name, err, tc.want)
 		}
+		if tc.guard && !strings.Contains(refusal.Why(), "the dispatcher refuses it before show rib reads the line") {
+			t.Errorf("%s: why %q does not name the dispatcher defect the guard catches", name, refusal.Why())
+		}
+	}
+}
+
+// VALIDATES: `| limit family` narrows by the canonical family name the
+// dispatcher judged, with no lookup of its own: a name absent from this
+// process's family registry, as a family a plugin declared at Stage 1 is
+// absent from a forked system RIB's, is accepted and keeps no row of another
+// family; and a row of that family, once the name is registered (the daemon's
+// registry, which judged it), is kept by the query read before the
+// registration.
+// PREVENTS: a forked producer refusing, with a false why, a family the
+// dispatcher accepted (the second refusal of one value the 2026-12-13 row of
+// docs/architecture/api/commands.md forbids).
+func TestQueryFamilyNarrowsByTheJudgedName(t *testing.T) {
+	const declaredName = "plugin-afi/plugin-declared"
+	declared := family.FamilyRegistration{AFI: 65010, SAFI: 218, AFIName: "plugin-afi", SAFIName: "plugin-declared"}
+	if _, held := family.LookupFamily(declaredName); held {
+		t.Fatalf("%s is registered in this process; the test needs a name it does not hold", declaredName)
+	}
+	var q Query
+	if err := q.Add(OperationLimit, []string{KeyFamily, declaredName}); err != nil {
+		t.Fatalf("| limit family %s, judged by the dispatcher, refused: %v", declaredName, err)
+	}
+	rows := []Row[testAttributes]{
+		testRow("10.0.0.0/8", "static", "192.0.2.8"),
+		testRow("2001:db8::/32", "isis", "2001:db8::1"),
+	}
+	for i := range rows {
+		if q.Keeps(&rows[i].Core) {
+			t.Errorf("| limit family %s kept the %s row %s", declaredName, rows[i].Family, rows[i].Prefix)
+		}
+	}
+	added, err := family.RegisterFamilyBatch([]family.FamilyRegistration{declared})
+	if err != nil {
+		t.Fatalf("register %s: %v", declaredName, err)
+	}
+	t.Cleanup(func() { family.UnregisterFamilyBatch(added) })
+	declaredRow := testRow("10.9.0.0/16", "external", "192.0.2.9")
+	declaredRow.Family = family.Family{AFI: declared.AFI, SAFI: declared.SAFI}
+	if !q.Keeps(&declaredRow.Core) {
+		t.Errorf("| limit family %s dropped a row of that family", declaredName)
+	}
+	if q.Keeps(&rows[0].Core) {
+		t.Errorf("| limit family %s kept the %s row once the name was registered", declaredName, rows[0].Family)
 	}
 }

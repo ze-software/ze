@@ -186,7 +186,10 @@ func TestCandidateScanListsHiddenPaths(t *testing.T) {
 // answer, through routeViewClient.ShowRIB, with the exact line that fixes each
 // refusal, and that a refused line never reaches the daemon. A valid
 // `| limit exact` afterwards does reach it, as the scan's one prefix, so the
-// zero request count is a refusal and not a broken bridge.
+// zero request count is a refusal and not a broken bridge. A `| limit family`
+// naming a family this process's registry does not hold, as a forked system
+// RIB does not hold a family a plugin declared at Stage 1, is not refused: the
+// dispatcher judged it, and it narrows.
 func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -222,7 +225,7 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 		"unknown key, missing value":  {[]sdk.PipeOperation{limit("peer")}, "takes one key and one value", protocolFix},
 		"key twice":                   {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.0/24"), limit(ribrows.KeyExact, "10.0.1.0/24")}, "is given twice", "ze show rib | limit exact 10.0.1.0/24"},
 		"unknown key":                 {[]sdk.PipeOperation{limit("peer", "10.0.0.1")}, "has no | limit key peer", protocolFix},
-		"host bits":                   {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.1/24")}, "cannot read 10.0.0.1/24", "ze show rib | limit exact 10.0.0.0/24"},
+		"host bits":                   {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.1/24")}, "limit exact was handed 10.0.0.1/24", "ze show rib | limit exact 10.0.0.0/24"},
 		"unknown view":                {[]sdk.PipeOperation{{Name: "detail"}}, "has no operation detail", "ze show rib | best"},
 		"two answers":                 {[]sdk.PipeOperation{{Name: ribrows.ViewTotals}, {Name: ribrows.ViewHistogram}}, "answers one of", "ze show rib | histogram"},
 	}
@@ -257,6 +260,24 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	}
 	if n := requests.count(); n != 1 {
 		t.Fatalf("valid line sent %d candidate requests, want 1", n)
+	}
+	// A family the dispatcher judged against the daemon's registry, which
+	// holds the families plugins declare at Stage 1, is absent from a forked
+	// system RIB's own registry. It narrows to that family's rows, here none,
+	// and is never refused again.
+	const declaredFamily = "plugin-afi/plugin-declared"
+	if _, held := family.LookupFamily(declaredFamily); held {
+		t.Fatalf("%s is registered in this process; the case needs a name it does not hold", declaredFamily)
+	}
+	answer, err = client.ShowRIB(ctx, []sdk.PipeOperation{limit(ribrows.KeyFamily, declaredFamily)})
+	if err != nil {
+		t.Fatalf("| limit family %s, judged by the dispatcher, refused: %v", declaredFamily, err)
+	}
+	if routes, ok := answer.(ribrows.Routes[showRIBRowAttributes]); !ok || routes.Routes == nil || routes.RoutesTotal != 0 {
+		t.Fatalf("| limit family %s answered %#v, want the empty routes envelope", declaredFamily, answer)
+	}
+	if n := requests.count(); n != 2 {
+		t.Fatalf("| limit family %s sent %d candidate requests in all, want 2", declaredFamily, n)
 	}
 	requests.mu.Lock()
 	sent := requests.inputs[0].Prefix

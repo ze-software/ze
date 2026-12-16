@@ -266,13 +266,13 @@ func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 
 	t.Run("a limit family value is judged by the address-family kind", func(t *testing.T) {
 		refusal := dispatchRefused(t, d, ctx, "show bgp peer | limit family ipv4")
-		assert.Equal(t, "unknown BGP family ipv4", refusal.Problem())
+		assert.Equal(t, "unknown address family ipv4", refusal.Problem())
 		assert.Contains(t, refusal.Why(), "Registered address families are ")
 		assert.Contains(t, refusal.Why(), "ipv4/unicast")
 		assert.Equal(t, "show bgp peer | limit family ipv4/unicast", refusal.Fix())
 
 		refusal = dispatchRefused(t, d, ctx, "show bgp peer | limit family "+strings.Repeat("a", 40))
-		assert.Equal(t, "invalid BGP family in | limit family", refusal.Problem())
+		assert.Equal(t, "invalid address family in | limit family", refusal.Problem())
 		assert.Equal(t, "show bgp peer | limit family ipv4/unicast", refusal.Fix())
 
 		canonical, err := command.CanonicalLine("show bgp peer | limit family IPv4/Unicast")

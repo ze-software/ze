@@ -118,9 +118,10 @@ func TestShowRibDefaultSelectorRegistered(t *testing.T) {
 // answered lowered, and a short form is refused with the canonical family in
 // its fix, never expanded.
 //
-// VALIDATES: spec-show-rib-3-sysrib AC-5 (umbrella D-4).
-// PREVENTS: `show rib | limit family ipv4` answering no rows, or read as
-// ipv4/unicast.
+// VALIDATES: spec-show-rib-3-sysrib AC-5 (umbrella D-4), and AC-16: the
+// refusal names an address family.
+// PREVENTS: `show rib | limit family ipv4` answering no rows, read as
+// ipv4/unicast, or refused as an unknown BGP family.
 func TestShowRibFamilyKeyCanonical(t *testing.T) {
 	registerSysRIBDeclarations(t)
 	for input, want := range map[string]string{
@@ -137,6 +138,9 @@ func TestShowRibFamilyKeyCanonical(t *testing.T) {
 	_, err := command.CanonicalLine(input)
 	refusal, refused := errors.AsType[*opererr.Error](err)
 	require.True(t, refused, "%q: want an operator refusal, got %v", input, err)
+	// show rib is no BGP command, so the refusal names an address family,
+	// never a BGP one (AC-16).
+	assert.Equal(t, "unknown address family ipv4", refusal.Problem())
 	assert.Equal(t, "show rib | limit family ipv4/unicast", refusal.Fix())
 	assert.NotEmpty(t, refusal.Why(), "the refusal says why")
 }
