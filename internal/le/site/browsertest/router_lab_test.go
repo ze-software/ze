@@ -5,10 +5,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -668,5 +672,363 @@ func TestRouterLabPortsPairUnderCOOP(t *testing.T) {
 	mu.Unlock()
 	if !gotPreflight {
 		t.Error("expected CORS OPTIONS preflight from cross-origin isolated page")
+	}
+}
+
+// sdkWorker is one worker start of the SDK: the starter module, the entry
+// module its worker runs, and upstream's inline function that turns a
+// worker's code into a Blob URL.
+type sdkWorker struct {
+	starter string
+	entry   string
+	inline  string
+}
+
+// sdkWorkers lists the three worker starts upstream's build.config.ts
+// WORKERS inlines for browsers.
+var sdkWorkers = []sdkWorker{
+	{starter: "web/worker.mjs", entry: "web-worker-entry.mjs", inline: "inlineWorkerUrl"},
+	{starter: "web/cpu.mjs", entry: "web-cpu-entry.mjs", inline: "inlineCpuUrl"},
+	{starter: "web/wasi.mjs", entry: "web-wasi-entry.mjs", inline: "inlineWasiUrl"},
+}
+
+// workerFromFile matches a worker start that still names an entry file
+// beside its starter.
+var workerFromFile = regexp.MustCompile(`new URL\(\s*["']\.\.?/[\w./-]*-entry`)
+
+// stubStart is the expression build-browser.mjs writes as the URL of the
+// worker: the inline function applied to a module that imports the entry
+// module's absolute URL, resolved against the starter's import.meta.url.
+func (worker sdkWorker) stubStart() string {
+	return worker.inline + "(`import ${JSON.stringify(import.meta.resolve(\"./" + worker.entry + "\"))};`)"
+}
+
+// TestBuildBrowserWritesWorkerStubs proves the SDK build starts every worker
+// from a Blob stub and copies no kernel.
+//
+// VALIDATES: build-browser.mjs, run on the vendored upstream tree, writes in
+// web/worker.mjs, web/cpu.mjs and web/wasi.mjs a `new Worker(...)` whose URL
+// is the starter's inline function applied to a stub importing the entry
+// module, leaves no worker started from a file and writes no Wasm file; a
+// starter without the worker start, or with it twice, is refused and nothing
+// is written.
+// PREVENTS: an SDK served from another origin whose workers cannot start,
+// because a Worker's own script must be same-origin with the page.
+func TestBuildBrowserWritesWorkerStubs(t *testing.T) {
+	sdk := buildBrowserSDK(t, filepath.Join(unkernelDirectory(t), "upstream"))
+	for _, worker := range sdkWorkers {
+		code := readSDKFile(t, sdk, worker.starter)
+		start := "new Worker(" + worker.stubStart() + `, { type: "module"`
+		if strings.Count(code, start) != 1 {
+			t.Errorf("%s does not start its worker once from the stub %s", worker.starter, start)
+		}
+		if !strings.Contains(code, "export function "+worker.inline+"(") {
+			t.Errorf("%s does not define %s, which the stub calls", worker.starter, worker.inline)
+		}
+		readSDKFile(t, sdk, "web/"+worker.entry)
+	}
+	if err := filepath.WalkDir(sdk, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(path, ".wasm") {
+			t.Errorf("the SDK build wrote %s: the page passes the kernel image, so no Wasm file belongs in the SDK", path)
+		}
+		if !strings.HasSuffix(path, ".mjs") {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if found := workerFromFile.Find(content); found != nil {
+			t.Errorf("%s still starts a worker from a file: %s", path, found)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, refusal := range []struct {
+		name, starter, body string
+	}{
+		{"valid", "", ""},
+		{"no worker start", "web/cpu.ts", "export const start = () => new Worker(\"./web-cpu-entry.mjs\");\n"},
+		{"two worker starts", "web/worker.ts", fixtureStarter("web-worker-entry") + fixtureStarter("web-worker-entry")},
+	} {
+		t.Run(refusal.name, func(t *testing.T) {
+			source := t.TempDir()
+			writeFixture(t, filepath.Join(source, "js", "web.ts"), "export {};\n")
+			for _, worker := range sdkWorkers {
+				starter := strings.TrimSuffix(worker.starter, ".mjs") + ".ts"
+				body := fixtureStarter(strings.TrimSuffix(worker.entry, ".mjs"))
+				if starter == refusal.starter {
+					body = refusal.body
+				}
+				writeFixture(t, filepath.Join(source, "js", filepath.FromSlash(starter)), body)
+			}
+			output := filepath.Join(t.TempDir(), "sdk")
+			combined, err := runBuildBrowser(t, source, output)
+			if refusal.starter == "" {
+				if err != nil {
+					t.Fatalf("build-browser.mjs refused a fixture whose starters each start their worker once: %v\n%s", err, combined)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("build-browser.mjs accepted %s with %s", refusal.starter, refusal.name)
+			}
+			starter := filepath.Join(source, "js", filepath.FromSlash(refusal.starter))
+			if !strings.Contains(string(combined), starter+" must contain") {
+				t.Errorf("the refusal does not name %s:\n%s", starter, combined)
+			}
+			if !strings.Contains(string(combined), "exactly once") {
+				t.Errorf("the refusal does not state the exactly-once rule:\n%s", combined)
+			}
+			if _, err := os.Stat(output); !os.IsNotExist(err) {
+				t.Errorf("the refused build wrote %s (stat: %v)", output, err)
+			}
+		})
+	}
+}
+
+// workerProbeResult is what the probe page records about each worker start.
+type workerProbeResult struct {
+	Failure       string   `json:"failure"`
+	Control       string   `json:"control"`
+	KernelMessage string   `json:"kernel-message"`
+	KernelErrors  []string `json:"kernel-errors"`
+	CPUIsolated   bool     `json:"cpu-isolated"`
+	CPUMessage    *struct {
+		T   string `json:"t"`
+		Msg string `json:"msg"`
+	} `json:"cpu-message"`
+	CPUErrors  []string `json:"cpu-errors"`
+	PageErrors []string `json:"page-errors"`
+}
+
+// TestRouterLabWorkersStartFromAnotherOrigin proves the SDK's workers start
+// when the SDK comes from a site other than the page's.
+//
+// VALIDATES: AC-14. A page served with COOP same-origin and COEP
+// require-corp imports the SDK, as build-browser.mjs writes it, from a second
+// origin that sends only `access-control-allow-origin: *` and a JavaScript
+// content type. spawnWebWorker starts the kernel worker, which answers a
+// boot; spawnWebCpu, run in a Blob worker the page made as the kernel worker
+// is made, starts a nested CPU worker that receives the shared memory and
+// answers from runCpu; the threads are cross-origin isolated and no worker
+// fires error. A worker started from a file of the second origin fails in
+// the same page, so the two servers are two origins.
+// PREVENTS: a lab whose kernel or CPU worker cannot start because its script
+// is a file of the nightly site.
+//
+// The nested CPU worker runs in a probe worker, not in the kernel worker:
+// only an SMP kernel calls wasm_cpu_start, and the lab's kernel is built
+// from kw_defconfig alone, with no SMP. The probe worker is what the kernel
+// worker is to the CPU starter: a Blob worker of the page's origin that
+// imports web/cpu.mjs from the SDK's origin.
+func TestRouterLabWorkersStartFromAnotherOrigin(t *testing.T) {
+	sdk := buildBrowserSDK(t, filepath.Join(unkernelDirectory(t), "upstream"))
+	files := http.FileServer(http.Dir(sdk))
+	sdkServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		if strings.HasSuffix(r.URL.Path, ".mjs") {
+			w.Header().Set("Content-Type", "text/javascript")
+		}
+		files.ServeHTTP(w, r)
+	}))
+	t.Cleanup(sdkServer.Close)
+	pageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if _, err := io.WriteString(w, "<!doctype html><meta charset=\"utf-8\"><title>Worker probe</title>\n"); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(pageServer.Close)
+
+	sdkBase, err := json.Marshal(sdkServer.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := newRFCBrowser(t)
+	if _, err := chromedp.Run(ctx, chromedp.Navigate(pageServer.URL)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](workerProbe+"("+string(sdkBase)+")")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`window.workerProbe.done === true`)); err != nil {
+		t.Fatalf("the worker probe did not finish: %v", err)
+	}
+	recorded, err := chromedp.Run(ctx, chromedp.Evaluate[string](`JSON.stringify(window.workerProbe)`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probe workerProbeResult
+	if err := json.Unmarshal([]byte(recorded), &probe); err != nil {
+		t.Fatalf("read the worker probe %s: %v", recorded, err)
+	}
+	checkWorkerProbe(t, &probe)
+}
+
+// checkWorkerProbe judges what the probe page recorded.
+func checkWorkerProbe(t *testing.T, probe *workerProbeResult) {
+	t.Helper()
+	if probe.Failure != "" {
+		t.Fatalf("the worker probe failed: %s", probe.Failure)
+	}
+	if probe.Control == "ran" {
+		t.Fatal("a worker started from a file of the SDK's server ran, so the page and the SDK share an origin and this test proves nothing")
+	}
+	if probe.KernelMessage == "" {
+		t.Errorf("the kernel worker sent no message: errors %q", probe.KernelErrors)
+	}
+	if len(probe.KernelErrors) != 0 {
+		t.Errorf("the kernel worker raised errors: %q", probe.KernelErrors)
+	}
+	if !probe.CPUIsolated {
+		t.Error("the Blob worker that starts the CPU worker is not cross-origin isolated")
+	}
+	if len(probe.CPUErrors) != 0 {
+		t.Errorf("the CPU worker raised errors: %q", probe.CPUErrors)
+	}
+	if len(probe.PageErrors) != 0 {
+		t.Errorf("the page reported uncaught errors: %q", probe.PageErrors)
+	}
+	if probe.CPUMessage == nil {
+		t.Fatal("the CPU worker sent no message")
+	}
+	if probe.CPUMessage.T != "fatal" {
+		t.Errorf("the CPU worker answered %q, want runCpu's fatal for an init with no kernel", probe.CPUMessage.T)
+	}
+	if !strings.HasPrefix(probe.CPUMessage.Msg, "CPU 1: ") {
+		t.Errorf("the CPU worker answered %q, want runCpu's report for CPU 1", probe.CPUMessage.Msg)
+	}
+}
+
+// workerProbe is called with the SDK's base URL. It records into
+// window.workerProbe how each worker start went, and sets done last.
+const workerProbe = `(sdk => {
+	const probe = window.workerProbe = {done: false, failure: '', 'kernel-errors': [], 'cpu-errors': [], 'page-errors': []};
+	addEventListener('error', event => probe['page-errors'].push(String(event.message)));
+	addEventListener('unhandledrejection', event => probe['page-errors'].push(String(event.reason)));
+	const within = (what, promise) => Promise.race([promise, new Promise((_, reject) =>
+		setTimeout(() => reject(new Error(what + ' did not answer within 15 seconds')), 15000))]);
+	(async () => {
+		if (crossOriginIsolated !== true) throw new Error('the page is not cross-origin isolated');
+		const module = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+		const memory = new WebAssembly.Memory({initial: 1, maximum: 1, shared: true});
+		const cpuInit = {cpu: 1, idle: 0n, module, memory, cpus: 2, initFlag: 0, irqWord0: 0};
+		probe.control = await within('a worker started from a file of the SDK origin', new Promise(resolve => {
+			try {
+				const direct = new Worker(sdk + 'web/web-cpu-entry.mjs', {type: 'module'});
+				direct.addEventListener('error', event => { event.preventDefault(); resolve('error'); }, {once: true});
+				direct.addEventListener('message', () => resolve('ran'), {once: true});
+				direct.postMessage(cpuInit);
+			} catch (err) {
+				resolve('refused');
+			}
+		}));
+		const web = await import(sdk + 'web.mjs');
+		if (typeof web.createKernel !== 'function') throw new Error('web.mjs exports no createKernel');
+		const {spawnWebWorker} = await import(sdk + 'web/worker.mjs');
+		const kernel = spawnWebWorker();
+		probe['kernel-message'] = await within('the kernel worker', new Promise(resolve => {
+			kernel.listen({
+				message: message => resolve(String(message.t)),
+				error: err => { probe['kernel-errors'].push(String(err.message)); resolve(''); },
+			});
+			kernel.post({t: 'boot', spec: {kernel: module, initrd: null, memoryMiB: 16, statsIntervalMs: 1000}});
+		}));
+		const cpuHost = 'import {spawnWebCpu} from ' + JSON.stringify(sdk + 'web/cpu.mjs') + ';\n' +
+			'onmessage = ({data}) => {\n' +
+			'	const answer = {isolated: crossOriginIsolated === true, errors: []};\n' +
+			'	spawnWebCpu(data).listen({\n' +
+			'		message: message => { answer.message = message; postMessage(answer); },\n' +
+			'		error: err => { answer.errors.push(String(err.message)); postMessage(answer); },\n' +
+			'	});\n' +
+			'};\n';
+		const host = new Worker(URL.createObjectURL(new Blob([cpuHost], {type: 'text/javascript'})), {type: 'module', name: 'cpu-host'});
+		const answer = await within('the nested CPU worker', new Promise(resolve => {
+			host.addEventListener('message', event => resolve(event.data), {once: true});
+			host.addEventListener('error', event => {
+				event.preventDefault();
+				resolve({errors: ['the worker that starts the CPU worker failed: ' + (event.message || 'its script did not load')]});
+			}, {once: true});
+			host.postMessage(cpuInit);
+		}));
+		probe['cpu-isolated'] = answer.isolated === true;
+		probe['cpu-message'] = answer.message || null;
+		probe['cpu-errors'] = answer.errors || [];
+	})().catch(err => { probe.failure = String((err && err.stack) || err); }).finally(() => { probe.done = true; });
+	return true;
+})`
+
+// unkernelDirectory is third_party/unkernel in this checkout.
+func unkernelDirectory(t *testing.T) string {
+	t.Helper()
+	repository, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(repository, "third_party", "unkernel")
+}
+
+// buildBrowserSDK runs build-browser.mjs on an unkernel source tree into a
+// new directory and returns that directory.
+func buildBrowserSDK(t *testing.T, source string) string {
+	t.Helper()
+	output := filepath.Join(t.TempDir(), "sdk")
+	combined, err := runBuildBrowser(t, source, output)
+	if err != nil {
+		t.Fatalf("node build-browser.mjs %s %s failed: %v\n%s\nThe build needs Node.js 24 or later "+
+			"(third_party/unkernel/README.md, \"Build machine\").", source, output, err, combined)
+	}
+	return output
+}
+
+// runBuildBrowser runs build-browser.mjs and returns its combined output.
+func runBuildBrowser(t *testing.T, source, output string) ([]byte, error) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatalf("node is not on PATH: build-browser.mjs runs under Node.js 24 or later "+
+			"(third_party/unkernel/README.md, \"Build machine\"); install it and run the test again: %v", err)
+	}
+	script := filepath.Join(unkernelDirectory(t), "build-browser.mjs")
+	return exec.CommandContext(t.Context(), node, script, source, output).CombinedOutput()
+}
+
+// fixtureStarter is a starter module body that starts the named entry's
+// worker the way upstream's starters do.
+func fixtureStarter(entry string) string {
+	return "export const start = () => new Worker(new URL(\"./" + entry + ".ts\", import.meta.url), { type: \"module\" });\n"
+}
+
+func readSDKFile(t *testing.T, sdk, name string) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(sdk, filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatalf("the SDK build wrote no %s: %v", name, err)
+	}
+	return string(content)
+}
+
+func writeFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

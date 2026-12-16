@@ -1,0 +1,944 @@
+#!/usr/bin/env python3
+"""Write the nightly site of ze-software/nightly, one directory at a time.
+
+Every path, file name and key of the nightly site is declared here once. The
+layout and the commands are documented in third_party/unkernel/README.md,
+"Publish the nightly site". Run with Python 3 and its standard library only:
+
+  python3 third_party/unkernel/nightly.py publish-ze PREVIEW_BUNDLE SITE
+  python3 third_party/unkernel/nightly.py publish-router-lab LAB_BUILD SITE
+  python3 third_party/unkernel/nightly.py carry-forward PROJECT SITE [BASE_URL]
+  python3 third_party/unkernel/nightly.py index SITE
+
+Each publication writes its project directory under a hidden name in SITE and
+renames it into place once every file is written, so a failed run leaves no
+project directory behind.
+"""
+
+import contextlib
+import datetime
+import gzip
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPOSITORY = os.path.dirname(os.path.dirname(SOURCE_DIR))
+REPOSITORY_URL = "https://github.com/ze-software/ze"
+SCRIPT = "third_party/unkernel/nightly.py"
+
+# The nightly site's address, which carry-forward reads by default. It copies
+# the base the homepage renders from its Go declaration; keep the two equal.
+DEFAULT_BASE_URL = "https://nightly.ze-software.net/"
+
+# Files every project directory holds.
+BUILD_JSON = "build.json"
+CHECKSUMS = "SHA256SUMS"
+INDEX_HTML = "index.html"
+INDEX_JSON = "index.json"
+
+# The Ze project: the preview bundle's archives under fixed names, the lab
+# configs and the preview manifest.
+ZE_PROJECT = "ze"
+ZE_ARCHIVES = (("amd64", "ze-linux-amd64.tar.gz"), ("arm64", "ze-linux-arm64.tar.gz"))
+ZE_LAB_CONFIGS = "ze-lab-configs.tar.gz"
+PREVIEW_MANIFEST = "preview-manifest.json"
+PREVIEW_MANIFEST_NOTE = (
+    'preview-manifest.json is the preview producer\'s own record of this build, kept '
+    'byte for byte, and its "published": false is a flag that producer sets on every '
+    "bundle it prepares to say the bundle is not a signed release; neither are these "
+    "files, which are published here as an unsigned development build."
+)
+# The guest launcher unpacks the lab configs at the root of the guest, where
+# the image used to carry them: /etc/ze-lab/<router>/ze.conf.
+LAB_CONFIG_DIRECTORY = "etc/ze-lab"
+LAB_CONFIG_FILE = "ze.conf"
+# Which quickstart config each lab router starts from.
+LAB_QUICKSTART = {"Ze1": "examples/quickstart/r1.conf", "Ze2": "examples/quickstart/r2.conf"}
+
+# The router lab project: one build directory, named by the lab build
+# identity, holding the emulator SDK and the image built with it.
+ROUTER_LAB_PROJECT = "router-lab"
+BUILD_DIRECTORY_DIGITS = 12
+IMAGE_BYTES_MAX = 100 * 1024 * 1024
+
+# What a lab build directory holds, as build.sh and build-image.sh write it,
+# and the keys of the image's record. These are the names those recipes own;
+# they are spelled here once.
+LAB_DIST = "dist"
+LAB_IMAGE = "unkernel-base.wasm"
+LAB_RECORD = "unkernel-base.json"
+LAB_RECORD_IDENTITY = "labIdentity"
+LAB_RECORD_SHA256 = "sha256"
+LAB_RECORD_SIZES = ("imageBytes", "kernelBytes", "filesystemBytes", "baseArchiveBytes")
+LAB_RECORD_KEYS = (LAB_RECORD_IDENTITY, LAB_RECORD_SHA256, *LAB_RECORD_SIZES)
+LAB_BUILD_COMMAND = "bash third_party/unkernel/build-image.sh"
+SDK_ENTRY = "web.mjs"
+SDK_DIRECTORIES = ("web", "core")
+SDK_WORKER_STARTERS = ("web/worker.mjs", "web/cpu.mjs", "web/wasi.mjs")
+# A starter still names its worker as a file beside it: a Worker cannot start
+# from a file of another origin, so such an SDK fails on the nightly site.
+SDK_WORKER_FILE = re.compile(r"""new\s+URL\(\s*(["'])\./[\w./-]*-entry""")
+LAB_NOTICES = (
+    "LICENSE",
+    "LICENSE-MIT",
+    "THIRD-PARTY.md",
+    "LICENSE-BusyBox",
+    "LICENSE-strace",
+    "NOTICE-strace",
+    "SOURCE.md",
+)
+# The toolchain the image build reads, through the variables build-kernel.sh
+# and build-guest.sh honour.
+LAB_TOOLCHAIN = (
+    ("llvm", "LLVM_CONFIG", "llvm-config", "--version"),
+    ("zig", "ZIG", "zig", "version"),
+    ("binaryen", "WASM_OPT", "wasm-opt", "--version"),
+    ("node", None, "node", "--version"),
+)
+
+# Bounds on what carry-forward reads from the live site.
+CARRY_CHECKSUMS_BYTES_MAX = 1024 * 1024
+CARRY_FILE_BYTES_MAX = 1024 * 1024 * 1024
+CARRY_TIMEOUT_SECONDS = 60
+PROJECT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+CHECKSUM_LINE = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$")
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+class Refusal(Exception):
+    """A refusal the operator reads: the problem, why it matters, then the fix."""
+
+
+def refuse(problem, why, fix):
+    raise Refusal(f"{problem}\n{why}\n  {fix}")
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def make_directory(path):
+    os.makedirs(path, exist_ok=True)
+    os.chmod(path, 0o755)
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as stream:
+        stream.write(data)
+    os.chmod(path, 0o644)
+
+
+def write_text(path, text):
+    write_bytes(path, text.encode("utf-8"))
+
+
+def write_json(path, value):
+    write_text(path, json.dumps(value, indent=2) + "\n")
+
+
+def copy_file(source, target):
+    shutil.copyfile(source, target)
+    os.chmod(target, 0o644)
+
+
+def regular_files(root):
+    """Every file under root, as sorted slash-separated relative paths."""
+    found = []
+    for directory, subdirectories, files in os.walk(root):
+        subdirectories.sort()
+        for name in files:
+            found.append(os.path.relpath(os.path.join(directory, name), root).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def file_entry(root, name):
+    path = os.path.join(root, name)
+    return {"name": name, "bytes": os.path.getsize(path), "sha256": sha256_file(path)}
+
+
+def write_checksums(root):
+    """Write SHA256SUMS over every other file of root, in sha256sum's format."""
+    lines = []
+    for name in regular_files(root):
+        if name == CHECKSUMS:
+            continue
+        lines.append(f"{sha256_file(os.path.join(root, name))}  {name}\n")
+    write_text(os.path.join(root, CHECKSUMS), "".join(lines))
+
+
+@contextlib.contextmanager
+def project_directory(site, project, existing_why, existing_fix):
+    """Yield a private directory that becomes site/project when the block ends."""
+    final = os.path.join(site, project)
+    if os.path.lexists(final):
+        refuse(f"{final} already exists.", existing_why, existing_fix)
+    make_directory(site)
+    stage = tempfile.mkdtemp(prefix=f".{project}.", dir=site)
+    os.chmod(stage, 0o755)
+    try:
+        yield stage
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    os.rename(stage, final)
+
+
+def git(*arguments):
+    try:
+        result = subprocess.run(["git", "-C", REPOSITORY, *arguments], capture_output=True, check=False)
+    except OSError as error:
+        refuse(
+            f"Could not run git in {REPOSITORY}: {error}.",
+            "The publication reads the commit and the quickstart configs from the Ze checkout.",
+            "Install git and run the publication again.",
+        )
+    return result
+
+
+def page(title, body):
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{html.escape(title)}</title>\n"
+        "</head>\n"
+        "<body>\n"
+        f"{body}"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def files_table(files):
+    rows = []
+    for entry in files:
+        name = html.escape(entry["name"])
+        rows.append(
+            f'<tr><td><a href="{name}">{name}</a></td><td>{entry["bytes"]}</td>'
+            f'<td><code>{html.escape(entry["sha256"])}</code></td></tr>\n'
+        )
+    return (
+        "<table>\n<thead><tr><th>File</th><th>Bytes</th><th>SHA-256</th></tr></thead>\n<tbody>\n"
+        + "".join(rows)
+        + "</tbody>\n</table>\n"
+    )
+
+
+def commit_link(commit):
+    escaped = html.escape(commit)
+    return f'<a href="{REPOSITORY_URL}/commit/{escaped}"><code>{escaped}</code></a>'
+
+
+# ---------------------------------------------------------------------------
+# publish-ze
+
+
+def derive_lab_config(router, peer, source_peer, source_port, guest_port, config):
+    """Turn a quickstart config into the browser lab router's config.
+
+    Both routers carry the same stored verifier from `printf 'lab\\n' | ze passwd`
+    for the public lab account.
+    """
+    listener = f"""environment {{
+    ssh {{
+        enabled true
+        server main {{
+            ip 127.0.0.1
+            port {source_port}
+        }}
+    }}
+"""
+    # Ze1 is ready first in the browser. Have Ze2 dial its waiting peer
+    # on startup so the first route exchange needs no reconnect backoff.
+    no_accept, no_connect = "                accept false\n", "                connect false\n"
+    changes = (
+        (listener, listener.replace(f"port {source_port}", f"port {guest_port}")),
+        ("\nsystem {\n    dns {", f"\nsystem {{\n    host {router}\n    dns {{"),
+        ("            plaintext-password lab\n",
+         '            password "$2a$10$d3UTIlix5z62bXW6nMuDvOpMVCpSQI1oXx1KcHgHTOzh8CcBwFMsS"\n'),
+        (f"\n    peer {source_peer} {{\n", f"\n    peer {peer} {{\n"),
+    )
+    if router == "Ze1":
+        changes += ((no_accept, ""), ("                port 2179\n", "                port 2179\n" + no_connect))
+    else:
+        changes += ((no_connect, ""), ("                port 2179\n", "                port 2179\n" + no_accept))
+    for before, after in changes:
+        if config.count(before) != 1:
+            refuse(
+                f"{router}: expected one matching quickstart config block for {before.strip()!r}"
+                f" in {LAB_QUICKSTART[router]}.",
+                "The lab config is derived from the quickstart by replacing exact blocks, and the"
+                " quickstart no longer holds this one exactly once.",
+                f"Update derive_lab_config in {SCRIPT} to match {LAB_QUICKSTART[router]}.",
+            )
+        config = config.replace(before, after)
+    return config
+
+
+LAB_ROUTERS = (
+    ("Ze1", "Ze2", "r2", 2221, 2200),
+    ("Ze2", "Ze1", "r1", 2222, 2222),
+)
+
+
+def quickstart_config(router, commit, dirty):
+    """Read the quickstart config a lab router starts from, at the bundle's commit."""
+    path = LAB_QUICKSTART[router]
+    if dirty:
+        # A dirty bundle was built from the working tree of this commit.
+        head = git("rev-parse", "HEAD")
+        if head.returncode != 0 or head.stdout.decode().strip() != commit:
+            refuse(
+                f"The preview bundle was prepared from uncommitted changes on commit {commit},"
+                f" and the checkout {REPOSITORY} is not at that commit.",
+                "The lab configs must come from the same tree as the binaries.",
+                "Prepare the bundle again from this checkout: ./le build preview run output <new directory>",
+            )
+        with open(os.path.join(REPOSITORY, path), encoding="utf-8") as stream:
+            return stream.read()
+    shown = git("show", f"{commit}:{path}")
+    if shown.returncode != 0:
+        refuse(
+            f"The checkout {REPOSITORY} has no {path} at commit {commit}: {shown.stderr.decode().strip()}",
+            "The lab configs are derived from the quickstart of the commit the bundle was built from.",
+            f"Fetch that commit into the checkout, then publish again: git -C {REPOSITORY} fetch origin",
+        )
+    return shown.stdout.decode("utf-8")
+
+
+def write_lab_configs(path, configs):
+    """Write the lab configs archive with the paths and modes the guest uses."""
+    def entry(name, mode, kind, size=0):
+        info = tarfile.TarInfo(name)
+        info.type = kind
+        info.mode = mode
+        info.size = size
+        info.mtime = 0
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        return info
+
+    with open(path, "wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as packed:
+            with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+                archive.addfile(entry(LAB_CONFIG_DIRECTORY, 0o755, tarfile.DIRTYPE))
+                for router, data in configs:
+                    archive.addfile(entry(f"{LAB_CONFIG_DIRECTORY}/{router}", 0o755, tarfile.DIRTYPE))
+                    archive.addfile(
+                        entry(f"{LAB_CONFIG_DIRECTORY}/{router}/{LAB_CONFIG_FILE}", 0o600, tarfile.REGTYPE, len(data)),
+                        io.BytesIO(data),
+                    )
+    os.chmod(path, 0o644)
+
+
+def unchecked_bundle(bundle, detail):
+    refuse(
+        f"The preview bundle in {bundle} is not a checked bundle: {detail}.",
+        "The nightly publishes only a bundle the preview checker accepts.",
+        f"./le build preview check path {bundle}",
+    )
+
+
+def read_bundle(bundle):
+    """Answer the manifest's bytes, its parsed value and the archive per architecture."""
+    manifest_path = os.path.join(bundle, "manifest.json")
+    try:
+        with open(manifest_path, "rb") as stream:
+            body = stream.read()
+    except OSError as error:
+        unchecked_bundle(bundle, f"manifest.json cannot be read ({error.strerror})")
+    try:
+        manifest = json.loads(body)
+    except ValueError as error:
+        unchecked_bundle(bundle, f"manifest.json is not JSON ({error})")
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("source"), dict):
+        unchecked_bundle(bundle, "manifest.json has no source identity")
+    source = manifest["source"]
+    if manifest.get("schema") != 1 or manifest.get("channel") != "preview" or manifest.get("published") is not False:
+        unchecked_bundle(bundle, "manifest.json is not an unpublished preview manifest of schema 1")
+    if not isinstance(manifest.get("version"), str) or not manifest["version"]:
+        unchecked_bundle(bundle, "manifest.json has no version")
+    if not isinstance(source.get("commit"), str) or not HEX40.match(source["commit"]):
+        unchecked_bundle(bundle, "manifest.json has no 40-digit source commit")
+    if not isinstance(source.get("dirty"), bool):
+        unchecked_bundle(bundle, "manifest.json does not say whether the source was dirty")
+    if not isinstance(source.get("build-date"), str) or not source["build-date"]:
+        unchecked_bundle(bundle, "manifest.json has no build date")
+    sums = {}
+    try:
+        with open(os.path.join(bundle, CHECKSUMS), encoding="utf-8") as stream:
+            for line in stream:
+                matched = CHECKSUM_LINE.match(line.rstrip("\n"))
+                if matched is None or matched.group(2) in sums:
+                    unchecked_bundle(bundle, f"SHA256SUMS holds the line {line.rstrip()!r}")
+                sums[matched.group(2)] = matched.group(1)
+    except OSError as error:
+        unchecked_bundle(bundle, f"SHA256SUMS cannot be read ({error.strerror})")
+    if sums.get("manifest.json") != hashlib.sha256(body).hexdigest():
+        unchecked_bundle(bundle, "SHA256SUMS does not match manifest.json")
+    archives = {}
+    for artifact in manifest.get("artifacts") or ():
+        if not isinstance(artifact, dict) or artifact.get("kind") != "archive" or artifact.get("os") != "linux":
+            continue
+        arch, name = artifact.get("arch"), artifact.get("file")
+        if arch not in dict(ZE_ARCHIVES):
+            unchecked_bundle(bundle, f"manifest.json lists an archive for the architecture {arch!r}")
+        if arch in archives:
+            unchecked_bundle(bundle, f"manifest.json lists two {arch} archives")
+        if not isinstance(name, str) or "/" in name or name in ("", ".", ".."):
+            unchecked_bundle(bundle, f"manifest.json names the {arch} archive {name!r}")
+        if sums.get(name) != artifact.get("sha256"):
+            unchecked_bundle(bundle, f"SHA256SUMS does not match the manifest for {name}")
+        if not os.path.isfile(os.path.join(bundle, name)):
+            unchecked_bundle(bundle, f"{name} is missing")
+        if sha256_file(os.path.join(bundle, name)) != artifact.get("sha256"):
+            unchecked_bundle(bundle, f"{name} does not match its SHA-256")
+        archives[arch] = artifact
+    for arch, _ in ZE_ARCHIVES:
+        if arch not in archives:
+            unchecked_bundle(bundle, f"manifest.json lists no Linux {arch} archive")
+    return body, manifest, archives
+
+
+def archived_ze_bytes(path):
+    """Answer the size of the ze binary inside a preview archive."""
+    with tarfile.open(path, "r:gz") as archive:
+        try:
+            member = archive.getmember("ze")
+        except KeyError:
+            member = None
+        if member is None or not member.isfile():
+            refuse(
+                f"{path} holds no ze binary.",
+                "The start card shows the unpacked size of the arm64 binary, and the lab unpacks it.",
+                f"./le build preview check path {os.path.dirname(path)}",
+            )
+        return member.size
+
+
+def ze_index(build):
+    files = build["files"]
+    return page(
+        "Ze nightly development build",
+        "<h1>Ze nightly development build</h1>\n"
+        "<p>An unsigned development build of the <code>main</code> branch of Ze, rebuilt each night."
+        " It is not a release: nothing here is signed, and the next night's build replaces it.</p>\n"
+        "<dl>\n"
+        f"<dt>Version</dt><dd><code>{html.escape(build['version'])}</code></dd>\n"
+        f"<dt>Commit</dt><dd>{commit_link(build['commit'])}</dd>\n"
+        f"<dt>Build date</dt><dd>{html.escape(build['build-date'])}</dd>\n"
+        "</dl>\n"
+        "<h2>Files</h2>\n"
+        + files_table(files)
+        + f'<p>The same list is in <a href="{BUILD_JSON}">{BUILD_JSON}</a>, and the checksums of every file'
+        f' of this directory are in <a href="{CHECKSUMS}">{CHECKSUMS}</a>.</p>\n'
+        "<h2>Verify and install</h2>\n"
+        f'<p>Download <a href="{CHECKSUMS}">{CHECKSUMS}</a> and the archive for the machine\'s architecture'
+        f" into one directory: <code>{ZE_ARCHIVES[0][1]}</code> on x86-64,"
+        f" <code>{ZE_ARCHIVES[1][1]}</code> on 64-bit ARM. Then check it, unpack it and install it:</p>\n"
+        "<pre>\n"
+        f"sha256sum --check --ignore-missing {CHECKSUMS}\n"
+        f"tar -xzf {ZE_ARCHIVES[0][1]}\n"
+        "./ze version\n"
+        "sudo ./ze install\n"
+        "</pre>\n"
+        "<p>Each archive holds <code>ze</code>, its licence and a README with the installation steps."
+        " Review the initial configuration and set up authentication before you open management access.</p>\n"
+        f"<p><code>{ZE_LAB_CONFIGS}</code> holds the two configs the homepage router lab runs.</p>\n"
+        "<h2>Preview manifest</h2>\n"
+        f'<p><a href="{PREVIEW_MANIFEST}">{PREVIEW_MANIFEST}</a>: {html.escape(build["preview-manifest-note"])}</p>\n',
+    )
+
+
+def publish_ze(bundle, site):
+    bundle = os.path.abspath(bundle)
+    site = os.path.abspath(site)
+    body, manifest, archives = read_bundle(bundle)
+    source = manifest["source"]
+    commit = source["commit"]
+    configs = []
+    for router, peer, source_peer, source_port, guest_port in LAB_ROUTERS:
+        text = quickstart_config(router, commit, source["dirty"])
+        configs.append((router, derive_lab_config(router, peer, source_peer, source_port, guest_port, text).encode("utf-8")))
+    with project_directory(
+        site,
+        ZE_PROJECT,
+        "The Ze publication writes a new project directory and never replaces files already in it.",
+        f"Publish into a new site directory: python3 {SCRIPT} publish-ze {bundle} <new site directory>",
+    ) as stage:
+        for arch, name in ZE_ARCHIVES:
+            artifact = archives[arch]
+            target = os.path.join(stage, name)
+            copy_file(os.path.join(bundle, artifact["file"]), target)
+            if sha256_file(target) != artifact["sha256"]:
+                refuse(
+                    f"{artifact['file']} changed while it was copied to {name}.",
+                    "The fixed-name archive must be byte for byte the archive the preview manifest lists.",
+                    f"./le build preview check path {bundle}",
+                )
+        write_lab_configs(os.path.join(stage, ZE_LAB_CONFIGS), configs)
+        write_bytes(os.path.join(stage, PREVIEW_MANIFEST), body)
+        build = {
+            "project": ZE_PROJECT,
+            "version": manifest["version"],
+            "commit": commit,
+            "build-date": source["build-date"],
+            "files": [file_entry(stage, name) for name in (*(name for _, name in ZE_ARCHIVES), ZE_LAB_CONFIGS, PREVIEW_MANIFEST)],
+            # The lab guest is 64-bit ARM; the start card shows that binary.
+            "ze-binary-bytes": archived_ze_bytes(os.path.join(stage, dict(ZE_ARCHIVES)["arm64"])),
+            "lab-config-bytes": sum(len(data) for _, data in configs),
+            "preview-manifest-note": PREVIEW_MANIFEST_NOTE,
+        }
+        write_json(os.path.join(stage, BUILD_JSON), build)
+        write_text(os.path.join(stage, INDEX_HTML), ze_index(build))
+        write_checksums(stage)
+    print(f"Wrote {os.path.join(site, ZE_PROJECT)} for commit {commit} ({manifest['version']}).")
+
+
+# ---------------------------------------------------------------------------
+# publish-router-lab
+
+
+def lab_refusal(problem, why, build):
+    refuse(problem, why, f"Build the lab in a new directory and publish that one: {LAB_BUILD_COMMAND} {build}-new")
+
+
+def read_size_record(build, image, image_bytes):
+    """Check the image's record against the image and answer it."""
+    record_path = os.path.join(build, LAB_DIST, LAB_RECORD)
+    try:
+        with open(record_path, encoding="utf-8") as stream:
+            record = json.load(stream)
+    except (OSError, ValueError) as error:
+        lab_refusal(f"The size record {record_path} cannot be read: {error}.", "It records the sizes the start card shows.", build)
+    if not isinstance(record, dict):
+        lab_refusal(f"The size record {record_path} is not a JSON object.", "It records the sizes the start card shows.", build)
+    for key in sorted(record):
+        if key not in LAB_RECORD_KEYS:
+            lab_refusal(
+                f"The size record {record_path} carries {key}, which a lab image without Ze never records.",
+                "The image was built by an older recipe that put Ze or its configs inside it.",
+                build,
+            )
+    for key in LAB_RECORD_KEYS:
+        if key not in record:
+            lab_refusal(f"The size record {record_path} has no {key}.", "The start card and build.json need every size.", build)
+    if not isinstance(record[LAB_RECORD_IDENTITY], str) or not HEX64.match(record[LAB_RECORD_IDENTITY]):
+        lab_refusal(
+            f"The size record {record_path} has no 64-digit {LAB_RECORD_IDENTITY}.",
+            "The lab build identity names the build directory the page loads.",
+            build,
+        )
+    if not isinstance(record[LAB_RECORD_SHA256], str) or not HEX64.match(record[LAB_RECORD_SHA256]):
+        lab_refusal(f"The size record {record_path} has no 64-digit {LAB_RECORD_SHA256}.", "It names the image it describes.", build)
+    for key in LAB_RECORD_SIZES:
+        if type(record[key]) is not int or record[key] <= 0:
+            lab_refusal(f"The size record {record_path} has no positive {key}.", "Every part of the image has a size.", build)
+
+    def mismatch(detail):
+        lab_refusal(
+            f"The size record {record_path} does not match the image {image}: {detail}.",
+            "The record and the image come from one image build, so a mismatch means one of them is stale.",
+            build,
+        )
+
+    if record["imageBytes"] != image_bytes:
+        mismatch(f"it records {record['imageBytes']} bytes, the image has {image_bytes}")
+    if record["kernelBytes"] + record["filesystemBytes"] != record["imageBytes"]:
+        mismatch("kernelBytes plus filesystemBytes is not imageBytes")
+    digest = sha256_file(image)
+    if record[LAB_RECORD_SHA256] != digest:
+        mismatch(f"it records SHA-256 {record[LAB_RECORD_SHA256]}, the image has {digest}")
+    return record
+
+
+def check_lab_build(build):
+    """Refuse a lab build the nightly must not publish, and answer its image's size record."""
+    dist = os.path.join(build, LAB_DIST)
+    if not os.path.isdir(dist):
+        lab_refusal(f"{build} holds no {LAB_DIST} directory.", "The lab build writes the SDK and the image there.", build)
+    image = os.path.join(dist, LAB_IMAGE)
+    if not os.path.isfile(image) or os.path.islink(image):
+        lab_refusal(f"The lab build in {dist} has no {LAB_IMAGE}.", "The image is what the router lab boots.", build)
+    image_bytes = os.path.getsize(image)
+    if image_bytes == 0:
+        lab_refusal(f"The image {image} is empty.", "An empty image cannot boot.", build)
+    if image_bytes > IMAGE_BYTES_MAX:
+        lab_refusal(
+            f"The image {image} is larger than 100 MiB ({image_bytes} bytes).",
+            "The lab image stays within 100 MiB, the limit the image recipe holds it to.",
+            build,
+        )
+    record = read_size_record(build, image, image_bytes)
+    for name in LAB_NOTICES:
+        path = os.path.join(dist, name)
+        if not os.path.isfile(path) or os.path.islink(path) or os.path.getsize(path) == 0:
+            lab_refusal(
+                f"The lab build in {dist} has no {name}.",
+                "The image carries GPL and LGPL programs, so it is published only with its licence and notice files and SOURCE.md.",
+                build,
+            )
+    entry = os.path.join(dist, SDK_ENTRY)
+    if not os.path.isfile(entry) or os.path.islink(entry):
+        lab_refusal(f"The lab build in {dist} has no {SDK_ENTRY}.", "It is the SDK module the homepage imports.", build)
+    for name in SDK_WORKER_STARTERS:
+        path = os.path.join(dist, name)
+        try:
+            with open(path, encoding="utf-8") as stream:
+                code = stream.read()
+        except OSError:
+            lab_refusal(f"The lab build in {dist} has no {name}.", "It starts one of the SDK's workers.", build)
+        if SDK_WORKER_FILE.search(code):
+            lab_refusal(
+                f"{path} still starts its worker from a file beside it (new URL(\"./...-entry\")).",
+                "A Worker cannot start from a file of the nightly site's origin; build-browser.mjs starts each worker from a Blob stub.",
+                build,
+            )
+    return image, record
+
+
+def copy_sdk(dist, target, build):
+    copy_file(os.path.join(dist, SDK_ENTRY), os.path.join(target, SDK_ENTRY))
+    for top in SDK_DIRECTORIES:
+        root = os.path.join(dist, top)
+        if not os.path.isdir(root) or os.path.islink(root):
+            lab_refusal(f"The lab build in {dist} has no {top}/ directory.", "The SDK keeps upstream's layout: web.mjs, web/ and core/.", build)
+        for directory, subdirectories, files in os.walk(root):
+            relative = os.path.relpath(directory, dist)
+            make_directory(os.path.join(target, relative))
+            for name in sorted(subdirectories + files):
+                path = os.path.join(directory, name)
+                if os.path.islink(path) or (name in files and not name.endswith(".mjs")):
+                    lab_refusal(
+                        f"{path} is not an SDK module.",
+                        "The SDK's web/ and core/ hold only the .mjs modules build-browser.mjs writes, and the nightly publishes nothing else from them.",
+                        build,
+                    )
+            subdirectories.sort()
+            for name in sorted(files):
+                copy_file(os.path.join(directory, name), os.path.join(target, relative, name))
+
+
+def toolchain_versions():
+    versions = {}
+    for key, variable, program, argument in LAB_TOOLCHAIN:
+        command = os.environ.get(variable, program) if variable else program
+        try:
+            result = subprocess.run([command, argument], capture_output=True, text=True, check=True)
+            version = result.stdout.strip().splitlines()[0].strip()
+        except (OSError, subprocess.CalledProcessError, IndexError) as error:
+            setting = f"set {variable} to the {program} the build used and " if variable else ""
+            refuse(
+                f"Could not read the {key} version from {command} {argument}: {error}.",
+                "build.json records the toolchain that built the image, so the publication runs where the lab was built.",
+                f"Run the publication on the build machine ({setting}run again): python3 {SCRIPT} publish-router-lab <lab build> <site>",
+            )
+        versions[key] = version
+    return versions
+
+
+def router_lab_index(build):
+    directory = html.escape(build["build-directory"])
+    toolchain = ", ".join(f"{html.escape(key)} {html.escape(value)}" for key, value in build["toolchain"].items())
+    commit = html.escape(build["commit"])
+    return page(
+        "Ze router lab build",
+        "<h1>Ze router lab build</h1>\n"
+        "<p>The emulator's browser SDK and the Linux image that the router lab on the Ze homepage loads,"
+        " built together from the <code>main</code> branch of Ze. It is not a release.</p>\n"
+        "<dl>\n"
+        f"<dt>Lab build identity</dt><dd><code>{html.escape(build['version'])}</code></dd>\n"
+        f"<dt>Build directory</dt><dd><code>{directory}/</code></dd>\n"
+        f"<dt>Commit</dt><dd>{commit_link(build['commit'])}</dd>\n"
+        f"<dt>Build date</dt><dd>{html.escape(build['build-date'])}</dd>\n"
+        f"<dt>Toolchain</dt><dd>{toolchain}</dd>\n"
+        "</dl>\n"
+        "<h2>Files</h2>\n"
+        + files_table(build["files"])
+        + f'<p>The same list is in <a href="{BUILD_JSON}">{BUILD_JSON}</a>, and the checksums of every file'
+        f' under this directory are in <a href="{CHECKSUMS}">{CHECKSUMS}</a>.</p>\n'
+        "<h2>Source</h2>\n"
+        "<p>The image carries GPL and LGPL programs. Their sources and the recipes that build the image and the"
+        f' SDK are in <a href="{REPOSITORY_URL}/tree/{commit}/third_party/unkernel"><code>third_party/unkernel</code></a>'
+        f' of the Ze repository at that commit. <a href="{directory}/SOURCE.md">SOURCE.md</a> describes the build,'
+        " and the licence and notice files are in the build directory.</p>\n",
+    )
+
+
+def publish_router_lab(build, site):
+    build = os.path.abspath(build)
+    site = os.path.abspath(site)
+    image, record = check_lab_build(build)
+    identity = record[LAB_RECORD_IDENTITY]
+    dist = os.path.join(build, LAB_DIST)
+    head = git("rev-parse", "HEAD")
+    if head.returncode != 0:
+        refuse(
+            f"Could not read the commit of {REPOSITORY}: {head.stderr.decode().strip()}",
+            "build.json names the Ze commit the lab build came from.",
+            f"Run the publication from the Ze checkout that built the lab: python3 {SCRIPT} publish-router-lab {build} {site}",
+        )
+    commit = head.stdout.decode().strip()
+    toolchain = toolchain_versions()
+    final = os.path.join(site, ROUTER_LAB_PROJECT)
+    held = sorted(name for name in os.listdir(final) if os.path.isdir(os.path.join(final, name))) if os.path.isdir(final) else []
+    directory = identity[:BUILD_DIRECTORY_DIGITS]
+    with project_directory(
+        site,
+        ROUTER_LAB_PROJECT,
+        "It already holds the build directory " + (", ".join(held) or "(none)") + ", and the nightly site holds exactly one lab build.",
+        f"Publish into a new site directory: python3 {SCRIPT} publish-router-lab {build} <new site directory>",
+    ) as stage:
+        target = os.path.join(stage, directory)
+        make_directory(target)
+        copy_sdk(dist, target, build)
+        copy_file(image, os.path.join(target, LAB_IMAGE))
+        for name in LAB_NOTICES:
+            copy_file(os.path.join(dist, name), os.path.join(target, name))
+        if sha256_file(os.path.join(target, LAB_IMAGE)) != record[LAB_RECORD_SHA256]:
+            lab_refusal(f"{image} changed while it was copied.", "The published image must be the one its size record describes.", build)
+        files = [file_entry(stage, f"{directory}/{name}") for name in regular_files(target)]
+        modules = [entry for entry in files if entry["name"].endswith(".mjs")]
+        entry_module = f"{directory}/{SDK_ENTRY}"
+        built = datetime.datetime.fromtimestamp(os.path.getmtime(image), tz=datetime.timezone.utc)
+        lab = {
+            "project": ROUTER_LAB_PROJECT,
+            "version": identity,
+            "build-directory": directory,
+            "commit": commit,
+            "build-date": built.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "toolchain": toolchain,
+            "image": {
+                "path": f"{directory}/{LAB_IMAGE}",
+                "sha256": record[LAB_RECORD_SHA256],
+                "image-bytes": record["imageBytes"],
+                "kernel-bytes": record["kernelBytes"],
+                "filesystem-bytes": record["filesystemBytes"],
+                "base-archive-bytes": record["baseArchiveBytes"],
+            },
+            "sdk": {
+                "bytes": sum(entry["bytes"] for entry in modules),
+                "entry": entry_module,
+                "modules": [entry["name"] for entry in modules if entry["name"] != entry_module],
+            },
+            "files": files,
+        }
+        write_json(os.path.join(stage, BUILD_JSON), lab)
+        write_text(os.path.join(stage, INDEX_HTML), router_lab_index(lab))
+        write_checksums(stage)
+    print(f"Wrote {final}/{directory} for lab build {identity} from commit {commit}.")
+
+
+# ---------------------------------------------------------------------------
+# carry-forward
+
+
+def fetch(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "ze-nightly-carry-forward"})
+    try:
+        return urllib.request.urlopen(request, timeout=CARRY_TIMEOUT_SECONDS)
+    except urllib.error.HTTPError as error:
+        refuse(
+            f"{url} answered HTTP {error.code}.",
+            "The carry-forward copies a project the live nightly site already serves.",
+            f"Open {url} in a browser to check the live site, then run the carry-forward again.",
+        )
+    except (urllib.error.URLError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        refuse(
+            f"Could not read {url}: {reason}.",
+            "The carry-forward copies a project the live nightly site already serves.",
+            f"Check the network and the address, then run the carry-forward again: curl -fsSI {url}",
+        )
+
+
+def carry_forward(project, site, base=DEFAULT_BASE_URL):
+    site = os.path.abspath(site)
+    if not PROJECT_NAME.match(project):
+        refuse(
+            f"{project!r} is not a project name.",
+            "A project is one top-level directory of the nightly site, such as ze or router-lab.",
+            f"python3 {SCRIPT} carry-forward ze <site directory>",
+        )
+    if not base.startswith(("https://", "http://")):
+        refuse(
+            f"{base!r} is not an http or https address.",
+            "The carry-forward reads the live nightly site over HTTP.",
+            f"python3 {SCRIPT} carry-forward {project} {site} {DEFAULT_BASE_URL}",
+        )
+    if not base.endswith("/"):
+        base += "/"
+    origin = f"{base}{project}/"
+    with fetch(origin + CHECKSUMS) as answer:
+        listing = answer.read(CARRY_CHECKSUMS_BYTES_MAX + 1)
+    if len(listing) > CARRY_CHECKSUMS_BYTES_MAX:
+        refuse(
+            f"{origin}{CHECKSUMS} is larger than {CARRY_CHECKSUMS_BYTES_MAX} bytes.",
+            "A project's checksum list is a few lines; a larger answer is not the nightly site's.",
+            f"Check the address: curl -fsS {origin}{CHECKSUMS}",
+        )
+    expected = {}
+    for line in listing.decode("utf-8", errors="replace").splitlines():
+        matched = CHECKSUM_LINE.match(line)
+        name = matched.group(2) if matched else ""
+        parts = name.split("/")
+        if matched is None or name == CHECKSUMS or name in expected or any(part in ("", ".", "..") for part in parts):
+            refuse(
+                f"{origin}{CHECKSUMS} holds the line {line!r}, which names no file of the project.",
+                "Each line is a SHA-256 and a path inside the project directory, as sha256sum writes it.",
+                f"Check the live list: curl -fsS {origin}{CHECKSUMS}",
+            )
+        expected[name] = matched.group(1)
+    if not expected:
+        refuse(
+            f"{origin}{CHECKSUMS} lists no file.",
+            "A published project lists every file of its directory.",
+            f"Check the live list: curl -fsS {origin}{CHECKSUMS}",
+        )
+    with project_directory(
+        site,
+        project,
+        "The carry-forward writes a new project directory and never replaces files already in it.",
+        f"Carry the project into a new site directory: python3 {SCRIPT} carry-forward {project} <new site directory> {base}",
+    ) as stage:
+        for name, want in expected.items():
+            target = os.path.join(stage, *name.split("/"))
+            make_directory(os.path.dirname(target))
+            digest = hashlib.sha256()
+            received = 0
+            url = origin + urllib.parse.quote(name)
+            with fetch(url) as answer, open(target, "wb") as stream:
+                for chunk in iter(lambda: answer.read(1024 * 1024), b""):
+                    received += len(chunk)
+                    if received > CARRY_FILE_BYTES_MAX:
+                        refuse(
+                            f"{url} is larger than {CARRY_FILE_BYTES_MAX} bytes.",
+                            "No file of a nightly project is that large; the answer is not the published file.",
+                            f"Check the address: curl -fsSI {url}",
+                        )
+                    digest.update(chunk)
+                    stream.write(chunk)
+            os.chmod(target, 0o644)
+            if digest.hexdigest() != want:
+                refuse(
+                    f"{url} has SHA-256 {digest.hexdigest()}, and {origin}{CHECKSUMS} lists {want}.",
+                    "The carry-forward copies the live files unchanged, so every file must match the live checksums.",
+                    "Run the carry-forward again once the live site's deployment has finished.",
+                )
+        write_bytes(os.path.join(stage, CHECKSUMS), listing)
+    print(f"Copied {len(expected)} files of {origin} into {os.path.join(site, project)}.")
+
+
+# ---------------------------------------------------------------------------
+# index
+
+
+def site_index(site):
+    site = os.path.abspath(site)
+    projects = []
+    for name in sorted(os.listdir(site)) if os.path.isdir(site) else ():
+        if name.startswith(".") or not os.path.isdir(os.path.join(site, name)):
+            continue
+        path = os.path.join(site, name, BUILD_JSON)
+        try:
+            with open(path, encoding="utf-8") as stream:
+                build = json.load(stream)
+        except (OSError, ValueError) as error:
+            refuse(
+                f"{path} cannot be read: {error}.",
+                "Every project directory of the nightly site carries its build.json, and the index lists each one.",
+                f"Publish or carry the project into {site} again: python3 {SCRIPT} carry-forward {name} {site}",
+            )
+        if not isinstance(build, dict) or build.get("project") != name:
+            refuse(
+                f"{path} does not name the project {name}.",
+                "A project's build.json names the directory it is published in.",
+                f"Publish or carry the project into {site} again: python3 {SCRIPT} carry-forward {name} {site}",
+            )
+        for key in ("version", "commit", "build-date"):
+            if not isinstance(build.get(key), str) or not build[key]:
+                refuse(
+                    f"{path} has no {key}.",
+                    "The site index shows each project's version, commit and build date.",
+                    f"Publish or carry the project into {site} again: python3 {SCRIPT} carry-forward {name} {site}",
+                )
+        projects.append({
+            "project": name,
+            "version": build["version"],
+            "commit": build["commit"],
+            "build-date": build["build-date"],
+            "link": f"{name}/",
+        })
+    if not projects:
+        refuse(
+            f"{site} holds no project directory.",
+            "The site index lists the projects of one deployment, so it is written after every project.",
+            f"Publish or carry each project into {site} first: python3 {SCRIPT} carry-forward ze {site}",
+        )
+    rows = "".join(
+        f'<tr><td><a href="{html.escape(entry["link"])}">{html.escape(entry["project"])}</a></td>'
+        f'<td><code>{html.escape(entry["version"])}</code></td><td>{commit_link(entry["commit"])}</td>'
+        f'<td>{html.escape(entry["build-date"])}</td></tr>\n'
+        for entry in projects
+    )
+    body = (
+        "<h1>Ze nightly builds</h1>\n"
+        "<p>Development builds of the <code>main</code> branch, rebuilt each night. They are not releases.</p>\n"
+        "<table>\n<thead><tr><th>Project</th><th>Version</th><th>Commit</th><th>Build date</th></tr></thead>\n<tbody>\n"
+        + rows
+        + "</tbody>\n</table>\n"
+        f'<p>The same list is in <a href="{INDEX_JSON}">{INDEX_JSON}</a>.</p>\n'
+    )
+    for name, content in ((INDEX_JSON, json.dumps({"projects": projects}, indent=2) + "\n"), (INDEX_HTML, page("Ze nightly builds", body))):
+        handle, staged = tempfile.mkstemp(prefix=f".{name}.", dir=site)
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(content.encode("utf-8"))
+        os.chmod(staged, 0o644)
+        os.replace(staged, os.path.join(site, name))
+    print(f"Wrote {os.path.join(site, INDEX_HTML)} and {INDEX_JSON} for {', '.join(entry['project'] for entry in projects)}.")
+
+
+COMMANDS = {
+    "publish-ze": (publish_ze, 2, 2, "publish-ze PREVIEW_BUNDLE SITE_DIRECTORY"),
+    "publish-router-lab": (publish_router_lab, 2, 2, "publish-router-lab LAB_BUILD_DIRECTORY SITE_DIRECTORY"),
+    "carry-forward": (carry_forward, 2, 3, "carry-forward PROJECT SITE_DIRECTORY [BASE_URL]"),
+    "index": (site_index, 1, 1, "index SITE_DIRECTORY"),
+}
+
+
+def main(argv):
+    command = COMMANDS.get(argv[1]) if len(argv) > 1 else None
+    if command is None or not command[1] <= len(argv) - 2 <= command[2]:
+        usages = [command[3]] if command else [entry[3] for entry in COMMANDS.values()]
+        for usage in usages:
+            print(f"Usage: python3 {SCRIPT} {usage}", file=sys.stderr)
+        return 2
+    try:
+        command[0](*argv[2:])
+    except Refusal as refusal:
+        print(refusal, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

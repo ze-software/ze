@@ -110,6 +110,31 @@ workflow run; artifacts expire according to its retention setting. The workflow
 has a read-only repository token and creates no release or registry publication.
 <!-- source: .github/workflows/preview.yml -- workflow_dispatch and permissions -->
 
+## The nightly development build
+
+The owner authorized one publication of a prepared preview: the rolling
+development build on `https://nightly.ze-software.net/ze/`. Each night the
+workflow of the `ze-software/nightly` repository builds `main` with this
+producer, runs the checker, and publishes the checked bundle with
+`third_party/unkernel/nightly.py publish-ze`. The archives keep their bytes
+and take fixed names, `ze-linux-amd64.tar.gz` and `ze-linux-arm64.tar.gz`.
+`manifest.json` is published byte for byte as `preview-manifest.json`. Beside
+them are the homepage router lab's two configs, `build.json` (the commit,
+the preview version, the build date and each file's size and SHA-256),
+`SHA256SUMS` and a page generated from `build.json`. A night whose `main`
+commit is already published builds nothing.
+
+It is an unsigned development build, never a release. It creates no GitHub
+Release and no tag, a newer build replaces it, and the preview version
+stays its version. `preview-manifest.json` still says `"published": false`:
+that is the producer's flag on every bundle it prepares, and `build.json`
+and the page both say that it marks the bundle as no signed release, as the
+published files are not one either. Check a download with
+`sha256sum --check --ignore-missing SHA256SUMS` before you unpack it. The
+layout and the command are in `third_party/unkernel/README.md`, "Publish the
+nightly site".
+<!-- source: third_party/unkernel/nightly.py -- publish_ze, PREVIEW_MANIFEST_NOTE -->
+
 Appliance ISO and disk images need separate provisioning. A private image built
 with a user's credentials is a private test artifact. Before publishing an
 evaluation image, prepare a credential-free provisioning path or fresh

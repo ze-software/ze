@@ -138,3 +138,24 @@ among them [wland](https://github.com/pithings/wland) (MPL-2.0 AND MIT;
 source in that repository and its npm package),
 [wterm](https://wterm.dev/) (Apache-2.0), React (MIT) and the Geist fonts
 (SIL Open Font License 1.1).
+
+## Ze's router lab build
+
+The sections above are unkernel's own notice. The Ze project's homepage
+router lab builds the SDK and its own image from this source with the
+scripts beside `upstream/` in `third_party/unkernel/` of the Ze repository
+(<https://github.com/ze-software/ze>), and differs from unkernel's outputs
+as follows.
+
+- **The lab image (`unkernel-base.wasm`)** holds the Linux kernel, the base
+  initramfs and Ze's guest launcher `ze-lab`. It holds no Ze daemon and no
+  Ze configuration. Its **BusyBox** 1.37.0 (GPL-2.0) is compiled from the
+  release archive `busybox-1.37.0.tar.bz2` in that directory, not taken from
+  Alpine's package (`guest-busybox.patch`, GPL-2.0-or-later), with Ze's
+  applet list, which includes `wget` (plain HTTP), `tar`, `gunzip` and
+  `sha256sum`. The image also carries **strace** 7.3 (LGPL-2.1-or-later),
+  built from its release archive, with its licence and copyright notice
+  under `/usr/share/licenses/strace` in the guest.
+- **The SDK** carries Ze's change to its guest network
+  (`sdk-guest-network.patch`), released, like the SDK, under the MIT licence
+  ([LICENSE-MIT](LICENSE-MIT)).

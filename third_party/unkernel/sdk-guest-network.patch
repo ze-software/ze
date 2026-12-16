@@ -1,0 +1,97 @@
+SPDX-License-Identifier: MIT
+
+Ze's change to the guest network of the emulator SDK, released under the
+SDK's MIT licence (LICENSE-MIT). build.sh applies it to the copy of
+upstream/ in the build directory.
+
+- A wisp spec with routes and no server builds no inner backend, so
+  fetchRoutes refuses a lookup of any other name with ENOTFOUND and a
+  connection to any other address at once, with no wisp handshake timer.
+- fetchRoutes never sends the guest the Content-Length of the browser's
+  response, which a cross-origin answer that hides its Content-Encoding
+  gives as the encoded length of a decoded body. An HTTP/1.1 answer with
+  a body is chunked; an HTTP/1.0 answer ends its body by closing the
+  connection; HEAD, 204 and 304 answers carry no body and no length.
+
+--- a/js/core/devices.ts
++++ b/js/core/devices.ts
+@@ -254,9 +254,15 @@
+ 	try {
+ 		if (!make) throw new BootError("support", `network backend "${spec.backend.kind}" is not available on this platform`);
+ 		if (spec.tailscale && !tunnel) throw new BootError("support", "net.tailscale: this platform cannot load the Tailscale client (Platform.tailscale)");
+-		const inner = make(spec.backend, { ...ctx, index: 0 });
+ 		const routes = spec.backend.kind === "wisp" ? spec.backend.routes : undefined;
+-		const backend = routes && Object.keys(routes).length ? fetchRoutes(inner, routes, { log: ctx.log }) : inner;
++		// A wisp spec with routes and no server builds no inner backend:
++		// fetchRoutes then refuses every other name and address at once,
++		// where a wisp backend without a server refuses only when its
++		// handshake timer fires (net-wisp.ts connectWs).
++		const serverless = spec.backend.kind === "wisp" && [spec.backend.servers].flat().length === 0;
++		const backend = routes && Object.keys(routes).length
++			? fetchRoutes(serverless ? undefined : make(spec.backend, { ...ctx, index: 0 }), routes, { log: ctx.log })
++			: make(spec.backend, { ...ctx, index: 0 });
+ 		return new NetStack({ backend, tunnel, hostLoopback: spec.hostLoopback, mtu: spec.mtu, mac: spec.mac, log: ctx.log });
+ 	} catch (e) {
+ 		if (!spec.optional) throw e;
+--- a/js/core/net-fetch.ts
++++ b/js/core/net-fetch.ts
+@@ -35,7 +35,7 @@
+ 
+ /** Request headers a string route forwards (in a browser the target's CORS must allow them). */
+ const FORWARD_HEADERS = ["range", "if-range", "if-modified-since", "if-none-match"];
+-/** Response headers copied into the answer (besides the length and framing). */
++/** Response headers copied into the answer (besides the framing). */
+ const COPY_HEADERS = ["Content-Range", "ETag", "Last-Modified", "Accept-Ranges", "Content-Type"];
+ /** Guest headers not passed to a function route. */
+ const HOP_HEADERS = new Set(["host", "connection", "keep-alive", "transfer-encoding", "content-length", "upgrade", "proxy-connection", "te"]);
+@@ -60,6 +60,8 @@
+ 	headers: [string, string][];
+ 	/** Close the connection after this answer. */
+ 	close: boolean;
++	/** The request named HTTP/1.0, which reads no chunked framing: its answer's body ends when the connection closes. */
++	http10?: boolean;
+ 	/** Answer this status without fetching (a bad request). */
+ 	status?: number;
+ }
+@@ -83,14 +85,16 @@
+ 		headers.push([l.slice(0, i).trim().toLowerCase(), l.slice(i + 1).trim()]);
+ 	}
+ 	const get = (n: string) => headers.find(([k]) => k === n)?.[1];
+-	const conn = get("connection") ?? "";
+-	const close = version === "HTTP/1.0" ? !/keep-alive/i.test(conn) : /\bclose\b/i.test(conn);
++	const http10 = version === "HTTP/1.0";
++	// An HTTP/1.0 answer is ended by closing the connection, so an
++	// HTTP/1.0 connection serves one request, keep-alive or not.
++	const close = http10 || /\bclose\b/i.test(get("connection") ?? "");
+ 	if (method !== "GET" && method !== "HEAD") return bad(405);
+ 	if (get("transfer-encoding") || Number(get("content-length") ?? 0) > 0) return bad(400);
+ 	// Absolute form (a proxy request): keep the path.
+ 	const path = /^https?:\/\//i.test(target) ? target.replace(/^https?:\/\/[^/]*/i, "") || "/" : target;
+ 	if (!path.startsWith("/")) return bad(400);
+-	return { method, path, headers, close };
++	return { method, path, headers, close, http10 };
+ }
+ 
+ /**
+@@ -199,12 +203,17 @@
+ 			}
+ 			if (dead) { res.body?.cancel().catch(() => {}); return; }
+ 			const status = res.status;
+-			const len = res.headers.get("content-length"), coding = res.headers.get("content-encoding");
+ 			const noBody = req.method === "HEAD" || status === 204 || status === 304 || status < 200;
+-			const chunked = !noBody && (len === null || coding !== null);
++			// The answer never carries the Content-Length of the browser's
++			// response: a cross-origin response that does not expose its
++			// Content-Encoding shows the encoded length while fetch() delivers
++			// the decoded body, and a client reading that length would stop
++			// short with no error. An HTTP/1.1 body is chunked, one chunk per
++			// read; an HTTP/1.0 body ends when the connection closes
++			// (parseHead closes every HTTP/1.0 connection after its answer).
++			const chunked = !noBody && !req.http10;
+ 			let head = `HTTP/1.1 ${status} ${res.statusText || REASONS[status] || ""}\r\n`;
+-			if (len !== null && coding === null && status !== 204 && status !== 304) head += `Content-Length: ${len}\r\n`;
+-			else if (chunked) head += "Transfer-Encoding: chunked\r\n";
++			if (chunked) head += "Transfer-Encoding: chunked\r\n";
+ 			for (const h of COPY_HEADERS) {
+ 				const v = res.headers.get(h);
+ 				if (v !== null) head += `${h}: ${v}\r\n`;
