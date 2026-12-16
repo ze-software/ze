@@ -1884,7 +1884,10 @@ population must name a functional proof file under `test/` (`.ci`, `.et` or
 `internal/component/` is. The nonproduction roots come from the architecture
 gate's `DisableableNonProdPrefixes`; `internal/le/`, the `test/` tree,
 `.claude/`, `.agents/`, `_test.go` files and exact `testdata` path segments are
-also exempt.
+also exempt, and so are the public website's sources (`website/`) and the
+browser router lab (`third_party/unkernel/`), which never ship in the daemon.
+Every other `third_party/` tree is still judged, because some of them feed the
+daemon or the appliance.
 These classifications use canonical checkout-relative identities, resolving
 symlinks through the nearest existing ancestor even for planned files. A raw
 tooling or test prefix cannot exempt a runtime target or turn an aliased

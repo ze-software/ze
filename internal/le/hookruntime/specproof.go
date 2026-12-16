@@ -187,14 +187,23 @@ func functionalTestFormat(path string) bool {
 
 // daemonProofExempt uses the architecture gate's explicit nonproduction
 // population alongside tooling, test, and agent harness directories (.claude/,
-// .agents/), which never ship in the daemon. Callers MUST pass a canonical
-// checkout-relative identity, resolved with checkoutRelative before asking for
-// any exemption.
+// .agents/), the public website's sources (website/) and the browser router
+// lab's emulator and image build (third_party/unkernel/), none of which ship
+// in the daemon. Other third_party/ trees stay judged: some feed the daemon
+// or the appliance (the seccomp profile, the VPP patches). Callers MUST pass
+// a canonical checkout-relative identity, resolved with checkoutRelative
+// before asking for any exemption.
 func daemonProofExempt(path string) bool {
 	if strings.HasSuffix(path, "_test.go") {
 		return true
 	}
 	if strings.HasPrefix(path, "internal/le/") {
+		return true
+	}
+	if strings.HasPrefix(path, "website/") {
+		return true
+	}
+	if strings.HasPrefix(path, "third_party/unkernel/") {
 		return true
 	}
 	if strings.HasPrefix(path, "test/") {

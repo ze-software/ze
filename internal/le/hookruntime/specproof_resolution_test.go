@@ -98,6 +98,56 @@ func TestDaemonProofRefusalNamesEachJudgedPath(t *testing.T) {
 	}
 }
 
+// TestDaemonProofExemptsWebsiteAndBrowserLab checks that declaring the public
+// website's sources (`website/assets/js`) or the browser router lab
+// (`third_party/unkernel`) owes no functional test, though both hold .js and
+// .sh files the gate counts as source, while a third_party tree the appliance
+// uses (`third_party/moby-seccomp-profile`) is still judged as daemon code.
+//
+// MUTATION: (internal/le/hookruntime/specproof.go, "if strings.HasPrefix(path, \"website/\") {", "if false {")
+// turns website-js red: holdsDaemonCode walks into `website/assets/js/lab.js`.
+// MUTATION: (internal/le/hookruntime/specproof.go, "if strings.HasPrefix(path, \"third_party/unkernel/\") {", "if false {")
+// turns browser-lab red: holdsDaemonCode walks into `third_party/unkernel/build.sh`.
+// MUTATION: (internal/le/hookruntime/specproof.go, "if strings.HasPrefix(path, \"third_party/unkernel/\") {", "if strings.HasPrefix(path, \"third_party/\") {")
+// turns other-third-party red: every vendored tree escapes the gate.
+func TestDaemonProofExemptsWebsiteAndBrowserLab(t *testing.T) {
+	root := t.TempDir()
+	writeHookFixture(t, root, "website/assets/js/lab.js", "export {}\n")
+	writeHookFixture(t, root, "third_party/unkernel/build.sh", "#!/bin/sh\n")
+	writeHookFixture(t, root, "third_party/moby-seccomp-profile/gen.sh", "#!/bin/sh\n")
+
+	declare := func(dir string) string {
+		return resolutionHeader + "## Subsystems changed\n\n- `" + dir + "` -- the lab changes\n"
+	}
+	cases := []struct {
+		name    string
+		spec    string
+		refused string
+	}{
+		{name: "website-js", spec: declare("website/assets/js")},
+		{name: "browser-lab", spec: declare("third_party/unkernel")},
+		{
+			name:    "other-third-party",
+			spec:    declare("third_party/moby-seccomp-profile"),
+			refused: "Judged as daemon code, from the checkout root: third_party/moby-seccomp-profile.",
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			problem := daemonProofProblem(root, test.spec)
+			if test.refused == "" {
+				if problem != "" {
+					t.Fatalf("refused a spec that owes no proof: %s", problem)
+				}
+				return
+			}
+			if !strings.Contains(problem, test.refused) {
+				t.Fatalf("refusal lacks %q: %q", test.refused, problem)
+			}
+		})
+	}
+}
+
 // TestDaemonProofExemptsAgentHarnessDirectories checks that declaring `.claude`
 // (even when `.claude/worktrees/x/foo.go` exists inside it) and `.agents` in
 // `## Subsystems changed` is not misclassified as daemon code, while a real
