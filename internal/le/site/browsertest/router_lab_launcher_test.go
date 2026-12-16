@@ -270,8 +270,8 @@ func TestRouterLabRefusesUnmappedNames(t *testing.T) {
 // device attached, is paused and saved in the browser; after a reload the
 // page offers Resume, and Resume restores it: the launcher reports the Ze it
 // already downloaded and the guest downloads nothing, both routers report
-// ready, each CLI reconnects and shows the BGP session Established, and the
-// net device still reaches the nightly site.
+// ready, each CLI reconnects and shows its BGP session with the other router
+// Established, and the net device still reaches the nightly site.
 // PREVENTS: a pause that fails with the net device attached, a resume that
 // downloads Ze again, and a resumed guest that lost its network.
 func TestRouterLabPauseResumeWithNetwork(t *testing.T) {
@@ -300,10 +300,16 @@ func TestRouterLabPauseResumeWithNetwork(t *testing.T) {
 			t.Errorf("the resumed guest downloaded %s %d more times, want none", name, after[path]-before[path])
 		}
 	}
-	for _, view := range []string{"ze1", "ze2"} {
-		run.openConsole(t, view)
-		run.typeLine(t, "show bgp peer | json compact")
-		run.awaitText(t, view+"'s CLI after the resume", `"state":"established"`, bgpTimeout)
+	// Each CLI is asked for its peer's name and state alone. The whole peer
+	// row is one JSON line that wraps past the rows the CLI's output pane
+	// shows, so its "state" key never reached the screen. The peer names are
+	// the ones the lab configs give (third_party/unkernel/nightly.py,
+	// LAB_ROUTERS).
+	for _, router := range []struct{ view, peer string }{{"ze1", "Ze2"}, {"ze2", "Ze1"}} {
+		run.openConsole(t, router.view)
+		run.typeLine(t, "show bgp peer | select name state | json compact")
+		run.awaitText(t, router.view+"'s CLI after the resume",
+			`{"name":"`+router.peer+`","state":"established"}`, bgpTimeout)
 	}
 	run.openConsole(t, "shell")
 	checksums := run.launcher.path(run.launcher.checksums)
