@@ -251,12 +251,15 @@ type nightlyBundle struct {
 	zeArm64  int
 }
 
-func writeNightlyBundle(t *testing.T, commit string) nightlyBundle {
+// writeNightlyBundle writes a bundle prepared at commit, from uncommitted
+// changes when dirty is set.
+func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "bundle")
 	digest := strings.Repeat("ab", 32)
 	source := buildpreview.Source{
 		Commit:    commit,
+		Dirty:     dirty,
 		Digest:    digest,
 		BuildDate: "2026-12-16T01:02:03Z",
 		Toolchain: "go1.27.4",
@@ -264,6 +267,9 @@ func writeNightlyBundle(t *testing.T, commit string) nightlyBundle {
 		Inputs:    []buildpreview.Input{{Path: "go.mod", SHA256: strings.Repeat("cd", 32)}},
 	}
 	version := "preview-" + commit[:12] + "-" + digest[:12]
+	if dirty {
+		version += "-dirty"
+	}
 	manifest := buildpreview.Manifest{Schema: 1, Channel: "preview", Version: version, Source: source}
 	bundle := nightlyBundle{dir: dir, archives: map[string]string{}, zeArm64: 5003}
 	for index, arch := range []string{"amd64", "arm64"} {
@@ -358,7 +364,7 @@ func nightlyLabConfigs(t *testing.T, path string) (map[string]int64, map[string]
 // the bundle the preview producer checked.
 func TestNightlySiteLayout(t *testing.T) {
 	commit := nightlyHead(t)
-	bundle := writeNightlyBundle(t, commit)
+	bundle := writeNightlyBundle(t, commit, false)
 	site := filepath.Join(t.TempDir(), "site")
 	if output, err := nightlyRun(t, nil, "publish-ze", bundle.dir, site); err != nil {
 		t.Fatalf("publish-ze: %v\n%s", err, output)
@@ -468,7 +474,7 @@ func TestNightlySiteLayout(t *testing.T) {
 // matches its checksum, and writes no ze/ directory.
 // PREVENTS: publishing an archive the preview checker would refuse.
 func TestNightlyZeRefusesUncheckedBundle(t *testing.T) {
-	bundle := writeNightlyBundle(t, nightlyHead(t))
+	bundle := writeNightlyBundle(t, nightlyHead(t), false)
 	nightlyWrite(t, filepath.Join(bundle.dir, bundle.archives["arm64"]), []byte("changed after the check"))
 	site := filepath.Join(t.TempDir(), "site")
 	output, err := nightlyRun(t, nil, "publish-ze", bundle.dir, site)
@@ -842,4 +848,102 @@ func TestNightlyRouterLabImageSizeBoundary(t *testing.T) {
 			}
 		})
 	}
+}
+
+// nightlyQuickstart answers the two quickstart configs at commit, and whether
+// git holds them there.
+func nightlyQuickstart(t *testing.T, commit string) ([]string, bool) {
+	t.Helper()
+	var configs []string
+	for _, path := range []string{"examples/quickstart/r1.conf", "examples/quickstart/r2.conf"} {
+		config, err := nightlyGit(t, "show", commit+":"+path)
+		if err != nil {
+			return nil, false
+		}
+		configs = append(configs, config)
+	}
+	return configs, true
+}
+
+// nightlyWorkingQuickstart answers the two quickstart configs of the working
+// tree, trimmed as nightlyGit trims what git prints.
+func nightlyWorkingQuickstart(t *testing.T) []string {
+	t.Helper()
+	var configs []string
+	for _, name := range []string{"r1.conf", "r2.conf"} {
+		data, err := os.ReadFile(filepath.Join(nightlyRoot(t), "examples", "quickstart", name)) //nolint:gosec // the checkout's own quickstart
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs = append(configs, strings.TrimSpace(string(data)))
+	}
+	return configs
+}
+
+// VALIDATES: the Ze publication step on a bundle prepared from uncommitted
+// changes accepts it after HEAD moved when the working-tree quickstart
+// configs are the bundle commit's, and refuses it, naming the file, when a
+// config differs from that commit's.
+// PREVENTS: a shared checkout, where other sessions commit every few minutes,
+// making a local dirty bundle unpublishable, and lab configs that are not
+// those of the tree the binaries came from.
+func TestNightlyZeDirtyBundleFollowsTheQuickstart(t *testing.T) {
+	working := nightlyWorkingQuickstart(t)
+	t.Run("HEAD moved, quickstart unchanged", func(t *testing.T) {
+		// The bundle's commit is an ancestor of HEAD, never HEAD itself,
+		// whose quickstart is the working tree's.
+		history, err := nightlyGit(t, "rev-list", "-n", "200", "HEAD~1")
+		if err != nil {
+			t.Fatalf("list the commits before HEAD: %v", err)
+		}
+		parent := ""
+		for commit := range strings.FieldsSeq(history) {
+			if configs, found := nightlyQuickstart(t, commit); found && slices.Equal(configs, working) {
+				parent = commit
+				break
+			}
+		}
+		if parent == "" {
+			t.Fatal("no commit of the last 200 before HEAD holds the working tree's quickstart configs; " +
+				"commit the quickstart edit, then run the test again")
+		}
+		bundle := writeNightlyBundle(t, parent, true)
+		site := filepath.Join(t.TempDir(), "site")
+		if output, err := nightlyRun(t, nil, "publish-ze", bundle.dir, site); err != nil {
+			t.Fatalf("publish-ze refused a dirty bundle whose quickstart is unchanged: %v\n%s", err, output)
+		}
+		_, published := nightlyLabConfigs(t, filepath.Join(site, "ze", "ze-lab-configs.tar.gz"))
+		if !strings.Contains(published["etc/ze-lab/Ze1/ze.conf"], "host Ze1") {
+			t.Errorf("the published Ze1 config is not derived from the quickstart:\n%s", published["etc/ze-lab/Ze1/ze.conf"])
+		}
+	})
+	t.Run("quickstart differs from the bundle's commit", func(t *testing.T) {
+		// The parent of the last commit that changed r1.conf holds another r1.conf.
+		changed, err := nightlyGit(t, "log", "-n", "1", "--format=%H", "--", "examples/quickstart/r1.conf")
+		if err != nil || changed == "" {
+			t.Fatalf("find the last commit that changed r1.conf: %v", err)
+		}
+		before, err := nightlyGit(t, "rev-parse", changed+"~1")
+		if err != nil {
+			t.Fatalf("read the parent of %s: %v", changed, err)
+		}
+		configs, found := nightlyQuickstart(t, before)
+		if !found || configs[0] == working[0] {
+			t.Fatalf("r1.conf at %s, the parent of the last commit that changed it, is missing or equals the working tree's", before)
+		}
+		bundle := writeNightlyBundle(t, before, true)
+		site := filepath.Join(t.TempDir(), "site")
+		output, err := nightlyRun(t, nil, "publish-ze", bundle.dir, site)
+		if err == nil {
+			t.Fatalf("publish-ze accepted a dirty bundle whose quickstart differs from its commit's:\n%s", output)
+		}
+		for _, phrase := range []string{"examples/quickstart/r1.conf differs from that commit's", "./le build preview run output"} {
+			if !strings.Contains(output, phrase) {
+				t.Errorf("the refusal lacks %q:\n%s", phrase, output)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(site, "ze")); !os.IsNotExist(err) {
+			t.Errorf("a refused publication left ze/ behind: %v", err)
+		}
+	})
 }

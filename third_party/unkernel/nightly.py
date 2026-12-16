@@ -303,18 +303,6 @@ LAB_ROUTERS = (
 def quickstart_config(router, commit, dirty):
     """Read the quickstart config a lab router starts from, at the bundle's commit."""
     path = LAB_QUICKSTART[router]
-    if dirty:
-        # A dirty bundle was built from the working tree of this commit.
-        head = git("rev-parse", "HEAD")
-        if head.returncode != 0 or head.stdout.decode().strip() != commit:
-            refuse(
-                f"The preview bundle was prepared from uncommitted changes on commit {commit},"
-                f" and the checkout {REPOSITORY} is not at that commit.",
-                "The lab configs must come from the same tree as the binaries.",
-                "Prepare the bundle again from this checkout: ./le build preview run output <new directory>",
-            )
-        with open(os.path.join(REPOSITORY, path), encoding="utf-8") as stream:
-            return stream.read()
     shown = git("show", f"{commit}:{path}")
     if shown.returncode != 0:
         refuse(
@@ -322,7 +310,25 @@ def quickstart_config(router, commit, dirty):
             "The lab configs are derived from the quickstart of the commit the bundle was built from.",
             f"Fetch that commit into the checkout, then publish again: git -C {REPOSITORY} fetch origin",
         )
-    return shown.stdout.decode("utf-8")
+    if not dirty:
+        return shown.stdout.decode("utf-8")
+    # A dirty bundle was built from a working tree on this commit. Its
+    # configs are the working tree's while the checkout is still at that
+    # commit, or whatever HEAD is when the working-tree file is the commit's
+    # own: other sessions commit in a shared checkout, so HEAD moves.
+    with open(os.path.join(REPOSITORY, path), "rb") as stream:
+        working = stream.read()
+    if working == shown.stdout:
+        return working.decode("utf-8")
+    head = git("rev-parse", "HEAD")
+    if head.returncode == 0 and head.stdout.decode().strip() == commit:
+        return working.decode("utf-8")
+    refuse(
+        f"The preview bundle was prepared from uncommitted changes on commit {commit},"
+        f" the checkout {REPOSITORY} is not at that commit, and its {path} differs from that commit's.",
+        "The lab configs must come from the same tree as the binaries.",
+        "Prepare the bundle again from this checkout: ./le build preview run output <new directory>",
+    )
 
 
 def write_lab_configs(path, configs):
