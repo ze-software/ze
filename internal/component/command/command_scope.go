@@ -225,7 +225,11 @@ func PluginCommandDeclarationsFromDecls(commands []rpc.CommandDecl) []PluginComm
 	declared := make([]PluginCommandDeclaration, 0, len(commands))
 	for i := range commands {
 		c := &commands[i]
-		declaration := PluginCommandDeclaration{Command: c.Name, DefaultSelector: declaredSelector(c)}
+		declaration := PluginCommandDeclaration{
+			Command:          c.Name,
+			DefaultSelector:  declaredSelector(c),
+			LeftoverRedirect: RedirectEntriesFromDecls(c.LeftoverRedirect),
+		}
 		declared = append(declared, declaration)
 	}
 	return declared
@@ -253,6 +257,25 @@ func declaredSelector(c *rpc.CommandDecl) DefaultSelector {
 	default:
 		return SelectByKey(selector)
 	}
+}
+
+// RedirectEntriesFromDecls converts the leftover-word redirect one Stage 1
+// entry declares (a command's leftover-redirect, or a protocol provider's
+// redirect) into the entries an in-process owner registers for the same
+// meaning, one entry for each declared one, in the order declared: the first
+// entry that takes a word decides its fix (readRedirect), so the order is part
+// of the declaration. rpc.ValidateCommandDeclarations has judged the bounds
+// before this point; the shape is ValidateLeftoverRedirect's to judge.
+func RedirectEntriesFromDecls(decls []rpc.RedirectEntryDecl) []RedirectEntry {
+	// refuse-by-default: guards RegisterPluginCommandDeclarations -- no redirect declared answers nil, the value it reads as a command with no redirect, so it registers none
+	if len(decls) == 0 {
+		return nil
+	}
+	entries := make([]RedirectEntry, 0, len(decls))
+	for _, decl := range decls {
+		entries = append(entries, RedirectEntry(decl))
+	}
+	return entries
 }
 
 // RegisterPluginCommandDeclarations records the commands of a caller outside

@@ -109,7 +109,7 @@ here is a declaration the daemon refuses, with the daemon's own reason. These
 rows carry stage `1`: `protocol-version`, `replay-fence`, `dissemination`,
 `filter-declarations`, `filter-insertions`, `filter-insertion-paths`, `drain`,
 `resolver-caches`, `doctor-checks`, `drift-subsystems`, `enrichers`,
-`pipe-aliases`, `answer-shapes`, `command-declarations`, `help-texts`, `command-failures`,
+`pipe-aliases`, `answer-shapes`, `command-declarations`, `protocol-providers`, `help-texts`, `command-failures`,
 `command-examples`, `command-timeouts`, `participant-nodes`, `bus-sends`, `bus-receives`,
 `command-nodes-served` and `commands-are-nodes`. The row
 `command-names` carries stage `5`. The daemon applies that rule at Stage 5,
@@ -201,6 +201,7 @@ enrichers                    1          pass
 pipe-aliases                 1          pass
 answer-shapes                1          pass
 command-declarations         1          pass
+protocol-providers           1          pass
 help-texts                   1          pass
 command-failures             1          pass
 command-examples             1          pass

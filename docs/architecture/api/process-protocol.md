@@ -1795,14 +1795,67 @@ refuses a `leftover-redirect` of more than 16 entries (`rpc.RedirectEntriesMax`)
 an entry whose `why` is empty, longer than 512 bytes (`rpc.RedirectWhyLenMax`)
 or holds a control character (`rpc.ValidateRedirectBounds`, because the
 declaration is read off a connection and the why reaches a terminal), and an
-entry naming a key the command's `\| limit` operation does not declare. A keyed `\| limit` operation that sends no `key-values`
+entry naming a key the command's `\| limit` operation does not declare. The
+engine then judges each `leftover-redirect` (`validateLeftoverRedirectKinds`):
+its entry shape by `command.ValidateLeftoverRedirect`, the one check a
+compiled-in owner's redirect passes (an entry naming neither a key nor a kind,
+a key or kind that is not a lowercase token, a key named twice), and a `kind`
+no package in this build registers, which the registry walk test judges for a
+compiled-in owner and a Stage 1 plugin arrives too late for. A keyed `\| limit` operation that sends no `key-values`
 at all, and a command with `\| limit` keys that sends no `default-selector`,
 are still accepted while the in-tree plugins type their keys.
 
 `registerPluginShapes` writes the accepted members with the shapes, through
 `command.RegisterPluginCommandDeclarations`, which also records the plugin's
-command paths for the view check above. Every path that takes the shapes back
-calls `command.UnregisterPluginCommandDeclarations` beside it.
+command paths for the view check above. `command.PluginCommandDeclarationsFromDecls`
+converts each command's `leftover-redirect` into the redirect the declaration
+records (`command.RedirectEntriesFromDecls`, every entry's key, kind and why in
+declared order), so the redirect is recorded under the plugin's name beside the
+default selector, where the leftover-word refusal reads it. Every path that
+takes the shapes back calls `command.UnregisterPluginCommandDeclarations`
+beside it, which withdraws the redirect too.
+<!-- source: internal/component/plugin/server/startup.go -- validateLeftoverRedirectKinds -->
+
+**Protocol Provider Declaration (Stage 1):**
+
+A plugin answers, for one protocol, a command another owner opened to
+protocol providers (`show rib`) through the `protocol-providers` member: a
+line whose `\| limit protocol <p>` selects the provider is forwarded to its
+hidden command. It is the declaration a compiled-in plugin makes with
+`command.RegisterProtocolProvider` from `init()`, and a compiled-in plugin
+sends none.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `protocol-providers[].command` | string | The command the provider answers, one its owner opened to providers |
+| `protocol-providers[].protocol` | string | The protocol, a name the engine registered (`redistevents`); a plugin cannot add a protocol name |
+| `protocol-providers[].hidden-command` | string | The command a selecting line is forwarded to: a command of the same message whose node in the plugin's own module carries `ze:hidden` |
+| `protocol-providers[].keys` | {key, kind}[] | The `\| limit` keys the provider adds, each with a registered value kind. At most 16 (`rpc.ProviderKeysMax`) |
+| `protocol-providers[].views` | {name, description, argument, replaces-answer}[] | The views the provider adds, declared as a pipe operation is; a description is one line of at most 256 bytes. At most 32 (`rpc.ProviderViewsMax`) |
+| `protocol-providers[].families` | string[] | The address families the provider answers, each registered or declared in the same message's `families`. At most 16 (`rpc.ProviderFamiliesMax`) |
+| `protocol-providers[].redirect` | {key, kind, why}[] | The provider's leftover-word redirect, shaped as a command's `leftover-redirect`; each key is one of the command's `\| limit` keys or the provider's own |
+
+The `protocol-providers` check (`validateProtocolProviderDecls`, a sink-phase
+entry of the Stage 1 table, so `JudgeDeclaration` gives the daemon's verdict)
+refuses more than 16 providers in one message, then judges each provider first
+with `command.ValidateProtocolProvider`, the one validator a compiled-in
+provider passes, and then with the checks a provider arriving at Stage 1 owes:
+the bounds above and each redirect `why` by `rpc.ValidateRedirectBounds`,
+because the declaration is read off a connection; a protocol, a key or
+redirect kind, a redirect key, or a family the engine does not know, which the
+registry walk test judges for a compiled-in provider after every `init()` and a
+Stage 1 plugin arrives too late for; and a hidden command the message does not
+declare, or whose node in the plugin's own module is not hidden, because its
+commands and modules arrive at Stage 1. `onRegistration` then registers the
+providers under the plugin's name right after its pipes, through
+`command.RegisterPluginProtocolProviders`, whose refusals need the live
+registry: a second provider of one command and protocol (the first owner keeps
+it), a command not open to providers, and a protocol, view or key named like a
+child, a view or a key of the command. Each later refusal of `onRegistration`
+takes the providers back, as do `releasePluginRegistrations` on its four paths
+and the stop hook (`command.UnregisterPluginProtocolProviders`).
+<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/server/restart.go -- releasePluginRegistrations -->
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices, CommandDecl.LeftoverRedirect -->

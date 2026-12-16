@@ -180,6 +180,19 @@ func stage1Cases() map[string]stage1Case {
 					mustFail(t, validateCommandDeclarations(in.Commands, in.Pipes))
 			},
 		},
+		"protocol-providers": {
+			failing: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				Commands:        []rpc.CommandDecl{{Name: "show query answer"}},
+				ProtocolProviders: []rpc.ProtocolProviderDecl{{
+					Protocol: "query-proto", HiddenCommand: "show query answer",
+				}},
+			},
+			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
+				return "invalid protocol provider: " + stage1Subject + ": " +
+					mustFail(t, validateProtocolProviderDecls(stage1Subject, in, programAlone()))
+			},
+		},
 		"help-texts": {
 			failing: &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
@@ -430,7 +443,7 @@ func TestTheServerFillsTheDeclarationJudgeSeam(t *testing.T) {
 func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	cases := stage1Cases()
-	sinkChecks := []string{"drain", "routing-distance", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
+	sinkChecks := []string{"drain", "routing-distance", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "protocol-providers", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
 
 	s, _ := newLifecycleStartupServer(t)
 	newSink := func() *engineStartupSink {

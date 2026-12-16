@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1139,8 +1140,9 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		}
 	}
 
-	// Register the registry rows, then the pipe aliases, then the answer
-	// shapes, then the command failures, then the declared runtime families.
+	// Register the registry rows, then the pipe aliases, then the protocol
+	// providers, then the answer shapes, then the command failures, then the
+	// declared runtime families.
 	// Each failure below unwinds what the ones above it wrote, in the reverse
 	// order, so a refused declaration is invisible to later startup phases. A
 	// failure in a LATER STAGE unwinds them through rollbackStartupProcess.
@@ -1162,9 +1164,23 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		logger().Error("plugin pipe alias refused", "plugin", reg.Name, "error", err)
 		return err
 	}
+	// The protocol providers join the registry after the pipes, so a refusal
+	// the live registry gives (a second provider of one command and protocol,
+	// a command not open to providers, a name the command already holds) is
+	// the Stage 1 refusal, and every later failure takes them back.
+	if err := registerPluginProtocolProviders(reg.Name, input.ProtocolProviders); err != nil {
+		command.UnregisterPluginAliases(reg.Name)
+		command.UnregisterPluginPipeFilters(reg.Name)
+		s.registry.Unregister(reg.Name)
+		startupRegistrationMu.Unlock()
+		logger().Error("plugin protocol provider refused", "plugin", reg.Name, "error", err,
+			"code", diagnostic.CodeDoctorPluginStopped)
+		return fmt.Errorf("protocol provider refused: %s: %w", reg.Name, err)
+	}
 	if err := registerPluginShapes(reg.Name, input.Commands); err != nil {
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
+		command.UnregisterPluginProtocolProviders(reg.Name)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin answer shape refused", "plugin", reg.Name, "error", err)
@@ -1175,6 +1191,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
+		command.UnregisterPluginProtocolProviders(reg.Name)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin command failures refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
@@ -1186,6 +1203,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
+		command.UnregisterPluginProtocolProviders(reg.Name)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin command examples refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
@@ -1199,6 +1217,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
+		command.UnregisterPluginProtocolProviders(reg.Name)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin family registration conflict", "plugin", reg.Name, "error", err)
@@ -1212,6 +1231,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
+		command.UnregisterPluginProtocolProviders(reg.Name)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin bus send registration refused", "plugin", reg.Name, "error", err,
@@ -1227,6 +1247,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginCommandDeclarations(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
+		command.UnregisterPluginProtocolProviders(reg.Name)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin drift subsystem conflict", "plugin", reg.Name, "error", err,
@@ -1243,6 +1264,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		defer startupRegistrationMu.Unlock()
 		command.UnregisterPluginAliases(pluginName)
 		command.UnregisterPluginPipeFilters(pluginName)
+		command.UnregisterPluginProtocolProviders(pluginName)
 		command.UnregisterPluginShapes(pluginName)
 		command.UnregisterPluginCommandDeclarations(pluginName)
 		command.UnregisterPluginFailures(pluginName)
@@ -2553,7 +2575,8 @@ func pipeKeyKinds(values []rpc.KeyValueDecl) map[string]string {
 // can answer: whether each value kind a key or a default-selector choice names
 // is registered in this build. A key kind no package registered would refuse
 // every value of its key at dispatch, and a choice kind would take no word, so
-// the plugin is refused before it starts.
+// the plugin is refused before it starts. A command's leftover-redirect is
+// judged the same way (validateLeftoverRedirectKinds).
 func validateCommandDeclarations(commands []rpc.CommandDecl, pipes []rpc.PipeDecl) error {
 	if err := rpc.ValidateCommandDeclarations(commands, pipes); err != nil {
 		return err
@@ -2575,6 +2598,38 @@ func validateCommandDeclarations(commands []rpc.CommandDecl, pipes []rpc.PipeDec
 				return fmt.Errorf("command %q default-selector-choices gives key %s the value kind %q, which no package in this build registers (registered: %s)",
 					commands[i].Name, choice.Key, choice.Kind, strings.Join(command.ValueKindNames(), ", "))
 			}
+		}
+		if err := validateLeftoverRedirectKinds(&commands[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateLeftoverRedirectKinds judges a command's leftover-redirect past what
+// rpc.ValidateCommandDeclarations judged from the message alone (the bounds
+// and each key among the command's `| limit` keys): the shape of each entry,
+// by command.ValidateLeftoverRedirect, the one check a compiled-in owner's
+// redirect passes too, then whether each kind it names is registered in this
+// build, which the registry walk test judges for a compiled-in owner and a
+// Stage 1 plugin arrives too late for.
+func validateLeftoverRedirectKinds(c *rpc.CommandDecl) error {
+	entries := command.RedirectEntriesFromDecls(c.LeftoverRedirect)
+	if err := command.ValidateLeftoverRedirect(entries); err != nil {
+		return fmt.Errorf("command %q leftover-redirect: %w", clampDeclared(c.Name), err)
+	}
+	for i := range entries {
+		kind := entries[i].Kind
+		if kind == "" {
+			continue
+		}
+		if _, registered := command.LookupValueKind(kind); !registered {
+			var problem textbuf.Buffer
+			problem.Str("command ").Quoted(clampDeclared(c.Name)).Str(" leftover-redirect entry ").Int(int64(i + 1)).
+				Str(" names the value kind ").Quoted(kind).Str(", which no package in this build registers")
+			return opererr.New(problem.String(),
+				"the kind recognizes a word left over after the command, and a kind no package registers would take no word",
+				"name one of the kinds this build registers: "+strings.Join(command.ValueKindNames(), ", "))
 		}
 	}
 	return nil

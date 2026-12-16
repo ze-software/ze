@@ -436,6 +436,11 @@ func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	// The declared pipe operations leave on the same four paths, so a command
 	// path returns to the operation set it held before the plugin declared.
 	command.UnregisterPluginPipeFilters(proc.Name())
+	// The protocol providers leave on the same four paths, so a line selecting
+	// the protocol runs as for a protocol with no provider rather than being
+	// forwarded to a command nobody serves, and the plugin declares the same
+	// providers again when it starts again.
+	command.UnregisterPluginProtocolProviders(proc.Name())
 	// The answer shapes leave on the same four paths, and each command path
 	// returns to what it held before the plugin declared. A shape that outlived
 	// its plugin publishes operators for an answer nobody produces, and it

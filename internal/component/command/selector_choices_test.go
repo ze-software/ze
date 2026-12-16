@@ -181,6 +181,7 @@ func TestExternalDeclaredChoicesSelector(t *testing.T) {
 			{Key: "color"},
 			{Key: "pair", Kind: "test-narrow-pair"},
 		},
+		LeftoverRedirect: []rpc.RedirectEntryDecl{{Key: pairRedirect[0].Key, Why: pairRedirect[0].Why}},
 	}}
 	if err := rpc.ValidateCommandDeclarations(commands, pipes); err != nil {
 		t.Fatalf("Stage 1 refused the declaration: %v", err)
@@ -196,11 +197,7 @@ func TestExternalDeclaredChoicesSelector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register pipes: %v", err)
 	}
-	// The Stage 1 member that carries a command's redirect is child 2's
-	// (spec-show-rib-2-plugin-declaration); the owner-keyed declaration it
-	// fills is recorded here as plugin startup will record it.
 	declared := PluginCommandDeclarationsFromDecls(commands)
-	declared[0].LeftoverRedirect = pairRedirect
 	if err := RegisterPluginCommandDeclarations(owner, declared); err != nil {
 		t.Fatalf("register declarations: %v", err)
 	}
@@ -237,5 +234,55 @@ func TestExternalDeclaredChoicesSelector(t *testing.T) {
 	UnregisterPluginCommandDeclarations(owner)
 	if _, found := DefaultSelectorForCommand(tailExternalCommand); found {
 		t.Error("the selector survived the plugin's withdrawal")
+	}
+}
+
+// TestPluginCommandDeclarationsCarryRedirect asks whether the leftover-word
+// redirect a Stage 1 command entry declares reaches the owner-keyed declaration
+// RegisterPluginCommandDeclarations records, as an in-process owner registers
+// it with RegisterLeftoverRedirect.
+//
+// VALIDATES: each declared entry becomes one RedirectEntry with its key, kind
+// and why, in the order declared (the first entry that takes a word decides the
+// fix); a command that declares no redirect converts to nil, so none is
+// registered for it.
+// PREVENTS: a plugin's leftover-redirect judged at Stage 1 and then dropped on
+// the way to the registry, its entries reordered, or an empty redirect recorded
+// where the command declared none.
+func TestPluginCommandDeclarationsCarryRedirect(t *testing.T) {
+	commands := []rpc.CommandDecl{
+		{
+			Name: "show redirected",
+			LeftoverRedirect: []rpc.RedirectEntryDecl{
+				{Key: "peer", Kind: "test-peer", Why: "A peer name is typed after | limit peer"},
+				{Kind: "test-mistyped", Why: "The word reads as a mistyped address"},
+				{Key: "asn", Why: "An AS number is typed after | limit asn"},
+			},
+		},
+		{Name: "show plain"},
+	}
+	declared := PluginCommandDeclarationsFromDecls(commands)
+	if len(declared) != 2 {
+		t.Fatalf("declared %d commands, want 2", len(declared))
+	}
+	want := []RedirectEntry{
+		{Key: "peer", Kind: "test-peer", Why: "A peer name is typed after | limit peer"},
+		{Kind: "test-mistyped", Why: "The word reads as a mistyped address"},
+		{Key: "asn", Why: "An AS number is typed after | limit asn"},
+	}
+	got := declared[0].LeftoverRedirect
+	if len(got) != len(want) {
+		t.Fatalf("redirect = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %+v, want %+v, in the declared order", i, got[i], want[i])
+		}
+	}
+	if declared[1].LeftoverRedirect != nil {
+		t.Errorf("a command with no redirect converted to %v, want nil", declared[1].LeftoverRedirect)
+	}
+	if converted := RedirectEntriesFromDecls([]rpc.RedirectEntryDecl{}); converted != nil {
+		t.Errorf("an empty redirect converted to %v, want nil", converted)
 	}
 }

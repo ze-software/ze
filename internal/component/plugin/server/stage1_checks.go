@@ -317,9 +317,10 @@ var stage1Checks = []stage1Check{
 	{
 		// The per-command members the dispatcher reads to judge the words
 		// typed after a command: key-values types a keyed operation's keys,
-		// and default-selector or default-selector-choices names what one
-		// word stands for. Each is checked against the message and the
-		// value-kind registry before any of it is stored.
+		// default-selector or default-selector-choices names what one word
+		// stands for, and leftover-redirect where a word left over goes. Each
+		// is checked against the message and the value-kind registry before
+		// any of it is stored.
 		name: "command-declarations", section: sectionStage1, phase: stage1PhaseSink,
 		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
 			return validateCommandDeclarations(input.Commands, input.Pipes)
@@ -328,6 +329,21 @@ var stage1Checks = []stage1Check{
 			return fmt.Errorf("invalid command declaration: %s: %w", plugin, err)
 		},
 		refusalLog: "plugin command declaration refused",
+	},
+	{
+		// A protocol provider answers a command another owner opened to
+		// providers, so it is judged before anything is stored: first by the
+		// one validator a compiled-in provider passes
+		// (command.ValidateProtocolProvider), then by the checks a provider
+		// arriving at Stage 1 owes, each for the transport or arrival reason
+		// validateProtocolProviderDecls states. What needs the live provider
+		// registry is the registration-conflicts step.
+		name: "protocol-providers", section: sectionStage1, phase: stage1PhaseSink,
+		isolated: validateProtocolProviderDecls,
+		wrap: func(plugin string, err error) error {
+			return fmt.Errorf("invalid protocol provider: %s: %w", plugin, err)
+		},
+		refusalLog: "plugin protocol provider refused",
 	},
 	{
 		// A command's help texts reach terminals, HTML pages and JSON.
@@ -488,7 +504,7 @@ var stage1Checks = []stage1Check{
 	},
 	{
 		name: "registration-conflicts", section: sectionStage1, phase: stage1PhaseInline,
-		daemonState: "it writes the plugin's rows, pipe aliases, answer shapes and families into the daemon's registries, where another plugin may hold the same name",
+		daemonState: "it writes the plugin's rows, pipe aliases, protocol providers, answer shapes and families into the daemon's registries, where another plugin may hold the same name",
 	},
 	{
 		// CommandRegistry.Register applies the name rule at Stage 5. A bad

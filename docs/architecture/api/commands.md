@@ -4776,9 +4776,13 @@ after a command, each by exact path, never inherited:
 
 A plugin declares the first through `commands[].default-selector` (one
 key or `first`) or `commands[].default-selector-choices` (the choices form,
-which `declaredSelector` turns into `SelectByFirstAccepting`), and the kinds of its keys through
-`pipes[].key-values` (`process-protocol.md`, "Default Selector Declaration").
-<!-- source: internal/component/command/command_scope.go -- declaredSelector, SelectByFirstAccepting -->
+which `declaredSelector` turns into `SelectByFirstAccepting`), the kinds of its keys through
+`pipes[].key-values` (`process-protocol.md`, "Default Selector Declaration"),
+and the third through `commands[].leftover-redirect`, which
+`RedirectEntriesFromDecls` turns into one `RedirectEntry` for each declared
+entry, in the order declared; a command that declares none converts to no
+redirect, and none is recorded for it.
+<!-- source: internal/component/command/command_scope.go -- declaredSelector, SelectByFirstAccepting, RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 
 The flags typed after a command are declared in the one flag registry, the
