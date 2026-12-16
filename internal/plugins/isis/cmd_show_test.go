@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -38,7 +39,6 @@ func TestISISShowClearRPCsRegistered(t *testing.T) {
 		"ze-isis:show-isis":       cmdShowISIS,
 		"ze-isis:show-neighbor":   cmdShowNeighbor,
 		"ze-isis:show-database":   cmdShowDatabase,
-		"ze-isis:show-route":      cmdShowRoute,
 		"ze-isis:show-interface":  cmdShowInterface,
 		"ze-isis:show-hostname":   cmdShowHostname,
 		"ze-isis:show-spf-log":    cmdShowSPFLog,
@@ -55,7 +55,7 @@ func TestISISShowClearRPCsRegistered(t *testing.T) {
 		assert.NotNilf(t, r.Handler, "RPC %s has a handler", method)
 		assert.Equalf(t, pluginCmd, r.PluginCommand, "RPC %s fronts the right plugin command", method)
 	}
-	for _, retired := range []string{"ze-isis:show-database-detail", "ze-isis:show-route-ipv6"} {
+	for _, retired := range []string{"ze-isis:show-database-detail", "ze-isis:show-route", "ze-isis:show-route-ipv6"} {
 		_, present := byMethod[retired]
 		assert.Falsef(t, present, "retired RPC %s must be absent", retired)
 	}
@@ -146,4 +146,67 @@ func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
 	stray, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "show isis database detail extra: want an operator refusal, got %v", err)
 	assert.Equal(t, `"show isis database detail extra" holds the words detail extra, which show isis database does not take`, stray.Problem())
+}
+
+// TestShowISISRouteIsUnknownWord drives the deleted IS-IS route command's
+// spellings through command.CanonicalLine, the judgment the dispatcher and
+// ForwardToPlugin both run, and through the engine's command switch.
+//
+// VALIDATES: spec-show-rib-8-isis AC-8: `show isis route`, `show isis route
+// ipv6` and `show isis route | limit family ipv6` get the ordinary refusal any
+// word `show isis` does not take, naming no replacement and no deleted
+// spelling; no command node, builtin RPC or engine command of that name
+// remains; `show isis` and its other subjects still resolve.
+// PREVENTS: an alias, forwarder or hint kept for the deleted command
+// (ai/rules/no-layering.md, the 2026-12-13 row of
+// docs/architecture/api/commands.md), or the deletion taking a sibling
+// subject with it.
+func TestShowISISRouteIsUnknownWord(t *testing.T) {
+	registerISISPipesForTest(t)
+
+	for line, words := range map[string]string{
+		"show isis route":      "the word route",
+		"show isis route ipv6": "the words route ipv6",
+	} {
+		_, err := command.CanonicalLine(line)
+		refusal, isRefusal := errors.AsType[*opererr.Error](err)
+		require.True(t, isRefusal, "%q: want an operator refusal, got %v", line, err)
+		assert.Equal(t, `"`+line+`" holds `+words+`, which `+cmdShowISIS+` does not take`, refusal.Problem(), "problem of %q", line)
+		assert.NotEmpty(t, refusal.Why(), "why of %q", line)
+		assert.True(t, strings.HasPrefix(refusal.Fix(), cmdShowISIS), "fix of %q = %q, want a %s line", line, refusal.Fix(), cmdShowISIS)
+		assert.NotContains(t, refusal.Fix(), "route", "fix of %q names the deleted word", line)
+		assert.NotContains(t, refusal.Why()+refusal.Fix(), "rib", "refusal of %q names a replacement", line)
+	}
+
+	const pipeLine = "show isis route | limit family ipv6"
+	_, err := command.CanonicalLine(pipeLine)
+	pipeRefusal, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "%q: want an operator refusal, got %v", pipeLine, err)
+	assert.NotContains(t, pipeRefusal.Fix(), "route", "fix of %q names the deleted word", pipeLine)
+	assert.NotContains(t, pipeRefusal.Why()+pipeRefusal.Fix(), "rib", "refusal of %q names a replacement", pipeLine)
+
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	tree := configyang.BuildCommandTree(resolved)
+	assert.Nil(t, command.FindNode(tree, []string{"show", "isis", "route"}), "show isis route keeps a command node")
+	for _, cmd := range []string{
+		cmdShowISIS, cmdShowNeighbor, cmdShowDatabase,
+		cmdShowInterface, cmdShowHostname, cmdShowSPFLog,
+	} {
+		assert.NotNil(t, command.FindNode(tree, strings.Fields(cmd)), "%q lost its command node", cmd)
+		canonical, canonErr := command.CanonicalLine(cmd)
+		require.NoError(t, canonErr, "%q no longer resolves", cmd)
+		assert.Equal(t, cmd, canonical)
+	}
+
+	for _, r := range pluginserver.AllBuiltinRPCs() {
+		assert.NotEqual(t, "ze-isis:show-route", r.WireMethod, "the deleted route RPC is still registered")
+		assert.NotEqual(t, "show isis route", r.PluginCommand, "a builtin RPC still fronts the deleted route command")
+	}
+
+	eng := newStage4PopulatedEngine(t)
+	status, _, err := eng.executeCommand("show isis route", nil)
+	require.Equal(t, rpc.StatusError, status)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown command")
 }

@@ -10,8 +10,11 @@ module ze-isis-cmd {
     // generic show and clear verb roots.
     // See ai/rules/plugin-self-containment.md.
     description "The show isis and clear isis command tree, owned by the isis component.";
-    // show isis [neighbor | database | route | interface | hostname | spf-log]
+    // show isis [neighbor | database | interface | hostname | spf-log]
     // and clear isis adjacency all and counters.
+    revision 2026-12-16 {
+        description "Remove the route child of show isis together with its handler and its route-family value kind.";
+    }
     revision 2026-12-12 {
         description "The descriptions of show isis and its neighbor, database, route, interface, hostname and spf-log commands carry what the isis plugin declared for them before the command node became the one source of a command's help: the metric style in the overview, the array each answer is wrapped in, the neighbor rollup views, the family typed alone after show isis route, and the newest-first order of the bounded SPF history.";
     }
@@ -35,7 +38,7 @@ module ze-isis-cmd {
             description "Returns an IS-IS speaker overview (System ID, level, NETs, metric style,
 overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use | status
 or | summary for focused views, or the subcommands for neighbors, database,
-routes, interfaces, hostnames, and SPF history.";
+interfaces, hostnames, and SPF history.";
             ze:help "Show IS-IS speaker overview and status.";
 
             container neighbor {
@@ -55,16 +58,6 @@ and overload bit, across Level-1 and Level-2, wrapped in an lsps array. The own 
 LSPs this node originated and false on the LSPs it learned from a neighbor.
 Use | depth 2 or | recursive to expand decoded TLVs.";
                 ze:help "Show the IS-IS link-state database.";
-            }
-
-            container route {
-                config false;
-                ze:command "ze-isis:show-route";
-                description "Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
-level, up/down bit, and next-hops (address and outgoing interface), wrapped in a routes
-array. Narrow by address family with | limit family ipv4 or | limit family ipv6; one word
-typed after the command is that family (show isis route ipv6).";
-                ze:help "Show IS-IS-computed routes.";
             }
 
             container interface {

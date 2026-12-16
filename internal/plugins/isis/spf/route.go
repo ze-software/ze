@@ -438,9 +438,9 @@ func IndexByPrefix(routes []RouteEntry) map[netip.Prefix]RouteEntry {
 	return m
 }
 
-// ---- Snapshot (`show isis route`, rendered by isis-13) ----
+// ---- Snapshot (the computed-route snapshot, rendered by isis-13) ----
 
-// RouteSnapshotEntry is one row of the `show isis route` view: the prefix,
+// RouteSnapshotEntry is one row of the computed-route snapshot: the prefix,
 // metric, level, up/down flag, and the resolved next-hops (address + interface).
 // Flat value with no pointers so it crosses the CLI/RPC boundary cleanly.
 type RouteSnapshotEntry struct {
@@ -461,7 +461,7 @@ type RouteSnapshotHop struct {
 	Unsupported bool   `json:"unsupported,omitempty"`
 }
 
-// Snapshot renders a route set as the `show isis route` view, sorted by prefix.
+// Snapshot renders a route set as the computed-route snapshot, sorted by prefix.
 // It is a pure projection of the installed RouteEntry set (the engine holds the
 // set and calls this for the CLI).
 func Snapshot(routes []RouteEntry) []RouteSnapshotEntry {

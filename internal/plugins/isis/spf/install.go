@@ -305,7 +305,7 @@ func (in *Installer) RemoveAll() {
 }
 
 // Installed returns the current installed route set (a copy of the entries) for
-// the `show isis route` snapshot and for tests. Order is unspecified; the
+// the computed-route snapshot and for tests. Order is unspecified; the
 // snapshot sorts.
 func (in *Installer) Installed() []RouteEntry {
 	out := make([]RouteEntry, 0, len(in.installed))

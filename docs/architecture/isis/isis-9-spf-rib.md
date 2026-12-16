@@ -217,8 +217,8 @@ backs `show isis spf-log`.
 
 ## Coverage boundary
 
-The single-daemon functional test asserts that `show isis route` returns an empty
-list with no adjacency: SPF is wired, there are no phantom routes, and a fresh
+The single-daemon functional test asserts that IS-IS answers no computed route
+with no adjacency: SPF is wired, there are no phantom routes, and a fresh
 engine does not panic. The live multi-node install, a remote prefix in the kernel,
 ECMP multipath and withdraw on neighbor loss, needs raw Layer-2 and is the interop
 step.

@@ -35,18 +35,10 @@ const (
 	pipeArgText  = "text"
 	pipeArgCount = "count"
 
-	limitKeyFamily = "family"
-
-	routeFamilyIPv4Unicast = "ipv4/unicast"
-	routeFamilyIPv6Unicast = "ipv6/unicast"
-	routeFamilyIPv4Hyphen  = "ipv4-unicast"
-	routeFamilyIPv6Hyphen  = "ipv6-unicast"
-
 	colSystemID  = "system-id"
 	colLevel     = "level"
 	colIPv4      = "ipv4"
 	colIPv6      = "ipv6"
-	colNextHop   = "next-hop"
 	colInterface = "interface"
 
 	// The count keys the summary and status views answer, which the command
@@ -117,20 +109,6 @@ type isisSummary struct {
 	SPFRuns         int    `json:"spf-runs"`
 }
 
-// isisRouteRow is one row in the unified `show isis route` envelope carrying
-// its address family alongside the SPF snapshot fields.
-type isisRouteRow struct {
-	Prefix         string                 `json:"prefix"`
-	Family         string                 `json:"family"`
-	Metric         uint64                 `json:"metric"`
-	Level          string                 `json:"level"`
-	UpDown         bool                   `json:"up-down,omitempty"`
-	External       bool                   `json:"external,omitempty"`
-	ExternalMetric bool                   `json:"external-metric,omitempty"`
-	InternalMetric uint64                 `json:"internal-metric,omitempty"`
-	NextHops       []spf.RouteSnapshotHop `json:"next-hops"`
-}
-
 // executeCommand dispatches the surviving `show isis*` and `clear isis*`
 // commands with their declared pipe operations. It is handed no word typed
 // after the command: no IS-IS command declares a leaf, so the daemon judged
@@ -146,8 +124,6 @@ func (e *engine) executeCommand(cmd string, pipes []sdk.PipeOperation) (string, 
 		return e.showNeighbor(pipes)
 	case cmdShowDatabase:
 		return e.showDatabase(pipes)
-	case cmdShowRoute:
-		return e.showRoute(pipes)
 	case cmdShowInterface:
 		return e.showInterface(pipes)
 	case cmdShowHostname:
@@ -494,138 +470,6 @@ func countLSPRows(rows []any) (l1Count, l2Count, ownCount, overloadCount, purged
 		}
 	}
 	return l1Count, l2Count, ownCount, overloadCount, purgedCount
-}
-
-// showRoute renders `show isis route` wrapped in `{"routes": [...]}`.
-// Bare invocation includes both IPv4 and IPv6 routes tagged with `family`;
-// `| limit family ipv4` and `| limit family ipv6` narrow server-side, as does
-// the one word the dispatcher rewrites into that pipe (`show isis route ipv6`).
-func (e *engine) showRoute(pipes []sdk.PipeOperation) (string, any, error) {
-	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowRoute, cmdOps)
-	if err != nil {
-		return rpc.StatusError, "", err
-	}
-	allowV4, allowV6, err := parseISISRouteFamilyFilter(pipes)
-	if err != nil {
-		return rpc.StatusError, "", err
-	}
-
-	rows := make([]isisRouteRow, 0)
-	v4Count := 0
-	v6Count := 0
-	l1Count := 0
-	l2Count := 0
-	if allowV4 {
-		for _, r := range e.routeSnapshot() {
-			v4Count++
-			if r.Level == tokenLevel1 {
-				l1Count++
-			}
-			if r.Level == tokenLevel2 {
-				l2Count++
-			}
-			rows = append(rows, routeRowWithFamily(r, familyIPv4))
-		}
-	}
-	if allowV6 {
-		for _, r := range e.routeSnapshotV6() {
-			v6Count++
-			if r.Level == tokenLevel1 {
-				l1Count++
-			}
-			if r.Level == tokenLevel2 {
-				l2Count++
-			}
-			rows = append(rows, routeRowWithFamily(r, familyIPv6))
-		}
-	}
-
-	if wantStatus {
-		return rpc.StatusDone, map[string]any{
-			"routes-total": len(rows),
-			keyRoutesIPv4:  v4Count,
-			keyRoutesIPv6:  v6Count,
-			"routes-l1":    l1Count,
-			"routes-l2":    l2Count,
-			"routes":       rows,
-		}, nil
-	}
-	if wantSummary {
-		return rpc.StatusDone, map[string]any{
-			"routes-total": len(rows),
-			keyRoutesIPv4:  v4Count,
-			keyRoutesIPv6:  v6Count,
-			"routes-l1":    l1Count,
-			"routes-l2":    l2Count,
-		}, nil
-	}
-	return rpc.StatusDone, map[string]any{"routes": rows}, nil
-}
-
-func routeRowWithFamily(r spf.RouteSnapshotEntry, family string) isisRouteRow {
-	return isisRouteRow{
-		Prefix:         r.Prefix,
-		Family:         family,
-		Metric:         r.Metric,
-		Level:          r.Level,
-		UpDown:         r.UpDown,
-		External:       r.External,
-		ExternalMetric: r.ExternalMetric,
-		InternalMetric: r.InternalMetric,
-		NextHops:       r.NextHops,
-	}
-}
-
-// parseISISRouteFamilyFilter converts the `| limit family` values into the
-// families the answer keeps. The dispatcher has judged each value by the
-// isis-route-family kind before the command runs (route_family_kind.go), so
-// this only converts: a value the kind's table does not hold reached the
-// handler unjudged, a Ze defect refused as such, never a second operator
-// judgment of the value.
-func parseISISRouteFamilyFilter(pipes []sdk.PipeOperation) (allowV4, allowV6 bool, err error) {
-	allowV4 = true
-	allowV6 = true
-	for _, op := range pipes {
-		if !strings.EqualFold(op.Name, pipeOpLimit) {
-			continue
-		}
-		if len(op.Args) != 2 {
-			return false, false, opererr.New(
-				"show isis route | limit requires <key> <value>",
-				"valid limit key for show isis route is family (ipv4 or ipv6)",
-				"ze "+cmdShowRoute+" | limit family ipv6",
-			)
-		}
-		if !strings.EqualFold(op.Args[0], limitKeyFamily) {
-			return false, false, opererr.New(
-				"unknown | limit key for show isis route: "+op.Args[0],
-				"valid limit key for show isis route is family (ipv4 or ipv6)",
-				"ze "+cmdShowRoute+" | limit family ipv6",
-			)
-		}
-		family, judged := routeFamilySpellings[strings.ToLower(strings.TrimSpace(op.Args[1]))]
-		if !judged {
-			return false, false, unjudgedRouteFamily(op.Args[1])
-		}
-		if family == familyIPv4 {
-			allowV6 = false
-		}
-		if family == familyIPv6 {
-			allowV4 = false
-		}
-	}
-	return allowV4, allowV6, nil
-}
-
-// unjudgedRouteFamily refuses a `| limit family` value that reached the
-// handler without the dispatcher's judgment by the isis-route-family kind.
-func unjudgedRouteFamily(value string) *opererr.Error {
-	return opererr.New(
-		"internal error: show isis route | limit family "+strconv.Quote(value)+" was not judged before the command ran",
-		"the dispatcher judges this value by the "+valueKindRouteFamily+" kind first; reaching the handler unjudged is a Ze defect",
-		"ze "+cmdShowRoute+" | limit family ipv6",
-	)
 }
 
 // showInterface renders `show isis interface` wrapped in `{"interfaces": [...]}`.

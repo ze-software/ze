@@ -216,12 +216,11 @@ func registerISIS() {
 	registerISISDoctor()
 
 	// Isolate `show isis` from its child subjects (`neighbor`, `database`,
-	// `route`, `interface`, `hostname`, `spf-log`) so parent pipes and metadata
-	// never leak downward.
+	// `interface`, `hostname`, `spf-log`) so parent pipes and metadata never
+	// leak downward.
 	command.RegisterChildBoundary(cmdShowISIS)
 
 	// The dispatcher judges each typed selector before the command runs.
-	registerRouteFamilyKind()
 	registerIdentityKinds()
 
 	reg := registry.Registration{
@@ -709,22 +708,6 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:  cmdShowRoute,
-			Shape: shapeTab,
-			// One word typed after the command is the value of `| limit family`.
-			DefaultSelector: limitKeyFamily,
-			Columns: []string{
-				"prefix", limitKeyFamily, colLevel, "metric", "next-hops",
-			},
-			AddressFields: []string{"prefix", colNextHop},
-			Examples: []sdk.CommandExampleDecl{
-				{Command: cmdShowRoute, Summary: "Show all IPv4 and IPv6 IS-IS routes"},
-				{Command: cmdShowRoute + " | limit family ipv4", Summary: "Show IPv4 IS-IS routes"},
-				{Command: cmdShowRoute + " | limit family ipv6", Summary: "Show IPv6 IS-IS routes"},
-				{Command: cmdShowRoute + " | summary", Summary: "Show IS-IS route counts by family and level"},
-			},
-		},
-		{
 			Name:            cmdShowInterface,
 			Shape:           shapeTab,
 			DefaultSelector: colName,
@@ -831,26 +814,6 @@ func pipeDecls() []sdk.PipeDecl {
 			Name:        pipeOpRecursive,
 			Description: "Expand all LSPs with decoded TLVs",
 			Argument:    pipeArgNone,
-		},
-		{
-			Command:     cmdShowRoute,
-			Name:        pipeOpStatus,
-			Description: "Show IS-IS route rollups and rows",
-			Argument:    pipeArgNone,
-		},
-		{
-			Command:     cmdShowRoute,
-			Name:        pipeOpSummary,
-			Description: "Show compact IS-IS route counts by family and level",
-			Argument:    pipeArgNone,
-		},
-		{
-			Command:     cmdShowRoute,
-			Name:        pipeOpLimit,
-			Description: "Narrow IS-IS routes by address family (ipv4 or ipv6)",
-			Argument:    pipeArgText,
-			Keys:        []string{limitKeyFamily},
-			KeyValues:   []rpc.KeyValueDecl{{Key: limitKeyFamily, Kind: valueKindRouteFamily}},
 		},
 		{
 			Command:     cmdShowInterface,

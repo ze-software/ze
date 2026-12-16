@@ -36,7 +36,6 @@ const (
 	cmdShowISIS       = "show isis"
 	cmdShowNeighbor   = "show isis neighbor"
 	cmdShowDatabase   = "show isis database"
-	cmdShowRoute      = "show isis route"
 	cmdShowInterface  = "show isis interface"
 	cmdShowHostname   = "show isis hostname"
 	cmdShowSPFLog     = "show isis spf-log"
@@ -49,7 +48,6 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-isis", Handler: forwardShowISIS, PluginCommand: cmdShowISIS},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-neighbor", Handler: forwardShowNeighbor, PluginCommand: cmdShowNeighbor},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-database", Handler: forwardShowDatabase, PluginCommand: cmdShowDatabase},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-route", Handler: forwardShowRoute, PluginCommand: cmdShowRoute},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-hostname", Handler: forwardShowHostname, PluginCommand: cmdShowHostname},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-spf-log", Handler: forwardShowSPFLog, PluginCommand: cmdShowSPFLog},
@@ -74,10 +72,6 @@ func forwardShowNeighbor(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 
 func forwardShowDatabase(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowDatabase)
-}
-
-func forwardShowRoute(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	return forwardToISIS(ctx, cmdShowRoute)
 }
 
 func forwardShowInterface(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

@@ -204,7 +204,6 @@ func TestISISStage4StandardViews(t *testing.T) {
 		{cmdShowISIS, "healthy", "routes-total"},
 		{cmdShowNeighbor, "neighbors-total", "neighbors-total"},
 		{cmdShowDatabase, "lsps-total", "lsps-total"},
-		{cmdShowRoute, "routes-total", "routes-total"},
 		{cmdShowInterface, "interfaces-total", "interfaces-total"},
 		{cmdShowHostname, "hostnames-total", "hostnames-total"},
 		{cmdShowSPFLog, "runs-total", "runs-total"},
@@ -227,38 +226,20 @@ func TestISISStage4StandardViews(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-1, AC-13, the family selector uses the IS-IS vocabulary.
-// PREVENTS: the default route selector drifting from its explicit typed key.
-func TestISISStage4RouteLimitKey(t *testing.T) {
-	registerISISPipesForTest(t)
-	selector, found := command.DefaultSelectorForCommand(cmdShowRoute)
-	require.True(t, found)
-	key, ok := selector.Key()
-	require.True(t, ok)
-	require.Equal(t, "family", key)
-	for _, op := range command.PipeFiltersForCommand(cmdShowRoute) {
-		if op.Name == "limit" {
-			require.Contains(t, op.Keys, key)
-			require.Equal(t, "isis-route-family", op.KeyKinds[key])
-			return
-		}
-	}
-	t.Fatal("show isis route has no | limit operation")
-}
-
-// TestISISStage4DeclarationsAndParity verifies the exact surviving 7 show isis*
+// TestISISStage4DeclarationsAndParity verifies the exact surviving 6 show isis*
 // commands, retired command absence across Go/YANG/RPC registries, registry vs
 // SDK declaration parity, Stage 1 shape/pipe validation, and ChildBoundary
 // isolation.
 //
 // VALIDATES: spec-cli-command-rationalization-families AC-1 and AC-6 for IS-IS.
-// PREVENTS: retired `show isis database detail` or `show isis route ipv6`
-// surviving as hidden or registered commands, registry/SDK declaration drift,
+// PREVENTS: the removed `show isis database detail`, `show isis route` or
+// `show isis route ipv6` surviving as hidden or registered commands,
+// registry/SDK declaration drift,
 // or parent `show isis` pipes leaking to child subjects.
 func TestISISStage4DeclarationsAndParity(t *testing.T) {
 	registerISISPipesForTest(t)
 
-	// 1. Exact surviving 7 show commands + 2 clear commands in commandDecls().
+	// 1. Exact surviving 6 show commands + 2 clear commands in commandDecls().
 	wantShow := map[string]struct {
 		shape         string
 		addressFields []string
@@ -266,7 +247,6 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		cmdShowISIS:      {shape: shapeDoc},
 		cmdShowNeighbor:  {shape: shapeTab, addressFields: []string{colIPv4, colIPv6}},
 		cmdShowDatabase:  {shape: shapeTab},
-		cmdShowRoute:     {shape: shapeTab, addressFields: []string{"prefix", colNextHop}},
 		cmdShowInterface: {shape: shapeTab},
 		cmdShowHostname:  {shape: shapeTab},
 		cmdShowSPFLog:    {shape: shapeTab},
@@ -288,7 +268,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 			showFound[d.Name] = d
 		}
 	}
-	require.Len(t, showFound, len(wantShow), "surviving show isis* command count must be 7")
+	require.Len(t, showFound, len(wantShow), "surviving show isis* command count must be 6")
 	for path, want := range wantShow {
 		decl, exists := showFound[path]
 		require.True(t, exists, "missing surviving command %q", path)
@@ -296,7 +276,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		require.NotEmpty(t, decl.Columns, "command %q must declare human-first Columns", path)
 		require.Equal(t, want.addressFields, decl.AddressFields, "command %q AddressFields", path)
 	}
-	for _, retired := range []string{"show isis database detail", "show isis route ipv6"} {
+	for _, retired := range []string{"show isis database detail", "show isis route", "show isis route ipv6"} {
 		_, exists := showFound[retired]
 		require.False(t, exists, "retired command %q must be removed from commandDecls()", retired)
 	}
@@ -312,8 +292,9 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 	require.True(t, reflect.DeepEqual(commandDecls(), reg.Commands), "registry.Registration.Commands must match commandDecls()")
 	require.True(t, reflect.DeepEqual(pipeDecls(), reg.Pipes), "registry.Registration.Pipes must match pipeDecls()")
 
-	// 4. Builtin RPC registrations contain the 7 surviving show + 2 clear RPCs
-	// and omit retired ze-isis:show-database-detail / ze-isis:show-route-ipv6.
+	// 4. Builtin RPC registrations contain the 6 surviving show + 2 clear RPCs
+	// and omit the removed ze-isis:show-database-detail, ze-isis:show-route and
+	// ze-isis:show-route-ipv6.
 	byMethod := make(map[string]pluginserver.RPCRegistration)
 	for _, r := range pluginserver.AllBuiltinRPCs() {
 		byMethod[r.WireMethod] = r
@@ -322,7 +303,6 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		"ze-isis:show-isis":       cmdShowISIS,
 		"ze-isis:show-neighbor":   cmdShowNeighbor,
 		"ze-isis:show-database":   cmdShowDatabase,
-		"ze-isis:show-route":      cmdShowRoute,
 		"ze-isis:show-interface":  cmdShowInterface,
 		"ze-isis:show-hostname":   cmdShowHostname,
 		"ze-isis:show-spf-log":    cmdShowSPFLog,
@@ -334,7 +314,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		require.NotNil(t, r.Handler, "nil handler on RPC %q", method)
 		require.Equal(t, wantCmd, r.PluginCommand, "PluginCommand mismatch on %q", method)
 	}
-	for _, retiredMethod := range []string{"ze-isis:show-database-detail", "ze-isis:show-route-ipv6"} {
+	for _, retiredMethod := range []string{"ze-isis:show-database-detail", "ze-isis:show-route", "ze-isis:show-route-ipv6"} {
 		_, exists := byMethod[retiredMethod]
 		require.False(t, exists, "retired RPC %q must not be registered", retiredMethod)
 	}
@@ -345,24 +325,13 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 	yangText := string(yangBytes)
 	require.Contains(t, yangText, `ze:command "ze-isis:show-isis"`)
 	require.NotContains(t, yangText, `ze:command "ze-isis:show-database-detail"`)
+	require.NotContains(t, yangText, `ze:command "ze-isis:show-route"`)
 	require.NotContains(t, yangText, `ze:command "ze-isis:show-route-ipv6"`)
 
 	// 6. ChildBoundary isolates `show isis` from unknown children and from sibling subjects.
 	unknownChild := command.DeclaredForCommand("show isis nonexistent")
 	require.False(t, unknownChild.ShapeDeclared, "ChildBoundary must prevent show isis shape leaking to unknown child")
 	require.Empty(t, unknownChild.Operations, "ChildBoundary must prevent show isis pipes leaking to unknown child")
-
-	// `show isis route` has `| limit family`, while `show isis neighbor` does not.
-	routeDecl := command.DeclaredForCommand(cmdShowRoute)
-	hasLimitFamily := false
-	for _, op := range routeDecl.Operations {
-		if op.Name == pipeOpLimit {
-			require.Equal(t, command.ArgText, op.Argument)
-			require.Equal(t, []string{limitKeyFamily}, op.Keys)
-			hasLimitFamily = true
-		}
-	}
-	require.True(t, hasLimitFamily, "show isis route must declare | limit family")
 
 	// Pipe partitioner accepts all declared pipe chains.
 	for _, line := range []string{
@@ -374,11 +343,6 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		"show isis database | recursive",
 		"show isis database | status",
 		"show isis database | summary",
-		"show isis route | limit family ipv4",
-		"show isis route | limit family ipv6",
-		"show isis route | limit family ipv6/unicast",
-		"show isis route | status",
-		"show isis route | summary",
 		"show isis interface | status",
 		"show isis interface | summary",
 		"show isis hostname | status",
@@ -391,27 +355,24 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 	}
 }
 
-// TestISISStage4PayloadContractsAndPipes verifies that all 7 surviving
+// TestISISStage4PayloadContractsAndPipes verifies that all 6 surviving
 // `show isis*` commands emit named JSON object envelopes passing
 // `commandtest.AssertCommandPayloadContract`, implement lazy TLV expansion on
-// `show isis database | depth 2` / `| recursive`, narrow routes on
-// `show isis route | limit family ipv4|ipv6`, and refuse invalid inputs and
-// retired command paths.
+// `show isis database | depth 2` / `| recursive`, and refuse invalid inputs and
+// removed command paths.
 //
 // VALIDATES: spec-cli-command-rationalization-families AC-1 and AC-6 end-to-end.
 // PREVENTS: bare JSON array payloads, eager TLV decoding on bare database
-// queries, missing IPv4/IPv6 family narrowing, or silent acceptance of invalid
-// family names or retired subcommand paths.
+// queries, or silent acceptance of invalid inputs or removed subcommand paths.
 func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	registerISISPipesForTest(t)
 	eng := newStage4PopulatedEngine(t)
 
-	// 1. All 7 surviving commands pass Gate 4 AssertCommandPayloadContract.
+	// 1. All 6 surviving commands pass Gate 4 AssertCommandPayloadContract.
 	for _, cmd := range []string{
 		cmdShowISIS,
 		cmdShowNeighbor,
 		cmdShowDatabase,
-		cmdShowRoute,
 		cmdShowInterface,
 		cmdShowHostname,
 		cmdShowSPFLog,
@@ -505,60 +466,6 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
 
-	// 4. `show isis route`: bare returns IPv4 + IPv6; `| limit family` narrows cleanly.
-	bareRoutes := decodeJSONObject(t, execISISRaw(t, eng, cmdShowRoute, nil))
-	allRoutes, ok := bareRoutes["routes"].([]any)
-	require.True(t, ok)
-	require.Len(t, allRoutes, 2, "bare show isis route must include both IPv4 and IPv6 routes")
-
-	for _, famArg := range []string{"ipv4", "ipv4/unicast"} {
-		raw := execISISRaw(t, eng, cmdShowRoute, []sdk.PipeOperation{
-			{Name: pipeOpLimit, Args: []string{limitKeyFamily, famArg}},
-		})
-		commandtest.AssertCommandPayloadContract(t, cmdShowRoute, raw)
-		obj := decodeJSONObject(t, raw)
-		rows, isArr := obj["routes"].([]any)
-		require.True(t, isArr)
-		require.Len(t, rows, 1, "limit family %s must return 1 IPv4 route", famArg)
-		row0, isObject := rows[0].(map[string]any)
-		require.True(t, isObject, "route row = %#v, want an object", rows[0])
-		require.Equal(t, familyIPv4, row0["family"])
-		require.Equal(t, "198.51.100.0/24", row0["prefix"])
-	}
-
-	for _, famArg := range []string{"ipv6", "ipv6/unicast"} {
-		raw := execISISRaw(t, eng, cmdShowRoute, []sdk.PipeOperation{
-			{Name: pipeOpLimit, Args: []string{limitKeyFamily, famArg}},
-		})
-		commandtest.AssertCommandPayloadContract(t, cmdShowRoute, raw)
-		obj := decodeJSONObject(t, raw)
-		rows, isArr := obj["routes"].([]any)
-		require.True(t, isArr)
-		require.Len(t, rows, 1, "limit family %s must return 1 IPv6 route", famArg)
-		row0, isObject := rows[0].(map[string]any)
-		require.True(t, isObject, "route row = %#v, want an object", rows[0])
-		require.Equal(t, familyIPv6, row0["family"])
-		require.Equal(t, "2001:db8:2::/48", row0["prefix"])
-	}
-
-	// A family the dispatcher did not judge (it refuses `ipv99` by the
-	// isis-route-family kind, TestISISRouteFamilyJudgedByDispatcher) is refused
-	// by the engine as an internal error, never answered; an unknown limit key
-	// is refused too.
-	st, _, err = eng.executeCommand(cmdShowRoute, []sdk.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv99"}},
-	})
-	require.Error(t, err)
-	require.Equal(t, rpc.StatusError, st)
-	require.Contains(t, err.Error(), "internal error")
-	require.Contains(t, err.Error(), "show isis route | limit family ipv6")
-
-	st, _, err = eng.executeCommand(cmdShowRoute, []sdk.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{"peer", "192.0.2.2"}},
-	})
-	require.Error(t, err)
-	require.Equal(t, rpc.StatusError, st)
-
 	// 5. `| status` and `| summary` across remaining table subjects.
 	for _, tc := range []struct {
 		cmd        string
@@ -567,7 +474,6 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	}{
 		{cmdShowNeighbor, "neighbors", "neighbors-total"},
 		{cmdShowDatabase, "lsps", "lsps-total"},
-		{cmdShowRoute, "routes", "routes-total"},
 		{cmdShowInterface, "interfaces", "interfaces-total"},
 		{cmdShowHostname, "hostnames", "hostnames-total"},
 		{cmdShowSPFLog, "entries", "runs-total"},
@@ -600,18 +506,6 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	require.True(t, strings.HasPrefix(leftover.Fix(), "show isis database | limit "+colLSPID+" "), "fix %q", leftover.Fix())
 
 	st, _, err = eng.executeCommand("show isis database detail", nil)
-	require.Error(t, err)
-	require.Equal(t, rpc.StatusError, st)
-	require.Contains(t, err.Error(), "unknown command")
-
-	// `show isis route ipv6` is no longer refused: `show isis route` declares
-	// `family` its default selector, so the dispatcher runs it as its pipe form
-	// before the command runs (AC-9), and the engine knows no such command.
-	line, err := command.CanonicalLine("show isis route ipv6")
-	require.NoError(t, err)
-	require.Equal(t, "show isis route | limit family ipv6", line)
-
-	st, _, err = eng.executeCommand("show isis route ipv6", nil)
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
 	require.Contains(t, err.Error(), "unknown command")

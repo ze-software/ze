@@ -19,14 +19,13 @@ import (
 )
 
 // TestISISCmdSchemaOwnsShowISIS asserts the owner command YANG declares the
-// surviving `show isis ...` command tokens and containers, and omits retired
-// subcommands moved onto pipes.
+// surviving `show isis ...` command tokens and containers, and omits the
+// removed subcommands.
 func TestISISCmdSchemaOwnsShowISIS(t *testing.T) {
 	for _, want := range []string{
 		`ze:command "ze-isis:show-isis"`,
 		`ze:command "ze-isis:show-neighbor"`,
 		`ze:command "ze-isis:show-database"`,
-		`ze:command "ze-isis:show-route"`,
 		`ze:command "ze-isis:show-interface"`,
 		`ze:command "ze-isis:show-hostname"`,
 		`ze:command "ze-isis:show-spf-log"`,
@@ -40,10 +39,11 @@ func TestISISCmdSchemaOwnsShowISIS(t *testing.T) {
 	}
 	for _, retired := range []string{
 		`ze:command "ze-isis:show-database-detail"`,
+		`ze:command "ze-isis:show-route"`,
 		`ze:command "ze-isis:show-route-ipv6"`,
 	} {
 		if strings.Contains(ZeIsisCmd.SourceText(), retired) {
-			t.Errorf("ze-isis-cmd.yang must not declare retired command %q", retired)
+			t.Errorf("ze-isis-cmd.yang must not declare removed command %q", retired)
 		}
 	}
 }

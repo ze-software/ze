@@ -484,8 +484,8 @@ func (c *Computer) Run() RouteDelta {
 	return delta
 }
 
-// Snapshot returns the `show isis route` view of the currently installed route
-// set (rendered by isis-13). It reflects the last Run.
+// Snapshot returns the computed-route snapshot of the currently installed IPv4
+// route set (rendered by isis-13). It reflects the last Run.
 func (c *Computer) Snapshot() []RouteSnapshotEntry {
 	c.mu.Lock()
 	routes := append([]RouteEntry(nil), c.last...)
@@ -501,8 +501,8 @@ func (c *Computer) Routes() []RouteEntry {
 	return append([]RouteEntry(nil), c.last...)
 }
 
-// SnapshotV6 returns the currently installed IPv6 route set (surfaced by
-// `show isis route` and `show isis route | limit family ipv6`), reflecting the last Run.
+// SnapshotV6 returns the computed-route snapshot of the currently installed
+// IPv6 route set (rendered by isis-13), reflecting the last Run.
 func (c *Computer) SnapshotV6() []RouteSnapshotEntry {
 	c.mu.Lock()
 	routes := append([]RouteEntry(nil), c.lastV6...)

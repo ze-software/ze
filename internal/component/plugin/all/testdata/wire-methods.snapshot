@@ -300,7 +300,6 @@ ze-isis:show-hostname
 ze-isis:show-interface
 ze-isis:show-isis
 ze-isis:show-neighbor
-ze-isis:show-route
 ze-isis:show-spf-log
 ze-l2tp:config
 ze-l2tp:cqm

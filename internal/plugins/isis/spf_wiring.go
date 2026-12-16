@@ -11,7 +11,7 @@
 // Source interface (decoding each held LSP once per run), adapts the per-circuit
 // adjacency tables to the SPF NextHopResolver (a first-hop System ID -> the
 // neighbor's learned IPv4 address + its circuit), triggers a debounced SPF run on
-// every LSDB change, and serves the `show isis route` snapshot. FIB install is
+// every LSDB change, and serves the computed-route snapshot. FIB install is
 // the spf package's job (Loc-RIB insertion -> sysrib -> fibkernel); this layer
 // owns no second FIB path.
 
@@ -106,8 +106,8 @@ func (e *engine) spfLogSnapshot() []spf.SPFLogEntry {
 	return e.spf.SPFLog()
 }
 
-// routeSnapshot returns the `show isis route` view (rendered by isis-13) of the
-// routes SPF currently has installed in the Loc-RIB. Empty when SPF has not run
+// routeSnapshot returns the IPv4 computed-route snapshot (rendered by isis-13):
+// the routes SPF currently has installed in the Loc-RIB. Empty when SPF has not run
 // or no remote prefix is reachable.
 func (e *engine) routeSnapshot() []spf.RouteSnapshotEntry {
 	if e.spf == nil {
@@ -116,8 +116,8 @@ func (e *engine) routeSnapshot() []spf.RouteSnapshotEntry {
 	return e.spf.Snapshot()
 }
 
-// routeSnapshotV6 returns the IPv6 routes SPF currently has installed in the
-// Loc-RIB (surfaced by `show isis route` and `show isis route | limit family ipv6`).
+// routeSnapshotV6 returns the IPv6 computed-route snapshot (rendered by
+// isis-13): the IPv6 routes SPF currently has installed in the Loc-RIB.
 // Empty when SPF has not run or no remote IPv6 prefix is reachable.
 func (e *engine) routeSnapshotV6() []spf.RouteSnapshotEntry {
 	if e.spf == nil {
