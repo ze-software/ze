@@ -1,0 +1,183 @@
+// Detail: show_rib_pipes.go -- show rib's keys, views and default selector
+// Detail: register.go -- show rib opened to protocol providers
+
+package sysrib
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+// registerSysRIBDeclarations records what the system RIB declares at Stage 1
+// (commandDecls, pipeDecls) as plugin startup records it, after the same
+// validation Stage 1 runs, and takes it back when the test ends.
+func registerSysRIBDeclarations(t *testing.T) {
+	t.Helper()
+	commands := commandDecls()
+	pipes := pipeDecls()
+	if err := rpc.ValidateCommandDeclarations(commands, pipes); err != nil {
+		t.Fatalf("Stage 1 refuses the system RIB's declarations: %v", err)
+	}
+	const owner = "sysrib-declarations-test"
+	t.Cleanup(func() { command.UnregisterPluginCommandDeclarations(owner) })
+	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(commands)); err != nil {
+		t.Fatalf("record the command declarations: %v", err)
+	}
+	names := make([]string, 0, len(commands))
+	for i := range commands {
+		names = append(names, commands[i].Name)
+	}
+	filters := make([]command.PluginPipeFilter, 0, len(pipes))
+	for _, p := range pipes {
+		argument, known := command.PipeArgKindNamed(p.Argument)
+		if !known {
+			t.Fatalf("pipe %s of %s states argument %q, outside the vocabulary", p.Name, p.Command, p.Argument)
+		}
+		kinds := make(map[string]string, len(p.KeyValues))
+		for _, kv := range p.KeyValues {
+			kinds[kv.Key] = kv.Kind
+		}
+		filters = append(filters, command.PluginPipeFilter{Command: p.Command, Filter: command.PipeFilter{
+			Name: p.Name, Description: p.Description, Argument: argument, Keys: p.Keys, KeyKinds: kinds,
+			ReplacesAnswer: p.ReplacesAnswer,
+		}})
+	}
+	if err := command.RegisterPluginPipeFilters(owner, names, filters); err != nil {
+		t.Fatalf("record the pipe declarations: %v", err)
+	}
+}
+
+// selectorTestProtocol is a protocol this test registers, so the protocol
+// choice of show rib's selector has a name to accept in a binary that links
+// no protocol plugin. The redistribution registry has no unregister; the
+// name is unique to this test.
+const selectorTestProtocol = "show-rib-selector-test"
+
+// TestShowRibDefaultSelectorRegistered proves the one word typed after
+// show rib is rewritten by the first choice, in order, whose kind accepts it:
+// an address to `| limit longest-match`, a prefix to `| limit exact`, the
+// start of a prefix to `| limit prefix`, a registered protocol to
+// `| limit protocol`; and that a word no choice accepts (`fe80`, `dead`: no
+// colon, no registered protocol) is refused, its fix the explicit address
+// form, never the word.
+//
+// VALIDATES: spec-show-rib-3-sysrib AC-3, the selector half: the four choices
+// in order, declared once in commandDecls for init() and Stage 1 alike.
+// PREVENTS: a protocol name read as prefix text, an IPv6 start without its
+// colon read as a protocol, or a list of protocol names in the system RIB.
+func TestShowRibDefaultSelectorRegistered(t *testing.T) {
+	redistevents.RegisterProtocol(selectorTestProtocol, redistevents.NoDrain("test fixture"))
+	registerSysRIBDeclarations(t)
+
+	selector, declared := command.DefaultSelectorForCommand(cmdShowRIB)
+	require.True(t, declared, "show rib declares a default selector")
+	assert.Equal(t, []string{ribrows.KeyLongestMatch, ribrows.KeyExact, ribrows.KeyPrefix, ribrows.KeyProtocol}, selector.Keys())
+
+	for input, want := range map[string]string{
+		"show rib 10.1.1.1":                                 "show rib | limit longest-match 10.1.1.1",
+		"show rib 2001:db8::1":                              "show rib | limit longest-match 2001:db8::1",
+		"show rib 10.0.0.0/24":                              "show rib | limit exact 10.0.0.0/24",
+		"show rib 10.0.":                                    "show rib | limit prefix 10.0.",
+		"show rib 2001:db8:":                                "show rib | limit prefix 2001:db8:",
+		"show rib " + selectorTestProtocol:                  "show rib | limit protocol " + selectorTestProtocol,
+		"show rib | limit protocol " + selectorTestProtocol: "show rib | limit protocol " + selectorTestProtocol,
+	} {
+		got, err := command.CanonicalLine(input)
+		if !assert.NoError(t, err, "%q", input) {
+			continue
+		}
+		assert.Equal(t, want, got, "%q", input)
+	}
+	for _, word := range []string{"fe80", "dead", "no-such-protocol"} {
+		input := "show rib " + word
+		_, err := command.CanonicalLine(input)
+		refusal, refused := errors.AsType[*opererr.Error](err)
+		if !assert.True(t, refused, "%q: want an operator refusal, got %v", input, err) {
+			continue
+		}
+		assert.True(t, strings.HasPrefix(refusal.Fix(), "show rib | limit longest-match "),
+			"%q: the fix is the address form: %s", input, refusal.Fix())
+		assert.NotContains(t, refusal.Fix(), word, "%q: a word no choice took is not copied into the fix", input)
+	}
+}
+
+// TestShowRibFamilyKeyCanonical proves show rib's `| limit family` key is
+// judged by the address-family kind: a registered family is accepted and
+// answered lowered, and a short form is refused with the canonical family in
+// its fix, never expanded.
+//
+// VALIDATES: spec-show-rib-3-sysrib AC-5 (umbrella D-4).
+// PREVENTS: `show rib | limit family ipv4` answering no rows, or read as
+// ipv4/unicast.
+func TestShowRibFamilyKeyCanonical(t *testing.T) {
+	registerSysRIBDeclarations(t)
+	for input, want := range map[string]string{
+		"show rib | limit family ipv4/unicast": "show rib | limit family ipv4/unicast",
+		"show rib | limit family IPv6/Unicast": "show rib | limit family ipv6/unicast",
+	} {
+		got, err := command.CanonicalLine(input)
+		if !assert.NoError(t, err, "%q", input) {
+			continue
+		}
+		assert.Equal(t, want, got, "%q", input)
+	}
+	input := "show rib | limit family ipv4"
+	_, err := command.CanonicalLine(input)
+	refusal, refused := errors.AsType[*opererr.Error](err)
+	require.True(t, refused, "%q: want an operator refusal, got %v", input, err)
+	assert.Equal(t, "show rib | limit family ipv4/unicast", refusal.Fix())
+	assert.NotEmpty(t, refusal.Why(), "the refusal says why")
+}
+
+// TestShowRibOpenToProviders proves the system RIB opens show rib to protocol
+// providers, so a provider a plugin declares on it is accepted, and that the
+// base set a provider joins is show rib's own: a provider key or view named
+// like one of show rib's is refused.
+//
+// VALIDATES: spec-show-rib-3-sysrib AC-12.
+// PREVENTS: show rib closed to providers (every `show rib <p>` provider
+// refused at Stage 1), or a provider redeclaring a shared key with another
+// kind.
+func TestShowRibOpenToProviders(t *testing.T) {
+	require.True(t, command.IsProviderCommand(cmdShowRIB), "the system RIB opens show rib to providers")
+	require.True(t, slices.Contains(command.ProviderCommands(), cmdShowRIB))
+	registerSysRIBDeclarations(t)
+
+	const owner = "show-rib-provider-test"
+	t.Cleanup(func() { command.UnregisterPluginProtocolProviders(owner) })
+	provider := command.ProtocolProvider{
+		Command: cmdShowRIB, Protocol: "show-rib-provider-test", HiddenCommand: "show rib-provider-test",
+		Keys:  []command.ProviderKey{{Key: "area", Kind: command.ValueKindName}},
+		Views: []command.PipeFilter{{Name: "database", Description: "Show the provider's database"}},
+	}
+	require.NoError(t, command.RegisterPluginProtocolProviders(owner, []command.ProtocolProvider{provider}))
+	registered, found := command.ProtocolProviderFor(cmdShowRIB, provider.Protocol)
+	require.True(t, found)
+	assert.Equal(t, provider.HiddenCommand, registered.HiddenCommand)
+
+	clashKey := provider
+	clashKey.Protocol = "show-rib-provider-key-clash"
+	clashKey.Keys = []command.ProviderKey{{Key: ribrows.KeyFamily, Kind: valueKindAddressFamily}}
+	clashKey.Views = nil
+	assert.Error(t, command.RegisterPluginProtocolProviders(owner+"-key", []command.ProtocolProvider{clashKey}),
+		"a provider may not declare show rib's own | limit family key again")
+
+	clashView := provider
+	clashView.Protocol = "show-rib-provider-view-clash"
+	clashView.Keys = nil
+	clashView.Views = []command.PipeFilter{{Name: ribrows.ViewBest, Description: "Show the provider's best"}}
+	assert.Error(t, command.RegisterPluginProtocolProviders(owner+"-view", []command.ProtocolProvider{clashView}),
+		"a provider may not declare show rib's own | best view again")
+}

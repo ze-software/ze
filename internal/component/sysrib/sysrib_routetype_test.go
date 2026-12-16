@@ -5,7 +5,6 @@
 package sysrib
 
 import (
-	"encoding/json"
 	"net/netip"
 	"strings"
 	"testing"
@@ -189,22 +188,22 @@ func TestShowRIBRendersRouteType(t *testing.T) {
 		t.Fatalf("announce produced %d changes, want 2", len(out))
 	}
 
-	data, err := s.showRIB()
-	if err != nil {
-		t.Fatalf("showRIB: %v", err)
-	}
-	encoded, err := json.Marshal(data)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	rendered := string(encoded)
+	rendered := string(fixtureShowRIBJSON(t, s))
 
-	if !strings.Contains(rendered, `"route-type":"blackhole"`) {
+	if !strings.Contains(rendered, `"forwarding-action":"blackhole"`) {
 		t.Errorf("the discard route renders no forwarding action: %s", rendered)
 	}
 	// The forwarding route MUST NOT carry the key. An operator scanning the
 	// output for discards would otherwise have to read every value.
-	if strings.Count(rendered, "route-type") != 1 {
-		t.Errorf("route-type rendered for a forwarding route too: %s", rendered)
+	if strings.Count(rendered, "forwarding-action") != 1 {
+		t.Errorf("forwarding-action rendered for a forwarding route too: %s", rendered)
+	}
+	// The core route-type key is the OSPF path type (Choice C-1 of
+	// spec-show-rib-3-sysrib), which a BGP row holds none of.
+	if strings.Count(rendered, `"route-type":null`) != 2 {
+		t.Errorf("route-type is not null on both BGP rows: %s", rendered)
+	}
+	if strings.Contains(rendered, `"route-type":"blackhole"`) {
+		t.Errorf("the forwarding action landed in the core route-type key: %s", rendered)
 	}
 }

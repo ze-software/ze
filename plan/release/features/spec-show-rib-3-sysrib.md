@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | config-cli |
@@ -14,7 +14,7 @@
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-16 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

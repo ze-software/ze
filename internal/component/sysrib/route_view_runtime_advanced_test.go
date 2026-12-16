@@ -61,11 +61,11 @@ func TestRouteViewRuntimeCandidatesKeepPinnedRawRows(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := client.Candidates(ctx)
+	answer, err := client.Candidates(ctx, netip.Prefix{})
 	if err != nil {
 		t.Fatalf("read authoritative candidate pages: %v", err)
 	}
-	got, ok := answer.([]json.RawMessage)
+	got, ok := answer, answer != nil
 	if !ok || len(got) != len(rows) {
 		t.Fatalf("candidate rows lost their raw value shape: %T %+v", answer, answer)
 	}

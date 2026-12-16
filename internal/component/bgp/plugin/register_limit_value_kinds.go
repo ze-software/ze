@@ -7,12 +7,9 @@ import (
 	"errors"
 	"net"
 	"strconv"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
-	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -23,11 +20,11 @@ import (
 // every build that holds a BGP command and gone with ze_bgp, so
 // internal/component/command holds no BGP word, and because the keys that name
 // them belong to several BGP plugins, none of which may own a kind another
-// names.
+// names. The kinds BGP keys share with show rib (address-family,
+// route-protocol, and the RIB kinds register_rib_value_kinds.go names) are
+// registered by the system RIB (internal/component/sysrib), which is in every
+// build, and BGP registers none of them.
 const (
-	// ValueKindAddressFamily is a registered BGP address-family name
-	// (`ipv4/unicast`), never a short form.
-	ValueKindAddressFamily = "address-family"
 	// ValueKindIPPrefix is an IP prefix net.ParseCIDR accepts, answered as the
 	// network it names.
 	ValueKindIPPrefix = "ip-prefix"
@@ -41,22 +38,9 @@ const (
 	ValueKindPeerSelector = "peer-selector"
 	// ValueKindPeerSelection is any peer selector selector.Parse accepts.
 	ValueKindPeerSelection = "peer-selection"
-	// ValueKindRouteProtocol is a protocol the redistribution protocol
-	// registry holds.
-	ValueKindRouteProtocol = "route-protocol"
 )
 
-// familyNameLenMax bounds an address-family value before it is lowered or
-// looked up: every registered name is shorter, and the bound keeps a lowered
-// copy of an operator's arbitrarily long word from being made.
-const familyNameLenMax = 32
-
 func init() {
-	command.RegisterValueKind(command.ValueKind{
-		Name: ValueKindAddressFamily, Check: checkAddressFamily,
-		Noun: "BGP family", Plural: "address families", Example: family.IPv4Unicast.String(),
-		Enumerate: family.RegisteredFamilyNames,
-	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindIPPrefix, Check: checkIPPrefix,
 		Noun: "IP prefix", Plural: "IP prefixes", Example: "192.0.2.0/24",
@@ -92,50 +76,6 @@ func init() {
 			"a glob such as 192.0.2.*, a peer name, or one of those after ! to exclude it; " +
 			peerNameForm,
 	})
-	command.RegisterValueKind(command.ValueKind{
-		Name: ValueKindRouteProtocol, Check: checkRouteProtocol,
-		Noun: "RIB protocol", Plural: "RIB protocols", Example: "bgp",
-		Enumerate: redistevents.ProtocolNames,
-	})
-}
-
-// checkAddressFamily accepts a registered address-family name, without regard
-// to case, and answers it lowered. A value past familyNameLenMax or holding a
-// byte outside the family notation (lowercase letters, digits, `/`, `_`, `-`
-// once lowered) is malformed and never echoed; a well-formed name the registry
-// does not hold, a short form such as `ipv4` included, is unknown.
-func checkAddressFamily(value string) (string, command.ValueVerdict, string) {
-	if value == "" {
-		return "", command.ValueMalformed, ""
-	}
-	if len(value) > familyNameLenMax {
-		return "", command.ValueMalformed, ""
-	}
-	lowered := strings.ToLower(value)
-	for i := range len(lowered) {
-		if !familyNameByte(lowered[i]) {
-			return "", command.ValueMalformed, ""
-		}
-	}
-	if _, registered := family.LookupFamily(lowered); !registered {
-		return "", command.ValueUnknown, ""
-	}
-	return lowered, command.ValueAccepted, ""
-}
-
-// familyNameByte reports whether b may appear in a lowered family name.
-func familyNameByte(b byte) bool {
-	if b >= 'a' && b <= 'z' {
-		return true
-	}
-	if b >= '0' && b <= '9' {
-		return true
-	}
-	switch b {
-	case '/', '_', '-':
-		return true
-	}
-	return false
 }
 
 // checkIPPrefix accepts what net.ParseCIDR accepts, the parse the RPKI handler
@@ -243,14 +183,4 @@ func peerNameTooLong(parsed *selector.Selector) bool {
 		return false
 	}
 	return len(parsed.NameValue()) > selector.PeerNameLenMax
-}
-
-// checkRouteProtocol accepts a protocol name the redistribution protocol
-// registry holds, the lookup the RIB made (redistevents.ProtocolIDOf), and
-// answers it as registered.
-func checkRouteProtocol(value string) (string, command.ValueVerdict, string) {
-	if _, registered := redistevents.ProtocolIDOf(value); !registered {
-		return "", command.ValueUnknown, ""
-	}
-	return value, command.ValueAccepted, ""
 }

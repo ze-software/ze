@@ -1,4 +1,4 @@
-// Design: docs/guide/route-policy.md -- show rib candidates, the hidden paths and the chain that hid each
+// Design: docs/guide/route-policy.md -- seeing the hidden paths and the chain that hid each, through show rib
 // Related: candidates.go -- candidatePathOf.
 // Related: candidates_test.go -- candidatesThroughAuthority, candidateAnswer.
 
@@ -17,13 +17,13 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-// Goal: `show rib candidates` names an OSPF path's type with the word the
-// `route-type` match condition takes, so an operator can write the condition
-// from what the command shows, and a path that states no type carries no
-// route-type field. Method: an OSPF external type 2 path and a static path on
-// two prefixes, read through routeViewClient.Candidates and the daemon's
-// readCandidates.
-func TestShowRIBCandidatesNamesOSPFRouteType(t *testing.T) {
+// Goal: the candidate scan `show rib` reads names an OSPF path's type with the
+// word the `route-type` match condition takes, so an operator can write the
+// condition from what the command shows, and a path that states no type
+// carries no route-type field. Method: an OSPF external type 2 path and a
+// static path on two prefixes, read through routeViewClient.Candidates and the
+// daemon's readCandidates.
+func TestCandidateScanNamesOSPFRouteType(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ospf := redistevents.RegisterProtocol("ospf")
@@ -37,9 +37,9 @@ func TestShowRIBCandidatesNamesOSPFRouteType(t *testing.T) {
 	client, _ := candidatesThroughAuthority(t, ctx, loc)
 	defer closeRuntimeFeedClient(t, ctx, client)
 
-	data, err := client.Candidates(ctx)
+	data, err := client.Candidates(ctx, netip.Prefix{})
 	if err != nil {
-		t.Fatalf("show rib candidates: %v", err)
+		t.Fatalf("candidate scan: %v", err)
 	}
 	entries, raw := candidateAnswer(t, data)
 	if len(entries) != 2 {

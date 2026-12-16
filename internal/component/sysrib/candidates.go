@@ -1,45 +1,35 @@
-// Design: docs/guide/route-policy.md -- show rib candidates, the hidden paths and the chain that hid each
-// Related: register.go -- dispatches the command and declares it
-// Related: route_view_worker_operations.go -- routeViewClient.Candidates, which reads the selector with candidatesPrefix
+// Design: docs/architecture/rib/unified-locrib.md -- the Loc-RIB candidate paths bare show rib lists, the hidden paths and the chain that hid each
+// Related: show_rib.go -- showRIBAnswer, which turns each candidateEntry into the flat rows of show rib
+// Related: route_view_worker_operations.go -- routeViewClient.Candidates, which pages the daemon scan
 // Related: route_view_candidates.go -- readCandidates, the daemon scan that renders each prefix with candidateEntryOf
-// Related: sysrib.go -- showRIB, the selected routes this command complements
 
 package sysrib
 
 import (
-	"errors"
 	"net/netip"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
-	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
-	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
-)
-
-// `show rib candidates` narrows to one prefix with `| limit prefix <prefix>`
-// (docs/architecture/cli/output-and-pipes.md: the path names the subject and
-// stops; narrowing is a pipe).
-const (
-	cmdShowRIBCandidates   = "show rib candidates"
-	pipeOpLimit            = "limit"
-	candidatesLimitPrefix  = "prefix"
-	candidatesLimitExample = "show rib candidates | limit prefix 10.0.0.0/24"
 )
 
 // candidatePath is one path a protocol offered for a prefix: selected,
-// standing by, or hidden by an import chain.
+// standing by, or hidden by an import chain. It is the record the daemon scan
+// sends the system RIB plugin, never an answer: show rib renders it as one
+// flat row per next hop (showRIBAnswer).
 type candidatePath struct {
 	Source    string     `json:"source"`
 	Instance  uint32     `json:"instance"`
 	NextHop   netip.Addr `json:"next-hop,omitzero"`
 	Interface string     `json:"interface,omitempty"`
-	Distance  uint8      `json:"distance"`
-	Metric    uint32     `json:"metric"`
+	// ECMP is the path's own equal-cost next hops (locrib.Path.ECMP), for a
+	// producer whose one path names a whole next-hop set (BGP multipath, a
+	// static route with several next hops). Empty for every other path.
+	ECMP     []candidateNextHop `json:"ecmp,omitempty"`
+	Distance uint8              `json:"distance"`
+	Metric   uint32             `json:"metric"`
 	// Tag is present only when the producer states one (HasTag): zero is a
 	// real tag, so the absent case is a nil pointer, not 0.
 	Tag       *uint32 `json:"tag,omitempty"`
@@ -54,74 +44,28 @@ type candidatePath struct {
 	Chain    string `json:"chain,omitempty"`
 }
 
-// candidateEntry is one prefix and every path offered for it.
+// candidateNextHop is one target of a path's own equal-cost next-hop set.
+type candidateNextHop struct {
+	NextHop   netip.Addr `json:"next-hop,omitzero"`
+	Interface string     `json:"interface,omitempty"`
+	OnLink    bool       `json:"on-link,omitempty"`
+	Weight    uint8      `json:"weight,omitempty"`
+}
+
+// candidateEntry is one prefix and every path offered for it. A prefix is the
+// unit the daemon scan pages, because its paths are judged together.
 type candidateEntry struct {
 	Prefix netip.Prefix    `json:"prefix"`
 	Family family.Family   `json:"family"`
 	Paths  []candidatePath `json:"paths"`
 }
 
-// candidatesPrefix reads the optional `| limit prefix <prefix>` narrowing of
-// `show rib candidates`, before routeViewClient.Candidates sends anything to
-// the daemon. No limit lists every prefix, and any other limit key is refused
-// by name. A word typed after the command never reaches here: the dispatcher
-// rewrites one prefix into `| limit prefix` (the command's default selector),
-// answers the retired `prefix <prefix>` selector with its fix, and refuses any
-// other word; it also judges the prefix by its network-prefix kind.
-func candidatesPrefix(pipes []sdk.PipeOperation) (netip.Prefix, bool, error) {
-	var prefix netip.Prefix
-	var filtered bool
-	for _, op := range pipes {
-		if !strings.EqualFold(op.Name, pipeOpLimit) {
-			continue
-		}
-		if len(op.Args) != 2 {
-			return netip.Prefix{}, false, errors.New("show rib candidates: `| limit prefix` takes exactly one prefix, as in `" + candidatesLimitExample + "`")
-		}
-		if !strings.EqualFold(op.Args[0], candidatesLimitPrefix) {
-			var tb textbuf.Buffer
-			tb.Str("show rib candidates: unknown limit key ").Str(op.Args[0]).
-				Str("; the only key is prefix, as in `").Str(candidatesLimitExample).Str("`")
-			return netip.Prefix{}, false, errors.New(tb.String())
-		}
-		if filtered {
-			return netip.Prefix{}, false, errors.New("show rib candidates: `| limit prefix` takes exactly one prefix, as in `" + candidatesLimitExample + "`")
-		}
-		// The network-prefix kind accepted the value and answered the masked
-		// prefix, so a parse that fails here is a Ze defect, not an operator's.
-		p, err := netip.ParsePrefix(op.Args[1])
-		if err != nil {
-			var tb textbuf.Buffer
-			tb.Str("show rib candidates: the network-prefix kind accepted ").Str(op.Args[1]).
-				Str(", which netip.ParsePrefix refuses: ").Err(err)
-			return netip.Prefix{}, false, errors.New(tb.String())
-		}
-		prefix, filtered = p.Masked(), true
-	}
-	return prefix, filtered, nil
-}
-
-// candidatesPipeDecls declares the `| limit prefix` narrowing of
-// `show rib candidates`, its key typed network-prefix. It has two readers and
-// MUST stay one function: init() puts it on the registry.Registration, and the
-// runner sends it at Stage 1.
-func candidatesPipeDecls() []sdk.PipeDecl {
-	return []sdk.PipeDecl{{
-		Command:     cmdShowRIBCandidates,
-		Name:        pipeOpLimit,
-		Description: "Narrow the candidate paths to one prefix",
-		Argument:    "text",
-		Keys:        []string{candidatesLimitPrefix},
-		KeyValues:   []rpc.KeyValueDecl{{Key: candidatesLimitPrefix, Kind: valueKindNetworkPrefix}},
-	}}
-}
-
 // candidateEntryOf renders one PathGroup: every Loc-RIB path for the prefix,
 // hidden ones included. A hidden path is stored in the Loc-RIB but never
-// selected, so `show rib` cannot show it. The chain is read from the path
-// (HiddenBy, written by the gate when it hid the path), so the answer is the
-// verdict the RIB acted on, not a fresh evaluation that a reload in flight
-// could change. readCandidates calls it for each prefix it scans.
+// selected, so the selected state alone cannot show it. The chain is read from
+// the path (HiddenBy, written by the gate when it hid the path), so the answer
+// is the verdict the RIB acted on, not a fresh evaluation that a reload in
+// flight could change. readCandidates calls it for each prefix it scans.
 func candidateEntryOf(fam family.Family, prefix netip.Prefix, g *locrib.PathGroup) candidateEntry {
 	e := candidateEntry{Prefix: prefix, Family: fam, Paths: make([]candidatePath, 0, len(g.Paths))}
 	for i := range g.Paths {
@@ -142,6 +86,12 @@ func candidatePathOf(p *locrib.Path, selected bool) candidatePath {
 		Level:     uint8(p.Level),
 		Selected:  selected,
 		Hidden:    p.Hidden,
+	}
+	if len(p.ECMP) > 0 {
+		c.ECMP = make([]candidateNextHop, len(p.ECMP))
+		for i, hop := range p.ECMP {
+			c.ECMP[i] = candidateNextHop{NextHop: hop.Addr, Interface: hop.Interface, OnLink: hop.OnLink, Weight: hop.Weight}
+		}
 	}
 	if p.HasTag {
 		tag := p.Tag

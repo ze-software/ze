@@ -12,6 +12,11 @@ import (
 	// The BGP value kinds the `| limit` keys of show bgp rib name.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	"github.com/ze-software/ze/internal/component/command"
+
+	// The value kinds show bgp rib's keys and default selector share with
+	// show rib (address-family, exact-prefix, route-prefix-text,
+	// ip-prefix-fragment, route-protocol), which the system RIB registers.
+	_ "github.com/ze-software/ze/internal/component/sysrib"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 )

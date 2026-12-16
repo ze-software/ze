@@ -1477,8 +1477,8 @@ requires non-null `protocol` and `distance`, including an explicit zero distance
 Malformed values leave the current decoded value unchanged.
 <!-- source: pkg/plugin/rpc/route_view_codec.go -- RouteViewPath.UnmarshalJSON, RouteViewDistance.UnmarshalJSON -->
 
-Candidate scans use their own snapshot and cursor. Their entries preserve the
-existing `show rib candidates` JSON, including hidden paths and a present zero
+Candidate scans use their own snapshot and cursor. Each entry is one prefix and
+every path offered for it, its own equal-cost next hops, hidden paths and a present zero
 tag. A candidate scan does not feed selection. `distances` carries a complete
 protocol distance declaration and an ordered operation ID. Its acknowledgment
 follows authoritative application and reselection.

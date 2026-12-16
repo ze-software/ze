@@ -31,8 +31,8 @@ const (
 	columnFamily  = "family"
 	columnNextHop = "next-hop"
 	// columnPrefix is the route's prefix field. It shares its spelling with
-	// candidatesLimitPrefix, the `| limit prefix` key, and stays a separate
-	// name because a column and a limit key are different facts.
+	// ribrows.KeyPrefix, the `| limit prefix` key, and stays a separate name
+	// because a column and a limit key are different facts.
 	columnPrefix = "prefix"
 )
 
@@ -101,7 +101,7 @@ func init() {
 		Receives:                sysRIBReceives(),
 		RunEngine:               runSysRIBPlugin,
 		Commands:                commandDecls(),
-		Pipes:                   candidatesPipeDecls(),
+		Pipes:                   pipeDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -129,6 +129,11 @@ func init() {
 	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
 		panic("BUG: sysrib: answer shapes: " + err.Error())
 	}
+	// show rib answers each registered protocol through the provider that
+	// protocol's plugin registers (`show rib | limit protocol <p>`, or the one
+	// word `show rib <p>`), its keys and views joining show rib's own
+	// (showRIBPipeDecls) on that line alone; the command names no protocol.
+	command.RegisterProviderCommand(cmdShowRIB)
 }
 
 // publishDistances installs the resolved table on the shared seam
@@ -221,7 +226,7 @@ func runRouteViewPlugin(ctx context.Context, p *sdk.Plugin) (err error) {
 		VerifyBudget: 1,
 		ApplyBudget:  int(routeViewConfigurationApplyBudget / time.Second),
 		Commands:     commandDecls(),
-		Pipes:        candidatesPipeDecls(),
+		Pipes:        pipeDecls(),
 		DoctorChecks: routeViewDoctorDeclarations(),
 		Sends:        sysRIBSends(),
 		Receives:     sysRIBReceives(),
@@ -234,13 +239,7 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 	return func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
 		case cmdShowRIB:
-			data, err := s.showRIB()
-			if err != nil {
-				return cmdError, "", err
-			}
-			return cmdDone, data, nil
-		case cmdShowRIBCandidates:
-			data, err := client.Candidates(ctx, pipes...)
+			data, err := client.ShowRIB(ctx, pipes)
 			if err != nil {
 				return cmdError, "", err
 			}
@@ -259,10 +258,17 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 			return cmdDone, data, nil
 		default:
 			return cmdError, "", opererr.New("Unknown system routing command: "+command,
-				"The system RIB serves show rib, show rib candidates, show nexthop-table and show ecmp-groups",
+				"The system RIB serves show rib, show nexthop-table and show ecmp-groups",
 				"ze show rib")
 		}
 	}
+}
+
+// pipeDecls is every pipe operation this plugin declares, for its commands.
+// Like commandDecls it has two readers, init() and Stage 1, and MUST stay one
+// function.
+func pipeDecls() []sdk.PipeDecl {
+	return showRIBPipeDecls()
 }
 
 // commandDecls names the commands this plugin serves and states what each
@@ -275,19 +281,17 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          cmdShowRIB,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{columnPrefix, columnNextHop, "protocol", "priority", columnFamily, "route-type", "ecmp-paths"},
+			Name:  cmdShowRIB,
+			Shape: rpc.AnswerTypeTable,
+			// The core keys of every row of the routes envelope, in reading
+			// order (showRIBRow).
+			Columns: []string{columnPrefix, columnFamily, "protocol", "selected", columnNextHop, "interface",
+				"distance", "metric", "age", "table", "route-type", "hidden", "hidden-reason", "ecmp-paths"},
 			AddressFields: []string{columnPrefix, columnNextHop},
-		},
-		{
-			Name:          "show rib candidates",
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{columnPrefix, columnFamily, "paths"},
-			AddressFields: []string{columnPrefix, columnNextHop},
-			// One word after the command is the prefix it narrows to; the
-			// dispatcher rewrites it into `| limit prefix`.
-			DefaultSelector: candidatesLimitPrefix,
+			// One word after the command is an address, a prefix, the start of
+			// one, or a registered protocol; the dispatcher rewrites it into the
+			// `| limit` key the first accepting choice names.
+			DefaultSelectorChoices: showRIBSelectorChoices(),
 		},
 		{
 			Name:          cmdShowNexthopTable,

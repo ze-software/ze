@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -37,29 +36,6 @@ func judgeKindCases(t *testing.T, kindName string, cases []kindCase) {
 			t.Errorf("%s(%q): canonical %q, want %q", kindName, tc.value, canonical, tc.canonical)
 		}
 	}
-}
-
-// TestAddressFamilyKind pins the address-family check.
-//
-// VALIDATES: a registered family name is accepted and answered lowered; a
-// short form is unknown; a value past the bound or outside the family
-// notation is malformed (never echoed).
-// PREVENTS: `| limit family ipv4` being expanded to ipv4/unicast, which the
-// 2026-12-10 owner decision keeps refused, and an unbounded operator word
-// being lowered or echoed.
-func TestAddressFamilyKind(t *testing.T) {
-	judgeKindCases(t, ValueKindAddressFamily, []kindCase{
-		{"ipv4/unicast", "ipv4/unicast", command.ValueAccepted},
-		{"IPv6/Unicast", "ipv6/unicast", command.ValueAccepted},
-		{"ipv4", "", command.ValueUnknown},
-		{"l2vpn", "", command.ValueUnknown},
-		{"foo/bar", "", command.ValueUnknown},
-		{"", "", command.ValueMalformed},
-		{strings.Repeat("a", familyNameLenMax+1), "", command.ValueMalformed},
-		{"ipv4;rm", "", command.ValueMalformed},
-		{"ipv4 unicast", "", command.ValueMalformed},
-		{"ipv4\n", "", command.ValueMalformed},
-	})
 }
 
 // TestIPPrefixKind pins the ip-prefix check.
@@ -181,39 +157,6 @@ func TestPeerKindsBoundTheName(t *testing.T) {
 		if !strings.HasSuffix(kind.Form, "; a peer name is at most 255 bytes") {
 			t.Errorf("%s: the refusal's why does not state the name bound: %q", kindName, kind.Form)
 		}
-	}
-}
-
-// testRouteProtocol is a protocol this test registers, with a valid drain
-// disposition so no drain check of this test binary refuses it. The
-// redistribution registry has no unregister; the name is unique to this test.
-const testRouteProtocol = "limit-kind-test-protocol"
-
-// TestRouteProtocolKind pins route-protocol.
-//
-// VALIDATES: a name the redistribution registry holds is accepted as
-// registered, a name it does not hold is unknown, and the kind enumerates the
-// same registry its check reads.
-// PREVENTS: a form check filling into a fix a protocol the RIB then refuses.
-func TestRouteProtocolKind(t *testing.T) {
-	redistevents.RegisterProtocol(testRouteProtocol, redistevents.NoDrain("test fixture"))
-	judgeKindCases(t, ValueKindRouteProtocol, []kindCase{
-		{testRouteProtocol, testRouteProtocol, command.ValueAccepted},
-		{"no-such-protocol", "", command.ValueUnknown},
-	})
-	kind, _ := command.LookupValueKind(ValueKindRouteProtocol)
-	enumerated := kind.Enumerate()
-	found := false
-	for _, name := range enumerated {
-		if name == testRouteProtocol {
-			found = true
-		}
-		if _, verdict, _ := kind.Check(name); verdict != command.ValueAccepted {
-			t.Errorf("enumerated protocol %q is refused by the check", name)
-		}
-	}
-	if !found {
-		t.Errorf("enumeration %v misses the registered %s", enumerated, testRouteProtocol)
 	}
 }
 

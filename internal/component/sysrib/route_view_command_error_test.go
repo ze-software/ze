@@ -8,12 +8,21 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 )
 
+// The control read is show rib through a running route-view worker: show rib
+// answers from the daemon's Loc-RIB scan, which only a started consumer reads.
 func TestRouteViewUnknownCommandNamesRecovery(t *testing.T) {
-	handler := routeViewCommandHandler(context.Background(), newSysRIB(), nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, _ := candidatesThroughAuthority(t, ctx, locrib.NewRIB())
+	defer closeRuntimeFeedClient(t, ctx, client)
+
+	handler := routeViewCommandHandler(ctx, client.rib, client)
 	status, _, err := handler("", "show rib", nil, "", nil)
 	if err != nil || status != "done" {
 		t.Fatalf("registered read control: status=%q err=%v", status, err)
@@ -31,5 +40,24 @@ func TestRouteViewUnknownCommandNamesRecovery(t *testing.T) {
 	}
 	if refusal.Fix() != "ze show rib" || !strings.HasSuffix(err.Error(), "fix: ze show rib") {
 		t.Fatalf("refusal names no registered recovery command: %v", err)
+	}
+}
+
+// VALIDATES: show rib through a handler whose consumer never opened is refused
+// with the not-started recovery.
+// PREVENTS: the nil route-view client read through a nil pointer (a panic in
+// routeViewClient.enqueue) instead of an operator refusal.
+func TestRouteViewShowRIBWithoutConsumerRefused(t *testing.T) {
+	handler := routeViewCommandHandler(context.Background(), newSysRIB(), nil)
+	status, _, err := handler("", "show rib", nil, "", nil)
+	if status != "error" || err == nil {
+		t.Fatalf("show rib with no consumer: status=%q err=%v, want a refusal", status, err)
+	}
+	var refusal *opererr.Error
+	if !errors.As(err, &refusal) {
+		t.Fatalf("refusal carries no operator recovery: %v", err)
+	}
+	if !strings.Contains(refusal.Problem(), "has not started") || refusal.Fix() == "" {
+		t.Fatalf("refusal does not say the worker has not started: %v", err)
 	}
 }

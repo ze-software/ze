@@ -2,9 +2,8 @@
 // Related: register.go -- registers these proxies beside the plugin's command declarations
 //
 // Owned by the system RIB plugin, so removing it removes the show rib, show
-// rib candidates, show nexthop-table and show ecmp-groups command nodes
-// (yang/ze-sysrib-cmd.yang), these proxies and the handlers together
-// (ai/rules/plugins.md).
+// nexthop-table and show ecmp-groups command nodes (yang/ze-sysrib-cmd.yang),
+// these proxies and the handlers together (ai/rules/plugins.md).
 
 package sysrib
 
@@ -15,8 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// The commands the system RIB serves beside cmdShowRIBCandidates, each the
-// path of its node.
+// The commands the system RIB serves, each the path of its node.
 const (
 	cmdShowRIB          = "show rib"
 	cmdShowNexthopTable = "show nexthop-table"
@@ -26,12 +24,12 @@ const (
 // showCommandRPCs answers the builtins that serve the system RIB's show
 // command nodes by forwarding to the plugin process. Each node declares no
 // leaf, so the dispatcher refuses every word typed after it, except the one
-// word show rib candidates takes, which it rewrites into the command's
-// default selector (| limit prefix) and hands on as a pipe operation.
+// word show rib takes, a view it registers or the value of its default
+// selector (its first accepting `| limit` key, show_rib_pipes.go), which it
+// rewrites into a pipe operation and hands on.
 func showCommandRPCs() []pluginserver.RPCRegistration {
 	return []pluginserver.RPCRegistration{
 		{WireMethod: "ze-sysrib:show-rib", Handler: forwardShow(cmdShowRIB), PluginCommand: cmdShowRIB},
-		{WireMethod: "ze-sysrib:show-rib-candidates", Handler: forwardShow(cmdShowRIBCandidates), PluginCommand: cmdShowRIBCandidates},
 		{WireMethod: "ze-sysrib:show-nexthop-table", Handler: forwardShow(cmdShowNexthopTable), PluginCommand: cmdShowNexthopTable},
 		{WireMethod: "ze-sysrib:show-ecmp-groups", Handler: forwardShow(cmdShowECMPGroups), PluginCommand: cmdShowECMPGroups},
 	}

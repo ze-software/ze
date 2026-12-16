@@ -57,9 +57,10 @@ const (
 	aliasStatisticsExpansion   = "select name address remote-as state up-down statistics"
 )
 
-// The value kinds of the `| limit` keys of `show bgp peer`, by the names
-// internal/component/bgp/plugin registers them under (ValueKindPeerSelection,
-// ValueKindAddressFamily). A kind is named, never imported: the dispatcher
+// The value kinds of the `| limit` keys of `show bgp peer`, by the names their
+// registrants register them under: peer-selection by
+// internal/component/bgp/plugin, address-family by the system RIB
+// (internal/component/sysrib). A kind is named, never imported: the dispatcher
 // resolves the name when it judges a value.
 const (
 	valueKindPeerSelection = "peer-selection"

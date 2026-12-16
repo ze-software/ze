@@ -408,7 +408,7 @@ most N rows), so a script reads the same shape either way.
 <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, longestMatchRead, convertCoveringAddress, convertLongestMatchAddress, convertExactPrefix, walkConflictRefusal, longestMatchConflict, refuseCoveringScope, refuseLongestMatchScope, refuseExactScope -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePipelineOperations (a lookup with no scope typed reads the received routes) -->
-<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
+<!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 
 The scope, the filters and the reducers of a RIB read are pipe operations
 typed after the command, each behind its own `|`, never words of the command

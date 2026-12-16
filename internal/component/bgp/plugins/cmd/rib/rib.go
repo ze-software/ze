@@ -119,12 +119,13 @@ const (
 	limitKeyASN           = "asn"
 )
 
-// The value kinds the `| limit` keys of show bgp rib name, as
-// internal/component/bgp/plugin registers them (ValueKindPeerSelection,
-// ValueKindAddressFamily, ValueKindRoutePrefixText, ValueKindExactPrefix,
-// ValueKindRIBPathPattern, ValueKindASPathRegexp, ValueKindCommunity,
-// ValueKindRouteProtocol, ValueKindASNumber), and the kind the default
-// selector judges a prefix-text word by (ValueKindIPPrefixFragment). A kind is
+// The value kinds the `| limit` keys of show bgp rib name, by the names their
+// registrants register them under: internal/component/bgp/plugin registers
+// peer-selection, as-number, rib-path-pattern, as-path-regexp and community;
+// the system RIB (internal/component/sysrib) registers address-family,
+// route-prefix-text, exact-prefix and route-protocol, which show rib's keys
+// share, and ip-prefix-fragment, the kind the default selector judges a
+// prefix-text word by. A kind is
 // named, never imported: the dispatcher resolves the name when it judges a
 // value, and refuses a value whose key names a kind no package registered.
 // `prefix` is the RIB's text filter (the routes whose prefix begins with the

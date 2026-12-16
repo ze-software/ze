@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- per-command declarations: value kinds of `| limit` keys
-// Related: candidates.go -- `show rib candidates | limit prefix`, the key typed network-prefix
+// Related: show_rib_pipes.go -- `show rib | limit longer`, the key typed network-prefix
 
 package sysrib
 
@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 )
 
-// valueKindNetworkPrefix is the kind of `show rib candidates | limit prefix`:
+// valueKindNetworkPrefix is the kind of `show rib | limit longer`:
 // an IP prefix, answered as the network it names.
 //
 // It is not the census's `ip-prefix`, for two reasons. `ip-prefix` is
@@ -30,7 +30,7 @@ func init() {
 
 // checkNetworkPrefix accepts what netip.ParsePrefix accepts and answers the
 // network it names (`10.0.0.1/24` is answered `10.0.0.0/24`), the prefix
-// `show rib candidates` narrows to.
+// `show rib | limit longer` lists the prefixes contained in.
 func checkNetworkPrefix(value string) (string, command.ValueVerdict, string) {
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {

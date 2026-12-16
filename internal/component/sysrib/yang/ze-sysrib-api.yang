@@ -12,6 +12,10 @@ module ze-sysrib-api {
          the active session. Every complete encoded RPC frame MUST fit the
          transport's 16777216-byte maximum, independently of record counts.";
 
+    revision 2026-12-16 {
+        description "A candidate path carries its own equal-cost next hops (ecmp), which show rib lists as one row each.";
+    }
+
     revision 2026-11-12 {
         description "Add selected views, candidate scans and forwarding acknowledgments.";
     }
@@ -202,8 +206,9 @@ module ze-sysrib-api {
         ze:help "Read a pinned page of visible and hidden candidates.";
         description
             "Runtime only. A missing snapshot opens a candidate scan. Its cursor
-             is independent of the selected view. The result preserves the
-             existing show rib candidates JSON, including a present zero tag.";
+             is independent of the selected view. Each entry is one prefix and
+             every path offered for it, a present zero tag included; the system
+             RIB renders each path as the flat rows of show rib.";
         input {
             uses session;
             leaf snapshot { type token; }
@@ -230,6 +235,12 @@ module ze-sysrib-api {
                     leaf instance { type uint32; mandatory true; }
                     leaf next-hop { type route-address; }
                     leaf interface { type string { length "1..255"; } }
+                    list ecmp {
+                        ordered-by user;
+                        description "The path's own equal-cost next hops, for a producer whose one path names a whole next-hop set.";
+                        leaf next-hop { type route-address; }
+                        uses next-hop-details;
+                    }
                     leaf distance { type uint8; mandatory true; }
                     leaf metric { type uint32; mandatory true; }
                     leaf tag { type uint32; }

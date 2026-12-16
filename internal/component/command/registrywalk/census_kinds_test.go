@@ -427,11 +427,64 @@ func censusTable() []censusRow {
 			refuses: []string{"IPV4", "ipv5", "inet"},
 		},
 		{
-			command: "show rib candidates", key: "prefix", kind: "network-prefix", censusKind: "ip-prefix",
-			handler:   "sysrib candidates.go netip.ParsePrefix (masked)",
-			accepts:   []string{"10.0.0.0/24", "10.0.0.1/24", "2001:db8::/32"},
-			canonical: map[string]string{"10.0.0.1/24": "10.0.0.0/24"},
+			// New on show rib (spec-show-rib-3-sysrib): its shared keys, each
+			// with the kind the system RIB declares, the parser's contract
+			// from the start.
+			command: "show rib", key: "protocol", kind: "route-protocol",
+			handler: "ribrows query.go Query.addLimit (redistevents.ProtocolIDOf)",
+			accepts: []string{"bgp"},
+			refuses: []string{"foo", "BGP"},
+		},
+		{
+			command: "show rib", key: "family", kind: "address-family",
+			handler: "ribrows query.go Query.addLimit (family.LookupFamily, no shorthand)",
+			accepts: []string{"ipv4/unicast"},
+			refuses: []string{"ipv4", "foo"},
+		},
+		{
+			command: "show rib", key: "longest-match", kind: command.ValueKindIPAddressNoZone,
+			handler: "ribrows query.go Query.addLimit (an address, no zone)",
+			accepts: []string{"192.0.2.1", "2001:db8::1"},
+			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
+		},
+		{
+			command: "show rib", key: "covering", kind: command.ValueKindIPAddressNoZone,
+			handler: "ribrows query.go Query.addLimit (an address, no zone)",
+			accepts: []string{"192.0.2.1", "2001:db8::1"},
+			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
+		},
+		{
+			command: "show rib", key: "next-hop", kind: command.ValueKindIPAddressNoZone,
+			handler: "ribrows query.go Query.addLimit (an address, no zone)",
+			accepts: []string{"192.0.2.1", "2001:db8::1"},
+			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
+		},
+		{
+			command: "show rib", key: "exact", kind: "exact-prefix",
+			handler: "ribrows query.go Query.addLimit (netip.ParsePrefix, host bits refused)",
+			accepts: []string{"10.0.0.0/8", "2001:db8::/32", "::/0"},
+			refuses: []string{"10.1.2.3", "fe80::%eth0/64", "10.0.0.1/8", "10.0.0.0/33", "not-a-prefix"},
+		},
+		{
+			command: "show rib", key: "longer", kind: "network-prefix",
+			handler:   "ribrows query.go Query.addLimit (netip.ParsePrefix, masked)",
+			accepts:   []string{"10.0.0.0/8", "10.0.0.1/8", "2001:db8::/32"},
+			canonical: map[string]string{"10.0.0.1/8": "10.0.0.0/8"},
 			refuses:   []string{"10.0.0.1", "10.0.0.0/33", "foo"},
+		},
+		{
+			command: "show rib", key: "prefix", kind: "route-prefix-text",
+			handler: "ribrows query.go Query.addLimit (prefix text, matched by its start)",
+			accepts: []string{"10.0.0.0/8", "10.0.", "10.0.0.1/8", "2001:db8:", "foo"},
+			refuses: []string{"", strings.Repeat("1", 256), "10.0. 1", "ctl\x01char"},
+		},
+		{
+			// The daemon's routing-table registry resolves a configured
+			// name; this binary configures none, so only default resolves.
+			command: "show rib", key: "table", kind: "routing-table",
+			handler: "ribrows query.go Query.addLimit (routingtable.Registry.Resolve)",
+			accepts: []string{"default"},
+			refuses: []string{"nosuch", "254", "", "two words"},
 		},
 		{
 			// The spec's Value kinds table says a name the sysctl registry

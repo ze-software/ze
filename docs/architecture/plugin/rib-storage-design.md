@@ -3638,7 +3638,7 @@ form, since neither the sent sources nor the best-path source take a walk.
 <!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- iterateExact -->
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- IterateExact, appendAddressFamilies -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, wholeTableRead, coveringRead, exactRead, convertExactPrefix, walkConflictRefusal, refuseExactScope, exactOnBestRefusal -->
-<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
+<!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- prefixFilter, parsePipelineOperations, showPipeline -->
 
 ### Example: IPv4 Unicast

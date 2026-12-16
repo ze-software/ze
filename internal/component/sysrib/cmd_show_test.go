@@ -15,7 +15,7 @@ import (
 )
 
 // VALIDATES: every command the system RIB declares at Stage 1 (show rib, show
-// rib candidates, show nexthop-table, show ecmp-groups) has its node in the
+// nexthop-table, show ecmp-groups) has its node in the
 // registered YANG command tree (ze-sysrib-cmd.yang), under the wire method of
 // the proxy that forwards it, the proxy's plugin command is the node's path,
 // and no node declares a leaf.
@@ -55,7 +55,7 @@ func TestSysribShowCommandsAreInRegisteredYANG(t *testing.T) {
 // PREVENTS: a stray word after one of those commands reaching a handler that
 // reads none.
 func TestSysribShowCommandsRefuseAStrayWord(t *testing.T) {
-	for _, path := range []string{cmdShowRIB, cmdShowRIBCandidates, cmdShowNexthopTable, cmdShowECMPGroups} {
+	for _, path := range []string{cmdShowRIB, cmdShowNexthopTable, cmdShowECMPGroups} {
 		validated, err := command.ValidateModelArgs(path, nil, nil)
 		require.NoError(t, err, "%s alone", path)
 		assert.Empty(t, validated.Tokens(), "%s alone is accepted", path)
@@ -80,25 +80,26 @@ func TestSysribShowCommandsRefuseAStrayWord(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-9 on the typed route for `show rib candidates`, whose node
-// declares no leaf: with the system RIB's Stage 1 declarations recorded, one
-// prefix typed after the command is rewritten by the dispatcher into the
-// command's default selector, `| limit prefix`, and a second word is refused
-// with an operator error naming the pipe form.
-// PREVENTS: the YANG node of `show rib candidates` taking the prefix as an
-// argument, or the leftover-word refusal refusing the one word the command's
-// default selector takes.
-func TestShowRIBCandidatesPrefixWordRewritten(t *testing.T) {
-	registerCandidatesDeclarations(t)
+// VALIDATES: the typed route for `show rib`, whose node declares no leaf:
+// with the system RIB's Stage 1 declarations recorded, one prefix typed after
+// the command is rewritten by the dispatcher into the `| limit exact` key of
+// its default selector, and a second word is refused with an operator error
+// whose fix is the pipe form of the selector's first choice, `| limit
+// longest-match`, with its kind's example.
+// PREVENTS: the YANG node of `show rib` taking the prefix as an argument, the
+// leftover-word refusal refusing the one word the command's default selector
+// takes, or the two-word refusal fixing the line with another key's form.
+func TestShowRIBPrefixWordRewrittenToExact(t *testing.T) {
+	registerSysRIBDeclarations(t)
 
-	line, err := command.CanonicalLine(cmdShowRIBCandidates + " 10.0.0.0/24")
+	line, err := command.CanonicalLine(cmdShowRIB + " 10.0.0.0/24")
 	require.NoError(t, err)
-	assert.Equal(t, cmdShowRIBCandidates+" | limit prefix 10.0.0.0/24", line)
+	assert.Equal(t, cmdShowRIB+" | limit exact 10.0.0.0/24", line)
 
-	input := cmdShowRIBCandidates + " 10.0.0.0/24 extra"
+	input := cmdShowRIB + " 10.0.0.0/24 extra"
 	_, err = command.CanonicalLine(input)
 	refusal, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "%q: want an operator refusal, got %v", input, err)
-	assert.Contains(t, refusal.Fix(), "| limit prefix", "the fix of %q names the pipe form", input)
+	assert.Equal(t, cmdShowRIB+" | limit longest-match 192.0.2.1", refusal.Fix(), "the fix of %q is the first choice's pipe form", input)
 	assert.NotContains(t, refusal.Fix(), "extra", "the fix of %q copies no refused word", input)
 }

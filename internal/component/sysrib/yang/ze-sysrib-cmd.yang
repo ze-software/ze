@@ -8,6 +8,11 @@ module ze-sysrib-cmd {
     // nodes with the handlers that forward them (cmd_show.go).
     description "The show commands of the system RIB plugin.";
 
+    revision 2026-12-16 {
+        description "show rib lists every Loc-RIB candidate path as flat rows; the candidates
+child command is removed.";
+    }
+
     revision 2026-12-12 {
         description "The description of show rib candidates carries what the plugin declared for the
 command before the command node became the one source of its help: the three kinds of
@@ -28,21 +33,14 @@ before the command runs.";
         container rib {
             config false;
             ze:command "ze-sysrib:show-rib";
-            description "Lists each route the system RIB holds, with its family, next hop, protocol and
-equal-cost paths. The command takes no argument: a word typed after it is refused.";
-            ze:help "Show each route the system RIB holds.";
-
-            container candidates {
-                config false;
-                ze:command "ze-sysrib:show-rib-candidates";
-                description "Lists, per prefix, every path a protocol offered the Loc-RIB: the selected
-path, the paths standing by and the paths an import chain hid. Each path shows its source, next hop, distance and
-metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path
-the chain that hid it: source (the protocol's own filter import) or central (rib filter
-import). One word typed after the command is the prefix it narrows to, run as | limit
-prefix <prefix>; any other word is refused.";
-                ze:help "Show every path each protocol offered the Loc-RIB.";
-            }
+            description "Lists every path a protocol offered the Loc-RIB, one row per path and per
+equal-cost next hop: the selected paths and their equal-cost members, the paths standing by
+and the paths an import chain hid, each marked selected or hidden, a hidden path with the
+chain that hid it. | best keeps the selected rows, | hidden the hidden ones and | ecmp the
+selected rows of equal-cost groups. One word typed after the command is an address (the
+longest match), a prefix, the start of a prefix or a registered protocol, run as the
+| limit key that takes it; any other word is refused.";
+            ze:help "Show every path each protocol offered the Loc-RIB.";
         }
 
         container nexthop-table {

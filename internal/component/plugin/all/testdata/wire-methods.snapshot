@@ -300,6 +300,7 @@ ze-isis:show-hostname
 ze-isis:show-interface
 ze-isis:show-isis
 ze-isis:show-neighbor
+ze-isis:show-rib
 ze-isis:show-spf-log
 ze-l2tp:config
 ze-l2tp:cqm
@@ -469,7 +470,6 @@ ze-sysctl:show-sysctl-profiles
 ze-sysrib:show-ecmp-groups
 ze-sysrib:show-nexthop-table
 ze-sysrib:show-rib
-ze-sysrib:show-rib-candidates
 ze-system-dns:show-system-dns
 ze-traceroute:monitor-traceroute
 ze-traceroute:resolve-traceroute

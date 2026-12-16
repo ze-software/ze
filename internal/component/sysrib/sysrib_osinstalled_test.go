@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
 
 // osInstalledProtocol registers a protocol that declares the OS installs its
@@ -100,29 +101,40 @@ func TestOSInstalledWinnerStaysInTheSystemRIB(t *testing.T) {
 		Priority: 0,
 	}}))
 
-	shown, err := s.showRIB()
-	if err != nil {
-		t.Fatalf("showRIB: %v", err)
+	// The system RIB's own selected state keeps the winner. The rows below
+	// carry the Loc-RIB's mark, which stays set even when that state lost it,
+	// so only this read proves the withdraw left the prefix held.
+	if best := s.best[prefixKey{family: family.IPv4Unicast, prefix: pfx}]; best == nil || best.protocol != protocol {
+		t.Fatalf("system best for %s is %+v, want the path of %s", pfx, best, protocol)
 	}
-	encoded, err := json.Marshal(shown)
-	if err != nil {
-		t.Fatalf("encode show rib: %v", err)
+
+	// `show rib | best`: the selected rows, the winner of each prefix.
+	encoded := fixtureShowRIBJSON(t, s, viewOp(ribrows.ViewBest))
+	var answer struct {
+		Routes []struct {
+			Prefix   netip.Prefix `json:"prefix"`
+			Protocol string       `json:"protocol"`
+			Selected bool         `json:"selected"`
+		} `json:"routes"`
+		RoutesSelected int `json:"routes-selected"`
 	}
-	var rows []struct {
-		Prefix   netip.Prefix `json:"prefix"`
-		Protocol string       `json:"protocol"`
-	}
-	if err := json.Unmarshal(encoded, &rows); err != nil {
+	if err := json.Unmarshal(encoded, &answer); err != nil {
 		t.Fatalf("decode show rib: %v", err)
 	}
+	if answer.Routes == nil {
+		t.Fatalf("show rib | best answered %s, want the routes envelope", encoded)
+	}
 	found := false
-	for _, row := range rows {
-		if row.Prefix == pfx && row.Protocol == protocol {
+	for _, row := range answer.Routes {
+		if row.Prefix == pfx && row.Protocol == protocol && row.Selected {
 			found = true
 		}
 	}
 	if !found {
 		t.Errorf("the system RIB does not report %s as won by %s: %s", pfx, protocol, encoded)
+	}
+	if answer.RoutesSelected != len(answer.Routes) {
+		t.Errorf("show rib | best counts %d selected of %d rows: %s", answer.RoutesSelected, len(answer.Routes), encoded)
 	}
 }
 

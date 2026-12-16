@@ -214,6 +214,15 @@ func routeViewCandidateSelectorOf(input rpc.RouteViewCandidatesInput) (routeView
 	return selector, nil
 }
 
+// compareCandidateEntries orders a scan by family name, then prefix: the
+// order show rib lists its rows in, each prefix's rows together.
+func compareCandidateEntries(a, b candidateEntry) int {
+	if compared := cmp.Compare(a.Family.String(), b.Family.String()); compared != 0 {
+		return compared
+	}
+	return a.Prefix.Compare(b.Prefix)
+}
+
 // scanCandidates captures only owned renderer values under the RIB's locks.
 // Sorting and JSON encoding happen after every shard callback has returned.
 func (session *routeViewSession) scanCandidates(ctx context.Context, selector routeViewCandidateSelector) (*routeViewCandidateSnapshot, error) {
@@ -249,12 +258,7 @@ func (session *routeViewSession) scanCandidates(ctx context.Context, selector ro
 			return nil, routeViewStopped(scanErr, session.owner)
 		}
 	}
-	slices.SortFunc(captured, func(a, b candidateEntry) int {
-		if compared := cmp.Compare(a.Family.String(), b.Family.String()); compared != 0 {
-			return compared
-		}
-		return a.Prefix.Compare(b.Prefix)
-	})
+	slices.SortFunc(captured, compareCandidateEntries)
 	pin := &routeViewCandidateSnapshot{id: rand.Text(), selector: selector, deadline: deadline, entries: make([]json.RawMessage, len(captured))}
 	for i := range captured {
 		if err := session.checkRequest(work); err != nil {

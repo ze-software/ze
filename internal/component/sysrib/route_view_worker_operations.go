@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/netip"
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/family"
@@ -68,17 +69,14 @@ func (client *routeViewClient) applyConfiguration(ctx context.Context, distances
 	}
 }
 
-func (client *routeViewClient) Candidates(ctx context.Context, pipes ...sdk.PipeOperation) (any, error) {
+// Candidates pages the daemon's scan of every Loc-RIB candidate path, one
+// rendered candidateEntry per prefix, sorted by family then prefix. exact
+// narrows the scan to that one prefix; the invalid prefix scans every prefix.
+// show rib (ShowRIB) is its one caller.
+func (client *routeViewClient) Candidates(ctx context.Context, exact netip.Prefix) ([]json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, routeViewSnapshotLifetime)
 	defer cancel()
-	prefix, filtered, err := candidatesPrefix(pipes)
-	if err != nil {
-		return nil, err
-	}
-	input := rpc.RouteViewCandidatesInput{Limit: rpc.RouteViewRecordsMax}
-	if filtered {
-		input.Prefix = prefix
-	}
+	input := rpc.RouteViewCandidatesInput{Limit: rpc.RouteViewRecordsMax, Prefix: exact}
 	task := &routeViewCandidatesTask{ctx: ctx, input: input, done: make(chan routeViewCandidatesResult, 1)}
 	worker, err := client.enqueue(ctx, task)
 	if err != nil {
@@ -99,7 +97,13 @@ func (client *routeViewClient) Candidates(ctx context.Context, pipes ...sdk.Pipe
 	}
 }
 
+// enqueue admits a task to the worker. A handler built before the consumer
+// opened holds no client, and its operations are refused here rather than
+// read through a nil pointer.
 func (client *routeViewClient) enqueue(ctx context.Context, task routeViewTask) (*routeViewWorker, error) {
+	if client == nil {
+		return nil, routeViewNotStarted()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -110,7 +114,7 @@ func (client *routeViewClient) enqueue(ctx context.Context, task routeViewTask) 
 	}
 	worker := client.worker
 	if worker == nil {
-		return nil, routeViewRefusal("The system routing-view worker has not started", "Runtime commands require an active consumer", "Retry after the system RIB starts")
+		return nil, routeViewNotStarted()
 	}
 	if err := worker.ctx.Err(); err != nil {
 		return nil, err
@@ -121,6 +125,12 @@ func (client *routeViewClient) enqueue(ctx context.Context, task routeViewTask) 
 	default:
 		return nil, routeViewRefusal("The system routing-view operation queue is full", "At most sixteen commands or configuration requests can wait for the worker", "Retry after the pending operations complete")
 	}
+}
+
+// routeViewNotStarted refuses an operation that reaches a consumer with no
+// running worker: none opened yet, or one that never started.
+func routeViewNotStarted() error {
+	return routeViewRefusal("The system routing-view worker has not started", "Runtime commands require an active consumer", "Retry after the system RIB starts")
 }
 
 func (client *routeViewClient) stoppedError() error {
@@ -208,36 +218,36 @@ func (worker *routeViewWorker) candidates(ctx context.Context, input rpc.RouteVi
 			return nil, err
 		}
 		if page.Session != input.Session {
-			return nil, routeViewRefusal("The candidate page belongs to another session", "The scan cannot mix authenticated consumer leases", "Retry show rib candidates")
+			return nil, routeViewRefusal("The candidate page belongs to another session", "The scan cannot mix authenticated consumer leases", "Retry show rib")
 		}
 		if page.Epoch != worker.client.view.Epoch {
-			return nil, routeViewRefusal("The candidate page belongs to another daemon epoch", "The scan cannot mix authority generations", "Retry show rib candidates")
+			return nil, routeViewRefusal("The candidate page belongs to another daemon epoch", "The scan cannot mix authority generations", "Retry show rib")
 		}
 		if page.Snapshot == "" {
-			return nil, routeViewRefusal("The candidate page has no snapshot identity", "The scan cannot prove its immutable pin", "Retry show rib candidates")
+			return nil, routeViewRefusal("The candidate page has no snapshot identity", "The scan cannot prove its immutable pin", "Retry show rib")
 		}
 		if input.Snapshot != "" {
 			if page.Snapshot != input.Snapshot {
-				return nil, routeViewRefusal("The candidate snapshot changed during its scan", "The scan cannot combine rows from different pins", "Retry show rib candidates")
+				return nil, routeViewRefusal("The candidate snapshot changed during its scan", "The scan cannot combine rows from different pins", "Retry show rib")
 			}
 		}
 		if len(page.Entries) > rpc.RouteViewRecordsMax {
-			return nil, routeViewRefusal("The candidate page exceeds its record bound", "One reply can contain at most 4096 prefixes", "Retry show rib candidates")
+			return nil, routeViewRefusal("The candidate page exceeds its record bound", "One reply can contain at most 4096 prefixes", "Retry show rib")
 		}
 		if uint64(len(page.Entries)) > math.MaxUint64-input.Cursor {
-			return nil, routeViewRefusal("The candidate cursor is exhausted", "The scan cannot advance safely", "Retry show rib candidates")
+			return nil, routeViewRefusal("The candidate cursor is exhausted", "The scan cannot advance safely", "Retry show rib")
 		}
 		if page.Cursor != input.Cursor+uint64(len(page.Entries)) {
-			return nil, routeViewRefusal("The candidate page has an invalid cursor", "The cursor must advance by the exact number of complete prefix rows", "Retry show rib candidates")
+			return nil, routeViewRefusal("The candidate page has an invalid cursor", "The cursor must advance by the exact number of complete prefix rows", "Retry show rib")
 		}
 		if !page.Complete {
 			if len(page.Entries) == 0 {
-				return nil, routeViewRefusal("The candidate scan made no progress", "An incomplete page must advance its immutable pin", "Retry show rib candidates")
+				return nil, routeViewRefusal("The candidate scan made no progress", "An incomplete page must advance its immutable pin", "Retry show rib")
 			}
 		}
 		for _, row := range page.Entries {
 			if !json.Valid(row) {
-				return nil, routeViewRefusal("The candidate page contains an invalid row", "The rendered prefix must remain valid owned JSON", "Retry show rib candidates")
+				return nil, routeViewRefusal("The candidate page contains an invalid row", "The rendered prefix must remain valid owned JSON", "Retry show rib")
 			}
 			rows = append(rows, slices.Clone(row))
 		}

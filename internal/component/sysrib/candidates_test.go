@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -45,10 +46,11 @@ func (r *candidateRequests) count() int {
 
 // candidatesThroughAuthority starts a routing-view client whose
 // route-view-candidates requests a real routeViewAuthority over rib answers.
-// That is the path `show rib candidates` takes in both placements: the
-// command handler calls routeViewClient.Candidates, which reads the arguments
-// (candidatesPrefix), and its worker pages the RPC that the daemon answers
-// with readCandidates, which renders each prefix with candidateEntryOf. The
+// That is the path `show rib` takes in both placements: the command handler
+// calls routeViewClient.ShowRIB, which reads the pipes (parseShowRIBQuery)
+// before routeViewClient.Candidates, whose worker pages the RPC that the
+// daemon answers with readCandidates, rendering each prefix with
+// candidateEntryOf. The
 // client's lease comes from the runtime feed, so its session token and epoch
 // differ from the authority's own; the bridge translates those two identities
 // and nothing else, so the selector, snapshot, cursor and rows pass unchanged.
@@ -86,12 +88,8 @@ func candidatesThroughAuthority(t *testing.T, ctx context.Context, rib *locrib.R
 }
 
 // candidateAnswer decodes the rows routeViewClient.Candidates answered.
-func candidateAnswer(t *testing.T, answer any) ([]candidateEntry, []byte) {
+func candidateAnswer(t *testing.T, rows []json.RawMessage) ([]candidateEntry, []byte) {
 	t.Helper()
-	rows, ok := answer.([]json.RawMessage)
-	if !ok {
-		t.Fatalf("answer is %T, want []json.RawMessage", answer)
-	}
 	entries := make([]candidateEntry, len(rows))
 	var raw []byte
 	for i := range rows {
@@ -103,14 +101,14 @@ func candidateAnswer(t *testing.T, answer any) ([]candidateEntry, []byte) {
 	return entries, raw
 }
 
-// TestShowRIBCandidatesListsHiddenPaths is the `show rib candidates` contract,
+// TestCandidateScanListsHiddenPaths is the candidate scan contract show rib reads,
 // through routeViewClient.Candidates and the daemon's readCandidates: a prefix
 // the central chain hides still appears, with every source's path marked
 // hidden by the central chain and named by its attachment, a selected prefix
 // shows its selected path, a tagged path shows its tag (zero included), the
-// answer is sorted by prefix, the `prefix` selector narrows the answer to one
-// prefix, and the JSON keys are kebab-case.
-func TestShowRIBCandidatesListsHiddenPaths(t *testing.T) {
+// answer is sorted by prefix, a scan asked for one prefix answers that prefix
+// alone, and the JSON keys are kebab-case.
+func TestCandidateScanListsHiddenPaths(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	static := redistevents.RegisterProtocol("static")
@@ -136,9 +134,9 @@ func TestShowRIBCandidatesListsHiddenPaths(t *testing.T) {
 	client, _ := candidatesThroughAuthority(t, ctx, loc)
 	defer closeRuntimeFeedClient(t, ctx, client)
 
-	data, err := client.Candidates(ctx)
+	data, err := client.Candidates(ctx, netip.Prefix{})
 	if err != nil {
-		t.Fatalf("show rib candidates: %v", err)
+		t.Fatalf("candidate scan: %v", err)
 	}
 	entries, raw := candidateAnswer(t, data)
 	if len(entries) != 2 {
@@ -174,9 +172,9 @@ func TestShowRIBCandidatesListsHiddenPaths(t *testing.T) {
 		}
 	}
 
-	one, err := client.Candidates(ctx, sdk.PipeOperation{Name: "limit", Args: []string{"prefix", "192.0.2.0/24"}})
+	one, err := client.Candidates(ctx, bogon)
 	if err != nil {
-		t.Fatalf("show rib candidates | limit prefix: %v", err)
+		t.Fatalf("candidate scan of %s: %v", bogon, err)
 	}
 	got, _ := candidateAnswer(t, one)
 	if len(got) != 1 || got[0].Prefix != bogon {
@@ -184,58 +182,82 @@ func TestShowRIBCandidatesListsHiddenPaths(t *testing.T) {
 	}
 }
 
-// TestShowRIBCandidatesRefusals proves the grammar refuses what it cannot
-// answer, through routeViewClient.Candidates, and that a refused argument
-// never reaches the daemon. A valid selector afterwards does reach it, so the
+// TestShowRIBRefusesWhatItCannotNarrow proves show rib refuses what it cannot
+// answer, through routeViewClient.ShowRIB, with the exact line that fixes each
+// refusal, and that a refused line never reaches the daemon. A valid
+// `| limit exact` afterwards does reach it, as the scan's one prefix, so the
 // zero request count is a refusal and not a broken bridge.
-func TestShowRIBCandidatesRefusals(t *testing.T) {
+func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client, requests := candidatesThroughAuthority(t, ctx, locrib.NewRIB())
 	defer closeRuntimeFeedClient(t, ctx, client)
 	// Each refusal also names its own reason, so a case refused by the wrong
-	// check (a bare value caught only by the arity check) is red.
-	limit := func(args ...string) sdk.PipeOperation { return sdk.PipeOperation{Name: "limit", Args: args} }
-	// A word typed after the command, a bare prefix or the retired
-	// `prefix <prefix>` selector, and a value that is not a prefix, are judged
-	// by the dispatcher before this runs (TestShowRIBCandidatesTailJudged).
+	// check (a bare value caught only by the arity check) is red, and its own
+	// fix line, so a refusal that shows a form other than the one that
+	// corrects this line is red.
+	limit := func(args ...string) sdk.PipeOperation {
+		return sdk.PipeOperation{Name: ribrows.OperationLimit, Args: args}
+	}
+	// A word typed after the command and a value its key's kind refuses are
+	// judged by the dispatcher before this runs (TestShowRIBExactAndLongerTailJudged).
 	cases := map[string]struct {
 		pipes  []sdk.PipeOperation
 		reason string
+		fix    string
 	}{
-		"missing value": {[]sdk.PipeOperation{limit("prefix")}, "takes exactly one prefix"},
-		"two prefixes":  {[]sdk.PipeOperation{limit("prefix", "10.0.0.0/24"), limit("prefix", "10.0.1.0/24")}, "takes exactly one prefix"},
-		"unknown key":   {[]sdk.PipeOperation{limit("peer", "10.0.0.1")}, "unknown limit key peer"},
+		"missing value": {[]sdk.PipeOperation{limit(ribrows.KeyExact)}, "takes one key and one value", "ze show rib | limit protocol static"},
+		"key twice":     {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.0/24"), limit(ribrows.KeyExact, "10.0.1.0/24")}, "is given twice", "ze show rib | limit exact 10.0.1.0/24"},
+		"unknown key":   {[]sdk.PipeOperation{limit("peer", "10.0.0.1")}, "has no | limit key peer", "ze show rib | limit protocol static"},
+		"host bits":     {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.1/24")}, "cannot read 10.0.0.1/24", "ze show rib | limit exact 10.0.0.0/24"},
+		"unknown view":  {[]sdk.PipeOperation{{Name: "detail"}}, "has no operation detail", "ze show rib | best"},
+		"two answers":   {[]sdk.PipeOperation{{Name: ribrows.ViewTotals}, {Name: ribrows.ViewHistogram}}, "answers one of", "ze show rib | histogram"},
 	}
 	for name, tc := range cases {
-		_, err := client.Candidates(ctx, tc.pipes...)
+		_, err := client.ShowRIB(ctx, tc.pipes)
 		if err == nil {
 			t.Errorf("%s %v: accepted", name, tc.pipes)
 			continue
 		}
-		if !strings.Contains(err.Error(), "show rib candidates | limit prefix 10.0.0.0/24") {
-			t.Errorf("%s: error %q does not show the correct form", name, err)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Errorf("%s: error %q is not an operator error with a fix", name, err)
+			continue
+		}
+		if refusal.Fix() != tc.fix {
+			t.Errorf("%s: fix %q, want %q", name, refusal.Fix(), tc.fix)
 		}
 		if !strings.Contains(err.Error(), tc.reason) {
 			t.Errorf("%s: error %q does not give the reason %q", name, err, tc.reason)
 		}
 	}
 	if n := requests.count(); n != 0 {
-		t.Fatalf("%d refused arguments reached the daemon", n)
+		t.Fatalf("%d refused lines reached the daemon", n)
 	}
-	if _, err := client.Candidates(ctx, limit("prefix", "10.0.0.0/24")); err != nil {
-		t.Fatalf("valid selector refused: %v", err)
+	exact := netip.MustParsePrefix("10.0.0.0/24")
+	answer, err := client.ShowRIB(ctx, []sdk.PipeOperation{limit(ribrows.KeyExact, exact.String())})
+	if err != nil {
+		t.Fatalf("valid | limit exact refused: %v", err)
+	}
+	if routes, ok := answer.(ribrows.Routes[showRIBRowAttributes]); !ok || routes.Routes == nil || routes.RoutesTotal != 0 {
+		t.Fatalf("an empty Loc-RIB answered %#v, want the empty routes envelope", answer)
 	}
 	if n := requests.count(); n != 1 {
-		t.Fatalf("valid selector sent %d candidate requests, want 1", n)
+		t.Fatalf("valid line sent %d candidate requests, want 1", n)
+	}
+	requests.mu.Lock()
+	sent := requests.inputs[0].Prefix
+	requests.mu.Unlock()
+	if sent != exact {
+		t.Fatalf("the scan was asked for %s, want the exact prefix %s", sent, exact)
 	}
 }
 
-// TestShowRIBCandidatesNoLocRIBRefuses proves that a daemon with no Loc-RIB
+// TestCandidateScanNoLocRIBRefuses proves that a daemon with no Loc-RIB
 // says so rather than answer an empty candidate list: the routing view a
-// system RIB must open before `show rib candidates` has a handler is refused,
+// system RIB must open before `show rib` can read its candidate scan is refused,
 // and no lease is left behind for a read to answer from.
-func TestShowRIBCandidatesNoLocRIBRefuses(t *testing.T) {
+func TestCandidateScanNoLocRIBRefuses(t *testing.T) {
 	var authority routeViewAuthority
 	owner := routeViewOwner()
 	_, err := authority.open(context.Background(), owner, nil, rpc.RouteViewOpenInput{})

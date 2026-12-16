@@ -798,15 +798,14 @@ func TestWithholdingAnUnreachableMemberPublishesNothing(t *testing.T) {
 }
 
 // ribEntries reads `show rib` as an operator does, through the JSON the command
-// answers with: the entry type is declared inside the command, so the encoded
-// form is the only shape a test can name.
-func ribEntries(t *testing.T, s *candidateForwardingFixture) []map[string]any {
+// answers with (fixtureShowRIB): the routes envelope and its counters.
+func ribEntries(t *testing.T, s *candidateForwardingFixture) map[string]any {
 	t.Helper()
-	data, err := s.showRIB()
-	if err != nil {
-		t.Fatalf("show rib: %v", err)
+	answer := fixtureShowRIB(t, s)
+	if _, isEnvelope := answer["routes"]; !isEnvelope {
+		t.Fatalf("show rib answered %v, want the routes envelope", answer)
 	}
-	return decodeEntries(t, data)
+	return answer
 }
 
 // ecmpEntries reads `show ecmp-groups` the same way.
@@ -854,14 +853,20 @@ func TestWithheldPrefixKeepsItsGroupInTheRIBViews(t *testing.T) {
 			"withheld from the FIB, not dropped from the RIB", len(groups), pfx)
 	}
 
-	entries := ribEntries(t, s)
-	if len(entries) != 1 {
-		t.Fatalf("show rib reports %+v, want the one prefix the RIB holds", entries)
+	answer := ribEntries(t, s)
+	if answer["prefixes-total"] != float64(1) {
+		t.Fatalf("show rib reports %+v, want the one prefix the RIB holds", answer)
 	}
-	paths, _ := entries[0]["ecmp-paths"].([]any)
-	if len(paths) != 1 {
-		t.Errorf("show rib reports %d equal-cost paths for %s, want the one the second protocol "+
-			"contributes: the RIB view is taking the FIB's permission filter", len(paths), pfx)
+	rows := routesOf(t, answer)
+	if len(rows) != 2 {
+		t.Fatalf("show rib reports %d rows for %s, want the winner's and the one the second protocol "+
+			"contributes: %+v", len(rows), pfx, rows)
+	}
+	for _, row := range rows {
+		if row["selected"] != true || row["ecmp-paths"] != float64(2) {
+			t.Errorf("show rib reports %+v for %s, want a selected member of a two-path group: "+
+				"the RIB view is taking the FIB's permission filter", row, pfx)
+		}
 	}
 }
 
@@ -988,9 +993,9 @@ func TestWithholdingBGPProgramsNoneOfAWholeTable(t *testing.T) {
 	// The surface an operator and a plugin read answers for the whole table,
 	// which is the second half of the deployment: every peer's routes are there
 	// to be served while none of them is programmed.
-	entries := ribEntries(t, s)
-	if len(entries) != len(withheld)+len(kept) {
-		t.Errorf("show rib reports %d prefixes, want the %d the two protocols carry: a withheld "+
-			"table is still the RIB's answer", len(entries), len(withheld)+len(kept))
+	answer := ribEntries(t, s)
+	if answer["prefixes-total"] != float64(len(withheld)+len(kept)) {
+		t.Errorf("show rib reports %v prefixes, want the %d the two protocols carry: a withheld "+
+			"table is still the RIB's answer", answer["prefixes-total"], len(withheld)+len(kept))
 	}
 }
