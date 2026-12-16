@@ -844,8 +844,8 @@ When one word may be the value of several keys, told apart by its form,
 declare `DefaultSelectorChoices` in place of `DefaultSelector`: the keys in the
 order they are tried, each `{Key, Kind}`. The word becomes the value of the
 first choice whose kind accepts it, and a word no choice accepts is refused,
-its fix naming the key a choice's kind says the word belongs to, or else the
-first choice's pipe form. `Kind` empty judges the word by the key's own kind
+its fix the `| limit` form of the key the command's leftover-word redirect
+takes the word as (below), or else the first choice's pipe form. `Kind` empty judges the word by the key's own kind
 from `KeyValues`. A `Kind` of its own, a registered kind narrower than the
 key's, judges the word first, and the key's own kind then judges its answer,
 so the rewritten line passes what the pipe form typed in full passes. This is
@@ -878,6 +878,86 @@ registers.
 <!-- source: pkg/plugin/rpc/command_declarations.go -- DefaultSelectorFirst, validateDefaultSelector, validateSelectorChoices, SelectorChoiceDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, declaredSelector, SelectByFirstAccepting -->
+
+### The leftover-word redirect
+
+A word no choice takes is often the value of another of the command's keys:
+`show bgp rib member-a` names a peer, `show bgp rib 65000` an AS number. The
+command's owner declares which, beside its selector, as an ordered
+leftover-word redirect: each entry (`command.RedirectEntry`) the `limit` key
+the word is the value of, the value kind that recognises the word (looked up
+by name when the word is judged; empty, the key's own kind), and the sentence
+the refusal's why adds. The first entry whose kind takes the word, and whose
+key the command's `limit` declares with a kind that accepts it, decides the
+fix (`show bgp rib | limit peer member-a`). An entry naming no key and only a
+kind marks a mistyped form of the selector's own choices: a word it takes
+stops the search, and the fix shows the choices' forms. Ze reads no value
+kind for this: the order is the owner's, written once.
+
+A compiled-in plugin registers it from `init()` with
+`command.RegisterLeftoverRedirect`, as BGP does for `show bgp rib`. The engine
+records a plugin owner's redirect under the owner's name
+(`PluginCommandDeclaration.LeftoverRedirect`, recorded by
+`RegisterPluginCommandDeclarations` and withdrawn with the owner's other
+declarations), but the Stage 1 `CommandDecl` carries no redirect member yet,
+so an external plugin's choice selector answers a word no choice takes with
+the first choice's pipe form. Every redirect, wherever it comes from, is
+judged by one shape check (`command.ValidateLeftoverRedirect`): each entry
+names a key or a kind, each a lowercase token, and no key twice. Whether each
+key is one of the command's `limit` keys and each kind is registered is
+judged once every registration has run.
+<!-- source: internal/component/command/leftover_redirect.go -- RedirectEntry, RegisterLeftoverRedirect, ValidateLeftoverRedirect, readRedirect -->
+<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- init -->
+
+## Answering for Your Protocol on a Shared Command
+
+A command its owner opens to protocol providers
+(`command.RegisterProviderCommand`) answers for every protocol without naming
+any: the plugin that owns a protocol registers a provider on it, and a line
+that selects the protocol, with `| limit protocol <p>` or with the one word
+`<command> <p>` its selector rewrites to that stage, is answered by that
+provider. No command in the tree is open to providers yet: the examples use
+`show rib` and `bgp`, the command and the protocol it is built for. A provider
+(`command.ProtocolProvider`) declares:
+
+| Field | What it declares |
+|-------|------------------|
+| `Command` | The command path its owner opened |
+| `Protocol` | The protocol, as the redistribution protocol registry names it: a lowercase token of 1 to 64 bytes |
+| `HiddenCommand` | The command a line selecting the protocol is forwarded to |
+| `Keys` | The `limit` keys the provider adds, each with its value kind (`ProviderKey{Key, Kind}`) |
+| `Views` | The views the provider adds, each declared as a command declares its own pipe operations, without keys |
+| `Families` | The address families it answers; a line selecting it is refused a `\| limit family` outside them, and Tab offers only them. None narrows nothing |
+| `Redirect` | Its leftover-word redirect, read on a line that selects it, and, after the command's own, on a line that selects no protocol |
+
+The provider's keys and views join the command's only on a line that selects
+its protocol. On any other line they are refused, naming the protocol that
+owns them, with the line that selects it as the fix (`show rib | limit peer
+edge1` is fixed as `show rib bgp | limit peer edge1`), or, when several
+providers declare the name, the why naming each one's line and the fix
+`show command help "<command>"`, whose answer lists each provider's keys and
+views under its protocol. Tab and help read the same merged set.
+
+A compiled-in plugin registers its provider from `init()` with
+`command.RegisterProtocolProvider`. `command.RegisterPluginProtocolProviders`
+is the entry for a plugin owner, which records the providers under the
+owner's name and refuses the whole batch when one is refused, and
+`command.UnregisterPluginProtocolProviders` withdraws them; the Stage 1
+member that would carry a provider from an external plugin does not exist
+yet. Both entries judge a declaration with the one validator,
+`command.ValidateProtocolProvider` (the paths, the protocol, keys and kinds as
+lowercase tokens, views a command may declare, nothing named twice, the
+redirect's shape), then refuse a second provider of one command and protocol
+(the first keeps it), and a protocol or view named like a child command or a
+view of the command, a view shadowing a pipe alias, or a key the command's
+own `limit` declares; the plugin-owner entry also refuses a command not open
+to providers. A compiled-in registration cannot see what registers after it,
+so the test walk of every registered command judges, once every `init()` has
+run, whether the command is open, the protocol is registered, the hidden
+command exists, each kind is registered, each redirect key is declared, and
+each family is one the kind of the command's `| limit family` key accepts.
+<!-- source: internal/component/command/protocol_provider.go -- ProtocolProvider, ProviderKey, RegisterProviderCommand, RegisterProtocolProvider, RegisterPluginProtocolProviders, UnregisterPluginProtocolProviders, ValidateProtocolProvider -->
+<!-- source: internal/component/command/provider_merge.go -- operationsForProtocol, lineOperations.ownerRefusal, providerOperationEntries -->
 
 ## Complex Responses
 

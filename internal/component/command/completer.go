@@ -7,6 +7,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Suggestion represents a single completion suggestion from the command completer.
@@ -136,6 +138,10 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 	if err != nil {
 		return nil, err
 	}
+	line, err := completionOperations(command, chain)
+	if err != nil {
+		return nil, err
+	}
 	trimmed := strings.TrimSpace(partial)
 	fields := strings.Fields(trimmed)
 	naming := len(fields) > 1 || (len(fields) == 1 && strings.HasSuffix(partial, " "))
@@ -151,12 +157,13 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 			last = typed[len(typed)-1]
 			typed = typed[:len(typed)-1]
 		}
-		return completePipeArg(command, fields[0], typed, last), nil
+		return completePipeArg(command, &line, fields[0], typed, last), nil
 	}
 
-	operations := PipeOperationsForCommand(command)
+	operations := pipeOperationsForLine(command, &line)
 	matched := make([]groupedPipeOperation, 0, len(operations))
-	for _, operation := range operations {
+	for i := range operations {
+		operation := &operations[i]
 		if !strings.HasPrefix(operation.Name, trimmed) {
 			continue
 		}
@@ -164,8 +171,8 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 			continue
 		}
 		matched = append(matched, groupedPipeOperation{
-			entry: operation,
-			group: pipeCompletionGroupForEntry(operation),
+			entry: *operation,
+			group: pipeCompletionGroupForEntry(*operation),
 		})
 	}
 	slices.SortFunc(matched, func(a, b groupedPipeOperation) int {
@@ -176,7 +183,8 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 	})
 
 	completions := make([]Suggestion, len(matched))
-	for i, item := range matched {
+	for i := range matched {
+		item := &matched[i]
 		completions[i] = Suggestion{
 			Text:        item.entry.Name,
 			Description: item.entry.Description,
@@ -187,9 +195,27 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 	return completions, nil
 }
 
+// completionOperations answers the operation set a line of command reads with
+// chain, the stages typed before the one being completed, without its leading
+// pipe: the command's own set, merged with the provider the partition of that
+// line names (partitionPipeChain, operationsForProtocol), so Tab and the
+// partition read one answer. A line the partition refuses names no provider,
+// so it completes over the command's own set. An error is the chain grammar's
+// refusal of chain.
+func completionOperations(command, chain string) (lineOperations, error) {
+	scanned, err := scanChain(chain)
+	if err != nil {
+		return lineOperations{}, err
+	}
+	_, ops := expandPipeChain(command, chainPipeOps(scanned.operations))
+	part := partitionPipeChain(command, ops)
+	return operationsForProtocol(command, part.protocol), nil
+}
+
 // completePipeArg completes the argument of the named operator. typed holds the
 // argument tokens already complete, and last holds the token being typed.
-func completePipeArg(command, opName string, typed []string, last string) []Suggestion {
+// line is the operation set the line reads (completionOperations).
+func completePipeArg(command string, line *lineOperations, opName string, typed []string, last string) []Suggestion {
 	// knownPipeOps is the one list of operator names, so the completer reads
 	// the kind rather than repeating a spelling. An unknown name maps to the
 	// zero kind, which falls through to pipeSubArgs and completePipeKeys.
@@ -222,7 +248,7 @@ func completePipeArg(command, opName string, typed []string, last string) []Sugg
 		return filterSuggestionsByPrefix(subs, last)
 	}
 
-	return completePipeKeys(command, opName, typed, last)
+	return completePipeKeys(line, opName, typed, last)
 }
 
 func completeWhereArg(command string, typed []string, last string) []Suggestion {
@@ -264,30 +290,26 @@ func filterSuggestionsByPrefix(candidates []Suggestion, prefix string) []Suggest
 // a key has been typed, the cursor is in the value position, and the values
 // the key's value kind enumerates are offered (completePipeKeyValue); past the
 // value nothing is offered.
-func completePipeKeys(command, opName string, typed []string, last string) []Suggestion {
+func completePipeKeys(line *lineOperations, opName string, typed []string, last string) []Suggestion {
 	if len(typed) == 1 {
-		return completePipeKeyValue(command, opName, typed[0], last)
+		return completePipeKeyValue(line, opName, typed[0], last)
 	}
 	if len(typed) > 1 {
 		return nil
 	}
-	for _, operation := range PipeOperationsForCommand(command) {
-		if !strings.EqualFold(operation.Name, opName) {
+	operation, declared := line.set.byName[strings.ToLower(opName)]
+	// refuse-by-default: guards completePipeArg -- an operation the line's set does not declare takes no key, so no key is offered.
+	if !declared {
+		return nil
+	}
+	var completions []Suggestion
+	for _, key := range operation.Keys {
+		if !strings.HasPrefix(key, last) {
 			continue
 		}
-		if len(operation.Keys) == 0 {
-			return nil
-		}
-		var completions []Suggestion
-		for _, key := range operation.Keys {
-			if !strings.HasPrefix(key, last) {
-				continue
-			}
-			completions = append(completions, Suggestion{Text: key, Description: "Key", Type: SuggestionValue})
-		}
-		return completions
+		completions = append(completions, Suggestion{Text: key, Description: "Key", Type: SuggestionValue})
 	}
-	return nil
+	return completions
 }
 
 // completePipeKeyValue offers, in the value position of `| <op> <key> `, the
@@ -299,31 +321,42 @@ func completePipeKeys(command, opName string, typed []string, last string) []Sug
 // enumeration reads the registry its check reads, so an offered value is one
 // the check accepts. A key that names no registered kind, or a kind judged by
 // form (no enumeration: an IP prefix, an AS number), offers nothing.
-func completePipeKeyValue(command, opName, key, last string) []Suggestion {
-	for _, operation := range PipeFiltersForCommand(command) {
-		if !strings.EqualFold(operation.Name, opName) {
+//
+// line is the operation set the line reads (completionOperations): a key a
+// selected provider adds completes from the kind that provider declared, and
+// on a line selecting a provider that declares supported families, the
+// `| limit family` key offers those families alone, each one the key's kind
+// accepts (lineOperations.familyRefusal refuses the others).
+func completePipeKeyValue(line *lineOperations, opName, key, last string) []Suggestion {
+	operation, declared := line.set.byName[strings.ToLower(opName)]
+	// refuse-by-default: guards completePipeKeys -- an operation the line's set does not declare has no key whose value could be offered.
+	if !declared {
+		return nil
+	}
+	key = strings.ToLower(key)
+	kind, registered := LookupValueKind(operation.KeyKinds[key])
+	// refuse-by-default: guards completePipeKeys -- an untyped key, or one whose kind this build does not link, has no set of values to offer, so the operator types the value
+	if !registered {
+		return nil
+	}
+	var values []string
+	switch {
+	case line.selected && key == providerFamilyKey && len(line.provider.Families) > 0:
+		values = slices.Clone(line.provider.Families)
+	case kind.Enumerate != nil:
+		values = slices.Clone(kind.Enumerate())
+	default:
+		return nil
+	}
+	slices.Sort(values)
+	var completions []Suggestion
+	for _, value := range values {
+		if !strings.HasPrefix(value, last) {
 			continue
 		}
-		kind, registered := LookupValueKind(operation.KeyKinds[strings.ToLower(key)])
-		// refuse-by-default: guards completePipeKeys -- an untyped key, or one whose kind this build does not link, has no set of values to offer, so the operator types the value
-		if !registered {
-			return nil
-		}
-		if kind.Enumerate == nil {
-			return nil
-		}
-		values := slices.Clone(kind.Enumerate())
-		slices.Sort(values)
-		var completions []Suggestion
-		for _, value := range values {
-			if !strings.HasPrefix(value, last) {
-				continue
-			}
-			completions = append(completions, Suggestion{Text: value, Description: kind.Noun, Type: SuggestionValue})
-		}
-		return completions
+		completions = append(completions, Suggestion{Text: value, Description: kind.Noun, Type: SuggestionValue})
 	}
-	return nil
+	return completions
 }
 
 // completeCommandFields offers the field names the command declared, which is
@@ -466,6 +499,7 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 	var suggestions []Suggestion
 	if len(arguments) == 0 {
 		suggestions = c.matchChildren(current, partial)
+		suggestions = appendSelectorWords(suggestions, words, partial)
 	}
 	if current.ArgumentHints == nil {
 		return suggestions, nil
@@ -490,6 +524,70 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		}
 	}
 	return suggestions, nil
+}
+
+// appendSelectorWords adds to suggestions, on a command its owner opened to
+// protocol providers, the words the one word after it may be besides a child
+// command: each view of the command (commandViews), then each value the
+// kind of one of its default selector's keys enumerates, the protocol choice
+// included, so `show rib <TAB>` offers the protocols. A word already offered
+// is not offered twice. A command not open to providers completes as before
+// providers existed.
+func appendSelectorWords(suggestions []Suggestion, words []string, partial string) []Suggestion {
+	path := normalizeCommand(textbuf.Join(words, " "))
+	// refuse-by-default: guards TreeCompleter.CompleteChecked -- only a command open to providers offers its selector's values here.
+	if !isProviderPath(path) {
+		return suggestions
+	}
+	offer := func(text, description string) {
+		if !strings.HasPrefix(text, partial) {
+			return
+		}
+		if slices.ContainsFunc(suggestions, func(prior Suggestion) bool { return prior.Text == text }) {
+			return
+		}
+		suggestions = append(suggestions, Suggestion{Text: text, Description: description, Type: SuggestionValue})
+	}
+	for _, view := range commandViews(path) {
+		offer(view, "View")
+	}
+	selector, declared := DefaultSelectorForCommand(path)
+	if !declared {
+		return suggestions
+	}
+	keyKinds := limitKeyKinds(path)
+	for _, choice := range selectorChoicesOf(selector) {
+		kindName := choice.Kind
+		if kindName == "" {
+			kindName = keyKinds[choice.Key]
+		}
+		kind, registered := LookupValueKind(kindName)
+		if !registered {
+			continue
+		}
+		if kind.Enumerate == nil {
+			continue
+		}
+		values := slices.Clone(kind.Enumerate())
+		slices.Sort(values)
+		for _, value := range values {
+			offer(value, kind.Noun)
+		}
+	}
+	return suggestions
+}
+
+// selectorChoicesOf answers the choices of selector, each key a word after the
+// command may be the value of: its choices in order, or its one key as a
+// choice judged by the key's type; none for a `| first` selector.
+func selectorChoicesOf(selector DefaultSelector) []SelectorChoice {
+	if choices := selector.Choices(); len(choices) > 0 {
+		return choices
+	}
+	if key, keyed := selector.Key(); keyed {
+		return []SelectorChoice{{Key: key}}
+	}
+	return nil
 }
 
 // Explain returns the long explanation the command the input names declares. It

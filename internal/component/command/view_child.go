@@ -99,9 +99,11 @@ func commandPathRecorded(path string) bool {
 }
 
 // childNamedLikeView answers the refusal of a child command whose last word a
-// view of its parent carries, or nil. Only the parent's own views count, one
-// word above the child: a view a longer or shorter path registers is another
-// command's, and alias-against-alias shadowing stays allowed.
+// view of its parent carries, or a protocol provider registered on its parent
+// uses as its protocol or as one of its views, or nil. Only the parent's own
+// views and providers count, one word above the child: a view a longer or
+// shorter path registers is another command's, and alias-against-alias
+// shadowing stays allowed.
 func childNamedLikeView(path string) *opererr.Error {
 	parent, name, nested := strings.CutLast(path, " ")
 	// refuse-by-default: guards registerCommandPathFor -- a one-word path is a root command with no parent, so no view can be named like it and the path is recorded.
@@ -117,6 +119,9 @@ func childNamedLikeView(path string) *opererr.Error {
 		if _, clash := set.byName[name]; clash {
 			return ViewChildClash(parent, name, ViewPipeAlias)
 		}
+	}
+	if view, named := providerNamedLike(parent, name); named {
+		return ViewChildClash(parent, name, view)
 	}
 	return nil
 }

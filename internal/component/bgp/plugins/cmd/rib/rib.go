@@ -561,7 +561,8 @@ func registerTailJudgment() {
 	// containing it, as on other routers), a prefix that prefix exactly, and
 	// the start of a prefix the prefix text (docs/architecture/api/commands.md,
 	// the 2026-12-12 row). Any other word is refused, its fix typing it for
-	// the key the IP prefix fragment kind says it belongs to.
+	// the key BGP's leftover-word redirect for show bgp rib takes it as
+	// (command.RegisterLeftoverRedirect, internal/component/bgp/plugin).
 	command.RegisterDefaultSelector([]string{cmdRibShow}, command.SelectByFirstAccepting(
 		command.SelectorChoice{Key: limitKeyLongestMatch},
 		command.SelectorChoice{Key: limitKeyExact},

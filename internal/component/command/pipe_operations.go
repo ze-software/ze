@@ -67,6 +67,10 @@ type PipeOperationEntry struct {
 	Description string `json:"description"`
 	// Expansion is the chain an alias stands for, aliases only.
 	Expansion string `json:"expansion,omitempty"`
+	// Protocol names the protocol provider that adds the operation, which a
+	// line reaches only by selecting that protocol (PipeSourceProvider); empty
+	// for every other source.
+	Protocol string `json:"protocol,omitempty"`
 }
 
 // PipeOperationsForCommand answers what may follow a pipe on command, over the
@@ -78,16 +82,38 @@ type PipeOperationEntry struct {
 // PipeOperations instead, because only that join sees a compiled-in plugin's
 // registration.
 //
+// On a command its owner opened to protocol providers, the command's own
+// operations are followed by each provider's, grouped under its protocol,
+// protocols sorted (providerOperationEntries): a line reaches those only by
+// selecting the protocol, so the completer reads pipeOperationsForLine.
+//
 // Safe for concurrent use: every registry it reads takes its own lock.
 func PipeOperationsForCommand(command string) []PipeOperationEntry {
+	entries := PipeOperations(declaredOperationsFor(command, PipeFiltersForCommand(command)))
+	return append(entries, providerOperationEntries(command)...)
+}
+
+// pipeOperationsForLine answers what may follow a pipe on a line of command
+// that reads line (readLineOperations): the generics, then the command's own
+// operations merged with those of the provider the line selects. Tab reads it,
+// so it never offers an operation the partition refuses on that line.
+//
+// Safe for concurrent use.
+func pipeOperationsForLine(command string, line *lineOperations) []PipeOperationEntry {
+	return PipeOperations(declaredOperationsFor(command, line.filters()))
+}
+
+// declaredOperationsFor answers what command declares, with operations as its
+// own pipe operations.
+func declaredOperationsFor(command string, operations []PipeFilter) Declared {
 	shape, shapeDeclared := ShapeForCommand(command)
-	return PipeOperations(Declared{
+	return Declared{
 		Shape:         shape,
 		ShapeDeclared: shapeDeclared,
 		AddressFields: AddressFieldsForCommand(command),
 		Aliases:       AliasesForCommand(command),
-		Operations:    PipeFiltersForCommand(command),
-	})
+		Operations:    operations,
+	}
 }
 
 // PipeOperations answers what may follow a pipe on a command that declares

@@ -10,7 +10,7 @@
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included | Rewriting the command line to carry a pipe as an argument; refusing a pipe a command declares; a subcommand for scope or presentation | plan/records/audit-command-pipe-vs-subcommand.md, plan/records/audit-presentation-pipes.md | 2026-08-21 |
-| A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's. The output format, paging, `save` and `log` only shape or deliver the answer, so a command never replaces them | Describing a pipe as only a filter; a pipe operation that changes what the command does; refusing a pipe operation because it adds to the answer or sends it elsewhere; limiting the operations a command may replace to a fixed list of names; a replacement whose answer has another data format than the generic's; a command replacing the output format, paging, `save` or `log` | 69944ce197, a3e50d5b37, 938a56772d, 2e8d9c853b | 2026-11-30 |
+| A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's. The output format, paging, `save` and `log` only shape or deliver the answer, so a command never replaces them. One stage does more on a command its owner opens to protocol providers (`show rib`): there `\| limit protocol <p>`, typed or written as the one word `show rib <p>`, hands the whole query to the provider the plugin that owns protocol `<p>` registered, and that provider's own `\| limit` keys and views join the command's on that line and no other, so every stage of the line travels to the provider, which answers with the command's data format. Each provider is registered by its own plugin, keyed by the command and the protocol, and the command names no protocol. Thomas approved this design on 2026-12-13 (`show rib <p>` as the shorthand of `show rib \| limit protocol <p>`, one provider registered by each protocol's plugin); this amendment is the main session's wording of that approval, not his words | Describing a pipe as only a filter; a pipe operation that changes what the command does, the provider hand-off of `\| limit protocol <p>` on a command opened to providers excepted; refusing a pipe operation because it adds to the answer or sends it elsewhere; limiting the operations a command may replace to a fixed list of names; a replacement whose answer has another data format than the generic's; a command replacing the output format, paging, `save` or `log`; a provider's keys or views reaching a line that does not select its protocol; a provider answering with another data format than the command's; a command that names the protocols it serves instead of reading the registered providers | 69944ce197, a3e50d5b37, 938a56772d, 2e8d9c853b | 2026-11-30 |
 | When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist the marker, restart, reboot and full-store restore report the error and keep the running daemon and peers. A rejected restore discards its unaccepted snapshot. | A successful acknowledgement or a teardown after marker publication failed | plan/records/ruling-bgp-graceful-restart-marker.md | 2026-12-01 |
 | In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above and each nested list full-width below under its key heading, and a list holding a single object renders vertically as key-value rows instead of horizontal columns; structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) keep their data shape unchanged | Nesting a sibling list inside the right-hand value column of a key-value record; rendering a single-object list as horizontal columns in `\| text` or `\| table`; changing structured JSON, YAML, NDJSON, or raw payloads to achieve the layout | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
 | `show bgp peer` and `show bgp family` are retired into `show bgp` (`\| limit peer <sel>`, `\| limit family <afi/safi>`, `\| peers`), so BGP peer `capabilities` and `statistics` views live on `show bgp` alone (reachable through `\| capabilities` / `\| get capabilities` and `\| statistics` / `\| get statistics`), while `RegisterChildBoundary` continues to confine `show bgp`'s declared pipes away from sibling `show bgp *` subjects | Subcommands `show bgp peer`, `show bgp family`, `show bgp peer <sel> capabilities`, or `show bgp peer <sel> statistics`; leaking `show bgp`'s declared pipe filters to unrelated `show bgp *` children | plan/records/ruling-cli-table-layout-and-single-row.md, plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-08 |
@@ -3388,6 +3388,24 @@ dispatcher (`command.ReadDispatchLine`, `command.CanonicalLine`,
 for a client process or the offline editor) resolves the command from the
 paths its process recorded and the model declares (`dispatchedCommand`),
 which knows literal paths only and no alias.
+
+The reader keeps the stages in the order the operator typed them, with one
+exception. On a command its owner opened to protocol providers
+(`RegisterProviderCommand`), a `| limit protocol <p>` stage typed after other
+`| limit` stages is moved first among the stages, and the moved line is read
+again (`protocolFirstLine`): `show rib | limit family ipv4/unicast | limit
+protocol bgp` reads as `show rib | limit protocol bgp | limit family
+ipv4/unicast`, the line `show rib bgp | limit family ipv4/unicast` rewrites to.
+Every `| limit` stage narrows the command's data before any view, so the move
+changes no answer; it gives authorization one prefix to match, whatever order
+the `| limit` stages were typed in. The stage moves only past `| limit` stages:
+one typed after a view or another operation is left for the late-operation
+refusal, and a line naming two protocols for the two-protocols refusal. So the
+line `CanonicalLine` answers is the line as typed, byte for byte, only when
+nothing rewrote or moved it; on a command no owner opened, nothing moves. The
+moved line already holds its protocol stage first, so reading it again moves
+nothing.
+<!-- source: internal/component/command/provider_merge.go -- protocolFirstLine -->
 <!-- source: internal/component/command/dispatch_line.go -- ReadDispatchLine, ReadDispatchLineWith, CommandResolver, DispatchLine -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
 <!-- source: internal/component/command/tail_judgment.go -- CanonicalLine, canonicalLineWith, judgeCommandTail, judgeTail, judgeDeclaredLimits, dispatchedCommand -->
@@ -3807,6 +3825,35 @@ route then invokes the handler only with the tokens of the value it got.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTail, leftoverWords, guardAnswers, loneKeywordValue, selectorStage, leftoverRefusal, writeLeftoverWords, keywordOnlyTaker, commandViews -->
 <!-- source: internal/component/command/dispatch_line.go -- CommandResolution -->
 <!-- source: internal/component/command/modifier_claims.go -- ModifierClaimsOf, ModifierClaims.claimAt -->
+
+A command whose default selector has several choices
+(`SelectByFirstAccepting`) refuses a lone word no choice takes with the fix
+its owner registered: an ordered leftover-word redirect beside the selector
+(`RegisterLeftoverRedirect`, or `PluginCommandDeclaration.LeftoverRedirect`
+for a plugin owner), each entry the `| limit` key the word is the value of,
+the value kind that recognises it, looked up by name when the word is judged,
+and the sentence the why adds. The first entry whose kind takes the word, and
+whose key the line's operation set declares with a type that accepts it,
+decides the fix (`show bgp rib member-a` gets `show bgp rib | limit peer
+member-a`, `show bgp rib 65000` gets `show bgp rib | limit asn 65000`); an
+entry naming no key stops the search and the fix shows the selector's forms
+(`show bgp rib 256.` gets `show bgp rib | limit longest-match 192.0.2.1`). No
+value kind's `Belongs` is read for this fix. On a command open to protocol
+providers the redirects are read in one order:
+
+| Line | Read, in order (the first that takes the word decides) | Fix |
+|------|--------------------------------------------------------|-----|
+| `<command> <word>`, no provider selected | the command's own redirect; then each provider's redirect, protocols sorted | `<command> \| limit <key> <value>`; one provider: `<command> <p> \| limit <key> <value>`; several: the why names each provider's line, protocols sorted, and the one fix is `show command help "<command>"` |
+| `<command> <p> <word>`, the first word selected provider `<p>` | a view of the merged set (the command's own or `<p>`'s); the command's own selector choices, the protocol choice excepted; the command's own redirect; `<p>`'s redirect | `<command> <p> \| <view>`, else `<command> <p> \| limit <key> <value>`, else the selector's usage after `<command> <p>` |
+
+A word typed after `<command> <p>` is a second word after the command, so it
+is refused and never run, whatever it names: `show rib bgp received` is fixed
+as `show rib bgp | received`. A provider with no redirect, or whose redirect
+takes the word with an entry naming no key, gives no candidate line.
+<!-- source: internal/component/command/leftover_redirect.go -- readRedirect, writeRedirectFix, providerRedirects, providerWordRefusal -->
+<!-- source: internal/component/command/tail_judgment.go -- writeChoiceFix -->
+<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- checkMistypedIPForm -->
+
 <!-- source: internal/component/command/local_data.go -- modelRouteOperations --> A route that holds no definitions of its own judges against the
 model through `command.ValidateModelArgs`. The daemon builds those definitions
 once at startup, with the modifier-group claims and the declared command paths
@@ -4717,13 +4764,15 @@ modes and canonical examples belong to one command and never inherit.
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command '\|' json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 | `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command '\|' json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
 
-Two more registries hold what the dispatcher reads to judge the words typed
+Four more registries hold what the dispatcher reads to judge the words typed
 after a command, each by exact path, never inherited:
 
 | Registry | Declares | Read by |
 |----------|----------|---------|
 | `RegisterDefaultSelector` | what one word after the command stands for: `SelectByKey(<key>)`, the value of one of its `\| limit` keys, `SelectByFirstAccepting(<choices>...)`, the value of the first of two or more keys whose kind (the choice's own kind, else the key's) accepts the word, a word no choice accepts refused, or `SelectFirst()`, the count of `\| first <n>`. A second, different selector for one command panics | `DefaultSelectorForCommand` |
 | `RegisterValueKind` | a value kind: its check (accepted with a canonical value, unknown, malformed, and with a refusal the reason its producer gave, or none: a number past its range, a prefix whose host bits are set and the network that holds it, an end anchor out of place; a reason for a malformed value never holds the value as typed), noun, plural, example, form sentence, optional enumeration, and an optional `Belongs` that names, for a refused value, another key of the same operation the value is a value of (a direction typed as a monitor's `\| limit event`), or no key and a sentence that explains the refusal better than the kind's own why (`both` typed as a monitor's `\| limit event`). `PipeFilter.KeyKinds` (and a plugin's `key-values`) names a key's kind. This package registers `name`, `unsigned-id`, `ip-address`, `ip-address-no-zone`, `prefix-or-address` and `boolean`; every other kind is registered by its owner | `JudgeKeyValue` for `\| <op> <key> <value>`, and the default selector's word (`KindRefusal.Why`, which the leftover-word refusal reads). A refusal reads `unknown <noun> <value>` or `invalid <noun> in \| <op> <key>` (the second for an empty value too, which leaves nothing to echo), its why the reason the check gave when it gave one (`show bgp rib \| limit exact 10.0.0.1/8` is told its host bits are set and that 10.0.0.0/8 holds it), else the sorted enumeration (`KindWhy`) or the form sentence (a kind that declares both gives the form sentence for a malformed value and the enumeration for an unknown one, so `monitor event \| limit event "update, !keepalive"` is told the form an event selection takes), its fix the command, the pipe typed before, the key and the example. When `Belongs` names a key the operation declares and that key's kind accepts the value, the why is the sentence `Belongs` gives and the fix types the value for that key (`monitor event \| limit event sent` is fixed as `monitor event \| limit direction sent`). When `Belongs` names no key and gives a sentence, the why is that sentence and the fix is the command and the pipe typed before alone (`monitor bgp \| limit event both` is told that a stream with no `\| limit direction` already carries both directions, and fixed as `monitor bgp`). A key naming a kind no package registered refuses its value, naming the kind; a key naming no kind is not judged until every owner types its keys |
+| `RegisterLeftoverRedirect` | a command's ordered leftover-word redirect, beside its default selector: `RedirectEntry` values, each the `\| limit` key a word left over after the command is the value of (or none, for a mistyped form of the selector's own choices), the value kind that recognises the word (or none, the key's own type), and the sentence the refusal's why gives. `ValidateLeftoverRedirect` judges its shape on its own (each entry a key or a kind, keys and kinds lowercase tokens, no key named twice), for a compiled-in owner (a BUG panic) and a plugin owner alike; a plugin owner declares it in `PluginCommandDeclaration.LeftoverRedirect`, recorded under its name by `RegisterPluginCommandDeclarations` and withdrawn by `UnregisterPluginCommandDeclarations`. Whether each key is one of the command's `\| limit` keys and each kind is registered is judged by the registry walk (`TestProtocolProvidersWellFormed`) | `LeftoverRedirectForCommand` |
+| `RegisterProviderCommand`, `RegisterProtocolProvider` | the first opens a command to protocol providers, from its owner's `init()`; the second registers one protocol's provider on such a command, keyed by `(command, protocol)`: its hidden command, the `\| limit` keys (each with its value kind) and views it adds, the address families it answers, and its leftover-word redirect. The provider's keys and views are never written into the command's own operation set. `ValidateProtocolProvider` judges a declaration on its own (paths named, a protocol of 1 to 64 bytes as a lowercase token, keys, kinds and views a command may declare, nothing named twice, the redirect's shape); the registry then refuses a second provider of one `(command, protocol)` (the first keeps it), and a protocol or view named like a child command or a view of the command, a view shadowing a pipe alias, a key the command's own `\| limit` declares, each as an operator error, a BUG panic in-tree. `RegisterPluginProtocolProviders` is the plugin-owner entry: it also refuses a command not open to providers, records nothing of a refused batch, and `UnregisterPluginProtocolProviders` withdraws the owner's providers. A child command recorded after a provider and named like its protocol or a view is refused by the view-named-like-a-child check. What `init()` order hides from a compiled-in registration (a command not open, a clash with what registers later), a protocol `redistevents` does not name, a hidden command that is no recorded command path, an unregistered kind, a redirect key neither the command nor the provider declares, and a supported family the kind of the command's `\| limit family` key refuses are judged by the registry walk (`TestProtocolProvidersWellFormed`) | `ProtocolProviderFor`, `ProtocolProviders`, `IsProviderCommand`, `ProviderCommands` |
 
 A plugin declares the first through `commands[].default-selector` (one
 key or `first`) or `commands[].default-selector-choices` (the choices form,
@@ -4801,11 +4850,35 @@ typed after it with the command's help as the fix.
 <!-- source: internal/plugins/help/register.go -- flagsHelpCommand -->
 <!-- source: internal/plugins/support/register.go -- init -->
 <!-- source: internal/component/command/command_scope.go -- RegisterDefaultSelector, DefaultSelectorForCommand -->
+<!-- source: internal/component/command/leftover_redirect.go -- RedirectEntry, RegisterLeftoverRedirect, LeftoverRedirectForCommand, ValidateLeftoverRedirect -->
+<!-- source: internal/component/command/protocol_provider.go -- ProtocolProvider, RegisterProviderCommand, RegisterProtocolProvider, RegisterPluginProtocolProviders, UnregisterPluginProtocolProviders, ValidateProtocolProvider, ProtocolProviderFor, ProtocolProviders -->
 <!-- source: internal/component/command/value_kind.go -- ValueCheck, RegisterValueKind, LookupValueKind, JudgeKeyValue, KindWhy, KindRefusal -->
 <!-- source: internal/component/command/registry/flags.go -- FlagSpec, FlagSpec.TakesValue, RegisterCommandFlags, CommandFlag -->
 <!-- source: internal/component/command/invocation_flags.go -- declaredFlag, RefuseUndeclaredFlags, helpFlags, firstUndeclaredFlag, restOfLineAt -->
 <!-- source: internal/component/command/tail_judgment.go -- tailArguments -->
 <!-- source: internal/component/command/value_kind_generic.go -- checkName, checkUnsignedID, checkIPAddress, checkIPAddressNoZone, checkPrefixOrAddress, checkBoolean -->
+
+A line of a command open to providers reads one operation set: the command's
+own, merged with the keys (and their kinds) and the views of the provider the
+line selects, by `| limit protocol <p>` typed or by the one word the default
+selector rewrites to it (`show rib bgp`). The partition, the `| limit` value
+judgment, Tab and `show command help` all read that one answer, so none of
+them reads the command's set by its path where a provider can apply; a
+command no owner opened reads its own set exactly as before. On a line that
+selects no provider, or another one, a key or view only some provider declares
+is refused naming its owner: with one owner the fix is the operator's line with
+that protocol selected (`show rib | limit peer edge1` -> `show rib bgp | limit
+peer edge1`); with several, the why names each owner's line, protocols sorted,
+and the one fix is `show command help "<command>"`. A line naming two protocols,
+one of which a provider answers for, is refused the same way, since one
+provider answers a line. A provider that declares supported families narrows
+`| limit family` to them: a family the key's own kind accepts but the provider
+does not answer is refused, and Tab offers only the supported families. The
+partition names the selected provider and its hidden command
+(`DispatchLine.Provider`) for the dispatcher to forward to. Help lists, after
+the command's own operations, each provider's `| limit` keys and views under
+its protocol (`PipeOperationEntry.Protocol`, source `provider`).
+<!-- source: internal/component/command/provider_merge.go -- operationsForProtocol, readLineOperations, lineProtocols, typedProtocol, twoProtocolsRefusal, lineOperations.ownerRefusal, lineOperations.familyRefusal, providerOperationEntries -->
 
 One implementation resolves all five prefix-inheriting registries:
 `commandRegistry[T]` in `column_order.go`. The sixth (`failureRegistry`, on

@@ -173,16 +173,16 @@ func agreementChain(generic PipeOperator) string {
 
 func byOperationName(entries []PipeOperationEntry) map[string]PipeOperationEntry {
 	byName := make(map[string]PipeOperationEntry, len(entries))
-	for _, entry := range entries {
-		byName[entry.Name] = entry
+	for i := range entries {
+		byName[entries[i].Name] = entries[i]
 	}
 	return byName
 }
 
 func countNamed(entries []PipeOperationEntry, name string) int {
 	n := 0
-	for _, entry := range entries {
-		if entry.Name == name {
+	for i := range entries {
+		if entries[i].Name == name {
 			n++
 		}
 	}

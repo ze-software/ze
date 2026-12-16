@@ -198,12 +198,25 @@ const (
 // sentence; the fix is fixHead, then the operation, the key and the kind's
 // example.
 //
+// It judges a line that selects no protocol provider; judgeKeyValue judges
+// one of a line that does, by the operation set that line reads.
+//
 // Safe for concurrent use.
 func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyValueVerdict, *opererr.Error) {
-	set, found := lookupPipeFilters(command)
-	if !found {
+	line := operationsForProtocol(command, "")
+	return judgeKeyValue(&line, command, fixHead, operation, key, value)
+}
+
+// judgeKeyValue is JudgeKeyValue over line, the operation set the line reads
+// (operationsForProtocol): a key a selected provider adds is judged by the
+// kind that provider declared, and a `| limit family` value the key's kind
+// accepts is refused when the provider's supported families do not hold it
+// (lineOperations.familyRefusal).
+func judgeKeyValue(line *lineOperations, command, fixHead, operation, key, value string) (string, KeyValueVerdict, *opererr.Error) {
+	if !line.found {
 		return "", KeyValueUndeclared, nil
 	}
+	set := line.set
 	filter, declared := set.byName[strings.ToLower(operation)]
 	if !declared {
 		return "", KeyValueUndeclared, nil
@@ -222,6 +235,9 @@ func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyV
 	}
 	canonical, verdict, reason := kind.Check(value)
 	if verdict == ValueAccepted {
+		if narrowed := line.familyRefusal(fixHead, key, canonical); narrowed != nil {
+			return "", KeyValueRefused, narrowed
+		}
 		return canonical, KeyValueAccepted, nil
 	}
 	refusal := kindRefusal(kind, verdict, reason, fixHead, filter.Name, key, value)
@@ -420,21 +436,21 @@ func refuseByKind(kindName, value string) KindRefusal {
 
 // judgeByKind runs the check of the kind key names on command's keyed operation
 // over value, answering the canonical value and true only when that kind is
-// registered and accepts it, and the reason the check gave when it refused.
-// A key that names no kind, or a kind no package registered, accepts no word,
-// so no word is taken as a key's value or copied into a fix unchecked.
-func judgeByKind(keyKinds map[string]string, key, value string) (canonical, reason string, accepted bool) {
+// registered and accepts it. A key that names no kind, or a kind no package
+// registered, accepts no word, so no word is taken as a key's value or copied
+// into a fix unchecked (readRedirect).
+func judgeByKind(keyKinds map[string]string, key, value string) (canonical string, accepted bool) {
 	kindName := keyKinds[key]
 	if kindName == "" {
-		return "", "", false
+		return "", false
 	}
 	kind, registered := LookupValueKind(kindName)
 	if !registered {
-		return "", "", false
+		return "", false
 	}
-	canonical, verdict, reason := kind.Check(value)
+	canonical, verdict, _ := kind.Check(value)
 	if verdict != ValueAccepted {
-		return "", reason, false
+		return "", false
 	}
-	return canonical, "", true
+	return canonical, true
 }

@@ -62,9 +62,13 @@ type tailVerdict struct {
 // "The dispatcher takes the line with its pipe chain", a view word or a
 // default-selector value rewritten into the pipe form, and the value of each
 // `| limit <key> <value>` the command declares replaced by the canonical
-// value its key's kind answers. A line nothing rewrote is answered unchanged,
-// byte for byte. A refused word or value answers the operator error and no
-// line.
+// value its key's kind answers. On a command its owner opened to protocol
+// providers, a `| limit protocol <p>` stage typed after other `| limit` stages
+// is moved first among the stages (protocolFirstLine): `show rib | limit
+// family ipv4/unicast | limit protocol bgp` answers `show rib | limit protocol
+// bgp | limit family ipv4/unicast`. A line nothing rewrote or moved is
+// answered unchanged, byte for byte. A refused word or value answers the
+// operator error and no line.
 //
 // It reads the line as the dispatcher does (readDispatchLine), so the
 // `| limit` operations it judges are the ones the partition hands the
@@ -195,6 +199,17 @@ func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed 
 	var chain [][]string
 	cursor := 0
 	empties := line.part.emptyValues
+	// A line the partition handed no operation and no empty value holds no
+	// `| limit` value to judge: answered before any registry is read, so an
+	// unpiped line pays no lookup here.
+	if len(line.part.declared) == 0 {
+		if len(empties) == 0 {
+			return line.text, false, nil
+		}
+	}
+	// The set the line reads, its selected provider's keys and families
+	// included, judges every `| limit` value (operationsForProtocol).
+	operations := operationsForProtocol(path, line.part.protocol)
 	for declaredAt, operation := range line.part.declared {
 		for len(empties) > 0 && empties[0].declaredBefore == declaredAt {
 			if refusal := judgeEmptyLimitValue(path, line.chain, empties[0].operation); refusal != nil {
@@ -219,7 +234,7 @@ func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed 
 		for _, typed := range line.chain[:before] {
 			writePipeStage(&fixHead, typed)
 		}
-		canonical, verdict, refusal := JudgeKeyValue(path, fixHead.String(), operation.Name, key, value)
+		canonical, verdict, refusal := judgeKeyValue(&operations, path, fixHead.String(), operation.Name, key, value)
 		switch verdict {
 		case KeyValueRefused:
 			return "", false, refusal
@@ -685,6 +700,12 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	if guardAnswers(line, hasSelector) {
 		return tailJudgment{kept: tail}, nil
 	}
+	// A word typed after `<command> <p>` on a command open to providers is a
+	// second word after the command: never run, refused with the fix of the
+	// leftover-word redirect read on the line of <p>.
+	if protocol, selected := providerLeftover(path, line); selected {
+		return tailJudgment{}, providerWordRefusal(path, line, selector, protocol)
+	}
 	var refused []KindRefusal
 	if hasSelector && len(leftover) == 1 {
 		stage, refusedBySelector, accepted := selectorStage(path, selector, leftover[0])
@@ -1088,43 +1109,6 @@ func choiceStage(path string, choices []SelectorChoice, word string) (stage []st
 	return nil, refused, false
 }
 
-// choiceRedirect answers the `| limit` key a word no choice took was most
-// likely meant for: the key the first choice kind's Belongs names for the word
-// (the choice's own kind, or the key's type when it names none), when the
-// command's `| limit` declares that key and the key's type accepts the word.
-// It answers the canonical value and Belongs' sentence with it, and false when
-// no choice kind names such a key.
-func choiceRedirect(path string, choices []SelectorChoice, word string) (key, canonical, why string, found bool) {
-	keyKinds := limitKeyKinds(path)
-	keys := limitKeys(path)
-	for _, choice := range choices {
-		kindName := choice.Kind
-		if kindName == "" {
-			kindName = keyKinds[choice.Key]
-		}
-		kind, registered := LookupValueKind(kindName)
-		if !registered {
-			continue
-		}
-		if kind.Belongs == nil {
-			continue
-		}
-		other, sentence := kind.Belongs(word)
-		if other == "" {
-			continue
-		}
-		if !slices.Contains(keys, other) {
-			continue
-		}
-		value, _, accepted := judgeByKind(keyKinds, other, word)
-		if !accepted {
-			continue
-		}
-		return other, value, sentence, true
-	}
-	return "", "", "", false
-}
-
 // leftoverRefusal refuses the words left over after path's grammar. The
 // problem quotes the line as the operator typed it, every word of it: the
 // words an open leaf took stay in the quote, so it never names a line nobody
@@ -1143,16 +1127,13 @@ func choiceRedirect(path string, choices []SelectorChoice, word string) (key, ca
 // keywords, followed by the suggested pipe where one applies. When exactly
 // one keyword-only leaf takes a lone word (keywordOnlyTaker), the fix types
 // the word after its keyword. When a SelectByFirstAccepting selector refuses
-// a lone word, the fix types it for the key a choice kind says it belongs to
-// after that key's type accepts it (writeChoiceFix).
+// a lone word, the fix types it for the key a registered redirect takes it as,
+// read in the one order of the leftover-word redirect (writeChoiceFix); when
+// several protocol providers' redirects take it, the why names the line of
+// each and the fix is the command's help.
 func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, hasSelector bool, refused []KindRefusal) *opererr.Error {
 	var typed textbuf.Buffer
-	for _, word := range slices.Concat(line.head, line.tail) {
-		if typed.Len() > 0 {
-			typed.Byte(' ')
-		}
-		typed.Str(echoValue(word))
-	}
+	writeTypedLine(&typed, line)
 	// A line with one reading in which a bare word is the value of a
 	// keyword-only leaf, whose keyword the line does not hold, holds that value
 	// typed without its keyword (`clear bgp rib out * ipv4/unicast`, or `clear
@@ -1246,7 +1227,9 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 	case hasSelector && keyed:
 		writeLimitUsage(&fix, path, key)
 	case hasSelector && len(selector.Choices()) > 0:
-		writeChoiceFix(&fix, &why, path, selector.Choices(), line.leftover)
+		if writeChoiceFix(&fix, &why, path, selector.Choices(), line.leftover) {
+			return opererr.New(problem.String(), why.String(), commandHelpFix(path))
+		}
 	case len(keys) > 0:
 		writeLimitUsage(&fix, path, keys[0])
 	case len(views) > 0:
@@ -1490,22 +1473,24 @@ func writeLimitUsage(fix *textbuf.Buffer, path, key string) {
 }
 
 // writeChoiceFix writes the fix of a word no choice of a SelectByFirstAccepting
-// selector took: the word typed for the key it was most likely meant for
-// (choiceRedirect), with that key's sentence added to why, so `show bgp rib
+// selector took: the word typed for the key a registered redirect takes it as
+// (writeRedirectFix), with that entry's sentence added to why, so `show bgp rib
 // edge1` is fixed by `show bgp rib | limit peer edge1`; else, and for two or
-// more words, the usage form of the first choice's key.
-func writeChoiceFix(fix, why *textbuf.Buffer, path string, choices []SelectorChoice, leftover []string) {
+// more words, the usage form of the first choice's key. It answers true when
+// several protocol providers' redirects take the word: why then names the line
+// of each, and the refusal's one fix is the command's help (C-2).
+func writeChoiceFix(fix, why *textbuf.Buffer, path string, choices []SelectorChoice, leftover []string) (helpFix bool) {
 	if len(leftover) == 1 {
-		if key, value, sentence, found := choiceRedirect(path, choices, leftover[0]); found {
-			if sentence != "" {
-				why.Str("; ").Str(sentence)
-			}
-			fix.Str(" | ").Str(pipeNameLimit).Byte(' ').Str(key).Byte(' ')
-			WriteInvocationValue(fix, value)
-			return
+		written, several := writeRedirectFix(fix, why, path, leftover[0])
+		if several {
+			return true
+		}
+		if written {
+			return false
 		}
 	}
 	writeLimitUsage(fix, path, choices[0].Key)
+	return false
 }
 
 // limitKeys answers the keys of path's `| limit` operation, or nil.

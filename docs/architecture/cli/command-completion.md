@@ -97,6 +97,24 @@ Each field carries what the command's node declares, and nothing is filled
 from a plugin.
 <!-- source: internal/component/command/node.go -- CommandEntry -->
 
+### A command open to protocol providers
+
+On a command whose owner opened it to protocol providers, Tab after a pipe
+reads the operation set the line typed so far reads, the one answer the
+partition reads (`docs/architecture/api/commands.md`, "Per-command
+declarations"): the command's own keys and views with no provider selected,
+those plus the selected provider's when the line selects one (`show rib bgp |
+limit <TAB>` and `show rib | limit protocol bgp | limit <TAB>` alike), and in
+the value position of `| limit family` only the selected provider's supported
+families when it declares some. Tab offers a provider's key or view only on
+a line that selects that provider, so it never offers one the partition would
+refuse as another protocol's; a line the partition refuses as a whole (two
+protocols, say) selects no provider and completes over the command's own set.
+After the bare command, Tab offers its child commands,
+its views and the values its default selector's kinds enumerate, the
+protocols included. A command no owner opened completes as before.
+<!-- source: internal/component/command/completer.go -- completionOperations, completePipeKeyValue, appendSelectorWords -->
+
 ## What Tab and `?` reveal
 
 The browser's authenticated `/cli/complete` endpoint uses the same command

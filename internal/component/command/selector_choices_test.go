@@ -1,5 +1,6 @@
 // Detail: command_scope.go -- SelectByFirstAccepting, the default selector of several keys
-// Detail: tail_judgment.go -- choiceStage, choiceRedirect, writeChoiceFix
+// Detail: tail_judgment.go -- choiceStage, writeChoiceFix
+// Detail: leftover_redirect.go -- the registered redirect the refusal's fix reads
 
 package command
 
@@ -10,9 +11,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// pairRedirect is the leftover-word redirect of the choices fixture: a pair of
+// any first word, which the x pair choice refused, is the value of the `pair`
+// key, judged by that key's own type (test-pair), and any other word of none.
+var pairRedirect = []RedirectEntry{{Key: "pair", Why: "A pair of any first word is typed after | limit pair"}}
+
 // testNarrowPairKind is a synthetic choice kind narrower than test-pair: a
-// pair whose first word is x, answered lowercased. A pair it refuses belongs
-// to the `pair` key, and any other word to none.
+// pair whose first word is x, answered lowercased.
 func testNarrowPairKind() ValueKind {
 	return ValueKind{
 		Name: "test-narrow-pair", Noun: "x pair", Plural: "x pairs", Example: "x/b",
@@ -24,25 +29,22 @@ func testNarrowPairKind() ValueKind {
 			}
 			return lowered, ValueAccepted, ""
 		},
-		Belongs: func(value string) (string, string) {
-			if strings.Contains(value, "/") {
-				return "pair", "A pair of any first word is typed after | limit pair"
-			}
-			return "", ""
-		},
 	}
 }
 
 // choicesFixture declares on `show tailtest` the selector of two choices: the
-// color key by its own type, then the pair key judged by test-narrow-pair.
+// color key by its own type, then the pair key judged by test-narrow-pair,
+// and beside it the leftover-word redirect pairRedirect.
 func choicesFixture(t *testing.T) {
 	t.Helper()
 	tailFixture(t)
+	t.Cleanup(leftoverRedirectRegistry.emptyForTest())
 	registerValueKindForTest(t, testNarrowPairKind())
 	RegisterDefaultSelector([]string{tailCommand}, SelectByFirstAccepting(
 		SelectorChoice{Key: "color"},
 		SelectorChoice{Key: "pair", Kind: "test-narrow-pair"},
 	))
+	RegisterLeftoverRedirect([]string{tailCommand}, pairRedirect...)
 }
 
 // TestCanonicalLineFirstAcceptingChoice asks whether one word after a command
@@ -64,8 +66,9 @@ func TestCanonicalLineFirstAcceptingChoice(t *testing.T) {
 }
 
 // TestCanonicalLineChoiceRefusalNamesTheMeantKey asks whether a word no choice
-// accepts is refused with the key a choice kind's Belongs names, typed with the
-// word, and with the usage form of the first choice when no kind names one.
+// accepts is refused with the key the command's registered redirect takes it
+// as, typed with the word, and with the usage form of the first choice when no
+// entry takes it.
 //
 // VALIDATES: `show bgp rib member-a` fixed by `| limit peer member-a`.
 // PREVENTS: a refusal that names no key, or a fix that copies a word the named
@@ -79,7 +82,7 @@ func TestCanonicalLineChoiceRefusalNamesTheMeantKey(t *testing.T) {
 		t.Errorf("fix = %q, want the word typed after the key its kind names", refusal.Fix())
 	}
 	if !strings.Contains(refusal.Why(), "A pair of any first word is typed after | limit pair") {
-		t.Errorf("why = %q, want the Belongs sentence", refusal.Why())
+		t.Errorf("why = %q, want the redirect entry's sentence", refusal.Why())
 	}
 	if !strings.Contains(refusal.Why(), "Registered colors are green, red") {
 		t.Errorf("why = %q, want what the color choice expected", refusal.Why())
@@ -156,7 +159,7 @@ const tailExternalCommand = "show tailext"
 //
 // VALIDATES: the first choice whose kind accepts the word takes it, in the
 // declared order and the canonical spelling; a word no choice takes is refused
-// with the fix of the key a choice kind names, or the first choice's pipe
+// with the fix of the key its registered redirect takes it as, or the first choice's pipe
 // form; the plugin's withdrawal takes the selector back.
 // PREVENTS: an external plugin unable to declare what an in-process owner
 // declares, or its choices reaching the dispatcher reordered or as one key.
@@ -193,7 +196,12 @@ func TestExternalDeclaredChoicesSelector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register pipes: %v", err)
 	}
-	if err := RegisterPluginCommandDeclarations(owner, PluginCommandDeclarationsFromDecls(commands)); err != nil {
+	// The Stage 1 member that carries a command's redirect is child 2's
+	// (spec-show-rib-2-plugin-declaration); the owner-keyed declaration it
+	// fills is recorded here as plugin startup will record it.
+	declared := PluginCommandDeclarationsFromDecls(commands)
+	declared[0].LeftoverRedirect = pairRedirect
+	if err := RegisterPluginCommandDeclarations(owner, declared); err != nil {
 		t.Fatalf("register declarations: %v", err)
 	}
 

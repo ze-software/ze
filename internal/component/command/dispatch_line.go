@@ -127,9 +127,13 @@ func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, 
 // readDispatchLine reads input once (scanDispatchLine) and judges it: the
 // words after the command resolve names (judgeCommandTail), then the value of
 // each `| limit` the partition hands the command, and of each it refused for an
-// empty value alone, by its key's kind (judgeDeclaredLimits). A line
-// the judgment leaves unchanged is answered from that one scan; a rewritten
-// line is read again, so every field of the answer describes the line as read.
+// empty value alone, by its key's kind (judgeDeclaredLimits). On a command its
+// owner opened to protocol providers, a `| limit protocol <p>` stage typed
+// after other `| limit` stages then moves first among the stages
+// (protocolFirstLine), so authorization reads one prefix whatever order the
+// operator typed them in. A line the judgment leaves unchanged and nothing
+// moved is answered from that one scan; a rewritten or moved line is read
+// again, so every field of the answer describes the line as read.
 // scanErr is the scanner's refusal of input, with the column; err is the
 // judgment's refusal of a word or value.
 func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine, scanErr, err error) {
@@ -159,6 +163,12 @@ func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine,
 	}
 	if changed {
 		line, _, err = scanDispatchLine(text)
+		if err != nil {
+			return DispatchLine{}, nil, err
+		}
+	}
+	if moved, protocolFirst := protocolFirstLine(tail.path, &line); protocolFirst {
+		line, _, err = scanDispatchLine(moved)
 		if err != nil {
 			return DispatchLine{}, nil, err
 		}
@@ -247,6 +257,18 @@ func typedTokens(words []string, chain [][]string) []string {
 		tokens = append(tokens, operation...)
 	}
 	return tokens
+}
+
+// Provider answers the protocol provider the line selects on a command its
+// owner opened to providers, `| limit protocol <protocol>` typed or rewritten
+// from the one word after the command: the protocol and the hidden command a
+// line selecting it is forwarded to. selected is false when the line selects
+// none, and the command's own handler then answers it.
+func (l *DispatchLine) Provider() (protocol, hiddenCommand string, selected bool) {
+	if l.part.protocol == "" {
+		return "", "", false
+	}
+	return l.part.protocol, l.part.hiddenCommand, true
 }
 
 // DeclaredOperations answers a copy of the operations the command declares,

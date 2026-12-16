@@ -62,6 +62,12 @@ type pipePartition struct {
 	// the partition, so both spellings record it. The table renderer keeps
 	// the cells registered for that view (tableStyle.forView).
 	view string
+	// protocol and hiddenCommand name the protocol provider the line selects
+	// on a command its owner opened to providers, and the hidden command a
+	// line selecting it is forwarded to; both "" when it selects none
+	// (readLineOperations).
+	protocol      string
+	hiddenCommand string
 }
 
 // emptyKeyedValue is a keyed operation the partition refused for its empty
@@ -100,24 +106,65 @@ type emptyKeyedValue struct {
 func partitionPipeChain(command string, ops []pipeOp) pipePartition {
 	trimmed := strings.TrimSpace(command)
 	if len(ops) == 0 {
-		return pipePartition{command: trimmed}
+		return unpipedPartition(trimmed, nil)
 	}
-	return partitionPipeChainWith(trimmed, ops, func() (pipeFilterSet, bool) {
-		return lookupPipeFilters(trimmed)
+	return partitionPipeChainWith(trimmed, nil, ops, func() (pipeFilterSet, string, bool) {
+		return pipeFilterRegistry.lookupPath(trimmed)
 	})
+}
+
+// unpipedPartition is the partition of a command part typed with no chain:
+// nothing to split, and, on a command its owner opened to providers, the
+// provider the one word after the command selects (`show rib bgp`), named as
+// a piped line names it (readLineOperations). words is nil to scan trimmed.
+// A command part that does not begin with the path of a command open to
+// providers is answered before any registry lookup (mayNameProvider), so an
+// unpiped line of every other command costs what it cost before providers.
+func unpipedPartition(trimmed string, words []string) pipePartition {
+	part := pipePartition{command: trimmed}
+	// refuse-by-default: guards partitionPipeChain -- a command part that begins with no command open to providers names no provider.
+	if !mayNameProvider(trimmed) {
+		return part
+	}
+	set, path, found := pipeFilterRegistry.lookupPath(trimmed)
+	// refuse-by-default: guards partitionPipeChain -- a command that declares no set has no provider to name.
+	if !found {
+		return part
+	}
+	// refuse-by-default: guards partitionPipeChain -- a command no owner opened to providers has no provider to name.
+	if !isProviderPath(path) {
+		return part
+	}
+	if words == nil {
+		words, _, _ = ScanExecution(trimmed)
+	}
+	line, _ := readLineOperations(set, path, words, nil)
+	if line.selected {
+		part.protocol = line.provider.Protocol
+		part.hiddenCommand = line.provider.HiddenCommand
+	}
+	return part
 }
 
 func partitionPipeChainWords(command string, words []string, ops []pipeOp) pipePartition {
 	trimmed := strings.TrimSpace(command)
 	if len(ops) == 0 {
-		return pipePartition{command: trimmed}
+		return unpipedPartition(trimmed, words)
 	}
-	return partitionPipeChainWith(trimmed, ops, func() (pipeFilterSet, bool) {
-		return lookupPipeFiltersWords(words)
+	return partitionPipeChainWith(trimmed, words, ops, func() (pipeFilterSet, string, bool) {
+		return pipeFilterRegistry.lookupPathWords(words)
 	})
 }
 
-func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (pipeFilterSet, bool)) pipePartition {
+// partitionPipeChainWith partitions ops, typed after trimmed, whose words are
+// the command part's decoded words (nil to scan trimmed where they are
+// needed), against the set lookupFilters finds and the path it is declared
+// on. On a command its owner opened to protocol providers the set is the one
+// the line reads (readLineOperations): the command's own merged with the
+// provider the line selects, which the partition names (protocol,
+// hiddenCommand). A line naming two protocols, or holding an operation or a
+// key only another provider declares, is refused as a whole.
+func partitionPipeChainWith(trimmed string, words []string, ops []pipeOp, lookupFilters func() (pipeFilterSet, string, bool)) pipePartition {
 	part := pipePartition{
 		command:     trimmed,
 		meta:        collectPipeMeta(ops),
@@ -136,7 +183,7 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 		return part
 	}
 
-	set, ok := lookupFilters()
+	set, path, ok := lookupFilters()
 	if !ok {
 		part.residual = refuseUnknownOperations(part.command, ops)
 		return part
@@ -144,6 +191,21 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 	if len(set.filters) == 0 {
 		part.residual = refuseUnknownOperations(part.command, ops)
 		return part
+	}
+	if words == nil && isProviderPath(path) {
+		// A command part the grammar refuses leaves words nil: the line then
+		// names no protocol by its words, and its route refuses the fault.
+		words, _, _ = ScanExecution(trimmed)
+	}
+	line, refusal := readLineOperations(set, path, words, ops)
+	if refusal != "" {
+		part.residual = []pipeOp{{kind: pipeInvalid, arg: refusal}}
+		return part
+	}
+	set = line.set
+	if line.selected {
+		part.protocol = line.provider.Protocol
+		part.hiddenCommand = line.provider.HiddenCommand
 	}
 
 	late := lateOperations{boundary: -1}
@@ -200,7 +262,14 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 	}
 	if late.refused() {
 		part.lateRefused = slices.Concat(late.narrowing, late.laterViews)
-		part.residual = []pipeOp{{kind: pipeInvalid, arg: lateOperationRefusal(part.command, ops, &late)}}
+		head := part.command
+		if line.selected {
+			// The fixed line selects the provider as the operator's own
+			// shorthand would (providerLine); its protocol stages are not
+			// written again (lateOperationRefusal).
+			head = providerLine(path, line.provider.Protocol)
+		}
+		part.residual = []pipeOp{{kind: pipeInvalid, arg: lateOperationRefusal(part.command, head, ops, &late)}}
 	}
 	return part
 }
@@ -707,13 +776,24 @@ func pipeLanguageUnknownOperation(op pipeOp) string {
 // The refusal names the second view when there is one, since the command
 // answers one view; otherwise the first narrowing operation and the operation
 // at the boundary it must come before.
-func lateOperationRefusal(command string, ops []pipeOp, late *lateOperations) string {
+//
+// head starts the fixed line: command, or on a line that selects a protocol
+// provider the line selecting it (providerLine), whose `| limit protocol`
+// stages are then not written again.
+func lateOperationRefusal(command, head string, ops []pipeOp, late *lateOperations) string {
 	var line textbuf.Buffer
-	line.Str(command)
+	line.Str(head)
+	skipProtocol := head != command
 	for _, op := range ops[:late.boundary] {
+		if skipProtocol && isProtocolStage(op.words) {
+			continue
+		}
 		writeChainOp(&line, op)
 	}
 	for _, i := range late.narrowing {
+		if skipProtocol && isProtocolStage(ops[i].words) {
+			continue
+		}
 		if !late.dropped(i) {
 			writeChainOp(&line, ops[i])
 		}
@@ -727,6 +807,9 @@ func lateOperationRefusal(command string, ops []pipeOp, late *lateOperations) st
 			continue
 		}
 		if late.dropped(i) {
+			continue
+		}
+		if skipProtocol && isProtocolStage(ops[i].words) {
 			continue
 		}
 		writeChainOp(&line, ops[i])

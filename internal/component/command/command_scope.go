@@ -55,9 +55,11 @@ func SelectByKey(key string) DefaultSelector {
 // of the first choice, in the order given, whose kind accepts it: `show bgp
 // rib 10.1.1.1` runs as `| limit longest-match 10.1.1.1` and `show bgp rib
 // 10.0.0.0/8` as `| limit exact 10.0.0.0/8`. A word no choice accepts is
-// refused, and the refusal's fix types the word for the key the first choice
-// kind's Belongs names for it, when the command's `| limit` declares that key
-// and the key's type accepts the word (writeChoiceFix, tail_judgment.go).
+// refused, and the refusal's fix types the word for the key a redirect the
+// command's owner registers beside the selector (RegisterLeftoverRedirect), or
+// a protocol provider's, takes it as, when the key's type accepts the word
+// (writeChoiceFix, tail_judgment.go; writeRedirectFix, leftover_redirect.go).
+// No value kind's Belongs is read for it.
 func SelectByFirstAccepting(choices ...SelectorChoice) DefaultSelector {
 	held := make([]SelectorChoice, 0, len(choices))
 	for _, choice := range choices {
@@ -205,12 +207,15 @@ func DefaultSelectorForCommand(command string) (DefaultSelector, bool) {
 }
 
 // PluginCommandDeclaration is what a caller outside this repository declares
-// about one of its commands beside its answer shape: its default selector.
-// Every declared command carries one, so the command's path is recorded for
-// the view-named-like-a-child check.
+// about one of its commands beside its answer shape: its default selector and,
+// beside it, its leftover-word redirect (none is a command with no redirect),
+// the owner-keyed form of RegisterLeftoverRedirect. Every declared command
+// carries one, so the command's path is recorded for the
+// view-named-like-a-child check.
 type PluginCommandDeclaration struct {
-	Command         string
-	DefaultSelector DefaultSelector
+	Command          string
+	DefaultSelector  DefaultSelector
+	LeftoverRedirect []RedirectEntry
 }
 
 // PluginCommandDeclarationsFromDecls converts Stage 1 command entries into
@@ -251,18 +256,25 @@ func declaredSelector(c *rpc.CommandDecl) DefaultSelector {
 }
 
 // RegisterPluginCommandDeclarations records the commands of a caller outside
-// this repository and declares their default selectors, under the owner's
-// name. It reports a bad declaration rather than panicking: a command whose
-// parent registers a view named like its last word (the view is unreachable
-// but through the pipe), and a selector a path already holds with another
-// value. Nothing survives a refusal: the first error withdraws what this call
-// wrote.
+// this repository and declares their default selectors and leftover-word
+// redirects, under the owner's name. It reports a bad declaration rather than
+// panicking: a redirect ValidateLeftoverRedirect refuses (judged for every
+// command before anything is recorded), a command whose parent registers a
+// view named like its last word (the view is unreachable but through the
+// pipe), and a selector or a redirect a path already holds with another value.
+// Nothing survives a refusal: the first error withdraws what this call wrote.
 //
 // The caller MUST serialize two owners' registrations, as plugin startup does
 // (startupRegistrationMu), and MUST call UnregisterPluginCommandDeclarations
 // when the owner stops or its startup is rolled back.
 func RegisterPluginCommandDeclarations(owner string, declared []PluginCommandDeclaration) error {
-	for _, declaration := range declared {
+	for i := range declared {
+		if err := ValidateLeftoverRedirect(declared[i].LeftoverRedirect); err != nil {
+			return err
+		}
+	}
+	for i := range declared {
+		declaration := &declared[i]
 		if refusal := registerCommandPathFor(owner, declaration.Command); refusal != nil {
 			UnregisterPluginCommandDeclarations(owner)
 			return refusal
@@ -271,17 +283,26 @@ func RegisterPluginCommandDeclarations(owner string, declared []PluginCommandDec
 			UnregisterPluginCommandDeclarations(owner)
 			return err
 		}
+		if len(declaration.LeftoverRedirect) == 0 {
+			continue
+		}
+		redirect := slices.Clone(declaration.LeftoverRedirect)
+		if err := leftoverRedirectRegistry.declareFor(owner, declaration.Command, redirect); err != nil {
+			UnregisterPluginCommandDeclarations(owner)
+			return err
+		}
 	}
 	return nil
 }
 
-// UnregisterPluginCommandDeclarations takes back every command path and
-// default selector the owner declared. It MUST be called on
+// UnregisterPluginCommandDeclarations takes back every command path, default
+// selector and leftover-word redirect the owner declared. It MUST be called on
 // every path that takes back the owner's answer shapes. It reports nothing.
 //
 // Safe for concurrent use.
 func UnregisterPluginCommandDeclarations(owner string) {
 	defaultSelectorRegistry.withdraw(owner)
+	leftoverRedirectRegistry.withdraw(owner)
 	unregisterPluginCommandPaths(owner)
 }
 

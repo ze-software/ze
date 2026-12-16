@@ -7,6 +7,8 @@
 // every `| limit` key is typed by a registered value kind, every command with
 // `| limit` keys declares exactly one default selector (and one without
 // declares none), and a word left over after a command's grammar is refused.
+// It judges each protocol provider and each command's leftover-word redirect
+// the same way (TestProtocolProvidersWellFormed).
 //
 // It lives in its own package rather than in internal/component/command's
 // external test package because that package's test binary is shared with
@@ -37,6 +39,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // registers every compiled-in command, pipe filter, selector and value kind
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -580,4 +583,290 @@ func TestRegistryWalkStrayWord(t *testing.T) {
 	}
 	t.Logf("probed %d commands with stray words", probed)
 	reportCensus(t, "TestRegistryWalkStrayWord", lines)
+}
+
+// familyKey is the `| limit` key whose value kind judges a provider's
+// supported families.
+const familyKey = "family"
+
+// providerWalk is what the provider judgment reads besides the walked
+// commands: whether a command is open to providers, and the protocol names the
+// redistribution protocol registry holds.
+type providerWalk struct {
+	open      func(command string) bool
+	protocols []string
+}
+
+// providerFaults judges each provider once every init() has run, against what
+// a registration cannot judge at its own time: its command is open to
+// providers; its protocol is a redistribution protocol name; its hidden
+// command is a walked command; its protocol and views are named like no child
+// command and no view of its command, and its keys like no key of the
+// command's `| limit`; each key's kind is registered; each redirect entry
+// names a key the command or the provider declares and a registered kind; and
+// each supported family is a value the kind of the command's `| limit family`
+// key accepts.
+func (w registryWalk) providerFaults(providers []command.ProtocolProvider, pw providerWalk) []string {
+	var lines []string
+	for i := range providers {
+		provider := &providers[i]
+		path := provider.Command
+		fault := func(detail string) {
+			lines = append(lines, censusLine("protocol-provider", path, channelRegistry, "provider "+provider.Protocol+" "+detail))
+		}
+		if !pw.open(path) {
+			fault("is registered on a command not open to protocol providers")
+		}
+		if !slices.Contains(pw.protocols, provider.Protocol) {
+			fault("names protocol " + provider.Protocol + ", no name the redistribution protocol registry holds")
+		}
+		if _, walked := w.commands[provider.HiddenCommand]; !walked {
+			fault("names hidden command " + provider.HiddenCommand + ", no recorded command path")
+		}
+		baseKeys := w.limitKeysAt(path)
+		names := []string{provider.Protocol}
+		for j := range provider.Views {
+			names = append(names, provider.Views[j].Name)
+		}
+		for _, name := range names {
+			if _, child := w.commands[path+" "+name]; child {
+				fault("uses the word " + name + ", the child command " + path + " " + name)
+			}
+			if view, named := command.CommandViewNamed(path, name); named {
+				fault("uses the word " + name + ", a " + view + " of the command")
+			}
+		}
+		providerKeys := make([]string, 0, len(provider.Keys))
+		for _, key := range provider.Keys {
+			providerKeys = append(providerKeys, key.Key)
+			if slices.Contains(baseKeys, key.Key) {
+				fault("declares | limit key " + key.Key + ", a key the command declares")
+			}
+			if _, registered := command.LookupValueKind(key.Kind); !registered {
+				fault("gives key " + key.Key + " value kind " + key.Kind + ", which no package registered")
+			}
+		}
+		for _, detail := range redirectFaults(provider.Redirect, append(slices.Clone(baseKeys), providerKeys...)) {
+			fault(detail)
+		}
+		for _, detail := range w.familyFaults(path, provider.Families) {
+			fault(detail)
+		}
+	}
+	return lines
+}
+
+// redirectFaults judges one redirect's entries against the keys of the line
+// it serves and the registered kinds.
+func redirectFaults(entries []command.RedirectEntry, keys []string) []string {
+	var details []string
+	for _, entry := range entries {
+		if entry.Key != "" {
+			if !slices.Contains(keys, entry.Key) {
+				details = append(details, "redirects to key "+entry.Key+", which neither the command nor the provider declares")
+			}
+		}
+		if entry.Kind == "" {
+			continue
+		}
+		if _, registered := command.LookupValueKind(entry.Kind); !registered {
+			details = append(details, "redirects by value kind "+entry.Kind+", which no package registered")
+		}
+	}
+	return details
+}
+
+// familyFaults judges supported families by the kind of the command's
+// `| limit family` key.
+func (w registryWalk) familyFaults(path string, families []string) []string {
+	if len(families) == 0 {
+		return nil
+	}
+	var kind string
+	for _, limit := range w.limitsAt(path) {
+		if limit.key == familyKey {
+			kind = limit.kind
+		}
+	}
+	if kind == "" {
+		return []string{"declares supported families, but the command's | limit has no typed family key"}
+	}
+	check, registered := command.LookupValueKind(kind)
+	if !registered {
+		return []string{"declares supported families, but the family key's value kind " + kind + " is not registered"}
+	}
+	var details []string
+	for _, family := range families {
+		if _, verdict, _ := check.Check(family); verdict != command.ValueAccepted {
+			details = append(details, "supports family "+family+", which the family key's value kind "+kind+" refuses")
+		}
+	}
+	return details
+}
+
+// limitKeysAt answers the `| limit` keys path declares, on both channels.
+func (w registryWalk) limitKeysAt(path string) []string {
+	limits := w.limitsAt(path)
+	keys := make([]string, 0, len(limits))
+	for _, limit := range limits {
+		keys = append(keys, limit.key)
+	}
+	return keys
+}
+
+// TestProtocolProvidersWellFormed judges every protocol provider the
+// composition root registers, and every command's own leftover-word redirect,
+// once every init() has run; then proves each judgment refuses the fault it
+// names, over a provider built on a walked command with a typed `| limit
+// family` key.
+//
+// VALIDATES: spec-show-rib-1-command-providers AC-2, the registry walk side:
+// a provider on a command not open to providers, a protocol the
+// redistribution protocol registry does not name, a hidden command that is no
+// recorded command path, a protocol, view or key named like a child command,
+// a view or a key of the command, a redirect key neither set declares, an
+// unregistered kind, and a supported family the kind of the command's
+// `| limit family` key refuses (the in-tree counterpart of the Stage 1 family
+// check).
+// PREVENTS: a compiled-in provider whose fault init() order hid from its
+// registration reaching an operator's line.
+func TestProtocolProvidersWellFormed(t *testing.T) {
+	walk := readRegistryWalk(t)
+	protocols := redistevents.ProtocolNames()
+	if len(protocols) == 0 {
+		t.Fatal("the redistribution protocol registry holds no name: the composition root is not linked")
+	}
+	registered := providerWalk{open: command.IsProviderCommand, protocols: protocols}
+
+	t.Run("every registered provider and redirect", func(t *testing.T) {
+		providers := command.ProtocolProviders()
+		t.Logf("judged %d protocol providers on %d open commands", len(providers), len(command.ProviderCommands()))
+		lines := walk.providerFaults(providers, registered)
+		for _, path := range walk.paths() {
+			entries, found := command.LeftoverRedirectForCommand(path)
+			if !found {
+				continue
+			}
+			for _, detail := range redirectFaults(entries, walk.limitKeysAt(path)) {
+				lines = append(lines, censusLine("leftover-redirect", path, channelRegistry, detail))
+			}
+		}
+		reportCensus(t, "TestProtocolProvidersWellFormed", lines)
+	})
+
+	t.Run("each fault is refused", func(t *testing.T) {
+		base, familyKind := providerBase(t, walk)
+		protocol := unclashedProtocol(t, walk, base, protocols)
+		accepted := acceptedFamily(t, familyKind)
+		const child = "provider-walk-child"
+		walk.commands[base+" "+child] = walkedCommand{path: base + " " + child, channel: channelRegistry}
+		baseView := baseViewOf(base)
+		open := providerWalk{open: func(path string) bool { return path == base }, protocols: protocols}
+		wellFormed := func() command.ProtocolProvider {
+			return command.ProtocolProvider{
+				Command: base, Protocol: protocol, HiddenCommand: base,
+				Keys:     []command.ProviderKey{{Key: "provider-walk-key", Kind: familyKind}},
+				Views:    []command.PipeFilter{{Name: "provider-walk-view", Argument: command.ArgNone}},
+				Families: []string{accepted},
+				Redirect: []command.RedirectEntry{{Key: familyKey, Kind: familyKind, Why: "a family"}, {Key: "provider-walk-key"}},
+			}
+		}
+		if lines := walk.providerFaults([]command.ProtocolProvider{wellFormed()}, open); len(lines) != 0 {
+			t.Fatalf("a well-formed provider is refused:\n%s", strings.Join(lines, "\n"))
+		}
+		closed := providerWalk{open: func(string) bool { return false }, protocols: protocols}
+		rows := []struct {
+			name   string
+			mutate func(p *command.ProtocolProvider)
+			pw     providerWalk
+			want   string
+		}{
+			{"a command not open", func(*command.ProtocolProvider) {}, closed, "not open to protocol providers"},
+			{"an unknown protocol", func(p *command.ProtocolProvider) { p.Protocol = "provider-walk-protocol" }, open, "no name the redistribution protocol registry holds"},
+			{"an unknown hidden command", func(p *command.ProtocolProvider) { p.HiddenCommand = "show provider walk hidden" }, open, "no recorded command path"},
+			{"a protocol named like a child", func(p *command.ProtocolProvider) { p.Protocol = child }, open, "the child command " + base + " " + child},
+			{"a protocol named like a view", func(p *command.ProtocolProvider) { p.Protocol = baseView }, open, "uses the word " + baseView + ", a pipe operation of the command"},
+			{"a view named like a child", func(p *command.ProtocolProvider) { p.Views[0].Name = child }, open, "the child command " + base + " " + child},
+			{"a view named like a view", func(p *command.ProtocolProvider) { p.Views[0].Name = baseView }, open, "uses the word " + baseView + ", a pipe operation of the command"},
+			{"a key named like a key", func(p *command.ProtocolProvider) { p.Keys[0].Key = familyKey }, open, "declares | limit key family, a key the command declares"},
+			{"an unregistered key kind", func(p *command.ProtocolProvider) { p.Keys[0].Kind = "provider-walk-kind" }, open, "value kind provider-walk-kind, which no package registered"},
+			{"an undeclared redirect key", func(p *command.ProtocolProvider) { p.Redirect[1].Key = "provider-walk-other" }, open, "redirects to key provider-walk-other"},
+			{"an unregistered redirect kind", func(p *command.ProtocolProvider) { p.Redirect[0].Kind = "provider-walk-kind" }, open, "redirects by value kind provider-walk-kind"},
+			{"a family the family key refuses", func(p *command.ProtocolProvider) { p.Families = []string{"provider/walk"} }, open, "supports family provider/walk, which the family key's value kind " + familyKind + " refuses"},
+		}
+		for _, row := range rows {
+			provider := wellFormed()
+			row.mutate(&provider)
+			found := walk.providerFaults([]command.ProtocolProvider{provider}, row.pw)
+			if !slices.ContainsFunc(found, func(line string) bool { return strings.Contains(line, row.want) }) {
+				t.Errorf("%s: no fault holds %q; found:\n%s", row.name, row.want, strings.Join(found, "\n"))
+			}
+		}
+	})
+}
+
+// providerBase answers a walked command whose `| limit family` key names a
+// registered value kind and which declares a view of its own, with that kind.
+// The command is its own provider's hidden command, so it is a walked command.
+func providerBase(t *testing.T, walk registryWalk) (path, familyKind string) {
+	t.Helper()
+	for _, candidate := range slices.Sorted(maps.Keys(walk.commands)) {
+		if baseViewOf(candidate) == "" {
+			continue
+		}
+		for _, limit := range walk.limitsAt(candidate) {
+			if limit.key != familyKey {
+				continue
+			}
+			if _, registered := command.LookupValueKind(limit.kind); registered {
+				return candidate, limit.kind
+			}
+		}
+	}
+	t.Fatal("no walked command has a typed | limit family key and a view: the composition root is not linked")
+	return "", ""
+}
+
+// baseViewOf answers the first pipe operation of path other than `| limit`, or "".
+func baseViewOf(path string) string {
+	for _, filter := range command.PipeFiltersForCommand(path) {
+		if filter.Name != limitOperation {
+			return filter.Name
+		}
+	}
+	return ""
+}
+
+// unclashedProtocol answers a registered protocol name that is no child
+// command and no view of base.
+func unclashedProtocol(t *testing.T, walk registryWalk, base string, protocols []string) string {
+	t.Helper()
+	for _, protocol := range protocols {
+		if _, child := walk.commands[base+" "+protocol]; child {
+			continue
+		}
+		if _, named := command.CommandViewNamed(base, protocol); named {
+			continue
+		}
+		return protocol
+	}
+	t.Fatalf("every registered protocol is a child command or a view of %s", base)
+	return ""
+}
+
+// acceptedFamily answers a value the family kind accepts.
+func acceptedFamily(t *testing.T, kindName string) string {
+	t.Helper()
+	kind, _ := command.LookupValueKind(kindName)
+	candidates := []string{kind.Example}
+	if kind.Enumerate != nil {
+		candidates = append(kind.Enumerate(), candidates...)
+	}
+	for _, candidate := range candidates {
+		if _, verdict, _ := kind.Check(candidate); verdict == command.ValueAccepted {
+			return candidate
+		}
+	}
+	t.Fatalf("value kind %s accepts none of its own values", kindName)
+	return ""
 }

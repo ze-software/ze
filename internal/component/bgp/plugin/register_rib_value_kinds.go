@@ -62,10 +62,22 @@ const routePrefixTextBytesMax = 255
 // three-digit mask (`ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128`), is 43.
 const ipPrefixFragmentBytesMax = 43
 
-// The `| limit` keys of show bgp rib a word the IP prefix fragment refused may
-// belong to (ribWordBelongs). They are show bgp rib's key names, which
+// ValueKindMistypedIPForm is a word written only with the characters of an IP
+// form that no IP form of show bgp rib's default selector took (`256.`,
+// `10.0.0.1/8`): the entry of BGP's leftover-word redirect that names no key,
+// so the refusal's fix shows the IP forms rather than a key that would read
+// the word as a peer name (mistypedIPForm).
+const ValueKindMistypedIPForm = "mistyped-ip-form"
+
+// ribCommandShow is the command bgp/plugins/cmd/rib registers, whose default
+// selector of IP forms the leftover-word redirect below sits beside.
+const ribCommandShow = "show bgp rib"
+
+// The `| limit` keys of show bgp rib a word no IP form took is the value of,
+// in the redirect's entries. They are show bgp rib's key names, which
 // bgp/plugins/cmd/rib declares; the dispatcher uses one only when that
-// command's `| limit` declares it and its type accepts the word.
+// command's `| limit` declares it and its type accepts the word, and the
+// registry walk test refuses an entry whose key the command does not declare.
 const (
 	ribKeyASN       = "asn"
 	ribKeyFamily    = "family"
@@ -73,7 +85,7 @@ const (
 	ribKeyPeer      = "peer"
 )
 
-// The sentences ribWordBelongs gives a refusal's why.
+// The sentences the entries of the leftover-word redirect give a refusal's why.
 const (
 	whyWordIsASN       = "A number that cannot begin an IP prefix is read as an AS number, and | limit asn selects the routes learned from the peers in that AS"
 	whyWordIsFamily    = "An address family selects routes with | limit family"
@@ -114,13 +126,32 @@ func init() {
 			"it matches the routes whose prefix begins with that text, so 10.0. matches 10.0.0.0/8 and 10.0.4.0/24.",
 	})
 	command.RegisterValueKind(command.ValueKind{
-		Name: ValueKindIPPrefixFragment, Check: checkIPPrefixFragment, Belongs: ribWordBelongs,
+		Name: ValueKindIPPrefixFragment, Check: checkIPPrefixFragment,
 		Noun: "IP prefix fragment", Plural: "IP prefix fragments", Example: "10.0.",
 		Form: "One word after the command is an IP address, an IP prefix, or the start of one as Ze prints it: " +
 			"IPv4 octets from 0 to 255 joined by dots, such as 10.0., or IPv6 groups of one to four hex digits " +
 			"with at least one colon, such as 2001:db8:, with no leading zero in an octet or a group, " +
 			"and a mask only after a whole address.",
 	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: ValueKindMistypedIPForm, Check: checkMistypedIPForm,
+		Noun: "mistyped IP form", Plural: "mistyped IP forms", Example: "256.",
+		Form: "A mistyped IP form is written only with digits, hex letters, dots, colons and a slash, " +
+			"holds at least one dot, colon or slash, and is no IP address, IP prefix or start of one.",
+	})
+	// The order in which a word no IP form took is read as the value of
+	// another key of show bgp rib: an AS number, a registered address family,
+	// a community, a mistyped IP form (no key: the fix shows the IP forms),
+	// then any word a peer selection reads. Each entry names its kind, looked
+	// up by name when the word is judged, so whichever package registers the
+	// kind answers for it and no check is called from here.
+	command.RegisterLeftoverRedirect([]string{ribCommandShow},
+		command.RedirectEntry{Key: ribKeyASN, Kind: ValueKindASNumber, Why: whyWordIsASN},
+		command.RedirectEntry{Key: ribKeyFamily, Kind: ValueKindAddressFamily, Why: whyWordIsFamily},
+		command.RedirectEntry{Key: ribKeyCommunity, Kind: ValueKindCommunity, Why: whyWordIsCommunity},
+		command.RedirectEntry{Kind: ValueKindMistypedIPForm},
+		command.RedirectEntry{Key: ribKeyPeer, Kind: ValueKindPeerSelection, Why: whyWordIsPeer},
+	)
 }
 
 // checkIPPrefixFragment accepts the start of a prefix as netip prints a route's
@@ -351,32 +382,16 @@ func maskFragment(address, mask string) bool {
 	return false
 }
 
-// ribWordBelongs answers, for a word the IP prefix fragment refused, the
-// `| limit` key of show bgp rib the word was most likely meant for and the
-// sentence the refusal's why gives: a bare number is an AS number (`asn`), a
-// registered address family `family`, a community `community`, and any word a
-// peer selector reads, a name, a glob or `as<N>`, `peer`. Each check is
-// bounded by the word's length, and the dispatcher bounds that.
-func ribWordBelongs(value string) (key, why string) {
-	if _, verdict, _ := checkASNumber(value); verdict == command.ValueAccepted {
-		return ribKeyASN, whyWordIsASN
+// checkMistypedIPForm accepts a mistyped IP form (mistypedIPForm), as typed. A
+// mistyped IP form (`256.`, `10.0.0.1/8`) is a peer name to a peer selection,
+// but the operator meant an IP: the redirect entry it is the kind of names no
+// key, so naming `| limit peer` never fixes the wrong thing. It is bounded by
+// the word's length, and the dispatcher bounds that.
+func checkMistypedIPForm(value string) (string, command.ValueVerdict, string) {
+	if !mistypedIPForm(value) {
+		return "", command.ValueMalformed, ""
 	}
-	if _, verdict, _ := checkAddressFamily(value); verdict == command.ValueAccepted {
-		return ribKeyFamily, whyWordIsFamily
-	}
-	if _, verdict, _ := checkCommunity(value); verdict == command.ValueAccepted {
-		return ribKeyCommunity, whyWordIsCommunity
-	}
-	// A mistyped IP form (`256.`, `10.0.0.1/8`) is a peer name to the
-	// selector, but the operator meant an IP: naming `| limit peer` would fix
-	// the wrong thing, so no key is named and the fix shows the IP forms.
-	if mistypedIPForm(value) {
-		return "", ""
-	}
-	if _, verdict, _ := checkPeerSelection(value); verdict == command.ValueAccepted {
-		return ribKeyPeer, whyWordIsPeer
-	}
-	return "", ""
+	return value, command.ValueAccepted, ""
 }
 
 // mistypedIPForm reports whether value is written only with the characters of

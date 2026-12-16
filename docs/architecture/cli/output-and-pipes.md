@@ -361,6 +361,48 @@ takes it.
 <!-- source: internal/component/command/argbind.go -- ValidateArgs -->
 <!-- source: internal/component/command/tail_judgment.go -- CanonicalLine -->
 
+### One command for many protocols: protocol providers
+
+A command its owner opens to protocol providers answers for every protocol
+without naming one. Each protocol's plugin registers a provider on it, keyed
+by the command and the protocol, and `| limit protocol <p>` (or the one word
+`<command> <p>` its default selector rewrites to that stage) hands the whole
+query to `<p>`'s provider. No command is open to providers yet; `show rib` is
+the one this is built for.
+
+The line, not the command path, decides what may follow a pipe. A line that
+selects `<p>` reads one merged set: the command's own `| limit` keys and views
+plus the keys (each with its value kind) and views `<p>`'s provider adds, and,
+when the provider declares the address families it answers, `| limit family`
+narrowed to them. A line that selects no protocol, or another one, reads the
+command's own set, and a key or view only some provider declares is refused
+naming the protocol that owns it, the fix being the line that selects it. The
+partition, the `| limit` value judgment, Tab and `show command help` read that
+one answer, so Tab never offers what the line would refuse; help lists each
+provider's keys and views under its protocol. Every stage of the line travels
+to the provider, which answers with the command's data format.
+
+The canonical line puts the protocol first. Every `| limit` stage narrows the
+command's data before any view, so the order of the `| limit` stages changes
+no answer, and the line reader moves a `| limit protocol <p>` stage typed
+after other `| limit` stages to the front: `show rib | limit family
+ipv4/unicast | limit protocol bgp` reads as `show rib | limit protocol bgp |
+limit family ipv4/unicast`, as does `show rib bgp | limit family
+ipv4/unicast`. Authorization then matches one prefix whatever order the
+operator typed. The stage moves only past `| limit` stages: one typed after a
+view or another operation stays where it was typed, for the refusal of a
+`| limit` typed after a view that replaces the answer to judge, and two
+protocols on one line are refused, since one provider answers a line. On a command no owner opened, nothing moves.
+
+A second word after the protocol is refused and never run, whatever it names:
+`show rib bgp received` is fixed as `show rib bgp | received`, the pipe form
+of the view. The full order of these refusals is in
+`docs/architecture/api/commands.md`, "Every route validates"; the registration
+is in "Per-command declarations: what a command says about itself".
+<!-- source: internal/component/command/provider_merge.go -- operationsForProtocol, readLineOperations, protocolFirstLine, lineOperations.familyRefusal, providerOperationEntries -->
+<!-- source: internal/component/command/leftover_redirect.go -- providerWordRefusal -->
+<!-- source: internal/component/command/protocol_provider.go -- RegisterProviderCommand, RegisterProtocolProvider -->
+
 ## Checklist for agents adding or updating a display command
 
 Follow these rules whenever you add or change a `show` or `monitor` command:

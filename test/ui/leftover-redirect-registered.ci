@@ -1,0 +1,96 @@
+# Test: a word left over after `show bgp rib` is refused with the fix BGP's
+#       registered leftover-word redirect names.
+#
+# The one question: through the live daemon over SSH, with the whole
+# composition root linked, does a word after `show bgp rib` that no IP form
+# takes reach its `| limit` fix through the redirect BGP registers beside the
+# command's default selector (command.RegisterLeftoverRedirect from
+# internal/component/bgp/plugin), and never run? A unit test proves the
+# redirect's order over the package's own registrations; only the daemon proves
+# the redirect, the kinds it names by name (as-number, address-family,
+# community, mistyped-ip-form, peer-selection) and the command's `| limit` keys
+# are all registered in the binary an operator runs, and that the dispatcher
+# reads the redirect rather than any value kind's Belongs.
+#
+# VALIDATES: spec-show-rib-1-command-providers AC-6, user story 1.
+# PREVENTS: show bgp rib losing its leftover-word fixes when the fix's source
+#   moved from the ip-prefix-fragment kind's Belongs to the registered
+#   redirect, or a mistyped IP form fixed as a peer name.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65001; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# 1. A name no IP form takes is a peer, by the redirect's last entry.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp rib member-a":exit=1
+expect=stderr:contains="show bgp rib member-a" holds the word member-a, which show bgp rib does not take
+expect=stderr:contains=| limit peer selects the routes of the peers it names
+expect=stderr:contains=fix: show bgp rib | limit peer member-a
+reject=stdout:contains="routes"
+
+# 2. A number no IP form takes is an AS number, by the redirect's first entry,
+#    read before the peer entry that would also take it.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp rib 65000":exit=1
+expect=stderr:contains=| limit asn selects the routes learned from the peers in that AS
+expect=stderr:contains=fix: show bgp rib | limit asn 65000
+reject=stderr:contains=| limit peer 65000
+reject=stdout:contains="routes"
+
+# 3. A mistyped IP form names no key: the fix shows the address form, never
+#    `| limit peer`, and the word is not copied into it.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rib 256.":exit=1
+expect=stderr:contains=fix: show bgp rib | limit longest-match
+reject=stderr:contains=| limit peer 256.
+reject=stdout:contains="routes"
+
+cmd=stop:seq=6:name=daemon:signal=term
