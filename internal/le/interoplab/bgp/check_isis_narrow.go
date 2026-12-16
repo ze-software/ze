@@ -7,6 +7,7 @@ package bgp
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ const (
 	// redistributes into IS-IS, and isisNarrowFRRPrefix the loopback only FRR
 	// advertises.
 	isisNarrowZePrefix  = "10.78.2.0/24"
-	isisNarrowFRRPrefix = "10.78.7.7"
+	isisNarrowFRRPrefix = "10.78.7.7/32"
 	// isisNarrowZeReachability is the line FRR prints for a TLV 128 entry
 	// (format_item_oldstyle_ip_reach). A redistributed route carries the fixed
 	// metric 100, which a 6-bit narrow metric writes as 63.
@@ -94,16 +95,7 @@ func checkISISNarrowMetric(ctx context.Context, check *interoplab.CheckContext) 
 	}
 
 	// Assertion 4. Ze routes the other way, through FRR's narrow LSP.
-	routes := func(probeCtx context.Context) (string, error) {
-		return check.Lab.Query(probeCtx, "ze", zeCommand("show isis route"), queryEnvironment("ze", zeCommand("show isis route")))
-	}
-	if _, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
-		Timeout:     90 * time.Second,
-		Interval:    2 * time.Second,
-		Description: "FRR prefix in the ze IS-IS route table",
-	}, routes, func(output string) bool {
-		return strings.Contains(output, isisNarrowFRRPrefix)
-	}); err != nil {
+	if err := waitISISRIBPrefix(ctx, check.Lab, netip.MustParsePrefix(isisNarrowFRRPrefix), 90*time.Second); err != nil {
 		return fail(4, err)
 	}
 
