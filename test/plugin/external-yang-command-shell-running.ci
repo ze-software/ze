@@ -99,10 +99,16 @@ expect=stdout:contains="result"
 expect=stdout:contains=show acme-monitor status
 
 # A path neither this binary nor the running ze holds is still an unknown
-# command, with the help line, and the plugin is not asked.
+# command, and the plugin is not asked. The running ze's refusal is the
+# shell's refusal, shown once: the words typed, why no command takes them, and
+# the help of the nearest registered prefix as the fix (AC-5 of
+# spec-cli-command-rationalization-show-bgp-peer).
 cmd=foreground:seq=6:exec=ze show acme-monitr status:exit=1
-expect=stderr:contains=error: unknown command: show acme-monitr status
-expect=stderr:contains=hint: run 'ze show help' for available commands
+expect=stderr:contains=error: unknown command "show acme-monitr status"
+expect=stderr:contains=no registered command takes these words: "show" takes no word "acme-monitr"
+expect=stderr:contains=fix: show command help "show"
+reject=stderr:contains=error: unknown command: show acme-monitr status
+reject=stderr:contains=hint: the running ze answered
 reject=stderr:contains=is not available
 
 # A good value reaches the plugin as typed, after the refusals: the round trip

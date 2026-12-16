@@ -4,7 +4,7 @@
 #
 # Flow:
 # 1. ze starts with BGP + RR plugin enabled
-# 2. Test plugin queries "show rr | status" and "show rr", verifies {"running":true}, and verifies retired "show rr status" fails
+# 2. Test plugin queries "show rr | status" and "show rr", verifies {"running":true}, and verifies the view word "show rr status" answers what "show rr | status" answers
 # 3. Test plugin queries "show rr peers" and verifies JSON array
 
 option=env:var=ze.log.bgp:value=info
