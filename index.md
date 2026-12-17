@@ -21,19 +21,19 @@ Linux service or immutable appliance. No stable release yet.
 
 Start lab runs Ze1 and Ze2 as separate processes in one VM and opens Ze1’s CLI. Choose Linux shell to use the guest during startup, or follow the commands in Startup log.
 
-About 51.93 MB to download
+The download size is being read
 
 1 vCPU · 384 MiB guest RAM
 
+The Ze version is being read
+
 **Size breakdown**
 
-### Download
-
- VM image subtotal49.04 MB Kernel + Wasm wrapper9.38 MB Guest filesystem (gzip)39.66 MB Browser SDK + terminal2.89 MB
+ Before boot, by your browserThe size is being read VM image subtotalThe size is being read Kernel + Wasm wrapperThe size is being read Guest filesystem (gzip)The size is being read Browser SDK + terminalThe size is being read After boot, by the guestThe size is being read Ze arm64 archiveThe size is being read Lab configurations archiveThe size is being read TotalThe size is being read
 
 ### Inside the guest, unpacked
 
- Ze binary114.2 MB Base tools (BusyBox, strace, free, top)2 MB Ze configurations2.6 kB
+ Ze binaryThe size is being read Base tools (BusyBox, strace, free, top)The size is being read Ze configurationsThe size is being read
 
 Thanks to [unkernel.dev](https://unkernel.dev/) for the browser VM that powers this lab.
 
@@ -48,9 +48,9 @@ Ze1 and Ze2 are independent Ze processes with their own configurations and routi
 | SSH | 127.0.0.1:2200 | 127.0.0.1:2222 |
 | HTTPS | 127.0.0.1:8443 | Off |
 
-1. At Ze1’s `ze>` prompt, enter `show bgp peer`.
+1. At Ze1’s `ze>` prompt, enter `show bgp`.
 2. Find `Ze2`. The `state` field reads `established` once the two peers have negotiated the session. The uptime shows how long it has been up.
-3. Run `show bgp peer | limit peer 127.0.0.2 | extensive` to inspect the session timers and BGP messages exchanged with Ze2.
+3. Run `show bgp peer | limit peer 127.0.0.2` to inspect the session timers and BGP messages exchanged with Ze2.
 
 1. On Ze1, run `show bgp rib | received`. Find `198.51.100.0/24` from peer `127.0.0.2`.
 2. Run `show bgp rib | advertised` to look in the other direction. Ze1 announces `192.0.2.0/24` to Ze2.
@@ -125,36 +125,55 @@ Connect an assistant to Ze's MCP server and describe the symptom. It runs `ze do
 
 Specs to the first release · counting down
 
-152
+166
 
-Last closed on 7 December:
+Last closed on 17 December:
 
- 199open on 1 October +366added since −281closed since −132moved after the release
+ 199open on 1 October +387added since −288closed since −132moved after the release
 
 Work closed since 1 October, by component
 
 1. Subscribers100%0 left · 13 closed24 post-release
-2. OSPF100%0 left · 4 closed9 post-release
-3. MPLS100%0 left · 4 closed35 post-release
-4. BFD &amp; VRRP100%0 left · 1 closed6 post-release
-5. IS-IS100%0 left · 0 closed3 post-release
-6. Access &amp; security95%1 left · 20 closed17 post-release
-7. IPsec &amp; IKE94%1 left · 16 closed47 post-release
-8. System services91%1 left · 11 closed29 post-release
-9. BMP66%2 left · 4 closed
-10. APIs &amp; web66%2 left · 4 closed6 post-release
-11. Appliance41%10 left · 7 closed21 post-release
-12. Kernel forwarding51%19 left · 20 closed54 post-release
-13. Daemon &amp; plugins67%22 left · 46 closed36 post-release
-14. Config &amp; CLI42%23 left · 17 closed26 post-release
-15. BGP62%32 left · 54 closed44 post-release
-16. Release evidence60%39 left · 60 closed98 post-release
+2. MPLS100%0 left · 4 closed35 post-release
+3. BFD &amp; VRRP100%0 left · 1 closed6 post-release
+4. Access &amp; security95%1 left · 20 closed17 post-release
+5. IPsec &amp; IKE94%1 left · 16 closed47 post-release
+6. System services91%1 left · 11 closed29 post-release
+7. OSPF80%1 left · 4 closed9 post-release
+8. IS-IS0%1 left · 0 closed3 post-release
+9. BMP57%3 left · 4 closed
+10. APIs &amp; web50%4 left · 4 closed7 post-release
+11. Appliance50%8 left · 8 closed21 post-release
+12. Daemon &amp; plugins69%21 left · 47 closed38 post-release
+13. Kernel forwarding48%21 left · 20 closed52 post-release
+14. Config &amp; CLI41%30 left · 21 closed27 post-release
+15. BGP61%34 left · 55 closed45 post-release
+16. Release evidence60%40 left · 60 closed98 post-release
 
-### 281 specs closed since 1 October
+### 288 specs closed since 1 October
 
-#### 7 December 3 closed
+#### 17 December 1 closed
+
+- Config &amp; CLIshow-rib-2-plugin-declaration
+
+#### 16 December 1 closed
+
+- Config &amp; CLIshow-rib-1-command-providers
+
+#### 15 December 2 closed
+
+- Config &amp; CLIcli-command-rationalization-families
+- Config &amp; CLIcli-command-rationalization-show-bgp-peer
+
+#### 8 December 2 closed
+
+- Daemon &amp; pluginsplugin-smoke-run
+- Appliancerepo-layout-consolidation
+
+#### 7 December 4 closed
 
 - Config &amp; CLIfixit-selector-narrows-through-a-pipe
+- BGPperf-rs-fast-path-regression-and-pass-labels
 - Appliancerelease-package-lifecycle
 - Daemon &amp; pluginsze-user-store-ownership-and-drop-order
 
@@ -791,7 +810,7 @@ A percentage can change even when the software stays the same. For example, remo
 
  Interoperability targets[Docker scenarios and peer checks →](https://ze-software.net/quality/qemu-interop-release/#docker-interop)
 
-**Daily scenario counts · 1 October to 7 December**
+**Daily scenario counts · 1 October to 10 December**
 
 - Routing
 - Access
@@ -873,7 +892,7 @@ Protocol or test areaScenariosWhat the cases cover
 
 57,500+
 
-+23,927 since 1 October
++25,560 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -883,7 +902,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 3,600+
 
-+1,500 since 1 October
++1,674 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -899,7 +918,7 @@ Generate inputs for parsers and decoders. Probe packets and configuration text f
 
 [Fuzz inputs and regression cases →](https://ze-software.net/quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests)
 
-Each graph shows its count at the last commit of each day, from 1 October to 7 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
+Each graph shows its count at the last commit of each day, from 1 October to 17 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
 
 Ze is written with AI agents working under a quality process based on ISO management systems. [How Ze is developed with AI](https://ze-software.net/project/ai-development/) explains the process.
 

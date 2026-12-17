@@ -17,11 +17,120 @@ const elapsed=panel.querySelector("#router-lab-elapsed");
 const guideTabs=Array.from(document.querySelectorAll(".lab-guide-tabs [role=tab]"));
 const routerReady=/^(Ze[12]) is ready\.$/;
 const startupTrace=/^\[\d{2}:\d{2}:\d{2} UTC\] \+ /;
-const startupNotice=/^(?:created live store: |Starting ze with config: |web UI default: |web server listening on |Ze running\. |Both routers are ready\.$)/;
+const startupNotice=/^(?:created live store: |Starting ze with config: |web UI default: |web server listening on |Ze running\. |Both routers are ready\.$|Downloaded |Verified |Unpacked |Ze version: |Ze is already downloaded)/;
+const zeInstalled=/^(?:Ze version: |Ze is already downloaded)/;
 const zeLogHeader=/^(?:time=\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z|\d{4}\/\d{2}\/\d{2} (\d{2}:\d{2}:\d{2})) (?=(?:level=)?([A-Z]+)\b)/;
-const imageDigest=start.dataset.imageSha256;
-const snapshotVersion=[imageDigest,start.dataset.cpus,start.dataset.memoryMib].join("/");
-const snapshotDB=imageDigest&&window.indexedDB?new Promise((resolve,reject)=>{
+const nightlyBase=start.dataset.nightlyBase;
+const nightlyHost=start.dataset.nightlyHost;
+const labDescriptorURL=new URL("router-lab/build.json",nightlyBase).href;
+const zeDescriptorURL=new URL("ze/build.json",nightlyBase).href;
+const zeArchive="ze-linux-arm64-lab.tar.gz";
+const labConfigsArchive="ze-lab-configs.tar.gz";
+const download=intro.querySelector("#router-lab-download");
+const zeLine=intro.querySelector("#router-lab-ze");
+const sizeBar=sizes?.querySelector(".router-lab-download-bar");
+const sizeCells=new Map(Array.from(sizes?sizes.querySelectorAll("[data-router-lab-size]"):[],cell=>[cell.dataset.routerLabSize,cell]));
+const hex64=/^[0-9a-f]{64}$/;
+let labBuild;
+function positiveBytes(value){
+return Number.isSafeInteger(value)&&value>0;
+}
+function inBuildDirectory(path,lab){
+return typeof path==="string"&&path.startsWith(lab["build-directory"]+"/")&&
+!path.split("/").some(part=>part===""||part==="."||part==="..");
+}
+function labBuildProblem(lab){
+if(!hex64.test(lab?.version))return"names no lab build identity";
+if(lab["build-directory"]!==lab.version.slice(0,12))return"names no build directory for its lab build";
+const image=lab.image;
+if(!hex64.test(image?.sha256)||!inBuildDirectory(image.path,lab))return"names no image in its build directory";
+if(!inBuildDirectory(lab.sdk?.entry,lab))return"names no SDK entry module in its build directory";
+for(const bytes of[image["kernel-bytes"],image["filesystem-bytes"],image["base-archive-bytes"],lab.sdk.bytes]){
+if(!positiveBytes(bytes))return"lacks the size of a part of the lab build";
+}
+}
+function zeFile(ze,name){
+return Array.isArray(ze?.files)?ze.files.find(file=>file?.name===name):undefined;
+}
+const buildDate=/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):\d{2}Z$/;
+function zeBuildProblem(ze){
+if(typeof ze?.version!=="string"||ze.version===""||!buildDate.test(ze["build-date"]))return"names no Ze version or build date";
+for(const name of[zeArchive,labConfigsArchive]){
+if(!positiveBytes(zeFile(ze,name)?.bytes))return"lists no size for "+name;
+}
+if(!positiveBytes(ze["ze-binary-bytes"])||!positiveBytes(ze["lab-config-bytes"]))return"lacks the unpacked size of Ze or of its configurations";
+}
+async function readDescriptor(url,problemOf){
+let response;
+try{
+response=await fetch(url,{cache:"no-cache"});
+}catch(error){
+throw new Error(url+" did not answer ("+error.message+").");
+}
+if(!response.ok)throw new Error(url+" answered HTTP "+response.status+".");
+let descriptor;
+try{
+descriptor=await response.json();
+}catch(error){
+throw new Error(url+" is not a build descriptor ("+error.message+").");
+}
+const problem=problemOf(descriptor);
+if(problem)throw new Error(url+" "+problem+".");
+return descriptor;
+}
+function snapshotKey(lab){
+return[lab.version,lab.image.sha256,start.dataset.cpus,start.dataset.memoryMib].join("/");
+}
+function hundredthsMB(bytes){
+return Math.floor((bytes+9999)/10000);
+}
+function formatMB(hundredths){
+return Math.floor(hundredths/100)+"."+String(hundredths%100).padStart(2,"0")+" MB";
+}
+function setSize(part,text){
+const cell=sizeCells.get(part);
+if(cell)cell.textContent=text;
+}
+function showSizes(lab,ze){
+const parts={
+kernel:lab.image["kernel-bytes"],
+filesystem:lab.image["filesystem-bytes"],
+browser:lab.sdk.bytes+Number(sizes.dataset.terminalBytes),
+"ze-archive":zeFile(ze,zeArchive).bytes,
+"configs-archive":zeFile(ze,labConfigsArchive).bytes
+};
+const shown=Object.fromEntries(Object.entries(parts).map(([part,bytes])=>[part,hundredthsMB(bytes)]));
+const sum=(...names)=>names.reduce((total,name)=>total+shown[name],0);
+const subtotals={
+image:sum("kernel","filesystem"),
+"before-boot":sum("kernel","filesystem","browser"),
+"after-boot":sum("ze-archive","configs-archive")
+};
+const total=subtotals["before-boot"]+subtotals["after-boot"];
+for(const[part,hundredths]of Object.entries({...shown,...subtotals,total}))setSize(part,formatMB(hundredths));
+setSize("ze-binary",formatMB(hundredthsMB(ze["ze-binary-bytes"])));
+setSize("base",formatMB(hundredthsMB(lab.image["base-archive-bytes"])));
+setSize("configs",formatMB(hundredthsMB(ze["lab-config-bytes"])));
+sizeBar.style.gridTemplateColumns=Object.values(shown).map(hundredths=>hundredths+"fr").join(" ");
+download.textContent="About "+formatMB(total)+" to download";
+showZe(ze);
+}
+function showZe(ze){
+if(!zeLine)return;
+const[,day,time]=buildDate.exec(ze["build-date"]);
+const link=document.createElement("a");
+link.href=new URL("ze/",nightlyBase).href;
+link.textContent=ze.version;
+zeLine.replaceChildren("Runs Ze ",link,", the nightly build of "+day+" "+time+" UTC.");
+}
+function showUnavailable(problem){
+for(const cell of sizeCells.values())cell.textContent="Unavailable";
+sizeBar?.removeAttribute("style");
+if(zeLine)zeLine.textContent="The Ze version is unavailable.";
+download.textContent="The download size is unavailable: "+problem+
+" The lab cannot start until the nightly site answers. Reload this page to try again.";
+}
+const snapshotDB=window.indexedDB?new Promise((resolve,reject)=>{
 const open=indexedDB.open("ze-router-lab",1);
 open.onupgradeneeded=()=>open.result.createObjectStore("snapshots");
 open.onsuccess=()=>{
@@ -41,19 +150,13 @@ tx.oncomplete=()=>resolve(request.result);
 tx.onabort=()=>reject(tx.error||new Error("Snapshot storage was interrupted."));
 });
 }
-async function cachedSnapshot(){
-const url=new URL("./router-lab/saved-vm",import.meta.url);
-const response=await window.caches?.match(url,{cacheName:"ze-router-lab-v1"});
-if(response?.headers.get("X-Ze-Lab-VM")===snapshotVersion)return response;
-}
-async function savedSnapshot(){
+async function savedSnapshot(key){
 const saved=await snapshotRecord("readonly",store=>store.get("current"));
-if(saved?.version===snapshotVersion)return saved.bytes;
-return(await cachedSnapshot())?.arrayBuffer();
+if(saved?.version===key)return saved.bytes;
 }
-async function hasSavedSnapshot(){
+async function hasSavedSnapshot(key){
 const version=await snapshotRecord("readonly",store=>store.get("version"));
-return version===snapshotVersion||Boolean(await cachedSnapshot());
+return version===key;
 }
 if(location.protocol==="http:"&&!window.isSecureContext){
 const hint=document.createElement("p");
@@ -174,11 +277,11 @@ return;
 appendStartupResult(log,line,receivedAt,!routerReady.test(line)&&!startupNotice.test(line));
 }
 async function startRouters(current,signal){
-current.routerStatus="Starting Ze1…";
+current.routerStatus="Downloading Ze from the nightly site…";
 current.lastOutput=performance.now();
 showRouterStatus(current);
 const job=await current.vm.spawn("/bin/sh",["-c",'exec 2>&1; PS4="[$(date -u +%H:%M:%S) UTC] + "; set -x; exec /usr/bin/ze-lab start'],{
-pty:false,timeout:180000,signal
+pty:false,timeout:420000,signal
 });
 const appendLines=lines=>{
 if(session!==current||!lines.length)return;
@@ -197,6 +300,11 @@ output.append(prefix+"Unkernel ARM-to-Wasm JIT "+state+" ("+jit.compiled+
 current.log.append(output);
 current.log.scrollTop=current.log.scrollHeight;
 for(const line of lines){
+if(zeInstalled.test(line)&&current.routerStatus==="Downloading Ze from the nightly site…"){
+current.routerStatus="Starting Ze1…";
+showRouterStatus(current);
+continue;
+}
 const failure=/^(Ze[12]) (?:stopped after reporting ready\.|\(PID \d+\) exited during startup\b)/.exec(line);
 if(failure){
 const name=failure[1];
@@ -405,7 +513,7 @@ stop.disabled=true;
 current.routerStatus="Saving the paused lab in this browser…";
 showRouterStatus(current);
 try{
-const{encodeSnapshot,gzipBlob}=await import("./router-lab/web.mjs");
+const{encodeSnapshot,gzipBlob}=current.sdk;
 current.abort.signal.throwIfAborted();
 await current.vm.snapshot({
 commitTimeoutMs:90000,
@@ -414,8 +522,8 @@ const bytes=await(await gzipBlob([encodeSnapshot(snapshot)])).arrayBuffer();
 current.abort.signal.throwIfAborted();
 signal.throwIfAborted();
 const written=await snapshotRecord("readwrite",store=>{
-store.put(snapshotVersion,"version");
-return store.put({version:snapshotVersion,bytes},"current");
+store.put(current.snapshotKey,"version");
+return store.put({version:current.snapshotKey,bytes},"current");
 });
 if(written!=="current")throw new Error("Snapshot storage is unavailable.");
 }
@@ -472,22 +580,49 @@ pause.disabled=false;
 showRouterStatus(current);
 stop.focus();
 try{
-const{createKernel,decodeSnapshot,gunzipIfNeeded}=await import("./router-lab/web.mjs");
-let restore;
-if(resuming){
-current.routerStatus="Reading the paused lab from this browser…";
-showRouterStatus(current);
-const saved=await savedSnapshot();
-if(!saved)throw new Error("The saved lab is unavailable. Restart for a fresh guest.");
-restore=decodeSnapshot(await gunzipIfNeeded(saved));
+let lab;
+try{
+lab=await readDescriptor(labDescriptorURL,labBuildProblem);
+}catch(error){
+throw new Error("The lab build could not be read: "+error.message+" Press Restart lab to try again.");
 }
 if(session!==current)return;
-const vm=await createKernel({
+current.snapshotKey=snapshotKey(lab);
+const buildDirectory=new URL("router-lab/"+lab["build-directory"]+"/",nightlyBase).href;
+const sdkURL=new URL("router-lab/"+lab.sdk.entry,nightlyBase).href;
+try{
+current.sdk=await import(sdkURL);
+}catch(error){
+throw new Error("The lab code "+sdkURL+" could not be loaded ("+error.message+
+"). The nightly site may have published a new lab build while it loaded. Press Restart lab to load it.");
+}
+if(session!==current)return;
+const{createKernel,decodeSnapshot,gunzipIfNeeded}=current.sdk;
+let restore;
+if(resuming){
+if(current.snapshotKey!==snapshotKey(labBuild)){
+throw new Error("The nightly site now serves another lab build, and a paused lab resumes only on the build that saved it. Restart for a fresh guest.");
+}
+current.routerStatus="Reading the paused lab from this browser…";
+showRouterStatus(current);
+const saved=await savedSnapshot(current.snapshotKey);
+if(!saved)throw new Error("The saved lab is unavailable. Restart for a fresh guest.");
+try{
+restore=decodeSnapshot(await gunzipIfNeeded(saved));
+}catch(error){
+throw new Error(error.message+" (lab build "+buildDirectory+")");
+}
+}
+if(session!==current)return;
+let vm;
+try{
+vm=await createKernel({
 worker:true,
 cpus:Number(start.dataset.cpus),
 memoryMiB:Number(start.dataset.memoryMib),
 memoryFallbackMiB:[],
-kernel:imageDigest?new URL("./router-lab/unkernel.wasm?v="+imageDigest,import.meta.url).href:undefined,
+kernel:new URL("router-lab/"+lab.image.path,nightlyBase).href,
+net:{kind:"net",backend:{kind:"wisp",servers:[],routes:{[nightlyHost]:nightlyBase}}},
 restore,
 transferRestore:resuming,
 signal:current.abort.signal,
@@ -501,6 +636,9 @@ current.routerStatus=resuming?"Resuming Linux…":"Booting Linux…";
 showRouterStatus(current);
 }
 });
+}catch(error){
+throw new Error(error.message+" (lab build "+buildDirectory+")");
+}
 if(session!==current){
 await vm.stop();
 return;
@@ -563,8 +701,27 @@ ports.hidden=false;
 end(current,"The lab could not continue. "+error.message);
 }
 }
-start.disabled=start.dataset.imageReady!=="true";
-void hasSavedSnapshot().then(saved=>{resume.hidden=!saved||start.disabled;}).catch(()=>{});
+async function readNightly(){
+let lab;
+try{
+const[labRead,zeRead]=await Promise.all([
+readDescriptor(labDescriptorURL,labBuildProblem),
+readDescriptor(zeDescriptorURL,zeBuildProblem)
+]);
+showSizes(labRead,zeRead);
+lab=labRead;
+}catch(error){
+showUnavailable(error.message);
+return;
+}
+labBuild=lab;
+const saved=await hasSavedSnapshot(snapshotKey(lab)).catch(()=>false);
+if(session)return;
+resume.hidden=!saved;
+start.disabled=false;
+}
+start.disabled=true;
+if(start.dataset.labReady==="true")void readNightly();
 start.addEventListener("click",()=>void boot());
 resume.addEventListener("click",()=>void boot(true));
 pause.addEventListener("click",pauseLab);
