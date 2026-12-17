@@ -622,7 +622,7 @@ NotFound acceptance stated in the configuration.
 
 | Phase | Required observations |
 |-------|-----------------------|
-| Before release | Both real wire routes are retained as NotFound and eligible. The subject and control are selected in `show bgp rib best`, the authoritative `show rib candidates`, and the selected system view `show rib`; the connected candidate names the actual namespace device. The VRP cache is still empty. |
+| Before release | Both real wire routes are retained as NotFound and eligible. The subject and control are selected in `show bgp rib best`, the authoritative `show rib`, its selected view `show rib \| best`, and the system RIB's forwarding output as `show fib dummy` holds it; the connected candidate names the actual namespace device. The VRP cache is still empty. |
 | Mapping addition | Only the observer's existing mock-release file barrier changes. The fixed covering VRP authorizes the control's origin and makes the subject Invalid, without another source UPDATE. |
 | After release | The subject remains retained as Invalid and ineligible, with exact original nonempty attributes, next-hop and NLRI fields. It leaves BGP best and selected Loc-RIB state. The independently Valid control stays retained, eligible and selected through every queried view, with its original bytes. Failed, null or malformed inspection answers cannot satisfy absence. |
 
