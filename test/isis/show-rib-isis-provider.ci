@@ -2,7 +2,10 @@
 # QUESTION: Does an operator's `show rib isis` line travel the real CLI path
 # (selector, partition, canonical authorization, forwarding to the IS-IS hidden
 # command) and come back as the IS-IS provider's show rib envelope, with the
-# provider's `| limit` stages judged before dispatch and its hidden command
+# provider's `| limit` stages judged before dispatch, the generic pipes of the
+# line (`| summary`, `| status`, `| where`, `| sort`, `| count`) run in the daemon
+# over the provider's answer rather than forwarded to the provider, which
+# refuses an operation show rib does not declare, and its hidden command
 # refused when typed?
 # WHY NOT A UNIT TEST: the provider's answer is unit-tested over the SPF
 # snapshots (show_rib_provider_test.go); only a running daemon joins the
@@ -18,6 +21,9 @@
 #            refused naming the provider's families; Tab offers exactly
 #            ipv4/unicast and ipv6/unicast), AC-4 (`| limit table default`
 #            answered, `| limit table nosuch` refused by the routing-table kind),
+#            AC-5 and AC-6 (the generic `| summary`, `| status`, `| where`
+#            over an IS-IS attribute, `| sort` and `| count` run in the daemon
+#            over the provider's answer, never refused as forwarded stages),
 #            AC-10 (the hidden command `show isis rib` typed directly is refused
 #            with the canonical line as its fix).
 # PREVENTS: `show rib isis` answered by sysrib alone or refused as an unknown
@@ -124,3 +130,31 @@ cmd=foreground:seq=13:exec=ze cli -c "show isis rib":exit=1
 expect=stderr:contains=is the hidden command of the isis provider of show rib, which is not typed directly
 expect=stderr:contains=fix: show rib | limit protocol isis
 reject=stdout:contains="routes"
+
+# AC-5: show rib's generic | summary and | status run in the daemon over the
+# provider's answer and keep its counters, the IS-IS ones included. Neither is
+# forwarded to the provider, which refuses an operation show rib does not
+# declare; the counters' values over real rows are TestISISProviderAnswerTakesGenericPipes'.
+cmd=foreground:seq=14:exec=ze cli -c "show rib isis | summary | json compact":exit=0
+expect=stdout:contains="routes-l1":0
+expect=stdout:contains="routes-ipv4":0
+expect=stdout:contains="prefixes-total":0
+reject=stdout:contains="routes":[
+cmd=foreground:seq=15:exec=ze cli -c "show rib isis | status | json compact":exit=0
+expect=stdout:contains="routes-l2":0
+expect=stdout:contains="routes-ipv6":0
+reject=stdout:contains="routes":[
+
+# AC-6: the generic row pipes over the provider's routes list, on a nested
+# IS-IS attribute and on the core metric, are accepted and answered, never
+# forwarded to the provider and refused by it. Over this empty envelope that is
+# all seq 16-18 prove; the rows they keep, order and count over real routes are
+# TestISISProviderAnswerTakesGenericPipes'.
+cmd=foreground:seq=16:exec=ze cli -c "show rib isis | where attributes.level == l2 | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-l1":0
+cmd=foreground:seq=17:exec=ze cli -c "show rib isis | sort metric | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-l2":0
+cmd=foreground:seq=18:exec=ze cli -c "show rib isis | count | json":exit=0
+expect=stdout:pattern="count": ?0

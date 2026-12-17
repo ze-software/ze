@@ -137,7 +137,7 @@ produce continuously-updating output.
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
 | RIB | routes, best, status, clear |
-| System RIB | show rib (every Loc-RIB candidate path as flat rows; `\| best`, `\| hidden`, `\| ecmp`, `\| totals`, `\| histogram`; `\| limit protocol <p>` hands the line to the provider protocol `<p>`'s plugin registered), show rib rpf (reverse-path lookup), show rib nexthop (resolver next hops) |
+| System RIB | show rib (every Loc-RIB candidate path as flat rows; `\| best`, `\| hidden`, `\| ecmp`, `\| totals`, `\| histogram`; `\| limit protocol <p>` hands the query to the provider protocol `<p>`'s plugin registered), show rib rpf (reverse-path lookup), show rib nexthop (resolver next hops) |
 | FIB Dummy | show fib dummy (table: table, prefix, protocol, route-type, next-hop, interface, paths, programmed=no), show fib dummy \| counters (document: forwarding=none, routes-held, installs, replaces, removals, invalid-changes, label-entries-refused, since) |
 | Log | levels, set (runtime log levels) |
 | Metrics | values, list (Prometheus metrics) |
@@ -2654,10 +2654,12 @@ show rib [<word>] [| limit <key> <value>...] [| view]  # Every Loc-RIB candidate
              the start of a prefix (10.0., 2001:db8:) as | limit prefix, a registered
              protocol as | limit protocol (the 2026-12-12 decision row); a word
              naming a view runs the view (show rib best); any other word is refused
-    provider: | limit protocol <p>, or show rib <p>, hands the whole line to the
+    provider: | limit protocol <p>, or show rib <p>, hands the query to the
              provider protocol <p>'s plugin registered, whose keys and views join
-             show rib's on that line; a protocol with no provider is answered by
-             the system RIB, narrowed to that protocol's rows
+             show rib's on that line; the stages of that merged set, less the
+             selecting one, travel to the provider, and the generic pipes run over
+             its answer; a protocol with no provider is answered by the system
+             RIB, narrowed to that protocol's rows
 show rib rpf family <family> address <address>  # Reverse-path lookup: longest-prefix match in the Loc-RIB
     answer: source, family, found, matched-prefix, next-hop, distance, metric, all
              seven always present; a miss is found false with matched-prefix,

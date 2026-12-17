@@ -47,8 +47,14 @@ IS-IS's computed routes have no `show isis` command. IS-IS registers the
 the name IS-IS gave the redistribution protocol registry. It names the hidden
 command `show isis rib` and supports `ipv4/unicast` and `ipv6/unicast`. It adds
 no `| limit` key and no view. `show rib isis` and `show rib | limit protocol
-isis` are forwarded to the hidden command with every stage of the line except
-the one that selected the provider. Its node carries `ze:hidden`, and a
+isis` are forwarded to the hidden command with the stages that `show rib` and
+the provider declare, less the one that selected the provider. Every other
+stage (`| summary`, `| status`, `| where`, `| sort`, `| count`, a format) is a
+generic pipe that never reaches the provider: it runs over the provider's
+answer wherever the line's residual chain runs, in the dispatcher for a
+caller that renders nothing, or in the surface that renders the chain itself
+(the CLI, an SSH exec channel, the web surface, the editor), as over the
+command's own answer. The hidden command's node carries `ze:hidden`, and a
 builtin proxy forwards it to the plugin, as every other `show isis` command is
 forwarded, so the answer is the same when IS-IS runs forked. Typed directly,
 the dispatcher refuses it, and the fix is the canonical line.
@@ -88,6 +94,9 @@ copy of them. The four IS-IS counters are its prefix counters there.
 
 <!-- source: internal/plugins/isis/show_rib_provider.go -- ribProvider, showRIBProvider, parseRIBProviderQuery, ribProviderAnswer, appendRIBRows, ribPrefixCounters -->
 <!-- source: internal/plugins/isis/cmd_show.go -- forwardShowRIBProvider -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
+<!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBPipeDecls -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
 <!-- source: internal/plugins/isis/register.go -- registerISIS, commandDecls -->
 
 ## Decision: no per-component API YANG module

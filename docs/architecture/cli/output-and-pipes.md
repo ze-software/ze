@@ -389,8 +389,18 @@ command's own set, and a key or view only some provider declares is refused
 naming the protocol that owns it, the fix being the line that selects it. The
 partition, the `| limit` value judgment, Tab and `show command help` read that
 one answer, so Tab never offers what the line would refuse; help lists each
-provider's keys and views under its protocol. Every stage of the line travels
-to the provider, which answers with the command's data format.
+provider's keys and views under its protocol. The stages of that merged set
+travel to the provider, less the one that selected it, and the provider
+answers with the command's data format. Every other operation of the line,
+one neither the command nor the provider declares (a generic the provider
+did not override, a format), never reaches the provider: it runs over its
+answer wherever the line's residual chain runs, in the dispatcher for a
+caller that renders nothing, or in the surface that renders the chain itself
+(the CLI, an SSH exec channel, the web surface, the editor), as over the
+command's own answer.
+<!-- source: internal/component/plugin/server/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
 
 The canonical line puts the protocol first. Every `| limit` stage narrows the
 command's data before any view, so the order of the `| limit` stages changes

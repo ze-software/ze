@@ -337,6 +337,59 @@ func TestISISProviderStatusSummary(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-5, AC-6 -- show rib's generic pipes, which the daemon runs
+// over the provider's answer once it returns, read the IS-IS answer: | where
+// reaches an IS-IS field under attributes, | sort orders by the core metric,
+// | count counts the rows, and | summary and | status answer the envelope's
+// counters, the IS-IS per-family and per-level counts among them.
+// PREVENTS: an IS-IS answer whose shape the generic pipes cannot read, such as
+// attributes a dot path does not reach, or counters | summary drops.
+func TestISISProviderAnswerTakesGenericPipes(t *testing.T) {
+	routesV4 := ribTestRoutesV4()
+	// The equal-cost route gets the highest metric, so | sort metric reorders
+	// the rows the answer writes in prefix order.
+	routesV4[0].Metric = 100
+	raw, err := json.Marshal(ribProviderAnswer(routesV4, ribTestRoutesV6(), &ribrows.Query{}))
+	require.NoError(t, err)
+
+	run := func(chain string) map[string]any {
+		t.Helper()
+		format, refusal := command.ProcessStandalonePipesChecked(chain + " | json")
+		require.Emptyf(t, refusal, "%s is a valid chain", chain)
+		out := format(string(raw))
+		var answer map[string]any
+		require.NoErrorf(t, json.Unmarshal([]byte(out), &answer), "%s answers JSON: %s", chain, out)
+		return answer
+	}
+	prefixes := func(answer map[string]any) []string {
+		t.Helper()
+		var kept []string
+		for _, row := range ribTestRows(t, answer) {
+			kept = append(kept, ribTestPrefix(t, row))
+		}
+		return kept
+	}
+
+	assert.Equal(t, []string{"10.0.0.0/24", "10.0.0.0/24", "2001:db8::/32"},
+		prefixes(run("where attributes.level == l2")), "the nested IS-IS level selects the level-2 rows")
+	assert.Equal(t, []string{
+		"10.1.0.0/16", "10.1.2.0/24", "2001:db8::/32", "2001:db8:1::/48", "10.0.0.0/24", "10.0.0.0/24",
+	}, prefixes(run("sort metric")), "the rows sort by the core metric")
+	assert.InDelta(t, 6, run("count")["count"], 0, "| count counts the rows, one per next hop")
+
+	counters := map[string]float64{
+		"routes-total": 6, "prefixes-total": 5, "routes-selected": 6,
+		"routes-ipv4": 3, "routes-ipv6": 2, "routes-l1": 3, "routes-l2": 2,
+	}
+	for _, view := range []string{"summary", "status"} {
+		answer := run(view)
+		assert.NotContainsf(t, answer, "routes", "| %s answers the counters, not the rows", view)
+		for counter, value := range counters {
+			assert.InDeltaf(t, value, answer[counter], 0, "| %s %s", view, counter)
+		}
+	}
+}
+
 // VALIDATES: the security review row "the provider refuses a value that
 // reached it unjudged as a Ze defect" -- a shorthand family, an unreadable
 // address, a key given twice, an unknown key and an unknown operation are
