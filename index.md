@@ -25,8 +25,6 @@ The download size is being read
 
 1 vCPU · 384 MiB guest RAM
 
-The Ze version is being read
-
 **Size breakdown**
 
  Before boot, by your browserThe size is being read VM image subtotalThe size is being read Kernel + Wasm wrapperThe size is being read Guest filesystem (gzip)The size is being read Browser SDK + terminalThe size is being read After boot, by the guestThe size is being read Ze arm64 archiveThe size is being read Lab configurations archiveThe size is being read TotalThe size is being read
@@ -129,32 +127,33 @@ Specs to the first release · counting down
 
 Last closed on 17 December:
 
- 199open on 1 October +387added since −288closed since −132moved after the release
+ 199open on 1 October +388added since −289closed since −132moved after the release
 
 Work closed since 1 October, by component
 
 1. Subscribers100%0 left · 13 closed24 post-release
 2. MPLS100%0 left · 4 closed35 post-release
-3. BFD &amp; VRRP100%0 left · 1 closed6 post-release
-4. Access &amp; security95%1 left · 20 closed17 post-release
-5. IPsec &amp; IKE94%1 left · 16 closed47 post-release
-6. System services91%1 left · 11 closed29 post-release
-7. OSPF80%1 left · 4 closed9 post-release
-8. IS-IS0%1 left · 0 closed3 post-release
+3. IS-IS100%0 left · 1 closed3 post-release
+4. BFD &amp; VRRP100%0 left · 1 closed6 post-release
+5. Access &amp; security95%1 left · 20 closed17 post-release
+6. IPsec &amp; IKE94%1 left · 16 closed47 post-release
+7. System services91%1 left · 11 closed29 post-release
+8. OSPF80%1 left · 4 closed9 post-release
 9. BMP57%3 left · 4 closed
 10. APIs &amp; web50%4 left · 4 closed7 post-release
 11. Appliance50%8 left · 8 closed21 post-release
 12. Daemon &amp; plugins69%21 left · 47 closed38 post-release
 13. Kernel forwarding48%21 left · 20 closed52 post-release
-14. Config &amp; CLI41%30 left · 21 closed27 post-release
+14. Config &amp; CLI40%31 left · 21 closed27 post-release
 15. BGP61%34 left · 55 closed45 post-release
 16. Release evidence60%40 left · 60 closed98 post-release
 
-### 288 specs closed since 1 October
+### 289 specs closed since 1 October
 
-#### 17 December 1 closed
+#### 17 December 2 closed
 
 - Config &amp; CLIshow-rib-2-plugin-declaration
+- IS-ISshow-rib-8-isis
 
 #### 16 December 1 closed
 
@@ -892,7 +891,7 @@ Protocol or test areaScenariosWhat the cases cover
 
 57,500+
 
-+25,560 since 1 October
++25,579 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -902,7 +901,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 3,600+
 
-+1,674 since 1 October
++1,676 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
