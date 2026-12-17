@@ -1,6 +1,7 @@
 // Design: docs/architecture/system-architecture.md -- SSH server subsystem
 // Design: docs/architecture/api/commands.md -- the exec channel sends the typed line and renders the residual chain
 // Detail: session.go -- per-session unified CLI model creation
+// Detail: idle_timeout.go -- SSH idle timeout resolution and ze.ssh.idle-timeout override
 // Detail: model_lifetime.go -- sealed per-run model join and per-channel closer ownership
 // Related: metrics.go -- source access refusal metrics and default policy
 
@@ -296,14 +297,13 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.MaxSessions <= 0 {
 		cfg.MaxSessions = defaultMaxSessions
 	}
-	if cfg.IdleTimeout == 0 {
-		cfg.IdleTimeout = defaultIdleTimeout
-	}
+	logger := slog.Default().With("subsystem", componentSSH)
+	cfg.IdleTimeout = resolveIdleTimeout(cfg.IdleTimeout, logger)
 
 	srv := &Server{
 		config:           cfg,
 		defaultedHostKey: defaultedHostKey,
-		logger:           slog.Default().With("subsystem", componentSSH),
+		logger:           logger,
 		modelDrainLimit:  modelDrainLimitDefault,
 	}
 	srv.accessCounts.Report = countSSHSourceRefusal
@@ -345,6 +345,11 @@ func (s *Server) Address() string {
 // MaxSessions returns the configured maximum concurrent sessions.
 func (s *Server) MaxSessions() int {
 	return s.config.MaxSessions
+}
+
+// IdleTimeout returns the effective connection idle timeout, or 0 when disabled.
+func (s *Server) IdleTimeout() time.Duration {
+	return time.Duration(s.config.IdleTimeout) * time.Second
 }
 
 // Users returns the boot-time user list the server was constructed with. It is

@@ -165,7 +165,9 @@ earlier deadline applies to both stages.
 
 | Variable | YANG Path | Default | Class | Description |
 |----------|-----------|---------|-------|-------------|
+| `ze.ssh.idle-timeout` | `environment/ssh/idle-timeout` | 600 (seconds) | YANG | Seconds an SSH connection can stay silent before Ze closes it; `0` disables the idle timeout. Read at SSH server startup before the configured leaf. A negative, overflowing, or unparsable value falls back to the configured leaf (or 600) and is reported under `doctor-env-invalid-value` |
 | `ze.ssh.login-mode` | `environment/ssh/login-mode` | operational | YANG | Mode a plain SSH login (one whose client asks for no mode) opens in: `operational` or `configuration`. `ze cli` and `ze config edit` ask for their own mode and are not affected. The daemon reads the env var at each login before the committed leaf; a value naming no mode opens the login operational and shows a warning naming the value and its fix |
+<!-- source: internal/component/ssh/idle_timeout.go -- IdleTimeoutEnvKey, resolveIdleTimeout -->
 <!-- source: internal/component/ssh/login_mode.go -- LoginModeEnvKey, ResolveLoginMode -->
 <!-- source: cmd/ze/hub/session_factory.go -- configuredLoginMode -->
 

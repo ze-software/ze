@@ -36,7 +36,14 @@ locally, which need no SSH credentials or running daemon. See
 `environment ssh idle-timeout` sets how many seconds an SSH connection can stay
 silent. The default is 600 seconds. Receiving or sending data restarts the idle
 period, so an active terminal or monitor can stay connected beyond that duration.
-<!-- source: internal/component/ssh/ssh.go -- Server.Start -->
+
+The `ze.ssh.idle-timeout` environment variable (`ZE_SSH_IDLE_TIMEOUT`), set
+before ze starts, overrides the configured value. Setting `ZE_SSH_IDLE_TIMEOUT=0`
+disables the idle timeout. A negative, overflowing, or unparsable value is
+ignored in favor of the configured leaf (or 600 seconds) and reported by
+`ze doctor` under `doctor-env-invalid-value`.
+<!-- source: internal/component/ssh/ssh.go -- Server.Start, Server.IdleTimeout -->
+<!-- source: internal/component/ssh/idle_timeout.go -- IdleTimeoutEnvKey, resolveIdleTimeout -->
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/idle-timeout -->
 
 ### SSH login mode

@@ -128,7 +128,9 @@ module ze-ssh-conf {
                 description "Ze closes an SSH connection after this many seconds
                              without traffic. Receiving or sending data restarts the
                              idle period, so an active session can stay connected.
-                             The default is 600 seconds.";
+                             The default is 600 seconds. The ze.ssh.idle-timeout
+                             environment variable overrides this leaf, and setting
+                             it to 0 disables the idle timeout.";
                 ze:help "Idle timeout in seconds. The default is 600.";
             }
 
