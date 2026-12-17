@@ -110,7 +110,7 @@
 </table>
 <p>The service is lazy and consumer-refcounted, so it costs nothing until a consumer attaches. It aggregates on a one-second tick and bounds memory with per-source cardinality and idle-eviction caps. Operators can read it directly:</p>
 <pre><code class="language-text">show traffic feature
-show traffic feature 203.0.113.7   // one source
+show traffic feature | limit name 203.0.113.7   // one source
 </code></pre>
 <p>The output lists the top source IPs by activity with their feature vector and a <code>degraded</code> flag when no data has arrived yet.</p>
 <h2 id="how-detection-scores-a-source">How detection scores a source</h2>
@@ -153,7 +153,13 @@ show traffic feature 203.0.113.7   // one source
 <p>The output reports whether the plugin is running, how many incidents are still active, and the ring newest-first. Each record carries the entity, cohort, fired features, score, severity, start time, active flag, and, once the incident is over, its end time.</p>
 <h2 id="shadow-first-responder">Shadow-first responder</h2>
 <p>The <code>anomaly-shape</code> responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to <code>armed</code> before it can alter traffic.</p>
-<pre><code class="language-text">anomaly {
+<pre><code class="language-text">policy {
+    address-group protected {
+        cidr [ 192.0.2.0/24 2001:db8:5::/48 ];
+    }
+    address-group standby { }
+}
+anomaly {
     shape {
         mode shadow;        // default; armed installs live per-source rules
         action limit;       // rate-limit (default) or drop
@@ -161,7 +167,7 @@ show traffic feature 203.0.113.7   // one source
         limit-unit second;
         auto-revert-ttl 300;
         blast-radius-cap 16;
-        allowlist [ 192.0.2.0/24 ];
+        allowlist [ @protected @standby 198.51.100.7 ];
     }
 }
 </code></pre>
@@ -171,8 +177,9 @@ show traffic feature 203.0.113.7   // one source
 <li><strong>Timed auto-revert.</strong> Every armed rule carries an <code>auto-revert-ttl</code>. The rule is withdrawn when the TTL elapses regardless of any clear event, and an ongoing incident extends the deadline. A cleared incident withdraws the rule early.</li>
 <li><strong>Blast-radius cap.</strong> At most <code>blast-radius-cap</code> sources are armed at once. Beyond the cap, arming is refused and logged.</li>
 <li><strong>Kill switch.</strong> Engaging the kill switch reverts every armed rule and forces the responder back to shadow.</li>
-<li><strong>Allowlist.</strong> Sources in the allowlist are never armed.</li>
+<li><strong>Allowlist.</strong> Sources overlapping any allowlist prefix are never armed. <code>allowlist</code> uses <code>policy:address-member</code>, so it accepts canonical IPv4 and IPv6 CIDR prefixes, bare host addresses (normalized to <code>/32</code> or <code>/128</code>), <code>@&lt;name&gt;</code> references to static CIDR <code>policy address-group</code> definitions, and lone <code>none</code> (protecting nobody). An empty placeholder group such as <code>@standby</code> is accepted beside real members and contributes nothing until filled, while an all-empty allowlist is refused. Malformed non-prefix entries are refused at validation and commit rather than silently dropped, and prefixes with host bits set are refused with the network address fix. Live <code>dns</code>, <code>url</code>, <code>country</code>, and <code>dynamic</code> groups are refused at commit.</li>
 </ul>
+<p><code>anomaly-shape</code> reads <code>policy</code> through <code>ConfigReads</code> and registers the <code>&quot;anomaly/shape&quot;</code> scoped startup block. Editing a referenced <code>policy address-group</code> alone updates the active allowlist on reload. At daemon start, a bad group reference or malformed allowlist entry leaves only <code>anomaly/shape</code> off with <code>doctor-service-not-started</code> instead of running the responder with a narrowed allowlist, while unrelated services start. Commit, reload, and <code>ze config validate</code> refuse the same configuration strictly.</p>
 <p>Inspect the responder state with:</p>
 <pre><code class="language-text">show anomaly shape
 </code></pre>
@@ -338,8 +345,8 @@ show traffic feature 203.0.113.7   // one source
 <tr>
 <td><code>allowlist</code></td>
 <td>none</td>
-<td>list of prefixes</td>
-<td>Protected sources that are never armed</td>
+<td>list of <code>policy:address-member</code></td>
+<td>Protected sources that are never armed (canonical prefixes, bare hosts, static <code>@group</code>, or lone <code>none</code>). Malformed entries and host bits are refused</td>
 </tr>
 </tbody>
 </table>

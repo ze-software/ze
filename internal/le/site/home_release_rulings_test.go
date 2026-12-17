@@ -239,7 +239,9 @@ func TestHomepageCountdownKeepsAComponentAtZero(t *testing.T) {
 // Method: it reads this checkout's components file and every spec's
 // declaration of its component (its Subsystem row, a components list, or the
 // closed-before-rows record), and requires a bgp and a bmp component, with
-// every bmp- spec declared under bmp and none under bgp.
+// every BMP spec declared under bmp and none under bgp. A BMP spec is one whose
+// name holds bmp as a hyphen-separated word (isBMPSpec): bmp-statistics-... and
+// show-rib-6-bmp alike.
 // MUTATION: merging the bmp component into bgp, or writing bgp in a BMP
 // spec's Subsystem row, turns it red.
 func TestReleaseComponentsKeepBMPApartFromBGP(t *testing.T) {
@@ -290,15 +292,21 @@ func TestReleaseComponentsKeepBMPApartFromBGP(t *testing.T) {
 		t.Error("no spec declares the bmp component")
 	}
 	for _, name := range bgp {
-		if strings.HasPrefix(name, "bmp-") {
+		if isBMPSpec(name) {
 			t.Errorf("the BMP spec %s is listed under bgp", name)
 		}
 	}
 	for _, name := range bmp {
-		if !strings.HasPrefix(name, "bmp-") {
+		if !isBMPSpec(name) {
 			t.Errorf("the bmp component lists %s, which is not a BMP spec", name)
 		}
 	}
+}
+
+// isBMPSpec reports whether a spec name, without its spec- prefix and .md
+// suffix, holds bmp as one of its hyphen-separated words.
+func isBMPSpec(name string) bool {
+	return slices.Contains(strings.Split(name, "-"), "bmp")
 }
 
 // releaseLogElement reports whether a selector styles the closed-spec popover
