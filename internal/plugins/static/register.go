@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/iface"
@@ -21,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -144,6 +147,11 @@ func init() {
 	policy.MustRegisterRIBImport(policy.RIBImport{Attachment: "static import", Root: pluginName, Scope: policy.RIBScopeSource, Protocol: pluginName})
 
 	registerStaticSources()
+
+	// Static answers `show rib static` (show rib | limit protocol static) as
+	// the static protocol provider of show rib, through its hidden command
+	// (show_rib_provider.go).
+	command.RegisterProtocolProvider(ribProvider())
 
 	reg := registry.Registration{
 		Name:        pluginName,
@@ -530,15 +538,14 @@ func runStaticPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB fu
 
 	registerStaticCallbacksWithInit(p, rm, initRuntime)
 
-	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		if command == "show static" {
-			data := rm.showRoutes()
-			return "done", data, nil
+	p.OnExecuteCommand(func(_, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		if strings.EqualFold(command, cmdShowRIBProvider) {
+			return rm.showRIBProvider(pipes)
 		}
-		return "error", "", opererr.New(
+		return rpc.StatusError, "", opererr.New(
 			"unknown command: "+command,
-			"The static plugin handles only show static.",
-			"ze show static",
+			"The static plugin answers only the hidden command show rib static is forwarded to.",
+			"ze show rib static",
 		)
 	})
 
@@ -802,10 +809,13 @@ func applyRouteSetForDataPlane(rm *routeManager, mu *sync.Mutex, current *[]stat
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          cmdShowStatic,
+			// The hidden command of the static provider of show rib: its
+			// answer is show rib's routes envelope, so it declares show rib's
+			// columns.
+			Name:          cmdShowRIBProvider,
 			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{"prefix", "action", "next-hops", "table", "metric", "tag", "skipped", "skip-reason", "description"},
-			AddressFields: []string{"prefix", "address"},
+			Columns:       ribrows.CoreColumns(),
+			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
 		},
 	}
 }

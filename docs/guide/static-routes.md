@@ -110,8 +110,8 @@ pppoe0 3; pppoe1 1; }`, on the screen and in the file.
 When the interface is a `pppoe-client` the configuration declares, the route
 waits for the session rather than failing. It is committed while the session is
 down (at boot, before the access concentrator answers, or in the same commit
-that adds the client), and `show static` lists it with the next-hop inactive and
-not skipped. Once the session's device is up, the route is installed through it;
+that adds the client), and `show rib static` lists it with the next-hop inactive,
+not selected and not skipped. Once the session's device is up, the route is installed through it;
 when the session drops it is removed, and when the session comes back it is
 installed again, with no reload. This holds in the main table and in a named
 table. An interface the configuration does not declare is resolved at commit
@@ -331,11 +331,24 @@ tag, so it never meets a `tag` condition; `tag 0` is a real tag.
 ## CLI
 
 ```
-ze> show static
+ze> show rib static
+ze> show rib static | skipped
+ze> show rib static | limit table lns
 ```
 
-Shows all configured static routes with their prefixes, next-hops,
-weights, and BFD status in JSON format.
+`show rib static` lists every configured static route, in the main table and in
+named tables, the routes Ze skipped included, as rows of `show rib`: one row per
+next hop, and one for a blackhole or reject route. A row is `selected` when
+static installed that next hop. `table` is `default` for the main table and the
+routing-table name otherwise. The static fields sit under `attributes`: the
+`forwarding-action`, the next hop's `weight`, `bfd-profile` and `active` flag,
+the route's `tag` and `description`, a named table's `table-id`, and a skipped
+route's `skip-reason`. `| skipped` keeps only the routes Ze could not program,
+and the `| limit` keys of `show rib` narrow the rows as they do there.
+
+Bare `show rib` lists only the routes the Loc-RIB holds, so it shows neither a
+named-table route nor a skipped one: `show rib static` is where they appear.
+<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, ribRoute.appendRows -->
 
 ## Route programming
 

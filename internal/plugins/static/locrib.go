@@ -207,7 +207,7 @@ func staticPath(r staticRoute) (locrib.Path, error) {
 //
 // It runs at APPLY, from staticPath, not at verify, so its refusal does not fail
 // the transaction: applyRoutes records the route as skipped with this reason,
-// which `static show` and the doctor-static-route-skipped check report, and the
+// which `show rib static` and the doctor-static-route-skipped check report, and the
 // rest of the section commits. The route is retried on the next apply. It sees
 // only the members programRouteLocked kept active, so a next-hop the candidate
 // declared dynamic (nextHop.Dynamic) never reaches it while it waits for its

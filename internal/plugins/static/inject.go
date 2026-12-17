@@ -83,7 +83,7 @@ type routeKey struct {
 // skippedRoute records a route the backend could not program, together with the
 // reason. Per-route isolation (spec-fixit-static-per-route-isolation) keeps a
 // failing route out of the FIB and the diff baseline while surfacing it here so
-// `static show` and the doctor check can report it. A skipped route is
+// `show rib static` and the doctor check can report it. A skipped route is
 // re-attempted on the next apply and clears once it programs.
 type skippedRoute struct {
 	route  staticRoute
@@ -162,7 +162,7 @@ func (rm *routeManager) closeBackend() error {
 // skipped at runtime. It is nil in the offline `ze doctor config <file>` path (no
 // daemon), where there is no runtime skip state to report, and when static runs
 // as an external forked plugin (the daemon process holds no route manager) --
-// in those cases `static show` and the WARN logs remain the always-on skip
+// in those cases `show rib static` and the WARN logs remain the always-on skip
 // surfaces. Set once per process; static runs at most one route manager.
 var activeRouteManager atomic.Pointer[routeManager]
 
@@ -297,7 +297,7 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 	// Per-route isolation (spec-fixit-static-per-route-isolation, A-2): a route
 	// the backend cannot program is logged and skipped, never section-fatal. The
 	// good routes stay programmed and applyRoutes returns nil. The skip is
-	// surfaced (rm.skipped) so `static show` and the doctor check report it, and
+	// surfaced (rm.skipped) so `show rib static` and the doctor check report it, and
 	// the route is re-attempted on the next apply.
 	for key, rs := range rm.routes {
 		if _, keep := newMap[key]; !keep {
@@ -320,6 +320,10 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 		key := routeKey{table: r.Table, prefix: r.Prefix}
 		existing := rm.routes[key]
 		if existing != nil && routesEqual(existing.route, r) {
+			// A routing-table renamed with its ID kept changes no install, so
+			// the route is not reprogrammed; only the name show rib static
+			// answers follows the config.
+			existing.route.TableName = r.TableName
 			continue
 		}
 		if err := rm.applyRouteLocked(r); err != nil {
@@ -385,7 +389,7 @@ func (rm *routeManager) applyRouteLocked(r staticRoute) error {
 		// If this skip REPLACED an existing route, the old kernel entry and its
 		// announcement are now orphaned (teardown left the backend untouched, and
 		// the replacement failed to program). Withdraw both so the FIB, the
-		// redistribute announcement, and `static show` all agree the prefix is
+		// redistribute announcement, and `show rib static` all agree the prefix is
 		// UNROUTED and skipped (re-attempted next apply). This is not the 650
 		// flap case: the route is genuinely gone, so a Remove is correct.
 		if hasReplaced {
@@ -450,7 +454,7 @@ func (rm *routeManager) programRouteLocked(rs *routeState) error {
 	}
 
 	// A route with no active member is withdrawn, and stays in rm.routes: it is
-	// not a skip, so `static show` lists it with its members inactive. A route
+	// not a skip, so `show rib static` lists it with its members inactive. A route
 	// none of whose members was ever active (every member waiting, or every BFD
 	// session down from the start) has nothing installed to withdraw.
 	active := activeNextHops(rs)
@@ -675,101 +679,6 @@ func activeNextHops(rs *routeState) []nextHop {
 		}
 	}
 	return active
-}
-
-type showRoute struct {
-	Prefix      string   `json:"prefix"`
-	Table       uint32   `json:"table"`
-	Action      string   `json:"action"`
-	NextHops    []showNH `json:"next-hops,omitempty"`
-	Metric      uint32   `json:"metric"`
-	Tag         uint32   `json:"tag,omitempty"`
-	Description string   `json:"description,omitempty"`
-	// Skipped is true for a route the backend could not program (per-route
-	// isolation, spec-fixit-static-per-route-isolation). Such a route is NOT in
-	// the FIB; SkipReason names why. The operator sees it here so a skip is never
-	// a silent no-op (AC-3, ai/rules/evidence.md).
-	Skipped    bool   `json:"skipped,omitempty"`
-	SkipReason string `json:"skip-reason,omitempty"`
-}
-
-// showNH is one next hop of a `show static` row. Address is omitted for an
-// interface-only next hop (`next { interface lo { } }`), which has no gateway:
-// netip.Addr's String renders that zero Addr as "invalid IP", a value no
-// operator configured.
-type showNH struct {
-	Address    string `json:"address,omitempty"`
-	Interface  string `json:"interface,omitempty"`
-	Weight     uint16 `json:"weight"`
-	BFDProfile string `json:"bfd-profile,omitempty"`
-	Active     bool   `json:"active"`
-}
-
-// showNHAddress is the gateway a `show static` next hop displays, or "" (the
-// key omitted) for an interface-only next hop, whose Address is the zero Addr.
-func showNHAddress(gateway netip.Addr) string {
-	if gateway.IsValid() {
-		return gateway.String()
-	}
-	return ""
-}
-
-func (rm *routeManager) showRoutes() []showRoute {
-	rm.mu.Lock()
-	defer rm.mu.Unlock()
-
-	out := make([]showRoute, 0, len(rm.routes)+len(rm.skipped))
-	for _, rs := range rm.routes {
-		sr := showRoute{
-			Prefix:      rs.route.Prefix.String(),
-			Table:       rs.route.Table,
-			Action:      rs.route.Action.String(),
-			Metric:      rs.route.Metric,
-			Tag:         rs.route.Tag,
-			Description: rs.route.Description,
-		}
-		for _, nhs := range rs.nhStates {
-			sr.NextHops = append(sr.NextHops, showNH{
-				Address:    showNHAddress(nhs.nh.Address),
-				Interface:  nhs.nh.Interface,
-				Weight:     nhs.nh.Weight,
-				BFDProfile: nhs.nh.BFDProfile,
-				Active:     nhs.active,
-			})
-		}
-		out = append(out, sr)
-	}
-	// Skipped routes are not in the FIB (rm.routes); surface them here marked
-	// skipped so the operator can see which prefixes are unrouted and why.
-	for _, sk := range rm.skipped {
-		sr := showRoute{
-			Prefix:      sk.route.Prefix.String(),
-			Table:       sk.route.Table,
-			Action:      sk.route.Action.String(),
-			Metric:      sk.route.Metric,
-			Tag:         sk.route.Tag,
-			Description: sk.route.Description,
-			Skipped:     true,
-			SkipReason:  sk.reason,
-		}
-		for _, nh := range sk.route.NextHops {
-			sr.NextHops = append(sr.NextHops, showNH{
-				Address:    showNHAddress(nh.Address),
-				Interface:  nh.Interface,
-				Weight:     nh.Weight,
-				BFDProfile: nh.BFDProfile,
-				Active:     false,
-			})
-		}
-		out = append(out, sr)
-	}
-	slices.SortFunc(out, func(a, b showRoute) int {
-		if c := cmp.Compare(a.Prefix, b.Prefix); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Table, b.Table)
-	})
-	return out
 }
 
 // skippedRoutes returns a deterministic snapshot of the routes the backend could

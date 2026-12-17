@@ -91,6 +91,9 @@ func parseStaticConfig(jsonData string, reg *routingtable.Registry) ([]staticRou
 				return nil, err
 			}
 			r.Table = tableID
+			if tableID != 0 {
+				r.TableName = tableName
+			}
 			routes = append(routes, r)
 		}
 	}

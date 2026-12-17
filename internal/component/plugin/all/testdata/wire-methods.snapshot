@@ -206,6 +206,7 @@ ze-config:data-key-update
 ze-config:data-repair
 ze-config:data-restore
 ze-config:show-config-running
+ze-connected:show-rib
 ze-container:clear-layer
 ze-container:create-image
 ze-container:delete-image
@@ -461,7 +462,7 @@ ze-skills:create-agent-skill
 ze-skills:delete-agent-skill
 ze-skills:show-agent-context
 ze-skills:show-agent-skill
-ze-static:show-static
+ze-static:show-rib
 ze-storage:show-smart
 ze-sysctl:set-sysctl
 ze-sysctl:show-sysctl

@@ -1,0 +1,116 @@
+# Test: `show rib static` and `show rib connected` answer from forked static and connected plugins (spec-show-rib-9-static-connected).
+# QUESTION: When the static and connected plugins run as separate processes,
+# does the dispatcher's forwarding reach each provider's hidden command over
+# RPC, with the line's operations, and come back with the same rows the
+# in-process run answers (show-rib-static-connected.ci)?
+# WHY NOT A UNIT TEST: only a daemon forks the plugins and forwards the hidden
+# command over the plugin connection; a unit test calls the handler in process.
+# VALIDATES: spec-show-rib-9-static-connected Wiring Test row 2, AC-7: the same
+#            rows and keys as the in-process run, for `show rib static`,
+#            `show rib static | skipped` and `show rib connected`, with a
+#            forwarded `| limit` stage applied by the forked provider.
+# PREVENTS: a provider that answers in process only, from state a forked
+#            plugin's subprocess never fills, or that drops the forwarded
+#            operations.
+#
+# A forked static cannot resolve an interface next hop (the iface backend lives
+# in the daemon: warnIfExternal), so the interface route is skipped here as it
+# is in process, whatever reason each placement words.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint static {
+		internal static;
+		process separate;
+	}
+	endpoint connected {
+		internal connected;
+		process separate;
+	}
+}
+fib {
+	dummy { }
+}
+connected { }
+static {
+	table default {
+		route 198.51.100.0/24 {
+			tag 7
+			next {
+				hop 192.0.2.1 { weight 3; }
+			}
+		}
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+		route 233.252.0.0/24 {
+			next {
+				interface ze-absent9 { }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the forked static provider answers its skipped route.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"skip-reason"' "show rib static | json compact":exit=0
+
+# Both plugins really run in separate OS processes.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"static"[^}]*"process-mode":"external"
+expect=stdout:pattern="name":"connected"[^}]*"process-mode":"external"
+
+# AC-7: the forward route's row, as the in-process run answers it (seq 4 there).
+cmd=foreground:seq=4:exec=ze cli -c "show rib static | limit exact 198.51.100.0/24 | json compact":exit=0
+expect=stdout:contains="next-hop":"192.0.2.1"
+expect=stdout:contains="protocol":"static"
+expect=stdout:contains="table":"default"
+expect=stdout:contains="weight":3
+expect=stdout:contains="tag":7
+expect=stdout:contains="selected":true
+expect=stdout:contains="routes-total":1
+
+# AC-7: the blackhole route, one row with no next hop (seq 6 there).
+cmd=foreground:seq=5:exec=ze cli -c "show rib static | limit exact 203.0.113.0/24 | json compact":exit=0
+expect=stdout:contains="next-hop":null
+expect=stdout:contains="forwarding-action":"blackhole"
+expect=stdout:contains="routes-total":1
+
+# AC-7: `| skipped` reaches the forked provider (seq 7 there).
+cmd=foreground:seq=6:exec=ze cli -c "show rib static | skipped | json compact":exit=0
+expect=stdout:contains="prefix":"233.252.0.0/24"
+expect=stdout:contains="skip-reason"
+reject=stdout:contains="next-hop":"192.0.2.1"
+reject=stdout:contains="selected":true
+
+# AC-7: the forked connected provider answers the loopback prefix (seq 11 there).
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer '"interface":"lo"' "show rib connected | limit exact 127.0.0.0/8 | json compact":exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show rib connected | limit exact 127.0.0.0/8 | json compact":exit=0
+expect=stdout:contains="protocol":"connected"
+expect=stdout:contains="selected":true
+expect=stdout:contains="next-hop":null
+expect=stdout:contains="table":"default"
+expect=stdout:contains="address":"127.0.0.1"

@@ -66,7 +66,7 @@ module ze-static-conf {
 
                 leaf description {
                     type string { length "0..255"; }
-                    description "The note reaches show static routes and nothing else. It is not sent to the
+                    description "The note reaches show rib static and nothing else. It is not sent to the
                         kernel, and no filter reads it. Ze compares the note at a reload, so a change to
                         the note alone reprograms the route. The length is 0 to 255 characters.";
                     ze:help "Operator note for this route.";
@@ -96,7 +96,7 @@ module ze-static-conf {
 
                 leaf tag {
                     type uint32;
-                    description "Ze prints the value in the tag field of show static route and in the config
+                    description "Ze prints the value in the tag attribute of show rib static and in the config
                         diff. A redistribute import rule can select routes by tag: write the same value in
                         a tag leaf under redistribute destination <proto> import static. When Ze
                         redistributes the route into OSPF, it writes the value into the External Route Tag
@@ -156,7 +156,7 @@ module ze-static-conf {
                                         "Ze resolves the name to a kernel interface index and sets it
                                         on the route. A link-local IPv6 gateway needs it, because the
                                         same address can exist on every link. A name that resolves to no
-                                        interface skips this one route, which show static routes then
+                                        interface skips this one route, which show rib static | skipped then
                                         reports with its reason.";
                                     ze:help "Outgoing interface. Required when the
                                              next-hop is a link-local IPv6 address.";

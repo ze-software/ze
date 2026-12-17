@@ -406,10 +406,17 @@ func runConnectedPluginWithRIB(ctx context.Context, conn net.Conn, resolveLocRIB
 		return nil
 	})
 
+	// The observer answers show rib connected from the prefixes it holds, the
+	// same state in-process and forked (show_rib_provider.go).
+	p.OnExecuteCommand(func(_, name string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return obs.executeCommand(name, pipes)
+	})
+
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig: []string{pluginName},
 		Sends:       connectedSends(),
 		Receives:    connectedReceives(),
+		Commands:    commandDecls(),
 	}); err != nil {
 		logger().Error("connected plugin failed", "error", err)
 		return 1

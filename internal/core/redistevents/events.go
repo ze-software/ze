@@ -153,8 +153,9 @@ type RouteChangeEntry struct {
 	// Appendix A.4.5).
 	//
 	// Zero means "this route carries no tag". Every producer already treats the two
-	// as one value -- an absent `tag` leaf parses to zero, `show static route` omits
-	// a zero tag, and zero is the OSPF default external route tag -- so the pool's
+	// as one value on the event -- an absent `tag` leaf parses to zero (`show
+	// rib static`, which reads the plugin's own state, still tells them apart),
+	// and zero is the OSPF default external route tag -- so the pool's
 	// clear() leaves an entry saying exactly what an unconfigured route says. No
 	// reader treats zero as absent: the redistribute import chain matches it as a
 	// tag like any other (`match tag [ 0 ]` selects the untagged routes,

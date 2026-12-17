@@ -3,7 +3,7 @@
 # VALIDATES: spec-home-cpe-1-logical-interface-name AC-3 at commit. The boot
 #            config declares pppoe-client pppoe0 and routes 0.0.0.0/0 through
 #            interface pppoe0; no access concentrator answers on zentk, so the
-#            device never exists. `show static` must list the route in the main
+#            device never exists. `show rib static` must list the route in the main
 #            table, NOT skipped, with its one member (interface pppoe0) inactive.
 # PREVENTS: the pre-fix behavior, where verify and apply saw no device named
 #           pppoe0, skipped the route with a skip-reason, and left the WAN

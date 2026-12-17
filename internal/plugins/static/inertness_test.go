@@ -187,7 +187,7 @@ func runStaticStage1AbortCase(t *testing.T, internal bool, runner func(net.Conn)
 //
 // VALIDATES: AC-1, AC-2 -- Stage 1 abort leaves activeRouteManager, EventBus,
 // Loc-RIB resolution, and goroutines untouched; normal 5-stage startup with
-// configure redelivery initializes once, serves show static, and unwinds
+// configure redelivery initializes once, serves show rib static, and unwinds
 // cleanly on shutdown.
 // PREVENTS: Pre-Stage-1 issuequeue launches, locrib.Default() calls, replay
 // subscription leaks, and unconditional activeRouteManager.Store(nil) clobbers
@@ -353,31 +353,32 @@ func TestRunStaticInertOnStage1Abort(t *testing.T) {
 			t.Fatalf("after configure redelivery, replay subscribes = %d, want 1", got)
 		}
 
-		answer, err := mux.CallAnswer(ctx, cbExecuteCmdMethod, rpc.ExecuteCommandInput{Command: "show static"})
+		answer, err := mux.CallAnswer(ctx, cbExecuteCmdMethod, rpc.ExecuteCommandInput{Command: cmdShowRIBProvider})
 		if err != nil {
-			t.Fatalf("show static failed: %v", err)
+			t.Fatalf("show rib static failed: %v", err)
 		}
 		if answer.Type != rpc.AnswerTypeDocument {
-			t.Fatalf("show static answer type = %q, want %q", answer.Type, rpc.AnswerTypeDocument)
+			t.Fatalf("show rib static answer type = %q, want %q", answer.Type, rpc.AnswerTypeDocument)
 		}
 		var showDocs []string
 		for rec := range answer.Records {
 			if len(rec.Fault) != 0 {
-				t.Fatalf("show static returned rejected row: %s", string(rec.Fault))
+				t.Fatalf("show rib static returned rejected row: %s", string(rec.Fault))
 			}
 			showDocs = append(showDocs, string(rec.Item))
 		}
 		if err := answer.Err(); err != nil {
-			t.Fatalf("show static stream failed: %v", err)
+			t.Fatalf("show rib static stream failed: %v", err)
 		}
 		if got := answer.Verdict(); got != rpc.VerdictDone {
-			t.Fatalf("show static verdict = %q, want %q (message=%q)", got, rpc.VerdictDone, answer.Message())
+			t.Fatalf("show rib static verdict = %q, want %q (message=%q)", got, rpc.VerdictDone, answer.Message())
 		}
 		if len(showDocs) != 1 {
-			t.Fatalf("show static document count = %d, want 1", len(showDocs))
+			t.Fatalf("show rib static document count = %d, want 1", len(showDocs))
 		}
-		if showDocs[0] != "[]" {
-			t.Fatalf("show static document = %q, want %q", showDocs[0], "[]")
+		const emptyAnswer = `{"routes":[],"routes-total":0,"prefixes-total":0,"routes-selected":0}`
+		if showDocs[0] != emptyAnswer {
+			t.Fatalf("show rib static document = %q, want %q", showDocs[0], emptyAnswer)
 		}
 
 		_ = mux.Close() //nolint:errcheck // trigger clean shutdown

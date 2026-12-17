@@ -260,7 +260,7 @@ A next hop naming a declared name is a WAITING member: it is never resolved and
 never skipped, and it stays out of the ECMP group (`nhState.waiting`,
 `nhState.refresh`). Its route is held in the route map like any other: a mixed
 group is programmed through its other active members, and a route with no active
-member is withdrawn, or never written, and `static show` lists it with its
+member is withdrawn, or never written, and `show rib static` lists it with its
 members inactive and not skipped. A next hop naming an undeclared name keeps the
 resolve-or-skip path above.
 
@@ -356,13 +356,50 @@ and is not resolved. A netlink error on a main-table route is reported by the FI
 
 A skipped route is kept out of the diff baseline, so the next apply retries it
 and it clears once its device or backend appears. The skip is visible, never
-silent: `static show` reports `skipped` with a `skip-reason`, and the
+silent: `show rib static | skipped` lists each such route with its `skip-reason`, and the
 `doctor-static-route-skipped` check reports it too.
 
 Replacing a live route with a now-unresolvable next hop skips the new route and
 withdraws the old one, so that prefix is consistently unrouted across the FIB,
-the announcement and `static show`. It is not a blackhole and it is retried on
+the announcement and `show rib static`. It is not a blackhole and it is retried on
 the next apply.
+
+## `show rib static` is answered by the static plugin
+
+Skipped routes and named-table routes are the routes the Loc-RIB never holds,
+so bare `show rib` cannot list them. The static plugin answers
+`show rib static` (`show rib | limit protocol static`) as the `static` protocol
+provider of `show rib`, from its own route manager, in either placement: every
+programmed main-table route, every named-table route and every skipped route,
+as rows of the `show rib` routes envelope (`docs/architecture/rib/unified-locrib.md`).
+The plugin registers no other show command.
+
+A route answers one row per next hop, and a blackhole or reject route one row
+with a null `next-hop`. A row is `selected` when static installed it: a member
+of the set last programmed (`routeState.programmed`), or a programmed blackhole
+or reject route. A member that BFD or its absent device keeps out of the group,
+every row of a route with nothing installed and every row of a skipped route
+are not selected; which protocol the system RIB chose is bare `show rib`'s
+answer. An installed member of a group of two or more carries the group's size
+in `ecmp-paths`. `distance` is the route's own `distance` leaf, the override
+the path carries, and null without it, because the Loc-RIB ranks the route at
+the distance `rib { distance { static } }` declares. `table` is `default` for a
+main-table route and the configured routing-table name for a named-table route,
+whose kernel table ID is `table-id` under `attributes`; a routing table renamed
+with its ID kept refreshes the name and reprograms nothing. Under `attributes`
+also sit the route's `forwarding-action`, `tag` and `description`, the row's
+member `weight`, `bfd-profile` and `active` flag, and a skipped route's
+`skip-reason`.
+
+The provider adds one view, `| skipped`, which keeps the skipped routes. It is
+static's own, so the dispatcher refuses it on a line that selects another
+protocol, and the provider takes it out of the line before the shared query
+reads the rest (`ribrows.AnswerKeeping`). Its hidden command, `show static rib`,
+is reached through the dispatcher's provider forwarding alone.
+<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider, routeManager.ribRows, ribRoute.appendRows -->
+<!-- source: internal/plugins/static/cmd_show.go -- forwardShowRIBProvider -->
+<!-- source: internal/plugins/static/yang/ze-static-cmd.yang -- the hidden show static rib command -->
+<!-- source: internal/plugins/static/yang/self_containment_test.go -- TestStaticCmdSchemaOwnsShowRIBProvider, the command YANG owns the hidden command -->
 
 ## Startup ordering and emit rules
 
@@ -400,9 +437,10 @@ consumer. A forward route whose next hops are all down is withdrawn.
 - `netlink.Route.Table` 0 (`RT_TABLE_UNSPEC`) and 254 (`RT_TABLE_MAIN`) both
   mean the main table. Routes written with 0 are read back as 254, so the list
   path normalizes 254 to 0.
-- `static show` output is sorted by prefix string. The sort is lexicographic,
-  not numeric, because the output is consumed as JSON rather than read by a
-  human.
+- `show rib static` lists the IPv4 routes before the IPv6 ones, each family in
+  address order then prefix length, and a prefix's main-table route before its
+  named-table ones, so a prefix's rows are contiguous, as the `show rib`
+  counters need.
 
 <!-- source: internal/plugins/static/config.go -- map-keyed tree traversal, table resolution -->
 <!-- source: internal/plugins/static/eventbus.go -- event bus integration -->

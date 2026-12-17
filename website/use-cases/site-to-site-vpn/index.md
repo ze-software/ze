@@ -157,7 +157,7 @@ show vpn ipsec dataplane sa
 show vpn ipsec dataplane policy
 show vpn ipsec dataplane drift
 show interface type wireguard
-show static
+show rib static
 ```
 
 `show vpn ipsec dataplane drift` compares the IKE engine's installed state against kernel XFRM SAs and policies and exits non-zero if they diverge.

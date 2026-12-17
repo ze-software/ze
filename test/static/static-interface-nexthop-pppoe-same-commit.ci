@@ -2,10 +2,10 @@
 #       reload is accepted and the route waits, whichever plugin applies first.
 # VALIDATES: spec-home-cpe-1-logical-interface-name AC-10. The daemon boots
 #            with no pppoe-client and a main table holding one unrelated route
-#            (so static is loaded). The fixture confirms `show static` lists no
+#            (so static is loaded). The fixture confirms `show rib static` lists no
 #            0.0.0.0/0, rewrites ze-bgp.conf to add pppoe-client pppoe0 and
 #            route 0.0.0.0/0 next interface pppoe0 in the same file, and sends
-#            SIGHUP. `show static` must then list 0.0.0.0/0 NOT skipped, with its
+#            SIGHUP. `show rib static` must then list 0.0.0.0/0 NOT skipped, with its
 #            pppoe0 member inactive. A refused reload keeps the boot config,
 #            which holds no such route, so the wait cannot pass on a failure.
 # PREVENTS: static verifying or classifying against the resolver iface

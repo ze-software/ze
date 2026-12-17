@@ -116,69 +116,88 @@ func followWait(ctx context.Context, step string, up bool) error {
 // pppoe-client while no session is up.
 const followDefault = "0.0.0.0/0"
 
-// followShowRow is one route of `show static`, with the fields that tell a
-// waiting route (held, its member inactive) from a skipped one.
+// followShowCommand lists every static route, one row per next hop.
+const followShowCommand = "show rib static"
+
+// followShowAnswer is the `show rib static` routes envelope.
+type followShowAnswer struct {
+	Routes []followShowRow `json:"routes"`
+}
+
+// followShowRow is one next hop of one route of `show rib static`, with the
+// fields that tell a waiting route (held, its member inactive and not
+// selected) from a skipped one (a skip-reason under attributes).
 type followShowRow struct {
-	Prefix     string          `json:"prefix"`
-	Table      uint32          `json:"table"`
-	Skipped    bool            `json:"skipped"`
-	SkipReason string          `json:"skip-reason"`
-	NextHops   []followShowHop `json:"next-hops"`
+	Prefix     string               `json:"prefix"`
+	Table      string               `json:"table"`
+	Selected   bool                 `json:"selected"`
+	Interface  *string              `json:"interface"`
+	Attributes followShowAttributes `json:"attributes"`
 }
 
-type followShowHop struct {
-	Interface string `json:"interface"`
-	Active    bool   `json:"active"`
+type followShowAttributes struct {
+	SkipReason string `json:"skip-reason"`
+	Active     *bool  `json:"active"`
 }
 
-// followShowDefault answers the main-table followDefault row of `show static`,
-// and whether it is there at all.
-func followShowDefault(ctx context.Context, plugin *sdk.Plugin) (followShowRow, bool, error) {
-	var rows []followShowRow
-	status, err := Dispatch(ctx, plugin, "show static", &rows)
+// followShowDefault answers the rows of the main-table followDefault route of
+// `show rib static`, one per next hop, and whether it is there at all.
+func followShowDefault(ctx context.Context, plugin *sdk.Plugin) ([]followShowRow, bool, error) {
+	var answer followShowAnswer
+	status, err := Dispatch(ctx, plugin, followShowCommand, &answer)
 	if err != nil {
-		return followShowRow{}, false, fmt.Errorf("show static: %w", err)
+		return nil, false, fmt.Errorf("%s: %w", followShowCommand, err)
 	}
 	if status != statusDone {
-		return followShowRow{}, false, fmt.Errorf("show static: status %s", status)
+		return nil, false, fmt.Errorf("%s: status %s", followShowCommand, status)
 	}
-	for _, row := range rows {
-		if row.Prefix == followDefault && row.Table == 0 {
-			return row, true, nil
+	var rows []followShowRow
+	for _, row := range answer.Routes {
+		if row.Prefix == followDefault && row.Table == "default" {
+			rows = append(rows, row)
 		}
 	}
-	return followShowRow{}, false, nil
+	return rows, len(rows) != 0, nil
 }
 
-// followWaitingRoute waits for `show static` to hold the followDefault route,
-// then requires it waiting: not in the skipped set, and its followDevice
-// member present and inactive. A skip is decided at apply, so once the route
-// is listed its classification is final for this config.
+// followWaitingRoute waits for `show rib static` to hold the followDefault
+// route, then requires it waiting: no skip-reason, and its one row the
+// followDevice member, inactive and not selected. A skip is decided at apply,
+// so once the route is listed its classification is final for this config.
 func followWaitingRoute(ctx context.Context, plugin *sdk.Plugin, step string) error {
-	var row followShowRow
+	var rows []followShowRow
 	var lookErr error
 	if !Poll(ctx, kernelPolls, 100*time.Millisecond, func() bool {
 		var listed bool
-		row, listed, lookErr = followShowDefault(ctx, plugin)
+		rows, listed, lookErr = followShowDefault(ctx, plugin)
 		return lookErr == nil && listed
 	}) {
 		if lookErr != nil {
 			return fmt.Errorf("%s: %w", step, lookErr)
 		}
-		return fmt.Errorf("%s: show static never listed %s in the main table", step, followDefault)
+		return fmt.Errorf("%s: %s never listed %s in the main table", step, followShowCommand, followDefault)
 	}
-	if row.Skipped {
-		return fmt.Errorf("%s: %s is skipped (%s), want it waiting for %s", step, followDefault, row.SkipReason, followDevice)
+	if len(rows) != 1 {
+		return fmt.Errorf("%s: %s lists rows %+v, want the one member through %s", step, followDefault, rows, followDevice)
 	}
-	if len(row.NextHops) != 1 {
-		return fmt.Errorf("%s: %s lists next-hops %+v, want the one member through %s", step, followDefault, row.NextHops, followDevice)
+	member := rows[0]
+	if member.Attributes.SkipReason != "" {
+		return fmt.Errorf("%s: %s is skipped (%s), want it waiting for %s", step, followDefault, member.Attributes.SkipReason, followDevice)
 	}
-	member := row.NextHops[0]
-	if member.Interface != followDevice {
-		return fmt.Errorf("%s: %s member is %+v, want interface %s", step, followDefault, member, followDevice)
+	if member.Interface == nil {
+		return fmt.Errorf("%s: %s member names no interface, want %s", step, followDefault, followDevice)
 	}
-	if member.Active {
+	if *member.Interface != followDevice {
+		return fmt.Errorf("%s: %s member is through %s, want interface %s", step, followDefault, *member.Interface, followDevice)
+	}
+	if member.Attributes.Active == nil {
+		return fmt.Errorf("%s: %s member through %s carries no active flag", step, followDefault, followDevice)
+	}
+	if *member.Attributes.Active {
 		return fmt.Errorf("%s: %s member through %s is active, with no session up", step, followDefault, followDevice)
+	}
+	if member.Selected {
+		return fmt.Errorf("%s: %s member through %s is selected, with no session up", step, followDefault, followDevice)
 	}
 	fmt.Fprintln(os.Stderr, "OK: "+step+": "+followDefault+" waits for "+followDevice+": member inactive, route not skipped")
 	return nil
@@ -220,7 +239,7 @@ func staticPPPoESameCommit(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("before the reload: %w", err)
 	}
 	if listed {
-		return fmt.Errorf("before the reload: show static already lists %s, which only the reload adds", followDefault)
+		return fmt.Errorf("before the reload: %s already lists %s, which only the reload adds", followShowCommand, followDefault)
 	}
 	config, err := os.ReadFile("ze-bgp.conf")
 	if err != nil {

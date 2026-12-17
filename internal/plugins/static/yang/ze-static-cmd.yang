@@ -4,7 +4,8 @@ module ze-static-cmd {
     import ze-extensions { prefix ze; }
     // Removing the plugin removes the command node together with the handler.
     // See ai/rules/plugin-self-containment.md.
-    description "The show static command tree, owned by the static plugin.";
+    description "The hidden command the static plugin answers show rib static through, owned by the static plugin.";
+    revision 2026-12-17 { description "Remove show static. Add the hidden rib command a show rib line selecting the protocol static is forwarded to."; }
     revision 2026-06-03 { description "Relocated show static out of the central show schema (plugin self-containment)."; }
 
     container show {
@@ -13,9 +14,20 @@ module ze-static-cmd {
 
         container static {
             config false;
-            ze:command "ze-static:show-static";
-            description "Lists each static route with its prefix, next-hop, and interface.";
-            ze:help "Show static routes defined in the configuration.";
+            ze:hidden true;
+            description "Holds the hidden command of the static protocol provider of show rib; it is no command itself.";
+            ze:help "Static protocol provider of show rib (reached through show rib).";
+
+            container rib {
+                config false;
+                ze:hidden true;
+                ze:command "ze-static:show-rib";
+                description "Answers show rib static, which the dispatcher forwards here with the operations
+of the line: every configured static route, main table, named tables and skipped routes, in the show rib
+routes envelope, one row per next hop, the static fields under attributes. Typed directly it is refused;
+show rib static is the line to type.";
+                ze:help "Static routes for show rib static (reached through show rib).";
+            }
         }
     }
 }

@@ -1,0 +1,182 @@
+# Test: `show rib static` and `show rib connected` reach the static and connected providers of show rib (spec-show-rib-9-static-connected).
+# QUESTION: Does an operator's `show rib static` and `show rib connected` line
+# travel the real CLI path (selector, partition, canonical authorization,
+# forwarding to each plugin's hidden command) and come back as that plugin's
+# rows of the show rib routes envelope, with static's `| skipped` view joined
+# on a static line only, the shared keys judged before dispatch, the deleted
+# `show static` refused as any unknown command, and each hidden command
+# refused when typed?
+# WHY NOT A UNIT TEST: the rows are unit-tested over the plugins' own state
+# (TestStaticProviderRoutes, TestConnectedProviderRoutes); only a running
+# daemon joins the provider registry both plugins fill, the dispatcher's tail
+# judgment and value kinds, the partition's owner refusal, the hidden-command
+# refusal and the unknown-command refusal.
+# VALIDATES: spec-show-rib-9-static-connected Wiring Test row 1 and story 1;
+#            AC-1 (shorthand and pipe form answer the same bytes; a forward,
+#            a blackhole, a named-table and a skipped route all answered),
+#            AC-2 (`| skipped` keeps the skipped route with its reason), AC-3
+#            (`| limit table blue`, `| limit table default`, `| limit family
+#            ipv6` and `| limit table nosuch` refused by their kinds), AC-4
+#            (the loopback prefix answered by connected, interface lo, no
+#            next hop), AC-5 (`show static` gets the ordinary unknown-command
+#            refusal naming no replacement), AC-6 (`| skipped` refused on a
+#            connected line and on bare show rib, naming static), AC-9 (each
+#            hidden command typed is refused with the canonical line).
+# PREVENTS: `show rib static` answered by sysrib alone (which never holds a
+#            skipped or named-table route), `show static` kept or answered
+#            with a hint, a provider view leaking onto another protocol's
+#            line, and a hidden command answering an operator.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+fib {
+	dummy { }
+}
+routing-table {
+	table blue {
+		id 171
+	}
+}
+connected { }
+static {
+	table default {
+		route 198.51.100.0/24 {
+			tag 7
+			next {
+				hop 192.0.2.1 { weight 3; }
+			}
+		}
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+		route 233.252.0.0/24 {
+			next {
+				interface ze-absent9 { }
+			}
+		}
+	}
+	table blue {
+		route 198.51.100.0/24 {
+			blackhole { }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the static provider answers the skipped route, which only the static
+# plugin holds (the Loc-RIB never sees a skipped route).
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"skip-reason"' "show rib static | json compact":exit=0
+
+# AC-1, D-1: the shorthand and the pipe form answer the same bytes.
+cmd=foreground:seq=3:exec=le test fixture daemon/same-answer '"skip-reason"' "show rib | limit protocol static | json compact" "show rib static | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-1: the forward route's row carries its next hop, its weight and tag under
+# attributes, and the main table.
+cmd=foreground:seq=4:exec=ze cli -c "show rib static | limit exact 198.51.100.0/24 | limit table default | json compact":exit=0
+expect=stdout:contains="next-hop":"192.0.2.1"
+expect=stdout:contains="protocol":"static"
+expect=stdout:contains="table":"default"
+expect=stdout:contains="weight":3
+expect=stdout:contains="tag":7
+expect=stdout:contains="age":null
+expect=stdout:contains="route-type":null
+expect=stdout:contains="routes-total":1
+
+# AC-3: the named table keeps its own route, its table named as configured and
+# its kernel table under attributes.
+cmd=foreground:seq=5:exec=ze cli -c "show rib static | limit table blue | json compact":exit=0
+expect=stdout:contains="table":"blue"
+expect=stdout:contains="table-id":171
+expect=stdout:contains="forwarding-action":"blackhole"
+expect=stdout:contains="routes-total":1
+
+# AC-1: the blackhole route answers one row with no next hop.
+cmd=foreground:seq=6:exec=ze cli -c "show rib static | limit exact 203.0.113.0/24 | json compact":exit=0
+expect=stdout:contains="next-hop":null
+expect=stdout:contains="forwarding-action":"blackhole"
+expect=stdout:contains="routes-total":1
+
+# AC-2: `| skipped` keeps the skipped routes, unselected, with their reason,
+# and drops every programmed one. The named-table blackhole of blue is
+# skipped too on a host where the kernel refuses the write, so only the
+# main-table routes, which go to the Loc-RIB, are asserted absent.
+cmd=foreground:seq=7:exec=ze cli -c "show rib static | skipped | json compact":exit=0
+expect=stdout:contains="prefix":"233.252.0.0/24"
+expect=stdout:contains="selected":false
+expect=stdout:contains="skip-reason"
+reject=stdout:contains="next-hop":"192.0.2.1"
+reject=stdout:contains="prefix":"203.0.113.0/24"
+reject=stdout:contains="selected":true
+
+# AC-3: a family short form is refused by the family key's kind; an unknown
+# routing table by the routing-table kind, never answered with no rows.
+cmd=foreground:seq=8:exec=ze cli -c "show rib static | limit family ipv6":exit=1
+expect=stderr:pattern=fix: show rib.*\| limit family ipv6/unicast
+reject=stdout:contains="routes"
+cmd=foreground:seq=9:exec=ze cli -c "show rib static | limit table nosuch":exit=1
+expect=stderr:contains=unknown routing table nosuch
+reject=stdout:contains="routes"
+
+# AC-4: connected answers the loopback prefix, covered on lo, with no next hop.
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer '"interface":"lo"' "show rib connected | limit exact 127.0.0.0/8 | json compact":exit=0
+cmd=foreground:seq=11:exec=ze cli -c "show rib connected | limit exact 127.0.0.0/8 | json compact":exit=0
+expect=stdout:contains="protocol":"connected"
+expect=stdout:contains="selected":true
+expect=stdout:contains="next-hop":null
+expect=stdout:contains="distance":null
+expect=stdout:contains="table":"default"
+expect=stdout:contains="address":"127.0.0.1"
+cmd=foreground:seq=12:exec=le test fixture daemon/same-answer '"interface":"lo"' "show rib | limit protocol connected | limit exact 127.0.0.0/8 | json compact" "show rib connected | limit exact 127.0.0.0/8 | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-6: static's view is refused on a line that selects another protocol, or
+# none, naming static as its owner.
+cmd=foreground:seq=13:exec=ze cli -c "show rib connected | skipped":exit=1
+expect=stderr:contains=static
+reject=stdout:contains="routes"
+cmd=foreground:seq=14:exec=ze cli -c "show rib | skipped":exit=1
+expect=stderr:contains=show rib static
+reject=stdout:contains="routes"
+
+# AC-5: show static is an unknown command, refused naming no replacement.
+cmd=foreground:seq=15:exec=ze cli -c "show static":exit=1
+expect=stderr:contains=unknown command
+reject=stderr:contains=show rib
+reject=stdout:contains="routes"
+cmd=foreground:seq=16:exec=ze cli -c "show static 198.51.100.0/24":exit=1
+expect=stderr:contains=unknown command
+reject=stderr:contains=show rib
+cmd=foreground:seq=17:exec=ze cli -c "show static | json":exit=1
+expect=stderr:contains=unknown command
+reject=stderr:contains=show rib
+
+# AC-9: each hidden command typed directly is refused, its fix the canonical line.
+cmd=foreground:seq=18:exec=ze cli -c "show static rib":exit=1
+expect=stderr:contains=fix: show rib | limit protocol static
+reject=stdout:contains="routes"
+cmd=foreground:seq=19:exec=ze cli -c "show connected rib":exit=1
+expect=stderr:contains=fix: show rib | limit protocol connected
+reject=stdout:contains="routes"

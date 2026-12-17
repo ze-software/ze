@@ -1,6 +1,6 @@
 # Static Routes Plugin (`internal/plugins/static`)
 
-Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static routes, inserting main-table routes into the shared Loc-RIB (or via forked `routeinstall.Sink`), programming named-table routes through kernel netlink or `ze_vpp`-gated VPP backends, tracking BFD/link state, publishing redistribution events (`events`), serving `show static` commands, registering doctor checks, and providing YANG schemas. Does not own Loc-RIB selection (`internal/core/rib/locrib`), `sysrib` (`internal/component/sysrib`), or the named routing-table registry (`internal/plugins/routingtable`).
+Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static routes, inserting main-table routes into the shared Loc-RIB (or via forked `routeinstall.Sink`), programming named-table routes through kernel netlink or `ze_vpp`-gated VPP backends, tracking BFD/link state, publishing redistribution events (`events`), answering `show rib static` as the `static` protocol provider of `show rib` (its `| skipped` view included), registering doctor checks, and providing YANG schemas. Does not own Loc-RIB selection (`internal/core/rib/locrib`), `sysrib` (`internal/component/sysrib`), or the named routing-table registry (`internal/plugins/routingtable`).
 
 ## Primary design document (read first)
 
@@ -23,7 +23,7 @@ Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static
 
 ## Packages here
 
-- `.` -- Static route plugin engine, config parsing/diffing, Loc-RIB and direct backend programming, BFD/link tracking, `show` handlers, doctor checks, and plugin registration.
+- `.` -- Static route plugin engine, config parsing/diffing, Loc-RIB and direct backend programming, BFD/link tracking, the `show rib static` provider, doctor checks, and plugin registration.
 - `events` -- Static route protocol ID, redistribution event types, and LDP-decoratable protocol registration.
 - `vpp` -- `ze_vpp`-gated VPP FIB static-route backend over GoVPP.
 - `yang` -- Embeds and registers the compiled `ze-static-cmd` and `ze-static-conf` YANG schema modules.

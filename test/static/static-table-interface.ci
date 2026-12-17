@@ -61,7 +61,7 @@ option=env:var=ze.log.routing.table:value=info
 
 # // the three `expect=stdout:contains=` substring checks are
 # REPLACED, not dropped. They matched text the old driver echoed from
-# `ze cli -c "show static"` -- a path that could never run here (this config
+# `ze cli -c` with the static show command -- a path that could never run here (this config
 # declares no SSH server, and ze cli speaks SSH), so they never asserted
 # anything about the daemon. The equivalent checks now live inside
 # static-show.run and are strictly stronger: route count, both (prefix, table)
@@ -73,6 +73,6 @@ cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
 expect=exit:code=0
 expect=stderr:contains=static routes loaded
 expect=stderr:contains=routing-table registry loaded
-expect=stderr:contains=OK: show static reports 3 routes across default and lns, interface-only next-hop resolved
+expect=stderr:contains=OK: show rib static reports 3 routes across default and lns, interface-only next-hop resolved
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error

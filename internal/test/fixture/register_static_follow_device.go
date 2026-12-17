@@ -9,7 +9,7 @@ func init() {
 	Register("static/static-interface-nexthop-pppoe-follows-device",
 		observer02("static-follow-device-test", staticFollowDevice), StopsDaemon)
 
-	// The two commit-time drivers read `show static`. They reuse the same
+	// The two commit-time drivers read `show rib static`. They reuse the same
 	// setup link as the pppoe-client's source interface, where no access
 	// concentrator answers.
 	Register("static/static-interface-nexthop-pppoe-absent",

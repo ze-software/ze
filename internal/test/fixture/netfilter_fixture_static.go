@@ -5,6 +5,7 @@ package fixture
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"syscall"
@@ -206,57 +207,93 @@ func staticReloadRemove(ctx context.Context, _ []string) error {
 	return staticFinish(ctx, pid)
 }
 
-type staticNextHop struct {
-	Address   string `json:"address"`
-	Interface string `json:"interface"`
-	Weight    uint32 `json:"weight"`
+// staticShowCommand lists every static route, one row per next hop.
+const staticShowCommand = "show rib static"
+
+// staticAnswer is the `show rib static` routes envelope.
+type staticAnswer struct {
+	Routes []staticRow `json:"routes"`
 }
 
+// staticRow is one next hop of one route of `show rib static` (or the one row
+// of a route that names none), the static fields under attributes.
 type staticRow struct {
-	Prefix   string          `json:"prefix"`
-	Table    uint32          `json:"table"`
-	Metric   uint32          `json:"metric"`
-	Tag      uint32          `json:"tag"`
-	Action   string          `json:"action"`
-	NextHops []staticNextHop `json:"next-hops"`
+	Prefix     string           `json:"prefix"`
+	Table      string           `json:"table"`
+	Metric     uint32           `json:"metric"`
+	NextHop    string           `json:"next-hop"`
+	Interface  string           `json:"interface"`
+	Attributes staticAttributes `json:"attributes"`
+}
+
+type staticAttributes struct {
+	ForwardingAction string  `json:"forwarding-action"`
+	Weight           uint32  `json:"weight"`
+	Tag              *uint32 `json:"tag"`
+	TableID          *uint32 `json:"table-id"`
+}
+
+// staticShowRows dispatches `show rib static` and answers its rows.
+func staticShowRows(ctx context.Context, p *sdk.Plugin) ([]staticRow, error) {
+	var answer staticAnswer
+	status, err := Dispatch(ctx, p, staticShowCommand, &answer)
+	if err != nil {
+		return nil, fmt.Errorf("%s: status=%s: %w", staticShowCommand, status, err)
+	}
+	if status != statusDone {
+		return nil, fmt.Errorf("%s: status=%s", staticShowCommand, status)
+	}
+	return answer.Routes, nil
 }
 
 func staticShow(ctx context.Context, _ []string) error {
 	return Observe(ctx, "static-show", &sdk.Registration{}, func(ctx context.Context, p *sdk.Plugin) error {
-		var rows []staticRow
-		status, err := Dispatch(ctx, p, "show static", &rows)
-		if err != nil || status != statusDone {
-			return fmt.Errorf("show static: status=%s: %w", status, err)
+		rows, err := staticShowRows(ctx, p)
+		if err != nil {
+			return err
 		}
 		if len(rows) == 0 {
-			return fmt.Errorf("show static: expected a non-empty list")
+			return fmt.Errorf("%s: expected a non-empty list", staticShowCommand)
 		}
-		byPrefix := make(map[string]staticRow, len(rows))
+		byPrefix := make(map[string][]staticRow, len(rows))
 		for _, row := range rows {
-			byPrefix[row.Prefix] = row
+			byPrefix[row.Prefix] = append(byPrefix[row.Prefix], row)
 		}
 		def, ok := byPrefix["0.0.0.0/0"]
 		if !ok {
-			return fmt.Errorf("show static: 0.0.0.0/0 missing")
+			return fmt.Errorf("%s: 0.0.0.0/0 missing", staticShowCommand)
 		}
-		if def.Metric != 100 {
-			return fmt.Errorf("0.0.0.0/0 metric = %d, want 100", def.Metric)
+		weights := make(map[string]uint32, len(def))
+		for _, hop := range def {
+			if hop.Metric != 100 {
+				return fmt.Errorf("0.0.0.0/0 via %s metric = %d, want 100", hop.NextHop, hop.Metric)
+			}
+			if hop.Attributes.Tag == nil {
+				return fmt.Errorf("0.0.0.0/0 via %s carries no tag, want 42", hop.NextHop)
+			}
+			if *hop.Attributes.Tag != 42 {
+				return fmt.Errorf("0.0.0.0/0 via %s tag = %d, want 42", hop.NextHop, *hop.Attributes.Tag)
+			}
+			weights[hop.NextHop] = hop.Attributes.Weight
 		}
-		if def.Tag != 42 {
-			return fmt.Errorf("0.0.0.0/0 tag = %d, want 42", def.Tag)
+		if len(def) != 2 {
+			return fmt.Errorf("0.0.0.0/0 answers %d rows, want one per next hop (2): %+v", len(def), def)
 		}
-		weights := make(map[string]uint32, len(def.NextHops))
-		for _, hop := range def.NextHops {
-			weights[hop.Address] = hop.Weight
-		}
-		if len(weights) != 2 || weights["10.0.0.1"] != 3 || weights["10.0.0.2"] != 1 {
-			return fmt.Errorf("0.0.0.0/0 next-hop weights = %v, want map[10.0.0.1:3 10.0.0.2:1]", weights)
+		want := map[string]uint32{"10.0.0.1": 3, "10.0.0.2": 1}
+		if !maps.Equal(weights, want) {
+			return fmt.Errorf("0.0.0.0/0 next-hop weights = %v, want %v", weights, want)
 		}
 		blackhole, ok := byPrefix["192.0.2.0/24"]
-		if !ok || blackhole.Action != "blackhole" {
-			return fmt.Errorf("192.0.2.0/24 action = %q, want blackhole", blackhole.Action)
+		if !ok {
+			return fmt.Errorf("%s: 192.0.2.0/24 missing", staticShowCommand)
 		}
-		fmt.Fprintln(os.Stderr, "OK: show static reports both routes with weights, metric and tag")
+		if len(blackhole) != 1 {
+			return fmt.Errorf("192.0.2.0/24 answers %d rows, want the one row of a route with no next hop: %+v", len(blackhole), blackhole)
+		}
+		if blackhole[0].Attributes.ForwardingAction != "blackhole" {
+			return fmt.Errorf("192.0.2.0/24 forwarding-action = %q, want blackhole", blackhole[0].Attributes.ForwardingAction)
+		}
+		fmt.Fprintln(os.Stderr, "OK: show rib static reports both routes with weights, metric and tag")
 		return nil
 	})
 }
@@ -270,39 +307,51 @@ func staticTableInterfaceSetup(ctx context.Context, _ []string) error {
 
 func staticTableInterface(ctx context.Context, _ []string) error {
 	return Observe(ctx, "static-show", &sdk.Registration{}, func(ctx context.Context, p *sdk.Plugin) error {
-		var rows []staticRow
-		status, err := Dispatch(ctx, p, "show static", &rows)
-		if err != nil || status != statusDone {
-			return fmt.Errorf("show static: status=%s: %w", status, err)
+		rows, err := staticShowRows(ctx, p)
+		if err != nil {
+			return err
 		}
 		if len(rows) < 3 {
-			return fmt.Errorf("expected at least 3 routes, got %d", len(rows))
+			return fmt.Errorf("expected at least 3 rows, got %d", len(rows))
 		}
 		prefixes := make(map[string]bool)
-		var defaultTables []uint32
-		var lns *staticRow
+		defaultTables := make(map[string]bool)
+		var lns []staticRow
 		for i := range rows {
 			row := &rows[i]
 			prefixes[row.Prefix] = true
-			if row.Prefix == "0.0.0.0/0" {
-				defaultTables = append(defaultTables, row.Table)
-				if row.Table == 100 {
-					lns = row
-				}
+			if row.Prefix != "0.0.0.0/0" {
+				continue
+			}
+			defaultTables[row.Table] = true
+			if row.Table != "lns" {
+				continue
+			}
+			if row.Attributes.TableID == nil {
+				return fmt.Errorf("lns 0.0.0.0/0 carries no table-id, want 100: %+v", row)
+			}
+			if *row.Attributes.TableID != 100 {
+				return fmt.Errorf("lns 0.0.0.0/0 table-id = %d, want 100", *row.Attributes.TableID)
+			}
+			lns = append(lns, *row)
+		}
+		for _, prefix := range []string{"0.0.0.0/0", "10.0.0.0/8"} {
+			if !prefixes[prefix] {
+				return fmt.Errorf("%s: required prefix %s missing", staticShowCommand, prefix)
 			}
 		}
-		if !prefixes["0.0.0.0/0"] || !prefixes["10.0.0.0/8"] {
-			return fmt.Errorf("show static: required prefixes missing")
+		if !defaultTables["default"] {
+			return fmt.Errorf("0.0.0.0/0 should appear in the default table, got tables %v", defaultTables)
 		}
-		if len(defaultTables) < 2 || lns == nil {
-			return fmt.Errorf("0.0.0.0/0 should appear in default and table 100, got %v", defaultTables)
+		if len(lns) == 0 {
+			return fmt.Errorf("0.0.0.0/0 should appear in lns (table 100), got tables %v", defaultTables)
 		}
-		for _, hop := range lns.NextHops {
-			if hop.Interface == "tun100" {
-				fmt.Fprintln(os.Stderr, "OK: show static reports 3 routes across default and lns, interface-only next-hop resolved")
+		for _, hop := range lns {
+			if hop.Interface == "tun100" && hop.NextHop == "" {
+				fmt.Fprintln(os.Stderr, "OK: show rib static reports 3 routes across default and lns, interface-only next-hop resolved")
 				return nil
 			}
 		}
-		return fmt.Errorf("lns 0.0.0.0/0 should have an interface-only next-hop on tun100, got %v", lns.NextHops)
+		return fmt.Errorf("lns 0.0.0.0/0 should have an interface-only next-hop on tun100, got %+v", lns)
 	})
 }

@@ -1,0 +1,32 @@
+module ze-connected-cmd {
+    namespace "urn:ze:connected:cmd";
+    prefix connectedcmd;
+    import ze-extensions { prefix ze; }
+    // Removing the plugin removes the command node together with the handler.
+    // See ai/rules/plugin-self-containment.md.
+    description "The hidden command the connected plugin answers show rib connected through, owned by the connected plugin.";
+    revision 2026-12-17 { description "Add the hidden rib command a show rib line selecting the protocol connected is forwarded to."; }
+
+    container show {
+        config false;
+        ze:help "Read-only commands to inspect system, protocol, and network state.";
+
+        container connected {
+            config false;
+            ze:hidden true;
+            description "Holds the hidden command of the connected protocol provider of show rib; it is no command itself.";
+            ze:help "Connected protocol provider of show rib (reached through show rib).";
+
+            container rib {
+                config false;
+                ze:hidden true;
+                ze:command "ze-connected:show-rib";
+                description "Answers show rib connected, which the dispatcher forwards here with the operations
+of the line: every connected prefix in the show rib routes envelope, one row per interface address that
+covers it, the address under attributes. Typed directly it is refused; show rib connected is the line to
+type.";
+                ze:help "Connected prefixes for show rib connected (reached through show rib).";
+            }
+        }
+    }
+}

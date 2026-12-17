@@ -582,6 +582,22 @@ counter, because the rows that arrived are not the whole answer.
 <!-- source: internal/component/sysrib/show_rib_finisher.go -- showRIBFinisher, showRIBRows -->
 <!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer, finishedRecords -->
 
+The connected plugin answers `show rib connected` (`show rib | limit protocol
+connected`) as the `connected` provider, from the prefixes its observer holds
+in either placement, so the forked plugin answers what the in-process one
+does. A prefix answers one row per interface address that covers it, the
+address and its interface unit under `attributes`: every row is selected,
+since the prefix's one path is connected's choice, `next-hop` and `distance`
+are null, since a connected path names no next hop and the Loc-RIB ranks it
+at the distance configured for connected, and `table` is `default`. A prefix
+covered on two or more devices carries their number in `ecmp-paths` on each
+of its rows, because its path carries one member per covering device. The
+provider adds no key and no view. Its hidden command, `show connected rib`,
+is reached through the dispatcher's provider forwarding alone.
+<!-- source: internal/plugins/connected/show_rib_provider.go -- ribProvider, routeObserver.ribRows, routeObserver.executeCommand -->
+<!-- source: internal/plugins/connected/register_rpc.go -- forwardShowRIBProvider -->
+<!-- source: internal/plugins/connected/yang/ze-connected-cmd.yang -- the hidden show connected rib command -->
+
 The dispatcher judges each `| limit` value by its key's value kind before a
 producer reads it and hands the producer the kind's canonical spelling, so
 the query reads the value and does not judge it again (the 2026-12-13 row of

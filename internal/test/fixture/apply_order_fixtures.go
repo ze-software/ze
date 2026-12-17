@@ -42,7 +42,7 @@ const (
 
 	aoCmdShowSubsystemList = "show system subsystem list | json"
 	aoCmdShowBGPPeer       = "show bgp peer | json"
-	aoCmdShowStatic        = "show static | json"
+	aoCmdShowRIBStatic     = "show rib static | json"
 	aoCmdShowOSPFInterface = "show ospf interface | json"
 	aoCmdShowISISInterface = "show isis interface | json"
 	aoCmdShowReloadHistory = "show system reload | history | json"
@@ -465,7 +465,7 @@ func runBootManagementBeforeRouting(ctx context.Context, args []string) error {
 	aoWriteSystemAuthBlock(&cfg, []string{aoUserAdmin})
 	aoWriteSSHBlock(&cfg, sshPort)
 	aoWriteFibDummyBlock(&cfg)
-	aoWriteStaticBlock(&cfg, []string{"198.51.100.0/24"})
+	aoWriteStaticBlock(&cfg, []string{prefixTestNet2})
 	aoWriteBGPBlock(&cfg, bgpPort, 65001, 65002)
 	aoWriteOSPFBlock(&cfg, 10)
 	aoWriteISISBlock(&cfg, 10)
@@ -744,7 +744,7 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 	aoWriteSystemAuthBlock(&bootCfg, []string{aoUserAdmin})
 	aoWriteSSHBlock(&bootCfg, sshPort)
 	aoWriteFibDummyBlock(&bootCfg)
-	aoWriteStaticBlock(&bootCfg, []string{"198.51.100.0/24"})
+	aoWriteStaticBlock(&bootCfg, []string{prefixTestNet2})
 	aoWriteBGPBlock(&bootCfg, bgpPort, 65001, 65002)
 	aoWriteOSPFBlock(&bootCfg, 10)
 	aoWriteISISBlock(&bootCfg, 10)
@@ -773,7 +773,7 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 	aoWriteSSHBlock(&reloadCfg, sshPort)
 	aoWriteFibDummyBlock(&reloadCfg)
 	aoWriteRIBDistanceBlock(&reloadCfg, 15, 30, 50)
-	aoWriteStaticBlock(&reloadCfg, []string{"198.51.100.0/24"})
+	aoWriteStaticBlock(&reloadCfg, []string{prefixTestNet2})
 	aoWriteBGPBlock(&reloadCfg, bgpPort, 65001, 65003)
 	aoWriteOSPFBlock(&reloadCfg, 25)
 	aoWriteISISBlock(&reloadCfg, 25)
@@ -878,12 +878,12 @@ func runLiveCommitCustomDistanceOrder(ctx context.Context, args []string) error 
 	if !strings.Contains(bgpRaw, "65003") {
 		return fmt.Errorf("show bgp peer missing updated remote ASN 65003:\n%s", bgpRaw)
 	}
-	staticRaw, err := lsExecSSHPassword(sshPort, aoUserAdmin, lsTestPassword, aoCmdShowStatic)
+	staticRaw, err := lsExecSSHPassword(sshPort, aoUserAdmin, lsTestPassword, aoCmdShowRIBStatic)
 	if err != nil {
-		return fmt.Errorf("show static: %w", err)
+		return fmt.Errorf("show rib static: %w", err)
 	}
-	if !strings.Contains(staticRaw, "198.51.100.0/24") {
-		return fmt.Errorf("show static missing unchanged prefix 198.51.100.0/24:\n%s", staticRaw)
+	if !strings.Contains(staticRaw, prefixTestNet2) {
+		return fmt.Errorf("show rib static missing unchanged prefix 198.51.100.0/24:\n%s", staticRaw)
 	}
 
 	var out textbuf.Buffer
@@ -930,7 +930,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 	}
 
 	cfgPath := filepath.Join(workDir, aoConfigFile)
-	if err := lsWriteFile(cfgPath, buildCfg(sshPort1, []string{aoUserAdmin}, []string{"198.51.100.0/24"}, 10, 10)); err != nil {
+	if err := lsWriteFile(cfgPath, buildCfg(sshPort1, []string{aoUserAdmin}, []string{prefixTestNet2}, 10, 10)); err != nil {
 		return err
 	}
 	daemon, err := lsStartDaemon(ctx, workDir, cfgPath, aoDaemonEnv(workDir))
@@ -947,7 +947,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 	}
 
 	// Reload 1 (success): migrate SSH to sshPort2, add operator2, and update routing.
-	cfg1 := buildCfg(sshPort2, []string{aoUserAdmin, aoUserOper2}, []string{"198.51.100.0/24", "203.0.113.0/24"}, 20, 20)
+	cfg1 := buildCfg(sshPort2, []string{aoUserAdmin, aoUserOper2}, []string{prefixTestNet2, "203.0.113.0/24"}, 20, 20)
 	if err := lsWriteFile(cfgPath, cfg1); err != nil {
 		return err
 	}
@@ -996,7 +996,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 	if err := lsWriteFile(triggerPath, "fail\n"); err != nil {
 		return err
 	}
-	cfg2 := buildCfg(sshPort1, []string{aoUserAdmin, aoUserOper2, aoUserOper3}, []string{"198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/24"}, 30, 30)
+	cfg2 := buildCfg(sshPort1, []string{aoUserAdmin, aoUserOper2, aoUserOper3}, []string{prefixTestNet2, "203.0.113.0/24", "198.18.0.0/24"}, 30, 30)
 	if err := lsWriteFile(cfgPath, cfg2); err != nil {
 		return err
 	}
@@ -1044,12 +1044,17 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 	if err := aoCheckISISMetric(isis2, 20); err != nil {
 		return fmt.Errorf("IS-IS not restored after rollback: %w", err)
 	}
-	static2, err := lsExecSSHPassword(sshPort2, aoUserAdmin, lsTestPassword, aoCmdShowStatic)
+	static2, err := lsExecSSHPassword(sshPort2, aoUserAdmin, lsTestPassword, aoCmdShowRIBStatic)
 	if err != nil {
-		return fmt.Errorf("show static after rollback: %w", err)
+		return fmt.Errorf("show rib static after rollback: %w", err)
 	}
 	if strings.Contains(static2, "198.18.0.0/24") {
 		return fmt.Errorf("static route 198.18.0.0/24 was not rolled back:\n%s", static2)
+	}
+	// The absence above proves a rollback only from a real listing: the route
+	// both configurations hold is still answered in the same reply.
+	if !strings.Contains(static2, prefixTestNet2) {
+		return fmt.Errorf("show rib static after rollback missing kept prefix 198.51.100.0/24:\n%s", static2)
 	}
 
 	var out textbuf.Buffer

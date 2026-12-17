@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
 
 // selectiveFailBackend fails applyRoute for exactly one prefix (failPrefix) while
@@ -318,14 +319,27 @@ func TestSkippedReplaceWithdrawsOldEmittedRoute(t *testing.T) {
 		t.Error("a redistribute ActionRemove must be emitted for the withdrawn P->N1")
 	}
 
-	// static show marks P skipped (consistent with FIB + announcement).
-	rows := rm.showRoutes()
-	if len(rows) != 1 || !rows[0].Skipped || rows[0].Prefix != p {
-		t.Errorf("static show must mark P skipped, got %+v", rows)
+	// show rib static marks P skipped (consistent with FIB + announcement):
+	// the one next hop of the replacement answers exactly one row.
+	rows := rm.ribRows(&ribrows.Query{})
+	if len(rows) != 1 {
+		t.Fatalf("show rib static must answer one row for P, got %+v", rows)
+	}
+	if rows[0].Prefix.String() != p {
+		t.Errorf("show rib static row prefix = %s, want %s", rows[0].Prefix, p)
+	}
+	if !rows[0].Attributes.skipped {
+		t.Errorf("show rib static must mark P skipped, got %+v", rows[0])
+	}
+	if rows[0].Selected {
+		t.Errorf("a skipped route's row must not be selected, got %+v", rows[0])
+	}
+	if rows[0].Attributes.SkipReason == "" {
+		t.Errorf("a skipped route's row must carry a skip-reason, got %+v", rows[0])
 	}
 }
 
-func TestShowRoutesMarksSkipped(t *testing.T) {
+func TestShowRIBStaticMarksSkipped(t *testing.T) {
 	badPfx := "203.0.113.0/24"
 	be := &selectiveFailBackend{}
 	rm := newIsolationManager(be)
@@ -335,30 +349,39 @@ func TestShowRoutesMarksSkipped(t *testing.T) {
 		ifaceNextHop(badPfx),
 	})
 
-	rows := rm.showRoutes()
+	rows := rm.ribRows(&ribrows.Query{})
 	if len(rows) != 2 {
-		t.Fatalf("showRoutes returned %d rows, want 2 (one good, one skipped)", len(rows))
+		t.Fatalf("ribRows returned %d rows, want 2 (one good, one skipped)", len(rows))
 	}
 
-	var good, skipped *showRoute
+	var good, skipped *ribRow
 	for i := range rows {
-		switch rows[i].Prefix {
+		switch rows[i].Prefix.String() {
 		case "10.0.0.0/8":
 			good = &rows[i]
 		case badPfx:
 			skipped = &rows[i]
 		}
 	}
-	if good == nil || skipped == nil {
-		t.Fatalf("missing rows: good=%v skipped=%v", good, skipped)
+	if good == nil {
+		t.Fatalf("missing the programmed route's row: %+v", rows)
 	}
-	if good.Skipped {
+	if skipped == nil {
+		t.Fatalf("missing the skipped route's row: %+v", rows)
+	}
+	if good.Attributes.skipped {
 		t.Error("programmed route must not be marked skipped")
 	}
-	if !skipped.Skipped {
+	if good.Attributes.SkipReason != "" {
+		t.Errorf("programmed route carries skip-reason %q", good.Attributes.SkipReason)
+	}
+	if !skipped.Attributes.skipped {
 		t.Error("unresolvable route must be marked skipped")
 	}
-	if skipped.SkipReason == "" {
+	if skipped.Selected {
+		t.Error("unresolvable route must not be selected")
+	}
+	if skipped.Attributes.SkipReason == "" {
 		t.Error("skipped route must expose a skip-reason")
 	}
 }

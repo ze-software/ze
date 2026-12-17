@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -141,12 +142,12 @@ func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 	if got := premature.Load(); got != 0 {
 		t.Fatalf("static issued %d route installs before runtime admission", got)
 	}
-	if got := len(rm.showRoutes()); got != 0 {
+	if got := len(rm.ribRows(&ribrows.Query{})); got != 0 {
 		t.Fatalf("static applied %d routes before routing-activate", got)
 	}
 	runtime.Store(true)
 	call("ze-plugin-callback:post-startup", nil)
-	if got := len(rm.showRoutes()); got != 0 {
+	if got := len(rm.ribRows(&ribrows.Query{})); got != 0 {
 		t.Fatalf("static applied %d routes on post-startup before routing-activate", got)
 	}
 	call(rpc.MethodRoutingActivate, nil)
@@ -171,7 +172,7 @@ func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 			t.Fatalf("missing useful startup routes %v: %v", want, ctx.Err())
 		}
 	}
-	if got := len(rm.showRoutes()); got != 3 {
+	if got := len(rm.ribRows(&ribrows.Query{})); got != 3 {
 		t.Fatalf("static holds %d routes after routing-activate, want 3", got)
 	}
 	rm.shutdown()

@@ -3,6 +3,7 @@
 package connected
 
 import (
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -10,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	connectedevents "github.com/ze-software/ze/internal/plugins/connected/events"
 	connectedyang "github.com/ze-software/ze/internal/plugins/connected/yang"
@@ -32,6 +34,27 @@ func connectedReceives() []rpc.MessageReceiveDecl {
 	}
 }
 
+// commandDecls names the commands this plugin serves and states what each
+// answer holds (pkg/plugin/rpc/types.go, CommandDecl).
+//
+// It has two readers and MUST stay one function. init() puts it on the
+// registry.Registration, which anything linking the composition root reads
+// without starting an engine, and the runner sends it in the Stage 1
+// registration message, which a running daemon reads.
+func commandDecls() []rpc.CommandDecl {
+	return []rpc.CommandDecl{
+		{
+			// The hidden command of the connected provider of show rib: its
+			// answer is show rib's routes envelope, so it declares show rib's
+			// columns.
+			Name:          cmdShowRIBProvider,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       ribrows.CoreColumns(),
+			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
+		},
+	}
+}
+
 func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: diagnostic.CodeDoctorPluginPanic}); err != nil {
 		panic("BUG: connected replay diagnostic registration refused: " + err.Error())
@@ -49,6 +72,11 @@ func init() {
 	// during `ze config validate`, which imports plugins without starting their
 	// engines.
 	registerConnectedSources()
+
+	// Connected answers `show rib connected` (show rib | limit protocol
+	// connected) as the connected protocol provider of show rib, through its
+	// hidden command (show_rib_provider.go).
+	command.RegisterProtocolProvider(ribProvider())
 
 	reg := registry.Registration{
 		Name:        pluginName,
@@ -76,6 +104,7 @@ func init() {
 		OptionalDependencies: []string{"interface"},
 		Sends:                connectedSends(),
 		Receives:             connectedReceives(),
+		Commands:             commandDecls(),
 		RunEngine:            runConnectedPlugin,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))

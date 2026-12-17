@@ -40,19 +40,22 @@ import (
 )
 
 const (
-	dpDoorCLIPluginArg       = "ze.flowspec-firewall"
-	dpDoorPluginFlagText     = "--plugin ze.flowspec-firewall"
-	dpDoorFixFirewallVPP     = "set firewall backend vpp"
-	dpDoorBackendKernelText  = "backend kernel"
-	dpDoorBackendVPPText     = "backend vpp"
-	dpDoorInterfaceBackend   = "interface.backend"
-	dpDoorCandidateVPP       = "interface {\n\tbackend vpp;\n}\n"
-	dpDoorStaticVPPCode      = "doctor-static-vpp-channel"
-	dpDoorAdminPasswordHash  = "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO" // #nosec G101 -- bcrypt hash of testpass matching session-editor fixtures
-	dpDoorSSHPassword        = "testpass"
-	dpDoorCommitBlocked      = "commit blocked:"
-	dpDoorCommitReloadErr    = "commit failed: reload:"
-	dpDoorEnvManagedTLSInsec = "ZE_MANAGED_TLS_INSECURE"
+	dpDoorCLIPluginArg      = "ze.flowspec-firewall"
+	dpDoorPluginFlagText    = "--plugin ze.flowspec-firewall"
+	dpDoorFixFirewallVPP    = "set firewall backend vpp"
+	dpDoorBackendKernelText = "backend kernel"
+	dpDoorBackendVPPText    = "backend vpp"
+	dpDoorInterfaceBackend  = "interface.backend"
+	dpDoorCandidateVPP      = "interface {\n\tbackend vpp;\n}\n"
+	dpDoorStaticVPPCode     = "doctor-static-vpp-channel"
+	// dpDoorStaticSkippedCommand lists only the static routes the plugin
+	// skipped, each with its skip-reason.
+	dpDoorStaticSkippedCommand = "show rib static | skipped"
+	dpDoorAdminPasswordHash    = "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO" // #nosec G101 -- bcrypt hash of testpass matching session-editor fixtures
+	dpDoorSSHPassword          = "testpass"
+	dpDoorCommitBlocked        = "commit blocked:"
+	dpDoorCommitReloadErr      = "commit failed: reload:"
+	dpDoorEnvManagedTLSInsec   = "ZE_MANAGED_TLS_INSECURE"
 )
 
 // dpDoorAPIDriver proves a REST config session commit on a daemon started with
@@ -711,7 +714,7 @@ func runDPDoorStaticDataPlane(ctx context.Context, plugin *sdk.Plugin) error {
 
 	var staticRaw map[string]any
 	if !Poll(ctx, namedTablePolls, 100*time.Millisecond, func() bool {
-		data, statusStr, err := plugin01DispatchMap(ctx, plugin, "show static")
+		data, statusStr, err := plugin01DispatchMap(ctx, plugin, dpDoorStaticSkippedCommand)
 		if err != nil {
 			return false
 		}
@@ -722,7 +725,7 @@ func runDPDoorStaticDataPlane(ctx context.Context, plugin *sdk.Plugin) error {
 		encoded := fmt.Sprint(data)
 		return strings.Contains(encoded, dpDoorStaticVPPCode) && strings.Contains(encoded, namedTablePrefix)
 	}) {
-		return fmt.Errorf("show static never reported %s for %s: %v", dpDoorStaticVPPCode, namedTablePrefix, staticRaw)
+		return fmt.Errorf("%s never reported %s for %s: %v", dpDoorStaticSkippedCommand, dpDoorStaticVPPCode, namedTablePrefix, staticRaw)
 	}
 
 	if leaked := kernelRoute(ctx, namedTableID, namedTablePrefix); leaked != "" {

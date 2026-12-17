@@ -1,6 +1,6 @@
 # Connected Routes (internal/plugins/connected)
 
-Owns the `connected` system plugin that tracks interface address-added/removed events, publishes directly connected interface prefixes into the shared Loc-RIB (or via forked route-install RPC), and emits `connected:route-change` batches for cross-protocol redistribution (`events`), together with its configuration YANG schema (`yang`). Does not own the interface netlink monitor (`internal/component/iface`), the Loc-RIB store (`internal/core/rib/locrib`), or the redistribution orchestrator (`internal/plugins/redistribute`).
+Owns the `connected` system plugin that tracks interface address-added/removed events, publishes directly connected interface prefixes into the shared Loc-RIB (or via forked route-install RPC), and emits `connected:route-change` batches for cross-protocol redistribution (`events`), answers `show rib connected` as the `connected` protocol provider of `show rib`, together with its configuration and hidden-command YANG schemas (`yang`). Does not own the interface netlink monitor (`internal/component/iface`), the Loc-RIB store (`internal/core/rib/locrib`), or the redistribution orchestrator (`internal/plugins/redistribute`).
 
 ## Primary design document (read first)
 
@@ -22,6 +22,6 @@ Owns the `connected` system plugin that tracks interface address-added/removed e
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Connected route observer, Loc-RIB / forked route-install publication, interface address replay handling, and plugin registration |
+| `.` | Connected route observer, Loc-RIB / forked route-install publication, interface address replay handling, the `show rib connected` provider, and plugin registration |
 | `events` | Leaf redistribute producer identity (`ProtocolID`), OS-installed declaration, and typed `connected:route-change` EventBus handle |
-| `yang` | Embeds and registers the `ze-connected-conf` configuration YANG schema module |
+| `yang` | Embeds and registers the `ze-connected-conf` configuration and `ze-connected-cmd` hidden-command YANG schema modules |

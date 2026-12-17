@@ -66,7 +66,7 @@ func staticDoctorChecks() []registry.DoctorCheckDef {
 // program and skipped (per-route isolation). It reads the live route manager
 // (activeRouteManager); when nil -- the offline `ze doctor config <file>` path with
 // no running daemon, or an external forked static plugin -- there is no runtime
-// skip state to report and it stays silent (the WARN logs and `static show`
+// skip state to report and it stays silent (the WARN logs and `show rib static`
 // remain the always-on surfaces). It is a WARNING, not an error: the daemon is
 // running as designed with the good routes programmed; the operator is told
 // which prefixes are unrouted and why so a skip is never silent.

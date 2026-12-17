@@ -2,7 +2,7 @@
 # Question: when a daemon runs with `interface backend vpp` and no VPP
 #           connector active, does the static plugin choose the VPP named-table
 #           backend from the declared selector, raise `doctor-static-vpp-channel`
-#           in `show doctor` and `show static`, keep main-table static routes
+#           in `show doctor` and `show rib static | skipped`, keep main-table static routes
 #           on the Loc-RIB path, and install nothing into kernel table 171?
 #           A unit test injects a mock opener; only a real daemon proves the
 #           static plugin resolves the configured data plane from delivered

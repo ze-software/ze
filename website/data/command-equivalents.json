@@ -550,14 +550,15 @@
       "category": "Routing",
       "intent": "Static route configuration or state",
       "ze": [
-        "show static"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Ze lists static routes as one protocol of its route table: show rib static, the short form of show rib | limit protocol static."
     },
     {
       "id": "interface-list",
@@ -849,7 +850,7 @@
       "ze": [
         "show isis neighbor",
         "show isis database",
-        "show rib isis",
+        "show rib",
         "show isis interface"
       ],
       "vendors": {
@@ -857,7 +858,8 @@
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "IS-IS routes are one protocol of the route table: show rib isis, the short form of show rib | limit protocol isis."
     },
     {
       "id": "mpls-ldp-rsvp",
