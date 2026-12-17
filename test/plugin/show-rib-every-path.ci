@@ -1,0 +1,122 @@
+# Test: does bare `show rib`, reached through the real CLI, list every
+#       Loc-RIB candidate path as flat rows of the routes envelope, the path
+#       an import chain hid included, and do its one-word selector and its
+#       shared `| limit` keys narrow those rows?
+#
+# A unit test drives showRIBAnswer over a fixture Loc-RIB; only a daemon run
+# proves that the dispatcher hands the line's own operations to the system RIB
+# plugin, that the daemon scan pages the candidates to it, and that what an
+# operator reads is the envelope.
+#
+# VALIDATES: spec-show-rib-3-sysrib AC-1 (flat rows, every core key, null where
+#            the path holds no value, counters), AC-3 (address, prefix and
+#            registered-protocol words), AC-4 (covering, longer, exact, table),
+#            user story 1.
+# PREVENTS:  a nested paths[] or bare-array answer, a hidden path missing from
+#            bare show rib, or a key that answers rows it should drop.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=show-rib.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	statement HIDE-BOGON {
+		rule drop-bogon {
+			when { prefix 192.0.2.0/24; }
+			action deny;
+		}
+		default continue;
+	}
+}
+rib {
+	filter {
+		import {
+			filters [ HIDE-BOGON ];
+			final accept;
+		}
+	}
+}
+static {
+	table default {
+		route 198.51.100.0/24 { blackhole { } distance 10; tag 10; }
+		route 198.51.0.0/16 { blackhole { } distance 10; }
+		route 192.0.2.0/24 { blackhole { } distance 10; }
+		route 203.0.113.0/24 { next { hop 10.255.0.1 { } hop 10.255.0.2 { } } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start show-rib.conf:name=daemon:ready=Ze running.
+# Wait for Loc-RIB admission of every configured route, the hidden one included.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 198.51.100.0/24 198.51.0.0/16 192.0.2.0/24 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+# 1. Bare show rib: the routes envelope, one flat row per path and per equal-cost
+#    next hop (5 rows over 4 prefixes, 4 selected), the hidden path listed,
+#    every core key present, null where the Loc-RIB holds no value.
+cmd=foreground:seq=4:exec=ze cli -c "show rib | json":exit=0
+expect=stdout:pattern="routes-total": ?5
+expect=stdout:pattern="prefixes-total": ?4
+expect=stdout:pattern="routes-selected": ?4
+expect=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
+expect=stdout:pattern="family": ?"ipv4/unicast"
+expect=stdout:pattern="table": ?"default"
+expect=stdout:pattern="age": ?null
+expect=stdout:pattern="hidden-reason": ?"rib import"
+expect=stdout:pattern="forwarding-action": ?"blackhole"
+expect=stdout:pattern="tag": ?10
+reject=stdout:pattern="paths":
+# 2. One address word is the longest match: the /24, never the covering /16.
+cmd=foreground:seq=5:exec=ze cli -c "show rib 198.51.100.1 | json":exit=0
+expect=stdout:pattern="routes-total": ?1
+expect=stdout:pattern="prefix": ?"198\.51\.100\.0/24"
+reject=stdout:pattern="198\.51\.0\.0/16"
+# 3. | limit covering lists every prefix containing the address.
+cmd=foreground:seq=6:exec=ze cli -c "show rib | limit covering 198.51.100.1 | json":exit=0
+expect=stdout:pattern="routes-total": ?2
+expect=stdout:pattern="prefix": ?"198\.51\.0\.0/16"
+# 4. One registered protocol word is | limit protocol: every static row.
+cmd=foreground:seq=7:exec=ze cli -c "show rib static | json":exit=0
+expect=stdout:pattern="routes-total": ?5
+reject=stdout:pattern="protocol": ?"(bgp|ospf|isis|connected)"
+# 5. One prefix word is | limit exact: the hidden path, hidden by the rib import chain.
+cmd=foreground:seq=8:exec=ze cli -c "show rib 192.0.2.0/24 | json":exit=0
+expect=stdout:pattern="routes-total": ?1
+expect=stdout:pattern="hidden": ?true
+expect=stdout:pattern="selected": ?false
+# 6. | limit longer lists the prefixes the /16 contains, itself included.
+cmd=foreground:seq=9:exec=ze cli -c "show rib | limit longer 198.51.0.0/16 | json":exit=0
+expect=stdout:pattern="routes-total": ?2
+# 7. | limit table default: every Loc-RIB row is in the main table.
+cmd=foreground:seq=10:exec=ze cli -c "show rib | limit table default | json":exit=0
+expect=stdout:pattern="routes-total": ?5
+cmd=stop:seq=11:name=daemon:signal=term

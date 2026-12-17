@@ -1,0 +1,117 @@
+# Test: do show rib's shared views, reached through the real CLI, keep the
+#       rows they name in the same routes envelope (| best and the one word
+#       best, | hidden, | ecmp), and do the answer-replacing views answer their
+#       own counts (| totals, | histogram)?
+#
+# A unit test drives the views over a fixture; only a daemon run proves that
+# the dispatcher hands each view to the system RIB plugin, rewrites the one
+# word `best` into the view, and runs no second implementation of it.
+#
+# VALIDATES: spec-show-rib-3-sysrib AC-2 (| best, show rib best, | hidden,
+#            | ecmp with the group's member count on every member row), Choice
+#            C-2 (| totals, | histogram), user story 2.
+# PREVENTS:  a view answering rows it should drop, an equal-cost member listed
+#            twice or missing, or the one-word view answering differently from
+#            its pipe form.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=show-rib-views.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	statement HIDE-BOGON {
+		rule drop-bogon {
+			when { prefix 192.0.2.0/24; }
+			action deny;
+		}
+		default continue;
+	}
+}
+rib {
+	filter {
+		import {
+			filters [ HIDE-BOGON ];
+			final accept;
+		}
+	}
+}
+static {
+	table default {
+		route 198.51.100.0/24 { blackhole { } distance 10; }
+		route 198.51.0.0/16 { blackhole { } distance 10; }
+		route 192.0.2.0/24 { blackhole { } distance 10; }
+		route 203.0.113.0/24 { next { hop 10.255.0.1 { } hop 10.255.0.2 { } } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start show-rib-views.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 198.51.100.0/24 198.51.0.0/16 192.0.2.0/24 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+# 1. | best: the selected rows only (both equal-cost rows of 203.0.113.0/24 included), never the hidden path.
+cmd=foreground:seq=4:exec=ze cli -c "show rib | best | json":exit=0
+expect=stdout:pattern="routes-total": ?4
+expect=stdout:pattern="routes-selected": ?4
+reject=stdout:pattern="192\.0\.2\.0/24"
+reject=stdout:pattern="selected": ?false
+# 2. The one word best runs the view: the same answer.
+cmd=foreground:seq=5:exec=ze cli -c "show rib best | json":exit=0
+expect=stdout:pattern="routes-total": ?4
+reject=stdout:pattern="192\.0\.2\.0/24"
+# 3. | hidden: the one path the rib import chain hid, with its reason.
+cmd=foreground:seq=6:exec=ze cli -c "show rib | hidden | json":exit=0
+expect=stdout:pattern="routes-total": ?1
+expect=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
+expect=stdout:pattern="hidden-reason": ?"rib import"
+# 4. | ecmp: one row per member of the equal-cost group, each carrying the count.
+cmd=foreground:seq=7:exec=ze cli -c "show rib | ecmp | json":exit=0
+expect=stdout:pattern="routes-total": ?2
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.2"
+expect=stdout:pattern="ecmp-paths": ?2
+reject=stdout:pattern="ecmp-paths": ?null
+# 5. | totals: the envelope counters per protocol and family.
+cmd=foreground:seq=8:exec=ze cli -c "show rib | totals | json":exit=0
+expect=stdout:pattern="protocol": ?"static"
+expect=stdout:pattern="routes-total": ?5
+expect=stdout:pattern="prefixes-total": ?4
+reject=stdout:pattern="routes":
+# 6. | histogram: the prefix count per prefix length per family.
+cmd=foreground:seq=9:exec=ze cli -c "show rib | histogram | json":exit=0
+expect=stdout:pattern="prefix-length": ?16
+expect=stdout:pattern="prefix-length": ?24
+reject=stdout:pattern="routes":
+# 7. | limit before a view narrows first: the selected static rows.
+cmd=foreground:seq=10:exec=ze cli -c "show rib | limit protocol static | best | json":exit=0
+expect=stdout:pattern="routes-total": ?4
+cmd=stop:seq=11:name=daemon:signal=term
