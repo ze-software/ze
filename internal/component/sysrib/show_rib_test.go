@@ -253,8 +253,8 @@ func TestShowRibUnifiedEnvelopeAndFlatRows(t *testing.T) {
 		t.Fatalf("read | histogram: %v", err)
 	}
 	wantHistogram := []ribrows.HistogramRow{
-		{Family: family.IPv4Unicast, PrefixLength: 8, Prefixes: 1},
-		{Family: family.IPv4Unicast, PrefixLength: 24, Prefixes: 2},
+		{Family: family.IPv4Unicast, PrefixLength: ribrows.PrefixLengthOf(8), Prefixes: 1},
+		{Family: family.IPv4Unicast, PrefixLength: ribrows.PrefixLengthOf(24), Prefixes: 2},
 	}
 	if !slices.Equal(histogram.Histogram, wantHistogram) {
 		t.Errorf("| histogram = %+v, want %+v", histogram.Histogram, wantHistogram)

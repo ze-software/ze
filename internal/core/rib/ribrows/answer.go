@@ -6,6 +6,7 @@
 package ribrows
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"net/netip"
@@ -67,14 +68,85 @@ func (r CountedRoutes[A]) MarshalJSON() ([]byte, error) {
 	return append(out, '}'), nil
 }
 
+// optionalCount encodes an integer count, or JSON null when unknown.
+type optionalCount struct {
+	value int
+	known bool
+}
+
+// MarshalJSON writes the count, or null when unknown.
+func (c optionalCount) MarshalJSON() ([]byte, error) {
+	if !c.known {
+		return jsonNull, nil
+	}
+	return strconv.AppendInt(nil, int64(c.value), 10), nil
+}
+
 // TotalsRow is one line of `show rib | totals`: the envelope counters of one
-// protocol in one family.
+// protocol in one family. When a row fed to TotalsCounter named no prefix or
+// stated no selection, the corresponding counter has no answer and encodes as
+// JSON null, matching the routes envelope (Counter).
 type TotalsRow struct {
-	Family         family.Family `json:"family"`
-	Protocol       string        `json:"protocol"`
-	RoutesTotal    int           `json:"routes-total"`
-	PrefixesTotal  int           `json:"prefixes-total"`
-	RoutesSelected int           `json:"routes-selected"`
+	Family          family.Family `json:"family"`
+	Protocol        string        `json:"protocol"`
+	RoutesTotal     int           `json:"routes-total"`
+	PrefixesTotal   int           `json:"prefixes-total"`
+	RoutesSelected  int           `json:"routes-selected"`
+	prefixesUnknown bool
+	selectedUnknown bool
+}
+
+// PrefixesTotalKnown reports whether PrefixesTotal holds a known count.
+func (r TotalsRow) PrefixesTotalKnown() bool { return !r.prefixesUnknown }
+
+// RoutesSelectedKnown reports whether RoutesSelected holds a known count.
+func (r TotalsRow) RoutesSelectedKnown() bool { return !r.selectedUnknown }
+
+// MarshalJSON writes the totals row, encoding any unknown counter as JSON null.
+func (r TotalsRow) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Family         family.Family `json:"family"`
+		Protocol       string        `json:"protocol"`
+		RoutesTotal    int           `json:"routes-total"`
+		PrefixesTotal  optionalCount `json:"prefixes-total"`
+		RoutesSelected optionalCount `json:"routes-selected"`
+	}{
+		Family:         r.Family,
+		Protocol:       r.Protocol,
+		RoutesTotal:    r.RoutesTotal,
+		PrefixesTotal:  optionalCount{value: r.PrefixesTotal, known: !r.prefixesUnknown},
+		RoutesSelected: optionalCount{value: r.RoutesSelected, known: !r.selectedUnknown},
+	})
+}
+
+// UnmarshalJSON reads a totals row, recording a JSON null counter as unknown.
+func (r *TotalsRow) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Family         family.Family `json:"family"`
+		Protocol       string        `json:"protocol"`
+		RoutesTotal    int           `json:"routes-total"`
+		PrefixesTotal  *int          `json:"prefixes-total"`
+		RoutesSelected *int          `json:"routes-selected"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*r = TotalsRow{
+		Family:      wire.Family,
+		Protocol:    wire.Protocol,
+		RoutesTotal: wire.RoutesTotal,
+	}
+	if wire.PrefixesTotal != nil {
+		r.PrefixesTotal = *wire.PrefixesTotal
+	} else {
+		r.prefixesUnknown = true
+	}
+	if wire.RoutesSelected != nil {
+		r.RoutesSelected = *wire.RoutesSelected
+	} else {
+		r.selectedUnknown = true
+	}
+	return nil
 }
 
 // Totals is the answer of `show rib | totals`.
@@ -82,11 +154,65 @@ type Totals struct {
 	Totals []TotalsRow `json:"totals"`
 }
 
+// PrefixLength is the prefix length of a histogram row, or null for a family
+// whose routes carry no prefix length (such as EVPN or FlowSpec). The zero
+// PrefixLength is that null, and PrefixLengthOf makes every other, zero
+// included.
+type PrefixLength struct {
+	value int
+	known bool
+}
+
+// PrefixLengthOf is the prefix length bits.
+func PrefixLengthOf(bits int) PrefixLength {
+	return PrefixLength{value: bits, known: true}
+}
+
+// Value reports the prefix length and whether one is present.
+func (p PrefixLength) Value() (int, bool) {
+	return p.value, p.known
+}
+
+// MarshalJSON writes the prefix length, or null when none is present.
+func (p PrefixLength) MarshalJSON() ([]byte, error) {
+	if !p.known {
+		return jsonNull, nil
+	}
+	return strconv.AppendInt(nil, int64(p.value), 10), nil
+}
+
+// UnmarshalJSON reads an integer prefix length, or null.
+func (p *PrefixLength) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), jsonNull) {
+		*p = PrefixLength{}
+		return nil
+	}
+	var bits int
+	if err := json.Unmarshal(data, &bits); err != nil {
+		return err
+	}
+	*p = PrefixLengthOf(bits)
+	return nil
+}
+
+// comparePrefixLength orders known prefix lengths ascending and places null
+// after every known length.
+func comparePrefixLength(a, b PrefixLength) int {
+	if a.known != b.known {
+		if a.known {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Compare(a.value, b.value)
+}
+
 // HistogramRow is one line of `show rib | histogram`: how many prefixes of
-// one family have one prefix length.
+// one family have one prefix length, or null for a family whose routes carry
+// no prefix length.
 type HistogramRow struct {
 	Family       family.Family `json:"family"`
-	PrefixLength int           `json:"prefix-length"`
+	PrefixLength PrefixLength  `json:"prefix-length"`
 	Prefixes     int           `json:"prefixes"`
 }
 
@@ -254,36 +380,71 @@ func samePrefix(a, b *Core) bool {
 	return a.Family == b.Family && a.Prefix == b.Prefix
 }
 
-// TotalsOf counts the rows per family and protocol, sorted by family then
-// protocol. A prefix's rows are contiguous, so a prefix is counted once per
-// protocol where that protocol's first row of it is.
-func TotalsOf[A any](rows []Row[A]) Totals {
-	type totalsKey struct {
-		family   family.Family
-		protocol string
+// totalsKey identifies one (family, protocol) bucket of TotalsCounter.
+type totalsKey struct {
+	family   family.Family
+	protocol string
+}
+
+// totalsBucket holds the Counter of one (family, protocol) pair.
+type totalsBucket struct {
+	family   family.Family
+	protocol string
+	counter  Counter
+}
+
+// TotalsCounter counts rows into `show rib | totals` one row at a time, using
+// Counter for every (family, protocol) bucket so `| totals` agrees with the
+// routes envelope by construction. Rows of one prefix need not be adjacent.
+//
+// The zero TotalsCounter is ready to use. NOT safe for concurrent use.
+type TotalsCounter struct {
+	index     map[totalsKey]int
+	buckets   []totalsBucket
+	familyBuf []byte
+}
+
+// Count counts one row: its family, protocol, prefix as the producer spells
+// it, and what the row's selected says. Every row of one answer MUST spell
+// one prefix one way, because a prefix is told from another by its bytes.
+// Count keeps no reference to prefix.
+func (c *TotalsCounter) Count(fam family.Family, protocol string, prefix []byte, selection Selection) {
+	key := totalsKey{family: fam, protocol: protocol}
+	at, ok := c.index[key]
+	if !ok {
+		if c.index == nil {
+			c.index = make(map[totalsKey]int)
+		}
+		at = len(c.buckets)
+		c.index[key] = at
+		c.buckets = append(c.buckets, totalsBucket{family: fam, protocol: protocol})
 	}
-	index := make(map[totalsKey]int)
-	totals := make([]TotalsRow, 0)
-	var lastPrefix []netip.Prefix
-	for i := range rows {
-		row := &rows[i]
-		key := totalsKey{family: row.Family, protocol: row.Protocol}
-		at, ok := index[key]
-		if !ok {
-			at = len(totals)
-			index[key] = at
-			totals = append(totals, TotalsRow{Family: row.Family, Protocol: row.Protocol})
-			lastPrefix = append(lastPrefix, netip.Prefix{})
+	c.familyBuf = fam.AppendTo(c.familyBuf[:0])
+	c.buckets[at].counter.Count(c.familyBuf, prefix, selection)
+}
+
+// Totals builds the sorted Totals answer over every row counted so far. An
+// empty counter answers an empty list, never null.
+func (c *TotalsCounter) Totals() Totals {
+	totals := make([]TotalsRow, len(c.buckets))
+	for i := range c.buckets {
+		bucket := &c.buckets[i]
+		prefixes, prefixesKnown := bucket.counter.PrefixesTotal()
+		selected, selectedKnown := bucket.counter.RoutesSelected()
+		row := TotalsRow{
+			Family:          bucket.family,
+			Protocol:        bucket.protocol,
+			RoutesTotal:     bucket.counter.RoutesTotal(),
+			prefixesUnknown: !prefixesKnown,
+			selectedUnknown: !selectedKnown,
 		}
-		line := &totals[at]
-		line.RoutesTotal++
-		if row.Selected {
-			line.RoutesSelected++
+		if prefixesKnown {
+			row.PrefixesTotal = prefixes
 		}
-		if lastPrefix[at] != row.Prefix {
-			line.PrefixesTotal++
-			lastPrefix[at] = row.Prefix
+		if selectedKnown {
+			row.RoutesSelected = selected
 		}
+		totals[i] = row
 	}
 	slices.SortFunc(totals, func(a, b TotalsRow) int {
 		if compared := cmp.Compare(a.Family.String(), b.Family.String()); compared != 0 {
@@ -294,35 +455,107 @@ func TotalsOf[A any](rows []Row[A]) Totals {
 	return Totals{Totals: totals}
 }
 
-// HistogramOf counts the distinct prefixes per family and prefix length,
-// sorted by family then length.
-func HistogramOf[A any](rows []Row[A]) Histogram {
-	type lengthKey struct {
-		family family.Family
-		length int
-	}
-	index := make(map[lengthKey]int)
-	histogram := make([]HistogramRow, 0)
+// TotalsOf counts the rows per family and protocol, sorted by family then
+// protocol.
+func TotalsOf[A any](rows []Row[A]) Totals {
+	var counter TotalsCounter
+	var prefix []byte
 	for i := range rows {
-		if i > 0 {
-			if samePrefix(&rows[i-1].Core, &rows[i].Core) {
-				continue
-			}
+		prefix = rows[i].Prefix.AppendTo(prefix[:0])
+		selection := SelectionNotSelected
+		if rows[i].Selected {
+			selection = SelectionSelected
 		}
-		key := lengthKey{family: rows[i].Family, length: rows[i].Prefix.Bits()}
-		at, ok := index[key]
-		if !ok {
-			at = len(histogram)
-			index[key] = at
-			histogram = append(histogram, HistogramRow{Family: key.family, PrefixLength: key.length})
+		counter.Count(rows[i].Family, rows[i].Protocol, prefix, selection)
+	}
+	return counter.Totals()
+}
+
+// histogramKey identifies one (family, prefix-length) bucket of
+// HistogramCounter.
+type histogramKey struct {
+	family family.Family
+	length PrefixLength
+}
+
+// histogramBucket holds the Counter that deduplicates distinct prefixes in
+// one (family, prefix-length) bucket.
+type histogramBucket struct {
+	family  family.Family
+	length  PrefixLength
+	counter Counter
+}
+
+// HistogramCounter counts distinct prefixes into `show rib | histogram` one
+// row at a time, using Counter per (family, prefix-length) bucket so each
+// prefix is counted once regardless of how many paths it has or whether its
+// rows are adjacent.
+//
+// The zero HistogramCounter is ready to use. NOT safe for concurrent use.
+type HistogramCounter struct {
+	index     map[histogramKey]int
+	buckets   []histogramBucket
+	familyBuf []byte
+}
+
+// Count counts one row: its family, prefix as the producer spells it, and its
+// prefix length (or the zero PrefixLength for a family whose routes carry no
+// prefix length). Every row of one answer MUST spell one prefix one way,
+// because a prefix is told from another by its bytes. Count keeps no
+// reference to prefix.
+func (c *HistogramCounter) Count(fam family.Family, prefix []byte, length PrefixLength) {
+	if len(prefix) == 0 {
+		return
+	}
+	key := histogramKey{family: fam, length: length}
+	at, ok := c.index[key]
+	if !ok {
+		if c.index == nil {
+			c.index = make(map[histogramKey]int)
 		}
-		histogram[at].Prefixes++
+		at = len(c.buckets)
+		c.index[key] = at
+		c.buckets = append(c.buckets, histogramBucket{family: fam, length: length})
+	}
+	c.familyBuf = fam.AppendTo(c.familyBuf[:0])
+	c.buckets[at].counter.Count(c.familyBuf, prefix, SelectionNotSelected)
+}
+
+// Histogram builds the sorted Histogram answer over every row counted so far.
+// Rows are sorted by family, then ascending prefix length with null last. An
+// empty counter answers an empty list, never null.
+func (c *HistogramCounter) Histogram() Histogram {
+	histogram := make([]HistogramRow, len(c.buckets))
+	for i := range c.buckets {
+		bucket := &c.buckets[i]
+		prefixes, _ := bucket.counter.PrefixesTotal()
+		histogram[i] = HistogramRow{
+			Family:       bucket.family,
+			PrefixLength: bucket.length,
+			Prefixes:     prefixes,
+		}
 	}
 	slices.SortFunc(histogram, func(a, b HistogramRow) int {
 		if compared := cmp.Compare(a.Family.String(), b.Family.String()); compared != 0 {
 			return compared
 		}
-		return cmp.Compare(a.PrefixLength, b.PrefixLength)
+		return comparePrefixLength(a.PrefixLength, b.PrefixLength)
 	})
 	return Histogram{Histogram: histogram}
+}
+
+// HistogramOf counts the distinct prefixes per family and prefix length,
+// sorted by family then length.
+func HistogramOf[A any](rows []Row[A]) Histogram {
+	var counter HistogramCounter
+	var prefix []byte
+	for i := range rows {
+		prefix = rows[i].Prefix.AppendTo(prefix[:0])
+		var length PrefixLength
+		if rows[i].Prefix.IsValid() {
+			length = PrefixLengthOf(rows[i].Prefix.Bits())
+		}
+		counter.Count(rows[i].Family, prefix, length)
+	}
+	return counter.Histogram()
 }

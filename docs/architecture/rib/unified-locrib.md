@@ -563,7 +563,12 @@ them. `| totals` and `| histogram` carry no producer counter.
 
 The envelope's own counters have one rule, `ribrows.Counter`, fed one row at a
 time: the rows, the distinct `(family, prefix)` pairs, and the rows whose
-`selected` is true. `RoutesOf` feeds it a whole answer. A provider whose walk
+`selected` is true. `RoutesOf` feeds it a whole answer; `TotalsCounter` and
+`HistogramCounter` build `| totals` and `| histogram` on the same `Counter` one
+row at a time (counting each distinct prefix once even when a prefix's rows are
+not adjacent, and encoding `prefix-length` as JSON `null` via `PrefixLength`
+for families whose routes carry none), and `TotalsOf` and `HistogramOf` feed
+those same accumulators. A provider whose walk
 streams, as BGP's does, writes its rows alone, and `show rib`'s finisher
 completes them: `sysrib` registers it from `init()`
 (`command.RegisterProviderAnswerFinisher`), and the dispatcher applies it to
@@ -645,7 +650,7 @@ RIB, which declares the keys' kinds, registers the lookup from `init()`
 <!-- source: internal/core/rib/ribrows/query.go -- Query.Add, Query.Exact, Query.Keeps, RegisterKeyExamples, limitFix, unjudgedValue -->
 <!-- source: internal/component/sysrib/candidates.go -- candidateEntry -->
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBKeyValues, showRIBKeyExample -->
-<!-- source: internal/core/rib/ribrows/answer.go -- Answer, AnswerCounting, PrefixCounter, CountedRoutes, Narrow, RoutesOf, TotalsOf, HistogramOf -->
+<!-- source: internal/core/rib/ribrows/answer.go -- Answer, AnswerCounting, PrefixCounter, CountedRoutes, Narrow, RoutesOf, TotalsCounter, TotalsOf, PrefixLength, HistogramCounter, HistogramOf -->
 
 Unknown system-RIB commands return a complete operator refusal listing
 `show rib`, `show rib rpf` and `show rib nexthop`,

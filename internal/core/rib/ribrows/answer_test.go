@@ -109,10 +109,10 @@ func TestAnswerEnvelopeTotalsAndHistogram(t *testing.T) {
 		t.Fatalf("| histogram answers %T, want Histogram", answer)
 	}
 	wantHistogram := []HistogramRow{
-		{Family: family.IPv4Unicast, PrefixLength: 8, Prefixes: 1},
-		{Family: family.IPv4Unicast, PrefixLength: 16, Prefixes: 1},
-		{Family: family.IPv4Unicast, PrefixLength: 24, Prefixes: 1},
-		{Family: family.IPv6Unicast, PrefixLength: 32, Prefixes: 1},
+		{Family: family.IPv4Unicast, PrefixLength: PrefixLengthOf(8), Prefixes: 1},
+		{Family: family.IPv4Unicast, PrefixLength: PrefixLengthOf(16), Prefixes: 1},
+		{Family: family.IPv4Unicast, PrefixLength: PrefixLengthOf(24), Prefixes: 1},
+		{Family: family.IPv6Unicast, PrefixLength: PrefixLengthOf(32), Prefixes: 1},
 	}
 	if !slices.Equal(histogram.Histogram, wantHistogram) {
 		t.Errorf("| histogram = %+v, want %+v", histogram.Histogram, wantHistogram)
@@ -182,5 +182,223 @@ func TestAnswerCountingProducerCounters(t *testing.T) {
 	}
 	if _, ok := AnswerCounting(answerRows(), queryOf(t, []string{ViewHistogram}), counters).(Histogram); !ok {
 		t.Error("| histogram answers its own view, with no producer counter")
+	}
+}
+
+// Goal: one counting rule for `| totals` and `| histogram` whether fed a whole
+// slice or one row at a time with non-adjacent paths of one prefix, including
+// VPN lengths, zero prefix lengths, families with no prefix length (`null`),
+// unspecified selection (`null`) and empty tables.
+// Method: feed an interleaved permutation of answerRows to TotalsCounter and
+// HistogramCounter and compare against TotalsOf and HistogramOf; then feed
+// non-adjacent BGP-shaped multi-peer, ADD-PATH, default-route, VPN, EVPN and
+// FlowSpec rows, verify JSON encoding and round-trip unmarshaling, and check
+// empty accumulators.
+//
+// VALIDATES: spec-show-rib-5-bgp-rib C-12, AC-19 -- incremental TotalsCounter
+// and HistogramCounter match TotalsOf and HistogramOf over non-adjacent rows,
+// count each prefix once, and write JSON null for families with no prefix
+// length and for unknown selection counts.
+// PREVENTS: a prefix with rows from two peers counted twice, `/0` confused
+// with null, EVPN/FlowSpec writing 0 or "unknown" instead of JSON null, and an
+// empty table writing JSON null instead of `[]`.
+func TestViewsFedOneRowAtATime(t *testing.T) {
+	sorted := answerRows()
+	// Interleave rows so the three paths of 10.1.0.0/16 are not adjacent.
+	interleaved := []Row[testAttributes]{
+		sorted[1], // 10.1.0.0/16 bgp
+		sorted[5], // 2001:db8::/32 isis
+		sorted[0], // 10.0.0.0/8 static
+		sorted[2], // 10.1.0.0/16 ospf
+		sorted[4], // 10.2.0.0/24 static
+		sorted[3], // 10.1.0.0/16 static
+	}
+
+	var totalsCounter TotalsCounter
+	var histogramCounter HistogramCounter
+	for i := range interleaved {
+		row := &interleaved[i]
+		prefix := []byte(row.Prefix.String())
+		selection := SelectionNotSelected
+		if row.Selected {
+			selection = SelectionSelected
+		}
+		totalsCounter.Count(row.Family, row.Protocol, prefix, selection)
+		histogramCounter.Count(row.Family, prefix, PrefixLengthOf(row.Prefix.Bits()))
+	}
+	wantTotals := TotalsOf(sorted)
+	gotTotals := totalsCounter.Totals()
+	if !slices.Equal(gotTotals.Totals, wantTotals.Totals) {
+		t.Fatalf("TotalsCounter over interleaved rows = %+v, want %+v", gotTotals.Totals, wantTotals.Totals)
+	}
+	if !slices.Equal(TotalsOf(interleaved).Totals, wantTotals.Totals) {
+		t.Fatalf("TotalsOf over interleaved rows = %+v, want %+v", TotalsOf(interleaved).Totals, wantTotals.Totals)
+	}
+	wantHistogram := HistogramOf(sorted)
+	gotHistogram := histogramCounter.Histogram()
+	if !slices.Equal(gotHistogram.Histogram, wantHistogram.Histogram) {
+		t.Fatalf("HistogramCounter over interleaved rows = %+v, want %+v", gotHistogram.Histogram, wantHistogram.Histogram)
+	}
+	if !slices.Equal(HistogramOf(interleaved).Histogram, wantHistogram.Histogram) {
+		t.Fatalf("HistogramOf over interleaved rows = %+v, want %+v", HistogramOf(interleaved).Histogram, wantHistogram.Histogram)
+	}
+
+	// Non-adjacent multi-peer and ADD-PATH rows across unicast (including /0),
+	// VPN, EVPN and FlowSpec.
+	family.RegisterTestFamilies()
+	ipv4VPN := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIVPN}
+	l2vpnEVPN := family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
+	ipv4FlowSpec := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec}
+
+	type fedRow struct {
+		fam       family.Family
+		protocol  string
+		prefix    string
+		selection Selection
+		length    PrefixLength
+	}
+	fed := []fedRow{
+		{family.IPv4Unicast, "bgp", "10.0.0.0/24", SelectionSelected, PrefixLengthOf(24)},
+		{family.IPv4Unicast, "bgp", "10.0.1.0/24", SelectionSelected, PrefixLengthOf(24)},
+		{family.IPv4Unicast, "bgp", "0.0.0.0/0", SelectionSelected, PrefixLengthOf(0)},
+		{ipv4VPN, "bgp", "65000:1:10.0.0.0/24", SelectionSelected, PrefixLengthOf(24)},
+		{l2vpnEVPN, "bgp", "[2]:[0]:[48]:[aa:bb:cc:dd:ee:ff]", SelectionSelected, PrefixLength{}},
+		{ipv4FlowSpec, "bgp", "match dst 10.0.0.0/24", SelectionSelected, PrefixLength{}},
+		// Second peer and two ADD-PATH paths of 10.0.0.0/24, non-adjacent.
+		{family.IPv4Unicast, "bgp", "10.0.0.0/24", SelectionNotSelected, PrefixLengthOf(24)},
+		{family.IPv4Unicast, "bgp", "10.0.0.0/24", SelectionNotSelected, PrefixLengthOf(24)},
+		{family.IPv4Unicast, "bgp", "10.0.0.0/24", SelectionNotSelected, PrefixLengthOf(24)},
+		// Second peer for the same VPN route and EVPN route, plus a second EVPN route.
+		{ipv4VPN, "bgp", "65000:1:10.0.0.0/24", SelectionNotSelected, PrefixLengthOf(24)},
+		{l2vpnEVPN, "bgp", "[2]:[0]:[48]:[aa:bb:cc:dd:ee:ff]", SelectionNotSelected, PrefixLength{}},
+		{l2vpnEVPN, "bgp", "[2]:[0]:[48]:[11:22:33:44:55:66]", SelectionSelected, PrefixLength{}},
+		// FlowSpec route with a second path whose selection is unspecified.
+		{ipv4FlowSpec, "bgp", "match dst 10.0.0.0/24", SelectionUnspecified, PrefixLength{}},
+	}
+	var bgpTotals TotalsCounter
+	var bgpHistogram HistogramCounter
+	// Also feed a per-family Counter to verify Totals agrees with Counter by construction.
+	byFamily := make(map[family.Family]*Counter)
+	for _, r := range fed {
+		bgpTotals.Count(r.fam, r.protocol, []byte(r.prefix), r.selection)
+		bgpHistogram.Count(r.fam, []byte(r.prefix), r.length)
+		c, ok := byFamily[r.fam]
+		if !ok {
+			c = &Counter{}
+			byFamily[r.fam] = c
+		}
+		c.Count([]byte(r.fam.String()), []byte(r.prefix), r.selection)
+	}
+
+	gotBGPTotals := bgpTotals.Totals()
+	wantBGPTotals := []TotalsRow{
+		{Family: ipv4FlowSpec, Protocol: "bgp", RoutesTotal: 2, PrefixesTotal: 1, selectedUnknown: true},
+		{Family: ipv4VPN, Protocol: "bgp", RoutesTotal: 2, PrefixesTotal: 1, RoutesSelected: 1},
+		{Family: family.IPv4Unicast, Protocol: "bgp", RoutesTotal: 6, PrefixesTotal: 3, RoutesSelected: 3},
+		{Family: l2vpnEVPN, Protocol: "bgp", RoutesTotal: 3, PrefixesTotal: 2, RoutesSelected: 2},
+	}
+	if !slices.Equal(gotBGPTotals.Totals, wantBGPTotals) {
+		t.Fatalf("BGP totals = %+v, want %+v", gotBGPTotals.Totals, wantBGPTotals)
+	}
+	for _, row := range gotBGPTotals.Totals {
+		env := byFamily[row.Family]
+		envPrefixes, envPrefixesKnown := env.PrefixesTotal()
+		envSelected, envSelectedKnown := env.RoutesSelected()
+		if row.RoutesTotal != env.RoutesTotal() || row.PrefixesTotalKnown() != envPrefixesKnown || row.RoutesSelectedKnown() != envSelectedKnown {
+			t.Fatalf("%s totals %+v disagree with Counter", row.Family, row)
+		}
+		if envPrefixesKnown && row.PrefixesTotal != envPrefixes {
+			t.Fatalf("%s prefixes-total = %d, Counter = %d", row.Family, row.PrefixesTotal, envPrefixes)
+		}
+		if envSelectedKnown && row.RoutesSelected != envSelected {
+			t.Fatalf("%s routes-selected = %d, Counter = %d", row.Family, row.RoutesSelected, envSelected)
+		}
+	}
+	totalsJSON, err := json.Marshal(gotBGPTotals)
+	if err != nil {
+		t.Fatalf("marshal totals: %v", err)
+	}
+	if !bytes.Contains(totalsJSON, []byte(`"family":"ipv4/flow","protocol":"bgp","routes-total":2,"prefixes-total":1,"routes-selected":null`)) {
+		t.Fatalf("FlowSpec row with unspecified selection did not encode routes-selected null: %s", totalsJSON)
+	}
+	var decodedTotals Totals
+	if err := json.Unmarshal(totalsJSON, &decodedTotals); err != nil {
+		t.Fatalf("unmarshal totals: %v", err)
+	}
+	if !slices.Equal(decodedTotals.Totals, gotBGPTotals.Totals) {
+		t.Fatalf("totals JSON round-trip = %+v, want %+v", decodedTotals.Totals, gotBGPTotals.Totals)
+	}
+
+	gotBGPHist := bgpHistogram.Histogram()
+	wantBGPHist := []HistogramRow{
+		{Family: ipv4FlowSpec, PrefixLength: PrefixLength{}, Prefixes: 1},
+		{Family: ipv4VPN, PrefixLength: PrefixLengthOf(24), Prefixes: 1},
+		{Family: family.IPv4Unicast, PrefixLength: PrefixLengthOf(0), Prefixes: 1},
+		{Family: family.IPv4Unicast, PrefixLength: PrefixLengthOf(24), Prefixes: 2},
+		{Family: l2vpnEVPN, PrefixLength: PrefixLength{}, Prefixes: 2},
+	}
+	if !slices.Equal(gotBGPHist.Histogram, wantBGPHist) {
+		t.Fatalf("BGP histogram = %+v, want %+v", gotBGPHist.Histogram, wantBGPHist)
+	}
+	histJSON, err := json.Marshal(gotBGPHist)
+	if err != nil {
+		t.Fatalf("marshal histogram: %v", err)
+	}
+	wantHistJSON := `{"histogram":[` +
+		`{"family":"ipv4/flow","prefix-length":null,"prefixes":1},` +
+		`{"family":"ipv4/mpls-vpn","prefix-length":24,"prefixes":1},` +
+		`{"family":"ipv4/unicast","prefix-length":0,"prefixes":1},` +
+		`{"family":"ipv4/unicast","prefix-length":24,"prefixes":2},` +
+		`{"family":"l2vpn/evpn","prefix-length":null,"prefixes":2}]}`
+	if string(histJSON) != wantHistJSON {
+		t.Fatalf("histogram JSON:\n got %s\nwant %s", histJSON, wantHistJSON)
+	}
+	var decodedHist Histogram
+	if err := json.Unmarshal(histJSON, &decodedHist); err != nil {
+		t.Fatalf("unmarshal histogram: %v", err)
+	}
+	if !slices.Equal(decodedHist.Histogram, gotBGPHist.Histogram) {
+		t.Fatalf("histogram JSON round-trip = %+v, want %+v", decodedHist.Histogram, gotBGPHist.Histogram)
+	}
+	if bits, ok := decodedHist.Histogram[2].PrefixLength.Value(); !ok || bits != 0 {
+		t.Fatalf("prefix-length 0 round-trip = (%d, %t), want (0, true)", bits, ok)
+	}
+	if _, ok := decodedHist.Histogram[0].PrefixLength.Value(); ok {
+		t.Fatal("null prefix-length round-trip reported known=true, want false")
+	}
+
+	// Within one family, known prefix lengths sort ascending and null sorts last.
+	var mixedHist HistogramCounter
+	mixedHist.Count(l2vpnEVPN, []byte("evpn-mac-1"), PrefixLength{})
+	mixedHist.Count(l2vpnEVPN, []byte("evpn-ip-24"), PrefixLengthOf(24))
+	mixedHist.Count(l2vpnEVPN, []byte("evpn-ip-0"), PrefixLengthOf(0))
+	wantMixed := []HistogramRow{
+		{Family: l2vpnEVPN, PrefixLength: PrefixLengthOf(0), Prefixes: 1},
+		{Family: l2vpnEVPN, PrefixLength: PrefixLengthOf(24), Prefixes: 1},
+		{Family: l2vpnEVPN, PrefixLength: PrefixLength{}, Prefixes: 1},
+	}
+	if got := mixedHist.Histogram().Histogram; !slices.Equal(got, wantMixed) {
+		t.Fatalf("mixed known/null histogram sort = %+v, want %+v", got, wantMixed)
+	}
+
+	// Empty inputs encode empty JSON arrays, never null.
+	var emptyTotals TotalsCounter
+	var emptyHist HistogramCounter
+	for name, val := range map[string]struct {
+		v    any
+		want string
+	}{
+		"TotalsCounter empty":    {emptyTotals.Totals(), `{"totals":[]}`},
+		"TotalsOf nil":           {TotalsOf[testAttributes](nil), `{"totals":[]}`},
+		"HistogramCounter empty": {emptyHist.Histogram(), `{"histogram":[]}`},
+		"HistogramOf nil":        {HistogramOf[testAttributes](nil), `{"histogram":[]}`},
+	} {
+		raw, err := json.Marshal(val.v)
+		if err != nil {
+			t.Fatalf("%s marshal: %v", name, err)
+		}
+		if string(raw) != val.want {
+			t.Fatalf("%s = %s, want %s", name, raw, val.want)
+		}
 	}
 }
