@@ -375,12 +375,24 @@ func (s *Server) clearOpenPolicyOwedForRunning(proc *process.Process) {
 // clearOpenPolicyOwed drops name from openPolicyOwed and removes any kept
 // capability declarations from capInjector. Callers invoke this only when name
 // leaves the configured set (an accepted reload removal or a non-provisional
-// final stop of a rolled-back candidate start), never on a rejected reload or
-// while the plugin stays configured.
+// final stop of a rolled-back candidate start). It MUST NOT be called on a
+// rejected reload or while the plugin stays configured.
 func (s *Server) clearOpenPolicyOwed(name string) {
 	if !s.openPolicyOwed.clear(name) {
 		return
 	}
+	if s.capInjector != nil {
+		s.capInjector.RemovePluginCapabilities(name)
+		s.publishCapabilities([]string{name})
+	}
+}
+
+// releaseOpenPolicyCapabilitiesImmediately clears any owed OPEN-policy record
+// for name and removes its capability declarations directly without inserting
+// name into openPolicyOwed. Used when an ad-hoc session ends: it has no
+// successor, so it must never create a transient fail-closed OPEN-policy window.
+func (s *Server) releaseOpenPolicyCapabilitiesImmediately(name string) {
+	s.openPolicyOwed.clear(name)
 	if s.capInjector != nil {
 		s.capInjector.RemovePluginCapabilities(name)
 		s.publishCapabilities([]string{name})
@@ -402,8 +414,11 @@ func (s *Server) clearOpenPolicyOwed(name string) {
 // declarations stay injected and its name enters openPolicyOwed so ze keeps
 // advertising the capability (RFC 9234 Section 4.1) and refusing peer OPENs
 // fail-closed (RFC 9234 Section 4.2) until a running replacement takes over or
-// an accepted reload removes the plugin via clearOpenPolicyOwed. Non-validator
-// plugins release their capabilities here as before.
+// an accepted reload removes the plugin via clearOpenPolicyOwed. An ad-hoc
+// session has no replacement, so releaseAdHocRegistrations calls
+// releasePluginRegistrationsWithOpenPolicy with keepOpenPolicy=false to remove
+// its capabilities directly without inserting it into openPolicyOwed.
+// Non-validator plugins release their capabilities here as before.
 //
 // Everything else removed here is keyed by the plugin NAME, so it MUST run
 // before the replacement declares the same names: PluginRegistry.Register
@@ -413,48 +428,91 @@ func (s *Server) clearOpenPolicyOwed(name string) {
 // its state. RunRuntimeCleanupOnce prevents the old exit path from repeating
 // that cleanup after the replacement starts.
 func (s *Server) releasePluginRegistrations(proc *process.Process) {
+	s.releasePluginRegistrationsWithOpenPolicy(proc, true)
+}
+
+// releasePluginRegistrationsWithOpenPolicy removes every engine-side
+// registration a stopped process made. When keepOpenPolicy is true, a
+// configured OPEN-policy validator keeps its per-peer capabilities injected and
+// enters openPolicyOwed; when false, its capabilities are removed directly
+// without touching openPolicyOwed.
+func (s *Server) releasePluginRegistrationsWithOpenPolicy(proc *process.Process, keepOpenPolicy bool) {
 	if proc.Stage() >= plugin.StageRunning {
 		proc.WaitRuntimeCleanup()
 	} else {
 		s.cleanupProcess(proc)
 	}
 
-	if s.registry != nil {
-		s.registry.Unregister(proc.Name())
-	}
+	s.withdrawPluginCommands(proc.Name())
+	s.withdrawDeclarationStopHook(proc)
 	s.unregisterDeclaredBusSends(proc.Name())
 	s.unregisterPluginDriftSubsystems(proc)
-	s.releaseOrKeepOpenPolicyCapabilities(proc)
+	if keepOpenPolicy {
+		s.releaseOrKeepOpenPolicyCapabilities(proc)
+	} else {
+		s.releaseOpenPolicyCapabilitiesImmediately(proc.Name())
+	}
 	s.removePluginFamilies(proc.Name())
+}
+
+// withdrawDeclarationStopHook withdraws the Stop hook proc's Stage 1 registered
+// to take its command declarations back when the daemon stops. The release has
+// taken them back already, and a hook kept for every process that ended would
+// grow with each restart and each ad-hoc session.
+func (s *Server) withdrawDeclarationStopHook(proc *process.Process) {
+	held, ok := s.declarationStopHooks.LoadAndDelete(proc)
+	if !ok {
+		return
+	}
+	withdraw, ok := held.(func())
+	if !ok {
+		panic("BUG: declarationStopHooks holds a value that is no withdraw function")
+	}
+	withdraw()
+}
+
+// withdrawPluginCommands takes back the registry row of the plugin name and
+// everything its commands declared, as one step against another plugin's Stage
+// 1: both run under startupRegistrationMu. The row is what refuses a second
+// plugin the same command name, so a Stage 1 that ran between the row leaving
+// and the declarations leaving would register that command beside the
+// declarations of the plugin that is going.
+//
+// The caller MUST NOT hold startupRegistrationMu. Nothing here waits while
+// holding it: the plugin registry and the command registries each take their
+// own lock for the length of one map update, and none of them calls back into
+// this package.
+func (s *Server) withdrawPluginCommands(name string) {
+	startupRegistrationMu.Lock()
+	defer startupRegistrationMu.Unlock()
+
+	if s.registry != nil {
+		s.registry.Unregister(name)
+	}
 	// The pipe aliases leave with the plugin on every path that reaches here:
 	// a startup that failed at any stage, a running plugin the operator
-	// removed from the config, a plugin being restarted, and an ended
-	// generation retired with no successor. A name that outlived its plugin
-	// answers a command nobody serves, and it refuses that plugin its own name
-	// when it starts again.
-	command.UnregisterPluginAliases(proc.Name())
-	// The declared pipe operations leave on the same four paths, so a command
-	// path returns to the operation set it held before the plugin declared.
-	command.UnregisterPluginPipeFilters(proc.Name())
-	// The protocol providers leave on the same four paths, so a line selecting
+	// removed from the config, a plugin being restarted, an ended generation
+	// retired with no successor, and an ad-hoc session that ended. A name that
+	// outlived its plugin answers a command nobody serves, and it refuses that
+	// plugin its own name when it starts again.
+	command.UnregisterPluginAliases(name)
+	// The declared pipe operations leave on the same paths, and a command
+	// path keeps what every other owner declared on it.
+	command.UnregisterPluginPipeFilters(name)
+	// The protocol providers leave on the same paths, so a line selecting
 	// the protocol runs as for a protocol with no provider rather than being
 	// forwarded to a command nobody serves, and the plugin declares the same
 	// providers again when it starts again.
-	command.UnregisterPluginProtocolProviders(proc.Name())
-	// The answer shapes leave on the same four paths, and each command path
-	// returns to what it held before the plugin declared. A shape that outlived
+	command.UnregisterPluginProtocolProviders(name)
+	// The answer shapes leave on the same paths. A shape that outlived
 	// its plugin publishes operators for an answer nobody produces, and it
 	// refuses that plugin its own declaration when it starts again.
-	command.UnregisterPluginShapes(proc.Name())
-	command.UnregisterPluginCommandDeclarations(proc.Name())
-	// The declared command failures leave on the same four paths, restoring
-	// each path to what it held before the plugin declared so a replacement
-	// starts cleanly without conflict.
-	command.UnregisterPluginFailures(proc.Name())
-	// The declared canonical command examples leave on the same four paths,
-	// restoring each path to what it held before the plugin declared so a
-	// replacement starts cleanly without conflict.
-	command.UnregisterPluginExamples(proc.Name())
+	command.UnregisterPluginShapes(name)
+	command.UnregisterPluginCommandDeclarations(name)
+	// The declared command failures and canonical examples leave on the same
+	// paths, so a replacement declares its own without conflict.
+	command.UnregisterPluginFailures(name)
+	command.UnregisterPluginExamples(name)
 }
 
 // runUnbarrieredStartupHandshake drives the 5-stage handshake for a process that

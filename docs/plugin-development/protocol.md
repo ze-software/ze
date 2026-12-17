@@ -35,6 +35,7 @@ three-byte word saying what the line IS:
 | `bad` | one record it rejected. The walk goes on |
 | `end` | the terminator, which ends the answer |
 | `wrn` | the terminator of a command that completed and states a warning |
+| `sum` | the terminator of a streamed answer that states scalars beside its rows, such as a count of them |
 | `nay` | the whole answer to a command text naming no command |
 
 The head carries a second three-byte word saying how the records read:

@@ -86,3 +86,42 @@ func TestAnswerWarningTerminatorCarriesLines(t *testing.T) {
 	_, _, err = ParseAnswerLine([]byte("wrn 1 0 4:boom"))
 	require.Error(t, err, "a wrn field that holds no line array is refused, never read as a failure")
 }
+
+// TestAnswerWarningRefusesNonArrayPayloads checks that AnswerKindWarning
+// refuses null, whitespace-only, and other non-array warning payloads, matching
+// AnswerKindSummary and parseAnswerWarning's contract.
+//
+// VALIDATES: parseAnswerWarning refuses 4:null and whitespace-only payloads
+// while accepting empty arrays and string arrays.
+// PREVENTS: json.Unmarshal accepting JSON null into a []string slice and
+// silently hiding a malformed wrn terminator.
+func TestAnswerWarningRefusesNonArrayPayloads(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{
+		"#7 wrn 1 0 4:null",
+		"#7 wrn 1 0 1: ",
+		"#7 wrn 1 0 3: \t\n",
+		"#7 wrn 1 0 4:true",
+		"#7 wrn 1 0 2:{}",
+		"#7 wrn 1 0 3:[1]",
+	} {
+		id, kind, payload, err := ParseLine([]byte(line))
+		require.NoError(t, err, "line %q", line)
+		require.Equal(t, uint64(7), id)
+		require.Equal(t, AnswerKindWarning, kind)
+
+		_, err = ParseAnswerTail(kind, payload)
+		require.Error(t, err, "ParseAnswerTail accepted %q", line)
+
+		_, _, err = ParseAnswerLine([]byte(line[len("#7 "):]))
+		require.Error(t, err, "ParseAnswerLine accepted %q", line)
+	}
+
+	kind, tail, err := ParseAnswerLine([]byte(`wrn 1 0 2:[]`))
+	require.NoError(t, err)
+	assert.Equal(t, AnswerKindWarning, kind)
+	assert.True(t, tail.Warning)
+	assert.Empty(t, tail.Message)
+	assert.Empty(t, tail.Warnings)
+}

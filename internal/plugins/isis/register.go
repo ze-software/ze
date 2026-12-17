@@ -747,12 +747,9 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			// The hidden command of the isis provider of show rib: its answer
 			// is show rib's routes envelope, so it declares show rib's columns.
-			Name:  cmdShowRIBProvider,
-			Shape: shapeTab,
-			Columns: []string{
-				ribrows.KeyPrefix, ribrows.KeyFamily, ribrows.KeyProtocol, "selected", ribrows.KeyNextHop, colInterface,
-				"distance", "metric", "age", ribrows.KeyTable, "route-type", "hidden", "hidden-reason", "ecmp-paths",
-			},
+			Name:          cmdShowRIBProvider,
+			Shape:         shapeTab,
+			Columns:       ribrows.CoreColumns(),
 			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
 		},
 		{Name: cmdClearAdjacency},

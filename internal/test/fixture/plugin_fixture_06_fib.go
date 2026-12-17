@@ -363,7 +363,7 @@ func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
 	var tracked map[string]any
 	if !Poll(ctx, 40, fixture06PollDelay, func() bool {
 		tracked = fixture06NextHopEntry(ctx, p, "10.0.0.2")
-		return tracked != nil && tracked["resolved"] == true && tracked["direct-nh"] == "198.51.100.1"
+		return tracked != nil && tracked["resolved"] == true && tracked["direct-next-hop"] == "198.51.100.1"
 	}) {
 		return fmt.Errorf("AC-2: %s: want 10.0.0.2 resolved to direct next hop 198.51.100.1, got %v", cmdShowRIBNHops, tracked)
 	}

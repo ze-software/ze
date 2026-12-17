@@ -1,6 +1,7 @@
 // Design: docs/architecture/rib/unified-locrib.md -- the show rib answers: the routes envelope and the answer-replacing views
 // Related: row.go -- the row the answers hold and count
 // Related: query.go -- the line whose views these apply
+// Related: counter.go -- the counting rule of the routes envelope
 
 package ribrows
 
@@ -98,7 +99,31 @@ type Histogram struct {
 // q.Keeps, a prefix's rows contiguous: the rows Narrow keeps, in the routes
 // envelope, or the answer of the view that replaces it.
 func Answer[A any](rows []Row[A], q *Query) any {
+	return answerNarrowed(Narrow(rows, q), q)
+}
+
+// AnswerKeeping is Answer for a protocol provider that adds a narrowing view
+// of its own, which the shared query does not read (Query.Add refuses an
+// operation show rib does not declare, so the provider takes its view out of
+// the line before it adds the rest): keeps, run after the line's `| limit`
+// keys, its longest match and its shared views, keeps the rows the provider's
+// view selects, before the routes envelope or an answer-replacing view counts
+// them. keeps MUST NOT be nil: a line that names no provider view is answered
+// by Answer.
+func AnswerKeeping[A any](rows []Row[A], q *Query, keeps func(row *Row[A]) bool) any {
 	rows = Narrow(rows, q)
+	kept := rows[:0]
+	for i := range rows {
+		if keeps(&rows[i]) {
+			kept = append(kept, rows[i])
+		}
+	}
+	return answerNarrowed(kept, q)
+}
+
+// answerNarrowed is the answer of the line over the rows its narrowing kept:
+// the routes envelope, or the answer of the view that replaces it.
+func answerNarrowed[A any](rows []Row[A], q *Query) any {
 	switch q.replace {
 	case ViewTotals:
 		return TotalsOf(rows)
@@ -173,22 +198,32 @@ func keepLongestMatch[A any](rows []Row[A], addr netip.Addr) []Row[A] {
 	return kept
 }
 
-// RoutesOf counts the rows into the routes envelope. A prefix's rows are
-// contiguous, so a prefix is counted where its first row is.
+// RoutesOf counts the rows into the routes envelope (Counter). An answer with
+// no row writes `"routes": []`, never null: a producer that kept no row (Narrow
+// over a nil slice keeps nil) still answers an empty table.
 func RoutesOf[A any](rows []Row[A]) Routes[A] {
-	answer := Routes[A]{Routes: rows, RoutesTotal: len(rows)}
-	for i := range rows {
-		if rows[i].Selected {
-			answer.RoutesSelected++
-		}
-		if i > 0 {
-			if samePrefix(&rows[i-1].Core, &rows[i].Core) {
-				continue
-			}
-		}
-		answer.PrefixesTotal++
+	if rows == nil {
+		rows = []Row[A]{}
 	}
-	return answer
+	var counter Counter
+	var familyName, prefix []byte
+	for i := range rows {
+		familyName = rows[i].Family.AppendTo(familyName[:0])
+		prefix = rows[i].Prefix.AppendTo(prefix[:0])
+		selection := SelectionNotSelected
+		if rows[i].Selected {
+			selection = SelectionSelected
+		}
+		counter.Count(familyName, prefix, selection)
+	}
+	// A Core always names its family, its prefix and its selection, so every
+	// counter has its answer here.
+	return Routes[A]{
+		Routes:         rows,
+		RoutesTotal:    counter.routes,
+		PrefixesTotal:  len(counter.prefixes),
+		RoutesSelected: counter.selected,
+	}
 }
 
 // countedRoutesOf counts the rows into the routes envelope and each producer

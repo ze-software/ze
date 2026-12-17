@@ -275,6 +275,10 @@ type Server struct {
 	// per-peer capability declarations remain injected while no running
 	// generation answers validate-open (restart.go).
 	openPolicyOwed openPolicyOwedRecord
+	// declarationStopHooks holds, per process, the func() that withdraws the
+	// Stop hook its Stage 1 registered, until the process's registrations are
+	// released (releasePluginRegistrations).
+	declarationStopHooks sync.Map
 	// restartControllers reserves a name through replacement cleanup and startup.
 	restartControllers restartControllerSet
 	// capabilityRestore is the latest failed capability restore since the

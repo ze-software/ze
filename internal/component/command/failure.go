@@ -246,7 +246,7 @@ func RegisterPluginFailures(owner string, declared []PluginFailures) error {
 }
 
 // UnregisterPluginFailures removes every failure declaration recorded under
-// owner, restoring each path to what it held before owner declared.
+// owner, and nothing another owner declared (declarationRegistry.withdraw).
 //
 // Safe for concurrent use.
 func UnregisterPluginFailures(owner string) {

@@ -9,7 +9,9 @@ import (
 	"cmp"
 	"maps"
 	"net/netip"
+	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -307,11 +309,44 @@ func rpfUnjudged(what string) *opererr.Error {
 // no metric, so it writes both JSON null, and a resolved one writes both, an
 // IGP metric of zero included (the null rule of E-1).
 type nextHopRow struct {
-	NextHop    netip.Addr      `json:"next-hop"`
-	Resolved   bool            `json:"resolved"`
-	DirectNH   ribrows.Address `json:"direct-nh"`
-	IGPMetric  *uint32         `json:"igp-metric"`
-	Dependents []netip.Prefix  `json:"dependents"`
+	NextHop       netip.Addr      `json:"next-hop"`
+	Resolved      bool            `json:"resolved"`
+	DirectNextHop ribrows.Address `json:"direct-next-hop"`
+	IGPMetric     *uint32         `json:"igp-metric"`
+	Dependents    []netip.Prefix  `json:"dependents"`
+}
+
+// addressTypes are the Go types whose value is an address or a prefix: a key
+// of nextHopRow holding one of them, or a list of them, is an address field.
+var addressTypes = []reflect.Type{
+	reflect.TypeFor[netip.Addr](),
+	reflect.TypeFor[netip.Prefix](),
+	reflect.TypeFor[ribrows.Address](),
+}
+
+// nextHopRowKeys is what show rib nexthop declares about its rows, read from
+// nextHopRow itself, as ribrows.CoreColumns reads show rib's columns from the
+// row: its columns, every JSON key in field order, and its address fields, the
+// keys whose value is an address, a prefix or a list of either. A key added to
+// the row reaches the declaration with no edit there. It answers new slices on
+// each call.
+func nextHopRowKeys() (columns, addressFields []string) {
+	row := reflect.TypeFor[nextHopRow]()
+	for field := range row.Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if key == "" {
+			panic("BUG: sysrib: nextHopRow field " + field.Name + " carries no json key")
+		}
+		columns = append(columns, key)
+		value := field.Type
+		if value.Kind() == reflect.Slice {
+			value = value.Elem()
+		}
+		if slices.Contains(addressTypes, value) {
+			addressFields = append(addressFields, key)
+		}
+	}
+	return columns, addressFields
 }
 
 // nextHopAnswer is show rib nexthop's answer: its rows under next-hops, the
@@ -340,12 +375,12 @@ func (r *nhResolver) showRIBNexthop() nextHopAnswer {
 // zero for both when it cannot resolve, and a zero metric is a real metric.
 func nextHopRowOf(nextHop netip.Addr, resolved ResolvedNH, dependents []netip.Prefix) nextHopRow {
 	row := nextHopRow{NextHop: nextHop, Resolved: resolved.Resolved, Dependents: dependents}
-	// refuse-by-default: guards showRIBNexthop -- an unresolved next hop keeps direct-nh and igp-metric null, never the zeros Resolve answers.
+	// refuse-by-default: guards showRIBNexthop -- an unresolved next hop keeps direct-next-hop and igp-metric null, never the zeros Resolve answers.
 	if !resolved.Resolved {
 		return row
 	}
 	metric := resolved.Metric
-	row.DirectNH = ribrows.Address(resolved.DirectNH)
+	row.DirectNextHop = ribrows.Address(resolved.DirectNH)
 	row.IGPMetric = &metric
 	return row
 }

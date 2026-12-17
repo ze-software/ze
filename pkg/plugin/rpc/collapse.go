@@ -85,6 +85,16 @@ var ErrReservedEnvelopeKey = fmt.Errorf("answer envelope key %q is reserved for 
 // is. A caller that must bound the memory reads the records one at a time
 // instead. rows is walked once, so one answer takes one path, never both.
 func CollapseRecords(key string, fields []string, rows iter.Seq[Record]) ([]byte, error) {
+	return CollapseRecordsScalars(key, fields, rows, nil)
+}
+
+// CollapseRecordsScalars is CollapseRecords for an answer whose envelope
+// carries scalars beside its rows (EnvelopeScalar). scalars is read once, after
+// the last row, because a counter of the rows is known only then; nil is an
+// answer that states none. The scalars follow the rows and the rejected rows,
+// in the order the producer stated them, and an answer that names no envelope
+// puts its rows under AnswerDefaultKey to carry them.
+func CollapseRecordsScalars(key string, fields []string, rows iter.Seq[Record], scalars func() []EnvelopeScalar) ([]byte, error) {
 	if key == AnswerErrorsKey {
 		return nil, ErrReservedEnvelopeKey
 	}
@@ -123,17 +133,34 @@ func CollapseRecords(key string, fields []string, rows iter.Seq[Record]) ([]byte
 		}
 	}
 
-	if faults == nil {
-		if key == "" {
+	var stated []EnvelopeScalar
+	if scalars != nil {
+		stated = scalars()
+	}
+	if key == "" {
+		if faults == nil && len(stated) == 0 {
 			return json.Marshal(items)
 		}
-		return json.Marshal(map[string][]json.RawMessage{key: items})
-	}
-
-	if key == "" {
 		key = AnswerDefaultKey
 	}
-	return json.Marshal(map[string][]json.RawMessage{key: items, AnswerErrorsKey: faults})
+	envelope := map[string][]json.RawMessage{key: items}
+	if faults != nil {
+		envelope[AnswerErrorsKey] = faults
+	}
+	document, err := json.Marshal(envelope)
+	if err != nil {
+		return nil, err
+	}
+	if len(stated) == 0 {
+		return document, nil
+	}
+	if err := CheckEnvelopeScalars(key, stated); err != nil {
+		return nil, err
+	}
+	// The envelope is a JSON object holding at least the rows, so the scalars
+	// go before its closing brace, behind a comma.
+	document = appendEnvelopeScalars(append(document[:len(document)-1], ','), stated)
+	return append(document, '}'), nil
 }
 
 // CollapseAnswer walks answer to its end and returns the one document its
@@ -166,7 +193,8 @@ func CollapseRecords(key string, fields []string, rows iter.Seq[Record]) ([]byte
 // walk this runs is what fills them.
 func CollapseAnswer(answer *Answer) (json.RawMessage, error) {
 	if answer.Type != AnswerTypeDocument {
-		return CollapseRecords(answer.Key, answer.Fields, answer.Records)
+		// The terminator states the scalars, and the walk is what reads it.
+		return CollapseRecordsScalars(answer.Key, answer.Fields, answer.Records, answer.EnvelopeScalars)
 	}
 
 	var document json.RawMessage
@@ -181,16 +209,19 @@ func CollapseAnswer(answer *Answer) (json.RawMessage, error) {
 		document = record.Item
 	}
 
-	switch {
-	case records > 1:
+	if records > 1 {
 		return nil, fmt.Errorf("answer states type=%s and carries %d records, want at most one", AnswerTypeDocument, records)
-	case faults > 0:
+	}
+	if faults > 0 {
 		// The type says the whole answer is one document, and a document has
 		// nowhere to carry a rejected row beside itself. A producer that sends
 		// one contradicts its own head.
 		return nil, fmt.Errorf("answer states type=%s and carries a rejected row", AnswerTypeDocument)
-	case len(document) > 0 && !json.Valid(document):
-		return nil, fmt.Errorf("answer document is not JSON: %d bytes starting %.32q", len(document), string(document))
+	}
+	if len(document) > 0 {
+		if !json.Valid(document) {
+			return nil, fmt.Errorf("answer document is not JSON: %d bytes starting %.32q", len(document), string(document))
+		}
 	}
 	return document, nil
 }

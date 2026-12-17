@@ -262,7 +262,7 @@ buffer or allocating intermediate slices.
 1. **4-byte `Word4` (`MakeWord4`, `ReadWord4`, `PeekWord4`):** packs a 3-byte
    ASCII verb and its mandatory trailing space into a little-endian `uint32`
    (`Word4Width` bytes) for single-instruction `switch` dispatch (`upd `,
-   `top `, `row `, `bad `, `end `, `wrn `, `nay `). `MakeWord4` panics if
+   `top `, `row `, `bad `, `end `, `wrn `, `sum `, `nay `). `MakeWord4` panics if
    `len(token) != 3`.
 2. **Fused single-pass decimal `uint64` (`ReadUint`, `ReadUintSpace`,
    `ReadSpace`) and IPv4 (`ReadIPv4`, `ReadIPv4Space`):** plain decimal fields

@@ -334,6 +334,7 @@ three-byte word saying what the line IS:
 | `bad` | one record it rejected. The walk goes on |
 | `end` | the terminator, which ends the answer |
 | `wrn` | the terminator of a command that completed and states a warning |
+| `sum` | the terminator of a streamed answer that states scalars beside its rows, such as a count of them |
 | `nay` | the whole answer to a command text naming no command |
 
 The head carries a second three-byte word saying how the records read:
@@ -439,6 +440,11 @@ engine holds the whole answer:
 ```go
 return "done", sdk.Records{Key: "sessions", Rows: sessionRows()}, nil
 ```
+
+Set `Scalars` to state a fact about the rows beside them, such as their count. The
+SDK calls it once, after the last row, and the answer carries what it returns
+beside `sessions` whether the walk was short or streamed.
+<!-- source: pkg/plugin/records.go -- Records.Scalars -->
 
 ```
 #17 top map 8:sessions 0:

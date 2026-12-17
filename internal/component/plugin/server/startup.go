@@ -1027,16 +1027,27 @@ func (s *Server) handleProcessStartupWithinTier(ctx context.Context, proc *proce
 		return
 	}
 
-	if err := runStartupHandshake(ctx, &engineStartupSink{s: s, proc: proc, coord: coord, tier: tier, startup: ctx}); err != nil {
-		logger().Debug("rpc startup: handshake ended before running", "plugin", proc.Name(), "error", err)
-		proc.SetStartupError(err)
-		// The final barrier precedes the ready acknowledgement. A failed write
-		// has not committed startup, even though that barrier reached Running.
-		// Keep it on the existing failed-startup Stop/Wait rollback path.
+	handshakeSucceeded := false
+	defer func() {
+		if handshakeSucceeded {
+			return
+		}
+		// The final barrier precedes the ready acknowledgement and
+		// initialization join. A failed write or panic in onRunning or
+		// joinStartupInitialization has not committed startup, even though
+		// that barrier reached Running. Reset so failed-startup Stop/Wait
+		// rollback and WaitRuntimeCleanup never stall waiting for a runtime
+		// loop that never started.
 		if proc.Stage() == plugin.StageRunning {
 			proc.SetStage(plugin.StageReady)
 		}
+	}()
+	if err := runStartupHandshake(ctx, &engineStartupSink{s: s, proc: proc, coord: coord, tier: tier, startup: ctx}); err != nil {
+		logger().Debug("rpc startup: handshake ended before running", "plugin", proc.Name(), "error", err)
+		proc.SetStartupError(err)
+		return
 	}
+	handshakeSucceeded = true
 }
 
 // engineStartupSink adapts the engine Server to the shared startup driver. It
@@ -1259,7 +1270,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	startupRegistrationMu.Unlock()
 
 	pluginName := reg.Name
-	_, _ = s.OnStop(func() error {
+	withdrawStopHook, stopErr := s.OnStop(func() error {
 		startupRegistrationMu.Lock()
 		defer startupRegistrationMu.Unlock()
 		command.UnregisterPluginAliases(pluginName)
@@ -1271,6 +1282,11 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		command.UnregisterPluginExamples(pluginName)
 		return nil
 	})
+	// OnStop refuses only once the daemon's stop has begun, and then there is
+	// no hook to withdraw.
+	if stopErr == nil {
+		s.declarationStopHooks.Store(proc, withdrawStopHook)
+	}
 
 	// Register proxy enrichers for declared show enrichers.
 	if len(input.Enrichers) > 0 {
@@ -2260,39 +2276,19 @@ func commandPathKey(command string) string {
 // The plugin name is what UnregisterPluginPipeFilters and
 // UnregisterPluginAliases take the declaration back under, on the rollback path
 // and when the plugin stops.
+//
+// The conversion is command.PluginPipesFromDecls, the one a compiled-in plugin
+// that records its operations from init() uses too (command.RegisterDeclaredPipes).
+// Its Stage 1 restatement is then the equal set the registry already holds,
+// which RegisterPluginPipeFilters accepts with no record under the plugin's
+// name, so this plugin's stop or rollback leaves the init declaration in place.
 func registerPluginPipes(owner string, pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 	if len(pipes) == 0 {
 		return nil
 	}
-	var aliases []command.PluginAlias
-	var operations []command.PluginPipeFilter
-	for _, p := range pipes {
-		if p.Argument == "" {
-			aliases = append(aliases, command.PluginAlias{
-				Command: p.Command,
-				Alias: command.Alias{
-					Name:        p.Name,
-					Description: p.Description,
-					Expansion:   p.Expansion,
-				},
-			})
-			continue
-		}
-		argument, known := command.PipeArgKindNamed(p.Argument)
-		if !known {
-			return fmt.Errorf("pipe operation refused: %s: pipe operation %q on %q states argument %q, outside the vocabulary", owner, p.Name, p.Command, p.Argument)
-		}
-		operations = append(operations, command.PluginPipeFilter{
-			Command: p.Command,
-			Filter: command.PipeFilter{
-				Name:           p.Name,
-				Description:    p.Description,
-				Argument:       argument,
-				Keys:           slices.Clone(p.Keys),
-				KeyKinds:       pipeKeyKinds(p.KeyValues),
-				ReplacesAnswer: p.ReplacesAnswer,
-			},
-		})
+	operations, aliases, err := command.PluginPipesFromDecls(pipes)
+	if err != nil {
+		return fmt.Errorf("pipe operation refused: %s: %w", owner, err)
 	}
 	declaredCommands := make([]string, 0, len(commands))
 	for i := range commands {
@@ -2554,20 +2550,6 @@ func registerPluginShapes(owner string, commands []rpc.CommandDecl) error {
 		return err
 	}
 	return nil
-}
-
-// pipeKeyKinds converts the key-values of a Stage 1 pipe entry into the
-// PipeFilter.KeyKinds the partition and JudgeKeyValue read, or nil when the
-// entry types no key. ValidateCommandDeclarations has judged it already.
-func pipeKeyKinds(values []rpc.KeyValueDecl) map[string]string {
-	if len(values) == 0 {
-		return nil
-	}
-	kinds := make(map[string]string, len(values))
-	for _, kv := range values {
-		kinds[strings.ToLower(kv.Key)] = kv.Kind
-	}
-	return kinds
 }
 
 // validateCommandDeclarations judges the per-command members of a Stage 1

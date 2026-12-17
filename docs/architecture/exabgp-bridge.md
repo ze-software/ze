@@ -1174,7 +1174,11 @@ peer) and answers an error before any route of the command is sent. A route a
 selected peer is configured for is accepted whatever its session state, which
 is ExaBGP's answer too; when no session has the family negotiated Ze answers
 status `warning`, and the bridge answers `done`. The standalone runner releases
-a dispatch at the answer's terminator, whose message is the failure.
+a dispatch at the answer's terminator, whose message is the failure. Each of the
+three terminator kinds releases it, read by its own fields: `end`, `wrn`, whose
+text is warning lines and never a failure, and `sum`, which ends an answer that
+states counters beside its rows (`docs/architecture/api/ipc_protocol.md`, "Answer
+Protocol").
 `api-family-carry-v4` covers both directions on a down peer.
 
 Keep-first is the bridge's own work. Ze's update-text parser keeps the LAST of

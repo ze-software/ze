@@ -72,7 +72,7 @@ func setUpMergedProviders(t *testing.T) {
 		Views: []PipeFilter{{Name: "received", Argument: ArgNone}, {Name: "advertised", Argument: ArgNone, ReplacesAnswer: true}},
 	})
 	RegisterProtocolProvider(ProtocolProvider{
-		Command: testProviderCommand, Protocol: "ospf", HiddenCommand: "show ospf route",
+		Command: testProviderCommand, Protocol: "ospf", HiddenCommand: "show ospf rib",
 		Views:    []PipeFilter{{Name: "fast-reroute", Argument: ArgNone}},
 		Families: []string{"ipv4/unicast", "ipv6/unicast"},
 	})
@@ -195,7 +195,7 @@ func TestProtocolProviderFamilyNarrowing(t *testing.T) {
 	readProviderLine(t, "show rib bgp | limit family l2vpn/evpn")
 
 	RegisterProtocolProvider(ProtocolProvider{
-		Command: testProviderCommand, Protocol: "static", HiddenCommand: "show static route",
+		Command: testProviderCommand, Protocol: "static", HiddenCommand: "show static rib",
 		Families: []string{"ipv4/unicast"},
 	})
 	_, err = ReadDispatchLineWith("show rib static | limit family ipv6/unicast", providerResolver)

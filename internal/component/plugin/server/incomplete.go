@@ -37,6 +37,12 @@ func (e *IncompleteCommandError) Error() string {
 // input that prefixes nothing visible, which stays an unknown command. The
 // forms are read from the registries, so a new command appears here with no
 // edit to this file.
+//
+// A hidden command, builtin or plugin, is kept out of completion and help, so
+// the refusal does not reveal it either: a prefix whose only commands below it
+// are hidden names no command an operator can type, and stays an unknown
+// command: a protocol provider's grouping that holds only the provider's
+// hidden command is one.
 func (d *Dispatcher) incompleteCommand(lowerInput string) error {
 	prefix := strings.TrimSpace(lowerInput)
 	if prefix == "" {
@@ -44,15 +50,15 @@ func (d *Dispatcher) incompleteCommand(lowerInput string) error {
 	}
 	below := prefix + " "
 	var forms []string
-	for key := range d.commands {
+	for key, builtin := range d.commands {
+		if builtin.Hidden {
+			continue
+		}
 		if strings.HasPrefix(key, below) {
 			forms = append(forms, key)
 		}
 	}
 	for _, registered := range d.registry.All() {
-		// A hidden command is kept out of completion and help, so the refusal
-		// does not reveal it either: a prefix whose only completions are
-		// hidden stays an unknown command.
 		if registered.Hidden {
 			continue
 		}

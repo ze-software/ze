@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/family"
@@ -61,5 +62,21 @@ func TestRowEncodesCoreKeysAndNulls(t *testing.T) {
 			t.Fatalf("core key %s missing or out of order in %s", key, encoded)
 		}
 		at += next
+	}
+}
+
+// VALIDATES: CoreColumns answers the fourteen core keys in their JSON order,
+// the columns every producer of show rib rows declares, and hands each caller
+// its own slice.
+// PREVENTS: a producer's column declaration drifting from the row it answers
+// with, and one caller's edit of the slice reaching another caller.
+func TestCoreColumnsAreTheCoreKeysInOrder(t *testing.T) {
+	columns := CoreColumns()
+	if !slices.Equal(columns, coreKeys) {
+		t.Fatalf("CoreColumns() = %q, want the fourteen core keys in their JSON order %q", columns, coreKeys)
+	}
+	columns[0] = "edited"
+	if again := CoreColumns(); !slices.Equal(again, coreKeys) {
+		t.Fatalf("CoreColumns() after a caller edited its slice = %q, want %q", again, coreKeys)
 	}
 }

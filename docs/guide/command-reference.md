@@ -2071,11 +2071,27 @@ address it was asked about.
 <!-- source: internal/component/iface/iface.go -- KernelRoute -->
 <!-- source: internal/component/iface/cmd/show_route.go -- init, handleShowRoute -->
 
-**`show ospf route`** returns the OSPF SPF route table: area, prefix,
-metric, path type, advertising router, and equal-cost next-hop set. **`show ospf
-route fast-reroute`** returns each prefix's primary next-hops with their RFC 5286
-LFA / TI-LFA backup next-hop, protection class (node/link/downstream), and
-TI-LFA repair label stack; unprotected primaries are shown as unprotected. **`show ospf
+OSPF's computed routes, OSPFv2 and OSPFv3 together, are **`show rib ospf`**
+(the short form of `show rib | limit protocol ospf`), in the same row form as
+bare `show rib`: one row per equal-cost next hop with `protocol` `ospf`, the
+canonical `family`, `prefix`, `next-hop`, `interface`, `metric`, `route-type`
+(`intra-area`, `inter-area`, `external-1`, `external-2`, `nssa-1`, `nssa-2`)
+and `ecmp-paths`, and the OSPF fields `area`, `origin`, `version`,
+`instance-id` and `tag` under `attributes`. `| limit family` takes
+`ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast` or `ipv6/multicast`.
+**`show rib ospf | fast-reroute`** adds, on the row of each primary next hop,
+`protected` and, for a protected one, the RFC 5286 LFA / TI-LFA `backup`, its
+`backup-class` (node/link/downstream) and the TI-LFA `repair-labels`;
+unprotected primaries are shown as unprotected.
+
+```
+show rib ospf | limit family ipv6/unicast
+show rib ospf | where attributes.area == 0.0.0.0 | sort metric
+show rib ospf | fast-reroute
+```
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, appendRIBRows, addRIBBackup -->
+
+**`show ospf
 spf`** returns per-area SPF run state: last run time, duration, node count,
 pending state, and current throttle delay. **`show ospf border-routers`**
 returns reachable ABRs and ASBRs with area, metric, and next-hop set. **`show
@@ -2103,7 +2119,7 @@ the Adjacency-SIDs allocated per adjacency.
 
 OSPFv3 runs one instance per configured address family (RFC 5838), and every
 `show ospf ipv6` view answers for all of them: **`neighbor`**, **`interface`**,
-**`spf`**, **`graceful-restart`**, **`segment-routing`**, **`route`** and
+**`spf`**, **`graceful-restart`**, **`segment-routing`** and
 **`database`** (`| recursive` or `| depth <n>` expands the nested fields of
 `neighbor`, `interface`, `spf` and `database`). Each row names its
 `address-family` and `instance-id`, so the rows of the IPv6-unicast and
@@ -2111,8 +2127,9 @@ IPv4-unicast instances can be told apart in `| json` and `| table`.
 With no OSPFv3 address family configured, `segment-routing` answers one record:
 the IPv6 Segment Routing state of the OSPFv2 Router ID, which belongs to no
 OSPFv3 instance and carries neither key.
-**`show ospf ipv6 route`** lists the routes each OSPFv3 instance computed;
-`show ospf route` lists the OSPFv2 ones. Each `show ospf ipv6` view, and
+The routes each OSPFv3 instance computed are rows of `show rib ospf`, each
+naming its canonical `family` and, under `attributes`, `version` 3 and the
+instance's `instance-id`. Each `show ospf ipv6` view, and
 **`show ospf database router-information`** for its OSPFv3 part, takes
 `| limit address-family` followed by `ipv6-unicast`, `ipv6-multicast`,
 `ipv4-unicast` or `ipv4-multicast`, which narrows the answer to that instance.
@@ -2133,15 +2150,15 @@ is refused with the running ones named; **`show ospf ipv6 instance`** lists them
 receives the LSA, and without it injects into the IPv6-unicast instance. Until `debug ospf
 inject enable` arms injection, the command is refused whatever family it names.
 
-<!-- source: internal/plugins/ospf/yang/ze-ospf-cmd.yang -- typedef ospfv3-address-family-name, container route -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-cmd.yang -- typedef ospfv3-address-family-name -->
 <!-- source: internal/plugins/ospf/register_multiaf.go -- unknownAFError -->
 <!-- source: internal/plugins/ospf/debug_wiring.go -- v3Views, v3SegmentRoutingView -->
-<!-- source: internal/plugins/ospf/register.go -- OnExecuteCommand show ospf route/spf/border-routers -->
+<!-- source: internal/plugins/ospf/register.go -- OnExecuteCommand show ospf spf/border-routers -->
 <!-- source: internal/plugins/ospf/te_show.go -- teDatabaseSnapshot, teDecodeOpaqueLSA -->
 <!-- source: internal/plugins/ospf/ri_show.go -- routerInformationView, v3RouterInformationView, riDatabaseSnapshot, decodeRIBody -->
 <!-- source: internal/plugins/ospf/inject_v3.go -- debugInjectIntoAF, splitInjectAddressFamily -->
 <!-- source: internal/plugins/ospf/show_database.go -- dbSubviewType opaque-link/opaque-area/opaque-as -->
-<!-- source: internal/plugins/ospf/spf/route.go -- RouteSnapshotEntry -->
+<!-- source: internal/plugins/ospf/spf/route.go -- RouteEntry -->
 <!-- source: internal/plugins/ospf/spf/interarea.go -- BorderRouterSnapshotEntry -->
 <!-- source: internal/plugins/ospf/spf/computer.go -- spfSnapshotEntry and BorderRouterSnapshot -->
 
@@ -3303,7 +3320,11 @@ carries `family-negotiated`, which says whether the session negotiated it. When
 no peer is configured for the family, the list is empty. `| limit family`
 takes registered names only, so `show bgp peer | limit family ipv4` is refused
 with `unknown address family ipv4` and the fix
-`show bgp peer | limit family ipv4/unicast`.
+`show bgp peer | limit family ipv4/unicast`. A word that names an AFI, or an AFI
+and a SAFI joined by `-` or `_`, is still refused, and its fix names the
+family it means: `show bgp peer | limit family ipv6` and
+`show bgp peer | limit family ipv6-unicast` are both fixed with
+`show bgp peer | limit family ipv6/unicast`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- parseLimitFamilies, filterPeersByFamilies -->
 
 `show bgp peer` has two views and two short names. `| history` answers the FSM
@@ -3329,7 +3350,7 @@ common, and a known peer narrowed by a family it lacks still answer, with no
 rows when nothing is left.
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedPeerSelector, unmatchedSelectorResponse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
-<!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkAddressFamily; internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerSelection -->
+<!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkAddressFamily, nearestAddressFamily; internal/component/bgp/plugin/register_limit_value_kinds.go -- checkPeerSelection -->
 
 `show bgp` and `show bgp peer` declare their columns and pipes, and the other `show bgp`
 subjects (`show bgp rib`, `show bgp rpki` and the rest) declare their own
@@ -5085,7 +5106,7 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `show rib \| best` | read-only | The selected rows only, the paths the Loc-RIB selected and their equal-cost members; `show rib best` runs it too |
 | `show rib \| hidden` | read-only | The rows an import chain hid, each with its `hidden-reason` |
 | `show rib \| ecmp` | read-only | The selected rows of equal-cost groups, one row per group member, `ecmp-paths` carrying the member count |
-| `show rib nexthop` | read-only | The next hops the resolver tracks, as `{"next-hops": [...]}`: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents` <!-- source: internal/component/sysrib/show_rib_children.go -- showRIBNexthop --> |
+| `show rib nexthop` | read-only | The next hops the resolver tracks, as `{"next-hops": [...]}`: `next-hop`, `resolved`, `direct-next-hop`, `igp-metric`, `dependents` <!-- source: internal/component/sysrib/show_rib_children.go -- showRIBNexthop --> |
 | `show rib rpf family <family> address <source-addr>` | read-only | RPF lookup: the selected Loc-RIB path a reverse-path check of the address uses (`source`, `family`, `found`, `matched-prefix`, `next-hop`, `distance`, `metric`), for IPv4 and IPv6 families <!-- source: internal/component/sysrib/show_rib_children.go -- showRIBRPF --> |
 
 The system RIB serves `show rib`, `show rib nexthop` and `show rib rpf` in
@@ -5196,10 +5217,26 @@ Batch operations: `send bgp <selector> cached <id1>,<id2>`.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show static` | read-only | Show all configured static routes in JSON: prefix, action, next-hops with address/weight/BFD status, metric, tag |
+| `show rib static` | read-only | Every configured static route, main table, named tables and skipped routes, as `show rib` rows: one row per next hop and one for a blackhole or reject route, `selected` on each member static installed, `table` `default` or the routing-table name, and the static fields (`forwarding-action`, `weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes` |
+| `show rib static \| skipped` | read-only | Only the routes static could not program, each with its `skip-reason` |
+| `show rib static \| limit table <name>` | read-only | The static routes of one routing table (`default` for the main table) |
 
-The static route plugin programs routes directly to the kernel (netlink route multipath) or VPP. It auto-loads when the config contains a `static { }` section. See [Static Routes Guide](static-routes.md).
-<!-- source: internal/plugins/static/cmd_show.go -- ForwardToPlugin proxy -->
+A main-table static route reaches the FIB through the Loc-RIB, and a named-table route is programmed directly to the kernel (netlink route multipath) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare `show rib` does not list them: `show rib static` answers them from the static plugin. The plugin auto-loads when the config contains a `static { }` section. See [Static Routes Guide](static-routes.md).
+
+```
+ze show rib static                          # every static route, one row per next hop
+ze show rib static | skipped                # the routes static could not program, with their reason
+ze show rib static | limit table lns        # the routes of routing table lns
+```
+<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider -->
+<!-- source: internal/plugins/static/cmd_show.go -- forwardShowRIBProvider -->
+
+### Connected Routes
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show rib connected` | read-only | Every connected interface prefix as `show rib` rows: one row per interface address covering it, `selected` true, `next-hop` and `distance` null, `table` `default`, the covering address and unit under `attributes` |
+<!-- source: internal/plugins/connected/show_rib_provider.go -- ribProvider, routeObserver.ribRows -->
 
 ### Sysctl (Kernel Tunables)
 

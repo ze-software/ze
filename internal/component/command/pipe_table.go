@@ -48,12 +48,6 @@ func tableStyleForCommand(path string) tableStyle {
 	return tableStyle{orders: ColumnsForCommand(path), registered: cells, cells: tableCellsForView(cells, "")}
 }
 
-func tableStyleForWords(words []string) tableStyle {
-	cells, _ := tableCellRegistry.lookupWords(words)
-	orders, _ := columnRegistry.lookupWords(words)
-	return tableStyle{orders: orders, registered: cells, cells: tableCellsForView(cells, "")}
-}
-
 // forView keeps the registered cells that apply to an invocation that ran the
 // declared answer-replacing view the chain partition recorded
 // (pipePartition.view), "" for none.

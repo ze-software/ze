@@ -36,6 +36,13 @@ system RIB answers as `{"next-hops": [...]}`, prints as the bare row array.
 An envelope that carries anything beside its list (counters, pipe metadata)
 keeps every key, and `| raw` keeps the envelope. `ze cli --format json` sends
 the format as `| json`, so a script reading it gets the same shape.
+
+An answer of more than 256 rows that `| ndjson` prints as it arrives has no
+document to keep those keys in. Its rows go out one per line, and the counters
+follow as one last line, `{"routes-total":300,...}`. The same envelope in 256
+rows or fewer is one document, so `| ndjson` prints it as one line. An operation
+that works on the printed lines (`| ndjson | last 1`) reads the rows alone.
+<!-- source: internal/component/command/render_records.go -- RenderRecordsWithOptions, writeScalarsLine -->
 <!-- source: internal/component/command/pipe.go -- applyJSON, applyNDJSON, unwrapSingleKeyArray -->
 <!-- source: internal/component/cli/client/main.go -- commandWithFormat -->
 
@@ -379,8 +386,10 @@ without naming one. Each protocol's plugin registers a provider on it, keyed
 by the command and the protocol, and `| limit protocol <p>` (or the one word
 `<command> <p>` its default selector rewrites to that stage) hands the whole
 query to `<p>`'s provider. `show rib` is the command open to providers: its
-owner, `sysrib`, opens it, and IS-IS registers the `isis` provider on it
-(`docs/architecture/isis/isis-13-cli-diag-interop.md`).
+owner, `sysrib`, opens it, IS-IS registers the `isis` provider on it
+(`docs/architecture/isis/isis-13-cli-diag-interop.md`), and OSPF the `ospf`
+provider, whose `| fast-reroute` view only a line selecting OSPF takes
+(`docs/architecture/ospf/ospf-13-cli-diag-interop.md`).
 
 The line, not the command path, decides what may follow a pipe. A line that
 selects `<p>` reads one merged set: the command's own `| limit` keys and views
@@ -391,7 +400,9 @@ command's own set, and a key or view only some provider declares is refused
 naming the protocol that owns it, the fix being the line that selects it. The
 partition, the `| limit` value judgment, Tab and `show command help` read that
 one answer, so Tab never offers what the line would refuse; help lists each
-provider's keys and views under its protocol. The stages of that merged set
+provider's keys and views under its protocol, and so does the command catalog
+(`ze help command | json`, the wiki and the website), each entry carrying the
+protocol a line selects to reach it. The stages of that merged set
 travel to the provider, less the one that selected it, and the provider
 answers with the command's data format. Every other operation of the line,
 one neither the command nor the provider declares (a generic the provider
@@ -400,8 +411,37 @@ answer wherever the line's residual chain runs, in the dispatcher for a
 caller that renders nothing, or in the surface that renders the chain itself
 (the CLI, an SSH exec channel, the web surface, the editor), as over the
 command's own answer.
+
+What the command's envelope derives from its rows is written once, by the
+command's owner. The owner registers a finisher beside the command it opens,
+and the dispatcher hands it every provider's answer before any reader, pipe
+operation or renderer sees one. `show rib`'s finisher, registered by `sysrib`,
+adds the counters a provider did not write (`routes-total`, `prefixes-total`,
+`routes-selected`; `docs/architecture/rib/unified-locrib.md`). A provider that
+streams its rows, as a full BGP table does, therefore answers the counters of a
+short table. The finisher counts the rows as they pass, so the counters describe
+every row of the answer, whatever an operation after it selects: `show rib bgp |
+first 5` prints five rows and the counters of the whole answer. A walk that
+failed before its end states no counter, because a count of the rows that
+arrived would read as the table's.
+<!-- source: internal/component/command/provider_finisher.go -- RegisterProviderAnswerFinisher, ProviderAnswerFinisher -->
+<!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer, finishedRecords -->
+<!-- source: internal/component/sysrib/show_rib_finisher.go -- showRIBFinisher -->
+
+The answer is the provider's, so it renders by the declarations of the
+provider's hidden command, never by the command's: its shape, column orders,
+table cells and address fields. The partition names that one
+path (`pipePartition.renderCommand`: the hidden command on a line that selects
+a provider, the command part on any other), and every reader takes it: each
+renderer builds its table style from it, the residual `| resolve` and
+`| origin` are bound to its address fields, the admission of the residual
+chain judges against its shape and address fields, and Tab offers its column
+names and the generics it admits. There is no fallback to the command's
+declarations, so `show rib ospf | fast-reroute | resolve` names the OSPF
+`backup`, which only `show ospf rib` declares as an address, and a provider
+whose hidden command declares no address field gets `| resolve` refused.
 <!-- source: internal/component/plugin/server/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
-<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, pipePartition.renderCommand, pipePartition.renderStyle -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
 
 The canonical line puts the protocol first. Every `| limit` stage narrows the

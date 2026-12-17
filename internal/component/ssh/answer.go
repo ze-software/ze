@@ -175,6 +175,7 @@ func writeExecRecordsWithOptions(sess ssh.Session, frame *answerFrame, input str
 	// An exec channel holds no per-session `set cli format` override, so the
 	// session format is empty and the configured default applies.
 	walk := &execRecordWalk{Session: sess}
+	opts.Scalars = walk.scalars(records.Scalars, response)
 	answer, err := command.RenderRecordsWithOptions(walk, input, "", records.Key, records.Fields, rpc.HeldRecords(walk.rows(records.Rows)), opts)
 	if err != nil {
 		return rpc.AnswerTail{}, err
@@ -265,6 +266,28 @@ func (walk *execRecordWalk) rows(rows iter.Seq[rpc.RowRecord]) iter.Seq[rpc.RowR
 				return
 			}
 		}
+	}
+}
+
+// scalars answers the envelope scalars the rendering carries, and nil for an
+// answer that carries none. The renderer reads them once the source walk has
+// ended, which rows drains whatever the pipe view selected, so a counter
+// covers every row under `| first 10` too. A walk this session broke off, and
+// one whose producer states a failure, carry none: a counter of the rows that
+// did arrive would read as the whole answer's. The frame repeats none of them,
+// because the rendering is what carries the answer.
+func (walk *execRecordWalk) scalars(stated func() []rpc.EnvelopeScalar, response *plugin.Response) func() []rpc.EnvelopeScalar {
+	if stated == nil {
+		return nil
+	}
+	return func() []rpc.EnvelopeScalar {
+		if walk.err != nil {
+			return nil
+		}
+		if execAnswerCompletion(response).Message != "" {
+			return nil
+		}
+		return stated()
 	}
 }
 

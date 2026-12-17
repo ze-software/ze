@@ -39,7 +39,20 @@ const (
 // provider-selected a second time, so the operator's authorization is the one
 // on the canonical line and the hidden command's path never meets the
 // operator's profile.
-func (d *Dispatcher) forwardToProvider(ctx *CommandContext, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
+//
+// name is the path of the command the line names. Whichever route answered,
+// the finisher the owner of name registered completes the answer
+// (finishProviderAnswer, provider_finish.go) before any caller reads it.
+// Nothing here names a command or a protocol.
+func (d *Dispatcher) forwardToProvider(ctx *CommandContext, name, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
+	resp, err := d.providerAnswer(ctx, protocol, hidden, declared)
+	finishProviderAnswer(name, resp, err)
+	return resp, err
+}
+
+// providerAnswer is the answer of the provider's hidden command as it came,
+// from either route of forwardToProvider.
+func (d *Dispatcher) providerAnswer(ctx *CommandContext, protocol, hidden string, declared []command.PipeOperation) (*plugin.Response, error) {
 	if ctx == nil {
 		// The context carries the operations to the hidden command; without
 		// one the provider would answer an unnarrowed table with no error.

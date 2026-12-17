@@ -1959,7 +1959,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// A line that selects a protocol provider is answered by the
 		// provider's hidden command, never by the command's own handler.
 		if protocol, hidden, selected := line.Provider(); selected {
-			resp, forwardErr := d.forwardToProvider(ctx, protocol, hidden, declared)
+			resp, forwardErr := d.forwardToProvider(ctx, matchedCmd.Name, protocol, hidden, declared)
 			d.recordCommandAudit(ctx, matchedCmd, input, resp, forwardErr)
 			return resp, forwardErr
 		}
@@ -2024,7 +2024,11 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		}
 	}
 	if protocol, hidden, selected := line.Provider(); selected {
-		return d.forwardToProvider(ctx, protocol, hidden, declared)
+		name := commandPart
+		if matchedPlugin != nil {
+			name = matchedPlugin.Name
+		}
+		return d.forwardToProvider(ctx, name, protocol, hidden, declared)
 	}
 
 	if subsystemHandler != nil {
@@ -2640,6 +2644,11 @@ func streamedPluginResponse(command string, answer *rpc.Answer, release func()) 
 		Key:    answer.Key,
 		Fields: answer.Fields,
 		Rows:   pluginAnswerRows(command, answer, release, response),
+		// The terminator the walk ends on states them.
+		Scalars: answer.EnvelopeScalars,
+		// A rejected row does not stop a walk, so the verdict cannot say this:
+		// a broken-off answer reads partial, as one that rejected a row does.
+		Stopped: func() bool { return answer.Err() != nil || answer.Message() != "" },
 	}
 	return response
 }

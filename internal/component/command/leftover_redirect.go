@@ -289,7 +289,12 @@ func providerLeftover(path string, line leftoverLine) (string, bool) {
 // command's own selector choices, the protocol choice excepted; then the
 // command's own redirect; then protocol's; each as
 // `<command> <p> | limit <key> <value>`. An entry naming no key, and a word
-// nothing takes, get the selector's usage after `<command> <p>`.
+// nothing takes, get the selector's usage after `<command> <p>`. The why gives
+// the reason each of the command's own selector choices refused the word,
+// then the sentence of the redirect entry that took it; a word a selector
+// choice takes gets the sentence the first redirect entry naming that
+// choice's key states, the command's own redirect read before the
+// protocol's.
 func providerWordRefusal(path string, line leftoverLine, selector DefaultSelector, protocol string) *opererr.Error {
 	word := line.leftover[1]
 	operations := operationsForProtocol(path, protocol)
@@ -312,13 +317,27 @@ func providerWordRefusal(path string, line leftoverLine, selector DefaultSelecto
 		viewFix.Str(redact.Command(fix.String())).Str(" | ").Str(view)
 		return opererr.New(problem.String(), why.String(), viewFix.String())
 	}
+	own, _ := LeftoverRedirectForCommand(path)
 	choices := choicesExcept(selector.Choices(), providerSelectorKey)
 	stage, refused, accepted := choiceStage(path, choices, word)
 	if accepted {
+		// A choice's stage is `limit <key> <value>`: the why gives the
+		// sentence the redirects state for that key, so the operator reads
+		// why the fix names it (`10.1.1.1` is an address, selected with
+		// `| limit longest-match`).
+		if sentence, named := keyWhy(stage[1], own, operations.provider.Redirect); named {
+			writeRedirectWhy(&why, sentence)
+		}
 		writePipeStage(&fix, stage)
 		return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
 	}
-	own, _ := LeftoverRedirectForCommand(path)
+	// The why says why each selector choice refused the word before the
+	// redirect names the key that takes it, as leftoverRefusal does on a line
+	// that selected no provider: `fe80` is told an IPv6 start needs a colon
+	// beside being read as a peer.
+	for _, refusal := range refused {
+		writeRedirectWhy(&why, refusal.Why())
+	}
 search:
 	for _, entries := range [][]RedirectEntry{own, operations.provider.Redirect} {
 		taking, outcome := readRedirect(&operations, entries, word)
@@ -331,9 +350,6 @@ search:
 			break search
 		case redirectPassed, redirectUnspecified:
 		}
-	}
-	for _, refusal := range refused {
-		writeRedirectWhy(&why, refusal.Why())
 	}
 	if len(choices) > 0 {
 		writeLimitUsage(&fix, path, choices[0].Key)
@@ -357,6 +373,24 @@ func mergedViewNamed(line *lineOperations, path, word string) (string, bool) {
 	}
 	if _, alias := set.byName[name]; alias {
 		return name, true
+	}
+	return "", false
+}
+
+// keyWhy answers the sentence of the first entry naming key, read through
+// each list of redirect entries in turn, and false when no entry names it or
+// the one that does states no sentence.
+func keyWhy(key string, redirects ...[]RedirectEntry) (string, bool) {
+	for _, entries := range redirects {
+		for _, entry := range entries {
+			if entry.Key != key {
+				continue
+			}
+			if entry.Why == "" {
+				return "", false
+			}
+			return entry.Why, true
+		}
 	}
 	return "", false
 }

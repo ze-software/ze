@@ -215,7 +215,7 @@ expect=stdout:pattern="metric": ?null
 #     its rows (the CLI renders the next-hops envelope as its row array), the gateway with the prefix that depends on it.
 #     The Loc-RIB holds only the five configured prefixes (step 1), none of which covers 10.255.0.1 or
 #     10.255.0.2, so the resolver's lookup misses and every row answers resolved false (nhResolver.Resolve),
-#     with direct-nh and igp-metric JSON null, never omitted or zero.
+#     with direct-next-hop and igp-metric JSON null, never omitted or zero.
 cmd=foreground:seq=17:exec=le test fixture daemon/await-answer-all "show rib nexthop | json" 10.255.0.1 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=18:exec=ze cli -c "show rib nexthop | json":exit=0
@@ -224,9 +224,9 @@ expect=stdout:pattern="dependents": ?\[
 expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
 expect=stdout:pattern="resolved": ?false
 reject=stdout:pattern="resolved": ?true
-expect=stdout:pattern="direct-nh": ?null
+expect=stdout:pattern="direct-next-hop": ?null
 expect=stdout:pattern="igp-metric": ?null
-reject=stdout:pattern="direct-nh": ?"
+reject=stdout:pattern="direct-next-hop": ?"
 reject=stdout:pattern="igp-metric": ?[0-9]
 expect=stdout:pattern="203\.0\.113\.0/24"
 reject=stdout:pattern="routes":

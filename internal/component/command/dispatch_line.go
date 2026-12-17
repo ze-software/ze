@@ -196,7 +196,7 @@ func scanDispatchLine(input string) (DispatchLine, int, error) {
 	ops := expandPipeChainWords(scanned.tokens, chainPipeOps(chain.operations))
 	line.part = partitionPipeChainWords(commandPart, scanned.tokens, ops)
 	if hasTableStyleOp(line.part.residual) {
-		line.style = tableStyleForWords(scanned.tokens).forView(line.part.view)
+		line.style = line.part.renderStyle()
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
 	return line, scanned.pipeAt, nil
@@ -314,7 +314,7 @@ func (l *DispatchLine) HasAnswerStep() bool {
 // surface. `| save` is refused here, because the daemon never writes a
 // caller's file, and so is every fault the partition carried.
 func (l *DispatchLine) ResidualRefusal() error {
-	msg := validatePipesForSurfaceAfterReplace(l.part.command, l.part.residual, pipeSurfaceOneShot, false, l.part.answerReplaced)
+	msg := validatePipesForSurfaceAfterReplace(l.part.renderCommand(), l.part.residual, pipeSurfaceOneShot, false, l.part.answerReplaced)
 	if msg == "" {
 		return nil
 	}

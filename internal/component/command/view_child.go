@@ -6,6 +6,7 @@
 package command
 
 import (
+	"slices"
 	"strings"
 	"sync"
 
@@ -67,27 +68,39 @@ func registerCommandPathFor(owner, path string) *opererr.Error {
 	}
 	commandPaths.mu.Lock()
 	defer commandPaths.mu.Unlock()
-	if _, held := commandPaths.byPath[path]; held {
+	if owner == compiledInOwner {
+		commandPaths.byPath[path] = compiledInOwner
 		return nil
 	}
-	commandPaths.byPath[path] = owner
-	if owner != "" {
+	if !slices.Contains(commandPaths.byOwner[owner], path) {
 		commandPaths.byOwner[owner] = append(commandPaths.byOwner[owner], path)
+	}
+	if _, held := commandPaths.byPath[path]; !held {
+		commandPaths.byPath[path] = owner
 	}
 	return nil
 }
 
 // unregisterPluginCommandPaths takes back the command paths one plugin
-// recorded. A compiled-in path is never an owner's, so it stays.
+// recorded. A compiled-in path is never an owner's, so it stays, and so does a
+// path another plugin recorded too, which that plugin then holds.
 func unregisterPluginCommandPaths(owner string) {
 	commandPaths.mu.Lock()
 	defer commandPaths.mu.Unlock()
-	for _, path := range commandPaths.byOwner[owner] {
-		if commandPaths.byPath[path] == owner {
-			delete(commandPaths.byPath, path)
+	paths := commandPaths.byOwner[owner]
+	delete(commandPaths.byOwner, owner)
+	for _, path := range paths {
+		if commandPaths.byPath[path] != owner {
+			continue
+		}
+		delete(commandPaths.byPath, path)
+		for other, recorded := range commandPaths.byOwner {
+			if slices.Contains(recorded, path) {
+				commandPaths.byPath[path] = other
+				break
+			}
 		}
 	}
-	delete(commandPaths.byOwner, owner)
 }
 
 // commandPathRecorded reports whether path is a recorded command path.

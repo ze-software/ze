@@ -333,7 +333,7 @@ func RegisterPluginExamples(owner string, declared []PluginExamples) error {
 }
 
 // UnregisterPluginExamples removes every example declaration recorded under
-// owner, restoring each path to what it held before owner declared.
+// owner, and nothing another owner declared (declarationRegistry.withdraw).
 //
 // Safe for concurrent use.
 func UnregisterPluginExamples(owner string) {

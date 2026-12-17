@@ -249,7 +249,7 @@ func WriteAnswer(w io.Writer, id uint64, resp *Response) error {
 		head.Key = records.Key
 		head.Fields = records.Fields
 		return rpc.WriteRecordAnswerFinal(w, id, head, records.rows(), func() rpc.AnswerTail {
-			return rpc.AnswerTail{Message: answerMessage(resp), Warning: answerWarning(resp), Warnings: answerWarnings(resp)}
+			return rpc.AnswerTail{Message: answerMessage(resp), Warning: answerWarning(resp), Warnings: answerWarnings(resp), Scalars: records.scalars()}
 		})
 	}
 
@@ -337,11 +337,20 @@ func AnswerFor(resp *Response) (*rpc.Answer, error) {
 		return nil, walkErr
 	}
 	if len(held) <= rpc.AnswerBufferThreshold {
-		document, collapseErr := rpc.CollapseRecords(records.Key, records.Fields, slices.Values(held))
+		document, collapseErr := rpc.CollapseRecordsScalars(records.Key, records.Fields, slices.Values(held), records.Scalars)
 		if collapseErr != nil {
 			return nil, collapseErr
 		}
 		return documentAnswer(resp, document, count, faults), nil
+	}
+
+	scalars := records.scalars()
+	envelope := records.Key
+	if envelope == "" {
+		envelope = rpc.AnswerDefaultKey
+	}
+	if scalarErr := rpc.CheckEnvelopeScalars(envelope, scalars); scalarErr != nil {
+		return nil, scalarErr
 	}
 
 	head := rpc.AnswerTail{
@@ -349,7 +358,7 @@ func AnswerFor(resp *Response) (*rpc.Answer, error) {
 		Key:    records.Key,
 		Fields: records.Fields,
 	}
-	terminator := rpc.AnswerTail{Count: count, Faults: faults, Message: answerMessage(resp), Warning: answerWarning(resp), Warnings: answerWarnings(resp)}
+	terminator := rpc.AnswerTail{Count: count, Faults: faults, Message: answerMessage(resp), Warning: answerWarning(resp), Warnings: answerWarnings(resp), Scalars: scalars}
 	return rpc.NewAnswer(head, terminator, slices.Values(held)), nil
 }
 

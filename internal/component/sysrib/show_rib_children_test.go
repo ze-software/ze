@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -50,7 +52,9 @@ func childPlacements(t *testing.T) map[string]igpcost.Reader {
 
 // childPlacementsOf builds the two readers a consumer holds over entries, the
 // selected routes: the Loc-RIB itself and a selected projection that
-// completed one snapshot of them.
+// completed one snapshot of them. Each entry goes into the Loc-RIB under its
+// own family, the AFI and SAFI the projection keys it by, so a multicast
+// entry is a multicast route in both placements.
 func childPlacementsOf(t *testing.T, entries ...rpc.RouteViewEntry) map[string]igpcost.Reader {
 	t.Helper()
 	projection := projectionFixture(t)
@@ -58,7 +62,7 @@ func childPlacementsOf(t *testing.T, entries ...rpc.RouteViewEntry) map[string]i
 	for i := range entries {
 		var value selectedProjectionPath
 		require.NoError(t, projectionPath(&entries[i].Path, &value))
-		fam := familyForPrefix(entries[i].Prefix)
+		fam := family.Family{AFI: family.AFI(entries[i].AFI), SAFI: family.SAFI(entries[i].SAFI)}
 		local.Insert(fam, entries[i].Prefix, value.path)
 		stored, prefix, found := local.LPM(fam, entries[i].Prefix.Addr())
 		require.True(t, found, "the Loc-RIB holds %s", entries[i].Prefix)
@@ -103,10 +107,13 @@ func encodedAnswer(t *testing.T, data any) string {
 // fields show bgp rib rpf answered (source, family, found, matched-prefix,
 // next-hop, distance, metric) from the consumer's own reader, a hit with the
 // covering prefix's selected path and a miss with every lookup field null, and
-// both placements answer the same JSON.
+// both placements answer the same JSON; each column of the one order show rib
+// rpf declares is a key of the hit (AC-21, the rpf half of the deleted
+// TestDeclaredColumnsExistInPayload).
 // PREVENTS: show rib rpf reading anything but the placement's own view of the
-// Loc-RIB, a miss written as zero or empty values, or the forked system RIB
-// answering differently from the internal one.
+// Loc-RIB, a miss written as zero or empty values, the forked system RIB
+// answering differently from the internal one, or a declared column the
+// lookup never writes.
 func TestShowRIBRPFAnswersFromEachPlacement(t *testing.T) {
 	answers := map[string]map[string]string{}
 	for placement, reader := range childPlacements(t) {
@@ -120,6 +127,12 @@ func TestShowRIBRPFAnswersFromEachPlacement(t *testing.T) {
 		}
 		var hit map[string]any
 		require.NoError(t, json.Unmarshal([]byte(answers[placement]["192.0.2.1"]), &hit))
+		// Each column show rib rpf declares is a key the lookup writes.
+		orders := command.ColumnsForCommand(cmdShowRIBRPF)
+		require.Len(t, orders, 1)
+		for _, column := range orders[0] {
+			assert.Contains(t, hit, column, placement)
+		}
 		assert.Equal(t, "192.0.2.1", hit["source"], placement)
 		assert.Equal(t, "ipv4/unicast", hit["family"], placement)
 		assert.Equal(t, true, hit["found"], placement)
@@ -385,7 +398,7 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 		assert.Equal(t, rpfTestGateway, rows[0]["next-hop"], placement)
 		assert.Equal(t, true, rows[0]["resolved"], "%s: the connected route reaches %s", placement, rpfTestGateway)
 		assert.Equal(t, []any{"10.0.0.0/24", "10.1.0.0/24"}, rows[0]["dependents"], placement)
-		assert.Equal(t, rpfTestGateway, rows[0]["direct-nh"], "%s: the gateway is on the connected route", placement)
+		assert.Equal(t, rpfTestGateway, rows[0]["direct-next-hop"], "%s: the gateway is on the connected route", placement)
 		assert.Equal(t, float64(7), rows[0]["igp-metric"], "%s: the connected route's metric", placement)
 		assert.Equal(t, "203.0.113.1", rows[1]["next-hop"], placement)
 		assert.Equal(t, false, rows[1]["resolved"], "%s: no route reaches 203.0.113.1", placement)
@@ -403,10 +416,10 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 // VALIDATES: spec-show-rib-3-sysrib AC-17 for show rib nexthop: in each
 // placement every row writes all five keys: a resolved next hop its direct
 // next hop and its IGP metric, a real metric of zero included, and an
-// unresolved one direct-nh and igp-metric JSON null; both placements answer
+// unresolved one direct-next-hop and igp-metric JSON null; both placements answer
 // the same JSON.
 // PREVENTS: a resolved next hop whose IGP metric is zero losing its
-// igp-metric key, or an unresolved next hop omitting direct-nh and
+// igp-metric key, or an unresolved next hop omitting direct-next-hop and
 // igp-metric, an absence a reader cannot tell from a zero (the null rule of
 // E-1).
 func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
@@ -434,7 +447,7 @@ func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
 		assert.Len(t, resolved, 5, "%s: every key is written: %s", placement, answers[placement])
 		assert.Equal(t, rpfTestGateway, resolved["next-hop"], placement)
 		assert.Equal(t, true, resolved["resolved"], "%s: the connected route reaches %s", placement, rpfTestGateway)
-		assert.Equal(t, rpfTestGateway, resolved["direct-nh"], placement)
+		assert.Equal(t, rpfTestGateway, resolved["direct-next-hop"], placement)
 		metric, written := resolved["igp-metric"]
 		assert.True(t, written, "%s: a resolved next hop writes its IGP metric: %s", placement, answers[placement])
 		assert.Equal(t, float64(0), metric, "%s: the connected route's metric is zero", placement)
@@ -443,13 +456,31 @@ func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
 		assert.Len(t, unresolved, 5, "%s: every key is written: %s", placement, answers[placement])
 		assert.Equal(t, "203.0.113.1", unresolved["next-hop"], placement)
 		assert.Equal(t, false, unresolved["resolved"], "%s: no route reaches 203.0.113.1", placement)
-		for _, key := range []string{"direct-nh", "igp-metric"} {
+		for _, key := range []string{"direct-next-hop", "igp-metric"} {
 			value, keyWritten := unresolved[key]
 			assert.True(t, keyWritten, "%s: an unresolved next hop writes %s: %s", placement, key, answers[placement])
 			assert.Nil(t, value, "%s: an unresolved next hop writes %s null", placement, key)
 		}
 	}
 	assert.Equal(t, answers["internal"], answers["forked"], "the forked system RIB answers show rib nexthop as the internal one does")
+}
+
+// VALIDATES: spec-show-rib-3-sysrib AC-19: show rib nexthop declares, before
+// any Stage 1, exactly the keys its row writes, in the row's order, and as
+// address fields the three of them that hold an address, a prefix or a list of
+// either.
+// PREVENTS: the declaration derived from the row (nextHopRowKeys) losing a key,
+// its order or an address field, which | table, | select and | resolve read.
+func TestShowRIBNexthopDeclaresItsRowKeys(t *testing.T) {
+	columns := []string{"next-hop", "resolved", "direct-next-hop", "igp-metric", "dependents"}
+	orders := command.ColumnsForCommand(cmdShowRIBNexthop)
+	require.Len(t, orders, 1)
+	assert.Equal(t, columns, []string(orders[0]))
+	assert.Equal(t, []string{"next-hop", "direct-next-hop", "dependents"}, command.AddressFieldsForCommand(cmdShowRIBNexthop))
+
+	var row map[string]any
+	require.NoError(t, json.Unmarshal([]byte(encodedAnswer(t, nextHopRow{})), &row))
+	assert.ElementsMatch(t, columns, slices.Collect(maps.Keys(row)), "the declared columns are the keys a row writes")
 }
 
 // VALIDATES: spec-show-rib-3-sysrib AC-17 for show rib rpf: through the system
@@ -489,6 +520,89 @@ func TestShowRIBRPFNoGatewayAnswersNullNextHop(t *testing.T) {
 		assert.Equal(t, float64(7), answer["metric"], placement)
 	}
 	assert.Equal(t, answers["internal"], answers["forked"], "the forked system RIB answers a path with no gateway as the internal one does")
+}
+
+// rpfMulticastEntry is a selected multicast route over prefix whose gateway is
+// nextHop, in the family of prefix's IP version.
+func rpfMulticastEntry(prefix, nextHop string) rpc.RouteViewEntry {
+	entry := projectionEntry(prefix)
+	entry.SAFI = uint8(family.SAFIMulticast)
+	entry.Path.NextHop = netip.MustParseAddr(nextHop)
+	return entry
+}
+
+// VALIDATES: spec-show-rib-3-sysrib AC-7 for the multicast families, the
+// carrier that replaces show bgp rib rpf's multicast tests: through the system
+// RIB's command handler, in each placement, an ipv4/multicast lookup answers
+// the longest of two covering multicast prefixes with its gateway, an
+// ipv6/multicast lookup answers its covering prefix with its gateway, and an
+// ipv4/multicast address no multicast prefix covers answers found false with
+// every lookup field null; both placements answer the same JSON.
+// PREVENTS: show rib rpf refusing a multicast family as non-CIDR, looking a
+// multicast lookup up in the unicast table, answering a shorter cover than
+// the longest match, or the forked system RIB answering multicast differently
+// from the internal one.
+func TestShowRIBRPFAnswersMulticastFromEachPlacement(t *testing.T) {
+	readers := childPlacementsOf(t,
+		rpfMulticastEntry("224.0.0.0/4", "10.0.0.1"),
+		rpfMulticastEntry("224.1.0.0/16", "10.0.0.2"),
+		rpfMulticastEntry("ff00::/8", "2001:db8::1"),
+	)
+	runs := map[string]func(string, []string) (string, any, error){}
+	for placement, reader := range readers {
+		_, run := childHandler(reader)
+		runs[placement] = run
+	}
+	// answers holds each claim's JSON answer per placement.
+	answers := map[string]map[string]string{"internal": {}, "forked": {}}
+	lookUp := func(t *testing.T, claim, familyName, address string) map[string]map[string]any {
+		t.Helper()
+		decoded := map[string]map[string]any{}
+		for placement, run := range runs {
+			status, data, err := run(cmdShowRIBRPF, rpfWords(familyName, address))
+			require.NoError(t, err, "%s: show rib rpf family %s address %s", placement, familyName, address)
+			require.Equal(t, "done", status, placement)
+			answers[placement][claim] = encodedAnswer(t, data)
+			var answer map[string]any
+			require.NoError(t, json.Unmarshal([]byte(answers[placement][claim]), &answer))
+			decoded[placement] = answer
+		}
+		return decoded
+	}
+
+	for _, hit := range []struct {
+		claim, family, address, matched, nextHop string
+	}{
+		{"ipv4-multicast-longest-match", "ipv4/multicast", "224.1.2.5", "224.1.0.0/16", "10.0.0.2"},
+		{"ipv6-multicast", "ipv6/multicast", "ff02::1", "ff00::/8", "2001:db8::1"},
+	} {
+		t.Run(hit.claim, func(t *testing.T) {
+			for placement, answer := range lookUp(t, hit.claim, hit.family, hit.address) {
+				assert.Equal(t, hit.address, answer["source"], placement)
+				assert.Equal(t, hit.family, answer["family"], placement)
+				assert.Equal(t, true, answer["found"], placement)
+				assert.Equal(t, hit.matched, answer["matched-prefix"], placement)
+				assert.Equal(t, hit.nextHop, answer["next-hop"], placement)
+			}
+		})
+	}
+
+	t.Run("ipv4-multicast-miss", func(t *testing.T) {
+		const claim = "ipv4-multicast-miss"
+		lookUp(t, claim, "ipv4/multicast", "192.168.1.1")
+		for placement := range runs {
+			assert.JSONEq(t,
+				`{"source":"192.168.1.1","family":"ipv4/multicast","found":false,"matched-prefix":null,"next-hop":null,"distance":null,"metric":null}`,
+				answers[placement][claim], "%s: a miss writes every lookup field null", placement)
+		}
+	})
+
+	t.Run("placements-agree", func(t *testing.T) {
+		for placement := range runs {
+			require.Len(t, answers[placement], 3, "%s: every claim answered, so the comparison is not of two empty sets", placement)
+		}
+		assert.Equal(t, answers["internal"], answers["forked"], "the forked system RIB answers show rib rpf for multicast as the internal one does")
+	})
 }
 
 // VALIDATES: spec-show-rib-3-sysrib AC-17 for show rib nexthop: a forked

@@ -47,14 +47,54 @@ func HiddenAtPath(root *Node, path []string) bool {
 	return node != nil && node.Hidden
 }
 
+// concealed reports whether help and completion keep n out: it is hidden
+// (ze:hidden on it or an ancestor), or it is a grouping that is no command of
+// its own and every one of whose children is concealed. Such a grouping leads
+// only to hidden commands, so it is no word an operator can type: the
+// dispatcher refuses it as an unknown command (its incomplete-command refusal
+// lists no hidden command), and help and Tab do not offer it. A protocol
+// provider's grouping that holds only the provider's hidden command is one,
+// judged from the tree and never from a named path.
+//
+// A grouping with no children is not concealed: nothing says it leads only to
+// hidden commands. The recursion walks the command schema tree Ze declares,
+// never operator input, so its depth is the depth of that tree.
+func (n *Node) concealed() bool {
+	if n.Hidden {
+		return true
+	}
+	if n.WireMethod != "" {
+		return false
+	}
+	if n.completionCommand {
+		return false
+	}
+	if n.DynamicChildren != nil {
+		return false
+	}
+	if len(n.Children) == 0 {
+		return false
+	}
+	for _, child := range n.Children {
+		if child == nil {
+			continue
+		}
+		if !child.concealed() {
+			return false
+		}
+	}
+	return true
+}
+
 // listedChildren names the children a help page lists, with the description
 // each one shows, sorted by name.
 //
 // A `ze:modifier "choice"` child is left out: its name is never typed, so it is
 // not a subcommand and not a token. The words its leaf declares reach the
 // operator through the generated usage line and through completion
-// (usage.go, completer.go). Every other visible child is listed, including a modifier
-// group whose keyword the operator does type.
+// (usage.go, completer.go). Every other child that is not concealed (hidden, or
+// a grouping that leads only to hidden commands) is listed, including a
+// modifier group whose keyword the operator does type.
 //
 // A `ze:modifier "one-of"` child is left out for the same reason, and its
 // MEMBERS take its place: each member's keyword IS a token the operator types.
@@ -64,7 +104,7 @@ func listedChildren(node *Node) []HelpEntry {
 	if node == nil {
 		return nil
 	}
-	if node.Hidden {
+	if node.concealed() {
 		return nil
 	}
 	entries := make([]HelpEntry, 0, len(node.Children))
@@ -72,7 +112,7 @@ func listedChildren(node *Node) []HelpEntry {
 		if child == nil {
 			continue
 		}
-		if child.Hidden {
+		if child.concealed() {
 			continue
 		}
 		if child.Modifier == ModifierChoice {
@@ -83,7 +123,7 @@ func listedChildren(node *Node) []HelpEntry {
 				if member == nil {
 					continue
 				}
-				if member.Hidden {
+				if member.concealed() {
 					continue
 				}
 				entries = append(entries, helpEntryFor(memberName, member))
@@ -163,7 +203,7 @@ func describeChildren(node *Node) string {
 		if child == nil {
 			continue
 		}
-		if child.Hidden {
+		if child.concealed() {
 			continue
 		}
 		names = append(names, name)

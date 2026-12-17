@@ -138,7 +138,7 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 	if err != nil {
 		return nil, err
 	}
-	line, err := completionOperations(command, chain)
+	line, render, err := completionOperations(command, chain)
 	if err != nil {
 		return nil, err
 	}
@@ -157,10 +157,10 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 			last = typed[len(typed)-1]
 			typed = typed[:len(typed)-1]
 		}
-		return completePipeArg(command, &line, fields[0], typed, last), nil
+		return completePipeArg(render, &line, fields[0], typed, last), nil
 	}
 
-	operations := pipeOperationsForLine(command, &line)
+	operations := pipeOperationsForLine(command, render, &line)
 	matched := make([]groupedPipeOperation, 0, len(operations))
 	for i := range operations {
 		operation := &operations[i]
@@ -199,23 +199,28 @@ func completePipeForCommand(command, chain, partial string) ([]Suggestion, error
 // chain, the stages typed before the one being completed, without its leading
 // pipe: the command's own set, merged with the provider the partition of that
 // line names (partitionPipeChain, operationsForProtocol), so Tab and the
-// partition read one answer. A line the partition refuses names no provider,
-// so it completes over the command's own set. An error is the chain grammar's
-// refusal of chain.
-func completionOperations(command, chain string) (lineOperations, error) {
+// partition read one answer. It also answers the command whose declarations
+// describe the line's answer (pipePartition.renderCommand), which Tab reads
+// the field names and the admitted generics from, as the renderers and the
+// admission do. A line the partition refuses names no provider, so it
+// completes over the command's own set and declarations. An error is the
+// chain grammar's refusal of chain.
+func completionOperations(command, chain string) (line lineOperations, render string, err error) {
 	scanned, err := scanChain(chain)
 	if err != nil {
-		return lineOperations{}, err
+		return lineOperations{}, "", err
 	}
 	_, ops := expandPipeChain(command, chainPipeOps(scanned.operations))
 	part := partitionPipeChain(command, ops)
-	return operationsForProtocol(command, part.protocol), nil
+	return operationsForProtocol(command, part.protocol), part.renderCommand(), nil
 }
 
 // completePipeArg completes the argument of the named operator. typed holds the
 // argument tokens already complete, and last holds the token being typed.
-// line is the operation set the line reads (completionOperations).
-func completePipeArg(command string, line *lineOperations, opName string, typed []string, last string) []Suggestion {
+// line is the operation set the line reads, and render the command whose
+// declarations describe its answer (completionOperations): a field name is
+// offered from render's column orders.
+func completePipeArg(render string, line *lineOperations, opName string, typed []string, last string) []Suggestion {
 	// knownPipeOps is the one list of operator names, so the completer reads
 	// the kind rather than repeating a spelling. An unknown name maps to the
 	// zero kind, which falls through to pipeSubArgs and completePipeKeys.
@@ -232,16 +237,16 @@ func completePipeArg(command string, line *lineOperations, opName string, typed 
 	//exhaustive:ignore
 	switch knownPipeOps[opName] {
 	case pipeSelect, pipeHide:
-		return completeCommandFields(command, typed, last)
+		return completeCommandFields(render, typed, last)
 	case pipeGet:
 		if len(typed) > 0 {
 			return nil
 		}
-		return completeCommandFields(command, nil, last)
+		return completeCommandFields(render, nil, last)
 	case pipeWhere:
-		return completeWhereArg(command, typed, last)
+		return completeWhereArg(render, typed, last)
 	case pipeSort:
-		return completeSortArg(command, typed, last)
+		return completeSortArg(render, typed, last)
 	}
 
 	if subs, ok := pipeSubArgs[opName]; ok {
@@ -415,7 +420,7 @@ func (c *TreeCompleter) resolve(words []string) (*Node, []string) {
 			}
 			return nil, nil
 		}
-		if child.Hidden {
+		if child.concealed() {
 			return nil, nil
 		}
 		current = child
@@ -744,7 +749,7 @@ func (c *TreeCompleter) oneOfSuggestions(node *Node, prefix string) []Suggestion
 		if member == nil || !c.backendAllowed(member) {
 			continue
 		}
-		if member.Hidden {
+		if member.concealed() {
 			continue
 		}
 		if prefix != "" && !strings.HasPrefix(name, prefix) {
@@ -777,7 +782,7 @@ func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
 
 		for _, name := range keys {
 			child := node.Children[name]
-			if child.Hidden {
+			if child.concealed() {
 				continue
 			}
 			if !c.backendAllowed(child) {

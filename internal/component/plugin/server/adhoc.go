@@ -1,6 +1,7 @@
 // Design: docs/architecture/api/process-protocol.md — ad-hoc plugin sessions
 // Overview: server.go — Server struct and lifecycle
 // Related: startup.go — handleProcessStartupRPC used for 5-stage handshake
+// Related: restart.go — releasePluginRegistrationsWithOpenPolicy, which takes back what a session registered
 
 package server
 
@@ -51,6 +52,11 @@ func (s *Server) HandleAdHocPluginSession(reader io.ReadCloser, writer io.WriteC
 	proc.SetConn(pluginipc.NewMuxPluginConn(mux))
 	proc.SetRunning(true)
 
+	// From here Stage 1 may register under the session's name. This defer runs
+	// after the runtime loop's own cleanup and before endAdHocSession drops the
+	// owner entry, so the name stays reserved until its registrations are gone.
+	defer s.releaseAdHocRegistrations(proc)
+
 	// Run the 5-stage handshake outside any tier barrier: an ad-hoc session is
 	// not part of tier-ordered startup, so every stageTransition returns true
 	// immediately (runUnbarrieredStartupHandshake, restart.go).
@@ -100,6 +106,24 @@ func (s *Server) hasManagedProfileOwner(name string) bool {
 		return true
 	}
 	return slices.Contains(pm.ConfiguredNames(), name)
+}
+
+// releaseAdHocRegistrations takes back everything an ad-hoc session registered:
+// its command names and their declarations, sends, drift subsystems,
+// capabilities and families. No other session reuses the random name, so what
+// stayed would refuse every later session the same command until the daemon
+// stops.
+//
+// It removes any per-peer capability declarations directly without inserting
+// the session into openPolicyOwed: an ad-hoc session has no successor, so it
+// must never leave a fail-closed OPEN-policy window behind.
+//
+// The caller MUST call it after the handshake and the runtime loop have
+// returned. Both serve the session's calls into the engine before they return,
+// so the release waits for nothing: the runtime loop has run the cleanup of a
+// session that reached running, and the release runs it for one that did not.
+func (s *Server) releaseAdHocRegistrations(proc *process.Process) {
+	s.releasePluginRegistrationsWithOpenPolicy(proc, false)
 }
 
 // endAdHocSession forgets an ad-hoc session that ended. Its active warnings

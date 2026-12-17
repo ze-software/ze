@@ -321,8 +321,10 @@ Stage 1 registration reply. Its command profile becomes available when the
 engine accepts `ready` and enters the running stage. Command dispatch from
 `OnStarted` uses that session's accepted `cli:` sends and the current bus
 restrictions, just as it does after `runtime-ready`. Ending the session or
-aborting initialization releases its profile.
-<!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession -->
+aborting initialization releases its profile and everything its Stage 1 and
+Stage 3 registered, so a later session can declare the same commands ("What an
+ad-hoc session's end clears" below).
+<!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession, releaseAdHocRegistrations -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->
 <!-- source: internal/component/plugin/server/adhoc_test.go -- TestAdHocInitializerCommandProfile -->
 
@@ -1504,7 +1506,10 @@ slot is removed by pointer comparison (`takeAndStopProcess`), the process is
 stopped and joined within its stop bound (`StopJoinBound`), name-keyed
 registrations are released through `releasePluginRegistrations` (registry row,
 declared bus sends, drift subsystems, families, pipe aliases, pipe operations,
-answer shapes, and non-OPEN-policy capabilities), the loaded mark is cleared
+answer shapes, and non-OPEN-policy capabilities; the registry row and the
+command declarations leave in one step under `startupRegistrationMu`
+(`withdrawPluginCommands`), so no other plugin's Stage 1 takes a command name
+whose declarations are still held), the loaded mark is cleared
 (`unmarkPluginConfigLoaded`), and `RecordStopped` is written AFTER slot removal
 so `RemoveProcess` does not clear the stop record or its `doctor-plugin-stopped`
 warning (historical `doctor-plugin-crashed` error events remain in the report
@@ -1517,7 +1522,7 @@ reaches `StageRunning`, `restartHandshake` restores its loaded mark
 (`markPluginConfigLoaded`).
 <!-- source: internal/component/plugin/server/failure_policy.go -- (*Server).applyFailurePolicy, (*Server).retirePolicyExit, (*Server).retireRefusedExit, (*Server).retireEndedGeneration -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- (*Server).restartPluginAfterExit, (*Server).restartPluginAfterExitWithStatus -->
-<!-- source: internal/component/plugin/server/restart.go -- (*Server).rollbackReplacement, (*Server).releasePluginRegistrations, (*Server).restartHandshake -->
+<!-- source: internal/component/plugin/server/restart.go -- (*Server).rollbackReplacement, (*Server).releasePluginRegistrations, (*Server).withdrawPluginCommands, (*Server).restartHandshake -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- (*Server).takeAndStopProcess, (*Server).releaseStoppedProcess -->
 
 `request plugin restart <name>` starts a configured plugin
@@ -1586,7 +1591,7 @@ record clears only when a replacement generation reaches `StageRunning`
 `ReplacePluginCapabilities`), or when an accepted reload removes the plugin
 (`finishRemovalScope` / `unconfigureProcessless` calling `clearOpenPolicyOwed`,
 preserving both the owed record and kept declarations if the reload is
-rejected).
+rejected), or when an ad-hoc session ends (`releaseAdHocRegistrations`).
 <!-- source: internal/component/plugin/server/restart.go -- openPolicyOwedRecord, keepsPerPeerOpenPolicy, releaseOrKeepOpenPolicyCapabilities, clearOpenPolicyOwedForRunning, clearOpenPolicyOwed, releasePluginRegistrations -->
 <!-- source: internal/component/plugin/server/server.go -- PluginsWithPerPeerOpenPolicy -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, unconfigureProcessless -->
@@ -1853,7 +1858,7 @@ providers under the plugin's name right after its pipes, through
 registry: a second provider of one command and protocol (the first owner keeps
 it), a command not open to providers, and a protocol, view or key named like a
 child, a view or a key of the command. Each later refusal of `onRegistration`
-takes the providers back, as do `releasePluginRegistrations` on its four paths
+takes the providers back, as do `releasePluginRegistrations` on all its paths
 and the stop hook (`command.UnregisterPluginProtocolProviders`).
 <!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, registerPluginProtocolProviders -->
 <!-- source: internal/component/plugin/server/restart.go -- releasePluginRegistrations -->
@@ -1974,7 +1979,15 @@ proxy declares the same `commandDecls()` list in-core from `init()`, through
 `command.RegisterDeclaredShapes`, so the command has its shape before the plugin
 runs and in a process that never receives the Stage 1 message. Its Stage 1
 restatement is equal, so it is accepted and recorded under no owner, and the
-plugin stopping leaves the in-core declaration in place.
+plugin stopping leaves the in-core declaration in place. Such a plugin may
+record its pipe operations and its default selector the same way, from the
+same `pipeDecls()` and `commandDecls()` lists, through
+`command.RegisterDeclaredPipes` and `command.RegisterDeclaredCommandDeclarations`:
+the Stage 1 pipe and command declarations then restate an equal value, which
+is accepted, recorded under no owner and left in place by the plugin's stop or
+rollback (`docs/architecture/api/commands.md`, "The pipe operations and the
+default selector are declared the same way"). The system RIB does so for
+`show rib`.
 
 A declared shape decides which pipe operators the command publishes, and which
 it refuses by name before dispatch. A declared address-field list admits
@@ -4334,12 +4347,29 @@ process manager clears its source when it removes the plugin or records its
 crash. A concretely reserved daemon resource's warning stays owned by that
 original resource. An ordinary `report-issue` raise or clear against its
 protected subject refuses over both transports; it never acknowledges a
-warning change it did not perform.
-An ad-hoc plugin session (`HandleAdHocPluginSession`, an SSH channel) is never
-in the process manager, so its warnings are cleared, and its raise window
-forgotten, when the session ends. Every plugin's rate window is forgotten
+warning change it did not perform. Every plugin's rate window is forgotten
 when its process is cleaned up, so the windows hold only processes that are
 alive.
+
+**What an ad-hoc session's end clears.** An ad-hoc plugin session
+(`HandleAdHocPluginSession`, an SSH channel) is never in the process manager,
+and its random name never returns, so its end is a final stop. On every return
+once the handshake has started, a handshake that failed included, the engine
+does this in order:
+
+1. It runs the runtime cleanup (`cleanupProcess`) once the session's calls into
+   the engine have returned: dispatcher commands, subscriptions and installed
+   routes go.
+2. It releases the registrations (`releaseAdHocRegistrations`, through
+   `releasePluginRegistrationsWithOpenPolicy` with `keepOpenPolicy = false`):
+   the registry row and command declarations, declared sends, drift subsystems,
+   capabilities and runtime families. A managed OPEN validator that goes down
+   keeps its per-peer capabilities and enters `openPolicyOwed` so peer OPENs
+   are refused until it runs again; an ad-hoc session has no successor, so its
+   release removes its capabilities directly and never inserts it into
+   `openPolicyOwed`.
+3. It clears the session's warnings, forgets its raise window and frees its
+   reserved name (`endAdHocSession`).
 
 <!-- source: pkg/plugin/rpc/report.go -- MethodReportIssue, ReportIssueInput, ValidateReportIssue, ReportRaisesPerWindow, ReportActiveWarningsShare -->
 <!-- source: pkg/plugin/sdk/report.go -- Issue, RaiseIssue, ClearIssue, reportHold, heldReport, reportsHeldMax, startHeldReports, sendHeldReports, dropHeldReports -->
@@ -4351,7 +4381,10 @@ alive.
 <!-- test: pkg/plugin/sdk/report_startup_test.go TestReportHeldWhenHandshakeFailsAnswered -->
 <!-- test: pkg/plugin/sdk/report_startup_test.go TestReportTakenThenWithdrawnNeverSent -->
 <!-- source: internal/component/plugin/server/dispatch_report.go -- opReportIssue, raiseReported, reportIssueEncodedMax, pluginReportRate, raiseWarningWithin, activeWarningsMax, forgetPluginReports -->
-<!-- source: internal/component/plugin/server/adhoc.go -- endAdHocSession -->
+<!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession, releaseAdHocRegistrations, endAdHocSession -->
+<!-- test: internal/component/plugin/server/adhoc_release_test.go TestAdHocSessionsInTurnDeclareTheSameCommand -->
+<!-- test: internal/component/plugin/server/adhoc_release_test.go TestAdHocFailedHandshakeLeavesNoRegistration -->
+<!-- test: internal/component/plugin/server/adhoc_release_test.go TestAdHocOpenValidatorEndLeavesNoPolicy -->
 <!-- source: internal/core/report/report.go -- SourceWarnings, CodeMax -->
 <!-- source: internal/core/report/resource_warning.go -- TryClearWarning, TryRaiseWarningFix -->
 <!-- test: internal/component/plugin/server/dispatch_report_test.go TestReportRaiseEscapedAtBoundsBothTransports -->
@@ -6037,7 +6070,7 @@ table.
 
 An answer line carries no verb and no key name. The field after the id is a
 three-byte word saying what the line IS, and every field after that is
-positional. The six words:
+positional. The seven words:
 
 | Word | The line is | Its fields, in order |
 |------|-------------|----------------------|
@@ -6046,6 +6079,7 @@ positional. The six words:
 | `bad` | one record the command rejected. The walk goes on | the payload |
 | `end` | the terminator. It ends the answer and is always the last line for this id | records produced, rows rejected, message |
 | `wrn` | the terminator of a command that completed and states a warning, in place of `end` | records produced, rows rejected, warning lines as a JSON array of strings |
+| `sum` | the terminator of a streamed answer whose envelope carries scalars beside its rows (`Records.Scalars`), in place of `end` or `wrn` | records produced, rows rejected, message, warning lines as a JSON array of strings, the scalars as one JSON object |
 | `nay` | the whole answer to a command text naming no command | error code, message |
 
 The head's item type is a three-byte word too, and it says how the records read:

@@ -71,6 +71,27 @@ type pipePartition struct {
 	hiddenCommand string
 }
 
+// renderCommand names the command whose declarations describe the answer of
+// the line: the hidden command of the protocol provider the line selects, else
+// the command part. A provider's answer is its hidden command's answer, so the
+// hidden command's declarations (shape, column orders, table cells, column
+// labels, address fields) are that answer's, with no fallback to the command
+// the line typed: every renderer, the admission of the residual chain and Tab
+// read them through this one path, so the three agree on a provider's line.
+func (p *pipePartition) renderCommand() string {
+	if p.hiddenCommand != "" {
+		return p.hiddenCommand
+	}
+	return p.command
+}
+
+// renderStyle is the table style the line renders by: renderCommand's column
+// orders, table cells and column labels, the cells kept for the view the line
+// ran.
+func (p *pipePartition) renderStyle() tableStyle {
+	return tableStyleForCommand(p.renderCommand()).forView(p.view)
+}
+
 // valuelessKey is a keyed operation the partition refused for the value it
 // lacks: the operation, whose Args are the key lowercased alone when no value
 // was typed, or the key lowercased and "" when the value typed was empty, and
@@ -262,6 +283,12 @@ func partitionPipeChainWith(trimmed string, words []string, ops []pipeOp, lookup
 			// the answer it replaced the command's data with.
 			late.passed(i, true)
 		}
+	}
+	if line.selected {
+		// Both binders run before the partition, on the command part, so the
+		// residual address operators carry the typed command's fields; the
+		// answer they act on is the provider's (renderCommand).
+		part.residual = applyBoundAddressFields(part.residual, AddressFieldsForCommand(part.hiddenCommand))
 	}
 	if late.refused() {
 		part.lateRefused = slices.Concat(late.narrowing, late.laterViews)

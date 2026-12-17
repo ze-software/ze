@@ -63,6 +63,10 @@ func openForwardCommand(t *testing.T) (*Dispatcher, *atomic.Int32) {
 		Keys:     []string{"protocol", "family"},
 		KeyKinds: map[string]string{"protocol": command.ValueKindName, "family": command.ValueKindName},
 	}, command.PipeFilter{Name: "best", Argument: command.ArgNone})
+	// The system RIB, which this binary links (all_import_test.go), declares
+	// show rib's own selector from init(); this test's owner declares its own
+	// on an empty registry, as it declares its own pipe filters.
+	t.Cleanup(command.EmptyDefaultSelectorsForTest())
 	t.Cleanup(func() { command.UnregisterPluginCommandDeclarations(forwardOwner) })
 	require.NoError(t, command.RegisterPluginCommandDeclarations(forwardOwner, []command.PluginCommandDeclaration{
 		{Command: forwardCommand, DefaultSelector: command.SelectByKey("protocol")},

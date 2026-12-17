@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -370,8 +371,9 @@ func (r *commandRegistry[T]) emptyForTest() (restore func()) {
 }
 
 // declarationRegistry holds ONE declaration for each command path: what a
-// package states that path's answer holds. The shape, column-order,
-// address-field and pipe-filter registries are the four.
+// package states that path's answer holds. Every registry newDeclarationRegistry
+// builds is one: the answer shape, the column order, the pipe filter set, the
+// default selector and the rest.
 //
 // It differs from commandRegistry in the collision rule alone, and the reason
 // is where the value comes from. A declaration is written by hand in one
@@ -391,28 +393,29 @@ type declarationRegistry[T any] struct {
 	// one testing it generically.
 	isEmpty func(value T) bool
 
-	// byOwner records, for each caller outside this repository, what every path
-	// it declared on held BEFORE it declared. withdraw puts that back.
-	//
-	// The record is what removal reverses, for the reason pluginAliases
-	// (alias.go) keeps one: the registry stores one value for each path, so what
-	// a path held before an owner wrote is already gone from it. Empty and
-	// absent are different answers here, and only this record tells them apart.
-	byOwner map[string]map[string]priorDeclaration[T]
+	// declared holds, for each command path, what each owner declared on it, in
+	// the order they declared. byCommand holds the one of them that decides the
+	// path (deciding), derived again on every write. Taking one owner's
+	// declaration back therefore leaves every other owner's in place, whichever
+	// of them declared or leaves first.
+	declared map[string][]ownedDeclaration[T]
 }
 
-// priorDeclaration is what one command path held before an owner declared on it:
-// the value, and whether the path held one at all.
-type priorDeclaration[T any] struct {
+// compiledInOwner is the owner of what an in-tree package declared from init().
+// No plugin declares under it, and nothing withdraws it.
+const compiledInOwner = ""
+
+// ownedDeclaration is what one owner states one command path holds.
+type ownedDeclaration[T any] struct {
+	owner string
 	value T
-	held  bool
 }
 
 func newDeclarationRegistry[T any](name string, isEmpty func(value T) bool) *declarationRegistry[T] {
 	registry := &declarationRegistry[T]{
-		name:    name,
-		isEmpty: isEmpty,
-		byOwner: make(map[string]map[string]priorDeclaration[T]),
+		name:     name,
+		isEmpty:  isEmpty,
+		declared: make(map[string][]ownedDeclaration[T]),
 	}
 	registry.byCommand = make(map[string]commandRegistryEntry[T])
 	registry.childBoundaries = make(map[string][]string)
@@ -440,32 +443,20 @@ func newDeclarationRegistry[T any](name string, isEmpty func(value T) bool) *dec
 //     that arrived over a socket is an operating error and a plugin MUST NOT be
 //     able to take the daemon down with one string.
 //
-// reflect.DeepEqual reads every value type these four registries hold, which is
-// why each one states its emptiness and none states its equality. Declaration
-// runs at init alone, so the cost is paid once for each path.
+// reflect.DeepEqual reads every value type these registries hold, which is why
+// each one states its emptiness and none states its equality. Declaration runs
+// at init and at a plugin's Stage 1, so the cost is paid once for each path.
 func (r *declarationRegistry[T]) declare(commands []string, value T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	empty := r.isEmpty(value)
 	for _, command := range commands {
 		command, segments := normalizeCommandSegments(command)
 		if command == "" {
 			continue
 		}
-		held, found := r.byCommand[command]
-		if !found {
-			r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
-			continue
-		}
-		if empty {
-			continue
-		}
-		if r.isEmpty(held.value) {
-			r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
-			continue
-		}
-		if reflect.DeepEqual(held.value, value) {
+		held, conflicts := r.record(compiledInOwner, command, segments, value)
+		if !conflicts {
 			continue
 		}
 		// The message is built with textbuf and joined over two lines, which is
@@ -486,26 +477,26 @@ func (r *declarationRegistry[T]) declare(commands []string, value T) {
 // declareFor records what a caller OUTSIDE this repository states one command
 // path holds, and reports a conflict rather than panicking on it.
 //
-// It is declare with two differences, and both come from where the value came
-// from.
+// It follows declare's four cases, with three differences, and all come from
+// where the value came from.
 //
 //   - A conflict is an ERROR. declare panics, because every in-tree caller
 //     declares from init() and only a Ze defect reaches that state. This value
 //     arrived over a socket, so the conflict is an operating error: the caller
 //     is refused and the daemon keeps running
 //     (docs/contributing/ze-go-style.md).
-//   - What the path held is RECORDED under the owner, so withdraw puts it back
-//     when the owner leaves.
+//   - The declaration is RECORDED under the owner, a floor included, so
+//     withdraw takes back that owner's and no other's. A value equal to a
+//     compiled-in one is the exception: it restates what the plugin's own
+//     init() declared, so nothing is recorded and the owner's stop leaves the
+//     compiled-in declaration where it was.
+//   - A value equal to one ANOTHER owner outside this repository holds is
+//     refused like a different one. A path answers for one command, and one
+//     plugin serves it, so the second plugin restates nothing of its own.
 //
-// The four cases are declare's four, in the same order and for the same
-// reasons. The floor rule is what makes this channel work at all: a caller's
-// value replaces the empty declaration an in-tree package wrote to stop a
-// shorter path being inherited, and a caller declaring nothing never replaces a
-// value.
-//
-// One owner declaring twice on one path keeps the FIRST record. The second
-// write is either equal, refused, or the owner's own value, and none of the
-// three is what the path held before the owner arrived.
+// The floor rule is what makes this channel work at all: a caller's value
+// replaces the empty declaration an in-tree package wrote to stop a shorter
+// path being inherited, and a caller declaring nothing never replaces a value.
 //
 // Safe for concurrent use.
 func (r *declarationRegistry[T]) declareFor(owner, command string, value T) error {
@@ -518,76 +509,128 @@ func (r *declarationRegistry[T]) declareFor(owner, command string, value T) erro
 		tb.Str("an ").Str(r.name).Str(" is declared for no command path")
 		return errors.New(tb.String())
 	}
-
-	held, found := r.byCommand[command]
-	switch {
-	case !found:
-		// The path declares nothing, so this declaration is what it holds.
-	case r.isEmpty(value):
-		// A declaration of nothing is a floor. It never overrides a value.
-		return nil
-	case r.isEmpty(held.value):
-		// The path holds a floor, and a value replaces one.
-	case reflect.DeepEqual(held.value, value):
-		// The declaration the path already holds, restated.
-		return nil
-	default:
+	if owner == compiledInOwner {
 		var tb textbuf.Buffer
-		tb.Quoted(command).Str(" already declares the ").Str(r.name).Str(" ").
-			Str(fmt.Sprint(held.value)).Str(", so it cannot also declare ").Str(fmt.Sprint(value))
+		tb.Quoted(command).Str(": a plugin declares the ").Str(r.name).
+			Str(" under no name, so nothing could take it back when the plugin stops")
 		return errors.New(tb.String())
 	}
-
-	byPath := r.byOwner[owner]
-	if byPath == nil {
-		byPath = make(map[string]priorDeclaration[T])
-		r.byOwner[owner] = byPath
+	held, conflicts := r.record(owner, command, segments, value)
+	if conflicts {
+		var tb textbuf.Buffer
+		tb.Quoted(command).Str(" already declares the ").Str(r.name).Str(" ").
+			Str(fmt.Sprint(held.value)).Str(" of ")
+		writeDeclarationOwner(&tb, held.owner)
+		tb.Str(", so it cannot also declare ").Str(fmt.Sprint(value))
+		return errors.New(tb.String())
 	}
-	if _, recorded := byPath[command]; !recorded {
-		byPath[command] = priorDeclaration[T]{value: held.value, held: found}
-	}
-	r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
 	return nil
 }
 
-// withdraw takes back everything one owner declared, so each path it wrote on
-// returns to what it held before.
+// record applies declare's four cases to one owner's declaration on one
+// normalized command path. On a conflict it changes nothing and answers the
+// declaration the path already holds, with true.
 //
-// A path the owner found undeclared becomes undeclared again, and a command
+// The caller MUST hold the write lock.
+func (r *declarationRegistry[T]) record(owner, command string, segments []string, value T) (ownedDeclaration[T], bool) {
+	declared := r.declared[command]
+	empty := r.isEmpty(value)
+	if len(declared) > 0 && !empty {
+		held := r.deciding(declared)
+		if !r.isEmpty(held.value) {
+			if !reflect.DeepEqual(held.value, value) {
+				return held, true
+			}
+			// An equal value restates the owner's own declaration, or the one the
+			// plugin's init() made. Neither is recorded a second time.
+			if held.owner == owner {
+				return held, false
+			}
+			if held.owner == compiledInOwner {
+				return held, false
+			}
+			// Another plugin's equal value is not this plugin's to restate. A
+			// compiled-in package declaring what a plugin already holds is
+			// recorded beside it, so the plugin's stop leaves the package's.
+			if owner != compiledInOwner {
+				return held, true
+			}
+		}
+	}
+
+	own := slices.IndexFunc(declared, func(d ownedDeclaration[T]) bool { return d.owner == owner })
+	switch {
+	case own < 0:
+		declared = append(declared, ownedDeclaration[T]{owner: owner, value: value})
+	case empty:
+		// The owner already declared on the path, and nothing never replaces
+		// what it declared.
+	default:
+		declared[own].value = value
+	}
+	r.store(command, segments, declared)
+	return r.deciding(declared), false
+}
+
+// deciding answers which of one path's declarations the path holds: the first
+// that states a value, or the first floor while none does. declared MUST hold
+// at least one.
+func (r *declarationRegistry[T]) deciding(declared []ownedDeclaration[T]) ownedDeclaration[T] {
+	for _, d := range declared {
+		if !r.isEmpty(d.value) {
+			return d
+		}
+	}
+	return declared[0]
+}
+
+// store keeps one path's declarations and derives what the path holds from
+// them. declared MUST hold at least one. The caller MUST hold the write lock.
+func (r *declarationRegistry[T]) store(command string, segments []string, declared []ownedDeclaration[T]) {
+	r.declared[command] = declared
+	r.byCommand[command] = commandRegistryEntry[T]{value: r.deciding(declared).value, segments: segments}
+}
+
+// withdraw takes back everything one owner declared, and nothing any other
+// owner did, so each path it declared on holds what the others state of it.
+//
+// A path only this owner declared on becomes undeclared again, and a command
 // under it inherits from the nearest declared ancestor once more. A path that
-// held a declaration gets that declaration back, EMPTY declarations included: an
-// empty declaration is a barrier an in-tree package wrote, and restoring nothing
-// in its place would let the path inherit a shape and a column order its answer
-// does not have.
+// held an EMPTY declaration gets it back: an empty declaration is a barrier an
+// in-tree package wrote, and restoring nothing in its place would let the path
+// inherit a shape and a column order its answer does not have. A path another
+// plugin declared on since keeps that plugin's declaration.
 //
 // It reports nothing. A caller tears an owner down without knowing whether that
 // owner ever declared, so an owner that declared none is not an error.
 //
 // Safe for concurrent use.
 func (r *declarationRegistry[T]) withdraw(owner string) {
+	// What init() declared is no plugin's, so no plugin's stop withdraws it;
+	// declareFor refuses it as an owner name.
+	if owner == compiledInOwner {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	byPath, declared := r.byOwner[owner]
-	if !declared {
-		return
-	}
-	delete(r.byOwner, owner)
-
-	for command, prior := range byPath {
-		if !prior.held {
+	for command, declared := range r.declared {
+		kept := slices.DeleteFunc(declared, func(d ownedDeclaration[T]) bool { return d.owner == owner })
+		if len(kept) == len(declared) {
+			continue
+		}
+		if len(kept) == 0 {
+			delete(r.declared, command)
 			delete(r.byCommand, command)
 			continue
 		}
-		r.byCommand[command] = commandRegistryEntry[T]{value: prior.value, segments: strings.Fields(command)}
+		r.store(command, r.byCommand[command].segments, kept)
 	}
 }
 
-// ownerOf answers which caller outside this repository wrote what the command
-// path holds now, or "" when no owner did: an in-tree declaration, or a path
-// that holds nothing. An owner whose record names the path wrote its value,
-// because declareFor records a path only when it stores the owner's value
-// there.
+// ownerOf answers which caller outside this repository declared what the command
+// path holds now, or "" when none did: an in-tree declaration, or a path that
+// holds nothing.
 //
 // Safe for concurrent use.
 func (r *declarationRegistry[T]) ownerOf(command string) string {
@@ -596,43 +639,52 @@ func (r *declarationRegistry[T]) ownerOf(command string) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	for owner, byPath := range r.byOwner {
-		if _, wrote := byPath[command]; wrote {
-			return owner
-		}
+	declared := r.declared[command]
+	if len(declared) == 0 {
+		return compiledInOwner
 	}
-	return ""
+	return r.deciding(declared).owner
 }
 
-// reset clears every declaration AND every record of what an owner outside this
-// repository put there. It shadows commandRegistry.reset, which knows nothing
-// about the owner records: a test that reset one and not the other would leave
-// withdraw restoring a value into a registry that was emptied.
+// writeDeclarationOwner names, in a refusal, who holds a declaration owner
+// made: the plugin, or a compiled-in command.
+func writeDeclarationOwner(tb *textbuf.Buffer, owner string) {
+	if owner == compiledInOwner {
+		tb.Str("a compiled-in command")
+		return
+	}
+	tb.Str("plugin ").Quoted(owner)
+}
+
+// reset clears every declaration AND who declared it. It shadows
+// commandRegistry.reset, which knows nothing about the owners: a test that
+// reset one and not the other would leave withdraw restoring a value into a
+// registry that was emptied.
 func (r *declarationRegistry[T]) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	r.byCommand = make(map[string]commandRegistryEntry[T])
 	r.childBoundaries = make(map[string][]string)
-	r.byOwner = make(map[string]map[string]priorDeclaration[T])
+	r.declared = make(map[string][]ownedDeclaration[T])
 }
 
-// emptyForTest is commandRegistry.emptyForTest with the owner records, which
-// it saves and restores with the declarations they describe, for the reason
-// reset clears both.
+// emptyForTest is commandRegistry.emptyForTest with the owners, which it saves
+// and restores with the declarations they made, for the reason reset clears
+// both.
 func (r *declarationRegistry[T]) emptyForTest() (restore func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	byCommand, childBoundaries, byOwner := r.byCommand, r.childBoundaries, r.byOwner
+	byCommand, childBoundaries, declared := r.byCommand, r.childBoundaries, r.declared
 	r.byCommand = make(map[string]commandRegistryEntry[T])
 	r.childBoundaries = make(map[string][]string)
-	r.byOwner = make(map[string]map[string]priorDeclaration[T])
+	r.declared = make(map[string][]ownedDeclaration[T])
 	return func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 
-		r.byCommand, r.childBoundaries, r.byOwner = byCommand, childBoundaries, byOwner
+		r.byCommand, r.childBoundaries, r.declared = byCommand, childBoundaries, declared
 	}
 }
 

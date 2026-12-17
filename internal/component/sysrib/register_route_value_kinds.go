@@ -77,7 +77,7 @@ func init() {
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindAddressFamily, Check: checkAddressFamily,
 		Noun: "address family", Plural: "address families", Example: family.IPv4Unicast.String(),
-		Enumerate: family.RegisteredFamilyNames,
+		Enumerate: family.RegisteredFamilyNames, Nearest: nearestAddressFamily,
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindRouteProtocol, Check: checkRouteProtocol,
@@ -134,6 +134,63 @@ func checkAddressFamily(value string) (string, command.ValueVerdict, string) {
 		return "", command.ValueUnknown, ""
 	}
 	return lowered, command.ValueAccepted, ""
+}
+
+// nearestAddressFamily answers the registered family a refused family word
+// most likely meant, so the refusal's fix names it: a bare AFI name (`ipv6`)
+// means that AFI's unicast family, and an AFI name joined to a SAFI name by
+// `-` or `_` (`ipv6-unicast`, `ipv4_mpls_vpn`) means the family that joins
+// them with `/`, a `_` inside the SAFI name read as `-`. The AFI and SAFI
+// names are the family registry's (family.LookupAFI, family.LookupFamily),
+// never a list kept here, and a candidate the registry does not hold answers
+// "". The word stays refused: this names the fix and never accepts the word.
+// Bounded by familyNameLenMax; safe for concurrent use, as the registry
+// lookups are.
+func nearestAddressFamily(value string) string {
+	if len(value) > familyNameLenMax {
+		return ""
+	}
+	word := strings.ToLower(value)
+	if _, isAFI := family.LookupAFI(word); isAFI {
+		if name, registered := registeredFamily(word, family.SAFIUnicast.String()); registered {
+			return name
+		}
+		return ""
+	}
+	// An AFI name may hold a `-` itself (`bgp-ls`), so every separator is
+	// tried as the end of the AFI name, which the registry then confirms.
+	for i := range len(word) {
+		if !familyWordSeparator(word[i]) {
+			continue
+		}
+		afi := word[:i]
+		if _, isAFI := family.LookupAFI(afi); !isAFI {
+			continue
+		}
+		if name, registered := registeredFamily(afi, strings.ReplaceAll(word[i+1:], "_", "-")); registered {
+			return name
+		}
+	}
+	return ""
+}
+
+// familyWordSeparator reports whether b is a byte an operator may type between
+// an AFI name and a SAFI name in place of `/`.
+func familyWordSeparator(b byte) bool {
+	switch b {
+	case '-', '_':
+		return true
+	}
+	return false
+}
+
+// registeredFamily answers the name `<afi>/<safi>` and whether the family
+// registry holds it.
+func registeredFamily(afi, safi string) (string, bool) {
+	var name textbuf.Buffer
+	candidate := name.Str(afi).Byte('/').Str(safi).String()
+	_, registered := family.LookupFamily(candidate)
+	return candidate, registered
 }
 
 // familyNameByte reports whether b may appear in a lowered family name.

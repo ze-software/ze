@@ -421,7 +421,12 @@ func executeCommandAnswer(
 			Message: answerFailureMessage(status, nil),
 			Warning: status == rpc.StatusWarning,
 		}
-		return nil, rpc.WriteRecordAnswer(answer, id, head, records.Rows)
+		if records.Scalars == nil {
+			return nil, rpc.WriteRecordAnswer(answer, id, head, records.Rows)
+		}
+		return nil, rpc.WriteRecordAnswerFinal(answer, id, head, records.Rows, func() rpc.AnswerTail {
+			return rpc.AnswerTail{Message: head.Message, Warning: head.Warning, Scalars: records.Scalars()}
+		})
 	}
 	// The value the handler built is the document a bounded walk collapses to,
 	// so it takes the same three lines: the head states how the record is read,

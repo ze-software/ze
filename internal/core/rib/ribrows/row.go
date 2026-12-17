@@ -11,14 +11,16 @@ package ribrows
 import (
 	"encoding/json"
 	"net/netip"
+	"reflect"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/family"
 )
 
 // Core holds the fourteen core keys of a show rib row, in their JSON order.
 // Every key is present on every row, and a key the producer holds no value for
-// is JSON null, never a zero (the envelope rule E-1 of
-// plan/release/features/spec-show-rib-3-sysrib.md).
+// is JSON null, never a zero (the null rule of the show rib row,
+// docs/architecture/rib/unified-locrib.md, "Authoritative selected views").
 type Core struct {
 	Prefix    netip.Prefix  `json:"prefix"`
 	Family    family.Family `json:"family"`
@@ -38,6 +40,25 @@ type Core struct {
 	Hidden       bool        `json:"hidden"`
 	HiddenReason Text        `json:"hidden-reason"`
 	ECMPPaths    MemberCount `json:"ecmp-paths"`
+}
+
+// CoreColumns is the fourteen core keys of a show rib row, in their JSON
+// order, read from Core's json tags. Every producer of show rib rows (bare
+// show rib in the system RIB, and the hidden command of each protocol
+// provider) declares these as the columns of its answer, so the declaration
+// follows the row: a key added to Core reaches every producer's declaration
+// with no edit there. It returns a new slice on each call.
+func CoreColumns() []string {
+	core := reflect.TypeFor[Core]()
+	columns := make([]string, 0, core.NumField())
+	for field := range core.Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if key == "" {
+			panic("BUG: ribrows: Core field " + field.Name + " carries no json key")
+		}
+		columns = append(columns, key)
+	}
+	return columns
 }
 
 // Row is one show rib row: one path, or one equal-cost next hop of a path.

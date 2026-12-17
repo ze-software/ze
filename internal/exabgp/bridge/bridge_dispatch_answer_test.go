@@ -68,3 +68,55 @@ func TestStandaloneRunnerReleasesADispatchAtItsTerminator(t *testing.T) {
 	assert.Equal(t, "peer is shutting down", result.errText)
 	assert.Empty(t, zeBuf.String())
 }
+
+// TestEveryTerminatorKindReleasesADispatch writes one answer ended by each
+// terminator kind ze spells, and reads what the waiter of each was told.
+//
+// VALIDATES: a warning terminator that states its warning lines is answered
+// done, and a summary terminator (rpc.AnswerKindSummary) releases the waiter,
+// done when it states no message, rejected rows and warning lines included,
+// and failed with its message when it states one. Ze is sent nothing back.
+// PREVENTS: an ExaBGP script whose command ze completed with a warning told it
+// failed, and one whose command is answered with envelope scalars waiting for
+// an answer the bridge acknowledged as an unknown request.
+func TestEveryTerminatorKindReleasesADispatch(t *testing.T) {
+	scalars := []rpc.EnvelopeScalar{{Key: "routes-total", Value: json.RawMessage("300")}}
+	cases := []struct {
+		name       string
+		terminator []byte
+		want       pendingResult
+	}{
+		{"a warning with its lines", rpc.AppendAnswerWarning(nil, 1, 1, 0, `["no peer has the family negotiated"]`), pendingResult{ok: true}},
+		{"a summary", rpc.AppendAnswerSummary(nil, 2, 300, 0, "", "", scalars), pendingResult{ok: true}},
+		{"a summary with a rejected row", rpc.AppendAnswerSummary(nil, 3, 300, 1, "", "", scalars), pendingResult{ok: true}},
+		{"a summary with a warning line", rpc.AppendAnswerSummary(nil, 4, 300, 0, "", `["one peer is down"]`, scalars), pendingResult{ok: true}},
+		{"a summary that states a failure", rpc.AppendAnswerSummary(nil, 5, 300, 0, "the walk stopped", "", scalars), pendingResult{errText: "the walk stopped"}},
+	}
+	b := NewBridge([]string{"echo"})
+	b.running = true
+	pending := newPendingResponses()
+	var wire, zeBuf, pluginBuf strings.Builder
+	waiting := make([]<-chan pendingResult, len(cases))
+	for i, c := range cases {
+		id := uint64(i + 1)
+		waiting[i] = pending.register(id)
+		wire.Write(rpc.AppendAnswerHead(nil, id, rpc.AnswerTypeMap, "routes", nil))
+		wire.WriteByte('\n')
+		wire.Write(c.terminator)
+		wire.WriteByte('\n')
+	}
+	b.zebgpToPluginWithScanner(context.Background(), bufio.NewScanner(strings.NewReader(wire.String())),
+		&pluginBuf, &syncWriter{w: &zeBuf}, pending)
+
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			select {
+			case result := <-waiting[i]:
+				assert.Equal(t, c.want, result)
+			default:
+				t.Fatal("the terminator released no waiter")
+			}
+		})
+	}
+	assert.Empty(t, zeBuf.String(), "an answer line is never acknowledged")
+}

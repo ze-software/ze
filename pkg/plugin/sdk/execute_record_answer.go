@@ -14,7 +14,7 @@ import (
 func executeCommandRecordOutput(status string, records Records) (*rpc.ExecuteCommandOutput, error) {
 	metadata := &rpc.ExecuteCommandRecordAnswer{Message: answerFailureMessage(status, nil), Warning: status == rpc.StatusWarning}
 	var walkErr error
-	document, err := rpc.CollapseRecords(records.Key, records.Fields, func(yield func(rpc.Record) bool) {
+	document, err := rpc.CollapseRecordsScalars(records.Key, records.Fields, func(yield func(rpc.Record) bool) {
 		for row := range rpc.HeldRecords(records.Rows) {
 			// Check the combined count before incrementing either side of it.
 			if metadata.Count == ^uint64(0)-metadata.Faults {
@@ -27,12 +27,12 @@ func executeCommandRecordOutput(status string, records Records) (*rpc.ExecuteCom
 			case len(row.Item) > 0:
 				metadata.Count++
 			}
-			// CollapseRecords refuses an empty row and stops this same producer.
+			// The collapse refuses an empty row and stops this same producer.
 			if !yield(row) {
 				return
 			}
 		}
-	})
+	}, records.Scalars)
 	if err != nil {
 		return nil, err
 	}

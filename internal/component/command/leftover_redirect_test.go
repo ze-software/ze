@@ -218,11 +218,11 @@ func setUpRedirectProviders(t *testing.T) {
 		},
 	})
 	RegisterProtocolProvider(ProtocolProvider{
-		Command: testProviderCommand, Protocol: "ospf", HiddenCommand: "show ospf route",
+		Command: testProviderCommand, Protocol: "ospf", HiddenCommand: "show ospf rib",
 		Views: []PipeFilter{{Name: "fast-reroute", Argument: ArgNone}},
 	})
 	RegisterProtocolProvider(ProtocolProvider{
-		Command: testProviderCommand, Protocol: "static", HiddenCommand: "show static route",
+		Command: testProviderCommand, Protocol: "static", HiddenCommand: "show static rib",
 		Redirect: []RedirectEntry{{Key: "table", Kind: ValueKindName, Why: "a static table is named"}},
 	})
 }

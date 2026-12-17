@@ -74,9 +74,15 @@ offers a node on name prefix, visibility and `backendAllowed`, and never
 requires `WireMethod`, so a completion-only node surfaces. YANG `ze:hidden true`
 hides a command or grouping and its descendants. Merges and overlays retain
 this visibility; completion and explanations stop at a hidden ancestor. The
-full path remains available for execution.
+full path remains available for execution. A grouping that is no command of its
+own and every child of which is hidden, at any depth, is left out the same way
+(`Node.concealed`): it leads only to hidden commands, and the dispatcher
+refuses it as an unknown command, so Tab never completes a word that Enter
+refuses. A protocol provider's grouping is that case when the provider's
+hidden command (`show <protocol> rib`) is all it holds.
 <!-- source: internal/component/config/yang/command.go -- BuildCommandTree, inheritCommandHidden -->
 <!-- source: internal/component/command/completer.go -- resolve, matchChildren -->
+<!-- source: internal/component/command/help.go -- concealed -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths, OverlayCommandPaths -->
 <!-- source: internal/component/command/valuehints.go -- MergeYANGNodes, mergeChildren -->
 

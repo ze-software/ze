@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // pipeKind identifies the type of pipe operator.
@@ -91,12 +92,13 @@ const RenderDepthRecursive = -1
 // maxRenderDepth caps `| depth <n>` to prevent excessive nesting traversal.
 const maxRenderDepth = 64
 
-// RenderOptions carries display-context parameters for human pipe rendering
-// (`| text` and `| table`). Its zero value is unbounded horizontal width with
-// default depth limits and automatic orientation.
+// RenderOptions carries what a renderer is told beside the line and the
+// answer. Its zero value is unbounded horizontal width with default depth
+// limits, automatic orientation and an envelope that holds its rows alone.
 //
-// Structured formats (`| json`, `| yaml`, `| ndjson`, `| raw`) ignore every
-// field of RenderOptions.
+// Width, MaxDepth and Orientation are display context for human rendering
+// (`| text` and `| table`); structured formats (`| json`, `| yaml`, `| ndjson`,
+// `| raw`) ignore them.
 type RenderOptions struct {
 	// Width is the terminal width in columns. Zero or negative means unbounded
 	// horizontal width unless an explicit orientation operator overrides it.
@@ -115,6 +117,13 @@ type RenderOptions struct {
 	// (CanonicalLine), the answer for a process that holds no dispatcher: the
 	// client, the offline editor, a local route.
 	Resolve CommandResolver
+	// Scalars answers the keys the envelope of a walked answer carries beside
+	// its rows (rpc.EnvelopeScalar). RenderRecordsWithOptions calls it at most
+	// once, after the walk it ranges has returned, and every format carries
+	// what it answers, because they are the answer's data. It MUST answer none
+	// when the walk did not run to its end. Nil is an answer that carries none,
+	// and a document carries its own, so the document renderers never read it.
+	Scalars func() []rpc.EnvelopeScalar
 }
 
 const (
@@ -297,7 +306,9 @@ func expandPipeChainWords(words []string, ops []pipeOp) []pipeOp {
 
 // bindAddressFields fixes the declaration onto each address operator before
 // the partition splits the chain (partitionPipeChain). The declaration is copied so
-// a later registry withdrawal cannot change an in-flight chain.
+// a later registry withdrawal cannot change an in-flight chain. On a line that
+// selects a protocol provider the partition binds the residual operators again,
+// to the provider's hidden command's fields (pipePartition.renderCommand).
 func bindAddressFields(command string, ops []pipeOp) []pipeOp {
 	if !hasAddressOp(ops) {
 		return ops
@@ -878,7 +889,7 @@ func DefaultFormatStage(input string) (string, bool) {
 	if hasFormatOp(part.residual) {
 		return "", false
 	}
-	format, cataloged := lookupPipeOperatorByKind(defaultFormatFor(part.command, ""))
+	format, cataloged := lookupPipeOperatorByKind(defaultFormatFor(part.renderCommand(), ""))
 	if !cataloged {
 		panic("BUG: command: the default format has no catalog entry")
 	}
@@ -2018,11 +2029,10 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	if err != nil {
 		return command, nil, err.Error()
 	}
-	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
-	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth).forView(part.view)
+	style := applyRenderOptions(part.renderStyle(), RenderOptions{}, part.renderDepth)
 	command, ops, meta := part.command, part.residual, part.meta
-	if msg := validatePipesForSurfaceAfterReplace(command, ops, pipeSurfaceOneShot, true, part.answerReplaced); msg != "" {
+	if msg := validatePipesForSurfaceAfterReplace(part.renderCommand(), ops, pipeSurfaceOneShot, true, part.answerReplaced); msg != "" {
 		return command, nil, msg
 	}
 
@@ -2141,16 +2151,15 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	if err != nil {
 		return cmd, nil, PipeFlags{}, nil, err.Error()
 	}
-	style := tableStyleForCommand(cmd)
 	part := partitionPipeChain(cmd, ops)
-	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth).forView(part.view)
+	style := applyRenderOptions(part.renderStyle(), RenderOptions{}, part.renderDepth)
 	cmd, ops, meta := part.command, part.residual, part.meta
 	// The caller MUST hand these to the handler it starts, as every route
 	// hands the declared list (ContextWithPipeOperations for a handler that
 	// takes a context, not a ValidatedArgs).
 	flags.Declared = slices.Clone(part.declared)
 
-	if msg := validatePipesForSurfaceAfterReplace(cmd, ops, pipeSurfaceStream, saveAllowed, part.answerReplaced); msg != "" {
+	if msg := validatePipesForSurfaceAfterReplace(part.renderCommand(), ops, pipeSurfaceStream, saveAllowed, part.answerReplaced); msg != "" {
 		return cmd, nil, PipeFlags{}, nil, msg
 	}
 

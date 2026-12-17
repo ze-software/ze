@@ -252,6 +252,16 @@ type Records struct {
 	Key    string
 	Fields []string
 	Rows   iter.Seq[rpc.RowRecord]
+	// Scalars, when set, answers the keys the envelope carries beside the
+	// rows. It is called once, after Rows has ended, because a counter of the
+	// rows is known only then. Nil is an answer that carries none.
+	Scalars func() []rpc.EnvelopeScalar
+	// Stopped, when set, reports after Rows has ended that the producer stopped
+	// before its own end, so nothing derived from the rows describes the whole
+	// answer: a plugin's answer that broke off before its terminator, or whose
+	// terminator states a failure. Nil is a producer that never does, or that
+	// says so on its Response.
+	Stopped func() bool
 }
 
 func (Records) responseData() {}
@@ -267,11 +277,21 @@ func (r Records) rows() iter.Seq[rpc.RowRecord] {
 	return r.Rows
 }
 
+// scalars is what Scalars answers, and nothing for an answer that carries
+// none. The caller MUST have walked the rows to their end.
+func (r Records) scalars() []rpc.EnvelopeScalar {
+	if r.Scalars == nil {
+		return nil
+	}
+	return r.Scalars()
+}
+
 // MarshalJSON collapses the answer into the object a consumer of the record
 // path holds once the terminator arrives: the rows the command produced, in
-// walk order, under Key, and the rows it rejected under rpc.AnswerErrorsKey
-// beside them. With no rejected row it is Key over the items, or a bare array
-// when Key is empty, which is the shape a buffered surface has always seen.
+// walk order, under Key, the rows it rejected under rpc.AnswerErrorsKey beside
+// them, and the envelope's scalars after both. With no rejected row and no
+// scalar it is Key over the items, or a bare array when Key is empty, which is
+// the shape a buffered surface has always seen.
 //
 // It is the buffered half of AC-10 in spec-streaming-answer-protocol,
 // so a surface that takes the whole answer as one string (REST, gRPC, web, MCP,
@@ -280,9 +300,9 @@ func (r Records) rows() iter.Seq[rpc.RowRecord] {
 // therefore renders both on a web page, rather than the 97 being lost with the
 // error.
 //
-// The collapse itself is rpc.CollapseRecords, so the document a plugin rebuilds
-// from an arriving answer is the document this renders from the same rows
-// (pkg/plugin/rpc/collapse.go).
+// The collapse itself is rpc.CollapseRecordsScalars, so the document a plugin
+// rebuilds from an arriving answer is the document this renders from the same
+// rows (pkg/plugin/rpc/collapse.go).
 //
 // This walks the whole answer into memory, which is what a buffered rendering
 // is. A caller that must bound the memory takes the record path. The rows are
@@ -292,7 +312,7 @@ func (r Records) rows() iter.Seq[rpc.RowRecord] {
 //
 // Rows is walked once here, so one Records value takes one path, never both.
 func (r Records) MarshalJSON() ([]byte, error) {
-	return rpc.CollapseRecords(r.Key, r.Fields, rpc.HeldRecords(r.rows()))
+	return rpc.CollapseRecordsScalars(r.Key, r.Fields, rpc.HeldRecords(r.rows()), r.Scalars)
 }
 
 // UnauthorizedMessage is the canonical operator-facing text for a command

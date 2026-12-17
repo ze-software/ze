@@ -93,6 +93,43 @@ func TestViewNamedLikeChildRefused(t *testing.T) {
 	}
 }
 
+// VALIDATES: spec-show-rib-3-sysrib AC-21 for the command paths: a path two
+// plugins record stays recorded when the first of them leaves and goes with
+// the second, whichever leaves first, and a path a compiled-in command records
+// stays when a plugin that recorded it too leaves.
+// PREVENTS: a plugin's stop unrecording the command of a plugin still running,
+// after which a view named like that command is no longer refused.
+func TestPluginCommandPathKeptForALaterOwner(t *testing.T) {
+	for _, order := range [][]string{{"a", "b"}, {"b", "a"}} {
+		emptyCommandScopeForTest(t)
+		for _, owner := range []string{"a", "b"} {
+			if refusal := registerCommandPathFor(owner, "show shared"); refusal != nil {
+				t.Fatalf("owner %s refused: %v", owner, refusal)
+			}
+		}
+		unregisterPluginCommandPaths(order[0])
+		if !commandPathRecorded("show shared") {
+			t.Fatalf("owner %s leaving unrecorded the path owner %s still serves", order[0], order[1])
+		}
+		unregisterPluginCommandPaths(order[1])
+		if commandPathRecorded("show shared") {
+			t.Fatalf("the path outlived both its owners, leaving in order %v", order)
+		}
+	}
+
+	emptyCommandScopeForTest(t)
+	if refusal := registerCommandPathFor("a", "show builtin"); refusal != nil {
+		t.Fatalf("owner a refused: %v", refusal)
+	}
+	if err := RegisterCommandPath("show builtin"); err != nil {
+		t.Fatalf("compiled-in path refused: %v", err)
+	}
+	unregisterPluginCommandPaths("a")
+	if !commandPathRecorded("show builtin") {
+		t.Fatal("owner a leaving unrecorded a compiled-in command's path")
+	}
+}
+
 // VALIDATES: a plugin's command declarations record its command paths and its
 // selector, and withdrawing them restores what the registries held (AC-9).
 // PREVENTS: a stopped plugin leaving a selector that refuses its restart.

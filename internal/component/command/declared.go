@@ -304,7 +304,9 @@ func aliasesByPlugin(name string, plugins []*pluginregistry.Registration) ([]Ali
 // PipeFiltersForCommand reads the LONGEST declared path that is a prefix of the
 // command. The two channels are weighed by that length; at one path the
 // registry's set wins unless it is a barrier, because RegisterPluginPipeFilters
-// refuses a plugin set on a path that already holds one (declarationSite).
+// refuses a plugin set on a path that already holds another one, and accepts
+// only the equal set a compiled-in plugin recorded from init()
+// (RegisterDeclaredPipes), which reads the same either way (declarationSite).
 func operationsIncludingPlugins(name string, plugins []*pluginregistry.Registration) []PipeFilter {
 	registered, registryPath, registryFound := pipeFilterRegistry.lookupPath(name)
 	decls, pluginPath, pluginFound := pipeDeclsByPlugin(name, pipeDeclOperation, plugins)

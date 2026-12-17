@@ -449,8 +449,10 @@ in the caller's own home, and `create agent skill` puts them back. No other
 command takes this exception from it.
 <!-- source: internal/plugins/skills/agent_skill.go -- selectedAgent -->
 
-The refusal lists only commands that completion and help also show, so a prefix
-whose only commands below it are hidden stays an unknown command. A command that
+The refusal lists only commands that completion and help also show, builtin or
+plugin, so a prefix whose only commands below it are hidden stays an unknown
+command, as a protocol provider's grouping that holds only the provider's
+hidden command does. A command that
 is whole still runs when longer commands extend it: `show peer` runs although
 `show peer detail` exists. The dead-command gate (`./le cli dispatch check`)
 counts a bare prefix in Go code as dead, because the dispatcher refuses it.

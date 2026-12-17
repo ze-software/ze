@@ -117,6 +117,44 @@ func TestDispatcherRefusesAPluginCommandPrefix(t *testing.T) {
 	}
 }
 
+// TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown proves a prefix whose
+// only builtin commands below it are hidden is an unknown command, and that a
+// prefix with a visible builtin below it lists that form alone.
+//
+// VALIDATES: the hidden builtin a protocol provider registers, below a
+// grouping that holds nothing else, leaves that grouping the ordinary unknown
+// command, as a prefix of hidden plugin commands is
+// (spec-show-rib-9-static-connected AC-5), and the incomplete refusal of a
+// mixed prefix never names the hidden builtin.
+// PREVENTS: a provider's grouping answered "is not a whole command ... Type
+// one of:" with the provider's hidden command, which the operator is refused
+// when typing, instead of the unknown-command refusal.
+func TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown(t *testing.T) {
+	d := NewDispatcher()
+	handler := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		return &plugin.Response{Status: plugin.StatusDone}, nil
+	}
+	require.NoError(t, d.RegisterWithOptions("show gizmo rib", handler, "hidden provider command", RegisterOptions{Hidden: true}))
+	require.NoError(t, d.RegisterWithOptions("show gadget rib", handler, "hidden provider command", RegisterOptions{Hidden: true}))
+	require.NoError(t, d.Register("show gadget status", handler, "visible command"))
+
+	for _, input := range []string{"show gizmo", "SHOW GIZMO"} {
+		_, err := d.Dispatch(nil, input)
+		require.Error(t, err, input)
+		assert.True(t, errors.Is(err, ErrUnknownCommand), "%q: a prefix of hidden builtins only must stay unknown, got %v", input, err)
+		var incomplete *IncompleteCommandError
+		assert.False(t, errors.As(err, &incomplete), "%q: the refusal revealed a hidden builtin: %v", input, err)
+		assert.Contains(t, err.Error(), "unknown command", input)
+		assert.NotContains(t, err.Error(), "gizmo rib", "%q: the refusal named the hidden builtin", input)
+	}
+
+	_, err := d.Dispatch(nil, "show gadget")
+	var incomplete *IncompleteCommandError
+	require.True(t, errors.As(err, &incomplete), "want IncompleteCommandError, got %T: %v", err, err)
+	assert.Equal(t, []string{"show gadget status"}, incomplete.Forms, "the refusal lists the visible builtin alone")
+	assert.NotContains(t, err.Error(), "gadget rib", "the refusal named the hidden builtin")
+}
+
 // TestDispatcherRunsAWholeCommandThatIsAlsoAPrefix proves a registered
 // command still runs when longer commands extend it.
 //

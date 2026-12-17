@@ -6,6 +6,7 @@
 package rpc
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -332,6 +333,13 @@ const (
 	// A parsed one reads as AnswerKindTerminator with AnswerTail.Warning set,
 	// so every reader that waits for the end of an answer finds it.
 	AnswerKindWarning = "wrn"
+	// AnswerKindSummary ends a streamed answer whose envelope carries scalars
+	// beside its rows (EnvelopeScalar): counters the producer knows only once
+	// the walk has ended. It is a terminator, spelled apart because it carries
+	// two more fields, the warning lines and the scalars, and the field count
+	// of a kind never varies. A parsed one reads as AnswerKindTerminator, as
+	// AnswerKindWarning does.
+	AnswerKindSummary = "sum"
 	// AnswerKindNotUnderstood is the whole answer to a command text naming no
 	// command: one line, no head and no terminator, because nothing ran.
 	AnswerKindNotUnderstood = "nay"
@@ -366,6 +374,7 @@ var (
 	answerWordFault         = textbuf.MakeWord4(AnswerKindFault)
 	answerWordTerminator    = textbuf.MakeWord4(AnswerKindTerminator)
 	answerWordWarning       = textbuf.MakeWord4(AnswerKindWarning)
+	answerWordSummary       = textbuf.MakeWord4(AnswerKindSummary)
 	answerWordNotUnderstood = textbuf.MakeWord4(AnswerKindNotUnderstood)
 	answerWordTypeDocument  = textbuf.MakeWord4(AnswerTypeDocument)
 	answerWordTypeMap       = textbuf.MakeWord4(AnswerTypeMap)
@@ -373,9 +382,11 @@ var (
 )
 
 // answerKindOfWord names the kind a word states, and reports whether it states
-// one. Six integer compares, no vocabulary lookup and no string compare.
+// one. Seven integer compares, no vocabulary lookup and no string compare.
 func answerKindOfWord(word textbuf.Word4) (string, bool) {
 	switch word {
+	case answerWordSummary:
+		return AnswerKindSummary, true
 	case answerWordHead:
 		return AnswerKindHead, true
 	case answerWordRecord:
@@ -424,6 +435,7 @@ var answerKinds = []string{
 	AnswerKindFault,
 	AnswerKindTerminator,
 	AnswerKindWarning,
+	AnswerKindSummary,
 	AnswerKindNotUnderstood,
 }
 
@@ -809,6 +821,12 @@ type AnswerTail struct {
 	// a failure is never spelled wrn (appendAnswerTerminatorOf). A producer
 	// sets them beside Warning, and a writer ignores them without it.
 	Warnings []string
+	// Scalars are the keys the answer's envelope carries beside its rows,
+	// which only an AnswerKindSummary terminator states. A producer sets them
+	// on the AnswerTail it hands a writer once the walk has ended
+	// (WriteRecordAnswerFinal), which then spells the terminator sum. A
+	// document answer carries them inside its document and never here.
+	Scalars []EnvelopeScalar
 	// Message is the terminator's operational text, which states why a walk
 	// produced fewer records than it set out to, or the not-understood answer's
 	// reason. It is empty for a walk that ran to its end with nothing to say.
@@ -838,6 +856,8 @@ func ParseAnswerTail(kind string, payload []byte) (AnswerTail, error) {
 		return parseAnswerTerminator(payload)
 	case AnswerKindWarning:
 		return parseAnswerWarning(payload)
+	case AnswerKindSummary:
+		return parseAnswerSummary(payload)
 	case AnswerKindNotUnderstood:
 		return parseAnswerNotUnderstood(payload)
 	}
@@ -925,6 +945,20 @@ func parseAnswerHead(payload []byte) (AnswerTail, error) {
 func parseAnswerTerminator(payload []byte) (AnswerTail, error) {
 	var b textbuf.Buffer
 	b.Adopt(payload)
+	tail, err := readTerminatorFields(&b)
+	if err != nil {
+		return AnswerTail{}, err
+	}
+	if !b.EOF() {
+		rest := b.RestBytes()
+		return AnswerTail{}, fmt.Errorf("answer terminator carries %d bytes past its last field: %q", len(rest), truncateBytes(rest, 40))
+	}
+	return tail, nil
+}
+
+// readTerminatorFields reads the three fields every terminator kind opens with,
+// and leaves b at the byte after them.
+func readTerminatorFields(b *textbuf.Buffer) (AnswerTail, error) {
 	tail := AnswerTail{Kind: AnswerKindTerminator}
 
 	count, err := b.ReadUint()
@@ -933,7 +967,7 @@ func parseAnswerTerminator(payload []byte) (AnswerTail, error) {
 	}
 	tail.Count = count
 
-	if err := readFieldSpace(&b); err != nil {
+	if err := readFieldSpace(b); err != nil {
 		return AnswerTail{}, fmt.Errorf("answer terminator count: %w", err)
 	}
 	faults, err := b.ReadUint()
@@ -942,16 +976,12 @@ func parseAnswerTerminator(payload []byte) (AnswerTail, error) {
 	}
 	tail.Faults = faults
 
-	if err := readFieldSpace(&b); err != nil {
+	if err := readFieldSpace(b); err != nil {
 		return AnswerTail{}, fmt.Errorf("answer terminator fault count: %w", err)
 	}
 	msgBytes, err := b.ReadCountedBytes()
 	if err != nil {
 		return AnswerTail{}, fmt.Errorf("answer terminator message: %w", wrapCountedError(err, b.RestBytes()))
-	}
-	if !b.EOF() {
-		rest := b.RestBytes()
-		return AnswerTail{}, fmt.Errorf("answer terminator carries %d bytes past its last field: %q", len(rest), truncateBytes(rest, 40))
 	}
 	tail.Message = string(msgBytes)
 	return tail, nil
@@ -971,11 +1001,31 @@ func parseAnswerWarning(payload []byte) (AnswerTail, error) {
 	if tail.Message == "" {
 		return tail, nil
 	}
-	if err := json.Unmarshal([]byte(tail.Message), &tail.Warnings); err != nil {
-		return AnswerTail{}, fmt.Errorf("answer warning terminator states %q, want a JSON array of warning lines: %w", truncate(tail.Message, 40), err)
+	warnings, err := parseAnswerWarningLines("answer warning terminator", []byte(tail.Message))
+	if err != nil {
+		return AnswerTail{}, err
 	}
+	tail.Warnings = warnings
 	tail.Message = ""
 	return tail, nil
+}
+
+// parseAnswerWarningLines decodes a non-empty warning field as a JSON array of
+// strings. Whitespace-only payloads and non-array JSON values (such as null)
+// are refused so warning and summary terminators enforce the same grammar.
+func parseAnswerWarningLines(context string, raw []byte) ([]string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, fmt.Errorf("%s states %q, want a JSON array of warning lines", context, truncateBytes(raw, 40))
+	}
+	if trimmed[0] != '[' {
+		return nil, fmt.Errorf("%s states %q, want a JSON array of warning lines", context, truncateBytes(raw, 40))
+	}
+	var lines []string
+	if err := json.Unmarshal(trimmed, &lines); err != nil {
+		return nil, fmt.Errorf("%s states %q, want a JSON array of warning lines: %w", context, truncateBytes(raw, 40), err)
+	}
+	return lines, nil
 }
 
 // parseAnswerNotUnderstood reads the not-understood answer's two fields: the
@@ -1191,6 +1241,7 @@ var answerLineShapes = map[string][]answerFieldShape{
 	AnswerKindFault:         {answerFieldText},
 	AnswerKindTerminator:    {answerFieldNumber, answerFieldNumber, answerFieldText},
 	AnswerKindWarning:       {answerFieldNumber, answerFieldNumber, answerFieldText},
+	AnswerKindSummary:       {answerFieldNumber, answerFieldNumber, answerFieldText, answerFieldText, answerFieldText},
 	AnswerKindNotUnderstood: {answerFieldText, answerFieldText},
 }
 

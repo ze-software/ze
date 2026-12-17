@@ -499,12 +499,30 @@ func (l *lineOperations) familyRefusal(fixHead, key, value string) *opererr.Erro
 }
 
 // familyLine answers fixHead, the command and the stages typed before the
-// family stage, as the line of the selected protocol (providerLine), then the
-// operations the partition of fixHead hands the command less any
-// `| limit protocol`, then `| limit family <family>`. Every stage typed before
-// a judged `| limit` is one the command declares, or that `| limit` would have
-// been refused as typed late, so the declared operations are those stages.
+// family stage, as the head of a fix (fixLineHead), then
+// `| limit family <family>`.
 func (l *lineOperations) familyLine(fixHead, family string) string {
+	var line textbuf.Buffer
+	line.Str(l.fixLineHead(fixHead)).Str(" | ").Str(pipeNameLimit).Byte(' ').Str(providerFamilyKey).Byte(' ').Str(family)
+	return redact.Command(line.String())
+}
+
+// fixLineHead answers fixHead, the command and the stages typed before a
+// judged `| limit`, as every fix of a refusal of that `| limit` starts. On a
+// line that selects a protocol provider it is the line of that protocol
+// (providerLine), `show rib bgp` where the command's default selector takes
+// the protocol's name as its one word, then the operations the partition of
+// fixHead hands the command less any `| limit protocol`, so the fix types the
+// provider's line in one spelling whichever of the two the operator typed,
+// as the owner refusal's fix does. Every stage typed before a judged
+// `| limit` is one the command declares, or that `| limit` would have been
+// refused as typed late, so the declared operations are those stages. On a
+// line that selects no provider it is fixHead unchanged.
+func (l *lineOperations) fixLineHead(fixHead string) string {
+	// refuse-by-default: guards judgeKeyValue -- a line that selects no provider has no protocol line to write, so its fix starts with the command and stages as typed.
+	if !l.selected {
+		return fixHead
+	}
 	var line textbuf.Buffer
 	line.Str(providerLine(l.path, l.provider.Protocol))
 	command, ops := parsePipeChain(fixHead)
@@ -515,7 +533,7 @@ func (l *lineOperations) familyLine(fixHead, family string) string {
 		}
 		writePipeStage(&line, stage)
 	}
-	return redact.Command(line.Str(" | ").Str(pipeNameLimit).Byte(' ').Str(providerFamilyKey).Byte(' ').Str(family).String())
+	return line.String()
 }
 
 // providerOperationEntries answers, for help, the operations each provider of

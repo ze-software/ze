@@ -76,8 +76,10 @@ func WriteRecordAnswer(w io.Writer, id uint64, head AnswerTail, rows iter.Seq[Ro
 
 // WriteRecordAnswerFinal reads final only after exhausting rows, because a
 // forwarded answer learns its outcome from the terminator arriving after its
-// last row. Only Message, Warning and Warnings are read from that result: counts
-// remain the rows this writer actually sent, including its width refusals.
+// last row, and a producer knows the scalars its envelope carries beside the
+// rows (EnvelopeScalar) only once it has walked them. Only Message, Warning,
+// Warnings and Scalars are read from that result: counts remain the rows this
+// writer actually sent, including its width refusals.
 // A nil final keeps head's static outcome. A write that stops an active walk
 // never calls final. Final is a read-only snapshot of the completed producer;
 // a bounded answer may still fail its later document or terminator write.
@@ -165,16 +167,30 @@ func WriteRecordAnswerFinal(w io.Writer, id uint64, head AnswerTail, rows iter.S
 		head.Message = completion.Message
 		head.Warning = completion.Warning
 		head.Warnings = completion.Warnings
+		head.Scalars = completion.Scalars
 	}
 
 	if !streaming {
-		document, collapseErr := CollapseRecords(head.Key, head.Fields, slices.Values(held))
+		document, collapseErr := CollapseRecordsScalars(head.Key, head.Fields, slices.Values(held),
+			func() []EnvelopeScalar { return head.Scalars })
 		if collapseErr != nil {
 			return collapseErr
 		}
+		// The document carries the scalars itself, and two statements of one
+		// fact can disagree.
+		head.Scalars = nil
 		return writeDocumentLines(w, line, id, head, document, count, faults)
 	}
 
+	// A streamed answer collapses at its reader, so scalars its document could
+	// not carry are refused here, where the producer is named.
+	envelope := head.Key
+	if envelope == "" {
+		envelope = AnswerDefaultKey
+	}
+	if err := CheckEnvelopeScalars(envelope, head.Scalars); err != nil {
+		return err
+	}
 	*line = appendAnswerTerminatorOf((*line)[:0], id, &head, count, faults)
 	return writeAnswerLine(w, line)
 }
@@ -532,8 +548,24 @@ func noAnswerRows(func(RowRecord) bool) {}
 // warning (Verdict), so a head carrying both is spelled AnswerKindTerminator with
 // the failure as its message: the verdict a reader derives is the same, and the
 // wrn message field never holds a failure.
+//
+// A head carrying envelope scalars is spelled AnswerKindSummary whatever its
+// outcome, because that is the one kind with a field for them. Its message and
+// its warning lines each have their own field there, and the same failure
+// outranks the same warning.
 func appendAnswerTerminatorOf(buf []byte, id uint64, head *AnswerTail, count, faults uint64) []byte {
-	if head.Warning && head.Message == "" {
+	warned := head.Warning && head.Message == ""
+	if len(head.Scalars) > 0 {
+		warnings := ""
+		if warned {
+			// A warning that states no line still has to be told from none.
+			if warnings = warningLines(head.Warnings); warnings == "" {
+				warnings = "[]"
+			}
+		}
+		return AppendAnswerSummary(buf, id, count, faults, head.Message, warnings, head.Scalars)
+	}
+	if warned {
 		return AppendAnswerWarning(buf, id, count, faults, warningLines(head.Warnings))
 	}
 	return AppendAnswerTerminator(buf, id, count, faults, head.Message)

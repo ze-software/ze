@@ -28,6 +28,7 @@ import (
 	"errors"
 	"io"
 	"iter"
+	"maps"
 	"slices"
 	"strings"
 
@@ -66,7 +67,16 @@ func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []strin
 }
 
 // RenderRecordsWithOptions is RenderRecords with explicit human-rendering
-// options (terminal width, nesting depth, and table orientation).
+// options (terminal width, nesting depth, and table orientation) and the
+// envelope scalars of the answer (RenderOptions.Scalars).
+//
+// The scalars describe every row the command produced, whichever of them the
+// chain kept, as the counters of a document do under the same chain, and the
+// chain leaves the scalars it leaves of a document (chainScalars). A rendered
+// document carries them beside its rows. A streamed `| ndjson` writes them as
+// one last line, which is no record and is counted in no count; a chain that
+// transforms its lines (`| ndjson | first 3`) asked for rows as lines, so it
+// states none.
 func RenderRecordsWithOptions(
 	w io.Writer,
 	input, sessionFormat, key string,
@@ -75,25 +85,25 @@ func RenderRecordsWithOptions(
 	opts RenderOptions,
 ) (RecordAnswer, error) {
 	command, ops := parsePipeChain(input)
-	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
-	style = applyRenderOptions(style, opts, part.renderDepth).forView(part.view)
+	style := applyRenderOptions(part.renderStyle(), opts, part.renderDepth)
 	chain, meta := part.residual, part.meta
 	if msg := ValidatePipes(chain); msg != "" {
 		return RecordAnswer{}, errors.New(msg)
 	}
-	if msg := validateDeclaredShapeAfterReplace(command, chain, part.answerReplaced); msg != "" {
+	if msg := validateDeclaredShapeAfterReplace(part.renderCommand(), chain, part.answerReplaced); msg != "" {
 		return RecordAnswer{}, errors.New(msg)
 	}
 	if requiresDocumentPipeline(chain) {
 		docOps := chain
 		if !hasFormatOp(docOps) {
-			docOps = append(slices.Clone(docOps), pipeOp{kind: defaultFormatFor(command, sessionFormat)})
+			docOps = append(slices.Clone(docOps), pipeOp{kind: defaultFormatFor(part.renderCommand(), sessionFormat)})
 		}
-		return renderRecordsDocument(w, key, fields, rows, docOps, meta, style)
+		return renderRecordsDocument(w, key, fields, rows, opts.Scalars, docOps, meta, style)
 	}
 
 	answered := chainAnswersItsOwnDocument(chain)
+	scalars := chainScalars(chain, opts.Scalars)
 	explicitNDJSON := false
 	for _, op := range chain {
 		if op.kind == pipeNDJSON {
@@ -172,7 +182,10 @@ func RenderRecordsWithOptions(
 	}
 
 	if writing {
-		return answer, nil
+		if lineTransformedNDJSON {
+			return answer, nil
+		}
+		return answer, writeScalarsLine(w, key, scalars)
 	}
 	if lineTransformedNDJSON {
 		for i := range held {
@@ -182,7 +195,7 @@ func RenderRecordsWithOptions(
 		}
 		return answer, nil
 	}
-	return answer, writeDocument(w, held, key, fields, answered, ops, meta, style)
+	return answer, writeDocument(w, held, key, fields, answered, scalars, ops, meta, style)
 }
 
 // requiresDocumentPipeline reports whether the chain needs the whole collapsed
@@ -245,6 +258,7 @@ func renderRecordsDocument(
 	key string,
 	fields []string,
 	rows iter.Seq[rpc.Record],
+	scalars func() []rpc.EnvelopeScalar,
 	ops []pipeOp,
 	meta pipeChainMeta,
 	style tableStyle,
@@ -261,7 +275,7 @@ func renderRecordsDocument(
 		}
 		held = append(held, record)
 	}
-	rendered, err := renderDocument(held, key, fields, false, ops, meta, style)
+	rendered, err := renderDocument(held, key, fields, false, scalars, ops, meta, style)
 	if err != nil {
 		return answer, err
 	}
@@ -324,19 +338,52 @@ func chainAnswersItsOwnDocument(ops []pipeOp) bool {
 	return false
 }
 
+// chainScalars is what the chain leaves of the envelope scalars of an answer
+// whose rows it reads one record at a time. The operators that name fields
+// reach the scalars of a document, so they reach these too, and one chain
+// leaves the same counters on both sides of the buffering threshold: `| select`
+// keeps the rows' fields and no counter, `| hide` drops the counter it names,
+// and `| count` replaces the envelope.
+func chainScalars(ops []pipeOp, scalars func() []rpc.EnvelopeScalar) func() []rpc.EnvelopeScalar {
+	if scalars == nil {
+		return nil
+	}
+	if chainAnswersItsOwnDocument(ops) {
+		return nil
+	}
+	if columnsInChain(ops).selects() {
+		return nil
+	}
+	hidden := make(map[string]struct{})
+	for _, op := range ops {
+		if op.kind == pipeHide {
+			maps.Copy(hidden, keepFields(parseHide(op.arg)))
+		}
+	}
+	if len(hidden) == 0 {
+		return scalars
+	}
+	return func() []rpc.EnvelopeScalar {
+		return slices.DeleteFunc(slices.Clone(scalars()), func(scalar rpc.EnvelopeScalar) bool {
+			_, dropped := hidden[scalar.Key]
+			return dropped
+		})
+	}
+}
+
 // writeDocument collapses the records the walk held into the one document a
-// buffered rendering needs, renders it through the format the chain named, and
-// writes it.
-func writeDocument(w io.Writer, held []rpc.Record, key string, fields []string, answered bool, ops []pipeOp, meta pipeChainMeta, style tableStyle) error {
-	rendered, err := renderDocument(held, key, fields, answered, ops, meta, style)
+// buffered rendering needs, with the envelope's scalars beside them, renders it
+// through the format the chain named, and writes it.
+func writeDocument(w io.Writer, held []rpc.Record, key string, fields []string, answered bool, scalars func() []rpc.EnvelopeScalar, ops []pipeOp, meta pipeChainMeta, style tableStyle) error {
+	rendered, err := renderDocument(held, key, fields, answered, scalars, ops, meta, style)
 	if err != nil {
 		return err
 	}
 	return writeRenderedDocument(w, rendered)
 }
 
-func renderDocument(held []rpc.Record, key string, fields []string, answered bool, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, error) {
-	document, err := answerDocument(held, key, fields, answered)
+func renderDocument(held []rpc.Record, key string, fields []string, answered bool, scalars func() []rpc.EnvelopeScalar, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, error) {
+	document, err := answerDocument(held, key, fields, answered, scalars)
 	if err != nil {
 		return "", err
 	}
@@ -364,11 +411,11 @@ func writeRenderedDocument(w io.Writer, rendered string) error {
 // answerDocument is the one document the held records collapse to.
 //
 // A chain that filtered, shaped or decorated the command's rows still answers
-// rows, so they collapse under the answer's envelope. That collapse is
-// rpc.CollapseRecords, which is what a surface reading the whole answer as
-// one string gets from the same records (Records.MarshalJSON,
-// internal/component/plugin/types.go), and one collapse for both is what keeps
-// `| raw` answering the dispatcher's JSON byte for byte.
+// rows, so they collapse under the answer's envelope, beside the scalars the
+// envelope carries. That collapse is rpc.CollapseRecordsScalars, which is what a
+// surface reading the whole answer as one string gets from the same records
+// (Records.MarshalJSON, internal/component/plugin/types.go), and one collapse
+// for both is what keeps `| raw` answering the dispatcher's JSON byte for byte.
 //
 // A chain that answered for itself has already produced the whole document in
 // one record, and that record IS the answer. Filing it under the envelope would
@@ -380,11 +427,41 @@ func writeRenderedDocument(w io.Writer, rendered string) error {
 // about one record and right about the rejected ones, which is the lesser of
 // the two, because a fault an operator never sees is one they act as if had not
 // happened. Nothing on this channel produces a fault today.
-func answerDocument(held []rpc.Record, key string, fields []string, answered bool) (json.RawMessage, error) {
+func answerDocument(held []rpc.Record, key string, fields []string, answered bool, scalars func() []rpc.EnvelopeScalar) (json.RawMessage, error) {
 	if answered && len(held) == 1 && len(held[0].Item) > 0 {
 		return held[0].Item, nil
 	}
-	return rpc.CollapseRecords(key, fields, slices.Values(held))
+	return rpc.CollapseRecordsScalars(key, fields, slices.Values(held), scalars)
+}
+
+// writeScalarsLine writes the envelope scalars of a streamed `| ndjson` answer
+// as its last line, one JSON object, because the rows went out one at a time
+// and no document is left to carry them. key is the envelope the rows belong
+// under, which no scalar may name. An answer that states none writes no line.
+func writeScalarsLine(w io.Writer, key string, scalars func() []rpc.EnvelopeScalar) error {
+	if scalars == nil {
+		return nil
+	}
+	stated := scalars()
+	if len(stated) == 0 {
+		return nil
+	}
+	if key == "" {
+		key = rpc.AnswerDefaultKey
+	}
+	line, err := rpc.AppendScalarsObject(nil, key, stated)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	n, err := w.Write(line)
+	if err != nil {
+		return err
+	}
+	if n != len(line) {
+		return io.ErrShortWrite
+	}
+	return nil
 }
 
 // writeRecordJSON writes one record as one line of newline-delimited JSON.

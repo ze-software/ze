@@ -6,9 +6,12 @@ package command
 
 import (
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // PluginPipeFilter is one pipe operation a caller outside this repository
@@ -40,7 +43,11 @@ type PluginPipeFilter struct {
 //     operation would resolve first and the alias would never be reached;
 //   - a command path that already holds a non-empty operation set, an in-tree
 //     package's or another owner's. A path holds one set, and replacing it
-//     would take operations a command already answers to;
+//     would take operations a command already answers to. The one exception is
+//     the equal set a compiled-in plugin recorded from init()
+//     (RegisterDeclaredPipes), which its Stage 1 restates: that is no
+//     collision, and nothing is recorded under the owner for it, so the
+//     owner's stop or rollback leaves the init declaration in place;
 //   - one name declared twice on one path in one message, where the later of
 //     the two would win in silence.
 //
@@ -81,9 +88,12 @@ func RegisterPluginPipeFilters(owner string, commands []string, declared []Plugi
 			return err
 		}
 	}
+	// Only a compiled-in declaration stands for a barrier of this owner's. What
+	// another plugin declared on the path leaves with that plugin, so this
+	// owner records its own barrier beside it.
 	holds := func(path string) bool {
 		_, held := pipeFilterRegistry.get(path)
-		return held
+		return held && pipeFilterRegistry.ownerOf(path) == compiledInOwner
 	}
 	for _, path := range inheritanceBarriers(commands, paths, holds) {
 		if err := pipeFilterRegistry.declareFor(owner, path, pipeFilterSet{}); err != nil {
@@ -95,10 +105,9 @@ func RegisterPluginPipeFilters(owner string, commands []string, declared []Plugi
 }
 
 // UnregisterPluginPipeFilters takes back every operation set, and every
-// barrier, the owner declared, so each path returns to what it held before:
-// a path an in-tree package declared empty returns to that empty declaration,
-// and a path the owner found undeclared becomes undeclared again
-// (declarationRegistry.withdraw).
+// barrier, the owner declared, and nothing another owner did: a path an
+// in-tree package declared empty returns to that empty declaration, and a path
+// nobody else declared becomes undeclared again (declarationRegistry.withdraw).
 //
 // It reports nothing. A caller tears an owner down without knowing whether
 // that owner ever declared an operation.
@@ -106,6 +115,129 @@ func RegisterPluginPipeFilters(owner string, commands []string, declared []Plugi
 // Safe for concurrent use.
 func UnregisterPluginPipeFilters(owner string) {
 	pipeFilterRegistry.withdraw(owner)
+}
+
+// PluginPipesFromDecls converts Stage 1 pipe entries into what
+// RegisterPluginPipeFilters and RegisterPluginAliases write: an entry with an
+// argument is an operation, an entry with an expansion an alias. It is the one
+// conversion, which Stage 1 and RegisterDeclaredPipes both call, so a
+// compiled-in plugin's init() declaration and its Stage 1 restatement are one
+// value. An argument outside the closed vocabulary is refused, naming the
+// entry.
+func PluginPipesFromDecls(pipes []rpc.PipeDecl) (operations []PluginPipeFilter, aliases []PluginAlias, err error) {
+	for i := range pipes {
+		p := &pipes[i]
+		if p.Argument == "" {
+			aliases = append(aliases, PluginAlias{
+				Command: p.Command,
+				Alias:   Alias{Name: p.Name, Description: p.Description, Expansion: p.Expansion},
+			})
+			continue
+		}
+		argument, known := PipeArgKindNamed(p.Argument)
+		if !known {
+			var tb textbuf.Buffer
+			tb.Str("pipe operation ").Quoted(p.Name).Str(" on ").Quoted(p.Command).
+				Str(" states argument ").Quoted(p.Argument).Str(", outside the vocabulary")
+			return nil, nil, errors.New(tb.String())
+		}
+		operations = append(operations, PluginPipeFilter{
+			Command: p.Command,
+			Filter: PipeFilter{
+				Name:           p.Name,
+				Description:    p.Description,
+				Argument:       argument,
+				Keys:           slices.Clone(p.Keys),
+				KeyKinds:       declaredKeyKinds(p.KeyValues),
+				ReplacesAnswer: p.ReplacesAnswer,
+			},
+		})
+	}
+	return operations, aliases, nil
+}
+
+// declaredKeyKinds converts the key-values of a Stage 1 pipe entry into the
+// PipeFilter.KeyKinds the partition and JudgeKeyValue read, or nil when the
+// entry types no key.
+func declaredKeyKinds(values []rpc.KeyValueDecl) map[string]string {
+	// refuse-by-default: guards PluginPipesFromDecls -- an entry that types no key answers nil, the value PipeFilter.KeyKinds holds for a filter with no typed key.
+	if len(values) == 0 {
+		return nil
+	}
+	kinds := make(map[string]string, len(values))
+	for _, kv := range values {
+		kinds[strings.ToLower(kv.Key)] = kv.Kind
+	}
+	return kinds
+}
+
+// RegisterDeclaredPipes records, from init(), the pipe operations a compiled-in
+// plugin's own declarations name: the pipeDecls() and commandDecls() lists the
+// plugin also sends at Stage 1, so the two channels carry one declaration and
+// never two copies. RegisterDeclaredShapes is its sibling for answer shapes,
+// and RegisterDeclaredCommandDeclarations for default selectors.
+//
+// A plugin whose command the daemon serves through a builtin proxy whether or
+// not the plugin runs calls it beside that registration. Without it, until the
+// plugin's Stage 1 a line of the command reads no operation of the command:
+// no `| limit` key is judged, and on a command opened to protocol providers no
+// `| limit protocol <p>` selects a provider, so the line reaches the proxy of a
+// plugin that is not running yet.
+//
+// It converts and checks what Stage 1 converts and checks
+// (PluginPipesFromDecls, pluginPipeFilterSets, pluginPipeFilterCollision),
+// stores each set through declare, as RegisterPipeFilters does, and writes the
+// empty barrier below each declared path that Stage 1 derives
+// (inheritanceBarriers). The Stage 1 restatement is therefore the equal value
+// RegisterPluginPipeFilters accepts with no record under the plugin's name,
+// so UnregisterPluginPipeFilters on the plugin's stop or rollback leaves this
+// declaration in place.
+//
+// A pipe alias is refused: the alias registry holds no record of which
+// compiled-in package wrote a name, so its Stage 1 restatement would be
+// refused as already registered. Only a Ze defect reaches any error here, so
+// the caller panics on it.
+//
+// MUST be called from init(): the checks and the writes take the registry's
+// lock separately, and init() is what serializes them.
+func RegisterDeclaredPipes(commands []rpc.CommandDecl, pipes []rpc.PipeDecl) error {
+	operations, aliases, err := PluginPipesFromDecls(pipes)
+	if err != nil {
+		return err
+	}
+	if len(aliases) > 0 {
+		var tb textbuf.Buffer
+		tb.Str("pipe alias ").Quoted(aliases[0].Alias.Name).Str(" on ").Quoted(aliases[0].Command).
+			Str(" cannot be recorded from init(), which records pipe operations only")
+		return errors.New(tb.String())
+	}
+	if len(operations) == 0 {
+		return nil
+	}
+	sets, paths, err := pluginPipeFilterSets(operations)
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if err := pluginPipeFilterCollision(path, sets[path]); err != nil {
+			return err
+		}
+	}
+	for _, path := range paths {
+		pipeFilterRegistry.declare([]string{path}, sets[path])
+	}
+	names := make([]string, 0, len(commands))
+	for i := range commands {
+		names = append(names, commands[i].Name)
+	}
+	holds := func(path string) bool {
+		_, held := pipeFilterRegistry.get(path)
+		return held
+	}
+	for _, path := range inheritanceBarriers(names, paths, holds) {
+		pipeFilterRegistry.declare([]string{path}, pipeFilterSet{})
+	}
+	return nil
 }
 
 // pluginPipeFilterSets builds one set for each declared command path, in the
@@ -169,12 +301,16 @@ func pluginPipeFilterCollision(path string, set pipeFilterSet) error {
 	if !found || len(held.filters) == 0 {
 		return nil
 	}
+	holder := pipeFilterRegistry.ownerOf(path)
+	// A compiled-in plugin's Stage 1 restates the set its init() recorded
+	// (RegisterDeclaredPipes). Equal to a compiled-in declaration, it takes no
+	// operation the command answers to, and declareFor stores no record of it,
+	// so the plugin's stop leaves the init declaration where it was.
+	if holder == "" && reflect.DeepEqual(held, set) {
+		return nil
+	}
 	var tb textbuf.Buffer
 	tb.Quoted(path).Str(" already holds the pipe operations ").Str(held.filterNames()).Str(" of ")
-	if holder := pipeFilterRegistry.ownerOf(path); holder == "" {
-		tb.Str("a compiled-in command")
-	} else {
-		tb.Str("plugin ").Quoted(holder)
-	}
+	writeDeclarationOwner(&tb, holder)
 	return errors.New(tb.Str(", so it cannot also hold ").Str(set.filterNames()).String())
 }

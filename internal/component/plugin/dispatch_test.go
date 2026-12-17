@@ -2316,3 +2316,68 @@ func TestWriteAnswerRefusedPayloadStillAnswers(t *testing.T) {
 		t.Errorf("the answer derives %q, want %q", verdict, rpc.VerdictError)
 	}
 }
+
+// TestAnswerForRefusesInvalidStreamedScalars proves AnswerFor validates
+// envelope scalars on streamed in-process answers (> AnswerBufferThreshold
+// rows), matching WriteRecordAnswerFinal on the wire path.
+//
+// VALIDATES: C-10 -- AnswerFor refuses colliding, duplicate, and invalid
+// envelope scalars on >256-row streamed answers with rpc.ErrEnvelopeScalar,
+// including collisions with rpc.AnswerDefaultKey when Records.Key is empty.
+// PREVENTS: an in-process streamed answer bypassing scalar validation and
+// publishing colliding or invalid scalars past AnswerFor.
+func TestAnswerForRefusesInvalidStreamedScalars(t *testing.T) {
+	const streamedRows = rpc.AnswerBufferThreshold + 1
+	one := json.RawMessage("1")
+
+	cases := []struct {
+		name    string
+		key     string
+		scalars []rpc.EnvelopeScalar
+	}{
+		{
+			name:    "collides with explicit envelope key",
+			key:     "routes",
+			scalars: []rpc.EnvelopeScalar{{Key: "routes", Value: one}},
+		},
+		{
+			name:    "collides with default envelope key when Key is empty",
+			key:     "",
+			scalars: []rpc.EnvelopeScalar{{Key: rpc.AnswerDefaultKey, Value: one}},
+		},
+		{
+			name:    "collides with errors key",
+			key:     "routes",
+			scalars: []rpc.EnvelopeScalar{{Key: rpc.AnswerErrorsKey, Value: one}},
+		},
+		{
+			name:    "duplicate scalar key",
+			key:     "routes",
+			scalars: []rpc.EnvelopeScalar{{Key: "routes-total", Value: one}, {Key: "routes-total", Value: one}},
+		},
+		{
+			name:    "invalid key charset",
+			key:     "routes",
+			scalars: []rpc.EnvelopeScalar{{Key: "BadKey", Value: one}},
+		},
+		{
+			name:    "collection value",
+			key:     "routes",
+			scalars: []rpc.EnvelopeScalar{{Key: "routes-total", Value: json.RawMessage("[1]")}},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := Records{
+				Key:     tc.key,
+				Rows:    benchmarkPeerRows(streamedRows),
+				Scalars: func() []rpc.EnvelopeScalar { return tc.scalars },
+			}
+			_, err := AnswerFor(NewResponse(StatusDone, rec))
+			if !errors.Is(err, rpc.ErrEnvelopeScalar) {
+				t.Fatalf("AnswerFor(%s) error = %v, want errors.Is(_, rpc.ErrEnvelopeScalar)", tc.name, err)
+			}
+		})
+	}
+}

@@ -391,3 +391,183 @@ func TestRegisterChildBoundaryStopsPipeFilterInheritance(t *testing.T) {
 		t.Errorf("show bgp peer detail filters = %v, want own declared [capabilities]", got)
 	}
 }
+
+// ownedProbePath is the one command path the owner-record tests below declare on.
+const ownedProbePath = "show p"
+
+// newOwnedProbeRegistry is a declaration registry of string lists, empty when
+// the list is, as the column-order and address-field registries are.
+func newOwnedProbeRegistry() *declarationRegistry[[]string] {
+	return newDeclarationRegistry("probe", func(v []string) bool { return len(v) == 0 })
+}
+
+// requireWriter asks ownerOf about ownedProbePath many times and requires want
+// each time. A registry that answers from a walk of a map names one of two
+// owners at random, so one question could pass by chance.
+func requireWriter(t *testing.T, registry *declarationRegistry[[]string], want string) {
+	t.Helper()
+	for range 64 {
+		if got := registry.ownerOf(ownedProbePath); got != want {
+			t.Fatalf("ownerOf(%q) = %q, want %q", ownedProbePath, got, want)
+		}
+	}
+}
+
+// requireHeld requires ownedProbePath to hold want, a declaration of its own.
+func requireHeld(t *testing.T, registry *declarationRegistry[[]string], want []string) {
+	t.Helper()
+	got, found := registry.get(ownedProbePath)
+	if !found {
+		t.Fatalf("%q holds no declaration, want %q", ownedProbePath, want)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q holds %q, want %q", ownedProbePath, got, want)
+	}
+}
+
+// requireUndeclared requires ownedProbePath to hold no declaration and no writer.
+func requireUndeclared(t *testing.T, registry *declarationRegistry[[]string]) {
+	t.Helper()
+	if got, found := registry.get(ownedProbePath); found {
+		t.Fatalf("%q still holds %q after every owner withdrew", ownedProbePath, got)
+	}
+	requireWriter(t, registry, "")
+}
+
+// VALIDATES: AC-21. Two owners outside this repository write on one path, the
+// first a floor and the second a value. The path holds the value of the owner
+// that wrote it last, ownerOf names that owner every time it is asked, and
+// each owner's withdraw takes back its own write alone, whichever owner leaves
+// first: the floor's owner leaving keeps the value, the value's owner leaving
+// gives the floor back under its owner, and once both left the path is
+// undeclared. Another owner restating a value an owner wrote is refused, naming
+// the path and the owner that wrote it, as pluginPipeFilterCollision refuses it:
+// only a compiled-in declaration's equal value is a restatement. A floor
+// declared under a path another owner holds stays when that owner leaves, and
+// a compiled-in floor outlives every owner, which no owner name withdraws.
+// PREVENTS: a plugin's stop deleting the live declaration of a plugin still
+// running (the floor's owner recorded "nothing held before" and deleted the
+// path), an unowned floor left behind after both owners withdrew, ownerOf
+// answering one of two owners at random, and an equal value restated with no
+// record, which the first owner's withdraw then deletes from under the second.
+func TestDeclarationWithdrawKeepsALaterOwnersValue(t *testing.T) {
+	t.Run("the floor's owner withdraws first", func(t *testing.T) {
+		registry := newOwnedProbeRegistry()
+		if err := registry.declareFor("a", ownedProbePath, nil); err != nil {
+			t.Fatalf("owner a's floor refused: %v", err)
+		}
+		if err := registry.declareFor("b", ownedProbePath, []string{"x"}); err != nil {
+			t.Fatalf("owner b's value over a's floor refused: %v", err)
+		}
+		requireWriter(t, registry, "b")
+
+		registry.withdraw("a")
+		requireHeld(t, registry, []string{"x"})
+		requireWriter(t, registry, "b")
+
+		registry.withdraw("b")
+		requireUndeclared(t, registry)
+	})
+
+	t.Run("the value's owner withdraws first", func(t *testing.T) {
+		registry := newOwnedProbeRegistry()
+		if err := registry.declareFor("a", ownedProbePath, nil); err != nil {
+			t.Fatalf("owner a's floor refused: %v", err)
+		}
+		if err := registry.declareFor("b", ownedProbePath, []string{"x"}); err != nil {
+			t.Fatalf("owner b's value over a's floor refused: %v", err)
+		}
+		requireWriter(t, registry, "b")
+
+		registry.withdraw("b")
+		requireHeld(t, registry, []string{})
+		requireWriter(t, registry, "a")
+
+		registry.withdraw("a")
+		requireUndeclared(t, registry)
+	})
+
+	t.Run("another owner's equal value is refused", func(t *testing.T) {
+		registry := newOwnedProbeRegistry()
+		if err := registry.declareFor("a", ownedProbePath, []string{"x"}); err != nil {
+			t.Fatalf("owner a's value refused: %v", err)
+		}
+		err := registry.declareFor("b", ownedProbePath, []string{"x"})
+		if err == nil {
+			t.Fatalf("owner b restating owner a's value on %q was accepted", ownedProbePath)
+		}
+		for _, want := range []string{`"show p"`, `plugin "a"`} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("refusal %q does not name %s", err, want)
+			}
+		}
+		requireWriter(t, registry, "a")
+
+		registry.withdraw("b")
+		requireHeld(t, registry, []string{"x"})
+		registry.withdraw("a")
+		requireUndeclared(t, registry)
+	})
+
+	t.Run("a floor another owner declared under a held path survives", func(t *testing.T) {
+		for _, held := range [][]string{nil, {"x"}} {
+			registry := newOwnedProbeRegistry()
+			if err := registry.declareFor("a", ownedProbePath, held); err != nil {
+				t.Fatalf("owner a's declaration %q refused: %v", held, err)
+			}
+			if err := registry.declareFor("b", ownedProbePath, nil); err != nil {
+				t.Fatalf("owner b's floor under %q refused: %v", held, err)
+			}
+			requireHeld(t, registry, held)
+			requireWriter(t, registry, "a")
+
+			registry.withdraw("a")
+			requireHeld(t, registry, []string{})
+			requireWriter(t, registry, "b")
+			registry.withdraw("b")
+			requireUndeclared(t, registry)
+		}
+	})
+
+	t.Run("a compiled-in floor returns once every owner withdrew", func(t *testing.T) {
+		registry := newOwnedProbeRegistry()
+		registry.declare([]string{ownedProbePath}, nil)
+		if err := registry.declareFor("a", ownedProbePath, nil); err != nil {
+			t.Fatalf("owner a's floor refused: %v", err)
+		}
+		if err := registry.declareFor("b", ownedProbePath, []string{"x"}); err != nil {
+			t.Fatalf("owner b's value over the floors refused: %v", err)
+		}
+		registry.withdraw("a")
+		requireHeld(t, registry, []string{"x"})
+		registry.withdraw("b")
+		requireHeld(t, registry, []string{})
+		requireWriter(t, registry, "")
+		registry.withdraw("")
+		requireHeld(t, registry, []string{})
+	})
+
+	t.Run("a declaration under no owner name is refused", func(t *testing.T) {
+		registry := newOwnedProbeRegistry()
+		err := registry.declareFor("", ownedProbePath, []string{"x"})
+		if err == nil {
+			t.Fatalf("a declaration on %q under no plugin name was accepted", ownedProbePath)
+		}
+		if !strings.Contains(err.Error(), `"show p"`) {
+			t.Errorf("refusal %q does not name the path", err)
+		}
+		requireUndeclared(t, registry)
+	})
+
+	t.Run("a compiled-in declaration's equal value is a restatement", func(t *testing.T) {
+		registry := newOwnedProbeRegistry()
+		registry.declare([]string{ownedProbePath}, []string{"x"})
+		if err := registry.declareFor("a", ownedProbePath, []string{"x"}); err != nil {
+			t.Fatalf("owner a restating the compiled-in value refused: %v", err)
+		}
+		requireWriter(t, registry, "")
+
+		registry.withdraw("a")
+		requireHeld(t, registry, []string{"x"})
+	})
+}

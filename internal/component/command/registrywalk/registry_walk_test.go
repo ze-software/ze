@@ -29,6 +29,7 @@ package registrywalk
 import (
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,6 +70,10 @@ const (
 	channelPlugin
 	// channelLocal is a command answered by a local route only.
 	channelLocal
+	// channelProvider is a `| limit` key a protocol provider adds to the
+	// command it registers on (command.RegisterProtocolProvider), read from
+	// the provider registry TestProtocolProvidersWellFormed judges.
+	channelProvider
 )
 
 // String names the channel in a census line.
@@ -80,6 +85,8 @@ func (c declarationChannel) String() string {
 		return "plugin"
 	case channelLocal:
 		return "local"
+	case channelProvider:
+		return "provider"
 	case channelUnspecified:
 		return "unspecified"
 	}
@@ -98,9 +105,12 @@ type walkedCommand struct {
 // names ("" when it names none) and where the declaration came from.
 type keyedLimit struct {
 	command string
-	key     string
-	kind    string
-	channel declarationChannel
+	// protocol is the protocol provider that adds the key to command, "" for
+	// a key the command declares itself.
+	protocol string
+	key      string
+	kind     string
+	channel  declarationChannel
 	// inheritedFrom is a shorter path whose own `| limit` operation is the
 	// same one, when the registry answered this path through it; "" when the
 	// path declares the operation itself or no ancestor matches.
@@ -284,10 +294,37 @@ func (w registryWalk) allLimits(t *testing.T) []keyedLimit {
 	for _, path := range w.paths() {
 		limits = append(limits, w.limitsAt(path)...)
 	}
+	limits = append(limits, providerLimits()...)
 	if len(limits) == 0 {
 		t.Fatal("the walk found no keyed | limit operation: the composition root is not linked")
 	}
 	return limits
+}
+
+// providerLimits answers every `| limit` key a registered protocol provider
+// adds, each under its command and protocol (spec-show-rib-14 D-5). limitsAt
+// never reports one, so a command's own default selector, leftover-word
+// redirect and family judgments see only the keys the command declares.
+func providerLimits() []keyedLimit {
+	var limits []keyedLimit
+	for _, provider := range command.ProtocolProviders() {
+		for _, key := range provider.Keys {
+			limits = append(limits, keyedLimit{
+				command: normalizePath(provider.Command), protocol: provider.Protocol,
+				key: strings.ToLower(key.Key), kind: key.Kind, channel: channelProvider,
+			})
+		}
+	}
+	return limits
+}
+
+// limitLabel names a key in a census line: a provider's key with its
+// protocol, so it never reads as the command's own key of the same name.
+func limitLabel(limit keyedLimit) string {
+	if limit.protocol == "" {
+		return "key " + limit.key
+	}
+	return "provider " + limit.protocol + " key " + limit.key
 }
 
 // declaredSelector is one default selector a command declares on one channel.
@@ -308,36 +345,84 @@ func (s declaredSelector) String() string {
 
 // selectorsAt answers every default selector path declares, on both channels.
 func (w registryWalk) selectorsAt(path string) []declaredSelector {
+	held, found := command.DefaultSelectorForCommand(path)
+	return declaredSelectors(path, registrySelector{held: held, unrestated: found}, w.plugins)
+}
+
+// registrySelector is the default selector the registry holds for one path,
+// and whether a plugin selector may still be its Stage 1 restatement.
+type registrySelector struct {
+	held command.DefaultSelector
+	// unrestated is true while the registry holds a selector for the path and
+	// no plugin selector has been taken as its restatement.
+	unrestated bool
+}
+
+// restatedBy reports whether decl's selector is the Stage 1 restatement of
+// the registry's selector, and takes that one restatement when it is.
+//
+// A compiled-in plugin that records its own command declarations from init()
+// (command.RegisterDeclaredCommandDeclarations) sends the same list at Stage 1,
+// and the runtime accepts that equal value with no record under the plugin's
+// name (declareFor): one declaration that reaches both channels. The selector
+// is converted by the conversion Stage 1 and init() share
+// (command.PluginCommandDeclarationsFromDecls) and compared as declareFor
+// compares it, so a selector that differs in any key, kind or order is a
+// declaration of its own. Only one plugin selector restates the registry's: a
+// second equal one is a second owner declaring the same selector.
+func (r *registrySelector) restatedBy(decl rpc.CommandDecl) bool {
+	if !r.unrestated {
+		return false
+	}
+	converted := command.PluginCommandDeclarationsFromDecls([]rpc.CommandDecl{decl})
+	if !reflect.DeepEqual(converted[0].DefaultSelector, r.held) {
+		return false
+	}
+	r.unrestated = false
+	return true
+}
+
+// declaredSelectors answers every default selector path declares: the
+// registry's, when it holds one, and each plugin's, less the one plugin
+// selector that restates the registry's (registrySelector.restatedBy).
+func declaredSelectors(path string, registry registrySelector, plugins []*pluginregistry.Registration) []declaredSelector {
 	var selectors []declaredSelector
-	if selector, found := command.DefaultSelectorForCommand(path); found {
-		declared := declaredSelector{channel: channelRegistry, keys: selector.Keys(), first: selector.IsFirst()}
-		for _, choice := range selector.Choices() {
+	if registry.unrestated {
+		declared := declaredSelector{channel: channelRegistry, keys: registry.held.Keys(), first: registry.held.IsFirst()}
+		for _, choice := range registry.held.Choices() {
 			if choice.Kind != "" {
 				declared.kinds = append(declared.kinds, choice.Kind)
 			}
 		}
 		selectors = append(selectors, declared)
 	}
-	for _, registration := range w.plugins {
+	for _, registration := range plugins {
 		for i := range registration.Commands {
 			decl := &registration.Commands[i]
 			if normalizePath(decl.Name) != path {
 				continue
 			}
 			// A selector of choices is a selector of its own, so a command that
-			// also declares default-selector is reported as declaring two.
+			// also declares default-selector is reported as declaring two: each
+			// is judged as a restatement on its own.
 			if len(decl.DefaultSelectorChoices) > 0 {
-				declared := declaredSelector{channel: channelPlugin}
-				for _, choice := range decl.DefaultSelectorChoices {
-					declared.keys = append(declared.keys, strings.ToLower(choice.Key))
-					if choice.Kind != "" {
-						declared.kinds = append(declared.kinds, choice.Kind)
+				choices := rpc.CommandDecl{Name: decl.Name, DefaultSelectorChoices: decl.DefaultSelectorChoices}
+				if !registry.restatedBy(choices) {
+					declared := declaredSelector{channel: channelPlugin}
+					for _, choice := range decl.DefaultSelectorChoices {
+						declared.keys = append(declared.keys, strings.ToLower(choice.Key))
+						if choice.Kind != "" {
+							declared.kinds = append(declared.kinds, choice.Kind)
+						}
 					}
+					selectors = append(selectors, declared)
 				}
-				selectors = append(selectors, declared)
 			}
 			value := strings.ToLower(strings.TrimSpace(decl.DefaultSelector))
 			if value == "" {
+				continue
+			}
+			if registry.restatedBy(rpc.CommandDecl{Name: decl.Name, DefaultSelector: decl.DefaultSelector}) {
 				continue
 			}
 			if value == rpc.DefaultSelectorFirst {
@@ -394,12 +479,12 @@ func TestRegistryWalkKeyKinds(t *testing.T) {
 	for _, limit := range limits {
 		if limit.kind == "" {
 			lines = append(lines, censusLine("key-kind", limit.command, limit.channel,
-				"key "+limit.key+" names no value kind"+inheritedNote(limit)))
+				limitLabel(limit)+" names no value kind"+inheritedNote(limit)))
 			continue
 		}
 		if _, registered := command.LookupValueKind(limit.kind); !registered {
 			lines = append(lines, censusLine("key-kind", limit.command, limit.channel,
-				"key "+limit.key+" names value kind "+limit.kind+", which no package registered"+inheritedNote(limit)))
+				limitLabel(limit)+" names value kind "+limit.kind+", which no package registered"+inheritedNote(limit)))
 		}
 	}
 	reportCensus(t, "TestRegistryWalkKeyKinds", lines)
@@ -414,6 +499,12 @@ func TestRegistryWalkKeyKinds(t *testing.T) {
 // `| limit` keys too, and a selector is never inherited
 // (command.DefaultSelectorForCommand reads the exact path), so it owes its own;
 // its census line names the ancestor.
+//
+// A compiled-in plugin that records its selector from init() and restates it
+// at Stage 1 declares it once: the one plugin selector equal to the
+// registry's is that restatement (registrySelector.restatedBy), as the
+// runtime's declareFor accepts it. A different selector, and a second equal
+// plugin selector, still count as declarations of their own.
 //
 // VALIDATES: AC-9, exactly one default selector, one of the command's `| limit`
 // keys or `| first`, on every command whose `| limit` operation declares keys,

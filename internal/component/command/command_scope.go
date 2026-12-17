@@ -6,6 +6,7 @@
 package command
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -134,6 +135,18 @@ func (s DefaultSelector) String() string {
 var defaultSelectorRegistry = newDeclarationRegistry("default selector",
 	func(s DefaultSelector) bool { return s.kind == selectorUnspecified })
 
+// EmptyDefaultSelectorsForTest empties the default-selector registry for one
+// test and answers the function that restores what it held, which the test
+// MUST call when it ends, typically through t.Cleanup. It gives back the
+// selectors init() declared (RegisterDefaultSelector,
+// RegisterDeclaredCommandDeclarations), so a later test of a binary that
+// links their package (plugin/all) still reads them, as
+// EmptyPipeFiltersForTest does for the pipe filters. Not safe for concurrent
+// use with another test that empties the registry.
+func EmptyDefaultSelectorsForTest() (restore func()) {
+	return defaultSelectorRegistry.emptyForTest()
+}
+
 // RegisterDefaultSelector declares, from init(), the default selector of each
 // command path. Two packages declaring two different selectors for one command
 // panic with BUG (declarationRegistry.declare), and so does a zero selector or
@@ -238,9 +251,9 @@ func PluginCommandDeclarationsFromDecls(commands []rpc.CommandDecl) []PluginComm
 // declaredSelector converts the default selector one Stage 1 command entry
 // declares into the selector an in-process owner registers for the same
 // meaning: SelectByFirstAccepting for its choices, in their order, SelectFirst
-// for first, and SelectByKey for one key. The zero DefaultSelector it answers
-// for an entry that declares none is what the selector registry holds as no
-// declaration (defaultSelectorRegistry), never a selector of its own.
+// for first, and SelectByKey for one key. It answers the zero DefaultSelector
+// for an entry that declares none, which neither registration route stores
+// (RegisterPluginCommandDeclarations, RegisterDeclaredCommandDeclarations).
 func declaredSelector(c *rpc.CommandDecl) DefaultSelector {
 	if len(c.DefaultSelectorChoices) > 0 {
 		choices := make([]SelectorChoice, 0, len(c.DefaultSelectorChoices))
@@ -284,8 +297,10 @@ func RedirectEntriesFromDecls(decls []rpc.RedirectEntryDecl) []RedirectEntry {
 // panicking: a redirect ValidateLeftoverRedirect refuses (judged for every
 // command before anything is recorded), a command whose parent registers a
 // view named like its last word (the view is unreachable but through the
-// pipe), and a selector or a redirect a path already holds with another value.
-// Nothing survives a refusal: the first error withdraws what this call wrote.
+// pipe), and a selector or a redirect a path already holds with another value,
+// or with an equal one another plugin declared. A command that declares no
+// selector or no redirect stores none. Nothing survives a refusal: the first
+// error withdraws what this call wrote.
 //
 // The caller MUST serialize two owners' registrations, as plugin startup does
 // (startupRegistrationMu), and MUST call UnregisterPluginCommandDeclarations
@@ -302,9 +317,13 @@ func RegisterPluginCommandDeclarations(owner string, declared []PluginCommandDec
 			UnregisterPluginCommandDeclarations(owner)
 			return refusal
 		}
-		if err := defaultSelectorRegistry.declareFor(owner, declaration.Command, declaration.DefaultSelector); err != nil {
-			UnregisterPluginCommandDeclarations(owner)
-			return err
+		// A selector is read by exact path and never inherited, so a command
+		// that declares none needs no floor: it stores nothing.
+		if declaration.DefaultSelector.kind != selectorUnspecified {
+			if err := defaultSelectorRegistry.declareFor(owner, declaration.Command, declaration.DefaultSelector); err != nil {
+				UnregisterPluginCommandDeclarations(owner)
+				return err
+			}
 		}
 		if len(declaration.LeftoverRedirect) == 0 {
 			continue
@@ -313,6 +332,53 @@ func RegisterPluginCommandDeclarations(owner string, declared []PluginCommandDec
 		if err := leftoverRedirectRegistry.declareFor(owner, declaration.Command, redirect); err != nil {
 			UnregisterPluginCommandDeclarations(owner)
 			return err
+		}
+	}
+	return nil
+}
+
+// RegisterDeclaredCommandDeclarations records, from init(), the default
+// selectors and leftover-word redirects a compiled-in plugin's own command
+// declarations name: the commandDecls() list the plugin also sends at Stage 1,
+// converted by the one conversion Stage 1 uses
+// (PluginCommandDeclarationsFromDecls). It is the init() sibling of
+// RegisterPluginCommandDeclarations, as RegisterDeclaredShapes is of
+// RegisterPluginShapes and RegisterDeclaredPipes of RegisterPluginPipeFilters.
+//
+// It stores through declare, as RegisterDefaultSelector and
+// RegisterLeftoverRedirect do, so the plugin's Stage 1 restatement is the
+// equal value declareFor accepts with no record under the plugin's name, and
+// UnregisterPluginCommandDeclarations on the plugin's stop or rollback leaves
+// this declaration in place. A command that declares no selector stores none.
+//
+// The command paths themselves are not recorded here: the dispatcher records
+// every command it serves (RegisterCommandPath), the builtin proxies of the
+// plugin's commands included, once every init() has declared its views.
+//
+// A malformed selector or redirect is refused before anything is stored. Only
+// a Ze defect reaches that error, so the caller panics on it; two packages
+// declaring two different values for one path panic with BUG in declare.
+func RegisterDeclaredCommandDeclarations(commands []rpc.CommandDecl) error {
+	declared := PluginCommandDeclarationsFromDecls(commands)
+	for i := range declared {
+		if err := ValidateLeftoverRedirect(declared[i].LeftoverRedirect); err != nil {
+			return err
+		}
+		if declared[i].DefaultSelector.kind == selectorUnspecified {
+			continue
+		}
+		if refusal := selectorRefusal(declared[i].DefaultSelector); refusal != "" {
+			return errors.New(declared[i].Command + ": " + refusal)
+		}
+	}
+	for i := range declared {
+		declaration := &declared[i]
+		paths := []string{declaration.Command}
+		if declaration.DefaultSelector.kind != selectorUnspecified {
+			defaultSelectorRegistry.declare(paths, declaration.DefaultSelector)
+		}
+		if len(declaration.LeftoverRedirect) > 0 {
+			leftoverRedirectRegistry.declare(paths, slices.Clone(declaration.LeftoverRedirect))
 		}
 	}
 	return nil

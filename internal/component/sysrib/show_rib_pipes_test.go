@@ -19,9 +19,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// registerSysRIBDeclarations records what the system RIB declares at Stage 1
+// registerSysRIBDeclarations restates what the system RIB declares at Stage 1
 // (commandDecls, pipeDecls) as plugin startup records it, after the same
-// validation Stage 1 runs, and takes it back when the test ends.
+// validation Stage 1 runs, and takes it back when the test ends. init()
+// recorded the same declarations already (RegisterDeclaredPipes,
+// RegisterDeclaredCommandDeclarations), so each test that calls it also
+// proves the Stage 1 restatement is accepted as no duplicate, and that taking
+// it back leaves init()'s declarations for the next test.
 func registerSysRIBDeclarations(t *testing.T) {
 	t.Helper()
 	commands := commandDecls()
@@ -86,12 +90,17 @@ func TestShowRibDefaultSelectorRegistered(t *testing.T) {
 	assert.Equal(t, []string{ribrows.KeyLongestMatch, ribrows.KeyExact, ribrows.KeyPrefix, ribrows.KeyProtocol}, selector.Keys())
 
 	for input, want := range map[string]string{
-		"show rib 10.1.1.1":                                 "show rib | limit longest-match 10.1.1.1",
-		"show rib 2001:db8::1":                              "show rib | limit longest-match 2001:db8::1",
-		"show rib 10.0.0.0/24":                              "show rib | limit exact 10.0.0.0/24",
-		"show rib 10.0.":                                    "show rib | limit prefix 10.0.",
-		"show rib 2001:db8:":                                "show rib | limit prefix 2001:db8:",
-		"show rib " + selectorTestProtocol:                  "show rib | limit protocol " + selectorTestProtocol,
+		"show rib 10.1.1.1":                "show rib | limit longest-match 10.1.1.1",
+		"show rib 2001:db8::1":             "show rib | limit longest-match 2001:db8::1",
+		"show rib 10.0.0.0/24":             "show rib | limit exact 10.0.0.0/24",
+		"show rib 10.0.":                   "show rib | limit prefix 10.0.",
+		"show rib 2001:db8:":               "show rib | limit prefix 2001:db8:",
+		"show rib 10.0":                    "show rib | limit prefix 10.0",
+		"show rib 10":                      "show rib | limit prefix 10",
+		"show rib 10.0.0.0/2":              "show rib | limit prefix 10.0.0.0/2",
+		"show rib FE80:":                   "show rib | limit prefix fe80:",
+		"show rib 2001:db8::/32":           "show rib | limit exact 2001:db8::/32",
+		"show rib " + selectorTestProtocol: "show rib | limit protocol " + selectorTestProtocol,
 		"show rib | limit protocol " + selectorTestProtocol: "show rib | limit protocol " + selectorTestProtocol,
 	} {
 		got, err := command.CanonicalLine(input)
@@ -111,6 +120,25 @@ func TestShowRibDefaultSelectorRegistered(t *testing.T) {
 			"%q: the fix is the address form: %s", input, refusal.Fix())
 		assert.NotContains(t, refusal.Fix(), word, "%q: a word no choice took is not copied into the fix", input)
 	}
+}
+
+// TestShowRibChildWinsItsWord proves the word of a registered child command
+// of show rib is that child, never the value of show rib's default selector:
+// `show rib rpf` reads as the child command, unchanged.
+//
+// VALIDATES: the child-first order of the 2026-12-09 rows of
+// docs/architecture/api/commands.md on show rib, which `show bgp rib rpf`
+// held before spec-show-rib-4-bgp-commands deleted it.
+// PREVENTS: show rib's selector shadowing its child command, rewriting
+// `show rib rpf` into a `| limit` stage.
+func TestShowRibChildWinsItsWord(t *testing.T) {
+	registerSysRIBDeclarations(t)
+	require.NoError(t, command.RegisterCommandPath(cmdShowRIB))
+	require.NoError(t, command.RegisterCommandPath(cmdShowRIBRPF))
+
+	canonical, err := command.CanonicalLine(cmdShowRIBRPF)
+	require.NoError(t, err)
+	assert.Equal(t, "show rib rpf", canonical)
 }
 
 // TestShowRibFamilyKeyCanonical proves show rib's `| limit family` key is

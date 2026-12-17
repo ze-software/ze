@@ -123,15 +123,14 @@ func prepareCanonicalDocumentPipes(input, sessionFormat string, saveAllowed bool
 	if err != nil {
 		return plan, err.Error()
 	}
-	plan.style = tableStyleForCommand(plan.command)
 	part := partitionPipeChain(plan.command, plan.ops)
-	plan.style = applyRenderOptions(plan.style, opts, part.renderDepth).forView(part.view)
+	plan.style = applyRenderOptions(part.renderStyle(), opts, part.renderDepth)
 	plan.command, plan.declared, plan.ops, plan.meta = part.command, part.declared, part.residual, part.meta
-	if problem := validatePipesForSurfaceAfterReplace(plan.command, plan.ops, pipeSurfaceOneShot, saveAllowed, part.answerReplaced); problem != "" {
+	if problem := validatePipesForSurfaceAfterReplace(part.renderCommand(), plan.ops, pipeSurfaceOneShot, saveAllowed, part.answerReplaced); problem != "" {
 		return plan, problem
 	}
 	if !hasFormatOp(plan.ops) {
-		plan.ops = append(plan.ops, pipeOp{kind: defaultFormatFor(plan.command, sessionFormat)})
+		plan.ops = append(plan.ops, pipeOp{kind: defaultFormatFor(part.renderCommand(), sessionFormat)})
 	}
 	return plan, ""
 }

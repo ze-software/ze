@@ -67,8 +67,9 @@ type ValueKind struct {
 	Noun string
 	// Plural names the values the kind enumerates (`address families`).
 	Plural string
-	// Example is a value the check accepts, the one every refusal's fix
-	// carries in place of the refused value.
+	// Example is a value the check accepts, the one a refusal's fix carries in
+	// place of the refused value when Nearest names no value the check
+	// accepts (KindExample, refusedValueFix).
 	Example string
 	// Form is the sentence a refusal's why gives for a kind with no
 	// enumeration, stating the form a value takes. Required when Enumerate is
@@ -93,6 +94,16 @@ type ValueKind struct {
 	// other key and needs no other sentence. Nil for a kind none of whose
 	// values belongs elsewhere. It MUST be bounded and safe for concurrent use.
 	Belongs func(value string) (key, why string)
+	// Nearest answers, for a value Check answered unknown, the value the kind
+	// accepts that the operator most likely meant (`ipv6/unicast` for `ipv6`
+	// typed as an address family), or "" when no value is clearly meant. The
+	// refusal's fix then carries that value in place of the kind's Example,
+	// so the fix is the line the operator meant to type; the value itself
+	// stays refused. It is asked only about a value of the kind's form: a
+	// malformed value is never echoed, so no fix is derived from it. Check
+	// judges its answer before a fix carries it. Nil for a kind with no such
+	// mapping. It MUST be bounded and safe for concurrent use.
+	Nearest func(value string) string
 }
 
 // valueKinds holds every registered kind by name. Safe for concurrent use.
@@ -195,8 +206,9 @@ const (
 // <noun> in | <operation> <key>` for a value of the wrong form, which is not
 // echoed, and for an empty value whatever the verdict; the why is the reason
 // the kind's check gave, else the kind's sorted enumeration or its form
-// sentence; the fix is fixHead, then the operation, the key and the kind's
-// example.
+// sentence; the fix is fixHead, then the operation, the key and the value
+// refusedValueFix answers: the accepted value the kind's Nearest names for the
+// refused one, else the kind's example.
 //
 // It judges a line that selects no protocol provider; judgeKeyValue judges
 // one of a line that does, by the operation set that line reads.
@@ -211,7 +223,11 @@ func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyV
 // (operationsForProtocol): a key a selected provider adds is judged by the
 // kind that provider declared, and a `| limit family` value the key's kind
 // accepts is refused when the provider's supported families do not hold it
-// (lineOperations.familyRefusal).
+// (lineOperations.familyRefusal). Every fix of a refusal starts with fixHead
+// as a fix starts on line (fixLineHead), so on a line that selects a provider
+// it types that provider's line: `show rib bgp | limit exact 10.0.0.1/8`,
+// read as `show rib | limit protocol bgp | limit exact 10.0.0.1/8`, is fixed
+// as `show rib bgp | limit exact 192.0.2.0/24`.
 func judgeKeyValue(line *lineOperations, command, fixHead, operation, key, value string) (string, KeyValueVerdict, *opererr.Error) {
 	key = strings.ToLower(key)
 	filter, declared := line.keyedFilter(operation, key)
@@ -224,7 +240,7 @@ func judgeKeyValue(line *lineOperations, command, fixHead, operation, key, value
 	}
 	kind, registered := LookupValueKind(kindName)
 	if !registered {
-		return "", KeyValueRefused, missingKindRefusal(command, fixHead, filter.Name, key, kindName)
+		return "", KeyValueRefused, missingKindRefusal(command, line.fixLineHead(fixHead), filter.Name, key, kindName)
 	}
 	canonical, verdict, reason := kind.Check(value)
 	if verdict == ValueAccepted {
@@ -233,8 +249,10 @@ func judgeKeyValue(line *lineOperations, command, fixHead, operation, key, value
 		}
 		return canonical, KeyValueAccepted, nil
 	}
-	refusal := kindRefusal(kind, verdict, reason, fixHead, filter.Name, key, value)
-	if moved := misplacedRefusal(kind, &filter, fixHead, key, value, refusal); moved != nil {
+	fixValue := line.refusedValueFix(kind, verdict, fixHead, key, value)
+	head := line.fixLineHead(fixHead)
+	refusal := kindRefusal(kind, verdict, reason, head, filter.Name, key, value, fixValue)
+	if moved := misplacedRefusal(kind, &filter, head, key, value, refusal); moved != nil {
 		return "", KeyValueRefused, moved
 	}
 	return "", KeyValueRefused, refusal
@@ -261,8 +279,10 @@ func (l *lineOperations) keyedFilter(operation, key string) (filter PipeFilter, 
 // judgeMissingKeyValue answers the refusal of `| <operation> <key>` typed
 // with no value after key, on line, the operation set the line reads: the
 // problem names the noun of the kind the command declares for key, the why is
-// what that kind takes (KindWhy), and the fix is fixHead, the operation, key
-// and the kind's example (KindExample), so it runs when pasted. A key whose
+// what that kind takes (KindWhy), and the fix is fixHead as a fix starts on
+// line (fixLineHead: the provider's line, `show rib bgp`, on a line that
+// selects one), the operation, key and the kind's example (KindExample), so
+// it runs when pasted. A key whose
 // kind no package in this build registers is refused as its value would be
 // (missingKindRefusal). An untyped key has no example to give: its why says
 // what the key takes, and its fix is the command's help (commandHelpFix). It
@@ -284,12 +304,13 @@ func judgeMissingKeyValue(line *lineOperations, command, fixHead, operation, key
 			Str(" bytes, quoted when it holds a space")
 		return opererr.New(problem.String(), why.String(), commandHelpFix(command))
 	}
+	head := line.fixLineHead(fixHead)
 	kind, registered := LookupValueKind(kindName)
 	if !registered {
-		return missingKindRefusal(command, fixHead, filter.Name, key, kindName)
+		return missingKindRefusal(command, head, filter.Name, key, kindName)
 	}
 	problem.Str("missing ").Str(kind.Noun).Str(" in | ").Str(filter.Name).Byte(' ').Str(key)
-	fix.Str(fixHead).Str(" | ").Str(filter.Name).Byte(' ').Str(key).Byte(' ').Str(KindExample(kind))
+	fix.Str(head).Str(" | ").Str(filter.Name).Byte(' ').Str(key).Byte(' ').Str(KindExample(kind))
 	return opererr.New(problem.String(), KindWhy(kind), redact.Command(fix.String()))
 }
 
@@ -345,9 +366,51 @@ func missingKindRefusal(command, fixHead, operation, key, kindName string) *oper
 	return opererr.New(problem.String(), why.String(), redact.Command(fixHead))
 }
 
+// refusedValueFix answers the value the fix of a refused value carries, so the
+// fix is the line the operator meant to type: the accepted value the kind's
+// Nearest names for value (nearestAccepted), when the provider the line
+// selects answers it (familyRefusal), since a fix the line then refuses
+// fixes nothing; else the kind's example (KindExample). Every refusal of a
+// typed value reads it.
+func (l *lineOperations) refusedValueFix(kind ValueKind, verdict ValueVerdict, fixHead, key, value string) string {
+	nearest, found := nearestAccepted(kind, verdict, value)
+	if !found {
+		return KindExample(kind)
+	}
+	if l.familyRefusal(fixHead, key, nearest) != nil {
+		return KindExample(kind)
+	}
+	return nearest
+}
+
+// nearestAccepted answers the value kind.Nearest names for value, in the
+// canonical spelling the kind's check gives it, and true. It answers false
+// when the kind declares no Nearest, when the value is not of the kind's form
+// (only ValueUnknown is asked: a malformed value is never echoed, so no fix is
+// derived from it), when Nearest names no value, and when the check refuses
+// the value it names, so a fix never carries a value the kind refuses.
+func nearestAccepted(kind ValueKind, verdict ValueVerdict, value string) (string, bool) {
+	if kind.Nearest == nil {
+		return "", false
+	}
+	if verdict != ValueUnknown {
+		return "", false
+	}
+	nearest := kind.Nearest(value)
+	if nearest == "" {
+		return "", false
+	}
+	canonical, judged, _ := kind.Check(nearest)
+	if judged != ValueAccepted {
+		return "", false
+	}
+	return canonical, true
+}
+
 // kindRefusal words the refusal of a value its kind's check did not accept,
-// with the reason the check gave for it, or "".
-func kindRefusal(kind ValueKind, verdict ValueVerdict, reason, fixHead, operation, key, value string) *opererr.Error {
+// with the reason the check gave for it, or "". The fix types fixValue, the
+// value refusedValueFix answers for the refused one.
+func kindRefusal(kind ValueKind, verdict ValueVerdict, reason, fixHead, operation, key, value, fixValue string) *opererr.Error {
 	var problem textbuf.Buffer
 	switch verdict {
 	case ValueUnknown:
@@ -368,7 +431,7 @@ func kindRefusal(kind ValueKind, verdict ValueVerdict, reason, fixHead, operatio
 			Str(operation).Str(" ").Str(key)
 	}
 	var fix textbuf.Buffer
-	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(KindExample(kind))
+	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(fixValue)
 	return opererr.New(problem.String(), kindRefusalWhy(kind, verdict, reason), redact.Command(fix.String()))
 }
 
@@ -393,15 +456,18 @@ func kindRefusalWhy(kind ValueKind, verdict ValueVerdict, reason string) string 
 	return kind.Form
 }
 
-// KindExample answers the value a refusal's fix carries for kind, so the fix
-// runs when pasted: the kind's declared Example while its check accepts it;
-// else, for a kind whose values are state its check reads at run time (the
-// interface types of the interfaces present), the first value its enumeration
-// answers, sorted; else the declared Example, the one value left to show the
-// form. The declared Example wins whenever it is accepted, so a kind's fix
-// stays the value its owner chose (`ipv4/unicast` for an address family), and
-// an example the host does not hold (`device` on a host with no such
-// interface) is never offered as the fix.
+// KindExample answers the value a refusal's fix carries for kind when no typed
+// value names a nearer one (refusedValueFix), so the fix runs when pasted: the
+// fix for a key typed with no value, a leftover word's usage line, and the fix
+// for a refused value the kind's Nearest maps to nothing. It is the kind's
+// declared Example while its check accepts it; else, for a kind whose values
+// are state its check reads at run time (the interface types of the
+// interfaces present), the first value its enumeration answers, sorted; else
+// the declared Example, the one value left to show the form. The declared
+// Example wins whenever it is accepted, so a kind's fix stays the value its
+// owner chose (`ipv4/unicast` for an address family), and an example the host
+// does not hold (`device` on a host with no such interface) is never offered
+// as the fix.
 func KindExample(kind ValueKind) string {
 	if _, verdict, _ := kind.Check(kind.Example); verdict == ValueAccepted {
 		return kind.Example

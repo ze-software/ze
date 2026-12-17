@@ -136,15 +136,15 @@ func TestKindWhyEmptyEnumeration(t *testing.T) {
 func TestKindRefusalWhyMalformedGivesTheForm(t *testing.T) {
 	both := testColorKind()
 	both.Form = "A color selection is a comma-separated list of colors"
-	malformed := kindRefusal(both, ValueMalformed, "", "show widget", "limit", "color", "red,,green")
+	malformed := kindRefusal(both, ValueMalformed, "", "show widget", "limit", "color", "red,,green", KindExample(both))
 	if malformed.Why() != both.Form {
 		t.Errorf("malformed why %q, want the form", malformed.Why())
 	}
-	unknown := kindRefusal(both, ValueUnknown, "", "show widget", "limit", "color", "blue")
+	unknown := kindRefusal(both, ValueUnknown, "", "show widget", "limit", "color", "blue", KindExample(both))
 	if unknown.Why() != "Registered colors are green, red" {
 		t.Errorf("unknown why %q, want the enumeration", unknown.Why())
 	}
-	enumerated := kindRefusal(testColorKind(), ValueMalformed, "", "show widget", "limit", "color", "red,,green")
+	enumerated := kindRefusal(testColorKind(), ValueMalformed, "", "show widget", "limit", "color", "red,,green", KindExample(testColorKind()))
 	if enumerated.Why() != "Registered colors are green, red" {
 		t.Errorf("malformed why with no form %q, want the enumeration", enumerated.Why())
 	}

@@ -138,11 +138,28 @@ func init() {
 	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
 		panic("BUG: sysrib: answer shapes: " + err.Error())
 	}
+	// show rib's `| limit` keys, its views and its default selector are
+	// declared here too, from the same pipeDecls() and commandDecls() Stage 1
+	// sends, so a line that selects a protocol provider (`show rib | limit
+	// protocol bgp`, `show rib bgp`) reaches that provider whether or not this
+	// plugin has run: it starts after bgp-rib, and the RIB counts of show bgp
+	// are read through that line. The Stage 1 restatement is equal and records
+	// nothing under this plugin's name, so its stop or rollback leaves these in
+	// place.
+	if err := command.RegisterDeclaredPipes(commandDecls(), pipeDecls()); err != nil {
+		panic("BUG: sysrib: pipe operations: " + err.Error())
+	}
+	if err := command.RegisterDeclaredCommandDeclarations(commandDecls()); err != nil {
+		panic("BUG: sysrib: default selector: " + err.Error())
+	}
 	// show rib answers each registered protocol through the provider that
 	// protocol's plugin registers (`show rib | limit protocol <p>`, or the one
 	// word `show rib <p>`), its keys and views joining show rib's own
 	// (showRIBPipeDecls) on that line alone; the command names no protocol.
 	command.RegisterProviderCommand(cmdShowRIB)
+	// A provider answers its rows, and the counters of the envelope they go in
+	// are completed here, by the command that declares that envelope.
+	command.RegisterProviderAnswerFinisher(cmdShowRIB, showRIBFinisher{})
 	// show rib rpf and show rib nexthop are subjects of their own: neither
 	// inherits show rib's `| limit` keys, views, columns or address fields.
 	command.RegisterChildBoundary(cmdShowRIB)
@@ -297,14 +314,14 @@ func pipeDecls() []sdk.PipeDecl {
 // without starting an engine, and the runner sends it in the Stage 1
 // registration message, which a running daemon reads.
 func commandDecls() []sdk.CommandDecl {
+	nextHopColumns, nextHopAddressFields := nextHopRowKeys()
 	return []sdk.CommandDecl{
 		{
 			Name:  cmdShowRIB,
 			Shape: rpc.AnswerTypeTable,
 			// The core keys of every row of the routes envelope, in reading
-			// order (showRIBRow).
-			Columns: []string{columnPrefix, columnFamily, "protocol", "selected", columnNextHop, "interface",
-				columnDistance, "metric", "age", "table", "route-type", "hidden", "hidden-reason", "ecmp-paths"},
+			// order, read from the row itself (ribrows.Core).
+			Columns:       ribrows.CoreColumns(),
 			AddressFields: []string{columnPrefix, columnNextHop},
 			// One word after the command is an address, a prefix, the start of
 			// one, or a registered protocol; the dispatcher rewrites it into the
@@ -325,9 +342,10 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:  cmdShowRIBNexthop,
 			Shape: rpc.AnswerTypeTable,
-			// The columns of each row of the next-hops envelope (nextHopRow).
-			Columns:       []string{columnNextHop, "resolved", "direct-nh", "igp-metric", "dependents"},
-			AddressFields: []string{columnNextHop, "direct-nh", "dependents"},
+			// The keys of each row of the next-hops envelope, read from the
+			// row itself (nextHopRowKeys).
+			Columns:       nextHopColumns,
+			AddressFields: nextHopAddressFields,
 		},
 	}
 }

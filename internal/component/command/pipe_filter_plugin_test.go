@@ -90,6 +90,17 @@ func TestPluginOperationCollisionsRefused(t *testing.T) {
 			clash: PluginPipeFilter{Command: "show x", Filter: PipeFilter{Name: "top"}},
 			want:  []string{`"show x"`, "peer", `plugin "other"`, "top"},
 		},
+		{
+			// Only a compiled-in declaration's equal set is a restatement
+			// (RegisterDeclaredPipes); another plugin's equal set is its own.
+			name: "a path holding another plugin's equal set",
+			prepare: func(t *testing.T) {
+				require.NoError(t, RegisterPluginPipeFilters("other", []string{"show x"},
+					[]PluginPipeFilter{{Command: "show x", Filter: PipeFilter{Name: "peer", Argument: ArgText}}}))
+			},
+			clash: PluginPipeFilter{Command: "show x", Filter: PipeFilter{Name: "peer", Argument: ArgText}},
+			want:  []string{`"show x"`, "peer", `plugin "other"`},
+		},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -246,4 +257,26 @@ func TestPluginOperationWithdrawnRestoresThePath(t *testing.T) {
 	assert.False(t, found, "a path the plugin found undeclared is undeclared again")
 	_, found = pipeFilterRegistry.get("show q rows")
 	assert.False(t, found, "the derived barrier leaves with the plugin")
+}
+
+// TestPluginOperationBarrierOutlivesAnotherOwner proves the barrier derived for
+// a plugin's command stands when another plugin that declared the same path
+// leaves.
+//
+// VALIDATES: spec-show-rib-3-sysrib AC-21 for the derived pipe barriers.
+// PREVENTS: a plugin's stop letting the command of a plugin still running
+// inherit its parent's operations, which its answer cannot carry.
+func TestPluginOperationBarrierOutlivesAnotherOwner(t *testing.T) {
+	resetPluginOperationRegistries(t)
+	t.Cleanup(func() { UnregisterPluginPipeFilters("stays") })
+
+	rows := []PluginPipeFilter{{Command: "show q rows", Filter: PipeFilter{Name: "top"}}}
+	require.NoError(t, RegisterPluginPipeFilters("leaves", []string{"show q rows"}, rows))
+	parent := []PluginPipeFilter{{Command: "show q", Filter: PipeFilter{Name: "peer", Argument: ArgText}}}
+	require.NoError(t, RegisterPluginPipeFilters("stays", []string{"show q", "show q rows"}, parent))
+
+	UnregisterPluginPipeFilters("leaves")
+	assert.Nil(t, PipeFiltersForCommand("show q rows"), "show q rows inherits show q's operations")
+	assert.Equal(t, "stays", pipeFilterRegistry.ownerOf("show q rows"))
+	assert.Len(t, PipeFiltersForCommand("show q"), 1)
 }

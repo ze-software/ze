@@ -93,6 +93,12 @@ type Records struct {
 	// yields what the underlying walk yields the second time, which for a live
 	// registry is a different answer.
 	Rows iter.Seq[Record]
+
+	// Scalars, when set, answers the keys the envelope carries beside the
+	// rows, such as a counter of them. It is called once, after Rows has ended,
+	// so it can state what only the whole walk knows. Nil is an answer that
+	// carries none.
+	Scalars func() []rpc.EnvelopeScalar
 }
 
 // WriteAnswer writes r to w as the answer sequence for the request under id:
@@ -120,18 +126,25 @@ type Records struct {
 // An answer naming rpc.AnswerErrorsKey is refused before its first line.
 func (r Records) WriteAnswer(w io.Writer, id uint64, message string) error {
 	head := rpc.AnswerTail{Message: message, Key: r.Key, Fields: r.Fields}
-	return rpc.WriteRecordAnswer(w, id, head, r.Rows)
+	if r.Scalars == nil {
+		return rpc.WriteRecordAnswer(w, id, head, r.Rows)
+	}
+	return rpc.WriteRecordAnswerFinal(w, id, head, r.Rows, func() rpc.AnswerTail {
+		return rpc.AnswerTail{Message: message, Scalars: r.Scalars()}
+	})
 }
 
 // MarshalJSON renders the walk as the single document a buffered consumer
-// reads: the rows the command produced, in walk order, under Key, and the rows
-// it rejected under rpc.AnswerErrorsKey beside them.
+// reads: the rows the command produced, in walk order, under Key, the rows it
+// rejected under rpc.AnswerErrorsKey beside them, and the envelope's scalars
+// after both.
 //
 // It is the buffered half of this type, and it exists because not every
 // transport carries a line for each record. An in-process caller reached over
 // the direct bridge takes one marshaled value, and a handler that answers with
 // a walk must reach it as the same document the record path collapses to. The
-// collapse is rpc.CollapseRecords, the one both ends of the connection use.
+// collapse is rpc.CollapseRecordsScalars, the one both ends of the connection
+// use.
 //
 // Rows is walked ONCE, here or by WriteAnswer, never by both: a second range
 // over a live registry yields a different answer, which is why Rows states the
@@ -148,5 +161,5 @@ func (r Records) WriteAnswer(w io.Writer, id uint64, message string) error {
 // A record carrying neither an item nor a fault is refused by name
 // (rpc.ErrEmptyAnswerRecord) rather than read as a row that carries nothing.
 func (r Records) MarshalJSON() ([]byte, error) {
-	return rpc.CollapseRecords(r.Key, r.Fields, rpc.HeldRecords(r.Rows))
+	return rpc.CollapseRecordsScalars(r.Key, r.Fields, rpc.HeldRecords(r.Rows), r.Scalars)
 }

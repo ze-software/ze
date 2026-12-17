@@ -79,28 +79,46 @@ type PipeOperationEntry struct {
 // `show command help` answers and what the completer offers.
 //
 // A reader that starts no daemon reads DeclaredForCommand and passes it to
-// PipeOperations instead, because only that join sees a compiled-in plugin's
-// registration.
-//
-// On a command its owner opened to protocol providers, the command's own
-// operations are followed by each provider's, grouped under its protocol,
-// protocols sorted (providerOperationEntries): a line reaches those only by
-// selecting the protocol, so the completer reads pipeOperationsForLine.
+// PublishedPipeOperations instead, because only that join sees a compiled-in
+// plugin's registration.
 //
 // Safe for concurrent use: every registry it reads takes its own lock.
 func PipeOperationsForCommand(command string) []PipeOperationEntry {
-	entries := PipeOperations(declaredOperationsFor(command, PipeFiltersForCommand(command)))
-	return append(entries, providerOperationEntries(command)...)
+	return PublishedPipeOperations(command, declaredOperationsFor(command, PipeFiltersForCommand(command)))
+}
+
+// PublishedPipeOperations answers what may follow a pipe on command, which
+// declares what declared holds: the command's own list (PipeOperations), then,
+// on a command its owner opened to protocol providers, each provider's
+// operations grouped under its protocol, protocols sorted
+// (providerOperationEntries). A line reaches a provider's operations only by
+// selecting its protocol, so the completer reads pipeOperationsForLine.
+//
+// It is the one producer of the published `pipe-operations` list:
+// `show command help` reads it through PipeOperationsForCommand, and
+// `ze help command '|' json` and the le catalogs pass it the declaration they
+// resolved (DeclaredForCommand). A surface that publishes PipeOperations alone
+// drops every provider's operations.
+//
+// Safe for concurrent use: every registry it reads takes its own lock.
+func PublishedPipeOperations(command string, declared Declared) []PipeOperationEntry {
+	return append(PipeOperations(declared), providerOperationEntries(command)...)
 }
 
 // pipeOperationsForLine answers what may follow a pipe on a line of command
 // that reads line (readLineOperations): the generics, then the command's own
 // operations merged with those of the provider the line selects. Tab reads it,
-// so it never offers an operation the partition refuses on that line.
+// so it never offers an operation the partition refuses on that line. The
+// generics are those render's shape and address fields admit, render being
+// the command whose declarations describe the line's answer
+// (pipePartition.renderCommand), as the admission of the chain reads them;
+// the aliases stay the typed command's, which the chain expands them by.
 //
 // Safe for concurrent use.
-func pipeOperationsForLine(command string, line *lineOperations) []PipeOperationEntry {
-	return PipeOperations(declaredOperationsFor(command, line.filters()))
+func pipeOperationsForLine(command, render string, line *lineOperations) []PipeOperationEntry {
+	declared := declaredOperationsFor(render, line.filters())
+	declared.Aliases = AliasesForCommand(command)
+	return PipeOperations(declared)
 }
 
 // declaredOperationsFor answers what command declares, with operations as its
@@ -117,10 +135,12 @@ func declaredOperationsFor(command string, operations []PipeFilter) Declared {
 }
 
 // PipeOperations answers what may follow a pipe on a command that declares
-// what declared holds: the generics the chain validator admits for it, in
-// catalog order, each declared override in its generic's place, then the
-// command's own operations and its aliases, in the order declared holds them
-// (sorted by name, as both producers of a Declared answer them).
+// what declared holds, its protocol providers aside: the generics the chain
+// validator admits for it, in catalog order, each declared override in its
+// generic's place, then the command's own operations and its aliases, in the
+// order declared holds them (sorted by name, as both producers of a Declared
+// answer them). A surface that publishes a command's list reads
+// PublishedPipeOperations, which adds the providers' operations to this one.
 //
 // The availability of a generic is the chain validator's rule
 // (validatePipesForSurface), stated per operator, so a listed generic is one

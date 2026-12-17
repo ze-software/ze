@@ -924,6 +924,9 @@ func operationWordRefusal(path string, head, tail []string, claimed []bool) *ope
 	if len(tail) < 2 {
 		return nil
 	}
+	if refusal, selected := providerOperationWordRefusal(path, head, tail, claimed); selected {
+		return refusal
+	}
 	declared, found := lookupPipeFilters(path)
 	// refuse-by-default: guards judgeTail -- a command that declares no pipe operation has none an operator could type as an argument.
 	if !found {
@@ -943,10 +946,73 @@ func operationWordRefusal(path string, head, tail []string, claimed []bool) *ope
 	return nil
 }
 
+// providerOperationWordRefusal is operationWordRefusal on a line whose first
+// word after path selects a protocol provider and that holds two or more
+// words after it (`show rib bgp best status`): a word is an operation typed as
+// an argument when it is one of the line's merged set (operationsForProtocol),
+// the command's own operations and the provider's views, because the
+// protocol word names no command, so no lookup by the typed words finds the
+// provider's views. One word after the protocol is the leftover-word
+// redirect's to judge (providerLeftover), and selected is false on every
+// other line, which operationWordRefusal judges by the command's own set.
+func providerOperationWordRefusal(path string, head, tail []string, claimed []bool) (refusal *opererr.Error, selected bool) {
+	if len(tail) < 3 {
+		return nil, false
+	}
+	if claimed[0] {
+		return nil, false
+	}
+	// refuse-by-default: guards operationWordRefusal -- on a command no owner opened to providers no word selects a protocol, and the command's own set judges the line.
+	if !isProviderPath(path) {
+		return nil, false
+	}
+	protocol, typed := typedProtocol(path, tail[0])
+	if !typed {
+		return nil, false
+	}
+	operations := operationsForProtocol(path, protocol)
+	if !operations.selected {
+		return nil, false
+	}
+	for i := 1; i < len(tail); i++ {
+		if claimed[i] {
+			continue
+		}
+		if operationTypedAt(operations.set, tail, i) {
+			return providerOperationRefusal(path, protocol, head, tail, i, operations.set), true
+		}
+	}
+	return nil, true
+}
+
 // pipeOperationRefusal words the refusal of tail[first], an operation of path
-// typed as an argument. The fix starts with the command as typed (head), so a
-// selector value inside the path stays where the operator put it.
+// typed as an argument, on a line that selects no protocol provider: one word
+// alone after path runs as its view (isViewOf), so the why says so.
 func pipeOperationRefusal(path string, head, tail []string, first int, set pipeFilterSet) *opererr.Error {
+	var why textbuf.Buffer
+	why.Str(path).Str(" runs its own pipe operations, which are typed after a pipe; one word alone runs as its view")
+	return operationArgumentRefusal(path, why.String(), head, tail, first, set)
+}
+
+// providerOperationRefusal words the refusal of tail[first], an operation of
+// the line that selects protocol on path, typed as an argument. The operation
+// belongs to that line's merged set, so the refusal names the provider's line
+// (providerLine, `show rib bgp`) as its owner, never path, whose own set may
+// not hold it. Its why names no view run by one word: one word after
+// `<command> <p>` is the second word after the command, which is never run
+// (providerWordRefusal).
+func providerOperationRefusal(path, protocol string, head, tail []string, first int, set pipeFilterSet) *opererr.Error {
+	subject := providerLine(path, protocol)
+	var why textbuf.Buffer
+	why.Str(subject).Str(" runs its own pipe operations, which are typed after a pipe")
+	return operationArgumentRefusal(subject, why.String(), head, tail, first, set)
+}
+
+// operationArgumentRefusal words the refusal of tail[first], an operation of
+// subject typed as an argument, with why as its reason. The fix starts with
+// the command as typed (head), so a selector value inside the path stays where
+// the operator put it.
+func operationArgumentRefusal(subject, why string, head, tail []string, first int, set pipeFilterSet) *opererr.Error {
 	var fix textbuf.Buffer
 	writeLineWords(&fix, head)
 	for i, word := range tail {
@@ -958,12 +1024,11 @@ func pipeOperationRefusal(path string, head, tail []string, first int, set pipeF
 		fix.Byte(' ')
 		WriteInvocationValue(&fix, word)
 	}
-	var problem, why textbuf.Buffer
-	problem.Str(echoValue(tail[first])).Str(" is a pipe operation of ").Str(path).Str(", not an argument")
-	why.Str(path).Str(" runs its own pipe operations, which are typed after a pipe; one word alone runs as its view")
+	var problem textbuf.Buffer
+	problem.Str(echoValue(tail[first])).Str(" is a pipe operation of ").Str(subject).Str(", not an argument")
 	// The fix repeats the operator's arguments, so a secret among them is
 	// masked as every echo of a line is (redact.Command).
-	return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
+	return opererr.New(problem.String(), why, redact.Command(fix.String()))
 }
 
 // pipeOperationWordAt reports whether args[at] is typed where it is a pipe
@@ -976,12 +1041,8 @@ func pipeOperationRefusal(path string, head, tail []string, first int, set pipeF
 // partition would take it. Past a child boundary those words name another
 // subject, which declares nothing of the parent's: in `show bgp peer history`
 // the word `peer` sits below the boundary of `show bgp`, and the fix
-// `show bgp peer | history` would name an operation nobody runs.
-//
-// An operation that takes no argument and is followed by a word that is not
-// an operation is not an operation typed as an argument: its pipe form would
-// hand that word to an operation that takes none, so the leftover-word
-// refusal answers the line.
+// `show bgp peer | history` would name an operation nobody runs. The word is
+// then judged against those operations (operationTypedAt).
 func pipeOperationWordAt(declared pipeFilterSet, head, args []string, at int) (pipeFilterSet, bool) {
 	name := strings.ToLower(args[at])
 	if _, candidate := declared.byName[name]; !candidate {
@@ -994,14 +1055,26 @@ func pipeOperationWordAt(declared pipeFilterSet, head, args []string, at int) (p
 	if !found {
 		return pipeFilterSet{}, false
 	}
-	op, operation := scoped.byName[name]
-	if !operation {
+	if !operationTypedAt(scoped, args, at) {
 		return pipeFilterSet{}, false
+	}
+	return scoped, true
+}
+
+// operationTypedAt reports whether args[at] is typed where it is one of the
+// operations of set. An operation that takes no argument and is followed by a
+// word that is not an operation is not an operation typed as an argument: its
+// pipe form would hand that word to an operation that takes none, so the
+// leftover-word refusal answers the line.
+func operationTypedAt(set pipeFilterSet, args []string, at int) bool {
+	op, operation := set.byName[strings.ToLower(args[at])]
+	if !operation {
+		return false
 	}
 	if op.Argument == ArgNone {
 		if at+1 < len(args) {
-			if _, nextIsOp := scoped.byName[strings.ToLower(args[at+1])]; !nextIsOp {
-				return pipeFilterSet{}, false
+			if _, nextIsOp := set.byName[strings.ToLower(args[at+1])]; !nextIsOp {
+				return false
 			}
 		}
 	}
@@ -1012,13 +1085,13 @@ func pipeOperationWordAt(declared pipeFilterSet, head, args []string, at int) (p
 		// operation typed as an argument and the leftover-word refusal, whose
 		// fix the command does run, answers the line.
 		if at+2 >= len(args) {
-			return pipeFilterSet{}, false
+			return false
 		}
 		if !slices.Contains(op.Keys, strings.ToLower(args[at+1])) {
-			return pipeFilterSet{}, false
+			return false
 		}
 	}
-	return scoped, true
+	return true
 }
 
 // leftoverWords splits tail into the words the command's grammar takes (kept,
@@ -1150,7 +1223,7 @@ func choiceStage(path string, choices []SelectorChoice, word string) (stage []st
 // the reason its check gave, else what the kind expects) and, for a command
 // with no default selector, names its views (commandViews), so the operator
 // who typed a section as a word learns the ones that exist; the fix is the
-// command as typed (head, as pipeOperationRefusal writes it, so a selector
+// command as typed (head, as operationArgumentRefusal writes it, so a selector
 // value typed inside the path stays where the operator put it: `request peer
 // edge1 pause`) with the words its grammar took and usage for missing required
 // keywords, followed by the suggested pipe where one applies. When exactly

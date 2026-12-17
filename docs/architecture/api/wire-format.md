@@ -86,7 +86,7 @@ fake from ever taking a real subsystem's prefix, and every other package under
 | `ze-plugin:system-daemon-status` | `ze-system-cmd` node, documented by `ze-system-api` | Command method |
 | `ze-plugin:system-version-software` | `ze-system-cmd` node, documented by `ze-system-api` | Command method |
 | `ze-plugin:system-command-list` | `ze-system-cmd` node, documented by `ze-system-api` | Command method |
-| `ze-bgp:rib-routes` | `ze-rib-cmd` node, documented by `ze-rib-api` show | Command method |
+| `ze-bgp:rib-query-routes` | `ze-rib-cmd` node, documented by `ze-rib-api` query-routes | Command method |
 | `ze-plugin:session-ready` | `ze-plugin-cmd` node, documented by `ze-plugin-api` | Command method |
 | `ze-plugin-engine:subscribe-events` | `ze:method` on the `ze-plugin-engine` rpc | Plugin SDK RPC |
 
@@ -94,7 +94,7 @@ fake from ever taking a real subsystem's prefix, and every other package under
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- peer-list -->
 <!-- source: internal/component/cmd/subscribe/yang/ze-cli-subscribe-cmd.yang -- request subscribe -->
 <!-- source: internal/core/ipc/yang/ze-system-api.yang -- daemon-status, version-software, command-list -->
-<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib-api.yang -- show -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib-api.yang -- query-routes -->
 <!-- source: internal/core/ipc/yang/ze-plugin-api.yang -- session-ready -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- subscribe-events -->
 
@@ -160,7 +160,7 @@ positional rather than JSON and carry no key name:
 +----------------- correlation id 42
 ```
 
-Five words say what a line IS, and each is three bytes closed by a space, so a
+Seven words say what a line IS, and each is three bytes closed by a space, so a
 reader takes the four bytes as one load rather than searching for a separator.
 
 | Word | The line is |
@@ -170,6 +170,7 @@ reader takes the four bytes as one load rather than searching for a separator.
 | `bad` | one record the command rejected. The walk goes on |
 | `end` | the terminator, which ends the answer |
 | `wrn` | the terminator of a command that completed and states a warning |
+| `sum` | the terminator of a streamed answer that states scalars beside its rows, such as a count of them |
 | `nay` | the whole answer to a command text naming no command |
 
 Three more words say how the records read, and the head carries one of them:

@@ -96,12 +96,12 @@ expect=stdout:contains="routes":[]
 expect=stdout:contains="routes-l2":0
 
 # AC-3: the short and hyphen forms are refused by the family key's kind before
-# dispatch; the fix types a canonical IS-IS family.
+# dispatch; the fix types ipv6/unicast, the family each form means.
 cmd=foreground:seq=7:exec=ze cli -c "show rib isis | limit family ipv6":exit=1
-expect=stderr:pattern=fix: show rib.*\| limit family ipv[46]/unicast
+expect=stderr:pattern=fix: show rib.*\| limit family ipv6/unicast
 reject=stdout:contains="routes"
 cmd=foreground:seq=8:exec=ze cli -c "show rib isis | limit family ipv6-unicast":exit=1
-expect=stderr:pattern=fix: show rib.*\| limit family ipv[46]/unicast
+expect=stderr:pattern=fix: show rib.*\| limit family ipv6/unicast
 reject=stdout:contains="routes"
 
 # AC-3: a registered family IS-IS does not compute routes for is refused with

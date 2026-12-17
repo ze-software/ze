@@ -105,7 +105,7 @@ func ReadStreamLineWith(input string, rendering StreamRendering, resolve Command
 	line := StreamLine{
 		text:  read.text,
 		words: read.words,
-		style: tableStyleForWords(read.words).forView(read.part.view),
+		style: read.part.renderStyle(),
 		part:  read.part,
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
@@ -132,7 +132,7 @@ func streamAppliedOperations(part pipePartition, typed [][]string, rendering Str
 	case StreamRenderingUnspecified:
 		panic("BUG: ReadStreamLine called without a rendering")
 	}
-	if msg := validatePipesForSurfaceAfterReplace(part.command, residual, pipeSurfaceStream, false, part.answerReplaced); msg != "" {
+	if msg := validatePipesForSurfaceAfterReplace(part.renderCommand(), residual, pipeSurfaceStream, false, part.answerReplaced); msg != "" {
 		return nil, opererr.New("the live monitor pipe chain was refused", msg,
 			"remove the refused pipe and repeat the monitor command")
 	}
@@ -289,7 +289,10 @@ func PresentStreamSuffix(input string, defaultFn func(string) string) (format fu
 	}
 	start := len(typed) - presentationSuffixLength(typed)
 	suffix := chainPipeOps(typed[start:])
-	if msg := validatePipesForSurface(commandPart, suffix, pipeSurfaceStream, true); msg != "" {
+	// The suffix presents the answer of the command that renders the line: a
+	// provider's hidden command on a line that selects one (renderCommand).
+	part := partitionPipeChainWords(commandPart, scanned.tokens, expandPipeChainWords(scanned.tokens, chainPipeOps(typed)))
+	if msg := validatePipesForSurface(part.renderCommand(), suffix, pipeSurfaceStream, true); msg != "" {
 		return nil, nil, msg
 	}
 	saves, errMsg = openStreamSaves(savePathsInChain(suffix))
@@ -303,7 +306,7 @@ func PresentStreamSuffix(input string, defaultFn func(string) string) (format fu
 		}
 	}
 	if hasFormatOp(presented) {
-		style := tableStyleForCommand(commandPart)
+		style := tableStyleForCommand(part.renderCommand())
 		return func(rawJSON string) string {
 			result, pipeErr := applyPipesStyled(rawJSON, presented, nil, style)
 			if pipeErr != "" {

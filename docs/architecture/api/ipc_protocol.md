@@ -456,8 +456,9 @@ parses a payload to find out what it holds.
 | `bad` | one row the command rejected. The walk goes on |
 | `end` | ends the answer and carries its counts |
 | `wrn` | ends the answer of a command that completed and states a warning. Its fields are `end`'s |
+| `sum` | ends a streamed answer whose envelope carries scalars beside its rows: `end`'s fields, the warning lines and the scalars |
 | `nay` | the whole answer to a command text naming no command |
-<!-- source: pkg/plugin/rpc/message.go -- AnswerKindHead, AnswerKindRecord, AnswerKindFault, AnswerKindTerminator, AnswerKindWarning, AnswerKindNotUnderstood -->
+<!-- source: pkg/plugin/rpc/message.go -- AnswerKindHead, AnswerKindRecord, AnswerKindFault, AnswerKindTerminator, AnswerKindWarning, AnswerKindSummary, AnswerKindNotUnderstood -->
 
 **A three-letter word MUST be followed by a space, and MUST NOT be followed by
 the line terminator.** That holds for the kind token and for the head's item
@@ -550,8 +551,44 @@ encoding.
 | error record | `bad` | the row the command rejected, counted | between head and terminator |
 | terminator | `end` | records produced, rows rejected, message | last line for this id |
 | warning terminator | `wrn` | records produced, rows rejected, warning lines | last line for this id, in place of `end` |
+| summary terminator | `sum` | records produced, rows rejected, message, warning lines, envelope scalars | last line for this id, in place of `end` or `wrn` |
 | not understood | `nay` | error code, message | the only line for this id |
 <!-- source: pkg/plugin/rpc/message.go -- AppendAnswerHead, AppendAnswerItem, AppendAnswerFault, AppendAnswerTerminator, AppendAnswerWarning, AppendAnswerNotUnderstood -->
+<!-- source: pkg/plugin/rpc/envelope_scalars.go -- AppendAnswerSummary -->
+
+**An envelope can carry scalars beside its rows**: a counter of them, or another
+fact the producer knows only once the walk has ended. `Records.Scalars` answers
+them after the last row. A bounded answer carries each one in its document,
+after the rows and the rejected rows:
+`{"routes":[...],"routes-total":3,"routes-selected":null}`. A streamed answer
+carries them as one JSON object in the last field of its terminator, spelled
+`sum`, and a reader that collapses the records writes them beside the rows, so
+both answers are one document. A parsed `sum` line is a terminator, as a `wrn`
+line is, and `Answer.EnvelopeScalars` returns its scalars.
+
+```
+#7 sum 300 0 0: 0: 43:{"routes-total":300,"routes-selected":null}
+|  |   |   | |  |  |
+|  |   |   | |  |  +-- the scalars, one JSON object, behind its BYTE count
+|  |   |   | |  +----- warning lines, 0 BYTES, so the command stated no warning
+|  |   |   | +-------- message, 0 BYTES, so the walk stated none
+|  |   |   +---------- no row rejected
+|  |   +-------------- 300 records produced
+|  +------------------ kind sum: the terminator of an answer with scalars
++--------------------- correlation id 7
+```
+
+The kind is its own because the field count of a kind never varies, and an
+answer that states no scalar ends on `end` or `wrn` as it always did. The
+warning field is empty when the command states no warning and `2:[]` when it
+states one with no line. A scalar is a number, a string, a boolean or null under
+a lowercase, hyphen-connected key. One that names the rows' key, `errors`, or a
+key already stated is refused at the producer. Both encode and decode enforce at
+most `EnvelopeScalarsMax` (64) scalars per answer and at most
+`EnvelopeScalarKeyLenMax` (128) bytes per key.
+<!-- source: pkg/plugin/rpc/envelope_scalars.go -- EnvelopeScalar, EnvelopeScalarsMax, EnvelopeScalarKeyLenMax, CheckEnvelopeScalars, parseAnswerSummary, Answer.EnvelopeScalars -->
+<!-- source: pkg/plugin/rpc/collapse.go -- CollapseRecordsScalars -->
+<!-- source: pkg/plugin/records.go -- Records.Scalars -->
 
 EVERY value is counted, the record payload included, so a JSON value that holds
 `=` or a space needs no escaping and a reader never looks for the newline to
@@ -690,8 +727,9 @@ against the SDK of the same Ze release.
 Every socket consumer reads `warning` where the in-process `DirectBridge` hands
 the same caller `warning`: the SDK's `DispatchCommand`, the engine reading a
 plugin's `execute-command` answer, and the SSH exec client. The ExaBGP bridge
-answers a `wrn` terminator `done`, as ExaBGP answers a route for a configured
-family it cannot send yet.
+answers a `wrn` terminator `done`, its warning lines included, as ExaBGP answers a
+route for a configured family it cannot send yet. It reads a `sum` terminator as
+it reads `end`: `done`, or the failure its message states.
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- answerValue -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- ExecuteCommandValue -->
 <!-- source: internal/component/cli/sshclient/answer.go -- readAnswerFrame -->
@@ -797,10 +835,12 @@ key rather than dropping them.
 | rows, no rejected row | `{"peers":[...]}`, or a bare `[...]` when the handler names no envelope. Unchanged |
 | rows and rejected rows | `{"peers":[...],"errors":[...]}` |
 | rejected rows, no envelope key | `{"data":[...],"errors":[...]}` |
+| rows and envelope scalars | `{"routes":[...],"routes-total":3}`, the scalars after the rows and the rejected rows |
+| envelope scalars, no envelope key | `{"data":[...],"routes-total":3}` |
 | the handler names its envelope `errors` | refused on both paths |
 <!-- source: internal/component/plugin/types.go -- Records.MarshalJSON -->
 <!-- source: pkg/plugin/records.go -- Records.MarshalJSON -->
-<!-- source: pkg/plugin/rpc/collapse.go -- CollapseRecords, AnswerErrorsKey, AnswerDefaultKey, ErrReservedEnvelopeKey -->
+<!-- source: pkg/plugin/rpc/collapse.go -- CollapseRecords, CollapseRecordsScalars, AnswerErrorsKey, AnswerDefaultKey, ErrReservedEnvelopeKey -->
 
 Collapsing a record walk into one document changes its representation, not its
 produced or refused counts. The value form of execute-command carries those
@@ -813,7 +853,8 @@ only refused rows and a completed walk containing zero rows.
 
 `errors` appears only when a row faulted, so an ordinary answer keeps the shape
 it had. `data` is where the rows go when the handler names no envelope and a row
-faulted: a bare array has nowhere to carry a sibling.
+faulted or the answer states a scalar: a bare array has nowhere to carry a
+sibling.
 
 A commit that applied 97 leaves and rejected 3 renders both on a web page. The 97
 are no longer lost with the error.
@@ -860,6 +901,18 @@ Refused records in the unselected suffix remain refused beside those counts.
 Presentation preserves a completed document's original counts. Selection and
 count pipes report their actual selected output before final presentation.
 A failed command keeps its completed data on stdout and exits with status 1.
+
+The envelope scalars of a streamed answer travel in the rendering on stdout,
+because the daemon renders, so the frame's terminator is `end` or `wrn` and never
+`sum`. A rendered document carries them beside its rows. `| ndjson` writes them as
+one last line after the rows, which the terminator's count leaves out. The drain
+above is what makes a counter cover every row under `| first 1`. A walk that
+failed, or that the session broke off, states no scalar, and neither does a chain
+that answers for itself (`| count`) or that transforms the lines after `| ndjson`.
+An operator that names fields leaves the scalars it leaves of a document:
+`| select` keeps none, and `| hide` drops the one it names.
+<!-- source: internal/component/ssh/answer.go -- writeExecRecordsWithOptions, execRecordWalk.scalars -->
+<!-- source: internal/component/command/render_records.go -- RenderRecordsWithOptions, chainScalars, writeScalarsLine -->
 <!-- source: internal/component/ssh/answer.go -- writeExecAnswer, writeExecRecords, writeExecDocument, execAnswerCompletion -->
 <!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
 <!-- source: internal/component/command/render_counted_document.go -- RenderCountedDocumentWithOptions -->
@@ -1090,7 +1143,7 @@ action is refused (`docs/architecture/api/commands.md`, "Named Commits
 | `rib command help "<cmd>"` | Command details |
 | `rib command complete "<partial>"` | Completion |
 | `rib event list` | List available RIB event types |
-| `show bgp rib \| received [\| limit peer <selector>]` | Show Adj-RIB-In |
+| `show rib bgp \| received [\| limit peer <selector>]` | Show Adj-RIB-In |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 
 **Future (BGP cache in bgp subsystem):**

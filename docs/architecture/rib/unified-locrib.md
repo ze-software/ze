@@ -561,6 +561,27 @@ counts them over the rows the views kept and writes them as top-level keys
 after the envelope's own, where the generic `| status` and `| summary` read
 them. `| totals` and `| histogram` carry no producer counter.
 
+The envelope's own counters have one rule, `ribrows.Counter`, fed one row at a
+time: the rows, the distinct `(family, prefix)` pairs, and the rows whose
+`selected` is true. `RoutesOf` feeds it a whole answer. A provider whose walk
+streams, as BGP's does, writes its rows alone, and `show rib`'s finisher
+completes them: `sysrib` registers it from `init()`
+(`command.RegisterProviderAnswerFinisher`), and the dispatcher applies it to
+every provider's answer. It counts each row as it passes, holds none, and
+states the counters when the rows end. Two peers' rows of one prefix are far
+apart in such a walk, which is why the pairs are counted as a set. A counter
+the rows cannot answer is null: `routes-selected` where a row's `selected` is
+null, because the view precedes the protocol's selection, and `prefixes-total`
+where a row names no prefix. The finisher keeps every counter a provider wrote,
+so a whole answer passes as it came, and a provider whose view precedes the
+selection states `routes-selected` null itself on an answer with no row, which
+no row can tell the finisher. An answer that is not the `routes` envelope and a
+failed answer pass untouched, and a walk that did not run to its end states no
+counter, because the rows that arrived are not the whole answer.
+<!-- source: internal/core/rib/ribrows/counter.go -- Counter, Selection -->
+<!-- source: internal/component/sysrib/show_rib_finisher.go -- showRIBFinisher, showRIBRows -->
+<!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer, finishedRecords -->
+
 The dispatcher judges each `| limit` value by its key's value kind before a
 producer reads it and hands the producer the kind's canonical spelling, so
 the query reads the value and does not judge it again (the 2026-12-13 row of
@@ -620,7 +641,7 @@ row per next hop the resolver tracks: whether it resolves, the directly
 connected next hop and the IGP metric of the way there, and the prefixes that
 depend on it, the rows in address order and the dependents in prefix order,
 so both placements answer alike. Every row writes all five keys: a resolved
-next hop writes its `direct-nh` and its `igp-metric`, a metric of zero
+next hop writes its `direct-next-hop` and its `igp-metric`, a metric of zero
 included, and an unresolved one writes both as JSON `null`. Neither child takes the `| limit` keys or
 views of `show rib`, which registers a child boundary.
 

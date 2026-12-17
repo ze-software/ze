@@ -298,7 +298,8 @@ func RegisterDeclaredShapes(commands []rpc.CommandDecl) error {
 }
 
 // UnregisterPluginShapes takes back every shape, column order and address-field
-// list the owner declared, so each path returns to what it held before.
+// list the owner declared, and nothing another owner did
+// (declarationRegistry.withdraw).
 //
 // A path an in-tree package declared EMPTY returns to that empty declaration,
 // not to nothing: `show bgp rpki` carries the barrier the BGP peer command
