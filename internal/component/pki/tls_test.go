@@ -240,7 +240,7 @@ func TestServerTLSMaterialNotFound(t *testing.T) {
 }
 
 func TestServerTLSMaterialNoPrivateKey(t *testing.T) {
-	// VALIDATES: AC-7 -- a store entry with no `private { key }` cannot serve
+	// VALIDATES: AC-7 -- a store entry with no `private-key` cannot serve
 	// TLS. The pki block makes the key optional (a peer's certificate needs
 	// none), so this is a reachable operator mistake, not a defensive branch.
 	cfg := chainPKIConfig(t, time.Now().Add(365*24*time.Hour))

@@ -217,7 +217,7 @@ func pkiBlock(caB64, certB64, keyB64, certName string) map[string]any {
 		"certificate": map[string]any{
 			certName: map[string]any{
 				"certificate": certB64,
-				"private":     map[string]any{"key": keyB64},
+				"private-key": keyB64,
 			},
 		},
 	}

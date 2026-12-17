@@ -99,7 +99,7 @@ func pkiChainConfig(caB64 string, interB64 []string, certB64, keyB64, name strin
 	for _, inter := range interB64 {
 		text += "\t\tintermediate " + inter + "\n"
 	}
-	text += "\t\tprivate {\n\t\t\tkey " + keyB64 + "\n\t\t}\n\t}\n}\n"
+	text += "\t\tprivate-key " + keyB64 + "\n\t}\n}\n"
 	return text
 }
 

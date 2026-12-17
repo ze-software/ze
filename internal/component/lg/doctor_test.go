@@ -80,7 +80,7 @@ func lgDoctorTree(t *testing.T, enabled, reference string, notAfter time.Time) *
 
 	certEntry := zeconfig.NewTree()
 	certEntry.Set("certificate", b64(leafDER))
-	certEntry.GetOrCreateContainer("private").Set("key", b64(leafKeyDER))
+	certEntry.Set("private-key", b64(leafKeyDER))
 	pkiC.AddListEntry("certificate", "lan", certEntry)
 
 	keyless := zeconfig.NewTree()

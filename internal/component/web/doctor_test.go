@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-
-	"github.com/stretchr/testify/require"
 )
 
 // webDoctorTree builds a config tree with a pki block defining "lan" (plus a
@@ -68,7 +68,7 @@ func webDoctorTree(t *testing.T, enabled, reference string, notAfter time.Time) 
 
 	certEntry := zeconfig.NewTree()
 	certEntry.Set("certificate", b64(leafDER))
-	certEntry.GetOrCreateContainer("private").Set("key", b64(leafKeyDER))
+	certEntry.Set("private-key", b64(leafKeyDER))
 	pkiC.AddListEntry("certificate", "lan", certEntry)
 
 	keyless := zeconfig.NewTree()

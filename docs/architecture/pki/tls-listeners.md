@@ -121,8 +121,8 @@ with its other services.
 | At start | What ze does | Reported under |
 |----------|--------------|----------------|
 | A `certificate` leaf names an entry `pki` does not define (`ze:reference` failure) | `LoadConfigForStart` drops only that service's registered block from the in-memory tree while leaving the stored config file untouched, and the rest of ze starts | `doctor-service-not-started` in the log and runtime `ze doctor`, `doctor-tls-reference` in offline `ze doctor` |
-| The web certificate cannot be presented (for example, missing `private { key }` or an unresolved `ze.web.certificate`) | The web server is not started | `doctor-tls-reference` |
-| The looking-glass certificate cannot be presented (for example, missing `private { key }` or an unresolved `ze.looking-glass.certificate`) | Every entry that asks for TLS stays down, and the `tls false` entries serve | `doctor-lg-tls-unservable` for each entry in the log, `doctor-tls-reference` for the name in `ze doctor` |
+| The web certificate cannot be presented (for example, missing `private-key` or an unresolved `ze.web.certificate`) | The web server is not started | `doctor-tls-reference` |
+| The looking-glass certificate cannot be presented (for example, missing `private-key` or an unresolved `ze.looking-glass.certificate`) | Every entry that asks for TLS stays down, and the `tls false` entries serve | `doctor-lg-tls-unservable` for each entry in the log, `doctor-tls-reference` for the name in `ze doctor` |
 | A looking-glass entry says `tls true` with no store and no name | That entry stays down, and the other entries serve | `doctor-lg-tls-unservable` |
 | `ze.looking-glass.listen` does not parse | The looking glass is not started | `doctor-lg-listen-unreadable` |
 

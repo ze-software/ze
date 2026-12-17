@@ -261,7 +261,7 @@ set vpn ipsec site-to-site peer management-bridge authentication certificate CPE
 set vpn ipsec site-to-site peer management-bridge vti bind vti0
 set pki ca mgmt-ca certificate <ca-certificate-der-base64>
 set pki certificate CPE-0001 certificate <device-certificate-der-base64>
-set pki certificate CPE-0001 private key <device-private-key>
+set pki certificate CPE-0001 private-key <device-private-key>
 set service dhcp-server enabled enable
 set service dhcp-server listen-interface br0
 set service dhcp-server shared-network LAN subnet 192.168.2.0/24 range 0 start 192.168.2.10

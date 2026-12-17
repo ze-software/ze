@@ -83,7 +83,7 @@ func rtrPKISection(t *testing.T, store *pki.PKIConfig) string {
 		certificates[name] = map[string]any{
 			"certificate":  base64.StdEncoding.EncodeToString(certificate.Raw),
 			"intermediate": intermediates,
-			"private":      map[string]any{"key": base64.StdEncoding.EncodeToString(key)},
+			"private-key":  base64.StdEncoding.EncodeToString(key),
 		}
 	}
 	data, err := json.Marshal(map[string]any{"pki": map[string]any{"ca": cas, "certificate": certificates}})

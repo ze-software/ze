@@ -284,7 +284,7 @@ func TestManagedStartUnresolvedCertificateBindsNothingThenReloadBinds(t *testing
 	var typed *opererr.Error
 	require.ErrorAs(t, err, &typed)
 	require.Equal(t, "edit pki certificate fleet-hub", typed.Fix())
-	require.Contains(t, typed.Why(), "matching PEM key in private key")
+	require.Contains(t, typed.Why(), "matching PEM key in private-key")
 	require.Contains(t, s.doctor.snapshot().Unbound[0].Error, typed.Why())
 	require.Equal(t, typed.Fix(), s.doctor.snapshot().Unbound[0].Fix)
 	cert, key = hubCertMaterial(t)

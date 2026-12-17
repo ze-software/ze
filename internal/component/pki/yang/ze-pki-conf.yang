@@ -9,6 +9,10 @@ module ze-pki-conf {
                  private keys. Used by IPsec, TLS, and other subsystems
                  that need X.509 identity.";
 
+    revision 2026-12-17 {
+        description "Flatten pki certificate private { key } to private-key.";
+    }
+
     revision 2026-12-03 {
         description "Configurable issuer for certificates Ze issues locally.";
     }
@@ -118,7 +122,7 @@ module ze-pki-conf {
             key "name";
             description "One entry holds the certificate this device presents, the intermediate certificates that lead
                 toward its trust anchor, and the private key that signs with it. The certificate leaf is mandatory
-                and the private container is not, so an entry can hold a certificate Ze sends and cannot sign with.
+                and the private-key leaf is not, so an entry can hold a certificate Ze sends and cannot sign with.
                 A TLS listener that asks for the key of such an entry is refused, and is never served another
                 certificate in its place. Ze validates every entry when it loads the config. An expired certificate
                 refuses the commit and stops the daemon from starting. A certificate that builds no chain to a ca
@@ -141,7 +145,7 @@ module ze-pki-conf {
                 mandatory true;
                 description "The certificate this node presents. Paste the PEM as it is printed, headers and line
                     breaks included, which is what a .crt file holds. Base64-encoded DER with no headers is also
-                    read, for a config written before PEM was accepted. The matching key goes in private key.";
+                    read, for a config written before PEM was accepted. The matching key goes in private-key.";
                 ze:help "X.509 device certificate, as a PEM document or as base64-encoded DER.";
             }
 
@@ -170,22 +174,16 @@ module ze-pki-conf {
                 ze:help "OCSP response about this certificate, stapled to a peer that asks for it.";
             }
 
-            container private {
-                description "The container holds one leaf, key, and the container is optional. An entry with no private
-                    key holds a certificate Ze sends and verifies against, and cannot sign with. Ze checks when it
-                    loads the config that the key matches the public key of the certificate beside it. Ze refuses
-                    the config when it does not, so a mismatched pair never reaches a handshake. The key leaf is
-                    marked sensitive. The config file stores it as $9$, Ze decodes it on load, and a display path
-                    prints a placeholder in its place.";
-                ze:help "Private key associated with this certificate.";
-
-                leaf key {
-                    type string;
-                    ze:sensitive;
-                    description "Private key, as a PEM document or as base64-encoded DER. The config file stores it as $9$, and Ze
-                        decodes it on load. The supported encodings are PKCS8, SEC1 (ECDSA), and PKCS1 (RSA).";
-                    ze:help "Private key, as a PEM document or as base64-encoded DER.";
-                }
+            leaf private-key {
+                type string;
+                ze:sensitive;
+                description "Private key associated with this certificate, as a PEM document or as base64-encoded DER.
+                    This leaf is optional, so an entry can hold a certificate Ze sends and verifies against without
+                    signing with it. Ze checks when it loads the config that the key matches the public key of the
+                    certificate beside it and refuses the config when it does not, so a mismatched pair never reaches
+                    a handshake. The supported encodings are PKCS8, SEC1 (ECDSA), and PKCS1 (RSA). The config file
+                    stores it as $9$, Ze decodes it on load, and a display path prints a placeholder in its place.";
+                ze:help "Private key, as a PEM document or as base64-encoded DER.";
             }
         }
     }

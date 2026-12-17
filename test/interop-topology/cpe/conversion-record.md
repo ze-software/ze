@@ -80,7 +80,7 @@ form or dropped reason. Every value is invented.
 | 69 | `set service dhcp-server shared-network-name LAN subnet 10.99.0.0/24 subnet-id '2'` | dropped: Ze keys a subnet by its prefix | not read | |
 | 70 | `set pki ca LAB-CA certificate '<<LAB:pki-LAB-CA-certificate>>'` | `pki ca LAB-CA certificate "<<LAB:pki-LAB-CA-certificate>>"` | equivalent | lab-issued |
 | 71 | `set pki certificate CPE certificate '<<LAB:pki-CPE-certificate>>'` | `pki certificate CPE certificate "<<LAB:pki-CPE-certificate>>"` | equivalent | lab-issued |
-| 72 | `set pki certificate CPE private key '<<SECRET:pki-CPE-key>>'` | `pki certificate CPE private key "<<SECRET:pki-CPE-key>>"` | equivalent | placeholder kept; the lab issues it with the certificate |
+| 72 | `set pki certificate CPE private key '<<SECRET:pki-CPE-key>>'` | `pki certificate CPE private-key "<<SECRET:pki-CPE-key>>"` | equivalent | placeholder kept; the lab issues it with the certificate |
 | 73 | `set vpn ipsec esp-group ESP-MGMT pfs 'disable'` | `vpn ipsec esp-group ESP-MGMT pfs disable` | equivalent | |
 | 74 | `set vpn ipsec esp-group ESP-MGMT proposal 1 encryption 'aes128gcm128'` | `vpn ipsec esp-group ESP-MGMT proposal 1 encryption aes128gcm` | equivalent | `aes128gcm` for `aes128gcm128` |
 | 75 | `set vpn ipsec ike-group IKE-MGMT key-exchange 'ikev2'` | `vpn ipsec ike-group IKE-MGMT key-exchange ikev2` | equivalent | |

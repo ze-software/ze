@@ -279,7 +279,7 @@ func generateRotatedPKI(certName string) (pkiBlock, caPEM string, err error) {
 	b.Str("    ca ").Str(certName).Str("-root {\n        certificate ").Str(caB64).Str(";\n    }\n")
 	b.Str("    certificate ").Str(certName).Str(" {\n")
 	b.Str("        certificate ").Str(leafB64).Str(";\n")
-	b.Str("        private {\n            key ").Str(keyB64).Str(";\n        }\n")
+	b.Str("        private-key ").Str(keyB64).Str(";\n")
 	b.Str("    }\n}\n")
 	return b.String(), string(caPEMBytes), nil
 }

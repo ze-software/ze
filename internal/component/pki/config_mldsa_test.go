@@ -157,7 +157,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 			// Wire into a config tree and parse through ParseConfig.
 			entryTree := config.NewTree()
 			entryTree.Set("certificate", string(certPEM))
-			entryTree.GetOrCreateContainer("private").Set("key", string(keyPEM))
+			entryTree.Set("private-key", string(keyPEM))
 			pkiContainer.AddListEntry("certificate", tc.name, entryTree)
 
 			// Config with mismatched key must be refused by ParseConfig.
@@ -168,7 +168,7 @@ func TestPKIAcceptsMLDSACertificatesAndShowOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			badEntry.GetOrCreateContainer("private").Set("key", string(pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: otherDER})))
+			badEntry.Set("private-key", string(pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: otherDER})))
 			badTree.GetOrCreateContainer("pki").AddListEntry("certificate", tc.name, badEntry)
 			if _, err := ParseConfig(badTree); !errors.Is(err, errPKIKeyMismatch) {
 				t.Fatalf("ParseConfig(mismatched %s key) err = %v, want %v", tc.wantAlgo, err, errPKIKeyMismatch)

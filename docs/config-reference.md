@@ -764,7 +764,7 @@ pki {
     certificate lan {
         certificate  "<PEM or base64-DER>";
         intermediate [ "<PEM or base64-DER>" ];
-        private { key "<PEM or base64-DER>"; }
+        private-key  "<PEM or base64-DER>";
     }
 }
 ```
@@ -782,7 +782,7 @@ are read.
 | `ca <name> { certificate }` | string, mandatory | Trusted CA certificate, PEM or base64 DER |
 | `certificate <name> { certificate }` | string, mandatory | Device certificate, PEM or base64 DER |
 | `certificate <name> { intermediate }` | leaf-list of string, ordered | Intermediate CAs, PEM or base64 DER, in order from the issuer of this certificate toward the trust anchor |
-| `certificate <name> { private { key } }` | string, sensitive | Private key for the device certificate, PEM or base64 DER |
+| `certificate <name> { private-key }` | string, sensitive | Private key for the device certificate, PEM or base64 DER |
 
 RFC 7296 Section 3.6 asks an implementation to be able to send up to four X.509
 certificates. This device certificate plus three intermediates is that maximum.

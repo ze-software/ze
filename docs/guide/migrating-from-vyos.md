@@ -78,14 +78,14 @@ which the conversion needs.
 | `interfaces pppoe <n> authentication password` | `<<SECRET:pppoe-<n>-password>>` | `interface pppoe-client <n> authentication password` |
 | `interfaces wireguard <n> private-key` | `<<SECRET:wg-<n>-private-key>>` | `interface wireguard <n> private-key` |
 | `interfaces wireguard <n> peer <p> preshared-key` | `<<SECRET:wg-<n>-<p>-psk>>` | `interface wireguard <n> peer <p> preshared-key` |
-| `pki certificate <n> private key` | `<<SECRET:pki-<n>-key>>` | `pki certificate <n> private key` |
+| `pki certificate <n> private key` | `<<SECRET:pki-<n>-key>>` | `pki certificate <n> private-key` |
 | `pki ca <n> private key` | `<<SECRET:pki-ca-<n>-key>>` | none: a Ze `pki ca` entry holds no private key, so the line is dropped |
 | `system login user <n> authentication encrypted-password` | `<<SECRET:user-<n>-password>>` | `system authentication user <n> plaintext-password` |
 | `vpn ipsec authentication psk <n> secret` | `<<SECRET:psk-<n>>>` | `vpn ipsec site-to-site peer <p> authentication pre-shared-secret` |
 | `service https api keys id <n> key` | `<<SECRET:api-<n>-key>>` | none: the line is dropped (see the dropped list) |
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client authentication password, wireguard private-key, peer preshared-key -->
-<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- certificate private key -->
+<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- certificate private-key -->
 <!-- source: internal/component/authz/yang/ze-authz-conf.yang -- user plaintext-password -->
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- peer authentication pre-shared-secret -->
 
@@ -249,7 +249,7 @@ without the option is not changed.
 | `subnet <p> option server-identifier <a>` | `subnet <p> server-identifier <a>` | the listen interface must hold `<a>`: while it does not, Ze answers nothing for the subnet and logs a warning | not read | - |
 | `subnet <p> subnet-id <n>` | none: dropped | Ze keys a subnet by its prefix | not read | - |
 | `pki ca <n> certificate <b64>` | `pki ca <n> certificate <b64>` | copy the body as it is: Ze takes base64 DER as well as PEM | not read | - |
-| `pki certificate <n> certificate <b64>`, `private key` | `pki certificate <n> certificate <b64>`, `private key` (placeholder) | | not read | - |
+| `pki certificate <n> certificate <b64>`, `private key` | `pki certificate <n> certificate <b64>`, `private-key` (placeholder) | | not read | - |
 | a certificate with an Ed25519 or Ed448 key, used by IKE | the same entry | IKE signs with it under RFC 7427 and RFC 8420 when the peer announces the Identity hash, as strongSwan with its openssl plugin does (and for Ed25519 its curve25519 plugin); an Ed448 certificate must come from a CA that does not sign with Ed448; a peer that does not, or that sends no SIGNATURE_HASH_ALGORITHMS notify, needs an ECDSA or RSA certificate | not read | - |
 | `vpn ipsec interface <i>` | `vpn ipsec interface <i>` | | not read | - |
 | `vpn ipsec ike-group <g> key-exchange ikev2`, `proposal <N> encryption`, `hash`, `dh-group` | `vpn ipsec ike-group <g>` with the same leaves | `aes128gcm128` becomes `aes128gcm`, `aes256gcm128` becomes `aes256gcm` | not read | - |
@@ -268,7 +268,7 @@ without the option is not changed.
 <!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- enabled, listener, allow-from, forward server, port -->
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access, address-member -->
 <!-- source: internal/core/dnssource/select.go -- List.Received -->
-<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- ca certificate, certificate private key -->
+<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- ca certificate, certificate private-key -->
 <!-- source: internal/component/ike/engine/register_signature_eddsa.go -- chooseEd25519Signature -->
 <!-- source: internal/component/ike/engine/register_signature_ed448.go -- chooseEd448Signature -->
 <!-- source: internal/component/ike/engine/auth_legacy.go -- legacyKeyName -->

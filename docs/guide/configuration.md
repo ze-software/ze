@@ -3028,9 +3028,7 @@ pki {
     certificate <name> {
         certificate  "<PEM or base64-DER>"
         intermediate "<PEM or base64-DER>"   # optional intermediate CA
-        private {
-            key $9$...                       # auto-encoded via ze:sensitive
-        }
+        private-key  $9$...                       # auto-encoded via ze:sensitive
     }
 }
 ```
@@ -4649,9 +4647,7 @@ pki {
     certificate lan {
         certificate  "<PEM or base64-DER>";
         intermediate "<PEM or base64-DER>";
-        private {
-            key "<PEM or base64-DER>";
-        }
+        private-key  "<PEM or base64-DER>";
     }
 }
 
@@ -4685,7 +4681,7 @@ no intermediate serves the leaf alone.
 | Rule | Detail |
 |------|--------|
 | Default | No `certificate` leaf means ze generates and serves a self-signed certificate, which is the behavior of every release before this leaf existed. |
-| Fail closed | A `certificate` that names no store entry, or names one with no `private { key }`, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web: ze starts without the web server, reports it in the log and in `ze doctor` under `doctor-tls-reference` with the fix, and keeps its other services running. Looking glass: ze starts, each `server` entry that asks for TLS stays down and is reported, and the `tls false` entries serve. A reload naming a bad certificate is rejected, and the running listeners keep what they serve. A name that no `pki certificate` entry defines is refused earlier, when the configuration is validated. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected. |
+| Fail closed | A `certificate` that names no store entry, or names one with no `private-key`, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web: ze starts without the web server, reports it in the log and in `ze doctor` under `doctor-tls-reference` with the fix, and keeps its other services running. Looking glass: ze starts, each `server` entry that asks for TLS stays down and is reported, and the `tls false` entries serve. A reload naming a bad certificate is rejected, and the running listeners keep what they serve. A name that no `pki certificate` entry defines is refused earlier, when the configuration is validated. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected. |
 | Plain HTTP | Each looking-glass `server` entry chooses HTTPS or plain HTTP in its own `tls` leaf (default true), so one `auth-mode open` looking glass serves both at once. An entry with `tls false` presents no certificate. In `auth-mode secret` or `auth-mode user`, non-loopback entries require TLS (`tls false` and storeless HTTP fallback are refused off loopback; loopback plaintext remains allowed). When every entry says `tls false` the `certificate` leaf is inert: the daemon starts and reloads with the name unread, rather than failing over a name nothing serves. |
 | Mutually exclusive | In a `tls {}` container, `certificate` and `cert-file`/`key-file` are two sources of the same material. Setting both is rejected at commit. |
 | Name | 1 to 255 characters, `A-Z a-z 0-9 . _ -`. It is a store key, never a file path. |

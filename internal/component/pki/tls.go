@@ -184,7 +184,7 @@ func CheckCertReference(cfg *PKIConfig, name string, now time.Time) []CertProble
 			Code:     diagnostic.CodeDoctorTLSReference,
 			Severity: severityError,
 			Message: tb.Str("certificate ").Str(name).
-				Str(" has no private key, so it cannot serve TLS (add private { key ... } to the pki entry)").String(),
+				Str(" has no private key, so it cannot serve TLS (add private-key to the pki entry)").String(),
 		})
 	}
 

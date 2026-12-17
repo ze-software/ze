@@ -169,7 +169,7 @@ func managedNamedCertificateRefusal(listens []ManagedListener, certificate strin
 		}
 	}
 	return opererr.Wrap(err, problem,
-		"define pki certificate "+name+" with the leaf PEM in certificate and its matching PEM key in private key, supply its chain to a configured pki ca, then commit",
+		"define pki certificate "+name+" with the leaf PEM in certificate and its matching PEM key in private-key, supply its chain to a configured pki ca, then commit",
 		"edit pki certificate "+configtext.QuoteCommandWord(certificate))
 }
 

@@ -90,8 +90,7 @@ func makePKITree(t *testing.T, caB64, certB64, keyB64 string) *config.Tree {
 		certEntry := config.NewTree()
 		certEntry.Set("certificate", certB64)
 		if keyB64 != "" {
-			privContainer := certEntry.GetOrCreateContainer("private")
-			privContainer.Set("key", keyB64)
+			certEntry.Set("private-key", keyB64)
 		}
 		pkiContainer.AddListEntry("certificate", "dev-1", certEntry)
 	}
@@ -216,8 +215,7 @@ func TestKeyMismatch(t *testing.T) {
 	pkiContainer := tree.GetOrCreateContainer("pki")
 	certEntry := config.NewTree()
 	certEntry.Set("certificate", devB64)
-	privContainer := certEntry.GetOrCreateContainer("private")
-	privContainer.Set("key", wrongKeyB64)
+	certEntry.Set("private-key", wrongKeyB64)
 	pkiContainer.AddListEntry("certificate", "dev-1", certEntry)
 
 	_, err = ParseConfig(tree)

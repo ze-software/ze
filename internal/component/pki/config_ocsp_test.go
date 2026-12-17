@@ -62,8 +62,7 @@ func makeCertTreeWithOCSP(t *testing.T, caDER, certDER []byte, key any, ocspValu
 
 	certEntry := config.NewTree()
 	certEntry.Set("certificate", base64.StdEncoding.EncodeToString(certDER))
-	privContainer := certEntry.GetOrCreateContainer("private")
-	privContainer.Set("key", marshalKeyB64(t, key))
+	certEntry.Set("private-key", marshalKeyB64(t, key))
 	if ocspValue != "" {
 		certEntry.Set("ocsp-response", ocspValue)
 	}

@@ -123,7 +123,7 @@ func TestParseIntermediateAcceptsPEM(t *testing.T) {
 	entryTree := config.NewTree()
 	entryTree.Set("certificate", base64.StdEncoding.EncodeToString(devDER))
 	entryTree.SetSlice("intermediate", []string{pemDocument(t, pemBlockCertificate, caDER)})
-	entryTree.GetOrCreateContainer("private").Set("key", marshalKeyB64(t, devKey))
+	entryTree.Set("private-key", marshalKeyB64(t, devKey))
 	pkiContainer.AddListEntry("certificate", "dev-1", entryTree)
 
 	cfg, err := ParseConfig(tree)

@@ -166,7 +166,7 @@ func certificateDER(value string) ([]byte, error) {
 	return block.Bytes, nil
 }
 
-// privateKeyDER decodes what a pki `private key` leaf holds, in the same two
+// privateKeyDER decodes what a pki `private-key` leaf holds, in the same two
 // forms certificateDER takes: an operator holding a certificate in PEM holds
 // the key beside it in PEM too.
 //
@@ -382,19 +382,15 @@ func parseDeviceCert(name string, tree *config.Tree) (*CertificateEntry, error) 
 		entry.RawOCSPResponse = staple
 	}
 
-	privContainer := tree.GetContainer("private")
-	if privContainer != nil {
-		keyValue, kOk := privContainer.Get("key")
-		if kOk && keyValue != "" {
-			privKey, kErr := parsePrivateKey(keyValue)
-			if kErr != nil {
-				return nil, kErr
-			}
-			if err := verifyKeyMatchesCert(privKey, cert); err != nil {
-				return nil, err
-			}
-			entry.PrivateKey = privKey
+	if keyValue, kOk := tree.Get("private-key"); kOk && keyValue != "" {
+		privKey, kErr := parsePrivateKey(keyValue)
+		if kErr != nil {
+			return nil, kErr
 		}
+		if err := verifyKeyMatchesCert(privKey, cert); err != nil {
+			return nil, err
+		}
+		entry.PrivateKey = privKey
 	}
 
 	return entry, nil

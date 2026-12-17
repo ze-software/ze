@@ -270,7 +270,7 @@ func writeLGPKIStore(tb *textbuf.Buffer, chain *lgPKIChain, storeNames []string)
 		if chain.InterB64 != "" {
 			tb.Str("\t\tintermediate ").Str(chain.InterB64).Byte('\n')
 		}
-		tb.Str("\t\tprivate {\n\t\t\tkey ").Str(leaf.KeyB64).Str("\n\t\t}\n\t}\n")
+		tb.Str("\t\tprivate-key ").Str(leaf.KeyB64).Str("\n\t}\n")
 	}
 	tb.Str("}\n")
 }
