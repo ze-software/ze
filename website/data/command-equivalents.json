@@ -194,7 +194,7 @@
       "category": "BGP",
       "intent": "Routes received from one BGP peer",
       "ze": [
-        "show bgp peer rib"
+        "show bgp rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -217,7 +217,7 @@
       "category": "BGP",
       "intent": "Routes advertised to one BGP peer",
       "ze": [
-        "show bgp peer rib"
+        "show bgp rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -234,7 +234,7 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Ze uses pipe filters on the peer RIB command for received and advertised views."
+      "notes": "Ze names the peer and the view with pipes: show bgp rib | limit peer <peer> | received for the routes received from it, | advertised for the routes advertised to it."
     },
     {
       "id": "bgp-best-rib",
