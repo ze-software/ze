@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -73,87 +73,90 @@ func TestCmdEngineStepsValidatesFileAndStdin(t *testing.T) {
 	}
 }
 
-// TestPipedEngineDispatchSplitsTheChain proves an engine step's pipe chain is
-// split off before the daemon sees the line, and applied to the answer.
+// TestPipedEngineDispatchSendsTheLineAsTyped proves an engine step hands the
+// daemon its line whole, pipe chain included, and reads the answer the daemon
+// gives a caller that does not render the chain itself.
 //
-// VALIDATES: `show doctor config <file> | json` reaches the daemon as `show
-// doctor config <file>`, the doctor's daemon form, which refuses any token
-// after the file name (readDoctorRequest), and the step reads JSON holding the
-// daemon's answer. A line with no pipe reaches the daemon unchanged and its raw
-// answer is returned byte for byte, so json= predicates keep walking it.
-// PREVENTS: the whole line, "|" and "json" included, reaching the dispatcher
-// as arguments, where a handler that reads them refuses the step and one that
-// ignores them answers raw JSON whatever the chain asked for.
-func TestPipedEngineDispatchSplitsTheChain(t *testing.T) {
-	// Two top-level keys, so applyJSON's one-key-array unwrapping does not
-	// apply and the rendered document must equal the answer exactly.
-	const answer = `{"diagnostics":[{"code":"doctor-ipsec-unauthenticated-input","severity":"warning"}],"runtime-checked":true}`
-	var sent []string
-	dispatch := pipedEngineDispatch(func(_ context.Context, line string) (string, []byte, error) {
-		sent = append(sent, line)
-		return "done", []byte(answer), nil
-	})
-
-	status, output, err := dispatch(context.Background(), "show doctor config daemon-2/ze-config.conf | json")
+// VALIDATES: `show doctor config <file> | json` and `... | text` reach the
+// daemon as typed, so its dispatcher partitions the chain; a JSON document
+// answer is read unchanged, never rendered a second time here; the JSON
+// string a chain ending in a text format answers is read as the text it
+// carries, what `ze cli -c` prints; a line with no pipe keeps the answer byte
+// for byte, a JSON string included.
+// PREVENTS: the step partitioning the chain in its own process, whose
+// registries hold no plugin's Stage 1 pipe declarations, and so refusing or
+// splitting a line the daemon runs.
+func TestPipedEngineDispatchSendsTheLineAsTyped(t *testing.T) {
+	const document = `{"diagnostics":[{"code":"doctor-ipsec-unauthenticated-input","severity":"warning"}],"runtime-checked":true}`
+	const table = "CODE                                  SEVERITY\ndoctor-ipsec-unauthenticated-input    warning\n"
+	quotedTable, err := json.Marshal(table)
 	if err != nil {
-		t.Fatalf("piped dispatch failed: %v", err)
+		t.Fatalf("fixture text: %v", err)
 	}
-	if len(sent) != 1 || sent[0] != "show doctor config daemon-2/ze-config.conf" {
-		t.Fatalf("daemon received %q, want the command alone", sent)
+	cases := []struct {
+		line   string
+		answer string
+		want   string
+	}{
+		{line: "show doctor config daemon-2/ze-config.conf | json", answer: document, want: document},
+		{line: "show doctor config daemon-2/ze-config.conf | text", answer: string(quotedTable), want: table},
+		{line: "show doctor config daemon-2/ze-config.conf", answer: document, want: document},
+		{line: "show doctor config daemon-2/ze-config.conf", answer: string(quotedTable), want: string(quotedTable)},
 	}
-	if status != "done" {
-		t.Fatalf("status = %q, want the daemon's done", status)
-	}
-	// The raw answer is one compact line; | json indents it, so a newline is
-	// the mark that the chain was applied rather than the answer passed through.
-	if output == answer || !strings.Contains(output, "\n") {
-		t.Fatalf("| json was not applied, output is the raw answer: %s", output)
-	}
-	var got, want any
-	if err := json.Unmarshal([]byte(output), &got); err != nil {
-		t.Fatalf("| json output is not JSON: %v\n%s", err, output)
-	}
-	if err := json.Unmarshal([]byte(answer), &want); err != nil {
-		t.Fatalf("fixture answer: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("| json output holds %v, want the daemon's answer %v", got, want)
-	}
-
-	sent = nil
-	status, output, err = dispatch(context.Background(), "show doctor config daemon-2/ze-config.conf")
-	if err != nil {
-		t.Fatalf("plain dispatch failed: %v", err)
-	}
-	if len(sent) != 1 || sent[0] != "show doctor config daemon-2/ze-config.conf" {
-		t.Fatalf("daemon received %q, want the line unchanged", sent)
-	}
-	if status != "done" || output != answer {
-		t.Fatalf("plain dispatch answered %q %q, want the raw answer unchanged", status, output)
+	for _, tc := range cases {
+		var sent []string
+		dispatch := pipedEngineDispatch(func(_ context.Context, line string) (string, []byte, error) {
+			sent = append(sent, line)
+			return "done", []byte(tc.answer), nil
+		})
+		status, output, err := dispatch(context.Background(), tc.line)
+		if err != nil {
+			t.Fatalf("%q: dispatch failed: %v", tc.line, err)
+		}
+		if len(sent) != 1 || sent[0] != tc.line {
+			t.Fatalf("%q: daemon received %q, want the line as typed", tc.line, sent)
+		}
+		if status != "done" {
+			t.Fatalf("%q: status = %q, want the daemon's done", tc.line, status)
+		}
+		if output != tc.want {
+			t.Fatalf("%q: step read %q, want %q", tc.line, output, tc.want)
+		}
 	}
 }
 
-// TestPipedEngineDispatchRefusesABadChain proves a chain the pipe layer refuses
-// fails the step before the daemon is asked, as `ze cli -c` exits 1 for it.
+// TestPipedEngineDispatchReturnsTheDaemonsRefusal proves a chain is judged by
+// the daemon, and its refusal is the step's error, as `ze cli -c` exits 1 for
+// it, so an expect=command-error step can read it.
 //
-// VALIDATES: an unknown operator is an error naming the pipe fault, and nothing
-// is dispatched.
-// PREVENTS: a bad chain silently dropped, leaving the step to read an answer
-// the operator never asked for.
-func TestPipedEngineDispatchRefusesABadChain(t *testing.T) {
-	called := false
-	dispatch := pipedEngineDispatch(func(context.Context, string) (string, []byte, error) {
-		called = true
-		return "done", []byte(`{}`), nil
+// VALIDATES: an unknown operator, in a chain naming its format so no default
+// stage is appended, reaches the daemon as typed and the daemon's refusal
+// comes back as the error, naming the operator; an answer that claims to be a
+// JSON string and does not decode is an error, never text.
+// PREVENTS: a refusal swallowed into an empty answer, and a broken answer read
+// as whatever bytes it held.
+func TestPipedEngineDispatchReturnsTheDaemonsRefusal(t *testing.T) {
+	const line = "show doctor | bogus | json"
+	var sent []string
+	dispatch := pipedEngineDispatch(func(_ context.Context, line string) (string, []byte, error) {
+		sent = append(sent, line)
+		return "error", nil, errors.New("unknown pipe operator: bogus")
 	})
-	_, _, err := dispatch(context.Background(), "show doctor | bogus")
+	_, _, err := dispatch(context.Background(), line)
 	if err == nil {
-		t.Fatal("an unknown pipe operator was accepted")
+		t.Fatal("the daemon's refusal was not returned")
 	}
 	if !strings.Contains(err.Error(), "bogus") {
 		t.Fatalf("refusal %q does not name the operator", err)
 	}
-	if called {
-		t.Fatal("the daemon was asked before the chain was judged")
+	if len(sent) != 1 || sent[0] != line {
+		t.Fatalf("daemon received %q, want the line as typed", sent)
+	}
+
+	broken := pipedEngineDispatch(func(context.Context, string) (string, []byte, error) {
+		return "done", []byte(`"unterminated`), nil
+	})
+	if _, output, err := broken(context.Background(), "show doctor | text"); err == nil {
+		t.Fatalf("an undecodable JSON string was read as %q", output)
 	}
 }

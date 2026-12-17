@@ -73,19 +73,19 @@ cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=30s
 # The predicate-cover endpoint installs the terminal path to 192.0.2.1.
 # BGP ORIGIN alone cannot make the first injected route connected.
 command=request bgp rib inject 10.0.0.1 ipv4/unicast 10.0.0.0/24 origin igp nexthop 192.0.2.1
-command=show rib
+command=show rib | best
 expect=output:contains=10.0.0.0/24:timeout=10
 command=request bgp rib inject 10.0.0.1 ipv4/unicast 172.16.0.0/16 origin igp nexthop 10.0.0.2
-command=show rib
+command=show rib | best
 # matches=: regexp over the show rib output.
 expect=output:matches=172\.16\.[0-9.]+/16:timeout=10
 # The host's connected routes have no fixed position. Select the subject
-# before testing the dotted path through the filtered JSON array.
-command=show rib | match 172.16.0.0/16 | json compact
-expect=output:json=data.0.prefix=172.16.0.0/16:timeout=10
+# before testing the dotted path through the filtered routes array.
+command=show rib | best | match 172.16.0.0/16 | json compact
+expect=output:json=routes.0.prefix=172.16.0.0/16:timeout=10
 # absent=: withdraw the route, then poll until it is gone (non-vacuous).
 command=request bgp rib withdraw peer 10.0.0.1 ipv4/unicast 172.16.0.0/16
-command=show rib
+command=show rib | best
 expect=output:absent=172.16.0.0/16:timeout=10
 expect=exit:code=0
 expect=stderr:contains=engine-steps: all steps passed

@@ -3,8 +3,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -169,55 +171,75 @@ func CmdEngineSteps(args []string) int {
 }
 
 // pipedEngineDispatch is the executor's dispatch: it sends a step's command
-// line to the daemon the way SSH sends one, so a step reads what `ze cli -c`
-// prints for the same line.
+// line to the daemon with its pipe chain, and reads the answer the daemon
+// gives every caller that does not render the chain itself. A chain naming no
+// format gets the default format stage the one-shot surfaces append
+// (command.DefaultFormatStage), so the daemon renders the text `ze cli -c`
+// prints; every other line is sent as typed.
 //
-// The step renders the chain as the SSH exec channel does, so it reads what
-// `ze cli -c` prints. It runs in a plugin process, which holds no
-// plugin.CallerIdentity to say it renders, so it sends the command part with
-// only the operations the command declares (command.DispatchLine.DeclaredLine):
-// the daemon runs those in the handler and answers data, and the residual
-// chain is applied here, once, by the formatter built from the same partition
-// (command.ProcessPipesDefaultFormatChecked). Sent whole, the line would have
-// the daemon apply the residual chain too, and the step would render it twice.
+// Only the daemon can read the chain. Its dispatcher partitions it against the
+// operations each command declares, runs the declared ones in the handler and
+// applies the residual chain over the answer (Dispatcher.Dispatch). A plugin
+// declares its pipe operations, its pipe aliases and its answer shapes to the
+// daemon alone, at Stage 1, so this process's registries hold only what its own
+// init() declared: a chain read here refuses a view the daemon runs, such as
+// `show rib | best`, which the system RIB plugin declares.
 //
-// A line with no pipe keeps the raw JSON answer: no default format is added,
-// because json= predicates walk that answer (runner.RunEngineSteps). A refused
-// chain and a chain the answer cannot satisfy are errors, as `ze cli -c` exits
-// 1 for them, so an expect=command-error step can read them.
+// A chain holding a format that prints text (`| text`, `| table`, `| yaml`,
+// `| ndjson`) answers that text, which the daemon carries as one JSON string:
+// the step reads the text, what `ze cli -c` prints for the line. A chain
+// naming `| json` or `| raw` answers the JSON document, which json= predicates
+// walk (runner.RunEngineSteps), and a line with no pipe keeps the daemon's
+// answer byte for byte. A chain the
+// daemon refuses, or one the answer cannot satisfy, is the dispatch's error,
+// as `ze cli -c` exits 1 for it, so an expect=command-error step can read it.
 //
 // send MUST return the daemon's status and its raw answer data.
 func pipedEngineDispatch(send func(ctx context.Context, line string) (string, []byte, error)) runner.EngineDispatch {
 	return func(ctx context.Context, line string) (string, string, error) {
-		// A quoted pipe is part of a value, never a chain (command.ReadCommandPart).
-		if _, piped := command.ReadCommandPart(line); !piped {
-			status, data, err := send(ctx, line)
-			return status, string(data), err
-		}
-		_, format, pipeErr := command.ProcessPipesDefaultFormatChecked(line, "")
-		if pipeErr != "" {
-			return "", "", errors.New(pipeErr)
-		}
-		dispatchLine, err := command.ReadDispatchLine(line)
-		if err != nil {
-			return "", "", err
-		}
-		sent := dispatchLine.DeclaredLine()
-		if len(dispatchLine.DeclaredOperations()) > 0 {
-			// A data caller's answer carries the declared operations' pipe
-			// metadata, which the formatter here adds again and then refuses
-			// as a field already present; | raw answers the handler's JSON
-			// byte for byte, with no metadata.
-			sent += " | raw"
+		sent := line
+		if format, appended := command.DefaultFormatStage(line); appended {
+			// A chain naming no format renders in the default `ze cli -c`
+			// renders it in, so a predicate reads the same text: JSON keys
+			// such as peers-established would satisfy matches=established
+			// before the session is up.
+			sent = line + " | " + format
 		}
 		status, data, err := send(ctx, sent)
 		if err != nil {
 			return status, string(data), err
 		}
-		rendered := format(string(data))
-		if command.IsPipeError(rendered) {
-			return "", "", errors.New(rendered)
+		// A quoted pipe is part of a value, never a chain (command.ReadCommandPart).
+		// refuse-by-default: guards RunEngineSteps -- a line with no chain has no format to print text, so its answer is the daemon's bytes, which json= predicates walk.
+		if _, piped := command.ReadCommandPart(line); !piped {
+			return status, string(data), nil
 		}
-		return status, rendered, nil
+		text, err := chainAnswerText(data)
+		if err != nil {
+			return status, string(data), err
+		}
+		return status, text, nil
 	}
+}
+
+// chainAnswerText answers what a step reads from data, the daemon's answer to
+// a piped line: the text a JSON string carries (the answer of a chain holding
+// a format that prints text), or data unchanged when it is any other JSON
+// value. A JSON string that does not decode is refused: the step cannot tell
+// which text the daemon printed.
+func chainAnswerText(data []byte) (string, error) {
+	answer := bytes.TrimSpace(data)
+	// refuse-by-default: guards pipedEngineDispatch -- an empty answer holds no JSON string, so the step reads it as the daemon sent it.
+	if len(answer) == 0 {
+		return string(data), nil
+	}
+	// refuse-by-default: guards pipedEngineDispatch -- an answer that is no JSON string is the document json= predicates walk, kept as the daemon sent it.
+	if answer[0] != '"' {
+		return string(data), nil
+	}
+	var text string
+	if err := json.Unmarshal(answer, &text); err != nil {
+		return "", fmt.Errorf("the daemon answered a JSON string that does not decode: %w", err)
+	}
+	return text, nil
 }

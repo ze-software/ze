@@ -852,6 +852,39 @@ func HasFormatPipe(input string) bool {
 	return hasFormatOp(partitionPipeChain(parsePipeChain(input)).residual)
 }
 
+// DefaultFormatStage answers the name of the format stage the one-shot
+// rendering surfaces append to input's chain when it names no format
+// (prepareCanonicalDocumentPipes: defaultFormatFor with no session format, so
+// the configured default, or text for a command declaring ShapeBlob), and
+// whether one is appended at all. A line with no chain, a chain naming a format
+// and a line the grammar refuses answer false: the first keeps its answer
+// unrendered, the second names its own format, and the route that runs the
+// third refuses it.
+//
+// A caller in another process than the daemon appends the stage to the line it
+// sends, so the daemon renders the text `ze cli -c` prints for the line.
+func DefaultFormatStage(input string) (string, bool) {
+	command, ops, err := parseExecutionPipeChain(input)
+	// refuse-by-default: guards prepareCanonicalDocumentPipes -- a line the grammar refuses gets no stage, so the daemon refuses the line as typed.
+	if err != nil {
+		return "", false
+	}
+	// refuse-by-default: guards prepareCanonicalDocumentPipes -- a line with no chain renders nothing, so its answer stays the JSON document.
+	if len(ops) == 0 {
+		return "", false
+	}
+	part := partitionPipeChain(command, ops)
+	// refuse-by-default: guards prepareCanonicalDocumentPipes -- a chain naming a format renders in it, so no default is added.
+	if hasFormatOp(part.residual) {
+		return "", false
+	}
+	format, cataloged := lookupPipeOperatorByKind(defaultFormatFor(part.command, ""))
+	if !cataloged {
+		panic("BUG: command: the default format has no catalog entry")
+	}
+	return format.Name, true
+}
+
 // ValidatePipes validates a one-shot pipe chain. ClassStream operators are
 // refused because this API has no streaming lifecycle to honor them.
 func ValidatePipes(ops []pipeOp) string {
