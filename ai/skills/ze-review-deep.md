@@ -41,6 +41,12 @@ Determine what code to review based on the argument:
 - Path: files under that path with changes
 - `branch`: `git diff main...HEAD --name-only`
 
+Examples:
+- `/ze-review-deep` -- all uncommitted changes, ask which agents to run
+- `/ze-review-deep internal/plugin/` -- path scope
+- `/ze-review-deep for security and logic only` -- run only named agents (skip selection prompt)
+- `/ze-review-deep branch` -- current branch vs main
+
 Read the diff and build the file list. For follow-ups, use
 `ai/skills/ze-review.md`, "Follow findings across rounds". Include the relevant
 prior IDs and proposed fixes in each brief. Account for all IDs in the combined
@@ -505,6 +511,12 @@ medium as ISSUE and low as NOTE. Keep any higher severity required by
 
 **Files Reviewed:** [count] | **Agents:** N/N complete
 
+### Prior Findings
+
+| # | Prior Severity | Status | Evidence |
+|---|----------------|--------|----------|
+(omit on Round 1 when there are no prior findings; on follow-ups, account for every prior ID as `resolved` or `open` with evidence)
+
 ### Critical & High Findings
 
 | # | File:Line | Category | Severity | Finding | Fix |
@@ -540,8 +552,8 @@ medium as ISSUE and low as NOTE. Keep any higher severity required by
 
 ### Verdict
 
-- **BLOCK:** [count] critical/high issues must be fixed before merge
-- **FIX:** [count] medium issues should be fixed
+- **BLOCK:** [count] open prior blockers/issues and new critical/high issues must be fixed before merge
+- **FIX:** [count] new medium issues should be fixed
 - **CONSIDER:** [count] low issues worth reviewing
 ```
 
@@ -567,4 +579,4 @@ exceptions and limits. Give reviewers the prior findings before they start.
 
 ## Done when
 
-Done when the `## Deep Review` report is presented with its findings by severity, its Coverage Summary and its Verdict.
+Done when the `## Deep Review` report is presented with the status and evidence for prior IDs, new findings by severity, its Coverage Summary, and its Verdict.

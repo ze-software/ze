@@ -189,7 +189,17 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
      test of each package a fix changed, its changed-code lint, and the
      functional test of each behavior it changed. The main thread runs them,
      and a red comes back to you as a finding of the next round.
-   - Re-run `/ze-review`; add a `### Run 2+` block. Loop until a run reports 0 BLOCKER and 0 ISSUE, within the five rounds that the `rounds` bullet and the "More than five passes" bullet of this step bound. If the same finding survives 3 fix attempts (3-Fix Rule, `ai/rules/completion.md`), STOP and ask the user.
+   - After fixing every BLOCKER and ISSUE and getting the main thread's scoped
+     reruns, hand the fixed diff back to the main thread so a fresh `ze-read`
+     reviewer runs `Run 2+` (following `/ze-review`, `/ze-review-spec` as
+     needed, and `ai/skills/ze-review.md`, "Follow findings across rounds") and
+     independently resolves open finding IDs. Record that fresh reviewer's
+     `### Run 2+` block in the Review Gate section, and loop until an
+     independent run reports 0 BLOCKER and 0 ISSUE with every prior BLOCKER and
+     ISSUE resolved, within the five rounds that the `rounds` bullet and the
+     "More than five passes" bullet of this step bound. If the same finding
+     survives 3 fix attempts (3-Fix Rule, `ai/rules/completion.md`), STOP and
+     ask the user.
    - Paste the final clean run and its resolutions into the Review Gate section.
 6. **Close spec and commit (BLOCKING -- do ALL of this BEFORE the commit lines are handed back and run):**
    Precondition: the spec's **Review Gate** section (step 5) shows a final `/ze-review` run with

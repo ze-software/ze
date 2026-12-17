@@ -236,15 +236,23 @@ func (o specOwner) StateFile() (string, error) {
 	return filepath.ToSlash(filepath.Join(paths.Dir, "state", name)), nil
 }
 
-// LatestStateForSpec returns the newest compatible state file for stem. It
-// reads the current dated and flat locations before the two legacy locations.
+// LatestStateForSpec returns the newest compatible state file for stem (with or
+// without an optional spec- prefix or .md suffix). It reads the current dated
+// and flat locations before the two legacy locations.
 func LatestStateForSpec(root, stem string) (string, error) {
-	if safeSessionID(stem) == "" {
-		return "", fmt.Errorf("invalid spec stem %q", stem)
+	if strings.ContainsAny(stem, `/\`) {
+		return "", invalidSpecStem(stem)
+	}
+	if filepath.Base(stem) != stem {
+		return "", invalidSpecStem(stem)
+	}
+	normalized := specStemName(stem)
+	if safeSessionID(normalized) == "" {
+		return "", invalidSpecStem(stem)
 	}
 	patterns := []string{
-		filepath.Join(root, "tmp", "session", "????-??-??-*", "state", "session-state-"+stem+"-*.md"),
-		filepath.Join(root, "tmp", "session", "session-state-"+stem+"-*.md"),
+		filepath.Join(root, "tmp", "session", "????-??-??-*", "state", "session-state-"+normalized+"-*.md"),
+		filepath.Join(root, "tmp", "session", "session-state-"+normalized+"-*.md"),
 	}
 	latest, err := newestMatch(root, patterns)
 	if err != nil {
@@ -253,14 +261,14 @@ func LatestStateForSpec(root, stem string) (string, error) {
 	if latest != "" {
 		return latest, nil
 	}
-	latest, err = newestMatch(root, []string{filepath.Join(root, ".claude", "session-state-"+stem+"-*.md")})
+	latest, err = newestMatch(root, []string{filepath.Join(root, ".claude", "session-state-"+normalized+"-*.md")})
 	if err != nil {
 		return "", err
 	}
 	if latest != "" {
 		return latest, nil
 	}
-	legacy := filepath.Join(root, ".claude", "session-state-"+stem+".md")
+	legacy := filepath.Join(root, ".claude", "session-state-"+normalized+".md")
 	info, err := os.Stat(legacy)
 	if err == nil {
 		if info.Mode().IsRegular() {
@@ -269,6 +277,10 @@ func LatestStateForSpec(root, stem string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+func invalidSpecStem(stem string) error {
+	return fmt.Errorf("invalid spec stem %q", stem)
 }
 
 // CheckWIPTransition leaves new WIP admission to Claim, which holds the claim

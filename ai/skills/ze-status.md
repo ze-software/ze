@@ -15,27 +15,33 @@ checking the claim or the checkout.
 
 | Command | What it shows |
 |---------|---------------|
-| `/ze-status help` or `/ze-status ?` | This guide, without inspecting the checkout |
+| `/ze-status help`, `--help`, `-h`, or `?` | This guide, without inspecting the checkout |
 | `/ze-status` | A four-line task briefing, or the project overview when no task is active |
 | `/ze-status full` | A session debrief, including skipped work, without a recommendation |
-| `/ze-status progress` | The first unmet step of the claimed spec and one next action |
+| `/ze-status progress [spec]` | The first unmet step of the named or claimed spec and one next action |
 | `/ze-status project` | Project priorities and blockers, even during a task |
 | `/ze-status` followed by a spec name or path | A briefing on that spec without claiming it |
 
 For a status request, read `./le spec current`. An explicit view or spec in
-`$ARGUMENTS` wins. Otherwise, “catch me up” and the bare command use the claim, then the
-current conversation's task, then Project. A request for what needs attention
-across Ze selects Project. Never substitute another claim for a named spec.
-If several tasks match, ask which one and stop. A dirty checkout alone does
-not identify a task.
+`$ARGUMENTS` wins. `/ze-status progress <spec>` checks the named spec without
+claiming it. `/ze-status full` reports only the current session; if given with
+a spec name, say `full` covers only the current session and suggest
+`/ze-status <spec>` or `/ze-status progress <spec>`. Otherwise, "catch me up"
+and the bare command use the claim, then the current conversation's task, then
+Project. A request for what needs attention across Ze selects Project. Never
+substitute another claim for a named spec. If several tasks match, ask which
+one and stop. A dirty checkout alone does not identify a task.
 
 ## Gather evidence once
 
-- For a spec, resolve its exact path with `./le spec status report`. Read the
-  task, status, phase, dependencies, acceptance criteria, review, blockers and
+- For a spec, resolve its exact path with
+  `./le spec status report '|' where name == <stem> '|' select path` (or
+  `'|' json`), where `<stem>` strips `spec-` and `.md`. Read the task, status,
+  phase, dependencies, acceptance criteria, review, blockers and
   **Work Not Done**. If the spec is absent, check its history for a move or closure.
-- For a task view, read the latest handoff if available. For a spec, use
-  `./le spec state latest spec <stem>` with the filename without `.md`.
+- For a task view, read the latest handoff if available. For a spec, run
+  `./le spec state latest spec <stem>` using the spec stem or filename
+  (without its directory).
   Compare the original request and later corrections with the current tree.
   A handoff tells you where to look. Distinguish earlier results from evidence
   for today's revision. Account for unresolved review IDs.
@@ -51,14 +57,14 @@ the approach, explain what changed. Reply in four short lines:
 
 - **Goal:** What the user wanted and why it matters.
 - **Now:** What you can confirm and the decisive evidence.
-- **Remaining:** Blockers, unfinished work or missing proof, or “none”.
-- **Next:** Who takes which single action, or “nothing remains”.
+- **Remaining:** Blockers, unfinished work or missing proof, or "none".
+- **Next:** Who takes which single action, or "nothing remains".
 
 ## Full session debrief
 
 Check the session's task list, `git diff --stat` and `git log --oneline -10`.
 With neither a claim nor session context, say so and report only git state. Otherwise
-give the spec, branch and goal, then these sections. Say “none” for empty
+give the spec, branch and goal, then these sections. Say "none" for empty
 sections. Do not recommend a next action.
 
 - **Done:** Relevant commits, finished phases and criteria with evidence out of the total.
@@ -69,10 +75,11 @@ sections. Do not recommend a next action.
 
 ## Progress
 
-Without a claim, say so, recommend `/ze-spec` and stop. Otherwise check the
-last 20 commits and the history of the spec and affected files. Stop at the
-first unmet stage. Report the recorded status, latest relevant commit, stage,
-counts and exceptions with evidence. End with one action and its reason.
+Use the named spec if given, otherwise the session claim. With neither, say so,
+recommend `/ze-spec` and stop. Otherwise check the last 20 commits and the
+history of the spec and affected files. Stop at the first unmet stage. Report
+the recorded status, latest relevant commit, stage, counts and exceptions with
+evidence. End with one action and its reason.
 
 1. **Implementation.** For each acceptance criterion, name the producing file
    and symbol. Check each planned test by name, each declared subsystem against
@@ -89,9 +96,13 @@ counts and exceptions with evidence. End with one action and its reason.
 3. **Review.** Compare the latest review with the last related edit, including
    uncommitted changes. Check coverage, current file contents and outstanding
    findings by ID. For a recorded closure review use
-   `./le spec review check spec <stem> file <path>` with each reviewable file.
-   A mention in a commit message cannot prove a clean review. Recommend fixing
-   an open finding first, otherwise `/ze-review` or `/ze-review-spec` as needed.
+   `./le spec review check spec <stem> file <path>` with each whole reviewable
+   file; this checks only the current session's recorded artifact (hunk-pinned
+   files are verified by `./le commit create`). If another session recorded the
+   closure review, check the spec's Review Gate section or latest handoff
+   instead of treating an absent local artifact as a missing review. A mention
+   in a commit message cannot prove a clean review. Recommend fixing an open
+   finding first, otherwise `/ze-review` or `/ze-review-spec` as needed.
 4. **Implementation commit.** Check the recorded results of the scoped package
    and functional tests against the current change. Recommend `/ze-verify` if
    proof is missing. Confirm the commit includes the code, tests, documentation
@@ -104,7 +115,7 @@ counts and exceptions with evidence. End with one action and its reason.
 ## Project
 
 Use `./le spec status report` for the inventory and category counts. Show the
-claim or “none”, branch, uncommitted file count and key files, and the last
+claim or "none", branch, uncommitted file count and key files, and the last
 five commits. Report `./le spec wip report` against the cap and name the three
 stalest specs in flight. Check `tmp/ze-verify.log` if present. Give its age and
 recorded outcome or failure count. Missing, incomplete or old results do not
@@ -125,4 +136,4 @@ List only applicable attention items in this order, with a suggested action:
 7. A selected spec's unfinished work has no owner in the inventory: identify the missing destination.
 8. No claim but work available: `/ze-spec` to resume a spec.
 
-If nothing needs attention, say “Nothing pending.”
+If nothing needs attention, say "Nothing pending."

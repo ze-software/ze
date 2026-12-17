@@ -124,7 +124,9 @@
 
 ### Findings fixed
 <!-- Only BLOCKER and ISSUE. NOTEs do not block: record them and proceed.
-     Every fix is new code that needs a fresh pass, so re-run until clean. -->
+     Keep stable finding IDs (such as `code-2`, `spec-1`) across rounds, and
+     carry open IDs and their independent resolutions into `### Run 2+`.
+     Every fix is new code that needs a fresh independent pass, so re-run until clean. -->
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
 

@@ -240,7 +240,7 @@ func instructionFor(name string) string {
 	tb.Str("\nThis skill's instructions are in `").Str(path).Str("`, relative to the repository root.\n\n")
 	tb.Str("1. Read `").Str(path).Str("` in full now, in one read with no offset and no limit.\n")
 	tb.Str("2. If that file cannot be read, stop and say so. Do not work from this skill's description.\n")
-	tb.Str("3. If the whole argument is `help` or `?`, or the user asks only for usage, answer from that file alone. ")
+	tb.Str("3. If the whole argument is `help`, `--help`, `-h`, or `?`, or the user asks only for usage, answer from that file alone. ")
 	tb.Str("Ignore case, surrounding spaces and trailing punctuation on `help` (including `help ?` and `help !`). ")
 	tb.Str("Briefly show the purpose, supported arguments and defaults, one example and what it changes or reads. ")
 	tb.Str("Use the skill's usage table if present. Stop without running any step, command or subagent.\n")

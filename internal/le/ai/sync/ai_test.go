@@ -218,8 +218,11 @@ func TestAStubCarriesNoLineOfTheSourcesBody(t *testing.T) {
 	}
 }
 
-// VALIDATES: Help uses the skill source but stops before any workflow step.
-// A skill may commit or publish as its first action.
+// VALIDATES: Help follows the full source read and missing-file stop, and
+// stops before any workflow step. A skill may commit or publish as its first
+// action.
+// PREVENTS: Help running before the missing-file guard or after execution
+// instructions, or missing `--help` / `-h` usage triggers.
 func TestSkillHelpStopsBeforeExecution(t *testing.T) {
 	root := fixture(t)
 	syncTree(t, root)
@@ -230,14 +233,19 @@ func TestSkillHelpStopsBeforeExecution(t *testing.T) {
 		if !found {
 			t.Fatalf("%s lacks the source read", path)
 		}
-		help, _, found := strings.Cut(afterRead, "Follow that file as this skill's instructions.")
+		_, afterMissing, found := strings.Cut(afterRead, "If that file cannot be read, stop and say so. Do not work from this skill's description.")
 		if !found {
-			t.Fatalf("%s lacks the normal workflow after the source read", path)
+			t.Fatalf("%s lacks the missing-file stop after the source read", path)
+		}
+		help, _, found := strings.Cut(afterMissing, "Follow that file as this skill's instructions.")
+		if !found {
+			t.Fatalf("%s lacks the normal workflow after the missing-file stop", path)
 		}
 		for _, want := range []string{
-			"whole argument", "`help`", "`?`", "`help ?`", "`help !`",
-			"purpose", "arguments", "example", "what it changes",
-			"Stop without running any step",
+			"whole argument", "`help`", "`--help`", "`-h`", "`?`",
+			"or the user asks only for usage", "Ignore case", "`help ?`", "`help !`",
+			"purpose", "arguments", "defaults", "example", "what it changes",
+			"usage table", "Stop without running any step",
 		} {
 			if !strings.Contains(help, want) {
 				t.Errorf("%s lacks %q before execution", path, want)
@@ -247,9 +255,10 @@ func TestSkillHelpStopsBeforeExecution(t *testing.T) {
 }
 
 // VALIDATES: The stub's marker is the first line after the frontmatter, and
-// its instruction gives the five orders of AC-9. The stub holds no argument
-// placeholder, even for a source that uses one, because a harness would
-// substitute it in the stub's prose.
+// its instruction gives the six orders (full source read, missing-file stop,
+// help stop, follow instructions, arguments, and post-compaction re-read).
+// The stub holds no argument placeholder, even for a source that uses one,
+// because a harness would substitute it in the stub's prose.
 func TestTheStubOrdersAFullReadOfItsSourceAndHoldsNoArgumentPlaceholder(t *testing.T) {
 	root := fixture(t)
 	const argsFrontmatter = "---\nname: ze-args\ndescription: take arguments\n---\n"

@@ -5,14 +5,16 @@ are available inside Claude Code when working in the ze repository.
 
 ## Get help without running a skill
 
-Append `help` or `?` to any development skill. For example, `/ze-commit help`
-explains how to select changes and what the skill commits. It creates no
-script and makes no commit. `/ze-status ?` lists the available views without
-checking the working tree.
+Append `help`, `--help`, `-h`, or `?` to any development skill. For example,
+`/ze-commit help` explains how to select changes and what the skill commits. It
+creates no script and makes no commit. `/ze-status ?` lists the available views
+without checking the working tree.
 
-The agent reads the skill source and explains its purpose, arguments, defaults
+The agent reads the skill source and explains its purpose, arguments, defaults,
 and effects with an example. The entire argument must request help. `help ?`
-and `help !` work, but a path containing `help` remains an ordinary argument.
+and `help !` work, while a path containing `help` remains an ordinary argument.
+If a topic or path is literally named `help` (such as Ze's `help` subsystem),
+qualify the path (for example, `/ze-explore internal/plugins/help`).
 <!-- source: internal/le/ai/sync/ai.go -- instructionFor -->
 
 ## Quick Reference
@@ -41,12 +43,12 @@ and `help !` work, but a path containing `help` remains an ordinary argument.
 | `/ze-hunt [path]` | Sweep the tree for recorded bug classes (silent fall-through, seqnum ordering, unenforced lock contracts, count-asserts) and triage each hit |
 | `/ze-weekly-update` | Draft the Zeledon weekly update, update gh-pages, and post the approved `ze-news` message |
 
-
 <!-- source: ai/skills/ze-status.md -- Choose one view -->
 <!-- source: ai/skills/ze-review-deep.md -- Select agents -->
 <!-- source: ai/skills/ze-commit.md -- scoped commit workflow -->
 <!-- source: internal/le/commit/actions.go -- Answer -->
 <!-- source: ai/skills/ze-weekly-update.md -- weekly update drafting, site update, and Discord post workflow -->
+
 ## Typical Workflows
 
 ### Contributing a new feature
@@ -92,17 +94,18 @@ The command owns the Discord approval gate, the Zeledon voice rules, the gh-page
 ### Session management
 
 ```
-/ze-status help            -- show usage without checking the project; /ze-status ? also works
-/ze-status                 -- current task and next action, or project overview with no active task
-/ze-status full            -- what did this session do or skip?
-/ze-status progress        -- which step of the claimed spec is incomplete?
-/ze-status project         -- what needs attention across Ze, even during a task?
-/ze-handoff                -- prepare state for a new session
+/ze-status help              -- show usage without checking the project; --help, -h, and ? also work
+/ze-status                   -- current task and next action, or project overview with no active task
+/ze-status full              -- what did this session do or skip?
+/ze-status progress [spec]   -- which step of the named or claimed spec is incomplete?
+/ze-status project           -- what needs attention across Ze, even during a task?
+/ze-handoff                  -- prepare state for a new session
 ```
 
-You can also give `/ze-status` a spec name or path for a briefing on that spec.
-All views are read-only. The full debrief reports what happened without
-recommending a next action.
+You can also give `/ze-status` a spec name or path for a briefing on that spec,
+or pass a spec to `/ze-status progress` without claiming it. All views are
+read-only. The full debrief reports only the current session and does not
+recommend a next action.
 <!-- source: ai/skills/ze-status.md -- Choose one view, Full session debrief -->
 
 ## Review Family

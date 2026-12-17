@@ -303,8 +303,11 @@ start").
    once over what the fixes touched, under the same split as step 6: the fix
    agent lists the reruns as owed, and the main thread runs them.
 10. **Repeat steps 7-9** until no BLOCKER or ISSUE remains and the scoped tests
-    pass. Use `ai/skills/ze-review.md`, "Follow findings across rounds", from
-    the first pass. Include IDs, fixes and review evidence in the phase handoff.
+    pass. In the `ze-work` phase agent's inline steps 7-9 checklist loop, track
+    local checklist findings and their fixes in the phase handoff. Whenever the
+    main thread runs independent `ze-read` review passes across rounds, apply
+    `ai/skills/ze-review.md`, "Follow findings across rounds", keeping stable
+    finding IDs, fixes and independent review evidence in the phase handoff.
     Follow `ai/rules/planning.md`, "Work Phases and the Review Loop", for scope
     and round limits. Stop before round six for Thomas's decision (why scope
     narrows: `ai/rationale/ze-implement.md`, "Why a round has a scope").

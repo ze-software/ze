@@ -646,3 +646,53 @@ func TestClaimFindsTheMovedIdentity(t *testing.T) {
 		t.Fatalf("stable marker = %q, %v", contents, err)
 	}
 }
+
+// VALIDATES: LatestStateForSpec normalizes an optional spec- prefix and .md
+// suffix to match the state filename StateFile writes, and rejects path
+// separators and empty normalized stems.
+// PREVENTS: a caller passing spec-a or spec-a.md to LatestStateForSpec
+// missing the state file written for spec-a.md, or a path-bearing stem
+// escaping tmp/session.
+func TestLatestStateForSpecNormalizesPrefixAndSuffix(t *testing.T) {
+	root := t.TempDir()
+	specPath := filepath.Join(root, "plan", "post-release", "engineering", "spec-a.md")
+	if err := os.MkdirAll(filepath.Dir(specPath), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("| Field | Value |\n|-------|-------|\n| Status | in-progress |\n| Updated | 2026-12-17 |\n")
+	if err := os.WriteFile(specPath, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "state-norm-session")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+
+	owner := specOwner{Root: root, SessionID: "state-norm-session"}
+	if _, err := owner.Claim("spec-a.md"); err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	statePath, err := owner.StateFile()
+	if err != nil {
+		t.Fatalf("StateFile: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(statePath)), []byte("state\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, stem := range []string{"a", "spec-a", "spec-a.md"} {
+		got, err := LatestStateForSpec(root, stem)
+		if err != nil {
+			t.Errorf("LatestStateForSpec(%q) error = %v", stem, err)
+			continue
+		}
+		if got != statePath {
+			t.Errorf("LatestStateForSpec(%q) = %q, want %q", stem, got, statePath)
+		}
+	}
+	for _, invalid := range []string{"../spec-a", "spec-", ".md", ""} {
+		got, err := LatestStateForSpec(root, invalid)
+		if err == nil {
+			t.Errorf("LatestStateForSpec(%q) = %q, want error", invalid, got)
+		}
+	}
+}

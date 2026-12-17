@@ -11,7 +11,7 @@ source, one row per item, each row naming a destination spec. The directory
 held 103 live rows on the day it was deleted, and 29 of them named no
 destination at all. Those rows said "a spec of its own, not yet written".
 
-That work appeared in no count. `/ze-status` counts specs, the WIP cap counts
+That work appeared in no count. `/ze-status project` counts specs, the WIP cap counts
 specs, and the release buckets count specs, so 29 items existed in a form
 nothing measured. A row nobody can count is a row nobody schedules. All 29
 became specs in the work that deleted the directory.

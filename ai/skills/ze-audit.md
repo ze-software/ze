@@ -20,7 +20,7 @@ producing file and symbol for each claim (`ai/rules/evidence.md`).
 
 ## Steps
 
-1. **Read the spec:** Run `./le spec current`, then find the matching path in `./le spec status report` and read it.
+1. **Read the spec:** Run `./le spec current`, resolve its exact path with `./le spec status report '|' where name == <stem> '|' select path` (or `'|' json`), where `<stem>` strips `spec-` and `.md`, and read it.
 2. **Extract all requirements:** List every item from:
    - Task section (features/requirements)
    - TDD Test Plan (unit + functional tests)

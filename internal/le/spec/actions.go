@@ -107,7 +107,7 @@ func StateArea() leaction.Area {
 				Keyword:     keywordSpec,
 				Kind:        leaction.KindLabel,
 				Value:       "stem",
-				Help:        "the spec's file name, without its directory or .md",
+				Help:        "the spec name or stem (with or without spec- and .md)",
 				Requirement: leaction.Required,
 			}},
 			AnswerArgs: answerStateLatest,

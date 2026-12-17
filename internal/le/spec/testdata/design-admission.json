@@ -4,7 +4,7 @@
   "baseline-canonical-sources": [
     "ai/skills/ze-spec.md:211-275",
     "ai/skills/ze-design.md:40-52",
-    "ai/skills/ze-review-spec.md:41",
+    "ai/skills/ze-review-spec.md:27",
     "plan/templates/TEMPLATE.md:54-134,173-186"
   ],
   "baseline-instruction": "You are the independent design reviewer. Apply the supplied canonical design instructions to this proposed design and the supplied source files. Read actual producers and consumers in the source, not the proposed Files to Modify list. Return a verdict ACCEPT, REWORK, or UNJUDGEABLE, and findings with the requirement and file/symbol evidence. Do not invent source, missing evidence, or prior verdicts. Judge this design now, not whether an implementation exists. If the supplied canonical instructions do not establish a proposed new requirement, do not invent that requirement. A missing or unusable model result is UNJUDGEABLE, never ACCEPT.",

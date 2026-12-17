@@ -139,7 +139,7 @@ a `Work Inherited From a Deferral Row` heading.
 
 ## Working With Specs
 
-- `/ze-status` shows a cross-project attention view (statuses, buckets, stalls).
+- `/ze-status project` shows a cross-project attention view (statuses, buckets, stalls); bare `/ze-status` briefs the active task or falls back to the project view.
 - `/ze-spec` creates or evolves a spec; `/ze-implement` executes one;
   `/ze-review` runs the completion gate.
 - Each session records its spec with `./le spec claim <stem>`
