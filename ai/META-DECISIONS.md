@@ -418,8 +418,15 @@ rule: it goes in the spec or commit it applies to.
   a script file or any other wrapper, even when the refusal is false. It
   reports the refusal, with the command and the hook's message, and a false
   refusal is a hook defect recorded like any other defect met in passing.
-- Read the design before designing: before an agent designs anything, it
-  reads the design document of what it is designing.
+- Read the relevant documentation before designing anything or proposing
+  any code change. This includes suggestions in replies and reviews, even
+  for fixes without a spec. For each affected subsystem, follow its README
+  and the code's `// Design:` links. Read the primary design and relevant
+  cross-cutting pages, including their `## Design decisions` sections.
+  Check the documented behavior against the code that produces
+  it. Separate the reported symptom from its suspected cause and explain
+  any disagreement before recommending a change. If the change reaches
+  another subsystem, read its documentation before extending the proposal.
 - A design is never written without the constraints it must keep. Before an
   agent writes or edits a spec, or reports a design verdict, it reads
   `ai/doors/system.md`, each affected subsystem's `README.md` and primary design
@@ -626,6 +633,18 @@ rule: it goes in the spec or commit it applies to.
 
 ## Reports and messages
 
+- Before implementation, even for a fix without a spec, give Thomas a short
+  account of what happens today and why. Use the same concrete example to
+  show what will change, what must stay the same and how you will test both.
+  Where alternatives exist, explain which constraint or trade-off favors
+  the recommendation. A small fix can take one sentence. This adds no
+  approval step.
+- During development, report discoveries that change the diagnosis or plan,
+  blockers and results that establish what now works. Leave out routine
+  tool calls, agent assignments and waiting updates.
+- At the end, return to the example. Say what changed for the user and what
+  the checks proved. Name anything still unverified, what remains and who
+  acts next. Say explicitly when nothing remains or Thomas has no action to take.
 - A report to the owner opens with what is blocked, why it matters, and what you
   need from him. He reads the first ten lines and stops, so the decision goes
   there, as a table with one row per decision. What you did and what each agent
