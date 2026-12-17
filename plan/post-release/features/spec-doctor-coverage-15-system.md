@@ -286,7 +286,7 @@ Every row: severity, code, the fix line, the state read, and the route. "Event" 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-25 | `policy-igp-import-hides-nexthop` | registered with phase `runtime`, so the local route never reads its own empty Loc-RIB as healthy and shows `doctor-runtime-not-checked` when no daemon answers; the row's fix is `show rib candidates prefix <prefix>` in `Fix`, the action text stays in `Help` | none |
+| AC-25 | `policy-igp-import-hides-nexthop` | registered with phase `runtime`, so the local route never reads its own empty Loc-RIB as healthy and shows `doctor-runtime-not-checked` when no daemon answers; the row's fix is `show rib <prefix>` in `Fix`, the action text stays in `Help` | none |
 | AC-26 | `gtsm-kernel-state` | splits into `gtsm-kernel-state` (`runtime`, installed state from `publishedPeers`, fix `ze signal restart` in `Fix`, removed from `Message`) and `gtsm-peer-route` (post-config, the configured peers' route resolvability, the same on both routes); the `inDaemon` branch is deleted; both declare `doctor-gtsm-kernel-state` | none |
 
 ### Self-update (P5)
