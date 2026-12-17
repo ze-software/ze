@@ -208,7 +208,7 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "are declared command-owned pipe operations" | agrees | Adds no BGP peer view |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "no `request interface` command" | agrees | Adds no `request` command |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | Adds, changes and removes no interface command, in the shell or in the CLI |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree" | agrees | Adds no operational subject, view or subcommand, and changes no answer: the before and after examples read the existing `show rib candidates prefix <prefix>`, whose path rows (`selected`, `hidden`, `distance`) show a seeded stale BGP path as the BGP path it was |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree" | agrees | Adds no operational subject, view or subcommand, and changes no answer: the before and after examples read the existing `show rib <prefix>`, whose path rows (`selected`, `hidden`, `distance`) show a seeded stale BGP path as the BGP path it was |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "`\| status` and `\| summary` are standard pipe commands across subjects" | agrees | Adds no pipe operation, no `status`, `summary`, `brief` or `detail` subcommand, and no single-key pipe name |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally" | agrees | Changes no renderer and no answer's shape in any format |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Keep the raw IP address as the map key and inject `<key>-name` / `<key>-origin` inside each row object" | agrees | Changes no identity-keyed answer and no `\| resolve` or `\| origin` decoration |
@@ -547,7 +547,7 @@ of it.
 
 1. **`request restart`, `flush-on-stop` false, `bgp update-delay max-delay 60`; the kernel holds 198.51.100.0/24 from eBGP; OSPF offers the same prefix 5 seconds after the start, End-of-RIB arrives after 40 seconds.**
    - Before: the kernel route for 198.51.100.0/24 moves to the OSPF next hop at second 5 and back to the BGP next hop at second 40.
-   - After: the kernel route keeps the BGP next hop throughout. `show rib candidates prefix 198.51.100.0/24` lists the BGP path `selected` and the OSPF path standing by.
+   - After: the kernel route keeps the BGP next hop throughout. `show rib 198.51.100.0/24` lists the BGP path `selected` and the OSPF path standing by.
 2. **The same restart, and the peer no longer announces 198.51.100.0/24.**
    - Before: OSPF at second 5.
    - After: BGP until the family's End-of-RIB, then OSPF.
