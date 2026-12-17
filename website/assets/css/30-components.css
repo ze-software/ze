@@ -994,7 +994,8 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .router-lab-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .site-home .router-lab-intro p { margin: 0; max-width: 36ch; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
 .site-home .router-lab-intro .router-lab-credit { font-size: 0.8rem; max-width: none; }
-.router-lab-sizes { box-sizing: border-box; width: min(100%, 33rem); max-height: 100%; overflow: auto; font-size: 0.8rem; line-height: 1.45; }
+.site-home .router-lab-intro #router-lab-ze { max-width: none; font-size: 0.8rem; overflow-wrap: anywhere; }
+.router-lab-sizes { box-sizing: border-box; width: min(100%, 36rem); max-height: 100%; overflow: auto; font-size: 0.8rem; line-height: 1.45; }
 .router-lab-sizes summary { position: sticky; top: 0; width: fit-content; margin-inline: auto; background: var(--panel); cursor: pointer; }
 .router-lab-download-bar { display: grid; height: 0.8rem; margin-top: 0.45rem; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }
 .router-lab-download-bar span, .router-lab-size-key::before { background: var(--router-lab-segment); }
@@ -1009,11 +1010,16 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .router-lab-startup-ok, .router-lab-startup-warn { font-weight: 700; }
 .router-lab-startup-ok { color: var(--term-prompt); }
 .router-lab-startup-warn { color: var(--term-warn); }
-.router-lab-size-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.6rem 1.1rem; margin-top: 0.55rem; text-align: left; }
+.router-lab-size-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.4rem 1.1rem; margin-top: 0.4rem; text-align: left; }
 .site-home .router-lab-size-groups h3 { margin: 0 0 0.2rem; font: inherit; font-weight: 700; color: var(--text); }
 .router-lab-size-groups dl { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.4rem; margin: 0; }
 .router-lab-size-groups dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .router-lab-size-groups .router-lab-image-parts { grid-column: 1 / -1; padding-inline-start: 0.65rem; border-inline-start: 1px solid var(--line-strong); text-align: left; white-space: normal; }
+.router-lab-size-groups > dl > dt:not(.router-lab-size-key), .router-lab-size-groups > dl > dt:not(.router-lab-size-key) + dd { font-weight: 700; color: var(--text); }
+.router-lab-unpacked { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.9rem; }
+.site-home .router-lab-size-groups .router-lab-unpacked h3 { margin: 0; }
+.router-lab-size-groups .router-lab-unpacked dl { display: contents; }
+.router-lab-unpacked dl > div { display: flex; gap: 0.35rem; }
 .router-lab-console { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--term-bg); color: var(--term-text); }
 .router-lab-toolbar { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; padding: 0.45rem 0.6rem; background: var(--panel); color: var(--text); }
 .router-lab-toolbar strong { margin-right: auto; font-size: 0.84rem; }

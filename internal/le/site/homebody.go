@@ -6,7 +6,9 @@ package site
 // only {terminal_bytes}, the website's own terminal assets, and {reading}, the
 // text of a row before the page fills it. router-lab.js reads every
 // data-router-lab-size row's size from the nightly descriptors at page load,
-// rounds it to hundredths of a megabyte, sums the displayed amounts and sizes
+// rounds it up to hundredths of a megabyte, sums the displayed amounts into
+// the VM image subtotal, the subtotals of what the browser downloads before
+// Linux boots and of what the guest downloads after, and the total, and sizes
 // the bar's segments, which follow the order of the legend.
 const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-terminal-bytes="{terminal_bytes}">
     <summary>Size breakdown</summary>
@@ -18,20 +20,29 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-termi
         <span class="router-lab-size-configs"></span>
     </div>
     <div class="router-lab-size-groups">
-        <div><h3>Download</h3><dl>
-            <dt>VM image subtotal</dt><dd data-router-lab-size="image">{reading}</dd>
-            <dd class="router-lab-image-parts"><dl aria-label="Included in the VM image">
-                <dt class="router-lab-size-key router-lab-size-kernel">Kernel + Wasm wrapper</dt><dd data-router-lab-size="kernel">{reading}</dd>
-                <dt class="router-lab-size-key router-lab-size-filesystem">Guest filesystem (gzip)</dt><dd data-router-lab-size="filesystem">{reading}</dd>
+        <dl aria-label="Download, before Linux boots">
+            <dt>Before boot, by your browser</dt><dd data-router-lab-size="before-boot">{reading}</dd>
+            <dd class="router-lab-image-parts"><dl aria-label="Downloaded by your browser before Linux boots">
+                <dt>VM image subtotal</dt><dd data-router-lab-size="image">{reading}</dd>
+                <dd class="router-lab-image-parts"><dl aria-label="Included in the VM image">
+                    <dt class="router-lab-size-key router-lab-size-kernel">Kernel + Wasm wrapper</dt><dd data-router-lab-size="kernel">{reading}</dd>
+                    <dt class="router-lab-size-key router-lab-size-filesystem">Guest filesystem (gzip)</dt><dd data-router-lab-size="filesystem">{reading}</dd>
+                </dl></dd>
+                <dt class="router-lab-size-key router-lab-size-browser">Browser SDK + terminal</dt><dd data-router-lab-size="browser">{reading}</dd>
             </dl></dd>
-            <dt class="router-lab-size-key router-lab-size-browser">Browser SDK + terminal</dt><dd data-router-lab-size="browser">{reading}</dd>
-            <dt class="router-lab-size-key router-lab-size-ze">Ze arm64 archive</dt><dd data-router-lab-size="ze-archive">{reading}</dd>
-            <dt class="router-lab-size-key router-lab-size-configs">Lab configurations archive</dt><dd data-router-lab-size="configs-archive">{reading}</dd>
-        </dl></div>
-        <div><h3>Inside the guest, unpacked</h3><dl>
-            <dt>Ze binary</dt><dd data-router-lab-size="ze-binary">{reading}</dd>
-            <dt>Base tools (BusyBox, strace, free, top)</dt><dd data-router-lab-size="base">{reading}</dd>
-            <dt>Ze configurations</dt><dd data-router-lab-size="configs">{reading}</dd>
+        </dl>
+        <dl aria-label="Download, after Linux boots, and the total">
+            <dt>After boot, by the guest</dt><dd data-router-lab-size="after-boot">{reading}</dd>
+            <dd class="router-lab-image-parts"><dl aria-label="Downloaded by the guest after Linux boots">
+                <dt class="router-lab-size-key router-lab-size-ze">Ze arm64 archive</dt><dd data-router-lab-size="ze-archive">{reading}</dd>
+                <dt class="router-lab-size-key router-lab-size-configs">Lab configurations archive</dt><dd data-router-lab-size="configs-archive">{reading}</dd>
+            </dl></dd>
+            <dt>Total</dt><dd data-router-lab-size="total">{reading}</dd>
+        </dl>
+        <div class="router-lab-unpacked"><h3>Inside the guest, unpacked</h3><dl>
+            <div><dt>Ze binary</dt><dd data-router-lab-size="ze-binary">{reading}</dd></div>
+            <div><dt>Base tools (BusyBox, strace, free, top)</dt><dd data-router-lab-size="base">{reading}</dd></div>
+            <div><dt>Ze configurations</dt><dd data-router-lab-size="configs">{reading}</dd></div>
         </dl></div>
     </div>
 </details>`
@@ -50,6 +61,7 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-termi
 //	{router_lab_ready} {router_lab_download}  whether the terminal assets are staged, and the
 //	                              download summary the page fills from the nightly descriptors
 //	{router_lab_sizes}             the size breakdown, routerLabSizeTemplate
+//	{router_lab_ze}                the line the page fills with the Ze the guest downloads, empty without a lab
 //	{router_lab_nightly_base} {router_lab_nightly_host}
 //	                              the nightly site the lab loads from and the guest's mapped host name
 //	{router_lab_cpus} {router_lab_memory_mib} settings announced here and used by the launcher
@@ -110,6 +122,7 @@ const homeTemplate = `        <div class="site-home">
                                         <div>
                                             <p id="router-lab-download">{router_lab_download}</p>
                                             <p id="router-lab-vm">{router_lab_cpus} vCPU · {router_lab_memory_mib} MiB guest RAM</p>
+                                            {router_lab_ze}
                                         </div>
                                         {router_lab_sizes}
                                         <p class="router-lab-credit">Thanks to <a href="https://unkernel.dev/" target="_blank" rel="noopener">unkernel.dev</a> for the browser VM that powers this lab.</p>

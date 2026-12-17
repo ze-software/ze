@@ -256,7 +256,11 @@ func renderHomeFixture(t *testing.T) (page, mirror string) {
 // three terminal assets a first launch downloads and renders their bytes, the
 // nightly base URL and the guest's mapped host name, and marks every row the
 // page fills from the nightly descriptors, each reading "The size is being
-// read" with no number. A build without the terminal assets disables Start.
+// read" with no number: the rows the browser downloads before Linux boots, then
+// the rows the guest downloads after, each group under its subtotal, then the
+// total. The line naming the Ze the guest downloads reads "The Ze version is
+// being read" with no version. A build without the terminal assets disables
+// Start and promises no Ze version.
 // TestRouterLabDownloadSizeFromNightly (browsertest) checks the page-load half:
 // the rows, the subtotal, the total and the bar the ruling fixes.
 // PREVENTS: a size the build cannot know, the image's, the SDK's or Ze's,
@@ -277,6 +281,9 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 	}
 	if strings.Contains(missing, `class="router-lab-sizes"`) {
 		t.Fatal("homepage showed a size breakdown without its staged terminal assets")
+	}
+	if strings.Contains(missing, `id="router-lab-ze"`) {
+		t.Fatal("homepage promised a Ze version for a lab it cannot start")
 	}
 	stage := func(name string, size int64) {
 		t.Helper()
@@ -310,7 +317,7 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		`data-lab-ready="true"`, `data-cpus="1" data-memory-mib="384"`, "1 vCPU · 384 MiB guest RAM",
 		`data-nightly-base="` + nightlyBaseURL + `"`, `data-nightly-host="` + nightlyHostName + `"`,
 		`data-terminal-bytes="107000"`, `<p id="router-lab-download">The download size is being read</p>`,
-		"<h3>Download</h3>", `aria-label="Included in the VM image"`, "<h3>Inside the guest, unpacked</h3>",
+		`aria-label="Download, before Linux boots"`, `aria-label="Download, after Linux boots, and the total"`, `aria-label="Included in the VM image"`, "<h3>Inside the guest, unpacked</h3>",
 		`<div class="router-lab-download-bar" aria-hidden="true">`,
 		`<span class="router-lab-size-kernel"></span>`, `<span class="router-lab-size-filesystem"></span>`,
 		`<span class="router-lab-size-browser"></span>`, `<span class="router-lab-size-ze"></span>`,
@@ -324,14 +331,32 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		`Ze binary</dt><dd data-router-lab-size="ze-binary` + reading,
 		`Base tools (BusyBox, strace, free, top)</dt><dd data-router-lab-size="base` + reading,
 		`Ze configurations</dt><dd data-router-lab-size="configs` + reading,
+		`Before boot, by your browser</dt><dd data-router-lab-size="before-boot` + reading,
+		`aria-label="Downloaded by your browser before Linux boots"`,
+		`After boot, by the guest</dt><dd data-router-lab-size="after-boot` + reading,
+		`aria-label="Downloaded by the guest after Linux boots"`,
+		`Total</dt><dd data-router-lab-size="total` + reading,
+		`<p id="router-lab-ze">` + routerLabZeReading + `</p>`,
 	} {
 		if !strings.Contains(card, want) {
 			t.Errorf("homepage start card missing %q", want)
 		}
 	}
-	// The build knows no size of the image, the SDK or Ze: no figure, no bar
-	// proportion and no image digest of its own.
-	for _, never := range []string{" MB", " kB", " B<", "grid-template-columns", "data-image-sha256", "?v="} {
+	// What the browser downloads before Linux boots (the VM image and the
+	// browser assets) comes first, then what the guest downloads after it
+	// boots (Ze and its configurations), then the total.
+	order := []string{"before-boot", "image", "kernel", "filesystem", "browser", "after-boot", "ze-archive", "configs-archive", "total"}
+	last := -1
+	for _, part := range order {
+		at := strings.Index(card, `data-router-lab-size="`+part+`"`)
+		if at <= last {
+			t.Errorf("start card row %s is missing or out of order; want the rows in the order %v", part, order)
+		}
+		last = at
+	}
+	// The build knows no size of the image, the SDK or Ze, and no Ze version:
+	// no figure, no bar proportion, no image digest and no version of its own.
+	for _, never := range []string{" MB", " kB", " B<", "grid-template-columns", "data-image-sha256", "?v=", "preview-"} {
 		if strings.Contains(card, never) {
 			t.Errorf("homepage start card carries %q, a size or version the build cannot know", never)
 		}

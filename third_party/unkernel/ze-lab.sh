@@ -63,7 +63,8 @@ fi
 # (third_party/unkernel/nightly.py, ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS and
 # CHECKSUMS). The configs archive holds etc/ze-lab/Ze1/ze.conf and
 # etc/ze-lab/Ze2/ze.conf. The Ze archive is the router lab's own: the arm64
-# preview archive with its ze stripped of the sections no segment loads,
+# preview archive with its ze stripped of the debug sections, .symtab and
+# .strtab, which no segment maps,
 # which holds ze at its root. The full arm64 archive and its binary do not
 # fit the guest's root tmpfs together while it unpacks, so the launcher never
 # downloads it.
@@ -91,8 +92,12 @@ seconds_since() {
     elapsed_cs=$(($(uptime_cs) - $1))
     printf '%d.%02d' "$((elapsed_cs / 100))" "$((elapsed_cs % 100))"
 }
+# A byte count in megabytes to two decimals, rounded up as the homepage start
+# card and the nightly pages round it, so a file that holds a byte never reads
+# 0.00 MB.
 megabytes() {
-    printf '%d.%02d' "$(($1 / 1000000))" "$(($1 % 1000000 / 10000))"
+    mb_hundredths=$((($1 + 9999) / 10000))
+    printf '%d.%02d' "$((mb_hundredths / 100))" "$((mb_hundredths % 100))"
 }
 
 # The base system's init brings eth0 up and asks for a DHCP lease in the

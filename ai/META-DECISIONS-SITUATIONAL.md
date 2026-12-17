@@ -351,10 +351,11 @@ or videos.
   shows the value; a page keeps only the last build's value as fallback text
   inside the marked element, never a copy of its own. The homepage router
   lab's start card stands apart in two ways. The sizes of the lab image, the
-  emulator code and Ze live once, in the nightly site's `build.json` files,
-  and the page renders them with JavaScript; the site build never reaches the
-  network, so it has no last value of them, and their marked elements read
-  "the size is being read" until the page fills them. The sizes of the
+  emulator code and Ze, and the version and build date of the Ze the guest
+  downloads, live once, in the nightly site's `build.json` files, and the page
+  renders them with JavaScript; the site build never reaches the network, so
+  it has no last value of them, and their marked elements read "the size is
+  being read" or "the Ze version is being read" until the page fills them. The sizes of the
   terminal assets, the website's own files, are written into the page when the
   site is built and held in no JSON file.
 

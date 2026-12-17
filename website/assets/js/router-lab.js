@@ -36,6 +36,7 @@ const zeDescriptorURL = new URL("ze/build.json", nightlyBase).href;
 const zeArchive = "ze-linux-arm64-lab.tar.gz";
 const labConfigsArchive = "ze-lab-configs.tar.gz";
 const download = intro.querySelector("#router-lab-download");
+const zeLine = intro.querySelector("#router-lab-ze");
 const sizeBar = sizes?.querySelector(".router-lab-download-bar");
 const sizeCells = new Map(Array.from(sizes ? sizes.querySelectorAll("[data-router-lab-size]") : [], cell => [cell.dataset.routerLabSize, cell]));
 const hex64 = /^[0-9a-f]{64}$/;
@@ -67,7 +68,11 @@ function zeFile(ze, name) {
     return Array.isArray(ze?.files) ? ze.files.find(file => file?.name === name) : undefined;
 }
 
+// The build date nightly.py writes, from the preview manifest: UTC, to the second.
+const buildDate = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):\d{2}Z$/;
+
 function zeBuildProblem(ze) {
+    if (typeof ze?.version !== "string" || ze.version === "" || !buildDate.test(ze["build-date"])) return "names no Ze version or build date";
     for (const name of [zeArchive, labConfigsArchive]) {
         if (!positiveBytes(zeFile(ze, name)?.bytes)) return "lists no size for " + name;
     }
@@ -100,18 +105,15 @@ function snapshotKey(lab) {
     return [lab.version, lab.image.sha256, start.dataset.cpus, start.dataset.memoryMib].join("/");
 }
 
+// Every size the card shows, downloads and unpacked sizes alike, is in
+// megabytes to two decimals, rounded up: a file that holds a byte never reads
+// 0.00 MB, and the estimate is never below what is downloaded.
 function hundredthsMB(bytes) {
-    return Math.floor((bytes + 5000) / 10000);
+    return Math.floor((bytes + 9999) / 10000);
 }
 
 function formatMB(hundredths) {
     return Math.floor(hundredths / 100) + "." + String(hundredths % 100).padStart(2, "0") + " MB";
-}
-
-function formatUnpacked(bytes) {
-    if (bytes < 1000) return bytes + " B";
-    const [unit, divisor] = bytes >= 1000000 ? [" MB", 1000000] : [" kB", 1000];
-    return (bytes / divisor).toFixed(1).replace(/\.0$/, "") + unit;
 }
 
 function setSize(part, text) {
@@ -120,7 +122,9 @@ function setSize(part, text) {
 }
 
 // Fill the start card: every row to hundredths of a megabyte, and each
-// subtotal and the total from the displayed amounts, so they agree.
+// subtotal and the total from the displayed amounts, so they agree. The
+// browser downloads the image and the SDK before Linux boots; the guest
+// downloads Ze and its configurations once Linux runs.
 function showSizes(lab, ze) {
     const parts = {
         kernel: lab.image["kernel-bytes"],
@@ -129,24 +133,40 @@ function showSizes(lab, ze) {
         "ze-archive": zeFile(ze, zeArchive).bytes,
         "configs-archive": zeFile(ze, labConfigsArchive).bytes
     };
-    let total = 0;
-    for (const [part, bytes] of Object.entries(parts)) {
-        setSize(part, formatMB(hundredthsMB(bytes)));
-        total += hundredthsMB(bytes);
-    }
-    setSize("image", formatMB(hundredthsMB(parts.kernel) + hundredthsMB(parts.filesystem)));
-    setSize("ze-binary", formatUnpacked(ze["ze-binary-bytes"]));
-    setSize("base", formatUnpacked(lab.image["base-archive-bytes"]));
-    setSize("configs", formatUnpacked(ze["lab-config-bytes"]));
+    const shown = Object.fromEntries(Object.entries(parts).map(([part, bytes]) => [part, hundredthsMB(bytes)]));
+    const sum = (...names) => names.reduce((total, name) => total + shown[name], 0);
+    const subtotals = {
+        image: sum("kernel", "filesystem"),
+        "before-boot": sum("kernel", "filesystem", "browser"),
+        "after-boot": sum("ze-archive", "configs-archive")
+    };
+    const total = subtotals["before-boot"] + subtotals["after-boot"];
+    for (const [part, hundredths] of Object.entries({...shown, ...subtotals, total})) setSize(part, formatMB(hundredths));
+    setSize("ze-binary", formatMB(hundredthsMB(ze["ze-binary-bytes"])));
+    setSize("base", formatMB(hundredthsMB(lab.image["base-archive-bytes"])));
+    setSize("configs", formatMB(hundredthsMB(ze["lab-config-bytes"])));
     // The bar is proportional to the displayed amounts, in hundredths of a
     // megabyte: a byte count serializes as an exponent once it is large.
-    sizeBar.style.gridTemplateColumns = Object.values(parts).map(bytes => hundredthsMB(bytes) + "fr").join(" ");
+    sizeBar.style.gridTemplateColumns = Object.values(shown).map(hundredths => hundredths + "fr").join(" ");
     download.textContent = "About " + formatMB(total) + " to download";
+    showZe(ze);
+}
+
+// Name the Ze the guest downloads, from ze/build.json, and link its page on
+// the nightly site, which offers every build of it.
+function showZe(ze) {
+    if (!zeLine) return;
+    const [, day, time] = buildDate.exec(ze["build-date"]);
+    const link = document.createElement("a");
+    link.href = new URL("ze/", nightlyBase).href;
+    link.textContent = ze.version;
+    zeLine.replaceChildren("Runs Ze ", link, ", the nightly build of " + day + " " + time + " UTC.");
 }
 
 function showUnavailable(problem) {
     for (const cell of sizeCells.values()) cell.textContent = "Unavailable";
     sizeBar?.removeAttribute("style");
+    if (zeLine) zeLine.textContent = "The Ze version is unavailable.";
     download.textContent = "The download size is unavailable: " + problem +
         " The lab cannot start until the nightly site answers. Reload this page to try again.";
 }

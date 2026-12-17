@@ -29,7 +29,8 @@ func okLine(message string) *regexp.Regexp {
 }
 
 // requireDownloaded checks that the Startup log shows each file the launcher
-// downloads with its address, its size as the site holds it and its duration,
+// downloads with its address, its size as the site holds it (in bytes, and in
+// megabytes rounded up to hundredths as the start card shows it) and its duration,
 // that each was requested once (whole, never resumed), and that both archives
 // passed their checksum check.
 func requireDownloaded(t *testing.T, run *labRun, log string) {
@@ -40,11 +41,11 @@ func requireDownloaded(t *testing.T, run *labRun, log string) {
 			t.Fatal(err)
 		}
 		line := regexp.MustCompile(`\[ OK \] \[\d\d:\d\d:\d\d UTC\] Downloaded ` + regexp.QuoteMeta(name) +
-			` from ` + regexp.QuoteMeta(run.launcher.url(name)) + `: \d+\.\d\d MB \(` +
-			strconv.FormatInt(info.Size(), 10) + ` bytes\) in \d+\.\d\d s\.`)
+			` from ` + regexp.QuoteMeta(run.launcher.url(name)) + `: ` + regexp.QuoteMeta(formatMB(hundredthsMB(info.Size()))) +
+			` \(` + strconv.FormatInt(info.Size(), 10) + ` bytes\) in \d+\.\d\d s\.`)
 		if !line.MatchString(log) {
-			t.Errorf("the Startup log does not show %s downloaded from %s with its %d bytes and its duration\n%s",
-				name, run.launcher.url(name), info.Size(), log)
+			t.Errorf("the Startup log does not show %s downloaded from %s with its %d bytes as %s, rounded up as the start card rounds it, and its duration\n%s",
+				name, run.launcher.url(name), info.Size(), formatMB(hundredthsMB(info.Size())), log)
 		}
 		if requested := run.site.count(run.launcher.path(name)); requested != 1 {
 			t.Errorf("the guest asked the site for %s %d times, want once: whole, never resumed", name, requested)

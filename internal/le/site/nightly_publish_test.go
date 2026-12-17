@@ -438,7 +438,7 @@ func nightlyLabConfigs(t *testing.T, path string) (map[string]int64, map[string]
 // nightlyCheckStripped states, and ze-binary-bytes is that ze's size.
 // PREVENTS: a nightly whose fixed names, checksums or descriptor disagree with
 // the bundle the preview producer checked, and a lab Ze that is anything but
-// the checked binary less the sections no segment loads.
+// the checked binary less its debug sections, .symtab and .strtab.
 func TestNightlySiteLayout(t *testing.T) {
 	commit := nightlyHead(t)
 	bundle := writeNightlyBundle(t, commit, false)
@@ -547,6 +547,64 @@ func TestNightlySiteLayout(t *testing.T) {
 		if !strings.Contains(text, phrase) {
 			t.Errorf("ze/index.html lacks %q", phrase)
 		}
+	}
+	nightlyCheckWebsiteDesign(t, "ze/index.html", text)
+	nightlyCheckZeDownloads(t, text, build.Files)
+}
+
+// nightlyCheckZeDownloads checks the download section ze/index.html opens
+// with: both Linux builds, each named by its platform in words, a plain link
+// to its archive that needs no script, its size and SHA-256; the commands
+// that fetch, verify and install each one; and the router lab's files kept
+// out of the choice and described in the full list as the router lab's.
+func nightlyCheckZeDownloads(t *testing.T, page string, files []nightlyFile) {
+	t.Helper()
+	start := strings.Index(page, `<h2 id="download">`)
+	verify := strings.Index(page, `<h2 id="verify-and-install">`)
+	list := strings.Index(page, `<h2 id="files">`)
+	if start < 0 || verify < start || list < verify {
+		t.Fatalf("ze/index.html does not open with its download section, then the install steps, then the file list")
+	}
+	downloads, install := page[start:verify], page[verify:list]
+	entries := map[string]nightlyFile{}
+	for _, entry := range files {
+		entries[entry.Name] = entry
+	}
+	for name, platform := range map[string]string{
+		"ze-linux-amd64.tar.gz": "Linux x86-64 (amd64)",
+		"ze-linux-arm64.tar.gz": "Linux 64-bit ARM (arm64)",
+	} {
+		entry, found := entries[name]
+		if !found {
+			t.Fatalf("build.json lists no %s", name)
+		}
+		hundredths := (entry.Bytes + 9999) / 10000
+		size := strconv.FormatInt(hundredths/100, 10) + "." + strconv.FormatInt(100+hundredths%100, 10)[1:] + " MB"
+		for _, want := range []string{"<h3>" + platform + "</h3>", `<a class="button primary" href="` + name + `" download>`,
+			size, entry.SHA256} {
+			if !strings.Contains(downloads, want) {
+				t.Errorf("the download section of ze/index.html lacks %q for %s", want, name)
+			}
+		}
+		steps := "sha256sum --check --ignore-missing SHA256SUMS\ntar -xzf " + name + "\n./ze version\nsudo ./ze install"
+		for _, want := range []string{"<h3>" + platform + "</h3>", "/ze/" + name + "\n", steps} {
+			if !strings.Contains(install, want) {
+				t.Errorf("the install steps of ze/index.html lack %q for %s", want, name)
+			}
+		}
+	}
+	if !strings.Contains(downloads, "Ze runs on Linux, and these 2 archives are its only builds.") {
+		t.Errorf("the download section of ze/index.html does not say that Ze runs on Linux and these are its only builds")
+	}
+	// Both choices are always there: nothing in the section waits on script
+	// or hides a choice, whatever computer the reader browses from.
+	for _, never := range []string{nightlyLabArchive, "ze-lab-configs.tar.gz", "<script", "hidden", "<noscript"} {
+		if strings.Contains(downloads, never) {
+			t.Errorf("the download section of ze/index.html holds %q", never)
+		}
+	}
+	if !strings.Contains(page[list:], `href="`+nightlyLabArchive+`">`+nightlyLabArchive+`</a></td><td>The router lab&#x27;s stripped arm64 Ze, not for installing</td>`) {
+		t.Errorf("the file list of ze/index.html does not describe %s as the router lab's", nightlyLabArchive)
 	}
 }
 
@@ -1075,6 +1133,7 @@ func TestNightlyRouterLabLayout(t *testing.T) {
 			t.Errorf("router-lab/index.html lacks %q", phrase)
 		}
 	}
+	nightlyCheckWebsiteDesign(t, "router-lab/index.html", text)
 }
 
 // VALIDATES: AC-17, the router lab publication step refuses an image record

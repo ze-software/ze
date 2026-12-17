@@ -15,6 +15,10 @@ llvm-config that LLVM_CONFIG names, or of the llvm-config on PATH:
 Each publication writes its project directory under a hidden name in SITE and
 renames it into place once every file is written, so a failed run leaves no
 project directory behind.
+
+Every index.html it writes wears the Ze website's design by linking the
+website's own stylesheet, fonts, logo and mascot (WEBSITE_URL); it copies none
+of them into the site.
 """
 
 import collections
@@ -47,6 +51,77 @@ SCRIPT = "third_party/unkernel/nightly.py"
 # the base the homepage renders from its Go declaration; keep the two equal.
 DEFAULT_BASE_URL = "https://nightly.ze-software.net/"
 
+# The nightly pages wear the Ze website's design: they link the website's own
+# stylesheet (its tokens hold both themes), fonts, logo and mascot where the
+# website publishes them, never a copy, so a change to the website's design
+# reaches these pages with no edit here. The addresses copy siteBase and
+# fontStylesheet (internal/le/site/shell.go), the header brand (nav.go) and
+# the mascot (homebody.go); THEME_BOOTSTRAP copies shell.go's themeBootstrap
+# and THEME_ICONS the icons of nav.go's navThemeToggle, so a page keeps the
+# website's theme contract: dark unless the reader saved a choice under
+# "ze-theme". TestNightlyPagesWearTheWebsite compares every copy with its Go
+# or site.js declaration and every class the pages use with the website's
+# stylesheet.
+WEBSITE_URL = "https://ze-software.net/"
+WEBSITE_STYLESHEET = WEBSITE_URL + "assets/site.css"
+WEBSITE_FONTS = WEBSITE_URL + "assets/vendor/fonts/fonts.css"
+WEBSITE_LOGO = WEBSITE_URL + "assets/ze.svg"
+WEBSITE_MASCOT = WEBSITE_URL + "assets/zeledon.svg"
+THEME_BOOTSTRAP = (
+    '<script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");'
+    't=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>'
+)
+THEME_ICONS = (
+    '<svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none"><path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" fill="currentColor"/></svg>',
+    '<svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2V5M12 19V22M2 12H5M19 12H22M4.9 4.9L7 7M17 17L19.1 19.1M19.1 4.9L17 7M7 17L4.9 19.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+)
+# THEME_TOGGLE copies site.js's applyTheme and initThemeToggle: it marks the
+# page as scripted, which the website's stylesheet needs before it shows the
+# toggle, labels the button with the theme it switches to, sets the
+# theme-color of each theme and saves the reader's choice under "ze-theme".
+# TestNightlyPagesWearTheWebsite reads the class, the key, the labels and the
+# colors from site.js and refuses a page whose script lacks any of them, or
+# whose head's theme-color (page, below) is not site.js's dark theme color.
+# Without script the page opens dark and stays readable; only the toggle is
+# hidden.
+THEME_TOGGLE = (
+    "<script>(function(){var root=document.documentElement;root.classList.add(\"js\");"
+    "var buttons=Array.prototype.slice.call(document.querySelectorAll(\"[data-theme-toggle]\"));"
+    "function apply(theme,persist){root.setAttribute(\"data-theme\",theme);var dark=theme===\"dark\";"
+    "var label=dark?\"Use light theme\":\"Use dark theme\";buttons.forEach(function(button){"
+    "button.setAttribute(\"aria-pressed\",dark?\"true\":\"false\");button.setAttribute(\"aria-label\",label);"
+    "button.setAttribute(\"title\",label)});var color=document.querySelector('meta[name=\"theme-color\"]');"
+    "if(color)color.setAttribute(\"content\",dark?\"#070d17\":\"#f5f8fd\");"
+    "if(persist){try{localStorage.setItem(\"ze-theme\",theme)}catch(e){}}}"
+    "apply(root.getAttribute(\"data-theme\")===\"light\"?\"light\":\"dark\",false);"
+    "buttons.forEach(function(button){button.addEventListener(\"click\",function(){"
+    "apply(root.getAttribute(\"data-theme\")===\"dark\"?\"light\":\"dark\",true)});"
+    "button.setAttribute(\"data-theme-toggle-ready\",\"true\")})})();</script>"
+)
+# What the nightly pages add to the website's stylesheet: their own layout,
+# drawn only from the website's tokens, so both themes follow it.
+NIGHTLY_STYLE = """
+.nightly-hero { display: flex; align-items: center; gap: clamp(1rem, 3vw, 2rem); }
+.nightly-hero > div { min-width: 0; }
+.nightly-hero h1 { overflow-wrap: anywhere; }
+.nightly-hero p { margin: 0.6rem 0 0; color: var(--muted); }
+.nightly-mascot { flex: 0 0 auto; width: clamp(4rem, 10vw, 6.5rem); height: auto; filter: drop-shadow(0 0.4rem 0.6rem var(--shadow)); }
+.nightly-crumbs { font-size: var(--type-small); }
+.nightly-page code { overflow-wrap: anywhere; }
+.nightly-downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--space-4); margin: 1.2rem 0 2rem; }
+.nightly-download { padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card-surface); box-shadow: var(--shadow-lifted); }
+.nightly-download h3 { margin: 0 0 0.3rem; }
+.nightly-download p { margin: 0; color: var(--muted); }
+.nightly-download .button { max-width: 100%; margin: 0.9rem 0 0.7rem; white-space: normal; text-align: center; }
+.nightly-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0.6rem 0 1.2rem; }
+.nightly-facts dt { font-weight: 700; }
+.nightly-facts dd { margin: 0; overflow-wrap: anywhere; }
+.nightly-download .nightly-facts { margin: 0; font-size: var(--type-small); }
+.nightly-table { overflow-x: auto; }
+.nightly-note { padding: 0.9rem 1.1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--brand-surface); }
+@media (max-width: 600px) { .nightly-hero { flex-direction: column; align-items: flex-start; } }
+"""
+
 # Files every project directory holds.
 BUILD_JSON = "build.json"
 CHECKSUMS = "SHA256SUMS"
@@ -58,8 +133,9 @@ INDEX_JSON = "index.json"
 # manifest.
 ZE_PROJECT = "ze"
 ZE_ARCHIVES = (("amd64", "ze-linux-amd64.tar.gz"), ("arm64", "ze-linux-arm64.tar.gz"))
-# The router lab's Ze: the arm64 archive with its ze stripped of every section
-# no segment loads. Only the guest launcher downloads it.
+# The router lab's Ze: the arm64 archive with its ze stripped of the debug
+# sections, .symtab and .strtab, which no segment maps (it keeps .shstrtab).
+# Only the guest launcher downloads it.
 ZE_LAB_ARCHIVE = "ze-linux-arm64-lab.tar.gz"
 ZE_LAB_ARCH = "arm64"
 ZE_MEMBER = "ze"
@@ -229,34 +305,96 @@ def git(*arguments):
     return result
 
 
-def page(title, body):
+def page(title, hero, body):
+    """A nightly page in the website's design: its header, content and footer."""
+    theme = "\n".join(THEME_ICONS)
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"{THEME_BOOTSTRAP}\n"
+        '<meta name="theme-color" content="#070d17">\n'
         f"<title>{html.escape(title)}</title>\n"
+        f'<link rel="icon" href="{WEBSITE_LOGO}" type="image/svg+xml">\n'
+        f'<link rel="stylesheet" href="{WEBSITE_FONTS}">\n'
+        f'<link rel="stylesheet" href="{WEBSITE_STYLESHEET}">\n'
+        f"<style>{NIGHTLY_STYLE}</style>\n"
         "</head>\n"
         "<body>\n"
-        f"{body}"
+        '<header class="site-header">\n'
+        '<nav class="nav" aria-label="Main navigation">\n'
+        f'<a class="brand" href="{WEBSITE_URL}" aria-label="Ze website"><img src="{WEBSITE_LOGO}" alt="" width="32" height="32"><span>Ze</span></a>\n'
+        '<button class="theme-toggle" type="button" data-theme-toggle aria-label="Use light theme" aria-pressed="true" title="Use light theme">'
+        f'<span class="theme-toggle-icon" aria-hidden="true">\n{theme}\n</span></button>\n'
+        "</nav>\n"
+        "</header>\n"
+        '<main id="top" tabindex="-1">\n'
+        '<section class="md-content nightly-page">\n'
+        f"{hero}{body}"
+        "</section>\n"
+        "</main>\n"
+        "<footer>\n"
+        '<div class="footer-inner">\n'
+        '<div class="footer-bottom">\n'
+        f'<a href="{WEBSITE_URL}">The Ze website</a>\n'
+        f'<a href="{REPOSITORY_URL}">Ze on GitHub</a>\n'
+        f'<a href="{WEBSITE_URL}license/">Ze is AGPLv3 open source.</a>\n'
+        f'<a href="{WEBSITE_URL}legal/">Legal notice</a>\n'
+        "</div>\n"
+        "</div>\n"
+        "</footer>\n"
+        f"{THEME_TOGGLE}\n"
         "</body>\n"
         "</html>\n"
     )
 
 
-def files_table(files):
+def page_hero(eyebrow, title, lede, up=""):
+    """The page title in the website's journey hero, beside Zeledon.
+
+    up is the address of the site index from a project page, empty on the index
+    itself; lede is HTML the caller has escaped."""
+    crumbs = f'<p class="nightly-crumbs"><a href="{up}">Ze nightly builds</a></p>\n' if up else ""
+    return (
+        '<div class="journey-hero nightly-hero">\n'
+        f'<img class="nightly-mascot" src="{WEBSITE_MASCOT}" alt="Zeledon, the Ze bird mascot" width="104" height="104">\n'
+        "<div>\n"
+        f"{crumbs}"
+        f'<span class="journey-eyebrow">{html.escape(eyebrow)}</span>\n'
+        f"<h1>{html.escape(title)}</h1>\n"
+        f"<p>{lede}</p>\n"
+        "</div>\n"
+        "</div>\n"
+    )
+
+
+def megabytes(size):
+    """A size in megabytes to two decimals, rounded up, as the homepage's start
+    card shows it (website/assets/js/router-lab.js, hundredthsMB): a file that
+    holds a byte never reads 0.00 MB."""
+    hundredths = (size + 9999) // 10000
+    return f"{hundredths // 100}.{hundredths % 100:02d} MB"
+
+
+def files_table(files, purposes=None):
+    """Every file with its size, its exact byte count and its SHA-256; purposes
+    names what a file is for, by file name, where the caller says."""
+    purposes = purposes or {}
+    head = "<th>What it is</th>" if purposes else ""
     rows = []
     for entry in files:
         name = html.escape(entry["name"])
+        purpose = f"<td>{html.escape(purposes.get(entry['name'], ''))}</td>" if purposes else ""
         rows.append(
-            f'<tr><td><a href="{name}">{name}</a></td><td>{entry["bytes"]}</td>'
-            f'<td><code>{html.escape(entry["sha256"])}</code></td></tr>\n'
+            f'<tr><td><a href="{name}">{name}</a></td>{purpose}<td>{megabytes(entry["bytes"])}</td>'
+            f'<td>{entry["bytes"]}</td><td><code>{html.escape(entry["sha256"])}</code></td></tr>\n'
         )
     return (
-        "<table>\n<thead><tr><th>File</th><th>Bytes</th><th>SHA-256</th></tr></thead>\n<tbody>\n"
+        f'<div class="nightly-table">\n<table>\n<thead><tr><th>File</th>{head}<th>Size</th><th>Bytes</th><th>SHA-256</th></tr></thead>\n<tbody>\n'
         + "".join(rows)
-        + "</tbody>\n</table>\n"
+        + "</tbody>\n</table>\n</div>\n"
     )
 
 
@@ -594,7 +732,7 @@ def outside_strip_fields(start, end):
 
 
 def strip_lab_binary(strip, binary, target):
-    """Write the lab's copy of binary, stripped of every section no segment loads, to target."""
+    """Write the lab's copy of binary, stripped of the debug sections, .symtab and .strtab, to target."""
     command = [strip, "--strip-all", "-o", target, binary]
     why = f"The router lab downloads the {ZE_LAB_ARCH} binary stripped, in {ZE_LAB_ARCHIVE}."
     fix = f"Run the strip by hand to see why: {' '.join(command)}"
@@ -607,7 +745,7 @@ def strip_lab_binary(strip, binary, target):
 
 
 def check_lab_strip(bundle, binary, stripped):
-    """Refuse a stripped copy that is not the checked binary less the sections no segment loads."""
+    """Refuse a stripped copy that is not the checked binary less its debug sections, .symtab and .strtab."""
     with open(binary, "rb") as stream:
         checked_data = stream.read()
     with open(stripped, "rb") as stream:
@@ -616,7 +754,7 @@ def check_lab_strip(bundle, binary, stripped):
     def broken(condition):
         refuse(
             f"The lab's stripped copy of {binary} {condition}.",
-            "The router lab runs the binary the preview checker accepted, less only the sections no segment loads:"
+            "The router lab runs the binary the preview checker accepted, less only sections no segment maps:"
             " the copy holds no symbol table and no debug section, and keeps the program header table, every"
             " loaded byte but the ELF header's e_shoff, e_shnum and e_shstrndx, and every section carrying the"
             " alloc flag that has bytes in the file.",
@@ -711,39 +849,88 @@ def add_member(archive, member, stream, unfit):
         unfit(f"its member {member.name} does not fit a USTAR header ({error})")
 
 
+# The platform of each Ze download, in words, by its architecture in
+# ZE_ARCHIVES. Ze runs on Linux only, so these are every build there is.
+ZE_PLATFORMS = {
+    "amd64": ("Linux x86-64 (amd64)", "For 64-bit x86 processors, Intel and AMD."),
+    "arm64": ("Linux 64-bit ARM (arm64)", "For 64-bit ARM processors (AArch64)."),
+}
+
+
 def ze_index(build):
     files = build["files"]
+    sizes = {entry["name"]: entry for entry in files}
+    downloads = []
+    installs = []
+    for arch, name in ZE_ARCHIVES:
+        platform, processors = ZE_PLATFORMS[arch]
+        entry = sizes[name]
+        downloads.append(
+            f'<article class="nightly-download" id="download-{arch}">\n'
+            f"<h3>{html.escape(platform)}</h3>\n"
+            f"<p>{html.escape(processors)}</p>\n"
+            f'<a class="button primary" href="{name}" download>Download {name}</a>\n'
+            '<dl class="nightly-facts">\n'
+            f"<dt>Size</dt><dd>{megabytes(entry['bytes'])} ({entry['bytes']:,} bytes)</dd>\n"
+            f"<dt>SHA-256</dt><dd><code>{html.escape(entry['sha256'])}</code></dd>\n"
+            "</dl>\n"
+            "</article>\n"
+        )
+        installs.append(
+            f"<h3>{html.escape(platform)}</h3>\n"
+            "<pre><code>"
+            f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{CHECKSUMS}\n"
+            f"curl -fLO {DEFAULT_BASE_URL}{ZE_PROJECT}/{name}\n"
+            f"sha256sum --check --ignore-missing {CHECKSUMS}\n"
+            f"tar -xzf {name}\n"
+            "./ze version\n"
+            "sudo ./ze install"
+            "</code></pre>\n"
+            f"<p>Downloaded on another computer? Copy both files to the Linux machine first, for example"
+            f" <code>scp {CHECKSUMS} {name} server:</code>, then run the last four commands there.</p>\n"
+        )
+    purposes = {
+        ZE_ARCHIVES[0][1]: f"Ze for {ZE_PLATFORMS[ZE_ARCHIVES[0][0]][0]}",
+        ZE_ARCHIVES[1][1]: f"Ze for {ZE_PLATFORMS[ZE_ARCHIVES[1][0]][0]}",
+        ZE_LAB_ARCHIVE: "The router lab's stripped arm64 Ze, not for installing",
+        ZE_LAB_CONFIGS: "The router lab's two configs",
+        PREVIEW_MANIFEST: "The preview producer's record of this build",
+    }
+    hero = page_hero(
+        "Nightly development build",
+        f"Ze {build['version']}",
+        f"Built {html.escape(build['build-date'])} from commit {commit_link(build['commit'])}"
+        " of the <code>main</code> branch.",
+        up="../",
+    )
     return page(
-        "Ze nightly development build",
-        "<h1>Ze nightly development build</h1>\n"
-        "<p>An unsigned development build of the <code>main</code> branch of Ze, rebuilt each night."
+        f"Ze {build['version']}, nightly development build",
+        hero,
+        '<p class="nightly-note">An unsigned development build of the <code>main</code> branch of Ze, rebuilt each night.'
         " It is not a release: nothing here is signed, and the next night's build replaces it.</p>\n"
-        "<dl>\n"
-        f"<dt>Version</dt><dd><code>{html.escape(build['version'])}</code></dd>\n"
-        f"<dt>Commit</dt><dd>{commit_link(build['commit'])}</dd>\n"
-        f"<dt>Build date</dt><dd>{html.escape(build['build-date'])}</dd>\n"
-        "</dl>\n"
-        "<h2>Files</h2>\n"
-        + files_table(files)
+        '<h2 id="download">Download Ze</h2>\n'
+        f"<p>Ze runs on Linux, and these {len(ZE_ARCHIVES)} archives are its only builds. Choose the one for the"
+        " machine Ze will run on, which need not be the computer you are reading this on: from a Mac or a desktop,"
+        " download the build of your Linux server and copy it there.</p>\n"
+        '<div class="nightly-downloads">\n'
+        + "".join(downloads)
+        + "</div>\n"
+        '<h2 id="verify-and-install">Verify and install</h2>\n'
+        f'<p>On the Linux machine, put <a href="{CHECKSUMS}">{CHECKSUMS}</a> beside the archive, check the archive'
+        " against it, then unpack and install it. Each archive holds <code>ze</code>, its licence and a README with"
+        " the installation steps. Review the initial configuration and set up authentication before you open"
+        " management access.</p>\n"
+        + "".join(installs)
+        + '<h2 id="router-lab-files">The router lab\'s files</h2>\n'
+        f"<p><code>{ZE_LAB_ARCHIVE}</code> is the homepage router lab's copy of <code>{ZE_ARCHIVES[1][1]}</code>:"
+        f" the same members, its <code>{ZE_MEMBER}</code> stripped of its symbol table, the symbol names"
+        " and the debug sections, which the program never loads. Only the router lab downloads it; it is not the download to install.</p>\n"
+        f"<p><code>{ZE_LAB_CONFIGS}</code> holds the two configs the homepage router lab runs.</p>\n"
+        '<h2 id="files">Every file</h2>\n'
+        + files_table(files, purposes)
         + f'<p>The same list is in <a href="{BUILD_JSON}">{BUILD_JSON}</a>, and the checksums of every file'
         f' of this directory are in <a href="{CHECKSUMS}">{CHECKSUMS}</a>.</p>\n'
-        "<h2>Verify and install</h2>\n"
-        f'<p>Download <a href="{CHECKSUMS}">{CHECKSUMS}</a> and the archive for the machine\'s architecture'
-        f" into one directory: <code>{ZE_ARCHIVES[0][1]}</code> on x86-64,"
-        f" <code>{ZE_ARCHIVES[1][1]}</code> on 64-bit ARM. Then check it, unpack it and install it:</p>\n"
-        "<pre>\n"
-        f"sha256sum --check --ignore-missing {CHECKSUMS}\n"
-        f"tar -xzf {ZE_ARCHIVES[0][1]}\n"
-        "./ze version\n"
-        "sudo ./ze install\n"
-        "</pre>\n"
-        "<p>Each archive holds <code>ze</code>, its licence and a README with the installation steps."
-        " Review the initial configuration and set up authentication before you open management access.</p>\n"
-        f"<p><code>{ZE_LAB_ARCHIVE}</code> is the homepage router lab's copy of <code>{ZE_ARCHIVES[1][1]}</code>:"
-        f" the same members, its <code>{ZE_MEMBER}</code> stripped of the symbol table, string tables and debug sections,"
-        " which the program never loads. Only the router lab downloads it; it is not the download to install.</p>\n"
-        f"<p><code>{ZE_LAB_CONFIGS}</code> holds the two configs the homepage router lab runs.</p>\n"
-        "<h2>Preview manifest</h2>\n"
+        '<h2 id="preview-manifest">Preview manifest</h2>\n'
         f'<p><a href="{PREVIEW_MANIFEST}">{PREVIEW_MANIFEST}</a>: {html.escape(build["preview-manifest-note"])}</p>\n',
     )
 
@@ -956,12 +1143,18 @@ def router_lab_index(build):
     directory = html.escape(build["build-directory"])
     toolchain = ", ".join(f"{html.escape(key)} {html.escape(value)}" for key, value in build["toolchain"].items())
     commit = html.escape(build["commit"])
+    hero = page_hero(
+        "Router lab build",
+        "Ze router lab build",
+        "The emulator's browser SDK and the Linux image that the router lab on the"
+        f' <a href="{WEBSITE_URL}">Ze homepage</a> loads, built together from the <code>main</code> branch of Ze.'
+        " It is not a release.",
+        up="../",
+    )
     return page(
         "Ze router lab build",
-        "<h1>Ze router lab build</h1>\n"
-        "<p>The emulator's browser SDK and the Linux image that the router lab on the Ze homepage loads,"
-        " built together from the <code>main</code> branch of Ze. It is not a release.</p>\n"
-        "<dl>\n"
+        hero,
+        '<dl class="nightly-facts">\n'
         f"<dt>Lab build identity</dt><dd><code>{html.escape(build['version'])}</code></dd>\n"
         f"<dt>Build directory</dt><dd><code>{directory}/</code></dd>\n"
         f"<dt>Commit</dt><dd>{commit_link(build['commit'])}</dd>\n"
@@ -1196,15 +1389,28 @@ def site_index(site):
         f'<td>{html.escape(entry["build-date"])}</td></tr>\n'
         for entry in projects
     )
+    download = (
+        f'<p><a class="button primary" href="{ZE_PROJECT}/#download">Download Ze for Linux</a></p>\n'
+        f"<p>The <code>{ZE_PROJECT}</code> page offers Ze for every platform it is built for, whatever computer"
+        " you browse from, with the commands that verify and install it.</p>\n"
+        if any(entry["project"] == ZE_PROJECT for entry in projects)
+        else ""
+    )
+    hero = page_hero(
+        "Nightly builds",
+        "Ze nightly builds",
+        "Development builds of the <code>main</code> branch, rebuilt each night. They are not releases.",
+    )
     body = (
-        "<h1>Ze nightly builds</h1>\n"
-        "<p>Development builds of the <code>main</code> branch, rebuilt each night. They are not releases.</p>\n"
+        download
+        + "<h2>Projects</h2>\n"
+        '<div class="nightly-table">\n'
         "<table>\n<thead><tr><th>Project</th><th>Version</th><th>Commit</th><th>Build date</th></tr></thead>\n<tbody>\n"
         + rows
-        + "</tbody>\n</table>\n"
+        + "</tbody>\n</table>\n</div>\n"
         f'<p>The same list is in <a href="{INDEX_JSON}">{INDEX_JSON}</a>.</p>\n'
     )
-    for name, content in ((INDEX_JSON, json.dumps({"projects": projects}, indent=2) + "\n"), (INDEX_HTML, page("Ze nightly builds", body))):
+    for name, content in ((INDEX_JSON, json.dumps({"projects": projects}, indent=2) + "\n"), (INDEX_HTML, page("Ze nightly builds", hero, body))):
         handle, staged = tempfile.mkstemp(prefix=f".{name}.", dir=site)
         with os.fdopen(handle, "wb") as stream:
             stream.write(content.encode("utf-8"))

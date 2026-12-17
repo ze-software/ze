@@ -18,9 +18,14 @@ stages, the log shows each daemon’s PID and the CPU ticks it used since the
 previous report. It also shows how many ARM code blocks the browser emulator
 compiled, how many it failed or refused, and its cumulative compilation time.
 
-Before boot, the homepage shows the download sizes of the kernel, the
-compressed guest filesystem and the browser code. It also lists the size of
-the Ze executable, the base userland archive and both configs before compression.
+Before boot, the homepage names the Ze the guest will download, its version
+and build date, linked to its page on the nightly site. It shows the download
+in two groups, each with its subtotal: what the browser downloads before
+Linux boots (the kernel, the compressed guest filesystem and the browser
+code) and what the guest downloads after it boots (the lab's Ze archive and
+its configs), then the total. It also lists the size of the Ze executable,
+the base userland archive and both configs before compression. Every size is
+in megabytes to two decimals, rounded up, so no file reads 0.00 MB.
 The image build records, for the router lab publication step, the lab build
 identity, the SHA-256 of the finished Wasm and its image, kernel, compressed
 filesystem and base archive sizes in bytes, in `dist/unkernel-base.json`.
@@ -74,8 +79,9 @@ name or address. The launcher declares that host name and Ze's directory
 `SHA256SUMS`, `ze-linux-arm64-lab.tar.gz` and `ze-lab-configs.tar.gz` from
 `http://nightly.ze-software.net/ze/` with BusyBox `wget`. The Ze archive is
 the router lab's own: the preview's arm64 archive with its `ze` stripped of
-the symbol table, the string tables and the debug sections, which the program
-never loads, by `publish-ze` ("Publish the nightly site", below). The
+the symbol table (`.symtab`), its string table (`.strtab`) and the debug
+sections, which the program never loads (the section-name table `.shstrtab`
+stays), by `publish-ze` ("Publish the nightly site", below). The
 launcher never downloads the full `ze-linux-arm64.tar.gz`: in the guest's
 root tmpfs the full archive and its binary do not fit together while it
 unpacks (Facts, the unpack failure row). Each file comes
@@ -349,6 +355,27 @@ directory behind. A command refuses a site that already holds its project.
 | `router-lab/<build12>/` | The SDK (`web.mjs`, `web/`, `core/`), `unkernel-base.wasm`, `LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace` and `SOURCE.md`. `<build12>` is the first twelve digits of the lab build identity |
 | `<project>/build.json`, `<project>/index.html`, `<project>/SHA256SUMS` | The descriptor, a page generated from it, and the checksums of every other file under the project, in `sha256sum`'s format |
 
+`ze/index.html` names the build (its preview version, build date and commit)
+and opens with the download: both Linux builds, "Linux x86-64 (amd64)" and
+"Linux 64-bit ARM (arm64)", each a plain link to its archive with its size
+and SHA-256, so a reader on any computer can fetch the build of the Linux
+machine Ze will run on. It says that Ze runs on Linux and that these are its
+only builds, then gives each archive's commands to fetch it with
+`SHA256SUMS`, check it with `sha256sum --check --ignore-missing`, unpack it
+and install it. The router lab's archive and configs stay out of the
+download choice; the list of every file names them as the router lab's.
+
+Every page `nightly.py` writes wears the Ze website's design. It links the
+website's own stylesheet, fonts, logo and Zeledon mascot at
+`https://ze-software.net/`, copies none of them into the nightly site, and
+adds an inline style for its own layout drawn only from the website's
+tokens. A page opens dark unless the reader chose light with its theme
+toggle, saved under the website's `ze-theme` key; without script it stays
+dark, every link works, and only the toggle is hidden.
+`TestNightlyPagesWearTheWebsite` and the layout tests compare each address,
+the theme bootstrap and the toggle's icons with the website's Go
+declarations, and each class a page uses with the website's stylesheets.
+
 Every `build.json` carries `project`, `version`, `commit`, `build-date` and
 `files`, each file with its `name` relative to the project, `bytes` and
 `sha256`. In `ze/build.json`, `version` is the preview version. It also
@@ -436,14 +463,16 @@ python3 third_party/unkernel/nightly.py carry-forward ze ../gh-pages/tmp/nightly
 `TestNightlySiteLayout`, `TestNightlyZeRefusesWithoutStrip`,
 `TestNightlyZeRefusesAnAlteredStrip`, `TestNightlyRouterLabLayout`,
 `TestNightlyRouterLabRefusesMismatch`, `TestNightlyRouterLabImageSizeBoundary`,
-`TestNightlyCarryForwardCopiesTheLiveProject` and `TestNightlySiteIndex` run
-these commands on fixtures. The Ze tests build a small arm64 Go program for
+`TestNightlyCarryForwardCopiesTheLiveProject`, `TestNightlySiteIndex` and
+`TestNightlyPagesWearTheWebsite` run these commands on fixtures. The Ze tests build a small arm64 Go program for
 the bundle's arm64 binary and strip it with the real `llvm-strip`, found as
 `publish-ze` finds it, so they fail rather than skip on a host without LLVM;
 the `verify` workflow installs Ubuntu's `llvm` package for them.
 <!-- source: third_party/unkernel/nightly.py -- publish_ze, publish_router_lab, carry_forward, site_index -->
 <!-- source: third_party/unkernel/nightly.py -- find_llvm_strip, strip_lab_binary, check_lab_strip, write_lab_archive -->
 <!-- source: internal/le/site/nightly_publish_test.go -- TestNightlySiteLayout, TestNightlyZeRefusesWithoutStrip, TestNightlyZeRefusesAnAlteredStrip, TestNightlyRouterLabLayout, TestNightlyRouterLabRefusesMismatch -->
+<!-- source: third_party/unkernel/nightly.py -- page, page_hero, megabytes, ze_index, ZE_PLATFORMS -->
+<!-- source: internal/le/site/nightly_pages_test.go -- TestNightlyPagesWearTheWebsite, nightlyCheckWebsiteDesign -->
 
 ## Test the lab end to end
 

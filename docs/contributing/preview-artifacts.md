@@ -122,8 +122,9 @@ and take fixed names, `ze-linux-amd64.tar.gz` and `ze-linux-arm64.tar.gz`.
 them is `ze-linux-arm64-lab.tar.gz`, the homepage router lab's Ze, which only
 the lab downloads and which is not the download to install: the arm64
 archive's members unchanged except `ze`, which is the checked arm64 binary
-stripped by LLVM's `llvm-strip --strip-all` of its symbol table, string tables
-and debug sections. The copy is made after the check and outside the bundle,
+stripped by LLVM's `llvm-strip --strip-all` of its symbol table (`.symtab`),
+that table's string table (`.strtab`) and its debug sections; the
+section-name table (`.shstrtab`) stays. The copy is made after the check and outside the bundle,
 because the checker reads the version stamp from the symbol table, and
 `publish-ze` refuses a copy that changes the program headers, a loaded byte
 other than the three ELF header fields locating the section header table, or
@@ -135,6 +136,18 @@ stripped `ze`'s size),
 `SHA256SUMS` and a page generated from `build.json`. A night whose `main`
 commit is already published builds nothing.
 
+The page names the build by its preview version, build date and commit, and
+opens with the download: one choice for each Linux build, "Linux x86-64
+(amd64)" and "Linux 64-bit ARM (arm64)", each a plain link to its archive with
+its size and SHA-256, so a reader on any computer, a Mac included, can fetch
+the build of the Linux machine Ze will run on. It says that Ze runs on Linux
+and that these are its only builds. For each archive it gives the commands
+that fetch it with `SHA256SUMS`, check it, unpack it and install it. The
+router lab's archive and configs stay out of that choice: the list of every
+file names them as the router lab's. The page wears the Ze website's design,
+linking the website's stylesheet, fonts, logo and Zeledon mascot, and opens
+dark unless the reader chose light with its theme toggle.
+
 It is an unsigned development build, never a release. It creates no GitHub
 Release and no tag, a newer build replaces it, and the preview version
 stays its version. `preview-manifest.json` still says `"published": false`:
@@ -144,7 +157,7 @@ published files are not one either. Check a download with
 `sha256sum --check --ignore-missing SHA256SUMS` before you unpack it. The
 layout and the command are in `third_party/unkernel/README.md`, "Publish the
 nightly site".
-<!-- source: third_party/unkernel/nightly.py -- publish_ze, PREVIEW_MANIFEST_NOTE, find_llvm_strip, check_lab_strip, write_lab_archive -->
+<!-- source: third_party/unkernel/nightly.py -- publish_ze, PREVIEW_MANIFEST_NOTE, find_llvm_strip, check_lab_strip, write_lab_archive, ze_index, ZE_PLATFORMS -->
 
 Appliance ISO and disk images need separate provisioning. A private image built
 with a user's credentials is a private test artifact. Before publishing an

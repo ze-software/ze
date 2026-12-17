@@ -141,10 +141,19 @@ type nightlyZe struct {
 	labArchive, configsArchive, binary, configs int64
 }
 
+// The version and build date of the fixture Ze build, in the form publish_ze
+// copies from the preview manifest.
+const (
+	nightlyZeVersion   = "preview-03dd880d5a1d-3f641ae780c0"
+	nightlyZeBuildDate = "2026-12-16T20:34:02Z"
+)
+
 func (ze nightlyZe) descriptor(t *testing.T) string {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{
-		"project": "ze",
+		"project":    "ze",
+		"version":    nightlyZeVersion,
+		"build-date": nightlyZeBuildDate,
 		"files": []map[string]any{
 			{"name": "ze-linux-amd64.tar.gz", "bytes": 41_000_000},
 			{"name": "ze-linux-arm64-lab.tar.gz", "bytes": ze.labArchive},
@@ -208,9 +217,10 @@ func stageTerminalAssets(t *testing.T, paths site.Paths) int64 {
 }
 
 // hundredthsMB and formatMB are the test's own statement of the ruling's
-// rounding: megabytes to two decimal places, half up.
+// rounding: megabytes to two decimal places, rounded up, so a file that holds
+// a byte never reads 0.00 MB.
 func hundredthsMB(bytes int64) int64 {
-	return (bytes + 5000) / 10000
+	return (bytes + 9999) / 10000
 }
 
 func formatMB(hundredths int64) string {
@@ -226,11 +236,16 @@ type startCard struct {
 	Segments []string          `json:"segments"`
 	Disabled bool              `json:"disabled"`
 	Resume   bool              `json:"resumeHidden"`
+	Ze       string            `json:"ze"`
+	ZeLink   string            `json:"zeLink"`
 }
 
 const readStartCard = `(() => {
     const sizes = document.querySelector('.router-lab-sizes');
+    const ze = document.querySelector('#router-lab-ze');
     return {
+        ze: ze ? ze.textContent : '',
+        zeLink: ze && ze.querySelector('a') ? ze.querySelector('a').href : '',
         summary: document.querySelector('#router-lab-download').textContent,
         rows: Object.fromEntries(Array.from(sizes.querySelectorAll('[data-router-lab-size]'), cell => [cell.dataset.routerLabSize, cell.textContent])),
         keys: Array.from(sizes.querySelectorAll('dt.router-lab-size-key'), key => key.className.replace('router-lab-size-key ', '') + '=' + key.nextElementSibling.dataset.routerLabSize),
@@ -247,12 +262,18 @@ const readStartCard = `(() => {
 // and the SDK size added to the build's terminal bytes in the browser assets
 // row; ze/build.json gives the Ze lab archive (the stripped arm64 archive the
 // guest downloads) and lab configs archive rows.
-// Every row is in MB to two decimals, the subtotal and the total are the sums
-// of the displayed amounts, the bar's segments follow the legend in proportion
-// to the displayed amounts, and the unpacked Ze, base tools and configs sizes stand beside
-// it. An unreadable descriptor leaves no number and no total: the card names
-// the address, says the size is unavailable, and Start lab stays disabled.
+// Every row, the unpacked Ze, base tools and configs sizes beside the bar
+// included, is in MB to two decimals rounded up, so the 765-byte configs
+// archive reads 0.01 MB and no row reads 0.00 MB. The VM image subtotal, the
+// subtotal of what the browser downloads before Linux boots, the subtotal of
+// what the guest downloads after, and the total are the sums of the displayed
+// amounts, and the bar's segments follow the legend in proportion to them.
+// The Ze line names ze/build.json's version and build date and links the
+// nightly's ze/ page. An unreadable descriptor, or a Ze descriptor without a
+// version, leaves no number, no total and no version: the card names the
+// address, says the size is unavailable, and Start lab stays disabled.
 // PREVENTS: a total that disagrees with its rows, a row missing from the bar,
+// a non-zero size shown as zero, a lab running a Ze the page does not name,
 // and a zero or partial total when the nightly site does not answer.
 func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	paths := renderedBrowserSite(t)
@@ -266,7 +287,9 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 		imageSHA256: "88007bcdefa0123488007bcdefa0123488007bcdefa0123488007bcdefa01234",
 		kernel:      1_105_100, filesystem: 2_505_100, baseArchive: 1_985_388, sdkKB: 400,
 	}
-	ze := nightlyZe{labArchive: 38_765_432, configsArchive: 5_000, binary: 114_163_872, configs: 2_646}
+	// The configs archive is the 765 bytes the real one weighs: rounded half
+	// up it would read 0.00 MB.
+	ze := nightlyZe{labArchive: 38_765_432, configsArchive: 765, binary: 114_163_872, configs: 2_646}
 	nightly.set("/router-lab/build.json", lab.descriptor(t))
 	nightly.set("/ze/build.json", ze.descriptor(t))
 	page := httptest.NewServer(http.FileServer(http.Dir(paths.Output)))
@@ -295,10 +318,13 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	want := map[string]string{
 		"kernel": "1.11 MB", "filesystem": "2.51 MB", "image": formatMB(kernel + filesystem),
 		"browser": formatMB(browser), "ze-archive": "38.77 MB", "configs-archive": "0.01 MB",
-		"ze-binary": "114.2 MB", "base": "2 MB", "configs": "2.6 kB",
+		"before-boot": formatMB(kernel + filesystem + browser), "after-boot": formatMB(zeArchive + configsArchive),
+		"total":     formatMB(kernel + filesystem + browser + zeArchive + configsArchive),
+		"ze-binary": "114.17 MB", "base": "1.99 MB", "configs": "0.01 MB",
 	}
-	if want["image"] != "3.62 MB" {
-		t.Fatalf("the fixture's VM image subtotal is %s, want the displayed 1.11 + 2.51 = 3.62 MB", want["image"])
+	if want["image"] != "3.62 MB" || want["after-boot"] != "38.78 MB" {
+		t.Fatalf("the fixture's subtotals are %s and %s, want the displayed 1.11 + 2.51 = 3.62 MB and 38.77 + 0.01 = 38.78 MB",
+			want["image"], want["after-boot"])
 	}
 	for part, text := range want {
 		if card.Rows[part] != text {
@@ -308,9 +334,19 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	if len(card.Rows) != len(want) {
 		t.Errorf("start card has rows %v, want exactly %v", card.Rows, want)
 	}
-	total := "About " + formatMB(kernel+filesystem+browser+zeArchive+configsArchive) + " to download"
+	// Every row the card fills holds at least one byte, so none reads zero.
+	for part, text := range card.Rows {
+		if text == "0.00 MB" {
+			t.Errorf("start card row %s reads 0.00 MB for a file that holds bytes", part)
+		}
+	}
+	total := "About " + want["total"] + " to download"
 	if card.Summary != total {
 		t.Errorf("start card summary is %q, want the sum of the displayed rows, %q", card.Summary, total)
+	}
+	zeLine := "Runs Ze " + nightlyZeVersion + ", the nightly build of 2026-12-16 20:34 UTC."
+	if card.Ze != zeLine || card.ZeLink != nightly.base()+"ze/" {
+		t.Errorf("the Ze line reads %q linking %q, want %q linking %q", card.Ze, card.ZeLink, zeLine, nightly.base()+"ze/")
 	}
 	wantKeys := []string{"router-lab-size-kernel=kernel", "router-lab-size-filesystem=filesystem", "router-lab-size-browser=browser",
 		"router-lab-size-ze=ze-archive", "router-lab-size-configs=configs-archive"}
@@ -338,10 +374,30 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	if strings.Contains(card.Summary, "MB") || card.Bar != "" || !card.Disabled || !card.Resume {
 		t.Errorf("an unreadable descriptor left a figure, a sized bar, an enabled Start lab or a Resume: %+v", card)
 	}
+	if card.Ze != "The Ze version is unavailable." {
+		t.Errorf("the Ze line reads %q with ze/build.json unreadable, want that the version is unavailable", card.Ze)
+	}
 	for part, text := range card.Rows {
 		if text != "Unavailable" {
 			t.Errorf("start card row %s reads %q with ze/build.json unreadable, want Unavailable", part, text)
 		}
+	}
+
+	// A Ze descriptor that names no version is refused, never shown as a
+	// blank version.
+	var unnamed map[string]any
+	if err := json.Unmarshal([]byte(ze.descriptor(t)), &unnamed); err != nil {
+		t.Fatal(err)
+	}
+	delete(unnamed, "version")
+	data, err := json.Marshal(unnamed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nightly.set("/ze/build.json", string(data))
+	card = load(`document.querySelector('#router-lab-download').textContent.includes('unavailable')`)
+	if !strings.Contains(card.Summary, address+" names no Ze version or build date") || !card.Disabled {
+		t.Errorf("a ze/build.json without a version was not refused by its address: %+v", card)
 	}
 
 	nightly.set("/ze/build.json", ze.descriptor(t))

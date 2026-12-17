@@ -147,13 +147,15 @@ func renderHome(paths Paths) ([]string, error) {
 	breakdown, err := homeRouterLabDownload(paths.Output)
 	labReady := err == nil
 	summary := routerLabDownloadReading
+	zeLine := routerLabZeLine
 	if errors.Is(err, fs.ErrNotExist) {
 		summary = "The router lab is unavailable in this build."
+		zeLine = ""
 	} else if err != nil {
 		return nil, fmt.Errorf("measure router lab download: %w", err)
 	}
 	hero = append(hero, "{router_lab_download}", summary, "{router_lab_ready}", strconv.FormatBool(labReady),
-		"{router_lab_sizes}", breakdown,
+		"{router_lab_sizes}", breakdown, "{router_lab_ze}", zeLine,
 		"{router_lab_nightly_base}", html.EscapeString(paths.nightlyBase()), "{router_lab_nightly_host}", nightlyHostName,
 		"{router_lab_cpus}", strconv.Itoa(routerLabCPUs), "{router_lab_memory_mib}", strconv.Itoa(routerLabMemoryMiB))
 	releaseProgress, err := homeReleaseProgress(paths)
@@ -242,7 +244,14 @@ const (
 const (
 	routerLabDownloadReading = "The download size is being read"
 	routerLabSizeReading     = "The size is being read"
+	routerLabZeReading       = "The Ze version is being read"
 )
+
+// routerLabZeLine is the start card's line naming the Ze the guest downloads.
+// The page fills it from ze/build.json, the version and build date of the
+// nightly Ze with a link to its page; the build has no version of its own to
+// show.
+const routerLabZeLine = `<p id="router-lab-ze">` + routerLabZeReading + `</p>`
 
 // routerLabTerminalAssets are the website's own files a first launch
 // downloads: the terminal the consoles load (router-lab.js, openConsole and
