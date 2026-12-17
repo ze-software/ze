@@ -30,6 +30,15 @@ reads `request cache expire <id>` as its owner wrote it. Go's encoder escapes
 them for HTML by default; the pipe layer turns that off in its one encoder.
 `| raw` is the dispatcher's own bytes and is not re-encoded.
 
+An answer whose only key holds a list is printed by `| json` as that list,
+and by `| ndjson` as one line per element: `show rib nexthop`, which the
+system RIB answers as `{"next-hops": [...]}`, prints as the bare row array.
+An envelope that carries anything beside its list (counters, pipe metadata)
+keeps every key, and `| raw` keeps the envelope. `ze cli --format json` sends
+the format as `| json`, so a script reading it gets the same shape.
+<!-- source: internal/component/command/pipe.go -- applyJSON, applyNDJSON, unwrapSingleKeyArray -->
+<!-- source: internal/component/cli/client/main.go -- commandWithFormat -->
+
 <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog, AnswerShape -->
 <!-- source: internal/component/command/pipe.go -- marshalPipeJSON, encodePipeJSON -->
 

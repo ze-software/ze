@@ -864,26 +864,33 @@ func requireZeECMPGroup(output, prefix string, allowedHops []netip.Addr) error {
 
 // requireZeNextHopResolved verifies that Ze's `show rib nexthop` answer tracks
 // nextHop as resolved to directNH with dependent in its dependents list.
+//
+// The system RIB answers `{"next-hops": [...]}`, but zeCommand asks the CLI for
+// `--format json`, which the client sends as `| json` (commandWithFormat), and
+// that pipe prints an envelope whose one key holds a list as the bare list
+// (applyJSON, unwrapSingleKeyArray). What the checker reads is therefore a JSON
+// array of next-hop rows. Any other shape, the envelope object included, is
+// refused by name: the CLI does not print it, so accepting it would hide a
+// change in how the CLI renders the answer.
 func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, dependent string) error {
 	wantDependent, err := netip.ParsePrefix(dependent)
 	if err != nil {
 		return fmt.Errorf("invalid expected dependent prefix %q: %w", dependent, err)
 	}
-	var answer struct {
-		NextHops []struct {
-			NextHop    string   `json:"next-hop"`
-			Resolved   bool     `json:"resolved"`
-			DirectNH   string   `json:"direct-nh"`
-			Dependents []string `json:"dependents"`
-		} `json:"next-hops"`
+	if !strings.HasPrefix(strings.TrimSpace(output), "[") {
+		return errors.New("ze show rib nexthop printed no JSON array of next-hop rows: " +
+			"--format json prints the next-hops envelope as that array")
 	}
-	if err := json.Unmarshal([]byte(output), &answer); err != nil {
-		return fmt.Errorf("decode ze show rib nexthop JSON: %w", err)
+	var rows []struct {
+		NextHop    string   `json:"next-hop"`
+		Resolved   bool     `json:"resolved"`
+		DirectNH   string   `json:"direct-nh"`
+		Dependents []string `json:"dependents"`
 	}
-	if answer.NextHops == nil {
-		return errors.New("ze show rib nexthop JSON holds no next-hops list")
+	if err := json.Unmarshal([]byte(output), &rows); err != nil {
+		return fmt.Errorf("decode ze show rib nexthop JSON as an array of next-hop rows: %w", err)
 	}
-	for _, row := range answer.NextHops {
+	for _, row := range rows {
 		gotNH, parseErr := netip.ParseAddr(row.NextHop)
 		if parseErr != nil {
 			continue
