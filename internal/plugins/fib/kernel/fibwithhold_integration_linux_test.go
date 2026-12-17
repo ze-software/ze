@@ -164,7 +164,7 @@ func TestFIBWithholdLeavesNoKernelRoute(t *testing.T) {
 		}
 
 		// Assertion 2: the withheld route is still SELECTED. The surface read is
-		// the system RIB's own `show rib | best`, over the plugin connection this test
+		// the system RIB's own `show rib` rows (the ones `| best` keeps), over the plugin connection this test
 		// already holds, because that is the answer an operator gets and it is
 		// sysrib's state rather than the Loc-RIB the paths were inserted into.
 		if winner := withholdRIBWinner(ctx, t, engine, withholdPrefixBGP); winner != "bgp" {
@@ -276,13 +276,16 @@ func startSysRIB(ctx context.Context, t *testing.T, bus ze.EventBus, section rpc
 // state, the one row of the prefix that carries the installed priority
 // (attributes.priority, show_rib.go winnerRowOf); a selected row without it is
 // the Loc-RIB's choice the system RIB has not consumed yet.
+//
+// It sends bare show rib: a plugin execute-command carries no pipe chain, so
+// the selected rows the best view keeps are filtered here instead.
 func withholdRIBWinner(ctx context.Context, t *testing.T, engine *pluginipc.PluginConn, prefix string) string {
 	t.Helper()
 
 	answer, err := engine.SendExecuteCommandAnswer(ctx,
-		&rpc.ExecuteCommandInput{Serial: "1", Command: "show rib | best"})
+		&rpc.ExecuteCommandInput{Serial: "1", Command: "show rib"})
 	if err != nil {
-		t.Fatalf("show rib | best: %v", err)
+		t.Fatalf("show rib: %v", err)
 	}
 
 	// One document answer: the head, one record carrying the whole reply, the
@@ -292,7 +295,7 @@ func withholdRIBWinner(ctx context.Context, t *testing.T, engine *pluginipc.Plug
 		document = record.Item
 	}
 	if answerErr := answer.Err(); answerErr != nil {
-		t.Fatalf("show rib | best answer: %v", answerErr)
+		t.Fatalf("show rib answer: %v", answerErr)
 	}
 
 	var rib struct {
@@ -306,10 +309,10 @@ func withholdRIBWinner(ctx context.Context, t *testing.T, engine *pluginipc.Plug
 		} `json:"routes"`
 	}
 	if err := json.Unmarshal(document, &rib); err != nil {
-		t.Fatalf("decode show rib | best %s: %v", document, err)
+		t.Fatalf("decode show rib %s: %v", document, err)
 	}
 	if rib.Routes == nil {
-		t.Fatalf("show rib | best holds no routes list: %s", document)
+		t.Fatalf("show rib holds no routes list: %s", document)
 	}
 	for _, route := range rib.Routes {
 		if route.Prefix != prefix {
