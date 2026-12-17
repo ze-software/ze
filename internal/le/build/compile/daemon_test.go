@@ -12,7 +12,8 @@ import (
 func TestDaemonPlanCarriesPreviewIdentityAndStaticTarget(t *testing.T) {
 	root := t.TempDir()
 	tc := parityToolchain(root)
-	tc.Version = "preview-0123456789ab-abcdef012345-dirty"
+	tc.Version = "nightly-26.51.40-dirty"
+	tc.Commit = "cc0347c5011aa9253dd53c85257cad0dbc7a0671"
 	for _, arch := range []string{"amd64", "arm64"} {
 		output := filepath.Join(root, "artifacts", "ze-"+arch)
 		plan := daemonPlan(tc, arch, output, "ze_core ze_distro ze_bgp ze_ssh")
@@ -24,8 +25,11 @@ func TestDaemonPlanCarriesPreviewIdentityAndStaticTarget(t *testing.T) {
 				t.Fatalf("daemon command omits %q: %v", required, plan.command)
 			}
 		}
-		if !strings.HasPrefix(tc.LDFlags(), "-X main.version=preview-") {
+		if !strings.HasPrefix(tc.LDFlags(), "-X main.version=nightly-26.51.40-dirty") {
 			t.Fatal("preview identity must reach the linker")
+		}
+		if !strings.Contains(tc.LDFlags(), "-X main.commit="+tc.Commit) {
+			t.Fatal("the preview commit must reach the linker")
 		}
 	}
 }

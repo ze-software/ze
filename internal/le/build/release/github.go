@@ -436,21 +436,19 @@ type DraftResult struct {
 	Assets  []string `json:"assets"`
 }
 
-// correctionTagFix names the tag that corrects the published release r: the
-// next release digit of r's day, or a later day once r's day used digit 9.
-func correctionTagFix(r version.ParsedRelease) string {
-	var fix textbuf.Buffer
-	if r.Index() >= 9 {
-		fix.Str("day ").Str(r.String()[:7]).
-			Str(" has used release digits 1-9; tag the correction today with its first unused digit from 1, for example: git tag -s <YY.WW.D1>")
-		return fix.String()
-	}
-	var name textbuf.Buffer
-	name.Str(r.String()[:7]).Int(int64(r.Index() + 1))
-	fix.Str("git tag -s ").Str(name.String()).Str(` -m "Release `).Str(name.String()).
-		Str(`" (a correction takes the next unused release digit of the current day)`)
-	return fix.String()
-}
+// correctionTagWhy states how the correction of a published release is
+// tagged. A correction is a new release of the current UTC day, whatever day
+// the release it corrects names, and the nightlies and the releases of a day
+// share its digits: the digit after the corrected release's may already be a
+// nightly's, so the correction takes one more than the highest digit today used.
+const correctionTagWhy = "Published GitHub releases are immutable; draft refuses to modify a published release (AC-26). " +
+	"A correction is a new release tag of today: one more than the highest digit today's nightlies and release tags used, " +
+	"or 1 when none used a digit above 0, after today's YY.WW.D, which date -u +%g.%V.%u prints."
+
+// correctionTagFix lists the digits the current UTC day already used: the
+// live nightly's version, whose digit counts when it names today, and
+// today's release tags.
+const correctionTagFix = "curl -s " + nightlyBuildURL + `; git fetch --tags origin; git tag -l "$(date -u +%g.%V.%u)[1-9]"`
 
 // Draft creates or updates a draft GitHub release on opts.Tag using
 // CHANGELOG.md as notes and uploads every built asset with `--clobber`
@@ -504,8 +502,8 @@ func Draft(ctx context.Context, opts *DraftOptions) (DraftResult, error) {
 	if state.Status == ReleaseStatusPublished {
 		return DraftResult{}, opererr.New(
 			"GitHub release "+tag+" in "+repo+" is already published",
-			"Published GitHub releases are immutable; draft refuses to modify a published release (AC-26).",
-			correctionTagFix(parsed),
+			correctionTagWhy,
+			correctionTagFix,
 		)
 	}
 

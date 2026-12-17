@@ -149,7 +149,7 @@ func nightlyCheckWebsiteDesign(t *testing.T, name, page string) {
 // website no longer declares.
 func TestNightlyPagesWearTheWebsite(t *testing.T) {
 	site := t.TempDir()
-	data, err := json.Marshal(map[string]any{"project": "ze", "version": "preview-111111111111-abababababab",
+	data, err := json.Marshal(map[string]any{"project": "ze", "version": "nightly-26.51.30",
 		"commit": strings.Repeat("1", 40), "build-date": "2026-12-16T01:02:03Z", "files": []any{}})
 	if err != nil {
 		t.Fatal(err)

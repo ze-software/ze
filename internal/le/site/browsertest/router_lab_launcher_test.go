@@ -124,8 +124,10 @@ func TestRouterLabLauncherDownloadsNightly(t *testing.T) {
 	if len(run.ze.Commit) < 12 {
 		t.Fatalf("ze/build.json names the commit %q", run.ze.Commit)
 	}
+	// The line names the version, the build date and the commit once:
+	// "Ze version: ze nightly-26.51.40 (built <date>), commit <12 hex>".
 	version := regexp.MustCompile(`\[ OK \] \[\d\d:\d\d:\d\d UTC\] Ze version: ze ` + regexp.QuoteMeta(run.ze.Version) +
-		`\b[^\n]*, commit ` + run.ze.Commit[:12] + `\n`)
+		` \(built [^)\n]+\), commit ` + run.ze.Commit[:12] + `\n`)
 	if !version.MatchString(log) {
 		t.Errorf("the Startup log does not show Ze version %s and commit %s\n%s", run.ze.Version, run.ze.Commit[:12], log)
 	}

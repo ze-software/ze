@@ -71,9 +71,10 @@ func fixture(t *testing.T) (string, dependencies) {
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
 	deps := dependencies{
 		source: func(context.Context, string) (Source, error) { return source, nil },
-		build: func(_ context.Context, _, arch, output, version, date string) error {
-			if !strings.HasPrefix(version, "preview-") || !strings.HasSuffix(version, "-dirty") || date != source.BuildDate {
-				t.Fatalf("wrong identity %s %s", version, date)
+		build: func(_ context.Context, _, arch, output, version, commit, date string) error {
+			// 2026-11-11 is Wednesday of ISO week 46: the day's first nightly.
+			if version != "nightly-26.46.30-dirty" || commit != source.Commit || date != source.BuildDate {
+				t.Fatalf("wrong identity %s %s %s", version, commit, date)
 			}
 			return os.WriteFile(output, []byte("binary "+arch), 0o755)
 		},
@@ -82,10 +83,74 @@ func fixture(t *testing.T) (string, dependencies) {
 	return root, deps
 }
 
+// versionOf names source as prepare does for the day's first build.
+func versionOf(t *testing.T, source Source) string {
+	t.Helper()
+	name, err := previewVersion(source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// VALIDATES: a preview build is named nightly-YY.WW.DR from its UTC build
+// day, the release name docs/contributing/releasing.md defines, with the
+// requested release digit and -dirty for an uncommitted tree, and carries
+// no commit; the checker reads the digit back from the name.
+// PREVENTS: a name that hides the build day, a second date formatter beside
+// zeversion.DayRelease, and an index or date no release name can carry
+// being accepted.
+func TestPreviewVersionNamesTheBuildDay(t *testing.T) {
+	const commit = "cc0347c5011aa9253dd53c85257cad0dbc7a0671"
+	for _, tc := range []struct {
+		date  string
+		dirty bool
+		index int
+		want  string
+	}{
+		{"2026-12-17T00:21:18Z", false, 0, "nightly-26.51.40"},
+		{"2026-12-17T00:21:18Z", true, 0, "nightly-26.51.40-dirty"},
+		{"2026-12-17T00:21:18Z", false, 1, "nightly-26.51.41"},
+		// Friday 1 January 2027 lies in ISO week 53 of 2026.
+		{"2027-01-01T03:00:00Z", false, 0, "nightly-26.53.50"},
+	} {
+		source := Source{Commit: commit, Dirty: tc.dirty, BuildDate: tc.date}
+		got, err := previewVersion(source, tc.index)
+		if err != nil {
+			t.Fatalf("%s index %d: %v", tc.date, tc.index, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s dirty=%v index %d named %q, want %q", tc.date, tc.dirty, tc.index, got, tc.want)
+		}
+		if strings.Contains(got, commit[:12]) {
+			t.Fatalf("version %q carries the commit", got)
+		}
+		index, err := versionIndex(got)
+		if err != nil {
+			t.Fatalf("%q: %v", got, err)
+		}
+		if index != tc.index {
+			t.Fatalf("%q read back index %d, want %d", got, index, tc.index)
+		}
+	}
+	source := Source{Commit: commit, BuildDate: "2026-12-17T00:21:18Z"}
+	if _, err := previewVersion(source, 10); err == nil {
+		t.Fatal("release index 10 accepted")
+	}
+	if _, err := previewVersion(Source{Commit: commit, BuildDate: "17 December 2026"}, 0); err == nil {
+		t.Fatal("a build date that is not RFC 3339 accepted")
+	}
+	for _, name := range []string{"preview-cc0347c5011a-3f641ae780c0", "nightly-26.51.4", "nightly-26.51.80"} {
+		if _, err := versionIndex(name); err == nil {
+			t.Fatalf("version %q accepted", name)
+		}
+	}
+}
+
 func TestPrepareAndCheckBindBothTargetsAndRejectTampering(t *testing.T) {
 	root, deps := fixture(t)
 	out := filepath.Join(t.TempDir(), "preview")
-	manifest, err := prepare(context.Background(), root, out, false, deps)
+	manifest, err := prepare(context.Background(), root, out, false, 0, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +173,7 @@ func TestPrepareAndCheckBindBothTargetsAndRejectTampering(t *testing.T) {
 	if _, err := check(out, deps.inspect); err == nil {
 		t.Fatal("tampered binary accepted")
 	}
-	if _, err := prepare(context.Background(), root, out, false, deps); err == nil {
+	if _, err := prepare(context.Background(), root, out, false, 0, deps); err == nil {
 		t.Fatal("existing output overwritten")
 	}
 }
@@ -126,7 +191,7 @@ func TestSourceMovementRefusesACompletedBundle(t *testing.T) {
 		return source, err
 	}
 	out := filepath.Join(t.TempDir(), "preview")
-	if _, err := prepare(context.Background(), root, out, false, deps); err == nil {
+	if _, err := prepare(context.Background(), root, out, false, 0, deps); err == nil {
 		t.Fatal("moving source accepted")
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
@@ -136,7 +201,7 @@ func TestSourceMovementRefusesACompletedBundle(t *testing.T) {
 
 func TestGeneratedOutputDoesNotInvalidateSelectedInputs(t *testing.T) {
 	root, deps := fixture(t)
-	deps.build = func(_ context.Context, _, arch, output, version, _ string) error {
+	deps.build = func(_ context.Context, _, arch, output, version, _, _ string) error {
 		if strings.HasSuffix(version, "-dirty") {
 			t.Fatal("clean starting source was labeled dirty")
 		}
@@ -152,7 +217,7 @@ func TestGeneratedOutputDoesNotInvalidateSelectedInputs(t *testing.T) {
 		source.Dirty = calls > 1
 		return source, err
 	}
-	manifest, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), false, deps)
+	manifest, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), false, 0, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,11 +230,11 @@ func TestArchivesHaveFixedHeadersAndOnlyPublicFiles(t *testing.T) {
 	root, deps := fixture(t)
 	first := filepath.Join(t.TempDir(), "one")
 	second := filepath.Join(t.TempDir(), "two")
-	a, err := prepare(context.Background(), root, first, false, deps)
+	a, err := prepare(context.Background(), root, first, false, 0, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := prepare(context.Background(), root, second, false, deps)
+	b, err := prepare(context.Background(), root, second, false, 0, deps)
 	if err != nil {
 		t.Fatal(err)
 	}

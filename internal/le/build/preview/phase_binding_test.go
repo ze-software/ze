@@ -47,7 +47,7 @@ func TestImagePackagingAllowsLaterGoEdits(t *testing.T) {
 		packaged = true
 		return nil, nil, nil
 	}
-	manifest, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), true, deps)
+	manifest, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), true, 0, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +63,8 @@ func TestCompilePhaseDriftRefusesBeforeImagePackaging(t *testing.T) {
 	read := deps.source
 	build := deps.build
 	changed := false
-	deps.build = func(ctx context.Context, root, arch, output, version, date string) error {
-		if err := build(ctx, root, arch, output, version, date); err != nil {
+	deps.build = func(ctx context.Context, root, arch, output, version, commit, date string) error {
+		if err := build(ctx, root, arch, output, version, commit, date); err != nil {
 			return err
 		}
 		if arch == "arm64" {
@@ -85,7 +85,7 @@ func TestCompilePhaseDriftRefusesBeforeImagePackaging(t *testing.T) {
 		images++
 		return nil, nil, nil
 	}
-	_, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), true, deps)
+	_, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), true, 0, deps)
 	if err == nil {
 		t.Fatal("compiler input drift accepted")
 	}

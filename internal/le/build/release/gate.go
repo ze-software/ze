@@ -25,6 +25,10 @@ const (
 	fullSHALen           = 40
 	shortSHALen          = 12
 	chooseFreshOutputFix = "choose a fresh directory with 'output <dir>'"
+	// nightlyBuildURL is the live nightly's description: its version names the
+	// digit the nightly took, which counts for the day that version names
+	// (docs/contributing/releasing.md, "Release Tagging Rules").
+	nightlyBuildURL = "https://nightly.ze-software.net/ze/build.json"
 )
 
 // TagMetadata holds the validated git identity of a release tag.
@@ -58,12 +62,13 @@ func CheckReleaseGate(
 	if err != nil {
 		return TagMetadata{}, err
 	}
-	// Release digit 0 is the automated nightly of its day; a maintainer tag is a
-	// stable release and takes 1-9.
+	// Release digit 0 is taken only by the first nightly of its day. Nightlies
+	// and releases share the digits of a day, and a release takes one more
+	// than the highest digit the day's builds already used, so it is never 0.
 	if parsed.Index() == 0 {
 		return TagMetadata{}, opererr.New(
 			"release tag "+tag+" uses release digit 0, which is reserved for the automated nightly of that day",
-			"A stable release of a day takes release digit 1 through 9; digit 0 names that day's nightly build.",
+			"A release never takes digit 0, which names the day's first nightly build. "+stableTagRule(parsed),
 			stableTagFix(parsed),
 		)
 	}
@@ -147,7 +152,7 @@ func CheckReleaseGate(
 			Str(nowUTC.Format(time.DateOnly)).Str(" is ").Str(today.String()[:7]).Byte(')')
 		return TagMetadata{}, opererr.New(
 			problem.String(),
-			"A release tag names the day it is released, so a later day would sort above releases not yet made and break update ordering.",
+			"A release tag names the day it is released, so a later day would sort above releases not yet made and break update ordering. "+stableTagRule(today),
 			stableTagFix(today),
 		)
 	}
@@ -182,13 +187,28 @@ func CheckReleaseGate(
 	return meta, nil
 }
 
-// stableTagFix names the first stable release of the day of r: release digit
-// 0 belongs to that day's automated nightly, so a maintainer tag starts at 1.
+// stableTagRule states how a release of the day of r takes its digit. The
+// nightlies and the releases of a day share its digits and a new build takes
+// one more than the highest digit the day already used, so the first digit,
+// 1, is right only when no build of the day used a digit above 0: a nightly
+// may already have taken it.
+func stableTagRule(r version.ParsedRelease) string {
+	day := r.String()[:7]
+	first := day + "1"
+	var rule textbuf.Buffer
+	rule.Str("A release takes one more than the highest digit a build of day ").Str(day).
+		Str(" already used (its nightlies and its release tags), or 1 when none used a digit above 0, as in: git tag -s ").
+		Str(first).Str(` -m "Release `).Str(first).Str(`".`)
+	return rule.String()
+}
+
+// stableTagFix lists the digits the day of r already used: the live nightly's
+// version, whose digit counts when it names that day, and the day's release
+// tags. The digit the release takes follows from them (stableTagRule).
 func stableTagFix(r version.ParsedRelease) string {
-	name := r.String()[:7] + "1"
 	var fix textbuf.Buffer
-	fix.Str("git tag -s ").Str(name).Str(` -m "Release `).Str(name).
-		Str(`" (use the next release digit 1-9 this day has not used yet)`)
+	fix.Str("curl -s ").Str(nightlyBuildURL).Str(`; git fetch --tags origin; git tag -l "`).
+		Str(r.String()[:7]).Str(`[1-9]"`)
 	return fix.String()
 }
 

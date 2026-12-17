@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
+	zeversion "github.com/ze-software/ze/internal/core/version"
 	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 )
 
@@ -43,7 +45,7 @@ type Manifest struct {
 
 type dependencies struct {
 	source  func(context.Context, string) (Source, error)
-	build   func(context.Context, string, string, string, string, string) error
+	build   func(context.Context, string, string, string, string, string, string) error
 	inspect func(string, string, Source, string) error
 	images  func(context.Context, string, string, string, Source) ([]Artifact, []Image, error)
 }
@@ -52,17 +54,57 @@ func realDependencies() dependencies {
 	return dependencies{source: captureSource, build: buildcompile.BuildDaemon, inspect: inspectBinary, images: prepareImages}
 }
 
-func previewVersion(source Source) string {
-	version := "preview-" + source.Commit[:12] + "-" + source.Digest[:12]
-	if source.Dirty {
-		version += "-dirty"
+// nightlyPrefix opens every version the producer names.
+const nightlyPrefix = "nightly-"
+
+// previewVersion names a build nightly-YY.WW.DR: the release name of its UTC
+// build day (docs/contributing/releasing.md) with index as its release digit,
+// the build's digit within its UTC day, and -dirty when the tree had
+// uncommitted changes. The caller chooses the digit: the nightly workflow
+// passes the next digit the day has not used, one more than the highest digit
+// its nightlies and release tags took (third_party/unkernel/nightly.py
+// next-index). The commit is not part of the name: the binary
+// carries it in its own stamp (main.commit), and the manifest's source
+// identity holds the commit and the input digest. It refuses a build date
+// that is not RFC 3339, and, with zeversion.DayRelease's error, an index
+// outside 0-9 or a day no release name can carry.
+func previewVersion(source Source, index int) (string, error) {
+	built, err := time.Parse(time.RFC3339, source.BuildDate)
+	if err != nil {
+		return "", fmt.Errorf("preview build date %q is not an RFC 3339 time: %w", source.BuildDate, err)
 	}
-	return version
+	day, err := zeversion.DayRelease(built, index)
+	if err != nil {
+		return "", err
+	}
+	name := nightlyPrefix + day.String()
+	if source.Dirty {
+		name += "-dirty"
+	}
+	return name, nil
+}
+
+// versionIndex reads the release digit back out of a version previewVersion
+// named, so the checker can name the build again from its source identity
+// and compare. It refuses a version without the nightly prefix or whose
+// release name does not parse.
+func versionIndex(name string) (int, error) {
+	rest, found := strings.CutPrefix(name, nightlyPrefix)
+	if !found {
+		return 0, fmt.Errorf("preview version %q does not start with %q", name, nightlyPrefix)
+	}
+	release, _, _ := strings.Cut(rest, "-")
+	parsed, err := zeversion.ParseRelease(release)
+	if err != nil {
+		return 0, err
+	}
+	return parsed.Index(), nil
 }
 
 // prepare owns a directory created exclusively for this request. A failed
 // request removes only that directory; no existing output is overwritten.
-func prepare(ctx context.Context, root, output string, images bool, deps dependencies) (manifest Manifest, err error) {
+// index is the release digit of the build day the version carries.
+func prepare(ctx context.Context, root, output string, images bool, index int, deps dependencies) (manifest Manifest, err error) {
 	output, err = filepath.Abs(output)
 	if err != nil {
 		return manifest, err
@@ -77,7 +119,10 @@ func prepare(ctx context.Context, root, output string, images bool, deps depende
 	if len(source.Commit) != 40 || len(source.Digest) != 64 {
 		return manifest, fmt.Errorf("preview source identity is incomplete")
 	}
-	version := previewVersion(source)
+	version, err := previewVersion(source, index)
+	if err != nil {
+		return manifest, err
+	}
 	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil { //nolint:gosec // G301: parent directories this call creates for the published bundle are world-readable, as a download location must be
 		return manifest, err
 	}
@@ -94,7 +139,7 @@ func prepare(ctx context.Context, root, output string, images bool, deps depende
 	for _, arch := range []string{archAMD64, archARM64} {
 		name := "ze-" + version + "-linux-" + arch
 		binary := filepath.Join(output, name)
-		if err := deps.build(ctx, root, arch, binary, version, source.BuildDate); err != nil {
+		if err := deps.build(ctx, root, arch, binary, version, source.Commit, source.BuildDate); err != nil {
 			return manifest, err
 		}
 		if err := deps.inspect(binary, arch, source, version); err != nil {

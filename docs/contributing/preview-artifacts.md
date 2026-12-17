@@ -1,8 +1,16 @@
 # Preparing a Ze preview
 
 A preview lets a reviewer evaluate a particular source tree before a signed
-release exists. It carries a preview version, commit, dirty flag, selected input
-hashes and checksums. The commit, dirty flag and build date describe the checkout
+release exists. It carries a version, commit, dirty flag, selected input
+hashes and checksums. The version is `nightly-YY.WW.DR`, the release name of
+the build's UTC day ([Release Tagging Rules](releasing.md#release-tagging-rules))
+with `R`, the build's digit within that day, followed by
+`-dirty` when the checkout had uncommitted changes: the first build of Thursday
+17 December 2026 is `nightly-26.51.40`, and that of Friday 1 January 2027,
+which lies in ISO week 53 of 2026, is `nightly-26.53.50`. The commit is not
+part of the version: the linker stamps it into the binary beside the version
+and build date, so `ze version --extended` names it on its `commit:` line,
+and the manifest's source identity records it with the input digest. The commit, dirty flag and build date describe the checkout
 at preparation's start. A concurrent commit or generated output does not change
 that captured identity when the selected input bytes, population, tags and
 toolchain remain identical through native compilation and archive creation.
@@ -17,6 +25,18 @@ From the main checkout, choose a new output directory:
 ./le --name preview build preview run output /absolute/path/to/new-preview images
 ./le --name preview build preview check path /absolute/path/to/new-preview
 ```
+
+The optional `index <0-9>` keyword sets the digit `R`, 0 when it is absent:
+`index 1` names `nightly-26.51.41` on 17 December 2026. A value outside 0-9
+is refused. The producer does not choose the digit itself; the caller passes
+it. The nightly workflow passes the next digit of the day: one more than the
+highest digit the live nightly of that day and the day's release tags used,
+or 0 when the day has no build yet, as `python3
+third_party/unkernel/nightly.py next-index` prints it
+([Release Tagging Rules](releasing.md#release-tagging-rules)).
+<!-- source: internal/le/build/preview/preview.go -- previewVersion, versionIndex -->
+<!-- source: internal/le/build/preview/actions.go -- releaseIndex -->
+<!-- source: third_party/unkernel/nightly.py -- next_index -->
 
 The command builds static Linux amd64 and arm64 daemon binaries with the default
 features and Ze's patched Go toolchain. Each archive contains `ze`, its license
@@ -77,7 +97,7 @@ Verify the checksums before extracting or installing a received bundle:
 
 ```console
 sha256sum --check SHA256SUMS
-tar -xzf ze-preview-<identity>-linux-amd64.tar.gz
+tar -xzf ze-nightly-<YY.WW.DR>-linux-amd64.tar.gz
 ./ze version
 sudo ./ze install
 sudo ze uninstall
@@ -93,7 +113,7 @@ unsigned preview requires a trusted transfer of the bundle and its identity.
 Load an exported image, then give its recorded immutable ID a local tag:
 
 ```console
-docker load --input ze-preview-<identity>-deployment-linux-amd64.docker.tar
+docker load --input ze-nightly-<YY.WW.DR>-deployment-linux-amd64.docker.tar
 docker tag '<image-id-from-manifest>' ze-local:preview
 ```
 
@@ -131,12 +151,12 @@ other than the three ELF header fields locating the section header table, or
 a section the program loads. `publish-ze` therefore needs an LLVM, found
 through `LLVM_CONFIG` or the `llvm-config` on `PATH`. Beside them too are the
 homepage router lab's two configs, `build.json` (the commit,
-the preview version, the build date, each file's size and SHA-256, and the
+the version, the build date, each file's size and SHA-256, and the
 stripped `ze`'s size),
 `SHA256SUMS` and a page generated from `build.json`. A night whose `main`
 commit is already published builds nothing.
 
-The page names the build by its preview version, build date and commit, and
+The page names the build by its version, build date and commit, and
 opens with the download: one choice for each Linux build, "Linux x86-64
 (amd64)" and "Linux 64-bit ARM (arm64)", each a plain link to its archive with
 its size and SHA-256, so a reader on any computer, a Mac included, can fetch
@@ -149,8 +169,8 @@ linking the website's stylesheet, fonts, logo and Zeledon mascot, and opens
 dark unless the reader chose light with its theme toggle.
 
 It is an unsigned development build, never a release. It creates no GitHub
-Release and no tag, a newer build replaces it, and the preview version
-stays its version. `preview-manifest.json` still says `"published": false`:
+Release and no tag, a newer build replaces it, and its `nightly-` name
+is never a release's name. `preview-manifest.json` still says `"published": false`:
 that is the producer's flag on every bundle it prepares, and `build.json`
 and the page both say that it marks the bundle as no signed release, as the
 published files are not one either. Check a download with
@@ -170,7 +190,7 @@ preview bundle.
 <!-- source: internal/appliance/cmd_iso.go -- installer ISO; internal/appliance/cmd_passwd.go -- appliance credentials; internal/le/build/preview/preview.go -- preview artifact population -->
 
 The authenticated stable artifact and distribution contracts remain owned by
-the release-build and release-distribution specifications. A prepared preview
-must stay labeled preview until the owner authorizes the separate publication
+the release-build and release-distribution specifications. A prepared build
+stays named `nightly-` and is never presented as a release until the owner authorizes the separate publication
 step; website links must name artifacts that are actually available.
 <!-- source: docs/architecture/appliance/release-build.md -- release build contract; plan/release/delivery/spec-release-distribution.md -- owner amendments -->

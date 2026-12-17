@@ -30,7 +30,7 @@ func TestPreviewImagesReuseOnlyTheCheckedNativeBinary(t *testing.T) {
 	}
 	source.Inputs = append(source.Inputs, Input{Path: "deploy/docker/Dockerfile.runtime", SHA256: sum})
 	source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
-	version := previewVersion(source)
+	version := versionOf(t, source)
 	put(t, root, "test/interop-stale/ze-linux", "must not enter image context")
 	for _, arch := range []string{"amd64", "arm64"} {
 		path := filepath.Join(output, "ze-"+version+"-linux-"+arch)

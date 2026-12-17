@@ -994,7 +994,8 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .router-lab-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .site-home .router-lab-intro p { margin: 0; max-width: 36ch; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
 .site-home .router-lab-intro .router-lab-credit { font-size: 0.8rem; max-width: none; }
-.site-home .router-lab-intro #router-lab-ze { max-width: none; font-size: 0.8rem; overflow-wrap: anywhere; }
+.site-home .router-lab-intro #router-lab-download, .site-home .router-lab-intro #router-lab-vm { display: inline; }
+.site-home .router-lab-intro #router-lab-vm::before { content: " · "; }
 .router-lab-sizes { box-sizing: border-box; width: min(100%, 36rem); max-height: 100%; overflow: auto; font-size: 0.8rem; line-height: 1.45; }
 .router-lab-sizes summary { position: sticky; top: 0; width: fit-content; margin-inline: auto; background: var(--panel); cursor: pointer; }
 .router-lab-download-bar { display: grid; height: 0.8rem; margin-top: 0.45rem; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }

@@ -257,7 +257,7 @@ func composeImageAbsent(image string) error {
 	var tb textbuf.Buffer
 	return errors.New(tb.Str("the Docker daemon holds no image ").Str(image).
 		Str(", so the proof has nothing to run. Fix: load the preview export with").
-		Str(" `docker load --input <bundle>/ze-preview-<identity>-deployment-linux-<arch>.docker.tar`,").
+		Str(" `docker load --input <bundle>/ze-nightly-<YY.WW.DR>-deployment-linux-<arch>.docker.tar`,").
 		Str(" tag the image id its manifest records (`docker tag sha256:<id> ze-local:preview`),").
 		Str(" and pass the tag: `./le test deployment docker-compose image ze-local:preview`").String())
 }

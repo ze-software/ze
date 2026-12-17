@@ -27,7 +27,7 @@ func TestExportImageChecksRuntimeIdentityBeforeSaving(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			version := previewVersion(source)
+			version := versionOf(t, source)
 			id := "sha256:" + strings.Repeat("a", 64)
 			versionOutput := "ze " + version + " (built " + source.BuildDate + ")\n  go:       " + source.Toolchain + "\n  os/arch:  linux/arm64\n  cgo:      disabled"
 			for key, value := range map[string]string{"version": version, "date": source.BuildDate, "go": source.Toolchain, "architecture": "linux/arm64", "cgo": "disabled"} {

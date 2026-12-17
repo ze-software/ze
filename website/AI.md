@@ -985,9 +985,8 @@ nightly site's descriptors, and shows the unpacked sizes of Ze, the base tools
 and the two router configs from the same descriptors. Each lab build is
 published in a directory of its own, so a rebuild reaches a returning visitor
 at new addresses.
-The card names the Ze the guest will download: the version and build date
-`ze/build.json` gives, linked to the nightly site's `ze/` page, which offers
-every Linux build of Ze. Its breakdown groups the download by who fetches
+The card does not name the Ze version: the guest prints it in the startup
+log when it starts Ze. The card's breakdown groups the download by who fetches
 it: the browser before Linux boots (the VM image subtotal, with the kernel and
 the compressed filesystem under it, and the browser SDK and terminal), then
 the guest after it boots (Ze's lab archive and the lab configs). Each group
@@ -995,9 +994,8 @@ shows its subtotal, and a total row closes the list. Every size, the unpacked
 ones included, is in megabytes to two decimals rounded up, so a file that
 holds a byte never reads 0.00 MB; the subtotals and the total add the
 displayed amounts.
-<!-- source: website/assets/js/router-lab.js -- showSizes, showZe, hundredthsMB -->
+<!-- source: website/assets/js/router-lab.js -- showSizes, hundredthsMB -->
 <!-- source: internal/le/site/homebody.go -- routerLabSizeTemplate -->
-<!-- source: internal/le/site/home.go -- routerLabZeLine -->
 Start lab loads the browser SDK and the image of the lab build the nightly
 site names and boots Linux in a worker; the guest downloads Ze from the
 nightly site, starts the two Ze processes and opens Ze1’s CLI when Ze1 is

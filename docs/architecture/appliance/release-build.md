@@ -68,8 +68,8 @@ and package-managed auto-apply conflicts (`doctor-update-package-managed` when
 
 `internal/le/build/release/` implements `./le build release` with one
 authoritative target matrix (`targets.go`), pre-build gates (`gate.go`: clean
-tree, signed tag, a tag release digit of `1-9` (`0` belongs to the day's
-automated nightly), the tag's day not after the current UTC day, green
+tree, signed tag, a tag release digit of `1-9` (`0` is only ever the day's
+first nightly), the tag's day not after the current UTC day, green
 `verify.yml`, fresh output dir),
 clean `git archive` compilation with `CGO_ENABLED=0`, `-trimpath`,
 `-buildvcs=false`, `feature-gates.txt` daemon tags, and pinned `GOAMD64`,

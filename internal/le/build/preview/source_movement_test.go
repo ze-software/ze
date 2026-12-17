@@ -27,11 +27,11 @@ func TestHEADMovementKeepsIdenticalInputBundleAndStartingIdentity(t *testing.T) 
 		}
 		return source, err
 	}
-	manifest, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), false, deps)
+	manifest, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), false, 0, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(manifest.Source, before) || manifest.Version != previewVersion(before) {
+	if !reflect.DeepEqual(manifest.Source, before) || manifest.Version != versionOf(t, before) {
 		t.Fatalf("starting provenance replaced: %+v", manifest)
 	}
 }
@@ -59,7 +59,7 @@ func TestInputMovementStillRefusesAfterHEADMoves(t *testing.T) {
 				}
 				return source, err
 			}
-			if _, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), false, deps); err == nil {
+			if _, err := prepare(t.Context(), root, filepath.Join(t.TempDir(), "preview"), false, 0, deps); err == nil {
 				t.Fatalf("changed %s accepted after HEAD movement", field)
 			}
 		})

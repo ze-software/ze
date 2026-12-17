@@ -91,8 +91,11 @@ unpacks either. It then puts `ze` at `/usr/bin/ze` and the configs under
 `/etc/ze-lab/`, and runs `ze version`.
 
 **Startup log** shows each download with its address, its size and its
-duration, the checksum result, the unpack time and the Ze version. A nightly
-build's version is its preview version, which names its commit. When the site
+duration, the checksum result, the unpack time and the Ze version, in one
+line such as `Ze version: ze nightly-26.51.40 (built 2026-12-17T00:47:12Z),
+commit cc0347c5011a`. The version is the nightly's name, the release name of
+its build day with `nightly-` in front; the commit comes from
+`ze version --extended`. When the site
 does not answer or an archive does not match its checksum, the log says what
 failed and why, and no router starts. A checksum failure names the expected
 and received SHA-256. Open the address it names in a browser tab, then press
@@ -355,7 +358,7 @@ directory behind. A command refuses a site that already holds its project.
 | `router-lab/<build12>/` | The SDK (`web.mjs`, `web/`, `core/`), `unkernel-base.wasm`, `LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace` and `SOURCE.md`. `<build12>` is the first twelve digits of the lab build identity |
 | `<project>/build.json`, `<project>/index.html`, `<project>/SHA256SUMS` | The descriptor, a page generated from it, and the checksums of every other file under the project, in `sha256sum`'s format |
 
-`ze/index.html` names the build (its preview version, build date and commit)
+`ze/index.html` names the build (its version, build date and commit)
 and opens with the download: both Linux builds, "Linux x86-64 (amd64)" and
 "Linux 64-bit ARM (arm64)", each a plain link to its archive with its size
 and SHA-256, so a reader on any computer can fetch the build of the Linux
@@ -378,7 +381,7 @@ declarations, and each class a page uses with the website's stylesheets.
 
 Every `build.json` carries `project`, `version`, `commit`, `build-date` and
 `files`, each file with its `name` relative to the project, `bytes` and
-`sha256`. In `ze/build.json`, `version` is the preview version. It also
+`sha256`. In `ze/build.json`, `version` is the nightly version, `nightly-YY.WW.DR`. It also
 carries `ze-binary-bytes`, the unpacked size of the stripped `ze` in the lab
 archive,
 `lab-config-bytes`, the size of both lab configs, and
@@ -459,6 +462,34 @@ to `https://nightly.ze-software.net/` and may be given as a third argument.
 ```sh
 python3 third_party/unkernel/nightly.py carry-forward ze ../gh-pages/tmp/nightly
 ```
+
+`next-index` prints the digit `R` the next nightly takes, which the nightly
+workflow passes to the preview producer as `index`. The nightlies and the
+releases of a UTC day share its digits, and each new build takes one more
+than the highest digit the day already used, so the names of one day follow
+time: the day's first nightly is `0`, and a release is never `0`
+(`docs/contributing/releasing.md`, "Release Tagging Rules"). The site holds
+only its latest build, so the command reads the live `ze/build.json`, saved
+to a file, and the release tags of a Ze checkout. The live `version` counts
+only when it names the current UTC day, and only tags named exactly
+`YY.WW.D1` to `YY.WW.D9` for that day count. A missing file means the site
+holds no Ze build: the workflow removes the saved file when the site answers
+404. The command refuses a file whose `version` is not a nightly name
+(`nightly-YY.WW.DR`, optionally followed by `-dirty`), and a day whose builds
+already used `9`: no digit is left, and the next UTC day starts at `0`. The
+`preview-<commit>-<inputs>` version that builds carried before they were
+named for their day holds no digit. A third argument, a date written
+`YYYY-MM-DD`, counts that UTC day in place of today.
+
+```sh
+curl -s -o tmp/live-ze.json https://nightly.ze-software.net/ze/build.json
+python3 third_party/unkernel/nightly.py next-index tmp/live-ze.json .
+```
+
+`TestNightlyNextIndex` and `TestNightlyNextIndexRefuses` run it on a fixed
+date against a temporary checkout's tags.
+<!-- source: third_party/unkernel/nightly.py -- next_index, live_nightly_version, build_day, NIGHTLY_VERSION, UNNUMBERED_VERSION -->
+<!-- source: internal/le/site/nightly_index_test.go -- TestNightlyNextIndex, TestNightlyNextIndexRefuses -->
 
 `TestNightlySiteLayout`, `TestNightlyZeRefusesWithoutStrip`,
 `TestNightlyZeRefusesAnAlteredStrip`, `TestNightlyRouterLabLayout`,

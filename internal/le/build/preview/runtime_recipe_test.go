@@ -32,7 +32,7 @@ func TestEachImageRefusesChangedRuntimeRecipe(t *testing.T) {
 			}
 			source.Inputs = append(source.Inputs, Input{Path: "deploy/docker/Dockerfile.runtime", SHA256: sum})
 			source.Digest = sourceDigest(inputDigest(source.Inputs), source.Toolchain, source.Tags)
-			version := previewVersion(source)
+			version := versionOf(t, source)
 			output := t.TempDir()
 			if err := os.WriteFile(filepath.Join(output, "ze-"+version+"-linux-amd64"), []byte("completed native output"), 0o755); err != nil {
 				t.Fatal(err)

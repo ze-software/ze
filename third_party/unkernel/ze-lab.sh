@@ -199,8 +199,8 @@ install_ze() {
         return 1
     fi
     startup_message 'Unpacked /usr/bin/ze, /etc/ze-lab/Ze1/ze.conf and /etc/ze-lab/Ze2/ze.conf in %s s.\n' "$(seconds_since "$fetch_start")"
-    log_command /usr/bin/ze version
-    if ! fetch_version=$(/usr/bin/ze version 2>"$download_dir/version.err"); then
+    log_command /usr/bin/ze version --extended
+    if ! fetch_details=$(/usr/bin/ze version --extended 2>"$download_dir/version.err"); then
         cat >&2 <<EOF
 The downloaded Ze does not run in the lab, so no router was started.
 Error: $(cat "$download_dir/version.err")
@@ -208,11 +208,29 @@ Press Start lab again. If the same error comes back, report it with this log at 
 EOF
         return 1
     fi
-    # A preview build's version is preview-<commit12>-<digest12>.
+    # The binary reports its own identity: the first line is the release line
+    # ("ze nightly-26.51.40 <commit> (built <date>)", the commit there when the
+    # build stamped one), and the "commit:" line names the commit. The log
+    # names the commit once, after the version:
+    # "Ze version: ze nightly-26.51.40 (built <date>), commit <commit>".
+    fetch_version=
     fetch_commit=
-    case $fetch_version in
-        'ze preview-'*) fetch_commit=${fetch_version#ze preview-}; fetch_commit=${fetch_commit%%-*} ;;
-    esac
+    while IFS= read -r fetch_line; do
+        if [ -z "$fetch_version" ]; then
+            fetch_version=$fetch_line
+            continue
+        fi
+        case $fetch_line in
+            '  commit:   '*) fetch_commit=${fetch_line#'  commit:   '}; fetch_commit=${fetch_commit%% *} ;;
+        esac
+    done <<EOF
+$fetch_details
+EOF
+    if [ -n "$fetch_commit" ]; then
+        case $fetch_version in
+            *" $fetch_commit ("*) fetch_version="${fetch_version%% "$fetch_commit" (*} (${fetch_version#* "$fetch_commit" (}" ;;
+        esac
+    fi
     startup_message 'Ze version: %s%s\n' "$fetch_version" "${fetch_commit:+, commit $fetch_commit}"
     if ! cat "$download_dir/$ze_archive.sha256" "$download_dir/$config_archive.sha256" > "$installed.new" ||
         ! printf '%s\n' "$fetch_version" >> "$installed.new" ||

@@ -36,7 +36,6 @@ const zeDescriptorURL = new URL("ze/build.json", nightlyBase).href;
 const zeArchive = "ze-linux-arm64-lab.tar.gz";
 const labConfigsArchive = "ze-lab-configs.tar.gz";
 const download = intro.querySelector("#router-lab-download");
-const zeLine = intro.querySelector("#router-lab-ze");
 const sizeBar = sizes?.querySelector(".router-lab-download-bar");
 const sizeCells = new Map(Array.from(sizes ? sizes.querySelectorAll("[data-router-lab-size]") : [], cell => [cell.dataset.routerLabSize, cell]));
 const hex64 = /^[0-9a-f]{64}$/;
@@ -68,11 +67,7 @@ function zeFile(ze, name) {
     return Array.isArray(ze?.files) ? ze.files.find(file => file?.name === name) : undefined;
 }
 
-// The build date nightly.py writes, from the preview manifest: UTC, to the second.
-const buildDate = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):\d{2}Z$/;
-
 function zeBuildProblem(ze) {
-    if (typeof ze?.version !== "string" || ze.version === "" || !buildDate.test(ze["build-date"])) return "names no Ze version or build date";
     for (const name of [zeArchive, labConfigsArchive]) {
         if (!positiveBytes(zeFile(ze, name)?.bytes)) return "lists no size for " + name;
     }
@@ -149,24 +144,11 @@ function showSizes(lab, ze) {
     // megabyte: a byte count serializes as an exponent once it is large.
     sizeBar.style.gridTemplateColumns = Object.values(shown).map(hundredths => hundredths + "fr").join(" ");
     download.textContent = "About " + formatMB(total) + " to download";
-    showZe(ze);
-}
-
-// Name the Ze the guest downloads, from ze/build.json, and link its page on
-// the nightly site, which offers every build of it.
-function showZe(ze) {
-    if (!zeLine) return;
-    const [, day, time] = buildDate.exec(ze["build-date"]);
-    const link = document.createElement("a");
-    link.href = new URL("ze/", nightlyBase).href;
-    link.textContent = ze.version;
-    zeLine.replaceChildren("Runs Ze ", link, ", the nightly build of " + day + " " + time + " UTC.");
 }
 
 function showUnavailable(problem) {
     for (const cell of sizeCells.values()) cell.textContent = "Unavailable";
     sizeBar?.removeAttribute("style");
-    if (zeLine) zeLine.textContent = "The Ze version is unavailable.";
     download.textContent = "The download size is unavailable: " + problem +
         " The lab cannot start until the nightly site answers. Reload this page to try again.";
 }

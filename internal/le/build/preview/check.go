@@ -48,7 +48,7 @@ func inspectBinary(path, arch string, source Source, version string) error {
 	// Trimpath intentionally omits linker flags from Go's build settings.
 	// Read the stamped Go string variables from ELF instead of executing a
 	// foreign target or trusting a separately written declaration.
-	for symbol, want := range map[string]string{"main.version": version, "main.buildDate": source.BuildDate} {
+	for symbol, want := range map[string]string{"main.version": version, "main.commit": source.Commit, "main.buildDate": source.BuildDate} {
 		got, err := elfString(file, symbol)
 		if err != nil {
 			return err
@@ -118,7 +118,15 @@ func check(output string, inspect func(string, string, Source, string) error) (M
 	if manifest.Schema != 1 || manifest.Channel != "preview" || manifest.Published || len(manifest.Source.Commit) != 40 || len(manifest.Source.Digest) != 64 {
 		return manifest, errors.New("invalid preview manifest identity")
 	}
-	if manifest.Version != previewVersion(manifest.Source) {
+	index, err := versionIndex(manifest.Version)
+	if err != nil {
+		return manifest, err
+	}
+	version, err := previewVersion(manifest.Source, index)
+	if err != nil {
+		return manifest, err
+	}
+	if manifest.Version != version {
 		return manifest, errors.New("preview version differs from source identity")
 	}
 	if sourceDigest(inputDigest(manifest.Source.Inputs), manifest.Source.Toolchain, manifest.Source.Tags) != manifest.Source.Digest {

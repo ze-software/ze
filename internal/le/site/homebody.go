@@ -61,7 +61,6 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-termi
 //	{router_lab_ready} {router_lab_download}  whether the terminal assets are staged, and the
 //	                              download summary the page fills from the nightly descriptors
 //	{router_lab_sizes}             the size breakdown, routerLabSizeTemplate
-//	{router_lab_ze}                the line the page fills with the Ze the guest downloads, empty without a lab
 //	{router_lab_nightly_base} {router_lab_nightly_host}
 //	                              the nightly site the lab loads from and the guest's mapped host name
 //	{router_lab_cpus} {router_lab_memory_mib} settings announced here and used by the launcher
@@ -122,7 +121,6 @@ const homeTemplate = `        <div class="site-home">
                                         <div>
                                             <p id="router-lab-download">{router_lab_download}</p>
                                             <p id="router-lab-vm">{router_lab_cpus} vCPU · {router_lab_memory_mib} MiB guest RAM</p>
-                                            {router_lab_ze}
                                         </div>
                                         {router_lab_sizes}
                                         <p class="router-lab-credit">Thanks to <a href="https://unkernel.dev/" target="_blank" rel="noopener">unkernel.dev</a> for the browser VM that powers this lab.</p>

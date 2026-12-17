@@ -702,7 +702,7 @@ system {
 
 The `update-check` block configures periodic version checking against a remote manifest.
 Ze fetches the URL and compares the remote version against its own release version
-(comparison of Ze's `YY.WW.DR` release names by ISO week-year, ISO week, ISO weekday, then release within the day, where `0` is the nightly, the same order as comparing the 8-character names as text; non-release development stamps never self-upgrade).
+(comparison of Ze's `YY.WW.DR` release names by ISO week-year, ISO week, ISO weekday, then build within the day, which nightlies and releases share, the same order as comparing the 8-character names as text; non-release development stamps never self-upgrade).
 
 Each request includes an `X-Ze-Arch` header (e.g., `linux/arm64`) so the server can
 reject requests from incompatible architectures.

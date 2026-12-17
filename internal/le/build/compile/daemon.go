@@ -12,8 +12,10 @@ import (
 
 // BuildDaemon builds a static Linux distro daemon in the current checkout.
 // Identity and output belong to the caller; compiler and feature policy stay
-// with the same producers every other native build uses.
-func BuildDaemon(ctx context.Context, root, arch, output, version, date string) error {
+// with the same producers every other native build uses. The linker stamps
+// version, commit and date (main.version, main.commit, main.buildDate), so
+// the binary reports its commit with -buildvcs=false.
+func BuildDaemon(ctx context.Context, root, arch, output, version, commit, date string) error {
 	if arch != "amd64" && arch != "arm64" {
 		return fmt.Errorf("unsupported preview architecture %q", arch)
 	}
@@ -21,7 +23,7 @@ func BuildDaemon(ctx context.Context, root, arch, output, version, date string) 
 	if err != nil {
 		return err
 	}
-	tc.Version, tc.BuildDate = version, date
+	tc.Version, tc.Commit, tc.BuildDate = version, commit, date
 	tags, err := repofeaturetags.DaemonBuildTags(root, repofeaturetags.DaemonBase)
 	if err != nil {
 		return err

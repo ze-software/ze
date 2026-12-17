@@ -50,7 +50,10 @@ func prepareImagesWithDocker(ctx context.Context, root, output, version string, 
 	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
 	binary := filepath.Join(output, "ze-"+version+"-linux-"+arch)
 	for _, recipe := range []struct{ role, executable string }{{"deployment", "/ze"}, {"lab", "/usr/local/bin/ze"}} {
-		tag := "ze-preview-" + recipe.role + ":" + version
+		// A local tag is a key on the Docker host. The version names only the
+		// build day and its release digit, so two builds of one day can share
+		// it; the commit and input digest keep each source's tag its own.
+		tag := "ze-preview-" + recipe.role + ":" + version + "-" + source.Commit[:12] + "-" + source.Digest[:12]
 		build, err := interoplab.StageRuntimeImage(root, filepath.Join(work, recipe.role), binary, recipe.role)
 		if err != nil {
 			return nil, nil, err

@@ -333,7 +333,9 @@ func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 		Tags:      []string{"ze_core"},
 		Inputs:    []buildpreview.Input{{Path: "go.mod", SHA256: strings.Repeat("cd", 32)}},
 	}
-	version := "preview-" + commit[:12] + "-" + digest[:12]
+	// The name the preview producer gives a clean build of 2026-12-16, the
+	// first of Wednesday of ISO week 51.
+	version := "nightly-26.51.30"
 	if dirty {
 		version += "-dirty"
 	}
@@ -509,7 +511,7 @@ func TestNightlySiteLayout(t *testing.T) {
 
 	var build nightlyZeBuild
 	nightlyDecode(t, filepath.Join(ze, nightlyBuildJSON), &build)
-	version := "preview-" + commit[:12] + "-" + strings.Repeat("ab", 6)
+	version := "nightly-26.51.30"
 	if build.Project != "ze" || build.Version != version || build.Commit != commit || build.BuildDate != "2026-12-16T01:02:03Z" {
 		t.Errorf("build.json names %q %q %q %q, want ze %q %q 2026-12-16T01:02:03Z",
 			build.Project, build.Version, build.Commit, build.BuildDate, version, commit)

@@ -25,7 +25,8 @@ func TestELFStringReadsActualGoVariable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toolchain.Version = "preview-actual-linked-go-variables"
+	toolchain.Version = "nightly-26.46.30"
+	toolchain.Commit = strings.Repeat("c", 40)
 	toolchain.BuildDate = "2026-11-11T00:00:00Z"
 	// go test may strip its own transient executable. Build a tiny fixture
 	// with the same pinned patched compiler and linker stamps as a preview;
@@ -33,7 +34,7 @@ func TestELFStringReadsActualGoVariable(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
 			fixture := t.TempDir()
-			put(t, fixture, "main.go", "package main\nvar version = \"dev\"\nvar buildDate = \"unknown\"\nfunc main() { println(version, buildDate) }\n")
+			put(t, fixture, "main.go", "package main\nvar version = \"dev\"\nvar commit = \"\"\nvar buildDate = \"unknown\"\nfunc main() { println(version, commit, buildDate) }\n")
 			binary := filepath.Join(fixture, "ze")
 			tags := []string{"ze_core", "ze_distro", "ze_bgp"}
 			build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-buildvcs=false", "-tags", strings.Join(tags, " "), "-ldflags", toolchain.LDFlags(), "-o", binary, "main.go") //nolint:gosec // the test owns its fixture, output and compiler arguments
@@ -51,7 +52,7 @@ func TestELFStringReadsActualGoVariable(t *testing.T) {
 					t.Errorf("close the %s ELF fixture: %v", arch, err)
 				}
 			}()
-			for name, want := range map[string]string{"main.version": toolchain.Version, "main.buildDate": toolchain.BuildDate} {
+			for name, want := range map[string]string{"main.version": toolchain.Version, "main.commit": toolchain.Commit, "main.buildDate": toolchain.BuildDate} {
 				got, err := elfString(file, name)
 				if err != nil {
 					t.Fatal(err)
@@ -63,12 +64,17 @@ func TestELFStringReadsActualGoVariable(t *testing.T) {
 			if _, err := elfString(file, "main.absentPreviewStamp"); err == nil {
 				t.Fatal("missing stamp accepted")
 			}
-			source := Source{Toolchain: toolchain.GoToolchain, Tags: tags, BuildDate: toolchain.BuildDate}
+			source := Source{Commit: toolchain.Commit, Toolchain: toolchain.GoToolchain, Tags: tags, BuildDate: toolchain.BuildDate}
 			if err := inspectBinary(binary, arch, source, toolchain.Version); err != nil {
 				t.Fatal(err)
 			}
-			if err := inspectBinary(binary, arch, source, "preview-false-version"); err == nil {
+			if err := inspectBinary(binary, arch, source, "nightly-26.46.31"); err == nil {
 				t.Fatal("incorrect declared binary version accepted")
+			}
+			otherCommit := source
+			otherCommit.Commit = strings.Repeat("d", 40)
+			if err := inspectBinary(binary, arch, otherCommit, toolchain.Version); err == nil {
+				t.Fatal("a binary stamped with another commit accepted")
 			}
 		})
 	}
@@ -98,7 +104,7 @@ func TestCheckRefusesPayloadAndInventoryChanges(t *testing.T) {
 		t.Run(attack, func(t *testing.T) {
 			root, deps := fixture(t)
 			output := filepath.Join(t.TempDir(), "preview")
-			manifest, err := prepare(t.Context(), root, output, false, deps)
+			manifest, err := prepare(t.Context(), root, output, false, 0, deps)
 			if err != nil {
 				t.Fatal(err)
 			}

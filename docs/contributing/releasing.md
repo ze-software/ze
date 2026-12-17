@@ -71,24 +71,48 @@ A Ze release is named `YY.WW.DR`, always 8 characters and 2 dots:
   `53` in a 53-week year: 2026 has 53 weeks, 2027 has 52, so `27.53.11` is
   refused).
 - `D`: the ISO weekday of the release, `1` (Monday) through `7` (Sunday).
-- `R`: the release within that day. `0` is the day's automated nightly, and
-  `1`-`9` are the releases a maintainer tags, so a day holds at most nine.
+- `R`: the build's number within that day, `0`-`9`. The nightlies
+  (`nightly-YY.WW.DR`) and the releases of a day share these digits. Each new
+  build takes one more than the highest digit a build of that day already
+  used, so the names of one day follow time. The day's first nightly is `0`.
+  A release is never `0`: it takes one more than the highest digit of the day,
+  or `1` when no build of the day used a digit above `0`. A day holds at most
+  ten builds.
 
-To pick the next tag, take today's UTC date as `YY.WW.D` and append the lowest
-digit from `1` to `9` that no tag of today uses yet. On Wednesday 9 December
-2026 (ISO week 50) the nightly is `26.50.30`, the first release `26.50.31` and
-the second `26.50.32`. `date -u +%g.%V.%u` prints today's `YY.WW.D`. Because
+To pick the next tag, find the digits today already used:
+
+1. `date -u +%g.%V.%u` prints today's `YY.WW.D`.
+2. `curl -s https://nightly.ze-software.net/ze/build.json` shows the live
+   nightly. Its `version` is `nightly-YY.WW.DR`, sometimes followed by
+   `-dirty`. Its digit `R` counts only when its `YY.WW.D` is today's.
+3. `git fetch --tags origin`, then `git tag -l "$(date -u +%g.%V.%u)[1-9]"`,
+   lists today's release tags.
+
+Tag the next digit: one more than the highest digit of steps 2 and 3, or `1`
+when none of them is above `0`. On Wednesday 9 December 2026 (ISO week 50)
+the nightly is `26.50.30`, so the first release is `26.50.31`. A nightly
+later that day sees that tag and is `26.50.32`, and a release after it is
+`26.50.33`. When a build of today already used `9`, no digit is left: tag
+the release on the next UTC day. The nightly workflow chooses its digit the
+same way, with `python3 third_party/unkernel/nightly.py next-index`
+(`third_party/unkernel/README.md`, "Publish the nightly site"). Because
 every field has a fixed width, comparing two names as text gives the same
 order as comparing them field by field, and both follow time. Four-digit years
 (`2026.50.31`), leading `v` prefixes (`v26.50.31`), the superseded day forms
 (`26.12.09`, `26.12.09.1`), week `00`, a weekday `0`, `8` or `9`, a week past
 the last of its ISO year, and any name that is not exactly 8 characters are
 refused by `version.ParseRelease`. `./le build release build` also refuses a
-tag whose release digit is `0`, because that name belongs to the nightly, and
-a tag that names a day after the current UTC day; the fix names the first
-release of today.
+tag whose release digit is `0`, because only the day's first nightly takes
+`0`, and a tag that names a day after the current UTC day. Its refusal states
+the digit rule with today's first release (`git tag -s 26.50.31` on
+Wednesday 9 December 2026), right only when no build of today used a digit
+above `0`, and its fix is the command of steps 2 and 3 that lists the digits
+today already used. `./le build release draft` refusing a published release
+names the same rule and command for the correction, a new release of today.
 <!-- source: internal/core/version/version.go -- ParseRelease, DayRelease, IsValidRelease, CompareReleases -->
-<!-- source: internal/le/build/release/gate.go -- CheckReleaseGate, stableTagFix -->
+<!-- source: internal/le/build/release/gate.go -- CheckReleaseGate, stableTagRule, stableTagFix -->
+<!-- source: internal/le/build/release/github.go -- Draft, correctionTagWhy, correctionTagFix -->
+<!-- source: third_party/unkernel/nightly.py -- next_index, live_nightly_version, build_day -->
 
 Create a signed annotated tag on a clean `main` commit whose GitHub `verify.yml`
 workflow has already succeeded:
@@ -237,8 +261,9 @@ Because published releases are immutable, never delete or re-tag a published
 release. To fix a regression:
 
 1. Land the fix commit on `main` and wait for `verify.yml` to pass.
-2. Tag today's next unused release digit (`26.50.32` after `26.50.31` on the
-   same day; on Thursday of that week, `26.50.41`):
+2. Tag today's next digit, as "Release Tagging Rules" finds it (`26.50.32`
+   after `26.50.31` when no nightly ran between them; on Thursday of that
+   week, after its nightly `26.50.40`, `26.50.41`):
 
 ```bash
 git tag -s 26.50.32 -m "Release 26.50.32"

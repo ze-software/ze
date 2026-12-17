@@ -142,9 +142,10 @@ type nightlyZe struct {
 }
 
 // The version and build date of the fixture Ze build, in the form publish_ze
-// copies from the preview manifest.
+// copies from the preview manifest. The start card shows neither: the guest
+// prints the version in its startup log.
 const (
-	nightlyZeVersion   = "preview-03dd880d5a1d-3f641ae780c0"
+	nightlyZeVersion   = "nightly-26.51.30"
 	nightlyZeBuildDate = "2026-12-16T20:34:02Z"
 )
 
@@ -236,16 +237,13 @@ type startCard struct {
 	Segments []string          `json:"segments"`
 	Disabled bool              `json:"disabled"`
 	Resume   bool              `json:"resumeHidden"`
-	Ze       string            `json:"ze"`
-	ZeLink   string            `json:"zeLink"`
+	ZeLine   bool              `json:"zeLine"`
 }
 
 const readStartCard = `(() => {
     const sizes = document.querySelector('.router-lab-sizes');
-    const ze = document.querySelector('#router-lab-ze');
     return {
-        ze: ze ? ze.textContent : '',
-        zeLink: ze && ze.querySelector('a') ? ze.querySelector('a').href : '',
+        zeLine: document.querySelector('#router-lab-ze') !== null,
         summary: document.querySelector('#router-lab-download').textContent,
         rows: Object.fromEntries(Array.from(sizes.querySelectorAll('[data-router-lab-size]'), cell => [cell.dataset.routerLabSize, cell.textContent])),
         keys: Array.from(sizes.querySelectorAll('dt.router-lab-size-key'), key => key.className.replace('router-lab-size-key ', '') + '=' + key.nextElementSibling.dataset.routerLabSize),
@@ -268,13 +266,13 @@ const readStartCard = `(() => {
 // subtotal of what the browser downloads before Linux boots, the subtotal of
 // what the guest downloads after, and the total are the sums of the displayed
 // amounts, and the bar's segments follow the legend in proportion to them.
-// The Ze line names ze/build.json's version and build date and links the
-// nightly's ze/ page. An unreadable descriptor, or a Ze descriptor without a
-// version, leaves no number, no total and no version: the card names the
-// address, says the size is unavailable, and Start lab stays disabled.
+// The card names no Ze version: the guest prints it in its startup log. An
+// unreadable descriptor, or a Ze descriptor without the unpacked size of Ze,
+// leaves no number and no total: the card names the address, says the size
+// is unavailable, and Start lab stays disabled.
 // PREVENTS: a total that disagrees with its rows, a row missing from the bar,
-// a non-zero size shown as zero, a lab running a Ze the page does not name,
-// and a zero or partial total when the nightly site does not answer.
+// a non-zero size shown as zero, a version line back on the card, and a zero
+// or partial total when the nightly site does not answer.
 func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	paths := renderedBrowserSite(t)
 	stageHomeRecordings(t, paths)
@@ -344,9 +342,8 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	if card.Summary != total {
 		t.Errorf("start card summary is %q, want the sum of the displayed rows, %q", card.Summary, total)
 	}
-	zeLine := "Runs Ze " + nightlyZeVersion + ", the nightly build of 2026-12-16 20:34 UTC."
-	if card.Ze != zeLine || card.ZeLink != nightly.base()+"ze/" {
-		t.Errorf("the Ze line reads %q linking %q, want %q linking %q", card.Ze, card.ZeLink, zeLine, nightly.base()+"ze/")
+	if card.ZeLine {
+		t.Error("the start card carries a Ze version line; the guest prints the version in its startup log")
 	}
 	wantKeys := []string{"router-lab-size-kernel=kernel", "router-lab-size-filesystem=filesystem", "router-lab-size-browser=browser",
 		"router-lab-size-ze=ze-archive", "router-lab-size-configs=configs-archive"}
@@ -374,30 +371,27 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	if strings.Contains(card.Summary, "MB") || card.Bar != "" || !card.Disabled || !card.Resume {
 		t.Errorf("an unreadable descriptor left a figure, a sized bar, an enabled Start lab or a Resume: %+v", card)
 	}
-	if card.Ze != "The Ze version is unavailable." {
-		t.Errorf("the Ze line reads %q with ze/build.json unreadable, want that the version is unavailable", card.Ze)
-	}
 	for part, text := range card.Rows {
 		if text != "Unavailable" {
 			t.Errorf("start card row %s reads %q with ze/build.json unreadable, want Unavailable", part, text)
 		}
 	}
 
-	// A Ze descriptor that names no version is refused, never shown as a
-	// blank version.
-	var unnamed map[string]any
-	if err := json.Unmarshal([]byte(ze.descriptor(t)), &unnamed); err != nil {
+	// A Ze descriptor that lacks the unpacked size of Ze is refused, never
+	// shown as a partial breakdown.
+	var unsized map[string]any
+	if err := json.Unmarshal([]byte(ze.descriptor(t)), &unsized); err != nil {
 		t.Fatal(err)
 	}
-	delete(unnamed, "version")
-	data, err := json.Marshal(unnamed)
+	delete(unsized, "ze-binary-bytes")
+	data, err := json.Marshal(unsized)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nightly.set("/ze/build.json", string(data))
 	card = load(`document.querySelector('#router-lab-download').textContent.includes('unavailable')`)
-	if !strings.Contains(card.Summary, address+" names no Ze version or build date") || !card.Disabled {
-		t.Errorf("a ze/build.json without a version was not refused by its address: %+v", card)
+	if !strings.Contains(card.Summary, address+" lacks the unpacked size of Ze or of its configurations") || !card.Disabled {
+		t.Errorf("a ze/build.json without the unpacked size of Ze was not refused by its address: %+v", card)
 	}
 
 	nightly.set("/ze/build.json", ze.descriptor(t))

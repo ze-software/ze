@@ -129,13 +129,13 @@ func TestBuildRefusesUnreleasableTag(t *testing.T) {
 			name:      "tag names a day after today UTC",
 			tag:       "26.49.51",
 			outputDir: freshOut,
-			wantParts: []string{"26.49.51", "after today UTC", "2026-12-03 is 26.49.4", "git tag -s 26.49.41", "fix: "},
+			wantParts: []string{"26.49.51", "after today UTC", "2026-12-03 is 26.49.4", "git tag -s 26.49.41", "fix: curl -s " + nightlyBuildURL, `git tag -l "26.49.4[1-9]"`},
 		},
 		{
 			name:      "stable tag with the nightly release digit 0",
 			tag:       "26.49.40",
 			outputDir: freshOut,
-			wantParts: []string{"26.49.40", "reserved for the automated nightly", "git tag -s 26.49.41", "fix: "},
+			wantParts: []string{"26.49.40", "reserved for the automated nightly", "never takes digit 0", "git tag -s 26.49.41", "fix: curl -s " + nightlyBuildURL, `git tag -l "26.49.4[1-9]"`},
 		},
 		{
 			name:      "GitHub verify workflow did not succeed",
@@ -203,7 +203,8 @@ func TestResolveTagMetadataSkipsMaintainerSigningAndGH(t *testing.T) {
 //
 // VALIDATES: on Friday 2027-01-01 (ISO week 53 of 2026) a tag of that day,
 // 26.53.52, passes, and tags of the next day (26.53.61) or of week 27.01 are
-// refused with a fix naming 26.53.51.
+// refused, naming the first release 26.53.51 and, as the fix, the command
+// that lists the digits day 26.53.5 already used.
 // PREVENTS: the gate reading the calendar year, which would refuse 26.53.52 or
 // accept 27.01.11 on the first days of January.
 func TestReleaseGateDayAcrossISONewYear(t *testing.T) {
@@ -221,7 +222,7 @@ func TestReleaseGateDayAcrossISONewYear(t *testing.T) {
 		if err == nil {
 			t.Fatalf("CheckReleaseGate(%s) on 2027-01-01 succeeded, want refusal", tag)
 		}
-		for _, part := range []string{tag, "after today UTC", "git tag -s 26.53.51"} {
+		for _, part := range []string{tag, "after today UTC", "git tag -s 26.53.51", `git tag -l "26.53.5[1-9]"`} {
 			if !strings.Contains(err.Error(), part) {
 				t.Errorf("refusal missing %q:\n%s", part, err.Error())
 			}

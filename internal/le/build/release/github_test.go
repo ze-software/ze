@@ -183,7 +183,16 @@ func TestDraftUploadsAndIsRerunnable(t *testing.T) {
 		Client: client,
 	}); err == nil {
 		t.Fatal("Draft on published release succeeded, want AC-26 refusal")
-	} else if _, ok := errors.AsType[*opererr.Error](err); !ok {
+	} else if operr, ok := errors.AsType[*opererr.Error](err); ok {
+		// The correction is today's next digit, which a nightly of today may
+		// have moved past the corrected release's digit plus one.
+		if operr.Fix() != correctionTagFix {
+			t.Errorf("published draft fix = %q, want the command listing today's digits %q", operr.Fix(), correctionTagFix)
+		}
+		if !strings.Contains(operr.Error(), "one more than the highest digit") {
+			t.Errorf("published draft refusal does not state the digit rule:\n%s", operr.Error())
+		}
+	} else {
 		t.Errorf("published draft error is %T, want *opererr.Error", err)
 	}
 

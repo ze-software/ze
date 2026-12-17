@@ -32,7 +32,7 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 		name string
 		run  func() (any, int)
 	}{
-		{"run", func() (any, int) { return runPreview(t.Context(), root, output, false, deps) }},
+		{"run", func() (any, int) { return runPreview(t.Context(), root, output, false, 0, deps) }},
 		{"check", func() (any, int) { return checkPreview(output, deps.inspect) }},
 	}
 	var original []byte
@@ -56,7 +56,7 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 			if data["directory"] != output || data["manifest"] != filepath.Join(output, "manifest.json") || data["checksums"] != filepath.Join(output, "SHA256SUMS") {
 				t.Fatalf("command omitted usable output paths: %s", body)
 			}
-			if data["version"] != previewVersion(initial) || data["channel"] != "preview" || data["published"] != false {
+			if data["version"] != versionOf(t, initial) || data["channel"] != "preview" || data["published"] != false {
 				t.Fatalf("command omitted preview identity: %s", body)
 			}
 			source, ok := data["source"].(map[string]any)
@@ -76,7 +76,7 @@ func TestPreviewCommandAnswersSummarizeInsteadOfDumpingInputs(t *testing.T) {
 				if len(text) > 32768 || strings.Count(text, "\n") > 120 || strings.Contains(text, "runtime-population/") {
 					t.Fatalf("command expanded source population: bytes=%d lines=%d", len(text), strings.Count(text, "\n"))
 				}
-				if !strings.Contains(text, previewVersion(initial)) || !strings.Contains(text, "manifest.json") {
+				if !strings.Contains(text, versionOf(t, initial)) || !strings.Contains(text, "manifest.json") {
 					t.Fatal("rendered summary lost version or manifest location")
 				}
 			}

@@ -258,9 +258,9 @@ func renderHomeFixture(t *testing.T) (page, mirror string) {
 // page fills from the nightly descriptors, each reading "The size is being
 // read" with no number: the rows the browser downloads before Linux boots, then
 // the rows the guest downloads after, each group under its subtotal, then the
-// total. The line naming the Ze the guest downloads reads "The Ze version is
-// being read" with no version. A build without the terminal assets disables
-// Start and promises no Ze version.
+// total. The card names no Ze version and holds no version name: the guest
+// prints the version in its startup log. A build without the terminal assets
+// disables Start.
 // TestRouterLabDownloadSizeFromNightly (browsertest) checks the page-load half:
 // the rows, the subtotal, the total and the bar the ruling fixes.
 // PREVENTS: a size the build cannot know, the image's, the SDK's or Ze's,
@@ -283,7 +283,7 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		t.Fatal("homepage showed a size breakdown without its staged terminal assets")
 	}
 	if strings.Contains(missing, `id="router-lab-ze"`) {
-		t.Fatal("homepage promised a Ze version for a lab it cannot start")
+		t.Fatal("homepage start card names a Ze version; the guest prints it in the startup log")
 	}
 	stage := func(name string, size int64) {
 		t.Helper()
@@ -336,7 +336,6 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		`After boot, by the guest</dt><dd data-router-lab-size="after-boot` + reading,
 		`aria-label="Downloaded by the guest after Linux boots"`,
 		`Total</dt><dd data-router-lab-size="total` + reading,
-		`<p id="router-lab-ze">` + routerLabZeReading + `</p>`,
 	} {
 		if !strings.Contains(card, want) {
 			t.Errorf("homepage start card missing %q", want)
@@ -356,10 +355,17 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 	}
 	// The build knows no size of the image, the SDK or Ze, and no Ze version:
 	// no figure, no bar proportion, no image digest and no version of its own.
-	for _, never := range []string{" MB", " kB", " B<", "grid-template-columns", "data-image-sha256", "?v=", "preview-"} {
+	// The card names no Ze version at all, not even a line the page fills:
+	// the guest prints the version of the Ze it runs in its startup log.
+	for _, never := range []string{" MB", " kB", " B<", "grid-template-columns", "data-image-sha256", "?v=", `id="router-lab-ze"`} {
 		if strings.Contains(card, never) {
 			t.Errorf("homepage start card carries %q, a size or version the build cannot know", never)
 		}
+	}
+	// A Ze version name, old or new form; the card's nightly base attributes
+	// (data-nightly-base, data-nightly-host) are not one.
+	if version := regexp.MustCompile(`(preview-[0-9a-f]{12}|nightly-\d\d\.\d\d\.\d\d)`).FindString(card); version != "" {
+		t.Errorf("homepage start card carries the Ze version %q, which the build cannot know", version)
 	}
 	stage("assets/vendor/xterm/xterm.css", 3_000)
 	if !strings.Contains(render(), `data-terminal-bytes="108000"`) {

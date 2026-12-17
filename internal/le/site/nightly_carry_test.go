@@ -160,7 +160,7 @@ func TestNightlySiteIndex(t *testing.T) {
 	commit := strings.Repeat("1", 40)
 	want := []nightlyIndexEntry{
 		{"router-lab", nightlyIdentity, commit, "2026-12-16T02:00:00Z", "router-lab/"},
-		{"ze", "preview-111111111111-abababababab", commit, "2026-12-16T01:02:03Z", "ze/"},
+		{"ze", "nightly-26.51.30", commit, "2026-12-16T01:02:03Z", "ze/"},
 	}
 	for _, entry := range want {
 		data, err := json.Marshal(map[string]any{"project": entry.Project, "version": entry.Version, "commit": entry.Commit,

@@ -11,6 +11,7 @@ llvm-config that LLVM_CONFIG names, or of the llvm-config on PATH:
   python3 third_party/unkernel/nightly.py publish-router-lab LAB_BUILD SITE
   python3 third_party/unkernel/nightly.py carry-forward PROJECT SITE [BASE_URL]
   python3 third_party/unkernel/nightly.py index SITE
+  python3 third_party/unkernel/nightly.py next-index LIVE_BUILD_JSON ZE_CHECKOUT [YYYY-MM-DD]
 
 Each publication writes its project directory under a hidden name in SITE and
 renames it into place once every file is written, so a failed run leaves no
@@ -293,14 +294,14 @@ def project_directory(site, project, existing_why, existing_fix):
     os.rename(stage, final)
 
 
-def git(*arguments):
+def git(*arguments, checkout=REPOSITORY):
     try:
-        result = subprocess.run(["git", "-C", REPOSITORY, *arguments], capture_output=True, check=False)
+        result = subprocess.run(["git", "-C", checkout, *arguments], capture_output=True, check=False)
     except OSError as error:
         refuse(
-            f"Could not run git in {REPOSITORY}: {error}.",
-            "The publication reads the commit and the quickstart configs from the Ze checkout.",
-            "Install git and run the publication again.",
+            f"Could not run git in {checkout}: {error}.",
+            "nightly.py reads the commit, the quickstart configs and the release tags from the Ze checkout.",
+            "Install git and run the command again.",
         )
     return result
 
@@ -1419,11 +1420,132 @@ def site_index(site):
     print(f"Wrote {os.path.join(site, INDEX_HTML)} and {INDEX_JSON} for {', '.join(entry['project'] for entry in projects)}.")
 
 
+# ---------------------------------------------------------------------------
+# next-index
+
+# A Ze build is named for its UTC day, YY.WW.D (the ISO year minus 2000, the
+# ISO week and the ISO weekday), followed by R, its digit within that day:
+# nightly-YY.WW.DR for a nightly, YY.WW.DR for a release
+# (docs/contributing/releasing.md, "Release Tagging Rules"). Nightlies and
+# releases share the digits of a day, and a new build takes one more than the
+# highest digit any build of that day used, so the names of one day follow
+# time. The day's first nightly is 0; a release is never 0, since the release
+# gate refuses that digit. The nightly site holds only its latest build, so
+# the digits a day used are the live nightly's, when it was built that day,
+# and the day's release tags.
+NIGHTLY_VERSION = re.compile(r"^nightly-([0-9]{2}\.[0-9]{2}\.[1-7])([0-9])(-dirty)?$")
+# The version the preview producer wrote before builds were named for their
+# day, preview-<commit12>-<inputs12>[-dirty], which the live site held on
+# 2026-12-17: it uses no digit of any day.
+UNNUMBERED_VERSION = re.compile(r"^preview-[0-9a-f]{12}-[0-9a-f]{12}(-dirty)?$")
+DAY_DIGIT_MAX = 9
+DAY_YEAR_MIN = 2000
+DAY_YEAR_MAX = 2099
+NEXT_INDEX_USAGE = f"python3 {SCRIPT} next-index LIVE_BUILD_JSON ZE_CHECKOUT [YYYY-MM-DD]"
+LIVE_VERSION_WHY = "The next nightly takes a digit above the live nightly's when that nightly was built the same UTC day."
+LIVE_VERSION_FIX = f"Read the live file, which publish-ze writes: curl -s {DEFAULT_BASE_URL}{ZE_PROJECT}/{BUILD_JSON}"
+
+
+def build_day(date):
+    """The name of a UTC date without its digit, YY.WW.D, as version.DayRelease names it."""
+    year, week, weekday = date.isocalendar()
+    if year < DAY_YEAR_MIN or year > DAY_YEAR_MAX:
+        refuse(
+            f"{date.isoformat()} lies in ISO year {year}, which a build name cannot carry.",
+            f"A build name holds the ISO year minus 2000 in two digits, so it covers {DAY_YEAR_MIN} to {DAY_YEAR_MAX}.",
+            f"Give a date of those years: {NEXT_INDEX_USAGE}",
+        )
+    return f"{year % 100:02d}.{week:02d}.{weekday}"
+
+
+def live_nightly_version(live_build):
+    """The version of the live ze/build.json, or None when there is no file.
+
+    The nightly workflow removes the file when the site answers 404, which
+    means the site holds no Ze build. Any file that is present must name a
+    version: a digit read as 0 from a broken file could name a second build
+    of the day like the first.
+    """
+    if not os.path.lexists(live_build):
+        return None
+    try:
+        with open(live_build, encoding="utf-8") as stream:
+            build = json.load(stream)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        refuse(f"{live_build} is not a readable Ze build.json: {error}.", LIVE_VERSION_WHY, LIVE_VERSION_FIX)
+    version = build.get("version") if isinstance(build, dict) else None
+    if not isinstance(version, str):
+        refuse(f"{live_build} holds no version string.", LIVE_VERSION_WHY, LIVE_VERSION_FIX)
+    return version
+
+
+def next_index(live_build, checkout, date=None):
+    """Print the digit the next nightly of the UTC day takes, 0 to 9."""
+    if date is None:
+        # The producer names the build from its own start, a few seconds
+        # later. When the UTC day changes in between, the digit counted for
+        # the day that ended names a build of a day that had no build when
+        # this ran: higher than needed, still unique.
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+    else:
+        try:
+            today = datetime.datetime.strptime(date, "%Y-%m-%d").date()
+        except ValueError:
+            refuse(
+                f"{date!r} is not a date written YYYY-MM-DD.",
+                "next-index counts the builds of that UTC day, or of today without the argument.",
+                NEXT_INDEX_USAGE,
+            )
+    day = build_day(today)
+    used = {}
+    version = live_nightly_version(live_build)
+    if version is not None:
+        named = NIGHTLY_VERSION.match(version)
+        if named:
+            if named.group(1) == day:
+                used[int(named.group(2))] = f"the live nightly {version}"
+        elif not UNNUMBERED_VERSION.match(version):
+            refuse(
+                f"The version {version!r} in {live_build} is not a nightly name, nightly-YY.WW.DR or nightly-YY.WW.DR-dirty.",
+                LIVE_VERSION_WHY,
+                LIVE_VERSION_FIX,
+            )
+    listed = git("tag", "--list", f"{day}[1-9]", checkout=checkout)
+    if listed.returncode != 0:
+        refuse(
+            f"Could not list the release tags of {checkout}: {listed.stderr.decode().strip()}",
+            "The day's release tags hold digits the next nightly must not take again.",
+            f"Give the Ze checkout with its tags: git -C {checkout} fetch --tags origin",
+        )
+    tag = re.compile(re.escape(day) + "([1-9])")
+    for name in listed.stdout.decode("utf-8").split():
+        released = tag.fullmatch(name)
+        if released:
+            used[int(released.group(1))] = f"the release tag {name}"
+    if used:
+        highest = max(used)
+        if highest == DAY_DIGIT_MAX:
+            refuse(
+                f"{today.isoformat()} ({day}) already used digit {DAY_DIGIT_MAX}: {used[highest]}.",
+                f"A day names at most ten builds, digits 0 to {DAY_DIGIT_MAX}, and each new build takes one more"
+                " than the highest digit the day used, so that the names of one day follow time.",
+                "Build again after 00:00 UTC, when the next day starts at digit 0: gh workflow run nightly.yml --repo ze-software/nightly",
+            )
+        reason = f"its highest digit is {highest}, {used[highest]}"
+        digit = highest + 1
+    else:
+        reason = "it has no build yet"
+        digit = 0
+    print(f"{today.isoformat()} ({day}): {reason}, so the next nightly takes digit {digit}.", file=sys.stderr)
+    print(digit)
+
+
 COMMANDS = {
     "publish-ze": (publish_ze, 2, 2, "publish-ze PREVIEW_BUNDLE SITE_DIRECTORY"),
     "publish-router-lab": (publish_router_lab, 2, 2, "publish-router-lab LAB_BUILD_DIRECTORY SITE_DIRECTORY"),
     "carry-forward": (carry_forward, 2, 3, "carry-forward PROJECT SITE_DIRECTORY [BASE_URL]"),
     "index": (site_index, 1, 1, "index SITE_DIRECTORY"),
+    "next-index": (next_index, 2, 3, "next-index LIVE_BUILD_JSON ZE_CHECKOUT [YYYY-MM-DD]"),
 }
 
 

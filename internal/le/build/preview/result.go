@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -54,19 +55,21 @@ func summarizePreview(output string, manifest Manifest) Result {
 	return result
 }
 
-func runPreview(ctx context.Context, root, output string, images bool, deps dependencies) (any, int) {
+// runPreview prepares a bundle whose version carries index as the release
+// digit of its build day, the build's digit within that UTC day.
+func runPreview(ctx context.Context, root, output string, images bool, index int, deps dependencies) (any, int) {
 	directory, err := filepath.Abs(output)
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "preview output path cannot be resolved: "+output,
 			"No bundle can be prepared at this path. Use an existing working directory and an absolute path to a new output directory.",
-			previewRunCommand("/absolute/path/to/new-preview", images)))
+			previewRunCommand("/absolute/path/to/new-preview", images, index)))
 		return nil, 1
 	}
-	manifest, err := prepare(ctx, root, directory, images, deps)
+	manifest, err := prepare(ctx, root, directory, images, index, deps)
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "preview preparation failed for "+directory,
 			"No verified bundle was prepared. Inspect the named path and resolve the reported input or build failure before running this command; choose a new output directory if this one already exists.",
-			previewRunCommand(directory, images)))
+			previewRunCommand(directory, images, index)))
 		return nil, 1
 	}
 	return summarizePreview(directory, manifest), 0
@@ -90,10 +93,13 @@ func checkPreview(output string, inspect func(string, string, Source, string) er
 	return summarizePreview(directory, manifest), 0
 }
 
-func previewRunCommand(output string, images bool) string {
+func previewRunCommand(output string, images bool, index int) string {
 	command := "./le build preview run output " + interoplab.ShellQuoted(output)
 	if images {
 		command += " images"
+	}
+	if index > 0 {
+		command += " index " + strconv.Itoa(index)
 	}
 	return command
 }

@@ -438,7 +438,7 @@ func TestCheckBindsEachDockerArtifactToOneImageRecord(t *testing.T) {
 		t.Run(attack, func(t *testing.T) {
 			root, deps := fixture(t)
 			output := filepath.Join(t.TempDir(), "preview")
-			manifest, err := prepare(t.Context(), root, output, false, deps)
+			manifest, err := prepare(t.Context(), root, output, false, 0, deps)
 			if err != nil {
 				t.Fatal(err)
 			}
