@@ -115,8 +115,8 @@ func TestOSPFSPFRoute(t *testing.T) {
 	if len(paths) != 1 || paths[0].Source != ProtocolID() || paths[0].NextHop != netip.MustParseAddr("10.0.0.2") {
 		t.Fatalf("Loc-RIB paths = %+v", paths)
 	}
-	snap := c.Snapshot()
-	if len(snap) != 1 || snap[0].Prefix != pfx.String() || snap[0].Type != RouteIntraArea.String() {
+	snap := c.Routes()
+	if len(snap) != 1 || snap[0].Prefix != pfx || snap[0].Type != RouteIntraArea {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 	c.Stop()
@@ -158,8 +158,8 @@ func TestOSPFInterAreaInstallsViaLocRIB(t *testing.T) {
 	if len(paths) != 1 || paths[0].Source != ProtocolID() || paths[0].NextHop != netip.MustParseAddr("10.0.0.2") || paths[0].Metric != 15 {
 		t.Fatalf("Loc-RIB paths = %+v", paths)
 	}
-	snap := c.Snapshot()
-	if len(snap) != 1 || snap[0].Prefix != pfx.String() || snap[0].Type != RouteInterArea.String() {
+	snap := c.Routes()
+	if len(snap) != 1 || snap[0].Prefix != pfx || snap[0].Type != RouteInterArea {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 }

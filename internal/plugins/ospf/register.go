@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
+	"github.com/ze-software/ze/internal/component/command"
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	ifcomp "github.com/ze-software/ze/internal/component/iface"
@@ -26,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
@@ -194,6 +196,11 @@ func registerOSPF() {
 
 	configyang.RegisterCompleteFn("ospf-router-id", routerIDCompletions)
 	configyang.RegisterCompleteFn("ospf-area-id", areaIDCompletions)
+
+	// OSPF answers `show rib ospf` (show rib | limit protocol ospf) as the
+	// ospf protocol provider of show rib, through its hidden command
+	// (show_rib_provider.go).
+	command.RegisterProtocolProvider(ribProvider())
 
 	reg := registry.Registration{
 		Name:        Namespace,
@@ -929,7 +936,7 @@ func commandDecls() []sdk.CommandDecl {
 	// Both the TED and the decoded opaque LSAs carry teLinkRow.
 	teLinkAddresses := []string{"local-addresses", "remote-addresses", "remote-asbr-ipv4", "remote-asbr-ipv6"}
 	return []sdk.CommandDecl{
-		// OSPFv2 show commands (15).
+		// OSPFv2 show commands (13).
 		{
 			Name:    cmdShowProcess,
 			Shape:   rpc.AnswerTypeTable,
@@ -980,18 +987,6 @@ func commandDecls() []sdk.CommandDecl {
 			AddressFields: append([]string{colAddress}, teLinkAddresses...),
 		},
 		{
-			Name:          cmdShowRoute,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields: []string{colPrefix, colNextHop},
-		},
-		{
-			Name:          cmdShowRouteFastReroute,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields: []string{colPrefix, colNextHop, "backup"},
-		},
-		{
 			Name:          cmdShowVirtualLinks,
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"remote-router-id", "transit-area", colState, "cost"},
@@ -1014,7 +1009,7 @@ func commandDecls() []sdk.CommandDecl {
 			Columns: []string{labelInterface, colState, "effective-metric", "holddown-seconds", "remaining-holddown-seconds", "stuck"},
 		},
 
-		// OSPFv3 show commands (10).
+		// OSPFv3 show commands (9).
 		{
 			Name:    cmdShowIPv6,
 			Shape:   rpc.AnswerTypeTable,
@@ -1070,11 +1065,12 @@ func commandDecls() []sdk.CommandDecl {
 			DefaultSelector: keywordAddressFamily,
 		},
 		{
-			Name:            cmdShowIPv6Route,
-			Shape:           rpc.AnswerTypeTable,
-			Columns:         []string{keywordAddressFamily, fieldInstanceID, colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields:   []string{colPrefix, colNextHop},
-			DefaultSelector: keywordAddressFamily,
+			// The hidden command of the ospf provider of show rib: its answer
+			// is show rib's routes envelope, so it declares show rib's columns.
+			Name:          cmdShowRIBProvider,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       ribrows.CoreColumns(),
+			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop, "backup"},
 		},
 
 		// Operational clear / request / debug commands.

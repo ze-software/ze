@@ -1822,7 +1822,7 @@ Build OSPFv2 in phases. Each phase has a clear test gate before moving on.
 
 **Deliverables.**
 - YANG module complete.
-- `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database`, `show ospf route`, `show ospf border-routers`, `show ospf spf`.
+- `show ospf`, `show ospf neighbor`, `show ospf interface`, `show ospf database`, `show rib ospf` (the computed routes), `show ospf border-routers`, `show ospf spf`.
 - Debug toggles and logging.
 - Counters (adjacency count, LSA counts per type, packet RX/TX per type, SPF runs, auth failures).
 

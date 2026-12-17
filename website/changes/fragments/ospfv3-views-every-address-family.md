@@ -25,8 +25,9 @@ answers for each running address family, and each row names its
 `address-family` and `instance-id`, which `| table` shows as the first two
 columns. An optional `address-family ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast`
 keyword narrows a view to one instance; a family that is not running is refused
-with the running ones named. The new `show ospf ipv6 route` lists the routes each
-OSPFv3 instance computed. `debug ipv6 ospf inject lsa` takes the same keyword
+with the running ones named. The routes each OSPFv3 instance computed are listed
+too, today by `show rib ospf`, each row naming its family and its instance's
+Instance ID. `debug ipv6 ospf inject lsa` takes the same keyword
 to pick the database that receives the LSA, and stays refused until injection
 is armed. `show ospf ipv6 graceful-restart` and `show ospf ipv6 segment-routing`
 now answer a list, one record per address family, where they answered one

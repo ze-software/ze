@@ -23,26 +23,25 @@ import (
 
 // Plugin command names -- shared by RPCRegistration.PluginCommand and forwardToOSPF so
 // the two cannot diverge. They match the CommandDecl names runOSPFEngine registers.
-// Choice C-2(a): 15 OSPFv2 + 10 OSPFv3 = 25 surviving `show ospf*` commands.
+// 13 OSPFv2 + 9 OSPFv3 = 22 `show ospf*` commands; OSPF's routes are answered by
+// `show rib ospf` through the hidden cmdShowRIBProvider (show_rib_provider.go).
 const (
-	// OSPFv2 (15 commands).
-	cmdShowProcess          = "show ospf"
-	cmdShowInstance         = "show ospf instance"
-	cmdShowGracefulRestart  = "show ospf graceful-restart"
-	cmdShowSegmentRouting   = "show ospf segment-routing"
-	cmdShowNeighbor         = "show ospf neighbor"
-	cmdShowInterface        = "show ospf interface"
-	cmdShowDatabase         = "show ospf database"
-	cmdShowDatabaseRI       = "show ospf database router-information"
-	cmdShowTEDatabase       = "show ospf te-database"
-	cmdShowRoute            = "show ospf route"
-	cmdShowRouteFastReroute = "show ospf route fast-reroute"
-	cmdShowVirtualLinks     = "show ospf virtual-links"
-	cmdShowBorderRouters    = "show ospf border-routers"
-	cmdShowSPF              = "show ospf spf"
-	cmdShowLDPSync          = "show ospf ldp-sync"
+	// OSPFv2 (13 commands).
+	cmdShowProcess         = "show ospf"
+	cmdShowInstance        = "show ospf instance"
+	cmdShowGracefulRestart = "show ospf graceful-restart"
+	cmdShowSegmentRouting  = "show ospf segment-routing"
+	cmdShowNeighbor        = "show ospf neighbor"
+	cmdShowInterface       = "show ospf interface"
+	cmdShowDatabase        = "show ospf database"
+	cmdShowDatabaseRI      = "show ospf database router-information"
+	cmdShowTEDatabase      = "show ospf te-database"
+	cmdShowVirtualLinks    = "show ospf virtual-links"
+	cmdShowBorderRouters   = "show ospf border-routers"
+	cmdShowSPF             = "show ospf spf"
+	cmdShowLDPSync         = "show ospf ldp-sync"
 
-	// OSPFv3 (10 commands).
+	// OSPFv3 (9 commands).
 	cmdShowIPv6                = "show ospf ipv6"
 	cmdShowIPv6Instance        = "show ospf ipv6 instance"
 	cmdShowIPv6Interface       = "show ospf ipv6 interface"
@@ -52,7 +51,6 @@ const (
 	cmdShowIPv6DatabaseRI      = "show ospf ipv6 database router-information"
 	cmdShowIPv6Neighbor        = "show ospf ipv6 neighbor"
 	cmdShowIPv6SPF             = "show ospf ipv6 spf"
-	cmdShowIPv6Route           = "show ospf ipv6 route"
 
 	// Operational clear / request / debug commands.
 	cmdClearProcess       = "clear ospf process all"
@@ -99,13 +97,12 @@ func init() {
 		cmdShowIPv6,
 		cmdShowDatabase,
 		cmdShowIPv6Database,
-		cmdShowRoute,
 	} {
 		command.RegisterChildBoundary(parent)
 	}
 
 	pluginserver.RegisterRPCs(
-		// OSPFv2 show proxies (15).
+		// OSPFv2 show proxies (13).
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospf", Handler: ospfViewForwarder(cmdShowProcess), PluginCommand: cmdShowProcess},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-instance", Handler: ospfViewForwarder(cmdShowInstance), PluginCommand: cmdShowInstance},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-graceful-restart", Handler: ospfViewForwarder(cmdShowGracefulRestart), PluginCommand: cmdShowGracefulRestart},
@@ -115,14 +112,12 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-database", Handler: ospfViewForwarder(cmdShowDatabase), PluginCommand: cmdShowDatabase},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-database-router-information", Handler: ospfViewForwarder(cmdShowDatabaseRI), PluginCommand: cmdShowDatabaseRI},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-te-database", Handler: ospfViewForwarder(cmdShowTEDatabase), PluginCommand: cmdShowTEDatabase},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-route", Handler: ospfViewForwarder(cmdShowRoute), PluginCommand: cmdShowRoute},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-route-fast-reroute", Handler: ospfViewForwarder(cmdShowRouteFastReroute), PluginCommand: cmdShowRouteFastReroute},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-virtual-links", Handler: ospfViewForwarder(cmdShowVirtualLinks), PluginCommand: cmdShowVirtualLinks},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-border-routers", Handler: ospfViewForwarder(cmdShowBorderRouters), PluginCommand: cmdShowBorderRouters},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-spf", Handler: ospfViewForwarder(cmdShowSPF), PluginCommand: cmdShowSPF},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ldp-sync", Handler: ospfViewForwarder(cmdShowLDPSync), PluginCommand: cmdShowLDPSync},
 
-		// OSPFv3 show proxies (10).
+		// OSPFv3 show proxies (9).
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ipv6", Handler: ospfViewForwarder(cmdShowIPv6), PluginCommand: cmdShowIPv6},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-instance", Handler: ospfViewForwarder(cmdShowIPv6Instance), PluginCommand: cmdShowIPv6Instance},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-interface", Handler: ospfViewForwarder(cmdShowIPv6Interface), PluginCommand: cmdShowIPv6Interface},
@@ -132,7 +127,9 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-database-router-information", Handler: ospfViewForwarder(cmdShowIPv6DatabaseRI), PluginCommand: cmdShowIPv6DatabaseRI},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-neighbor", Handler: ospfViewForwarder(cmdShowIPv6Neighbor), PluginCommand: cmdShowIPv6Neighbor},
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-spf", Handler: ospfViewForwarder(cmdShowIPv6SPF), PluginCommand: cmdShowIPv6SPF},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-route", Handler: ospfViewForwarder(cmdShowIPv6Route), PluginCommand: cmdShowIPv6Route},
+
+		// The hidden command `show rib ospf` is forwarded to (show_rib_provider.go).
+		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-rib", Handler: forwardShowRIBProvider, PluginCommand: cmdShowRIBProvider},
 
 		// Operational clear / request proxies.
 		pluginserver.RPCRegistration{WireMethod: "ze-ospf:clear-process", Handler: ospfViewForwarder(cmdClearProcess), PluginCommand: cmdClearProcess},
@@ -171,6 +168,13 @@ func forwardToOSPFArgs(ctx *pluginserver.CommandContext, cmd string, args []stri
 		return &plugin.Response{Status: plugin.StatusError, Error: "dispatcher unavailable"}, nil
 	}
 	return d.ForwardToPlugin(ctx, cmd, args, ctx.PeerSelector())
+}
+
+// forwardShowRIBProvider is reached only by the dispatcher's protocol provider
+// forwarding of a `show rib` line that selects ospf, which hands it the line's
+// operations; typed directly, the dispatcher refuses it first.
+func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToOSPF(ctx, cmdShowRIBProvider, nil)
 }
 
 // ospfViewForwarder builds a handler that proxies one fixed OSPF show/clear/request

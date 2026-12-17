@@ -633,23 +633,6 @@ func (c *Computer) ASBRReachable(id types.RouterID) bool {
 	return c.reachability.ASBRReachable(id)
 }
 
-// Snapshot returns the `show ospf route` snapshot.
-func (c *Computer) Snapshot() []RouteSnapshotEntry {
-	c.mu.Lock()
-	routes := append([]RouteEntry(nil), c.last...)
-	c.mu.Unlock()
-	return Snapshot(routes)
-}
-
-// FastRerouteSnapshot returns the `show ospf route fast-reroute` snapshot: each
-// prefix's primary next-hops with their RFC 5286 / TI-LFA backups.
-func (c *Computer) FastRerouteSnapshot() []FastRerouteSnapshotEntry {
-	c.mu.Lock()
-	routes := append([]RouteEntry(nil), c.last...)
-	c.mu.Unlock()
-	return FastRerouteSnapshot(routes)
-}
-
 // BorderRouterSnapshot returns the `show ospf border-routers` snapshot.
 func (c *Computer) BorderRouterSnapshot() []BorderRouterSnapshotEntry {
 	c.mu.Lock()

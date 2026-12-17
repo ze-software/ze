@@ -37,7 +37,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 		"ze cli -c show ospf interface | json compact":                    {"ospf-interface.json", `[{"interface":"eth1","state":"point-to-point"}]`},
 		"ze cli -c show ospf neighbor | json compact":                     {"ospf-neighbor.json", `[{"router-id":"10.0.0.2","state":"full"}]`},
 		"ze cli -c show ospf database | limit type router | json compact": {"ospf-database-router.json", `{"areas":[{"lsas":[{"advertising-router":"10.0.0.2","links":["10.0.0.2/32"]}]}],"as-external":[]}`},
-		"ze cli -c show ospf route | json compact":                        {"ospf-route.json", `[{"prefix":"10.0.0.2/32","next-hop":"10.1.0.2"}]`},
+		"ze cli -c show rib ospf | json compact":                          {"ospf-route.json", `{"routes":[{"prefix":"10.0.0.2/32","family":"ipv4/unicast","protocol":"ospf","next-hop":"10.1.0.2","interface":"eth1","metric":10,"attributes":{"area":"0.0.0.0","version":2,"instance-id":0}}]}`},
 		"ze cli -c show isis interface | json compact":                    {"isis-interface.json", `[{"interface":"eth1","level":"level-2"}]`},
 		"ze cli -c show isis neighbor | json compact":                     {"isis-neighbor.json", `[{"system-id":"0000.0000.0002","state":"up"}]`},
 		"ze cli -c show isis database | recursive | json compact":         {"isis-database-detail.json", `[{"lsp-id":"0000.0000.0002.00-00","prefixes":["10.0.0.2/32"]}]`},

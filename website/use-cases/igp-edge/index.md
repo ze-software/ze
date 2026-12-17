@@ -182,7 +182,7 @@ vrrp_instance VI_1 {
 
 ```text
 show ospf neighbor | recursive
-show ospf route
+show rib ospf
 show isis neighbor
 show rib isis
 show bfd

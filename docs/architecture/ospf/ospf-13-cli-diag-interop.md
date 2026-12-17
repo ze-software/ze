@@ -7,11 +7,12 @@ views and the FRR interop scenarios. Nothing here originates protocol state.
 ## Decisions
 
 - **The CLI reuses the engine snapshots and adds RPC proxies.** The engine
-  already exposed neighbor, interface, database, route, border-router and SPF
+  already exposed neighbor, interface, database, border-router and SPF
   snapshots. This layer added the `ze-ospf:show-*` and `ze-ospf:clear-*` builtin
   proxies and the command-tree YANG that binds them.
   <!-- source: internal/plugins/ospf/cmd_show.go -- pluginserver.RegisterRPCs -->
   <!-- source: internal/plugins/ospf/clear.go -- clear -->
+  <!-- source: internal/plugins/ospf/yang/cmd_schema_test.go -- TestOSPFCmdSchemaOwnsShowOSPF, addressFamilyDef -->
 - **The proxy `PluginCommand` matches the engine command name EXACTLY.** A
   mismatch makes the builtin conflict with, or shadow, the route.
 - **One transport-agnostic web view and two thin adapters.** The IS-IS and OSPF
@@ -31,6 +32,54 @@ views and the FRR interop scenarios. Nothing here originates protocol state.
 - **The metric namespace is asserted with a recording registry.** Every
   engine-registered metric is `ze_ospf_*` and never bare `ospf_*`, proven
   without a live scrape.
+
+## Decision: OSPF routes are the ospf provider of `show rib`
+
+OSPF's computed routes, OSPFv2 and OSPFv3 alike, have no `show ospf` command.
+OSPF registers the `ospf` protocol provider of `show rib` from `init()`, keyed by
+the name OSPF gave the redistribution protocol registry. It names the hidden
+command `show ospf rib`, adds no `| limit` key and one view, `| fast-reroute`,
+and supports the family of every engine it runs: `ipv4/unicast` for OSPFv2 and
+the family each RFC 5838 address family of OSPFv3 installs into
+(`ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast`, `ipv6/multicast`), so no
+row carries a family `| limit family` refuses. `show rib ospf` and `show rib |
+limit protocol ospf` are forwarded to the hidden command with the stages that
+`show rib` and the provider declare, as for IS-IS; the hidden node carries
+`ze:hidden`, a builtin proxy forwards it to the plugin, so the answer is the
+same when OSPF runs forked, and typed directly the dispatcher refuses it.
+
+The answer is `show rib`'s routes envelope, built as `ribrows.Row` rows from
+the route set each engine's last SPF run installed: every OSPFv2 instance
+(RFC 6549) and every running OSPFv3 address family, OSPFv2 and OSPFv3 together,
+ordered by family then prefix. Each equal-cost next hop of a route is one row:
+
+- `protocol` is `ospf`; `family` is the canonical name of the engine's family.
+- `prefix`, `next-hop`, `interface` and `metric` come from the route and its
+  next hop.
+- `route-type` is the name the `rib import` filter and bare `show rib` give the
+  type the installer writes onto the route's Loc-RIB path (`intra-area`,
+  `inter-area`, `external-1`, `external-2`, `nssa-1`, `nssa-2`).
+- `selected` is true on every row, because SPF keeps one route per prefix and
+  merges the next hops of equal-preference candidates into it.
+- `ecmp-paths` is the route's next-hop count when it has two or more, and null
+  otherwise.
+- `distance`, `age` and `hidden-reason` are null; `hidden` is false; `table` is
+  `default`.
+
+The OSPF fields go under `attributes`: `area`, `origin`, `version` (2 or 3,
+which tells an OSPFv2 IPv4 route from an IPv4-over-OSPFv3 one), `instance-id`
+(the RFC 6549 or RFC 5838 Instance ID of the engine), and `tag` on an external
+route that carries one. Under `| fast-reroute` every primary next hop's row
+also carries `protected`, and a protected one `backup`, `backup-class` (the RFC
+5286 Section 3.6 class) and, for TI-LFA, `repair-labels`: the backup SPF
+computed, never a claim that it is installed. The shared keys and views of
+`show rib` narrow or replace the rows through `internal/core/rib/ribrows`, as
+on bare `show rib`.
+
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, ribProviderFamilies, showRIBProvider, parseRIBProviderQuery, ribRouteSources, ribProviderAnswer, appendRIBRows, addRIBBackup -->
+<!-- source: internal/plugins/ospf/cmd_show.go -- forwardShowRIBProvider -->
+<!-- source: internal/plugins/ospf/register.go -- registerOSPF, commandDecls -->
+<!-- source: internal/plugins/ospf/spf/install.go -- RouteEntry.RIBRouteType -->
 
 ## Traps
 

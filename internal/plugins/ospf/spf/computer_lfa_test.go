@@ -56,18 +56,21 @@ func TestFastRerouteConfigEnablesLFAPass(t *testing.T) {
 		t.Fatalf("backup not installed to locrib: %+v", paths)
 	}
 
-	// FastRerouteSnapshot surfaces the protected prefix.
+	// The installed route set, which `show rib ospf | fast-reroute` reads,
+	// holds the protected prefix with a usable backup.
 	var protected bool
-	for _, e := range c.FastRerouteSnapshot() {
-		if e.Prefix == "192.0.2.0/24" {
-			for _, h := range e.NextHops {
-				if h.Protected {
+	for _, e := range c.Routes() {
+		if e.Prefix == netip.MustParsePrefix("192.0.2.0/24") {
+			// A backup counts only when it is paired with a primary next
+			// hop, as the provider pairs them (addRIBBackup).
+			for i, b := range e.Backups {
+				if i < len(e.NextHops) && b.Valid() {
 					protected = true
 				}
 			}
 		}
 	}
 	if !protected {
-		t.Fatal("FastRerouteSnapshot did not surface the protected prefix")
+		t.Fatal("the installed route set did not hold the protected prefix's backup")
 	}
 }

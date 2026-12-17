@@ -1,9 +1,11 @@
 # Test: OSPFv2 route daemon wiring.
 #
 # VALIDATES: spec-ospf-8-spf-rib -- the real OSPF plugin boots with a top-level
-# `ospf { ... }` config, `show ospf route` is wired, and no route is fabricated
-# when the node has no adjacency.
-# PREVENTS: unwired route snapshot handlers and phantom SPF routes with no peer.
+# `ospf { ... }` config, `show rib ospf` reaches the ospf provider of show rib
+# (every row it answers must be of protocol ospf with an OSPF version under
+# attributes), and no route is fabricated when the node has no adjacency
+# (spec-show-rib-7-ospf).
+# PREVENTS: an unwired route provider and phantom SPF routes with no peer.
 
 # The live multi-node route add, ECMP, and withdraw kernel assertions are owned by
 # spec-ospf-13 FRR/QEMU interop, matching the IS-IS SPF/RIB functional split.

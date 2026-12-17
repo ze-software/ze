@@ -28,7 +28,7 @@ func TestComputerClearSPFLog(t *testing.T) {
 		t.Fatalf("SPFSnapshot after ClearSPFLog = %+v, want empty", got)
 	}
 	// The computed route survives a counters clear (the log is observational only).
-	if snap := c.Snapshot(); len(snap) != 1 {
+	if snap := c.Routes(); len(snap) != 1 {
 		t.Fatalf("route snapshot after ClearSPFLog = %+v, want the route preserved", snap)
 	}
 }

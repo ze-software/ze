@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/core/family"
 	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -27,8 +28,8 @@ func TestOSPFStage4RouteAddressFields(t *testing.T) {
 		NextHops: []ospfspf.NextHop{hop},
 		Backups:  []ospfspf.Backup{{Kind: ospfspf.BackupLFA, NextHop: neighbor, LinkProtect: true}},
 	}}
-	route := ospfspf.Snapshot(routes)[0]
-	repair := ospfspf.FastRerouteSnapshot(routes)[0]
+	ribRows := ribProviderAnswer([]ribRouteSource{{family: family.IPv4Unicast, version: ribVersionOSPFv2, routes: routes}},
+		&ribProviderQuery{fastReroute: true})
 	border := ospfspf.BorderRouterSnapshot([]ospfspf.BorderRouterEntry{{
 		Kind: ospfspf.BorderRouterABR, NextHops: []ospfspf.NextHop{hop},
 	}})[0]
@@ -41,11 +42,7 @@ func TestOSPFStage4RouteAddressFields(t *testing.T) {
 		payload any
 		fields  []string
 	}{
-		{cmdShowRoute, ospfRoutesEnvelope{Routes: []any{route}}, []string{"prefix", "next-hop"}},
-		{cmdShowIPv6Route, ospfRoutesEnvelope{Routes: []any{
-			afTaggedRow{addressFamily: afIPv4Unicast, instanceID: afIPv4UnicastMin, row: route},
-		}}, []string{"prefix", "next-hop"}},
-		{cmdShowRouteFastReroute, ospfRoutesEnvelope{Routes: []any{repair}}, []string{"prefix", "next-hop", "backup"}},
+		{cmdShowRIBProvider, ribRows, []string{"prefix", "next-hop", "backup"}},
 		{cmdShowBorderRouters, ospfBorderRoutersEnvelope{BorderRouters: []any{border}}, []string{"next-hop"}},
 		{cmdShowVirtualLinks, ospfVirtualLinksEnvelope{VirtualLinks: eng.virtualLinkSnapshot()}, []string{"next-hop", "neighbor-address"}},
 	} {
@@ -61,4 +58,28 @@ func TestOSPFStage4RouteAddressFields(t *testing.T) {
 			commandtest.AssertCommandPayloadContract(t, tc.cmd, raw)
 		})
 	}
+
+	// The plain answer of the same OSPFv2 route and the answer of an RFC 5838
+	// IPv4-unicast OSPFv3 engine carry no backup, which only | fast-reroute
+	// writes, so each is checked as a variant of the populated fast-reroute
+	// answer with backup optional.
+	t.Run(cmdShowRIBProvider+" variants", func(t *testing.T) {
+		populated, err := json.Marshal(ribRows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := json.Marshal(ribProviderAnswer([]ribRouteSource{{family: family.IPv4Unicast, version: ribVersionOSPFv2, routes: routes}},
+			&ribProviderQuery{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v3, err := json.Marshal(ribProviderAnswer([]ribRouteSource{{family: family.IPv4Unicast, version: ribVersionOSPFv3, instanceID: afIPv4UnicastMin, routes: routes}},
+			&ribProviderQuery{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, problem := range commandtest.CheckCommandPayloadVariants(cmdShowRIBProvider, []string{"backup"}, populated, plain, v3) {
+			t.Errorf("%s payload contract violation: %s", cmdShowRIBProvider, problem)
+		}
+	})
 }

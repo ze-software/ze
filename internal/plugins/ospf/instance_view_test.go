@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -203,36 +204,27 @@ func TestOSPFv3ViewsNarrowToOneAddressFamily(t *testing.T) {
 	}
 }
 
-// TestOSPFv3RouteViewPerAddressFamily checks that `show ospf ipv6 route` answers the
-// computed routes of every running OSPFv3 AF, each tagged, and that `| limit address-family`
-// narrows it (AC-4).
+// TestOSPFRibProviderPerAddressFamily checks that `show rib ospf` answers the computed
+// routes of every running OSPFv3 AF, each in its canonical family with its version and
+// Instance ID, and that `| limit family` narrows it (spec-show-rib-7-ospf AC-1, AC-3).
 //
 // Method: the two-AF fixture computes 2001:db8:2::/64 on ipv6-unicast and 192.0.2.0/24 on
-// ipv4-unicast. Each route must carry its own AF; narrowed to ipv4-unicast only the IPv4
-// route answers.
-func TestOSPFv3RouteViewPerAddressFamily(t *testing.T) {
+// ipv4-unicast. Each route must carry its own family; narrowed to ipv4/unicast only the
+// IPv4 route answers.
+func TestOSPFRibProviderPerAddressFamily(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		set := twoAFViewSet(t)
 
-		answer, err := v3Views[cmdShowIPv6Route](set, nil, cmdShowIPv6Route, nil)
-		if err != nil {
-			t.Fatalf("%s: %v", cmdShowIPv6Route, err)
-		}
-		routes := v3RouteFamilies(t, v3ViewRows(t, cmdShowIPv6Route, answer))
-		if routes[twoAFRouteIPv6] != afNameIPv6Unicast || routes[twoAFRouteIPv4] != afNameIPv4Unicast {
-			t.Fatalf("route address families = %v, want %s on %s and %s on %s",
-				routes, twoAFRouteIPv6, afNameIPv6Unicast, twoAFRouteIPv4, afNameIPv4Unicast)
+		routes := ospfRibRowIdentities(t, set, nil)
+		if routes[twoAFRouteIPv6] != "ipv6/unicast 3 0" || routes[twoAFRouteIPv4] != "ipv4/unicast 3 64" {
+			t.Fatalf("route families = %v, want ipv6/unicast (OSPFv3, Instance 0) on %s and ipv4/unicast (OSPFv3, Instance 64) on %s",
+				routes, twoAFRouteIPv6, twoAFRouteIPv4)
 		}
 
-		answer, err = v3Views[cmdShowIPv6Route](set, nil, cmdShowIPv6Route,
-			[]sdk.PipeOperation{{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Unicast}}})
-		if err != nil {
-			t.Fatalf("narrowed %s: %v", cmdShowIPv6Route, err)
-		}
-		routes = v3RouteFamilies(t, v3ViewRows(t, cmdShowIPv6Route, answer))
-		for prefix, af := range routes {
-			if af != afNameIPv4Unicast {
-				t.Fatalf("narrowed route %s answered from %s", prefix, af)
+		routes = ospfRibRowIdentities(t, set, []sdk.PipeOperation{{Name: ospfPipeLimit, Args: []string{"family", "ipv4/unicast"}}})
+		for prefix, fam := range routes {
+			if !strings.HasPrefix(fam, "ipv4/unicast ") {
+				t.Fatalf("narrowed route %s answered from %s", prefix, fam)
 			}
 		}
 		if _, ok := routes[twoAFRouteIPv4]; !ok {
@@ -241,25 +233,42 @@ func TestOSPFv3RouteViewPerAddressFamily(t *testing.T) {
 	})
 }
 
+// ospfRibRowIdentities maps each `show rib ospf` row's prefix to "family version instance-id".
+func ospfRibRowIdentities(t *testing.T, set *v6EngineSet, pipes []sdk.PipeOperation) map[string]string {
+	t.Helper()
+	status, answer, err := showRIBProvider(nil, nil, set, pipes)
+	if err != nil || status != ospfStatusDone {
+		t.Fatalf("show rib ospf: status %q, error %v", status, err)
+	}
+	raw, err := json.Marshal(answer)
+	if err != nil {
+		t.Fatalf("show rib ospf: marshal: %v", err)
+	}
+	var envelope struct {
+		Routes []struct {
+			Prefix     string `json:"prefix"`
+			Family     string `json:"family"`
+			Attributes struct {
+				Version    int `json:"version"`
+				InstanceID int `json:"instance-id"`
+			} `json:"attributes"`
+		} `json:"routes"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatalf("show rib ospf is not a routes envelope: %v\n%s", err, raw)
+	}
+	out := make(map[string]string, len(envelope.Routes))
+	for _, row := range envelope.Routes {
+		out[row.Prefix] = row.Family + " " + strconv.Itoa(row.Attributes.Version) + " " + strconv.Itoa(row.Attributes.InstanceID)
+	}
+	return out
+}
+
 // The prefix each AF of the two-AF fixture learns from its neighbor.
 const (
 	twoAFRouteIPv6 = "2001:db8:2::/64"
 	twoAFRouteIPv4 = "192.0.2.0/24"
 )
-
-// v3RouteFamilies maps each route row's prefix to the address family it was tagged with.
-func v3RouteFamilies(t *testing.T, rows []v3ViewRow) map[string]string {
-	t.Helper()
-	out := make(map[string]string, len(rows))
-	for _, row := range rows {
-		var prefix string
-		if err := json.Unmarshal(row.fields["prefix"], &prefix); err != nil {
-			t.Fatalf("route prefix: %v", err)
-		}
-		out[prefix] = row.addressFamily
-	}
-	return out
-}
 
 // v3ViewRow is one marshaled OSPFv3 view row: its keys in order, its two identity values,
 // and every field's raw JSON.
@@ -281,8 +290,6 @@ func v3ViewEnvelopeKey(t *testing.T, command string) string {
 		return "neighbors"
 	case cmdShowIPv6SPF:
 		return "runs"
-	case cmdShowIPv6Route:
-		return "routes"
 	case cmdShowIPv6GracefulRestart, cmdShowIPv6SegmentRouting:
 		return "instances"
 	case cmdShowIPv6Database:

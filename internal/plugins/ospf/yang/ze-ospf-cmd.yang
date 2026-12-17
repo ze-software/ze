@@ -11,6 +11,11 @@ module ze-ospf-cmd {
          object-rooted (no shared `ip` container); see
          docs/architecture/cli/command-namespacing.md and
          ai/rules/plugin-self-containment.md.";
+    revision 2026-12-17 {
+        description "Remove the route child of show ospf, with its fast-reroute child, and the route
+             child of show ospf ipv6, together with their handlers. Add the hidden rib child, the
+             command a show rib line selecting the protocol ospf is forwarded to.";
+    }
     revision 2026-12-09 {
         description "Rationalize show ospf and show ospf ipv6 onto 25 surviving commands (Choice C-2(a)):
              retire all detail, LSA-type, scope, extended, and duplicate subcommands onto pipes
@@ -159,15 +164,6 @@ each run names its address-family and instance-id. Narrow with
 with | depth 2 or | recursive.";
                     ze:help "Show the OSPFv3 (IPv6) per-area SPF run history.";
                 }
-                container route {
-                    config false;
-                    ze:command "ze-ospf:show-ospfv3-route";
-                    description "Lists each prefix an OSPFv3 SPF run computed, with its path type, cost,
-next-hops and area. Each row names the address-family and instance-id of the
-engine that computed it, so an IPv4-unicast instance's routes sit beside the
-IPv6-unicast ones. Narrow with | limit address-family <af>.";
-                    ze:help "Show the OSPFv3-computed routes of every address family (RFC 5838).";
-                }
             }
 
             container neighbor {
@@ -217,21 +213,16 @@ AS and remote ASBR.";
                 ze:help "Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392).";
             }
 
-            container route {
+            container rib {
                 config false;
-                ze:command "ze-ospf:show-route";
-                description "Lists each prefix with its path type (intra/inter/external-1/2), cost,
-next-hops, and area.";
-                ze:help "Show OSPF-computed routes.";
-
-                container fast-reroute {
-                    config false;
-                    ze:command "ze-ospf:show-route-fast-reroute";
-                    description "Lists each prefix's primary next-hops with their pre-computed loop-free
-backup, protection class (node/link/downstream), and TI-LFA repair label
-stack. Unprotected primaries are shown as unprotected.";
-                    ze:help "Show OSPF fast-reroute (LFA / TI-LFA) backups (RFC 5286).";
-                }
+                ze:hidden true;
+                ze:command "ze-ospf:show-rib";
+                description "Answers show rib ospf, which the dispatcher forwards here with the operations
+of the line: the routes every OSPFv2 and OSPFv3 engine computed in the show rib routes envelope,
+one row per equal-cost next hop, the OSPF fields under attributes, and with | fast-reroute the
+backup SPF computed for each primary next hop. Typed directly it is refused; show rib ospf is the
+line to type.";
+                ze:help "OSPF routes for show rib ospf (reached through show rib).";
             }
 
             container virtual-links {

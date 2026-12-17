@@ -23,7 +23,7 @@ Implements native OSPFv2 (RFC 2328) and OSPFv3 (RFC 5340 / RFC 5838) as link-sta
 
 ## Packages here
 
-- `.` -- Top-level OSPF plugin registration, unified OSPFv2/OSPFv3 engine, config transactions, dispatcher, BFD/IPsec/LDP-sync/GR/TE/RI/SR/virtual-link wiring, BGP-LS export, doctor checks, and `show ospf` / `clear ospf` handlers.
+- `.` -- Top-level OSPF plugin registration, unified OSPFv2/OSPFv3 engine, config transactions, dispatcher, BFD/IPsec/LDP-sync/GR/TE/RI/SR/virtual-link wiring, BGP-LS export, doctor checks, `show ospf` / `clear ospf` handlers, and the `ospf` protocol provider of `show rib` (`show rib ospf`, OSPF's computed routes and their `| fast-reroute` backups).
 - `cli` -- Offline `ze ospf decode` CLI subcommand decoding OSPF packets and LSAs to JSON.
 - `iface` -- Per-interface OSPF runtime: interface state machine (ISM), Hello exchange, DR/BDR election, and NBMA handling.
 - `lsdb` -- Per-area and link-scope OSPF link-state database, LSA flooding, origination, aging, NSSA translation, and opaque/AS-scope storage.

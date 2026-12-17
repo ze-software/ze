@@ -36,7 +36,7 @@ var fibBackupDiagnosticCode = diagnostic.CodeMeta{
 	Description: "A routing protocol computed a fast-reroute backup next hop (LFA or TI-LFA) for one or more " +
 		"installed routes. The kernel carries only the primary path of these routes. The backup is not used " +
 		"when the primary link fails: traffic recovers only when the routing protocol converges again. " +
-		"The backups are shown by ze show ospf route fast-reroute.",
+		"The backups are shown by ze show rib ospf | fast-reroute.",
 	Examples: []string{exampleShowWarnings, "ze show diagnostic " + reportCodeFIBBackupNotProgrammed},
 }
 

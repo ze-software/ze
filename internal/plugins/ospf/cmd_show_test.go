@@ -19,17 +19,18 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// TestShowOSPFv3RouteWired: spec-ospfv3-views-every-address-family wiring.
-// VALIDATES: `show ospf ipv6 route` has a daemon proxy and a plugin command
-// declaration of the same name, so the daemon forwards it to the plugin.
+// TestShowOSPFRIBProviderWired: spec-show-rib-7-ospf wiring.
+// VALIDATES: the hidden command `show rib ospf` is forwarded to has a daemon proxy
+// and a plugin command declaration of the same name, so the daemon forwards it to
+// the plugin.
 // METHOD: read the builtin RPC registry and commandDecls.
-func TestShowOSPFv3RouteWired(t *testing.T) {
+func TestShowOSPFRIBProviderWired(t *testing.T) {
 	m := registeredOSPFProxies(t)
-	if got := m["ze-ospf:show-ospfv3-route"]; got != cmdShowIPv6Route {
-		t.Fatalf("ze-ospf:show-ospfv3-route proxies %q, want %q", got, cmdShowIPv6Route)
+	if got := m["ze-ospf:show-rib"]; got != cmdShowRIBProvider {
+		t.Fatalf("ze-ospf:show-rib proxies %q, want %q", got, cmdShowRIBProvider)
 	}
-	if !slices.ContainsFunc(commandDecls(), func(decl sdk.CommandDecl) bool { return decl.Name == cmdShowIPv6Route }) {
-		t.Fatalf("commandDecls does not declare %q, so the plugin never registers it", cmdShowIPv6Route)
+	if !slices.ContainsFunc(commandDecls(), func(decl sdk.CommandDecl) bool { return decl.Name == cmdShowRIBProvider }) {
+		t.Fatalf("commandDecls does not declare %q, so the plugin never registers it", cmdShowRIBProvider)
 	}
 }
 

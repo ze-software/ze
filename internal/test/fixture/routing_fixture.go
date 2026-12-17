@@ -140,6 +140,36 @@ func routingEnvelopeRows(ctx context.Context, plugin *sdk.Plugin, command, key s
 	return routingObjectRows(object, command, key)
 }
 
+// ospfRIBCommand is OSPF's route table: the ospf provider of show rib, which
+// answers the routes every OSPFv2 and OSPFv3 engine computed.
+const ospfRIBCommand = "show rib ospf"
+
+// ospfRIBRows answers the rows of a `show rib ospf` line, the routes OSPF's
+// engines computed. It refuses a row the ospf provider does not write: one of
+// another protocol, or one whose attributes name no OSPF version, so a row
+// from elsewhere never passes as an OSPF route.
+func ospfRIBRows(ctx context.Context, plugin *sdk.Plugin, command string) ([]map[string]any, error) {
+	rows, err := routingEnvelopeRows(ctx, plugin, command, envelopeKeyRoutes)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if routingString(row, "protocol") != "ospf" {
+			return nil, fmt.Errorf("%s: a row of protocol %#v, want ospf: %#v", command, row["protocol"], row)
+		}
+		attributes, ok := row["attributes"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s: a row with no attributes: %#v", command, row)
+		}
+		switch routingNumber(attributes, "version") {
+		case 2, 3:
+		default:
+			return nil, fmt.Errorf("%s: a row whose attributes name OSPF version %#v, want 2 or 3: %#v", command, attributes["version"], row)
+		}
+	}
+	return rows, nil
+}
+
 // isisRIBCounters are the counters only the isis provider of show rib puts in
 // its routes envelope: the system RIB's own show rib answer carries neither.
 var isisRIBCounters = []string{"routes-l1", "routes-l2"}
@@ -445,7 +475,7 @@ func ospfInterAreaScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if _, err := routingEnvelopeRows(ctx, plugin, "show ospf border-routers", envelopeKeyBorderRouters); err != nil {
 		return err
 	}
-	if _, err := routingEnvelopeRows(ctx, plugin, "show ospf route", envelopeKeyRoutes); err != nil {
+	if _, err := ospfRIBRows(ctx, plugin, ospfRIBCommand); err != nil {
 		return err
 	}
 	if err := waitOSPFSPFAreas(ctx, plugin, 2); err != nil {
@@ -742,7 +772,6 @@ func ospfMultiAFViewsScenario(ctx context.Context, plugin *sdk.Plugin) error {
 		command string
 		key     string
 	}{
-		{"show ospf ipv6 route", envelopeKeyRoutes},
 		{"show ospf ipv6 neighbor", envelopeKeyNeighbors},
 	} {
 		rows, err := routingEnvelopeRows(ctx, plugin, view.command, view.key)
@@ -758,6 +787,21 @@ func ospfMultiAFViewsScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			return err
 		}
 		if err := ospfMultiAFViewsTagged(command, rows, ospfMultiAFViewsIPv4Unicast); err != nil {
+			return err
+		}
+	}
+	// The routes of every OSPFv3 address family are rows of show rib ospf, each
+	// naming its canonical family and its instance's Instance ID; | limit family
+	// ipv4/unicast narrows them to the ipv4/unicast family.
+	for _, view := range []struct{ command, only string }{
+		{ospfRIBCommand, ""},
+		{ospfRIBCommand + " | limit family " + ospfMultiAFRIBIPv4Unicast, ospfMultiAFRIBIPv4Unicast},
+	} {
+		rows, err := ospfRIBRows(ctx, plugin, view.command)
+		if err != nil {
+			return err
+		}
+		if err := ospfMultiAFRIBTagged(view.command, rows, view.only); err != nil {
 			return err
 		}
 	}
@@ -854,6 +898,40 @@ func ospfMultiAFViewsTagged(command string, rows []map[string]any, only string) 
 		}
 		if family != only {
 			return fmt.Errorf("%s: answered a %s row, want %s alone: %#v", command, family, only, row)
+		}
+	}
+	return nil
+}
+
+// ospfMultiAFRIBIPv4Unicast is the canonical family the ipv4-unicast address
+// family installs into, the one spelling a show rib row carries.
+const ospfMultiAFRIBIPv4Unicast = "ipv4/unicast"
+
+// ospfMultiAFRIBInstances maps the canonical family of each OSPFv3 address
+// family the .ci configures onto its Instance ID (RFC 5838 Section 2.1).
+var ospfMultiAFRIBInstances = map[string]float64{"ipv6/unicast": 0, ospfMultiAFRIBIPv4Unicast: 64}
+
+// ospfMultiAFRIBTagged requires every OSPFv3 row of a show rib ospf answer to
+// name a configured family and that family's Instance ID, and, when only is
+// set, every row to be of that family.
+func ospfMultiAFRIBTagged(command string, rows []map[string]any, only string) error {
+	for _, row := range rows {
+		family := routingString(row, "family")
+		if only != "" {
+			if family != only {
+				return fmt.Errorf("%s: answered a %s row, want %s alone: %#v", command, family, only, row)
+			}
+		}
+		attributes, _ := row["attributes"].(map[string]any)
+		if routingNumber(attributes, "version") != 3 {
+			continue
+		}
+		instance, configured := ospfMultiAFRIBInstances[family]
+		if !configured {
+			return fmt.Errorf("%s: an OSPFv3 row names family %#v, not a configured family: %#v", command, row["family"], row)
+		}
+		if routingNumber(attributes, "instance-id") != instance {
+			return fmt.Errorf("%s: %s row has instance-id %#v, want %v: %#v", command, family, attributes["instance-id"], instance, row)
 		}
 	}
 	return nil
@@ -986,12 +1064,12 @@ func ospfPTMPScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ospfRouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	routes, err := routingEnvelopeRows(ctx, plugin, "show ospf route", envelopeKeyRoutes)
+	routes, err := ospfRIBRows(ctx, plugin, ospfRIBCommand)
 	if err != nil {
 		return err
 	}
 	if len(routes) != 0 {
-		return fmt.Errorf("show ospf route: expected empty list (no peer), got %#v", routes)
+		return fmt.Errorf("%s: expected empty list (no peer), got %#v", ospfRIBCommand, routes)
 	}
 	fmt.Fprintln(os.Stderr, "OK: OSPF route table empty with no adjacency (SPF wired, no phantom routes)")
 	return nil
@@ -1018,13 +1096,15 @@ func ospfShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	}{
 		{"show ospf neighbor", envelopeKeyNeighbors},
 		{"show ospf interface", envelopeKeyInterfaces},
-		{"show ospf route", envelopeKeyRoutes},
 		{"show ospf border-routers", envelopeKeyBorderRouters},
 		{"show ospf spf", envelopeKeyRuns},
 	} {
 		if _, err := routingEnvelopeRows(ctx, plugin, view.command, view.key); err != nil {
 			return err
 		}
+	}
+	if _, err := ospfRIBRows(ctx, plugin, ospfRIBCommand); err != nil {
+		return err
 	}
 	for _, command := range []string{
 		"show ospf database",

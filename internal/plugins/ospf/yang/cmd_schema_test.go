@@ -32,8 +32,7 @@ func TestOSPFCmdSchemaOwnsShowOSPF(t *testing.T) {
 		`ze:command "ze-ospf:show-database";`,
 		`ze:command "ze-ospf:show-database-router-information";`,
 		`ze:command "ze-ospf:show-te-database";`,
-		`ze:command "ze-ospf:show-route";`,
-		`ze:command "ze-ospf:show-route-fast-reroute";`,
+		`ze:command "ze-ospf:show-rib";`,
 		`ze:command "ze-ospf:show-virtual-links";`,
 		`ze:command "ze-ospf:show-border-routers";`,
 		`ze:command "ze-ospf:show-spf";`,
@@ -107,7 +106,6 @@ func TestV3NewCommandsDiscoverable(t *testing.T) {
 		`ze:command "ze-ospf:show-ospfv3-instance";`,
 		`ze:command "ze-ospf:show-ospfv3-neighbor";`,
 		`ze:command "ze-ospf:show-ospfv3-spf";`,
-		`ze:command "ze-ospf:show-ospfv3-route";`,
 		`ze:command "ze-ospf:debug-ospfv3-inject";`,
 	}
 	for _, tok := range want {
@@ -155,9 +153,9 @@ func ospfCmdTree(t *testing.T) *command.Node {
 // fails the test naming the path that lacks it.
 func addressFamilyDef(t *testing.T, node *command.Node, path string) command.ArgDef {
 	t.Helper()
-	for _, def := range node.ArgDefs {
-		if def.Name() == "address-family" {
-			return def
+	for i := range node.ArgDefs {
+		if node.ArgDefs[i].Name() == "address-family" {
+			return node.ArgDefs[i]
 		}
 	}
 	t.Fatalf("%q declares no address-family leaf", path)
@@ -168,7 +166,7 @@ func addressFamilyDef(t *testing.T, node *command.Node, path string) command.Arg
 // AC-1 and spec-ospfv3-views-every-address-family AC-3/AC-6.
 // VALIDATES: ZERO `show ospf*` command nodes declare an `address-family` YANG leaf
 // (narrowing moved onto `| limit address-family <af>`), retired OSPFv3 subcommand nodes
-// are absent, `show ospf ipv6 route` binds `ze-ospf:show-ospfv3-route`, `debug ipv6 ospf
+// are absent, the hidden `show ospf rib` binds `ze-ospf:show-rib`, `debug ipv6 ospf
 // inject lsa` retains the `address-family` modifier group with all four config spellings,
 // the two AF listings take no keyword, and the `address-family` enumeration accepts all
 // four valid values and refuses `bogus` naming all four.
@@ -199,7 +197,6 @@ func TestOSPFCommandSchemaCarriesAddressFamily(t *testing.T) {
 		"show ospf ipv6 database router-information",
 		"show ospf ipv6 neighbor",
 		"show ospf ipv6 spf",
-		"show ospf ipv6 route",
 		"show ospf database router-information",
 	}
 	for _, path := range survivingViews {
@@ -231,10 +228,12 @@ func TestOSPFCommandSchemaCarriesAddressFamily(t *testing.T) {
 		})
 	}
 
-	t.Run("show ospf ipv6 route wire method", func(t *testing.T) {
-		node := command.FindNode(root, strings.Fields("show ospf ipv6 route"))
+	t.Run("show ospf rib wire method", func(t *testing.T) {
+		path := strings.Fields("show ospf rib")
+		node := command.FindNode(root, path)
 		require.NotNil(t, node)
-		assert.Equal(t, "ze-ospf:show-ospfv3-route", node.WireMethod)
+		assert.Equal(t, "ze-ospf:show-rib", node.WireMethod)
+		assert.True(t, command.HiddenAtPath(root, path), "the provider's command is hidden")
 	})
 
 	t.Run("debug ipv6 ospf inject lsa", func(t *testing.T) {

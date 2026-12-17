@@ -76,7 +76,7 @@ The goal of this spec is to settle the design choices with Thomas and deliver re
 - Primary route installation (single-path, ECMP, MPLS push, SRv6) continues to succeed on stock Linux and Ze's kernel without `EINVAL`, and backups never load-share with primaries in steady state.
 - `BestChangeEntry` JSON wire compatibility (`backup` field stays `omitempty`, `ECMPPaths` remains strictly load-sharing).
 - `locrib.Path` arbitration remains distance-then-metric with backup excluded from selection and included in change detection.
-- `show ospf route fast-reroute` continues to display computed LFA/TI-LFA alternates and protection classes.
+- `show rib ospf | fast-reroute` continues to display computed LFA/TI-LFA alternates and protection classes.
 
 **Behavior to change:**
 - Settled during design after Thomas resolves Choices C-1, C-2, and C-3 below:
@@ -194,7 +194,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | AC-2 | Primary link or neighbor failure occurs for a protected prefix installed in `fib-kernel` | `fib-kernel` activates the precomputed backup next hop (including MPLS repair label stack for TI-LFA) in the kernel FIB without waiting for IGP SPF reconvergence, and forwards packets over the backup path | Prefixes with no valid backup remain unprotected until SPF reconvergence, because no loop-free alternate exists |
 | AC-3 | Activated backup stays in place after primary failure (`RFC5286-x-6`, §4.1) | Use of the alternate is strictly time-bounded by a hold-down / termination rule (new loop-free primary, hold-down expiry, or unrelated topology change), returning the prefix to the converged primary (or withdrawing it if unreachable) | None: an unbounded alternate violates RFC 5286 Section 4.1 MUST |
 | AC-4 | Moved on 2026-11-28 (VPP is post-release by the owner's ruling of that day) | Owed by AC-12 of `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, with C-2; the id is not renumbered | Nothing here: the kernel criteria stand without it |
-| AC-5 | OSPF `fast-reroute` is enabled and computes backups | `ze_ospf_fast_reroute_backups_installed` (or the metric pair settled in C-3) reports zero when no FIB writer has programmed/armed the backups and equals the actually programmed/armed backup count when a FIB writer has | SPF-computed backup count remains observable via `show ospf route fast-reroute` and/or a dedicated computed metric so operators can distinguish computed from FIB-programmed |
+| AC-5 | OSPF `fast-reroute` is enabled and computes backups | `ze_ospf_fast_reroute_backups_installed` (or the metric pair settled in C-3) reports zero when no FIB writer has programmed/armed the backups and equals the actually programmed/armed backup count when a FIB writer has | SPF-computed backup count remains observable via `show rib ospf | fast-reroute` and/or a dedicated computed metric so operators can distinguish computed from FIB-programmed |
 | AC-6 | Operator visibility (`show warnings`, `docs/guide/ospf.md`, `standards/rfc/short/rfc5286.md`) | `doctor-fib-backup-not-programmed` is raised only when installed routes hold backups the active FIB writer cannot arm/program, and cleared when backups are armed/programmed; docs and `standards/rfc/short/rfc5286.md` match actual behavior | None: public claims and warnings must match live forwarding behavior |
 
 ## End-to-End User Stories

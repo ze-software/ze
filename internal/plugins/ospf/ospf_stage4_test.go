@@ -24,9 +24,10 @@ import (
 )
 
 // stage4SurvivingOSPFCommands is the exact Choice C-2(a) surviving show command set:
-// 15 OSPFv2 + 10 OSPFv3 = 25 commands.
+// 13 OSPFv2 + 9 OSPFv3 = 22 commands. The hidden command `show rib ospf` is forwarded to
+// (cmdShowRIBProvider) is not among them: no operator types it.
 var stage4SurvivingOSPFCommands = []string{
-	// OSPFv2 (15).
+	// OSPFv2 (13).
 	cmdShowProcess,
 	cmdShowInstance,
 	cmdShowGracefulRestart,
@@ -36,13 +37,11 @@ var stage4SurvivingOSPFCommands = []string{
 	cmdShowDatabase,
 	cmdShowDatabaseRI,
 	cmdShowTEDatabase,
-	cmdShowRoute,
-	cmdShowRouteFastReroute,
 	cmdShowVirtualLinks,
 	cmdShowBorderRouters,
 	cmdShowSPF,
 	cmdShowLDPSync,
-	// OSPFv3 (10).
+	// OSPFv3 (9).
 	cmdShowIPv6,
 	cmdShowIPv6Instance,
 	cmdShowIPv6Interface,
@@ -52,7 +51,6 @@ var stage4SurvivingOSPFCommands = []string{
 	cmdShowIPv6DatabaseRI,
 	cmdShowIPv6Neighbor,
 	cmdShowIPv6SPF,
-	cmdShowIPv6Route,
 }
 
 // stage4RetiredOSPFCommands is the exact set of 25 retired show ospf* subcommands.
@@ -257,7 +255,7 @@ func decodeStage4Object(t *testing.T, cmd string, raw []byte) map[string]any {
 	return obj
 }
 
-// TestOSPFStage4SurvivingCommandSet verifies the exact 25 surviving show ospf* commands
+// TestOSPFStage4SurvivingCommandSet verifies the exact 22 surviving show ospf* commands
 // (Choice C-2(a)), zero retired commands, registry vs sdk parity, and Stage 1 PipeDecl bounds.
 //
 // VALIDATES: AC-1, AC-6 for OSPF.
@@ -274,12 +272,18 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 			showDecls[d.Name] = d
 		}
 	}
-	if len(showDecls) != 25 {
-		t.Fatalf("show ospf* CommandDecl count = %d, want exactly 25", len(showDecls))
+	if len(showDecls) != len(stage4SurvivingOSPFCommands)+1 {
+		t.Fatalf("show ospf* CommandDecl count = %d, want the %d surviving commands and the provider's hidden command",
+			len(showDecls), len(stage4SurvivingOSPFCommands))
 	}
 	// Whether a command is hidden is its node's ze:hidden, on the node or an
 	// ancestor, so each surviving command is judged on the registered tree.
 	tree := configyang.BuildCommandTree(loadOSPFModel(t))
+	// The hidden command of the ospf provider of show rib is plumbing a show rib
+	// line is forwarded to, never typed: its node MUST be hidden.
+	if hidden := strings.Fields(cmdShowRIBProvider); !command.HiddenAtPath(tree, hidden) {
+		t.Errorf("provider command %q must be hidden", cmdShowRIBProvider)
+	}
 	for _, want := range stage4SurvivingOSPFCommands {
 		path := strings.Fields(want)
 		if command.FindNode(tree, path) == nil {
@@ -315,8 +319,12 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 			proxyCommands[reg.PluginCommand] = true
 		}
 	}
-	if len(proxyCommands) != 25 {
-		t.Errorf("show ospf* builtin RPC proxy count = %d, want 25", len(proxyCommands))
+	if len(proxyCommands) != len(stage4SurvivingOSPFCommands)+1 {
+		t.Errorf("show ospf* builtin RPC proxy count = %d, want the %d surviving commands and the provider's hidden command",
+			len(proxyCommands), len(stage4SurvivingOSPFCommands))
+	}
+	if !proxyCommands[cmdShowRIBProvider] {
+		t.Errorf("provider command %q missing from pluginserver.AllBuiltinRPCs()", cmdShowRIBProvider)
 	}
 	for _, want := range stage4SurvivingOSPFCommands {
 		if !proxyCommands[want] {
@@ -364,10 +372,14 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 }
 
 // TestOSPFStage4PayloadContractsAll25Commands checks the payload contract of
-// every surviving show ospf* command on both populated and empty engines.
+// every surviving show ospf* command and of the ospf provider's hidden command,
+// plain and under | fast-reroute, on both populated and empty engines. The
+// name predates the deletion of the three route commands: the set is the 22
+// surviving commands plus the provider.
 //
 // VALIDATES: AC-1, AC-6 payload envelope, kebab-case keys, column-orders, address-fields,
-// and all 5 shipped renderers across all 25 surviving OSPF/OSPFv3 commands.
+// and all 5 shipped renderers across the 22 surviving OSPF/OSPFv3 commands and the
+// show rib ospf provider's answer.
 // PREVENTS: bare JSON arrays, null list slices, undeclared shapes/columns, or mismatched
 // column/address-field declarations on any OSPF command.
 func TestOSPFStage4PayloadContractsAll25Commands(t *testing.T) {
@@ -384,6 +396,7 @@ func TestOSPFStage4PayloadContractsAll25Commands(t *testing.T) {
 				assertOSPFStage4Payload(t, cmd, raw)
 			})
 		}
+		assertOSPFStage4ProviderPayloads(t, v4, inst, v6)
 	})
 
 	t.Run("empty", func(t *testing.T) {
@@ -401,7 +414,30 @@ func TestOSPFStage4PayloadContractsAll25Commands(t *testing.T) {
 				assertOSPFStage4Payload(t, cmd, raw)
 			})
 		}
+		assertOSPFStage4ProviderPayloads(t, v4, inst, v6)
 	})
+}
+
+// assertOSPFStage4ProviderPayloads runs the ospf provider's hidden command
+// through the plugin's command path, plain and under | fast-reroute, and
+// checks each answer's payload contract.
+func assertOSPFStage4ProviderPayloads(t *testing.T, v4 *engine, inst *instanceManager, v6 *v6EngineSet) {
+	t.Helper()
+	for _, view := range []struct {
+		name  string
+		pipes []sdk.PipeOperation
+	}{
+		{"plain", nil},
+		{ribViewFastReroute, []sdk.PipeOperation{{Name: ribViewFastReroute}}},
+	} {
+		t.Run(cmdShowRIBProvider+" "+view.name, func(t *testing.T) {
+			raw := execOSPFStage4JSON(t, v4, inst, v6, cmdShowRIBProvider, view.pipes)
+			if len(raw) == 0 || raw[0] != '{' {
+				t.Fatalf("%s (%s) returned non-object payload: %s", cmdShowRIBProvider, view.name, string(raw))
+			}
+			assertOSPFStage4Payload(t, cmdShowRIBProvider, raw)
+		})
+	}
 }
 
 // VALIDATES: AC-1, every OSPF subject has both standard views.
@@ -476,7 +512,6 @@ func TestOSPFStage4LimitKeys(t *testing.T) {
 		{cmdShowIPv6SPF, "address-family", af},
 		{cmdShowIPv6GracefulRestart, "address-family", af},
 		{cmdShowIPv6SegmentRouting, "address-family", af},
-		{cmdShowIPv6Route, "address-family", af},
 	} {
 		t.Run(tc.cmd, func(t *testing.T) {
 			selector, found := command.DefaultSelectorForCommand(tc.cmd)
@@ -530,7 +565,6 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 		"show ospf ipv6 database | limit type extended",
 		"show ospf ipv6 database | limit address-family ipv6-unicast | limit scope link",
 		"show ospf ipv6 database router-information | limit address-family ipv6-unicast",
-		"show ospf ipv6 route | limit address-family ipv4-unicast",
 		"show ospf ipv6 graceful-restart | limit address-family ipv6-unicast",
 		"show ospf ipv6 segment-routing | limit address-family ipv6-unicast",
 	}
@@ -695,7 +729,7 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 	}); err == nil || st != ospfStatusError {
 		t.Errorf("reserved scope should be refused")
 	}
-	if st, _, err := executeOSPFCommand(v4, inst, v6, cmdShowIPv6Route, nil, []sdk.PipeOperation{
+	if st, _, err := executeOSPFCommand(v4, inst, v6, cmdShowIPv6SPF, nil, []sdk.PipeOperation{
 		{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Multicast}},
 	}); err == nil || st != ospfStatusError {
 		t.Errorf("non-running AF ipv4-multicast should be refused")
@@ -760,7 +794,6 @@ func TestOSPFStage4FormerSubcommandWordsRefused(t *testing.T) {
 		{"show ospf ipv6 neighbor address-family", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
 		{"show ospf ipv6 neighbor detail", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
 		{"show ospf ipv6 neighbor address-family ipv4-unicast detail", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
-		{"show ospf ipv6 route address-family ipv4-unicast", "show ospf ipv6 route | limit address-family ipv6-unicast"},
 	}
 	for _, tc := range refused {
 		_, err := command.CanonicalLine(tc.line)

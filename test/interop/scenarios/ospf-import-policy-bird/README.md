@@ -19,7 +19,7 @@ the route at the distance its `modify` sets:
   OSPF path at distance 200 and the static path selected.
 - 10.88.3.0/24, a third BIRD external, is rejected by the central `rib` import
   chain: `show rib 10.88.3.0/24` lists its OSPF path at distance 110 as hidden by
-  the `rib import` chain, `show ospf route` still lists it, and neither
+  the `rib import` chain, `show rib ospf` still lists it, and neither
   `show rib | best` nor the kernel FIB holds it while the untagged 10.88.2.0/24 is
   installed (`checkOSPFImportCentral` in
   `internal/le/interoplab/bgp/check_import_policy_placement.go`).

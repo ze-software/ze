@@ -108,12 +108,6 @@ type ospfDatabaseEnvelope struct {
 	OpaqueDetail     []opaqueDetailLSA       `json:"opaque-detail,omitempty"`
 }
 
-// ospfRoutesEnvelope wraps `show ospf route`, `show ospf route fast-reroute`, and
-// `show ospf ipv6 route` rows.
-type ospfRoutesEnvelope struct {
-	Routes []any `json:"routes"`
-}
-
 // ospfVirtualLinksEnvelope wraps `show ospf virtual-links` rows.
 type ospfVirtualLinksEnvelope struct {
 	VirtualLinks []any `json:"virtual-links"`
@@ -248,8 +242,6 @@ func pipeDecls() []rpc.PipeDecl {
 		addressFamilyLimitDecl(cmdShowIPv6GracefulRestart),
 		// show ospf ipv6 segment-routing (1).
 		addressFamilyLimitDecl(cmdShowIPv6SegmentRouting),
-		// show ospf ipv6 route (1).
-		addressFamilyLimitDecl(cmdShowIPv6Route),
 	}
 }
 
@@ -310,10 +302,8 @@ func executeOSPFCommand(e *engine, inst *instanceManager, v6 *v6EngineSet, cmd s
 		return executeShowOSPFDatabaseRI(e, v6, cmd, pipes)
 	case cmdShowTEDatabase:
 		return ospfStatusDone, e.teDatabaseViewSnapshot(), nil
-	case cmdShowRoute:
-		return ospfStatusDone, ospfRoutesEnvelope{Routes: nonNilAnySlice(e.routeSnapshot())}, nil
-	case cmdShowRouteFastReroute:
-		return ospfStatusDone, ospfRoutesEnvelope{Routes: nonNilAnySlice(e.fastRerouteSnapshot())}, nil
+	case cmdShowRIBProvider:
+		return showRIBProvider(e, inst, v6, pipes)
 	case cmdShowVirtualLinks:
 		return ospfStatusDone, ospfVirtualLinksEnvelope{VirtualLinks: nonNilAnySlice(e.virtualLinkSnapshot())}, nil
 	case cmdShowBorderRouters:

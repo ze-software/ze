@@ -1,6 +1,6 @@
 // VALIDATES: AC-12/R-11 (a backup-only change re-installs via routeEqual/
-// DiffRoutes) and AC-15 (FastRerouteSnapshot surfaces backup + class + repair
-// stack while the base Snapshot is unchanged).
+// DiffRoutes) and AC-15 (Backup.Class names the RFC 5286 protection class;
+// `show rib ospf | fast-reroute` writes it, TestOSPFRibFastRerouteRows).
 // PREVENTS: a stale backup after a topology change that did not move the primary.
 package spf
 
@@ -41,24 +41,14 @@ func TestRouteEntryBackupSnapshot(t *testing.T) {
 		NextHops: []NextHop{{Addr: netip.MustParseAddr("10.0.12.2")}},
 		Backups:  []Backup{{NextHop: netip.MustParseAddr("10.0.13.3"), RepairLabels: []uint32{16010, 24003}, NodeProtect: true, LinkProtect: true, Kind: BackupTILFA}},
 	}
-	snap := FastRerouteSnapshot([]RouteEntry{r})
-	if len(snap) != 1 || len(snap[0].NextHops) != 1 {
-		t.Fatalf("snapshot shape = %+v", snap)
+	b := r.Backups[0]
+	if !b.Valid() || b.NextHop != netip.MustParseAddr("10.0.13.3") || b.Class() != "node+link" {
+		t.Fatalf("backup = %+v, class %q", b, b.Class())
 	}
-	h := snap[0].NextHops[0]
-	if !h.Protected || h.Backup != "10.0.13.3" || h.BackupClass != "node+link" {
-		t.Fatalf("backup snapshot fields = %+v", h)
+	if len(b.RepairLabels) != 2 || b.RepairLabels[0] != 16010 || b.RepairLabels[1] != 24003 {
+		t.Fatalf("repair labels = %+v", b.RepairLabels)
 	}
-	if len(h.RepairLabels) != 2 || h.RepairLabels[0] != 16010 || h.RepairLabels[1] != 24003 {
-		t.Fatalf("repair labels = %+v", h.RepairLabels)
-	}
-
-	// The base `show ospf route` snapshot never carries backup fields.
-	base := Snapshot([]RouteEntry{r})
-	if len(base) != 1 || len(base[0].NextHops) != 1 {
-		t.Fatalf("base snapshot shape = %+v", base)
-	}
-	if base[0].NextHops[0].NextHop != "10.0.12.2" {
-		t.Fatalf("base snapshot next-hop = %q", base[0].NextHops[0].NextHop)
+	if (Backup{}).Class() != "" {
+		t.Fatalf("an absent backup names a class: %q", (Backup{}).Class())
 	}
 }

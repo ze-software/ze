@@ -21,7 +21,7 @@ func TestSetPostRunFiresAfterInstall(t *testing.T) {
 	c.SetPostRun(func() {
 		fired++
 		// When the hook fires the route table is already populated (install happened).
-		routesAtHook = len(c.Snapshot())
+		routesAtHook = len(c.Routes())
 	})
 	c.Run()
 	if fired != 1 {

@@ -167,10 +167,10 @@ func TestTEDSnapshotReadOnly(t *testing.T) {
 
 func TestTEReceptionDoesNotTriggerSPF(t *testing.T) {
 	eng, _ := newRedistEngine(t, teCfgJSON)
-	before := len(eng.routeSnapshot())
+	before := len(eng.ribRoutes())
 	adv := mustRouterID(t, "2.2.2.2")
 	eng.teOnReceive(teReceived(OpaqueScopeArea, packet.TEOpaqueType, 1, adv, teLinkBody(t), true, false))
-	if after := len(eng.routeSnapshot()); after != before {
+	if after := len(eng.ribRoutes()); after != before {
 		t.Fatalf("TE reception changed the route table: %d -> %d", before, after)
 	}
 }

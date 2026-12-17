@@ -54,32 +54,6 @@ func (e *engine) databaseSnapshot() []any {
 	return []any{e.lsdb.Snapshot()}
 }
 
-func (e *engine) routeSnapshot() []any {
-	if e.spf == nil {
-		return nil
-	}
-	rows := e.spf.Snapshot()
-	out := make([]any, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, row)
-	}
-	return out
-}
-
-// fastRerouteSnapshot renders `show ospf route fast-reroute`: each prefix's
-// primary next-hops with their RFC 5286 / TI-LFA backups (spec-ospf-ext-6).
-func (e *engine) fastRerouteSnapshot() []any {
-	if e.spf == nil {
-		return nil
-	}
-	rows := e.spf.FastRerouteSnapshot()
-	out := make([]any, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, row)
-	}
-	return out
-}
-
 func (e *engine) borderRouterSnapshot() []any {
 	if e.spf == nil {
 		return nil

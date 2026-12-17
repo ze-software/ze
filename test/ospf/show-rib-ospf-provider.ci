@@ -1,0 +1,247 @@
+# Test: `show rib ospf` reaches the OSPF provider of show rib (spec-show-rib-7-ospf).
+# QUESTION: Does an operator's `show rib ospf` line travel the real CLI path
+# (selector, partition, canonical authorization, forwarding to the OSPF hidden
+# command) and come back as the OSPF provider's show rib envelope, with the
+# provider's `| fast-reroute` view and `| limit` stages judged before dispatch,
+# the generic pipes of the line (`| summary`, `| status`, `| where`, `| sort`,
+# `| count`) run in the daemon over the provider's answer rather than forwarded
+# to the provider, OSPF's view refused on a line that does not select OSPF, the
+# deleted OSPF route spellings refused as ordinary leftover words, and the
+# hidden command refused when typed?
+# WHY NOT A UNIT TEST: the provider's answer is unit-tested over SPF route sets
+# (show_rib_provider_test.go); only a running daemon joins the provider
+# registry the OSPF plugin fills, the dispatcher's tail judgment and value
+# kinds, the partition's view refusal, the hidden-command refusal and the SSH
+# completer.
+# VALIDATES: spec-show-rib-7-ospf Wiring Test rows 1 and 2 and story 3; AC-1
+#            (the shorthand and `| limit protocol ospf` answer the same bytes;
+#            the generic `| summary`, `| status`, `| where` over an OSPF
+#            attribute, `| sort metric` and `| count` run over the provider's
+#            answer), AC-2 (`| fast-reroute` is answered on `show rib ospf`),
+#            AC-3 (each of the four OSPF families accepted; `ipv6` and
+#            `ipv6-unicast` refused by the family key's kind; `ipv4/flow`,
+#            registered but not an OSPF family, refused naming the provider's
+#            families; Tab offers exactly the four OSPF families), AC-4 (each
+#            shared `| limit` key accepted; `show rib 10.1.1.1 | limit protocol
+#            ospf` answers as `show rib ospf | limit longest-match 10.1.1.1`;
+#            `| limit table default` and `| limit table blue`, a configured
+#            table no OSPF route sits in, answer the envelope with no row;
+#            `| limit table nosuch` refused by the routing-table kind), AC-6
+#            (the three deleted route spellings get the ordinary leftover-word
+#            refusal naming no replacement; `show ospf` still answers), AC-7
+#            (the hidden command `show ospf rib` typed directly is refused with
+#            the canonical line as its fix), AC-8 (`| fast-reroute` on bare
+#            `show rib` and on `show rib bgp` refused naming ospf, fix
+#            `show rib ospf | fast-reroute`).
+# PREVENTS: `show rib ospf` answered by sysrib alone or refused as an unknown
+#            protocol, `| fast-reroute` lost or accepted on a line OSPF does not
+#            answer, a short family form reaching the provider, a family the
+#            provider does not answer returning an empty envelope instead of a
+#            refusal, a deleted spelling answered or redirected, and the hidden
+#            command answering an operator.
+#
+# The engine has only a passive loopback interface, so it forms no adjacency
+# and SPF computes no route: every row-bearing answer is the empty envelope,
+# which carries no counter that only OSPF writes. `| fast-reroute` is the mark
+# of the OSPF provider: no other answer of show rib takes it (AC-8), so the
+# barrier and AC-2 prove the provider answers. The row content (one row per
+# equal-cost next hop, canonical family, route-type, attributes, backups, null
+# core fields) is the unit tests' (TestOSPFRibRowsCanonicalFamily,
+# TestOSPFRibFastRerouteRows, TestOSPFRibSharedLimitKeys); a remote OSPF route
+# needs a neighbor and is the interop scenarios'.
+
+option=skip-os:value=darwin
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+routing-table {
+	table blue {
+		id 171
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface lo {
+			area 0.0.0.0
+			network-type loopback
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the ospf provider answers. Only the ospf provider takes
+# `| fast-reroute`, so an answer to this line is the provider's.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"routes":[]' "show rib ospf | fast-reroute | json compact":exit=0
+
+# AC-1: the whole answer. `| json compact` re-encodes the answer with sorted
+# keys, so the bytes are fixed; the pipe metadata, when present, names the
+# selecting stage. The forked twin asserts the same line (AC-5).
+cmd=foreground:seq=3:exec=ze cli -c "show rib ospf | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[\{"arg":"protocol ospf","op":"limit"\}\],)?"prefixes-total":0,"routes":\[\],"routes-selected":0,"routes-total":0\}\n$
+
+# AC-1, D-1: the shorthand and the pipe form answer the same bytes.
+cmd=foreground:seq=4:exec=le test fixture daemon/same-answer '"routes-total":0' "show rib | limit protocol ospf | json compact" "show rib ospf | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-2: the provider's view is answered on the OSPF line. The forked twin
+# asserts the same line (AC-5).
+cmd=foreground:seq=5:exec=ze cli -c "show rib ospf | fast-reroute | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[[^\]]*\],)?"prefixes-total":0,"routes":\[\],"routes-selected":0,"routes-total":0\}\n$
+
+# AC-3: each canonical OSPF family is accepted and answered by the provider:
+# OSPFv2's, and the family each RFC 5838 address family of OSPFv3 installs into.
+cmd=foreground:seq=6:exec=ze cli -c "show rib ospf | limit family ipv4/unicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=7:exec=ze cli -c "show rib ospf | limit family ipv6/unicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=8:exec=ze cli -c "show rib ospf | limit family ipv4/multicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=9:exec=ze cli -c "show rib ospf | limit family ipv6/multicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+
+# AC-3: the short and hyphen forms are refused by the family key's kind before
+# dispatch; the fix types ipv6/unicast, the family each form means.
+cmd=foreground:seq=10:exec=ze cli -c "show rib ospf | limit family ipv6":exit=1
+expect=stderr:pattern=fix: show rib.*\| limit family ipv6/unicast
+reject=stdout:contains="routes"
+cmd=foreground:seq=11:exec=ze cli -c "show rib ospf | limit family ipv6-unicast":exit=1
+expect=stderr:pattern=fix: show rib.*\| limit family ipv6/unicast
+reject=stdout:contains="routes"
+
+# AC-3: a registered family OSPF does not compute routes for is refused with
+# the provider's families, never answered with an empty envelope.
+cmd=foreground:seq=12:exec=ze cli -c "show rib ospf | limit family ipv4/flow":exit=1
+expect=stderr:contains=of show rib does not answer the family
+expect=stderr:contains=the protocol provider ospf answers the families ipv4/unicast, ipv4/multicast, ipv6/unicast, ipv6/multicast
+reject=stdout:contains="routes"
+
+# AC-3: Tab in the family value position offers exactly the four OSPF families.
+cmd=foreground:seq=13:exec=le test fixture ospf/show-rib-ospf-family-completion:exit=0
+expect=stdout:contains=OK: tab after `show rib ospf | limit family ` offered exactly
+
+# AC-4: each shared `| limit` key reaches the provider and is answered.
+cmd=foreground:seq=14:exec=ze cli -c "show rib ospf | limit longest-match 10.1.1.1 | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=15:exec=ze cli -c "show rib ospf | limit exact 10.0.0.0/24 | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=16:exec=ze cli -c "show rib ospf | limit covering 10.1.1.1 | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=17:exec=ze cli -c "show rib ospf | limit longer 10.0.0.0/8 | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=18:exec=ze cli -c "show rib ospf | limit prefix 10.0. | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=19:exec=ze cli -c "show rib ospf | limit next-hop 192.0.2.1 | json compact":exit=0
+expect=stdout:contains="routes":[]
+
+# AC-4: the IP form of show rib with OSPF selected answers as the OSPF line
+# with the longest-match key.
+cmd=foreground:seq=20:exec=le test fixture daemon/same-answer '"routes-total":0' "show rib ospf | limit longest-match 10.1.1.1 | json compact" "show rib 10.1.1.1 | limit protocol ospf | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-4: the main table keeps the OSPF answer; blue, a configured table no OSPF
+# route sits in, answers the envelope with no row and every counter 0; an
+# undeclared table is refused by the routing-table kind, never answered with
+# no rows.
+cmd=foreground:seq=21:exec=ze cli -c "show rib ospf | limit table default | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=22:exec=ze cli -c "show rib ospf | limit table blue | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[[^\]]*\],)?"prefixes-total":0,"routes":\[\],"routes-selected":0,"routes-total":0\}\n$
+cmd=foreground:seq=23:exec=ze cli -c "show rib ospf | limit table nosuch":exit=1
+expect=stderr:contains=unknown routing table nosuch
+expect=stderr:pattern=fix: show rib.*\| limit table default
+reject=stdout:contains="routes"
+
+# AC-1: show rib's generic | summary and | status run in the daemon over the
+# provider's answer and keep its counters, a non-empty object. Neither is
+# forwarded to the provider, which refuses an operation show rib does not
+# declare.
+cmd=foreground:seq=24:exec=ze cli -c "show rib ospf | summary | json compact":exit=0
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="prefixes-total":0
+expect=stdout:contains="routes-selected":0
+reject=stdout:contains="routes":[
+cmd=foreground:seq=25:exec=ze cli -c "show rib ospf | status | json compact":exit=0
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="routes-selected":0
+reject=stdout:contains="routes":[
+
+# AC-1: the generic row pipes over the provider's routes list, on a nested
+# OSPF attribute and on the core metric, are accepted and answered, never
+# forwarded to the provider and refused by it. Over this empty envelope that is
+# all seq 26-28 prove; the rows they keep and order are the unit tests'.
+cmd=foreground:seq=26:exec=ze cli -c "show rib ospf | where attributes.area == 0.0.0.0 | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=27:exec=ze cli -c "show rib ospf | sort metric | json compact":exit=0
+expect=stdout:contains="routes":[]
+cmd=foreground:seq=28:exec=ze cli -c "show rib ospf | count | json":exit=0
+expect=stdout:pattern="count": ?0
+
+# AC-7: the provider's hidden command typed directly is refused, its fix the
+# canonical line.
+cmd=foreground:seq=29:exec=ze cli -c "show ospf rib":exit=1
+expect=stderr:contains=is the hidden command of the ospf provider of show rib, which is not typed directly
+expect=stderr:contains=fix: show rib | limit protocol ospf
+reject=stdout:contains="routes"
+
+# AC-8: OSPF's view on a line that does not select OSPF is refused at
+# partition, naming the owning protocol, its fix the OSPF line.
+cmd=foreground:seq=30:exec=ze cli -c "show rib | fast-reroute":exit=1
+expect=stderr:contains=the view fast-reroute of show rib belongs to the protocol ospf, which the line does not select
+expect=stderr:contains=fix: show rib ospf | fast-reroute
+reject=stdout:contains="routes"
+cmd=foreground:seq=31:exec=ze cli -c "show rib bgp | fast-reroute":exit=1
+expect=stderr:contains=the view fast-reroute of show rib belongs to the protocol ospf, which the line does not select
+expect=stderr:contains=fix: show rib ospf | fast-reroute
+reject=stdout:contains="routes"
+
+# AC-6: each deleted route spelling is a word show ospf or show ospf ipv6 does
+# not take, refused by the dispatcher's ordinary leftover-word refusal, which
+# names no replacement.
+cmd=foreground:seq=32:exec=ze cli -c "show ospf route":exit=1
+expect=stderr:contains=which show ospf does not take
+reject=stderr:contains=show rib
+reject=stdout:contains="routes"
+cmd=foreground:seq=33:exec=ze cli -c "show ospf route fast-reroute":exit=1
+expect=stderr:contains=which show ospf does not take
+reject=stderr:contains=show rib
+reject=stdout:contains="routes"
+cmd=foreground:seq=34:exec=ze cli -c "show ospf ipv6 route":exit=1
+expect=stderr:contains=which show ospf ipv6 does not take
+reject=stderr:contains=show rib
+reject=stdout:contains="routes"
+cmd=foreground:seq=35:exec=ze cli -c "show ospf ipv6 route | limit address-family ipv6-unicast":exit=1
+expect=stderr:contains=which show ospf ipv6 does not take
+reject=stderr:contains=show rib
+reject=stdout:contains="routes"
+
+# AC-6: the other show ospf commands keep answering.
+cmd=foreground:seq=36:exec=ze cli -c "show ospf | json compact":exit=0
+expect=stdout:contains="router-id":"10.0.0.1"

@@ -391,10 +391,8 @@ ze-ospf:show-ospfv3-database
 ze-ospf:show-ospfv3-database-router-information
 ze-ospf:show-ospfv3-instance
 ze-ospf:show-ospfv3-neighbor
-ze-ospf:show-ospfv3-route
 ze-ospf:show-ospfv3-spf
-ze-ospf:show-route
-ze-ospf:show-route-fast-reroute
+ze-ospf:show-rib
 ze-ospf:show-segment-routing
 ze-ospf:show-spf
 ze-ospf:show-te-database

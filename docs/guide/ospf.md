@@ -233,7 +233,7 @@ family and Instance ID.
 <!-- source: internal/plugins/ospf/encoder_v6.go -- AF-bit emission -->
 
 Every other `show ospf ipv6` view answers for each running address family: `neighbor`,
-`neighbor detail`, `interface`, `interface detail`, `spf`, `spf detail`, `route`,
+`neighbor detail`, `interface`, `interface detail`, `spf`, `spf detail`,
 `graceful-restart`, `segment-routing` and the `database` views. Each row, or each database
 record, carries the `address-family` and `instance-id` of the instance it came from. Each of
 these views declares the two as its leading columns, so `| table` and `| text` show them
@@ -243,12 +243,14 @@ key by name, as for any command. Add `address-family <af>` to read one instance 
 ```
 show ospf ipv6 neighbor
 show ospf ipv6 neighbor | limit address-family ipv4-unicast
-show ospf ipv6 route | limit address-family ipv4-unicast
+show rib ospf | limit family ipv4/unicast
 ```
 
-The `| table` header of `show ospf ipv6 route` reads `address-family`, `instance-id`,
-`area`, `metric`, `next-hops`, `origin`, `prefix`, `type`, and each row of the IPv4-unicast
-instance at Instance ID 64 starts `ipv4-unicast`, `64`. The keyword
+The routes each address family computed are rows of `show rib ospf` (see
+[Routes](#routes)): each row names the canonical family the address family installs
+into (`ipv6/unicast`, `ipv6/multicast`, `ipv4/unicast`, `ipv4/multicast`), and its
+`attributes` carry `version` 3 and the instance's `instance-id`, so a row of the
+IPv4-unicast instance at Instance ID 64 reads `ipv4/unicast` with `instance-id` 64. The keyword
 takes exactly the four names `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast` and
 `ipv4-multicast`, on every view and on `debug ipv6 ospf inject lsa`: the bare `ipv6` the
 config accepts is refused there, with the four names. An address
@@ -646,7 +648,7 @@ ospf {
 }
 ```
 
-`show ospf route fast-reroute` lists each prefix's primary next-hops with their backup next-hop, protection class (node/link/downstream), and TI-LFA repair label stack; unprotected primaries are shown as unprotected. Fast-reroute activity is exposed by the `ze_ospf_fast_reroute_*` metric series: `ze_ospf_fast_reroute_protected_prefixes{area,class}`, `ze_ospf_fast_reroute_unprotected_prefixes{area,reason}`, `ze_ospf_fast_reroute_backups_installed{kind}`, `ze_ospf_fast_reroute_compute_seconds{area}`, and `ze_ospf_fast_reroute_ti_lfa_repair_labels{area}`.
+`show rib ospf | fast-reroute` gives each primary next-hop of every OSPF route its own row, with, under `attributes`, `protected`, and for a protected primary its `backup` next-hop, `backup-class` (node/link/downstream) and TI-LFA `repair-labels`; an unprotected primary carries `protected` false. It reports the backups SPF computed, never whether one is installed. Fast-reroute activity is exposed by the `ze_ospf_fast_reroute_*` metric series: `ze_ospf_fast_reroute_protected_prefixes{area,class}`, `ze_ospf_fast_reroute_unprotected_prefixes{area,reason}`, `ze_ospf_fast_reroute_backups_installed{kind}`, `ze_ospf_fast_reroute_compute_seconds{area}`, and `ze_ospf_fast_reroute_ti_lfa_repair_labels{area}`.
 
 **Gap: the backup is computed and shown, but not used for forwarding.** The Linux kernel route holds the primary path only. The kernel has no standby next-hop in a multipath route, and it refuses the link-down flag from userspace, so Ze does not program the backup. When the primary link fails, traffic is not moved to the backup: it recovers only when OSPF converges again. While any installed route holds a backup that is not programmed, `show warnings` carries one `doctor-fib-backup-not-programmed` warning with the number of such routes.
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute -->
@@ -795,7 +797,7 @@ show ospf database | limit type router
 show ospf database | limit type opaque-area
 show ospf database router-information
 show ospf te-database
-show ospf route
+show rib ospf
 show ospf spf
 show ospf border-routers
 ```
@@ -826,8 +828,30 @@ show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
 
 `show ospf database | limit type opaque-link`, `| limit type opaque-area` and `| limit type opaque-as` filter the LSDB to the RFC 5250 opaque LSAs of Type 9 (link), Type 10 (area), and Type 11 (AS) respectively. `show ospf database router-information` decodes the RFC 7770 Router Information LSAs of both address families (see Router Information above). `show ospf te-database` renders the RFC 3630 / RFC 5392 Traffic Engineering Database (see Traffic Engineering above).
 
-`show ospf` is the process summary (router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state). `show ospf database` lists every LSA; the per-type subviews filter to one LS Type (1/2/3/4/5/7). `show ospf route` reports area, prefix, metric, route type, origin router, and next-hop set. `show ospf spf` reports per-area last run, duration, node count, pending state, and current throttle delay. `show ospf border-routers` reports reachable ABRs and ASBRs with their area, metric, and next-hop set.
-<!-- source: internal/plugins/ospf/register.go -- OnExecuteCommand show ospf route/spf/border-routers -->
+`show ospf` is the process summary (router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state). `show ospf database` lists every LSA; the per-type subviews filter to one LS Type (1/2/3/4/5/7). `show ospf spf` reports per-area last run, duration, node count, pending state, and current throttle delay. `show ospf border-routers` reports reachable ABRs and ASBRs with their area, metric, and next-hop set.
+<!-- source: internal/plugins/ospf/register.go -- commandDecls show ospf spf/border-routers -->
+
+### Routes
+
+OSPF's routes are the `ospf` scope of the one routing-table command: `show rib ospf`,
+the same answer as `show rib | limit protocol ospf`. It answers the routes every OSPFv2
+instance (RFC 6549 Instance IDs included) and every OSPFv3 address family computed, in
+the `show rib` routes envelope: one row per primary next-hop, with the core keys every
+`show rib` row carries (`prefix`, the canonical `family`, `protocol` `ospf`, `next-hop`,
+`interface`, `metric`, `route-type` in the `rib import` vocabulary, `table` `default`,
+`selected` true; `distance` and `age` null) and OSPF's own fields under `attributes`:
+`area`, `origin`, `version` (2 or 3), `instance-id`, and `tag` on a tagged external
+route. `show rib`'s `| limit` keys narrow it (`family`, `exact`, `longest-match`,
+`covering`, `longer`, `prefix`, `next-hop`, `table`), and `| where attributes.area ==
+0.0.0.0` or `| sort metric` work on its rows.
+
+```text
+show rib ospf
+show rib ospf | limit family ipv6/unicast
+show rib ospf | limit exact 10.0.0.0/24
+show rib ospf | fast-reroute
+```
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, appendRIBRows, addRIBBackup -->
 <!-- source: internal/plugins/ospf/cmd_show.go -- ze-ospf:show-* RPC proxies -->
 <!-- source: internal/plugins/ospf/show_summary.go -- processSummary -->
 
@@ -846,5 +870,5 @@ Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/plugins/ospf/clear.go -- clearProcess/clearNeighbors/clearCounters -->
 <!-- source: internal/component/web/handler_ospf.go -- OSPF neighbor/database web views -->
 <!-- source: internal/plugins/ospf/spf/computer.go -- SPFSnapshot -->
-<!-- source: internal/plugins/ospf/spf/route.go -- Snapshot -->
+<!-- source: internal/plugins/ospf/spf/computer.go -- Routes -->
 <!-- source: internal/plugins/ospf/spf/interarea.go -- BorderRouterSnapshot -->

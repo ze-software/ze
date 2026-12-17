@@ -71,12 +71,16 @@ const (
 	termXterm = "xterm"
 )
 
-// The two address families these fixtures drive, in the registry's own words.
+// The address families these fixtures drive, in the registry's own words.
 // family.MustRegister composed each name from its AFI and SAFI parts
 // (internal/core/family/registry.go), so a fixture never spells one itself.
+// The two multicast families are those the RFC 5838 multicast address
+// families of OSPFv3 install into.
 var (
-	familyIPv4Unicast = family.IPv4Unicast.String()
-	familyIPv6Unicast = family.IPv6Unicast.String()
+	familyIPv4Unicast   = family.IPv4Unicast.String()
+	familyIPv6Unicast   = family.IPv6Unicast.String()
+	familyIPv4Multicast = family.IPv4Multicast.String()
+	familyIPv6Multicast = family.IPv6Multicast.String()
 )
 
 // Addresses, prefixes, ports and other network identities.

@@ -243,7 +243,7 @@ func (in *Installer) insert(r RouteEntry) {
 			BackupOnLink:    backupIface != "",
 			// The path type and the external route tag, which a Loc-RIB
 			// import filter may read.
-			OSPFRouteType: ribRouteType(r.Type, r.NSSA),
+			OSPFRouteType: r.RIBRouteType(),
 			Tag:           r.Tag,
 			HasTag:        r.HasTag,
 		})
@@ -313,6 +313,12 @@ func metricToUint32(m uint64) uint32 {
 		return ^uint32(0)
 	}
 	return uint32(m)
+}
+
+// RIBRouteType answers the route type the route's Loc-RIB path carries, the
+// one value both the installer and `show rib ospf` write for it.
+func (r *RouteEntry) RIBRouteType() ribpolicy.OSPFRouteType {
+	return ribRouteType(r.Type, r.NSSA)
 }
 
 // ribRouteType converts an OSPF path type into the route type a Loc-RIB path

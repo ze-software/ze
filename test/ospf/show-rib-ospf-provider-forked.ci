@@ -1,0 +1,90 @@
+# Test: `show rib ospf` with the OSPF plugin forked (spec-show-rib-7-ospf AC-5).
+# QUESTION: When the OSPF plugin runs in its own process, does `show rib ospf`
+# still reach its provider, forwarded over the plugin connection to the hidden
+# command, and answer the same bytes as the in-process run, for the plain
+# answer and for the provider's `| fast-reroute` view?
+# WHY NOT A UNIT TEST: only a daemon that forks the plugin crosses the process
+# boundary; an in-process call would succeed through shared memory and prove
+# nothing about forwarding (ai/doors/system.md, "A plugin can run in another
+# process").
+# VALIDATES: spec-show-rib-7-ospf AC-5: the plugin runs external
+#            (process-mode external), and `show rib ospf | json compact` and
+#            `show rib ospf | fast-reroute | json compact` answer the lines
+#            test/ospf/show-rib-ospf-provider.ci asserts for the in-process run,
+#            byte for byte; a canonical family stage is forwarded and answered
+#            the same way.
+# PREVENTS: a provider that answers only in-process, so a forked OSPF makes
+#            `show rib ospf` time out, answer sysrib's rows, refuse the
+#            protocol, or lose its `| fast-reroute` view.
+#
+# Like the in-process twin, the engine forms no adjacency (passive loopback
+# only), so the answer is the provider's empty envelope; `| fast-reroute` is
+# answered only by the ospf provider.
+
+option=skip-os:value=darwin
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint ospf {
+		internal ospf;
+		process separate;
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface lo {
+			area 0.0.0.0
+			network-type loopback
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the forked ospf provider answers its own view.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"routes":[]' "show rib ospf | fast-reroute | json compact":exit=0
+
+# The plugin really runs in a separate OS process.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"ospf"[^}]*"process-mode":"external"
+
+# AC-5: the same bytes as the in-process run (show-rib-ospf-provider.ci, seq 3).
+cmd=foreground:seq=4:exec=ze cli -c "show rib ospf | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[\{"arg":"protocol ospf","op":"limit"\}\],)?"prefixes-total":0,"routes":\[\],"routes-selected":0,"routes-total":0\}\n$
+
+# AC-5: the same bytes as the in-process run (show-rib-ospf-provider.ci, seq 5).
+cmd=foreground:seq=5:exec=ze cli -c "show rib ospf | fast-reroute | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[[^\]]*\],)?"prefixes-total":0,"routes":\[\],"routes-selected":0,"routes-total":0\}\n$
+
+# A forwarded `| limit family` stage reaches the forked provider.
+cmd=foreground:seq=6:exec=ze cli -c "show rib ospf | limit family ipv6/unicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0

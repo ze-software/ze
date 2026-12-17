@@ -182,40 +182,40 @@ func tableRowCells(table string) [][]string {
 // as `| json` (AC-10).
 //
 // Method: two AF engines (ipv6-unicast at Instance ID 0, ipv4-unicast at Instance ID 64)
-// compute a route each, and `show ospf ipv6 route` is answered through its v3Views producer
-// and rendered by the CLI's pipe chain under the plugin's own declarations. Declared columns
-// put `address-family`, `instance-id`, and `prefix` first (instead of sorting `area` between
-// the identity keys). Each table row must then carry, in order, the family, Instance ID and
-// prefix of the matching `| json` row, so neither rendering lost or reordered a row of
-// either family.
+// each bring a neighbor to Full, and `show ospf ipv6 neighbor` is answered through its
+// v3Views producer and rendered by the CLI's pipe chain under the plugin's own
+// declarations. Declared columns put `address-family`, `instance-id`, and `router-id` first
+// (instead of sorting `area` between the identity keys). Each table row must then carry, in
+// order, the family, Instance ID and router-id of the matching `| json` row, so neither
+// rendering lost or reordered a row of either family.
 func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 	declareOSPFShapes(t)
 	synctest.Test(t, func(t *testing.T) {
 		set := twoAFViewSet(t)
-		answer, err := v3Views[cmdShowIPv6Route](set, nil, cmdShowIPv6Route, nil)
+		answer, err := v3Views[cmdShowIPv6Neighbor](set, nil, cmdShowIPv6Neighbor, nil)
 		if err != nil {
-			t.Fatalf("%s: %v", cmdShowIPv6Route, err)
+			t.Fatalf("%s: %v", cmdShowIPv6Neighbor, err)
 		}
 		payload, err := json.Marshal(answer)
 		if err != nil {
-			t.Fatalf("%s: marshal: %v", cmdShowIPv6Route, err)
+			t.Fatalf("%s: marshal: %v", cmdShowIPv6Neighbor, err)
 		}
 
 		// Verify the raw payload satisfies the named-envelope contract.
 		rawDec := json.NewDecoder(strings.NewReader(string(payload)))
 		rawDec.UseNumber()
 		var envelope struct {
-			Routes []map[string]any `json:"routes"`
+			Neighbors []map[string]any `json:"neighbors"`
 		}
 		if err := rawDec.Decode(&envelope); err != nil {
-			t.Fatalf("raw payload is not a named routes envelope: %v\n%s", err, payload)
+			t.Fatalf("raw payload is not a named neighbors envelope: %v\n%s", err, payload)
 		}
-		if envelope.Routes == nil {
-			t.Fatalf("raw payload envelope missing \"routes\" key:\n%s", payload)
+		if envelope.Neighbors == nil {
+			t.Fatalf("raw payload envelope missing \"neighbors\" key:\n%s", payload)
 		}
 
 		// `| json` unwraps single-key array envelopes into a JSON array of rows.
-		rendered := renderV3View(t, cmdShowIPv6Route+" | json", payload)
+		rendered := renderV3View(t, cmdShowIPv6Neighbor+" | json", payload)
 		dec := json.NewDecoder(strings.NewReader(rendered))
 		dec.UseNumber()
 		var jsonRows []map[string]any
@@ -230,13 +230,13 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 			t.Fatalf("`| json` holds rows of %v, want rows of both running families:\n%s", families, rendered)
 		}
 
-		table := renderV3View(t, cmdShowIPv6Route+" | table", payload)
+		table := renderV3View(t, cmdShowIPv6Neighbor+" | table", payload)
 		rows := tableRowCells(table)
 		if len(rows) == 0 {
 			t.Fatalf("`| table` rendered no header:\n%s", table)
 		}
 		header := rows[0]
-		lead := []string{keywordAddressFamily, fieldInstanceID, colPrefix}
+		lead := []string{keywordAddressFamily, fieldInstanceID, colRouterID}
 		if len(header) < len(lead) {
 			t.Fatalf("`| table` header %v, want it to start %v:\n%s", header, lead, table)
 		}
@@ -245,14 +245,14 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 				t.Fatalf("`| table` header %v, want it to start %v:\n%s", header, lead, table)
 			}
 		}
-		prefixColumn := -1
+		routerIDColumn := -1
 		for i, name := range header {
-			if name == colPrefix {
-				prefixColumn = i
+			if name == colRouterID {
+				routerIDColumn = i
 			}
 		}
-		if prefixColumn < 0 {
-			t.Fatalf("`| table` header %v has no prefix column:\n%s", header, table)
+		if routerIDColumn < 0 {
+			t.Fatalf("`| table` header %v has no router-id column:\n%s", header, table)
 		}
 
 		data := rows[1:]
@@ -263,9 +263,9 @@ func TestOSPFv3ViewTableLeadsWithTheInstance(t *testing.T) {
 			want := []string{
 				jsonString(jsonRows[i][keywordAddressFamily]),
 				jsonString(jsonRows[i][fieldInstanceID]),
-				jsonString(jsonRows[i]["prefix"]),
+				jsonString(jsonRows[i][colRouterID]),
 			}
-			got := []string{row[0], row[1], row[prefixColumn]}
+			got := []string{row[0], row[1], row[routerIDColumn]}
 			for j := range want {
 				if got[j] != want[j] {
 					t.Fatalf("table row %d is %v, want the json row's %v:\n%s\n%s", i, got, want, table, rendered)

@@ -127,7 +127,7 @@ Moved verbatim from the parent:
 
 Each new scenario asserts on BOTH sides: FRR's route table via `FRROSPF6.wait_ospf6_route` or
 `FRROSPF.wait_ospf_route`, and Ze's own state via `docker_exec_quiet(ZE_CONTAINER, ["ze",
-"show", "ospf", "database", "nssa-external"])` and `["ze", "show", "ospf", "route"]`. The
+"show", "ospf", "database", "nssa-external"])` and `["ze", "show", "rib", "ospf"]`. The
 receive-side scenarios must show the LSA PRESENT in Ze's LSDB while `0.0.0.0/0` (or `::/0`)
 is ABSENT from Ze's route table: that pair is what distinguishes "gate worked" from "LSA
 never arrived", which is the vacuity trap `ai/rules/interop-and-goal-validation.md` names.

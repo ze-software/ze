@@ -1,15 +1,20 @@
-# Test: `show ospf route fast-reroute` rendering.
+# Test: `show rib ospf | fast-reroute` rendering.
 #
-# VALIDATES: spec-ospf-ext-6 -- FastRerouteSnapshot surfaces each primary
-# next-hop with its backup next-hop, protection class (node/link/downstream), and
-# TI-LFA repair label stack, while the base `show ospf route` output is unchanged;
-# a backup-only change re-installs via routeEqual/DiffRoutes.
-# PREVENTS: the CLI not surfacing the backup, or the base route view regressing.
+# VALIDATES: spec-ospf-ext-6 -- the `| fast-reroute` view of `show rib ospf`
+# writes, on the row of every primary next-hop, whether SPF computed a backup
+# for it, and for a protected one the backup next-hop, its protection class
+# (node/link/downstream) and the TI-LFA repair label stack, while the rows of
+# the base `show rib ospf` carry no backup field; a backup-only change
+# re-installs via routeEqual/DiffRoutes (spec-show-rib-7-ospf AC-2).
+# PREVENTS: the CLI not surfacing the backup, an unprotected primary dropped from
+# the view, or a backup field leaking into the base route rows.
 #
 # End-to-end CLI over SSH is exercised by the ospf-lfa-frr interop scenario.
 
-cmd=foreground:seq=1:exec=go test -v ./internal/plugins/ospf/spf -run Test(RouteEntryBackupSnapshot|BackupOnlyChangeReinstalls|FastRerouteConfigEnablesLFAPass)$ -count=1:timeout=30s
+cmd=foreground:seq=1:exec=go test -v ./internal/plugins/ospf/spf ./internal/plugins/ospf -run Test(RouteEntryBackupSnapshot|BackupOnlyChangeReinstalls|FastRerouteConfigEnablesLFAPass|OSPFRibFastRerouteRows|OSPFRibRowsCanonicalFamily)$ -count=1:timeout=60s
 expect=exit:code=0
-expect=stdout:contains=TestRouteEntryBackupSnapshot
-expect=stdout:contains=TestBackupOnlyChangeReinstalls
-expect=stdout:contains=TestFastRerouteConfigEnablesLFAPass
+expect=stdout:contains=--- PASS: TestRouteEntryBackupSnapshot
+expect=stdout:contains=--- PASS: TestBackupOnlyChangeReinstalls
+expect=stdout:contains=--- PASS: TestFastRerouteConfigEnablesLFAPass
+expect=stdout:contains=--- PASS: TestOSPFRibFastRerouteRows
+expect=stdout:contains=--- PASS: TestOSPFRibRowsCanonicalFamily

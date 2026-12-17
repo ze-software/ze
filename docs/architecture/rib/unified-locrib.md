@@ -582,6 +582,19 @@ counter, because the rows that arrived are not the whole answer.
 <!-- source: internal/component/sysrib/show_rib_finisher.go -- showRIBFinisher, showRIBRows -->
 <!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer, finishedRecords -->
 
+A provider whose own view narrows its rows, as static's `| skipped` keeps the
+routes the plugin could not program, takes that view out of the line before it
+hands the rest to the query, and answers through `AnswerKeeping`, which runs
+the provider's test after the line's `| limit` keys, its longest match and its
+shared views, and before the envelope or `| totals` counts the rows. So the
+longest match is still taken over every row the keys kept, and the view
+narrows what it kept. A provider whose own view extends its rows, as OSPF's
+`| fast-reroute` writes each primary next hop's backup under `attributes`,
+takes the view out of the line the same way and answers through `Answer`,
+because the view keeps every row.
+<!-- source: internal/core/rib/ribrows/answer.go -- AnswerKeeping, answerNarrowed -->
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- parseRIBProviderQuery, addRIBBackup -->
+
 The connected plugin answers `show rib connected` (`show rib | limit protocol
 connected`) as the `connected` provider, from the prefixes its observer holds
 in either placement, so the forked plugin answers what the in-process one

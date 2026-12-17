@@ -21,7 +21,7 @@ type debugEnableResult struct {
 // router-information`.
 type v3ViewFunc func(set *v6EngineSet, v2 *engine, command string, pipes []sdk.PipeOperation) (any, error)
 
-// v3Views holds the 7 surviving per-address-family OSPFv3 views, keyed by command name.
+// v3Views holds the 6 per-address-family OSPFv3 views, keyed by command name.
 // Each answer is a named JSON object envelope whose rows lead with their instance's
 // `address-family` and `instance-id`. The AF listings (`show ospf ipv6`,
 // `show ospf ipv6 instance`) and Router Information view (`show ospf ipv6 database
@@ -36,8 +36,6 @@ var v3Views = map[string]v3ViewFunc{
 	cmdShowIPv6Neighbor: ospfRowView,
 	// SPF run history (bare) plus per-prefix explanations (| depth 2 / | recursive).
 	cmdShowIPv6SPF: v3SPFView,
-	// RFC 5838: OSPFv3-computed routes across running address families.
-	cmdShowIPv6Route: v3RouteView,
 	// RFC 5187: the Graceful Restart state, one record per AF instance.
 	cmdShowIPv6GracefulRestart: v3GracefulRestartView,
 	// RFC 8666: the Segment Routing state, one record per AF instance.
@@ -75,18 +73,6 @@ func v3SPFView(set *v6EngineSet, _ *engine, cmd string, pipes []sdk.PipeOperatio
 		env.Explain = explains
 	}
 	return env, nil
-}
-
-func v3RouteView(set *v6EngineSet, _ *engine, cmd string, pipes []sdk.PipeOperation) (any, error) {
-	filter, err := parseOSPFV3SimpleLimit(cmd, pipes)
-	if err != nil {
-		return nil, err
-	}
-	instances, err := selectV6InstancesForFilter(set, cmd, filter.addressFamily)
-	if err != nil {
-		return nil, err
-	}
-	return ospfRoutesEnvelope{Routes: taggedRows(instances, (*engine).routeSnapshot)}, nil
 }
 
 func v3GracefulRestartView(set *v6EngineSet, _ *engine, cmd string, pipes []sdk.PipeOperation) (any, error) {

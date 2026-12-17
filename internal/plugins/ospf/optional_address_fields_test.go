@@ -77,6 +77,13 @@ func assertOSPFStage4Payload(t *testing.T, cmd string, raw []byte) {
 			populated = execOSPFStage4JSON(t, set.engines[afIPv6Unicast], nil, set, cmd, []sdk.PipeOperation{{Name: ospfPipeRecursive}})
 		})
 		assertStage4SPFPrefixes(t, populated, twoAFRouteIPv4, twoAFRouteIPv6)
+	case cmdShowRIBProvider:
+		optional = []string{"backup"}
+		var err error
+		populated, err = json.Marshal(ribProviderAnswer(ospfRibTestSources(), &ribProviderQuery{fastReroute: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
 	default:
 		commandtest.AssertCommandPayloadContract(t, cmd, raw)
 		return
