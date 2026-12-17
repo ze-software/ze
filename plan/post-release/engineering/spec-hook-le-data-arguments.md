@@ -172,3 +172,5 @@ job typed anywhere it can run.
 | `hook-existing-patterns-false-positive` | 2026-11-20 | `bashGovernedWrite` over the `governed*` patterns: a `sed` search pattern naming a `plan/` path read as a write to `plan/` while every operand was under `internal/` |
 | `hook-existing-patterns-false-positive` | 2026-11-20 | `bashLossyPipe`: a `./le commit create` body string quoting `./le go lint run scope` read as an expensive command filtered through `grep` |
 | `hook-existing-patterns-false-positive` | 2026-12-12 | `ownerRecordTokenNamed`: an unreadable token in a `python3` here-document body (`` {/`,{} ``) read as naming `tmp/spec-design` |
+| `hook-existing-patterns-false-positive` | 2026-12-16 | `bashOwnerRecord` over `ownerRecordNamed`: a `python3` here-document editing `internal/le/site/*_test.go` read as naming `tmp/spec-design/` |
+| `hook-existing-patterns-false-positive` | 2026-12-17 | `bashOwnerRecord` over `ownerRecordNamed`: a plain `cp` of a browser test file to the scratchpad read as naming `tmp/spec-design/` |
