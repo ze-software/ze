@@ -7,7 +7,7 @@
 //
 // Three things are generated. A skill is ai/skills/<name>.md, and each harness
 // directory gets the same STUB for it: the source's frontmatter byte for byte,
-// a marker line naming the source, and an order to read that source in full.
+// a marker naming the source, and instructions for help and execution.
 // No line of the skill's body is copied, so an edit to the body owes no sync;
 // only the frontmatter, which a harness lists the skill by, can go stale. A
 // subagent definition is ai/agents/<name>.md, copied flat, and Claude Code is
@@ -232,17 +232,21 @@ func markerFor(name string) string {
 // send the agent to the source.
 //
 // It MUST hold no argument placeholder. A harness substitutes one wherever it
-// finds it, and one that finds none appends the arguments to the stub, which
-// is what the third order relies on.
+// finds it. With none, the harness appends the arguments to the stub.
+// Check for help before following the source: a skill may act immediately.
 func instructionFor(name string) string {
 	path := sourcePath(name)
 	var tb textbuf.Buffer
 	tb.Str("\nThis skill's instructions are in `").Str(path).Str("`, relative to the repository root.\n\n")
 	tb.Str("1. Read `").Str(path).Str("` in full now, in one read with no offset and no limit.\n")
-	tb.Str("2. Follow that file as this skill's instructions.\n")
-	tb.Str("3. The argument placeholder in that file stands for the arguments given to this skill.\n")
-	tb.Str("4. Read that file again after a context compaction, before you go on.\n")
-	tb.Str("5. If that file cannot be read, stop and say so. Do not work from this skill's description.\n")
+	tb.Str("2. If that file cannot be read, stop and say so. Do not work from this skill's description.\n")
+	tb.Str("3. If the whole argument is `help` or `?`, or the user asks only for usage, answer from that file alone. ")
+	tb.Str("Ignore case, surrounding spaces and trailing punctuation on `help` (including `help ?` and `help !`). ")
+	tb.Str("Briefly show the purpose, supported arguments and defaults, one example and what it changes or reads. ")
+	tb.Str("Use the skill's usage table if present. Stop without running any step, command or subagent.\n")
+	tb.Str("4. Follow that file as this skill's instructions.\n")
+	tb.Str("5. The argument placeholder in that file stands for the arguments given to this skill.\n")
+	tb.Str("6. Read that file again after a context compaction, before you go on.\n")
 	return tb.String()
 }
 

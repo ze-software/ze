@@ -10,19 +10,24 @@ resources or start the action you recommend.
 
 ## Choose one view
 
-Read `./le spec current` for this session's claim. Use `$ARGUMENTS` or the
-user's request to select one view. An explicit view always wins.
+For help, show this usage table and say all views are read-only. Stop before
+checking the claim or the checkout.
 
-| Request | View |
-|---------|------|
-| `/ze-status` or “catch me up” | Briefing on the claimed spec or the task in this conversation. With neither, show Project. |
-| `/ze-status full` | Full session debrief, including skipped work |
-| `/ze-status progress` | Progress on the claimed spec, stopping at the first unmet step |
-| `/ze-status project` or “what needs attention across Ze?” | Project, even during a task |
+| Command | What it shows |
+|---------|---------------|
+| `/ze-status help` or `/ze-status ?` | This guide, without inspecting the checkout |
+| `/ze-status` | A four-line task briefing, or the project overview when no task is active |
+| `/ze-status full` | A session debrief, including skipped work, without a recommendation |
+| `/ze-status progress` | The first unmet step of the claimed spec and one next action |
+| `/ze-status project` | Project priorities and blockers, even during a task |
+| `/ze-status` followed by a spec name or path | A briefing on that spec without claiming it |
 
-A spec name or path instead of a view requests a briefing on that spec.
-Never substitute another claim. If several tasks match, ask which one and stop.
-A dirty checkout alone does not identify a task.
+For a status request, read `./le spec current`. An explicit view or spec in
+`$ARGUMENTS` wins. Otherwise, “catch me up” and the bare command use the claim, then the
+current conversation's task, then Project. A request for what needs attention
+across Ze selects Project. Never substitute another claim for a named spec.
+If several tasks match, ask which one and stop. A dirty checkout alone does
+not identify a task.
 
 ## Gather evidence once
 

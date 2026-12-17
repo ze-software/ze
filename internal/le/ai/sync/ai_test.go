@@ -218,6 +218,34 @@ func TestAStubCarriesNoLineOfTheSourcesBody(t *testing.T) {
 	}
 }
 
+// VALIDATES: Help uses the skill source but stops before any workflow step.
+// A skill may commit or publish as its first action.
+func TestSkillHelpStopsBeforeExecution(t *testing.T) {
+	root := fixture(t)
+	syncTree(t, root)
+
+	for _, path := range stubPaths("ze-close") {
+		body := read(t, root, path)
+		_, afterRead, found := strings.Cut(body, "in one read with no offset and no limit.")
+		if !found {
+			t.Fatalf("%s lacks the source read", path)
+		}
+		help, _, found := strings.Cut(afterRead, "Follow that file as this skill's instructions.")
+		if !found {
+			t.Fatalf("%s lacks the normal workflow after the source read", path)
+		}
+		for _, want := range []string{
+			"whole argument", "`help`", "`?`", "`help ?`", "`help !`",
+			"purpose", "arguments", "example", "what it changes",
+			"Stop without running any step",
+		} {
+			if !strings.Contains(help, want) {
+				t.Errorf("%s lacks %q before execution", path, want)
+			}
+		}
+	}
+}
+
 // VALIDATES: The stub's marker is the first line after the frontmatter, and
 // its instruction gives the five orders of AC-9. The stub holds no argument
 // placeholder, even for a source that uses one, because a harness would

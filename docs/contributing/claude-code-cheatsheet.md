@@ -3,6 +3,18 @@
 Ze uses [Claude Code](https://claude.ai/code) for development. These slash commands
 are available inside Claude Code when working in the ze repository.
 
+## Get help without running a skill
+
+Append `help` or `?` to any development skill. For example, `/ze-commit help`
+explains how to select changes and what the skill commits. It creates no
+script and makes no commit. `/ze-status ?` lists the available views without
+checking the working tree.
+
+The agent reads the skill source and explains its purpose, arguments, defaults
+and effects with an example. The entire argument must request help. `help ?`
+and `help !` work, but a path containing `help` remains an ordinary argument.
+<!-- source: internal/le/ai/sync/ai.go -- instructionFor -->
+
 ## Quick Reference
 
 | Command | What it does |
@@ -80,6 +92,7 @@ The command owns the Discord approval gate, the Zeledon voice rules, the gh-page
 ### Session management
 
 ```
+/ze-status help            -- show usage without checking the project; /ze-status ? also works
 /ze-status                 -- current task and next action, or project overview with no active task
 /ze-status full            -- what did this session do or skip?
 /ze-status progress        -- which step of the claimed spec is incomplete?
@@ -118,8 +131,9 @@ loaded, in every tool, with nothing to run.
 Claude Code, Codex, OpenCode and Pi each look for skills in their own directory
 (`.claude/skills/`, `.codex/skills/`, `.agents/skills/`). Those directories are
 generated and git-ignored. Each holds one stub per skill: the skill's name and
-description, and an instruction to read `ai/skills/<name>.md` in full. Never
-edit a stub.
+description, and instructions to read `ai/skills/<name>.md` in full and answer
+help requests before running the skill. Never edit a stub.
+<!-- source: internal/le/ai/sync/ai.go -- stubOf, instructionFor -->
 
 What each tool was seen to do with a stub, on 2026-11-13:
 
