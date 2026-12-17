@@ -128,10 +128,24 @@ func (client *routeViewClient) enqueue(ctx context.Context, task routeViewTask) 
 }
 
 // routeViewNotStarted refuses an operation that reaches a consumer with no
-// running worker: none opened yet, or one that never started.
+// running worker: none opened yet, or one that never started. Its callers (show
+// rib's scan and the configuration requests) hold no line the operator typed.
 func routeViewNotStarted() error {
-	return routeViewRefusal("The system routing-view worker has not started", "Runtime commands require an active consumer", "Retry after the system RIB starts")
+	return routeViewRefusal(routeViewNotStartedProblem, routeViewNotStartedWhy, "Retry after the system RIB starts")
 }
+
+// routeViewNotStartedRetry is the not-started refusal of a command that holds
+// the line the operator typed: retry is that line, which answers once the
+// system RIB starts.
+func routeViewNotStartedRetry(retry string) error {
+	return routeViewRefusal(routeViewNotStartedProblem, routeViewNotStartedWhy, retry)
+}
+
+// The problem and why of every not-started refusal, whatever its fix.
+const (
+	routeViewNotStartedProblem = "The system routing-view worker has not started"
+	routeViewNotStartedWhy     = "Runtime commands require an active consumer"
+)
 
 func (client *routeViewClient) stoppedError() error {
 	if err := client.Failure(); err != nil {

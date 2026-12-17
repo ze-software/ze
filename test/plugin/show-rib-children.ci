@@ -94,13 +94,17 @@ reject=stdout:pattern="found":
 # 4. show rib nexthop: the resolver's rows (the CLI renders the next-hops envelope as its row array), the static route's
 #    gateway with the prefix that depends on it. The gateway 10.255.0.1 is covered only by the blackhole
 #    10.255.0.0/24, and a path that discards traffic resolves no next hop (nhResolver.Resolve), so the row
-#    answers resolved false.
+#    answers resolved false, and writes direct-nh and igp-metric as JSON null, never omitted or zero.
 cmd=foreground:seq=7:exec=ze cli -c "show rib nexthop | json":exit=0
 expect=stdout:pattern=^\[
 expect=stdout:pattern="dependents": ?\[
 expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
 expect=stdout:pattern="resolved": ?false
 reject=stdout:pattern="resolved": ?true
+expect=stdout:pattern="direct-nh": ?null
+expect=stdout:pattern="igp-metric": ?null
+reject=stdout:pattern="direct-nh": ?"
+reject=stdout:pattern="igp-metric": ?[0-9]
 expect=stdout:pattern="203\.0\.113\.0/24"
 reject=stdout:pattern="routes":
 

@@ -619,7 +619,9 @@ up in its own unicast family. `show rib nexthop` answers under `next-hops` one
 row per next hop the resolver tracks: whether it resolves, the directly
 connected next hop and the IGP metric of the way there, and the prefixes that
 depend on it, the rows in address order and the dependents in prefix order,
-so both placements answer alike. Neither child takes the `| limit` keys or
+so both placements answer alike. Every row writes all five keys: a resolved
+next hop writes its `direct-nh` and its `igp-metric`, a metric of zero
+included, and an unresolved one writes both as JSON `null`. Neither child takes the `| limit` keys or
 views of `show rib`, which registers a child boundary.
 
 A consumer that cannot answer refuses both children and never answers an
@@ -628,16 +630,17 @@ and, forked, one still reading a snapshot of the selected table. The forked
 worker publishes its next-hop resolver only once its projection completes a
 snapshot, and a reset withdraws it when it reopens the view, so until the
 replacement snapshot completes both children answer the rebuilding refusal
-(the building refusal during the first snapshot), whose fix is the line the
-operator typed. A forked reader goes only from synchronized to
+(the building refusal during the first snapshot). The not-started, building
+and rebuilding refusals each have as their fix the line the operator typed,
+which answers once the consumer can read its table. A forked reader goes only from synchronized to
 unsynchronized, because a reset replaces it with a new reader, so a child
 checks the reader again after its lookups and refuses an answer a reset
 reached while it looked up the table. The local Loc-RIB has no such state, so
 the internal placement answers as it is. `show rib rpf` judges its family and
 address before it asks the consumer, so a line no lookup can answer is
 refused in every consumer state.
-<!-- source: internal/component/sysrib/show_rib_children.go -- readConsumer, consumerResolver, resolverReadable, routeViewClient.withoutResolver, rpfLookupOf, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop -->
-<!-- source: internal/component/sysrib/route_view_worker_operations.go -- routeViewWorker.reopenOnce -->
+<!-- source: internal/component/sysrib/show_rib_children.go -- readConsumer, consumerResolver, resolverReadable, routeViewClient.withoutResolver, rpfLookupOf, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop, nextHopRowOf -->
+<!-- source: internal/component/sysrib/route_view_worker_operations.go -- routeViewWorker.reopenOnce, routeViewNotStartedRetry -->
 <!-- source: internal/component/sysrib/route_view_worker.go -- routeViewProjectionReader.LPM, routeViewProjectionReader.Synchronized -->
 <!-- source: internal/component/sysrib/register.go -- init, routeViewCommandHandler -->
 

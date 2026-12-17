@@ -37,7 +37,8 @@ type routeViewReadiness interface {
 }
 
 // nexthopLine is the whole show rib nexthop line, which a refusal of a
-// consumer still reading its table offers to run again.
+// consumer that has not started or is still reading its table offers to run
+// again.
 const nexthopLine = "ze " + cmdShowRIBNexthop
 
 // readConsumer answers read over the next-hop resolver of the running
@@ -45,7 +46,8 @@ const nexthopLine = "ze " + cmdShowRIBNexthop
 // Loc-RIB in the placement it runs in: the Loc-RIB itself internal, the
 // selected projection forked. Both children of show rib read it, so neither
 // crosses into another component. retry is the whole line the operator typed,
-// the fix of a refusal of a consumer still reading its table.
+// the fix of a refusal of a consumer that has not started or is still reading
+// its table.
 //
 // A consumer that cannot answer is refused, never read as an empty table, both
 // before read (consumerResolver) and after it: a forked reader is published
@@ -73,7 +75,7 @@ func readConsumer[T any](s *sysRIB, client *routeViewClient, retry string, read 
 // projection a reset left incomplete.
 func consumerResolver(s *sysRIB, client *routeViewClient, retry string) (*nhResolver, error) {
 	if client == nil {
-		return nil, routeViewNotStarted()
+		return nil, routeViewNotStartedRetry(retry)
 	}
 	if err := client.Failure(); err != nil {
 		return nil, err
@@ -116,7 +118,7 @@ func (client *routeViewClient) withoutResolver(retry string) error {
 	worker := client.worker
 	client.mu.Unlock()
 	if worker == nil {
-		return routeViewNotStarted()
+		return routeViewNotStartedRetry(retry)
 	}
 	select {
 	case <-worker.done:
@@ -208,7 +210,8 @@ func rpfLookupOf(args []string) (rpfLookup, error) {
 }
 
 // line is the whole show rib rpf line of the lookup, which a refusal of a
-// consumer still reading its table offers to run again.
+// consumer that has not started or is still reading its table offers to run
+// again.
 func (lookup rpfLookup) line() string {
 	return "ze " + cmdShowRIBRPF + " " + rpfLeafFamily + " " + lookup.family.String() + " " + rpfLeafAddress + " " + lookup.address.String()
 }
@@ -299,13 +302,16 @@ func rpfUnjudged(what string) *opererr.Error {
 
 // nextHopRow is one row of show rib nexthop: a next hop the resolver tracks,
 // whether it resolves, the directly connected next hop it resolves to and the
-// IGP metric of the way there, and the prefixes that depend on it.
+// IGP metric of the way there, and the prefixes that depend on it. Every key
+// is present on every row: an unresolved next hop has no direct next hop and
+// no metric, so it writes both JSON null, and a resolved one writes both, an
+// IGP metric of zero included (the null rule of E-1).
 type nextHopRow struct {
-	NextHop    netip.Addr     `json:"next-hop"`
-	Resolved   bool           `json:"resolved"`
-	DirectNH   netip.Addr     `json:"direct-nh,omitzero"`
-	IGPMetric  uint32         `json:"igp-metric,omitempty"`
-	Dependents []netip.Prefix `json:"dependents"`
+	NextHop    netip.Addr      `json:"next-hop"`
+	Resolved   bool            `json:"resolved"`
+	DirectNH   ribrows.Address `json:"direct-nh"`
+	IGPMetric  *uint32         `json:"igp-metric"`
+	Dependents []netip.Prefix  `json:"dependents"`
 }
 
 // nextHopAnswer is show rib nexthop's answer: its rows under next-hops, the
@@ -322,17 +328,26 @@ func (r *nhResolver) showRIBNexthop() nextHopAnswer {
 	defer r.mu.RUnlock()
 	rows := make([]nextHopRow, 0, len(r.tracking))
 	for nextHop, dependents := range r.tracking {
-		resolved := r.Resolve(nextHop)
-		rows = append(rows, nextHopRow{
-			NextHop:    nextHop,
-			Resolved:   resolved.Resolved,
-			DirectNH:   resolved.DirectNH,
-			IGPMetric:  resolved.Metric,
-			Dependents: slices.SortedFunc(maps.Keys(dependents), comparePrefixes),
-		})
+		rows = append(rows, nextHopRowOf(nextHop, r.Resolve(nextHop),
+			slices.SortedFunc(maps.Keys(dependents), comparePrefixes)))
 	}
 	slices.SortFunc(rows, func(a, b nextHopRow) int { return a.NextHop.Compare(b.NextHop) })
 	return nextHopAnswer{NextHops: rows}
+}
+
+// nextHopRowOf is the row of nextHop as resolved answers it. The direct next
+// hop and the metric are written only for a resolved next hop: Resolve answers
+// zero for both when it cannot resolve, and a zero metric is a real metric.
+func nextHopRowOf(nextHop netip.Addr, resolved ResolvedNH, dependents []netip.Prefix) nextHopRow {
+	row := nextHopRow{NextHop: nextHop, Resolved: resolved.Resolved, Dependents: dependents}
+	// refuse-by-default: guards showRIBNexthop -- an unresolved next hop keeps direct-nh and igp-metric null, never the zeros Resolve answers.
+	if !resolved.Resolved {
+		return row
+	}
+	metric := resolved.Metric
+	row.DirectNH = ribrows.Address(resolved.DirectNH)
+	row.IGPMetric = &metric
+	return row
 }
 
 // comparePrefixes orders prefixes by address, then by length.

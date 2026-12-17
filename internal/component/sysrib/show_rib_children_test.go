@@ -43,10 +43,17 @@ const (
 // the Loc-RIB resolved, as the daemon's feed does.
 func childPlacements(t *testing.T) map[string]igpcost.Reader {
 	t.Helper()
-	projection := projectionFixture(t)
 	cover := projectionEntry(rpfTestCover)
 	cover.Path.NextHop = netip.MustParseAddr(rpfTestGateway)
-	entries := []rpc.RouteViewEntry{cover, projectionEntry(rpfTestConnected)}
+	return childPlacementsOf(t, cover, projectionEntry(rpfTestConnected))
+}
+
+// childPlacementsOf builds the two readers a consumer holds over entries, the
+// selected routes: the Loc-RIB itself and a selected projection that
+// completed one snapshot of them.
+func childPlacementsOf(t *testing.T, entries ...rpc.RouteViewEntry) map[string]igpcost.Reader {
+	t.Helper()
+	projection := projectionFixture(t)
 	local := locrib.NewRIB()
 	for i := range entries {
 		var value selectedProjectionPath
@@ -173,11 +180,17 @@ func TestShowRIBRPFRefusals(t *testing.T) {
 
 	noConsumer := routeViewCommandHandler(context.Background(), newSysRIB(), nil)
 	_, _, err = noConsumer("", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
-	assert.Contains(t, refusalOf(t, err).Problem(), "has not started", "no consumer")
+	notStarted := refusalOf(t, err)
+	assert.Contains(t, notStarted.Problem(), "has not started", "no consumer")
+	assert.Equal(t, "ze show rib rpf family ipv4/unicast address 192.0.2.1", notStarted.Fix(),
+		"no consumer: the fix is the line the operator typed, which answers once the system RIB starts")
 
 	noReader := routeViewCommandHandler(context.Background(), newSysRIB(), &routeViewClient{})
 	_, _, err = noReader("", cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "", nil)
-	assert.Contains(t, refusalOf(t, err).Problem(), "has not started", "a consumer with no reader yet")
+	noWorker := refusalOf(t, err)
+	assert.Contains(t, noWorker.Problem(), "has not started", "a consumer with no reader yet")
+	assert.Equal(t, "ze show rib rpf family ipv4/unicast address 192.0.2.1", noWorker.Fix(),
+		"a consumer with no reader yet: the fix is the line the operator typed")
 
 	failure := errors.New("routing view failed")
 	failed := routeViewCommandHandler(context.Background(), newSysRIB(), &routeViewClient{failure: failure})
@@ -308,6 +321,7 @@ func TestShowRIBChildrenRefuseWhileAResetRebuilds(t *testing.T) {
 
 	notStarted := refusalOf(cmdShowRIBNexthop, run(cmdShowRIBNexthop, nil))
 	assert.Equal(t, "The system routing-view worker has not started", notStarted.Problem())
+	assert.Equal(t, "ze show rib nexthop", notStarted.Fix(), "the fix is the line the operator typed, which answers once the system RIB starts")
 
 	require.NoError(t, client.Start(ctx))
 	awaitRouteViewDoctor(t, ctx, client.health, "")
@@ -371,6 +385,8 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 		assert.Equal(t, rpfTestGateway, rows[0]["next-hop"], placement)
 		assert.Equal(t, true, rows[0]["resolved"], "%s: the connected route reaches %s", placement, rpfTestGateway)
 		assert.Equal(t, []any{"10.0.0.0/24", "10.1.0.0/24"}, rows[0]["dependents"], placement)
+		assert.Equal(t, rpfTestGateway, rows[0]["direct-nh"], "%s: the gateway is on the connected route", placement)
+		assert.Equal(t, float64(7), rows[0]["igp-metric"], "%s: the connected route's metric", placement)
 		assert.Equal(t, "203.0.113.1", rows[1]["next-hop"], placement)
 		assert.Equal(t, false, rows[1]["resolved"], "%s: no route reaches 203.0.113.1", placement)
 	}
@@ -381,6 +397,59 @@ func TestShowRIBNexthopAnswersFromEachPlacement(t *testing.T) {
 	refusal, refused := errors.AsType[*opererr.Error](err)
 	require.True(t, refused, "want an operator refusal, got %v", err)
 	assert.Contains(t, refusal.Problem(), "has not started")
+	assert.Equal(t, "ze show rib nexthop", refusal.Fix(), "the fix is the line the operator typed, which answers once the system RIB starts")
+}
+
+// VALIDATES: spec-show-rib-3-sysrib AC-17 for show rib nexthop: in each
+// placement every row writes all five keys: a resolved next hop its direct
+// next hop and its IGP metric, a real metric of zero included, and an
+// unresolved one direct-nh and igp-metric JSON null; both placements answer
+// the same JSON.
+// PREVENTS: a resolved next hop whose IGP metric is zero losing its
+// igp-metric key, or an unresolved next hop omitting direct-nh and
+// igp-metric, an absence a reader cannot tell from a zero (the null rule of
+// E-1).
+func TestShowRIBNexthopWritesEveryKey(t *testing.T) {
+	connected := projectionEntry(rpfTestConnected)
+	connected.Path.Metric = 0
+	answers := map[string]string{}
+	for placement, reader := range childPlacementsOf(t, connected) {
+		s, run := childHandler(reader)
+		resolver := s.nextHopResolver()
+		require.NotNil(t, resolver, placement)
+		resolver.Track(netip.MustParseAddr(rpfTestGateway), netip.MustParsePrefix("10.0.0.0/24"))
+		resolver.Track(netip.MustParseAddr("203.0.113.1"), netip.MustParsePrefix("10.2.0.0/24"))
+
+		status, data, err := run(cmdShowRIBNexthop, nil)
+		require.NoError(t, err, placement)
+		require.Equal(t, "done", status, placement)
+		answers[placement] = encodedAnswer(t, data)
+
+		var answer map[string][]map[string]any
+		require.NoError(t, json.Unmarshal([]byte(answers[placement]), &answer))
+		rows := answer["next-hops"]
+		require.Len(t, rows, 2, "%s: %s", placement, answers[placement])
+
+		resolved := rows[0]
+		assert.Len(t, resolved, 5, "%s: every key is written: %s", placement, answers[placement])
+		assert.Equal(t, rpfTestGateway, resolved["next-hop"], placement)
+		assert.Equal(t, true, resolved["resolved"], "%s: the connected route reaches %s", placement, rpfTestGateway)
+		assert.Equal(t, rpfTestGateway, resolved["direct-nh"], placement)
+		metric, written := resolved["igp-metric"]
+		assert.True(t, written, "%s: a resolved next hop writes its IGP metric: %s", placement, answers[placement])
+		assert.Equal(t, float64(0), metric, "%s: the connected route's metric is zero", placement)
+
+		unresolved := rows[1]
+		assert.Len(t, unresolved, 5, "%s: every key is written: %s", placement, answers[placement])
+		assert.Equal(t, "203.0.113.1", unresolved["next-hop"], placement)
+		assert.Equal(t, false, unresolved["resolved"], "%s: no route reaches 203.0.113.1", placement)
+		for _, key := range []string{"direct-nh", "igp-metric"} {
+			value, keyWritten := unresolved[key]
+			assert.True(t, keyWritten, "%s: an unresolved next hop writes %s: %s", placement, key, answers[placement])
+			assert.Nil(t, value, "%s: an unresolved next hop writes %s null", placement, key)
+		}
+	}
+	assert.Equal(t, answers["internal"], answers["forked"], "the forked system RIB answers show rib nexthop as the internal one does")
 }
 
 // VALIDATES: spec-show-rib-3-sysrib AC-17 for show rib rpf: through the system
