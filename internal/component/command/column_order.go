@@ -104,7 +104,10 @@ func ResetColumnsForTest() {
 // included: no argument of the parent keeps its metadata. The dispatcher judges
 // the words typed after a command by that command's own path before the pipe
 // chain (judgeCommandTail), so a tail is rewritten into the pipe form or
-// refused and never reaches the parent's handler with its pipes.
+// refused and never reaches the parent's handler with its pipes. Tab after a
+// pipe reads the command part through the same judgment
+// (judgedCompletionLine), so a selector value typed after the parent
+// completes the parent's operations, as its run reads them.
 //
 // A first word that one of the parent's `ze:modifier` groups claims (a group's
 // keyword or a choice group's word, read from the model through

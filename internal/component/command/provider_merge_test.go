@@ -250,6 +250,53 @@ func TestProtocolProviderCompletion(t *testing.T) {
 	}
 }
 
+// TestProtocolProviderCompletionBelowChildBoundary proves Tab reads a line
+// whose command part holds the protocol word as a run of the line reads it, on
+// a command whose child boundary gives every word typed after it an empty
+// floor (RegisterChildBoundary, as the system RIB declares on show rib for its
+// children rpf and nexthop): the one-word spelling completes the selected
+// provider's families, keys and views exactly as its pipe form does, and the
+// child command still inherits none of them.
+//
+// VALIDATES: spec-show-rib-8-isis AC-3 (Tab after `show rib isis | limit
+// family ` offers the provider's families) and spec-show-rib-1-command-providers
+// AC-8, on a command that also has a child boundary.
+// PREVENTS: the child boundary's floor answering the completer for `show rib
+// <p>`, so Tab offers no family, key or view on the one-word spelling.
+func TestProtocolProviderCompletionBelowChildBoundary(t *testing.T) {
+	setUpMergedProviders(t)
+	// setUpMergedProviders emptied the pipe-filter registry; the boundary
+	// reaches the other registries it confines too, so each is emptied for this
+	// test and handed back.
+	for _, empty := range []func() func(){
+		shapeRegistry.emptyForTest, columnRegistry.emptyForTest, tableCellRegistry.emptyForTest,
+		tableColumnLabels.emptyForTest, addressFieldRegistry.emptyForTest, aliasRegistry.emptyForTest,
+	} {
+		t.Cleanup(empty())
+	}
+	// The dispatcher records every command it runs, and the line's reading
+	// resolves the command by that record.
+	require.Nil(t, registerCommandPathFor(testChildOwner, testProviderCommand))
+	RegisterChildBoundary(testProviderCommand)
+	rib := &Node{Name: "rib", WireMethod: "test:show-rib", Children: map[string]*Node{"rpf": {Name: "rpf", WireMethod: "test:rpf"}}}
+	completer := NewTreeCompleter(&Node{Children: map[string]*Node{"show": {Name: "show", Children: map[string]*Node{"rib": rib}}}})
+
+	assert.Equal(t, []string{"ipv4/unicast", "ipv6/unicast"}, providerTabTexts(t, completer, "show rib ospf | limit family "))
+	assert.Equal(t, []string{"ipv6/unicast"}, providerTabTexts(t, completer, "show rib ospf | limit family ipv6"))
+	bgpKeys := []string{"protocol", "family", "longest-match", "peer", "community"}
+	assert.Equal(t, bgpKeys, providerTabTexts(t, completer, "show rib bgp | limit "))
+	assert.Equal(t, bgpKeys, providerTabTexts(t, completer, "show rib | limit protocol bgp | limit "))
+	assert.Equal(t, bgpKeys, providerTabTexts(t, completer, "show rib bgp | limit peer edge1 | limit "))
+
+	bgpViews := providerTabTexts(t, completer, "show rib bgp | ")
+	assert.Contains(t, bgpViews, "received")
+	assert.Contains(t, bgpViews, "best")
+	assert.NotContains(t, bgpViews, "fast-reroute")
+
+	assert.Empty(t, providerTabTexts(t, completer, "show rib rpf | limit "),
+		"the child keeps none of the parent's keys")
+}
+
 // TestProtocolProviderHelp proves the command's help lists its own operations,
 // then each provider's keys and views under its protocol, protocols sorted,
 // and a provider registered later with no edit.

@@ -106,14 +106,22 @@ declarations"): the command's own keys and views with no provider selected,
 those plus the selected provider's when the line selects one (`show rib bgp |
 limit <TAB>` and `show rib | limit protocol bgp | limit <TAB>` alike), and in
 the value position of `| limit family` only the selected provider's supported
-families when it declares some. Tab offers a provider's key or view only on
+families when it declares some. The completer reads the command part as a
+run of the line reads it: the dispatcher's tail judgment (`CanonicalLine`)
+rewrites the one word after the command into its stage first, so `show rib
+isis | limit family <TAB>` completes as `show rib | limit protocol isis |
+limit family <TAB>`. Read as typed, that word sits below the command, where
+the child boundary `show rib` registers for `rpf` and `nexthop`
+(`RegisterChildBoundary`) answers an empty floor, and Tab offered nothing.
+A command part the judgment refuses completes as typed, and its run refuses
+it. Tab offers a provider's key or view only on
 a line that selects that provider, so it never offers one the partition would
 refuse as another protocol's; a line the partition refuses as a whole (two
 protocols, say) selects no provider and completes over the command's own set.
 After the bare command, Tab offers its child commands,
 its views and the values its default selector's kinds enumerate, the
 protocols included. A command no owner opened completes as before.
-<!-- source: internal/component/command/completer.go -- completionOperations, completePipeKeyValue, appendSelectorWords -->
+<!-- source: internal/component/command/completer.go -- judgedCompletionLine, completionOperations, completePipeKeyValue, appendSelectorWords -->
 
 ## What Tab and `?` reveal
 

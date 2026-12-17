@@ -466,6 +466,7 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		if stageErr != nil {
 			return nil, stageErr
 		}
+		commandPart, typed = judgedCompletionLine(commandPart, typed)
 		return completePipeForCommand(commandPart, typed, stage)
 	}
 	if err != nil {
@@ -922,6 +923,38 @@ func commonPrefix(a, b string) string {
 		}
 	}
 	return a[:minLen]
+}
+
+// judgedCompletionLine answers command, the command part of a line being
+// completed after a pipe, and typed, the stages typed before the one being
+// completed (typedPipeStage), as a run of the line reads them: the words typed
+// after the command judged once by the dispatcher's tail judgment
+// (CanonicalLine), so a view word or a default selector's value typed after
+// the command (`show rib isis`) becomes the stage it runs as (`show rib |
+// limit protocol isis`), placed ahead of typed. The completer then reads the
+// declarations of the command's own path. Read as typed, the word is below
+// the command, and a child boundary on the command (RegisterChildBoundary)
+// answers its empty floor there, so Tab offered none of the command's keys,
+// views or values on the one-word spelling.
+//
+// A command part the judgment leaves unchanged, refuses, or names no command
+// this process knows is answered as typed: a run of the line refuses what the
+// judgment refuses, and Tab completes over what the typed path declares.
+func judgedCompletionLine(command, typed string) (string, string) {
+	canonical, err := CanonicalLine(command)
+	if err != nil {
+		return command, typed
+	}
+	_, pipeAt, _, scanErr := ScanInvocation(canonical)
+	if scanErr != nil {
+		return command, typed
+	}
+	if pipeAt < 0 {
+		return command, typed
+	}
+	var chain textbuf.Buffer
+	chain.Str(strings.TrimSpace(canonical[pipeAt+1:])).Str(" |").Str(typed)
+	return strings.TrimSpace(canonical[:pipeAt]), chain.String()
 }
 
 // typedPipeStage answers the text of the pipe stage the operator is typing,
