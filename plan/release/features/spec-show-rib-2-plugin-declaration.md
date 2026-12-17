@@ -332,7 +332,7 @@ This is child 2 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | An authorization entry naming `show rib \| limit protocol bgp` matches, at a word boundary, the typed tokens of `show rib \| limit protocol bgp \| advertised` | `DispatchLine.TypedTokens` carries the chain as pipe tokens for authorization (`dispatch_line.go`; `isAuthorized` comment in `command.go`) | A pipe-stage deny entry never matches; `internal/component/authz` joins Subsystems changed | AC-6 | unvalidated |
+| A-1 | An authorization entry naming `show rib \| limit protocol bgp` matches, at a word boundary, the typed tokens of `show rib \| limit protocol bgp \| advertised` | `DispatchLine.TypedTokens` carries the chain as pipe tokens for authorization (`dispatch_line.go`; `isAuthorized` comment in `command.go`) | A pipe-stage deny entry never matches; `internal/component/authz` joins Subsystems changed | AC-6 | confirmed: `TestProtocolProviderAuthorizedOnCanonicalLine` (`internal/component/plugin/server/protocol_provider_forward_test.go`) denies all four spellings with one entry naming `show rib \| limit protocol <p>`; `test/plugin/show-rib-external-provider.ci` seq 8-10 refuse `noc`'s three spellings through the daemon, and the red walk's break of the authorization input (the line as typed in place of the line as read) turns seq 8 red |
 | A-2 | Child 1's reading of the line places the provider-selecting `\| limit protocol <p>` first among the stages of the line as read (D-4) | Umbrella D-1 (`show rib <p>` and `show rib \| limit protocol <p>` give identical answers and authorization) | A deny entry fails open for `show rib \| limit family ipv4/unicast \| limit protocol bgp` | AC-6 | confirmed: `readDispatchLine` (`internal/component/command/dispatch_line.go`) calls `protocolFirstLine` (`provider_merge.go`) after `judgeDeclaredLimits` and reads the moved line again, so the line as read holds the protocol stage first; `TestProtocolProviderAuthorizedOnCanonicalLine` exercises it through authorization |
 | A-3 | `ForwardToPluginWithPipe` performs no authorization of its own | `command.go`: it looks the command up and routes it | The forwarded call is judged on the hidden RPC's path, and a profile allowing `show rib` is refused | AC-6 | confirmed: `Dispatcher.ForwardToPluginWithPipe` (`internal/component/plugin/server/command.go`) is a `registry.Lookup` then `routeToProcessWithEvents`, and neither body calls an authorizer |
 | A-4 | Child 1 offers a command owner's redirect an owner-keyed registration withdrawn with the owner (as `RegisterPluginCommandDeclarations` records a selector), and its exported validator's redirect-shape check can judge a command's redirect alone | Child 1 C-1 and C-5 (one validator for both transports), its A-3 (child 2 carries the redirect through Stage 1); child 1's Existing Mechanisms `PluginCommandDeclaration` row and AC-1 add the owner-keyed form beside the in-tree `command.RegisterLeftoverRedirect`, recorded by `RegisterPluginCommandDeclarations` and withdrawn by `UnregisterPluginCommandDeclarations` | An external command's redirect has no owner to be withdrawn with, or is judged by a second copy of the shape rule | AC-1, AC-2, AC-3 | confirmed: `RegisterPluginCommandDeclarations` (`internal/component/command/command_scope.go`) runs `ValidateLeftoverRedirect` over every declaration, then records the redirect with `leftoverRedirectRegistry.declareFor(owner, ...)`; `UnregisterPluginCommandDeclarations` withdraws it; `ValidateLeftoverRedirect` (`leftover_redirect.go`) takes one redirect alone |
@@ -558,7 +558,7 @@ None open.
    - Tests: `TestProtocolProviderForwarding`, `TestProtocolProviderEngineSideRPC`, `TestProtocolProviderPluginCommandRPC`, `TestProviderHiddenRPCRefusedWhenTyped`, `TestProtocolProviderAuthorizedOnCanonicalLine`
 4. **Phase: docs** -- the pages of the Documentation Update Checklist.
 5. **Phase: functional proof after child 3 lands** -- `show-rib-external-provider`.
-   - Progress (2026-12-16): done. The fixture plugin (`internal/test/fixture`: `show_rib_provider_fixture.go`, `register_show_rib_provider.go`, `show_rib_provider_fixture_test.go`), the test `test/plugin/show-rib-external-provider.ci` and its paragraph in `docs/functional-tests.md` are written; the main thread ran the evidence the Functional Tests row records (fixture unit tests green, lint clean on the new files, draft PASS, 80 of 80 PASS under load, three-break red walk red at seq 2, 7 and 8 and green restored) and promoted the test to `test/plugin/`. Not yet committed.
+   - Progress (2026-12-16): done. The fixture plugin (`internal/test/fixture`: `show_rib_provider_fixture.go`, `register_show_rib_provider.go`, `show_rib_provider_fixture_test.go`), the test `test/plugin/show-rib-external-provider.ci` and its paragraph in `docs/functional-tests.md` are written; the main thread ran the evidence the Functional Tests row records (fixture unit tests green, lint clean on the new files, draft PASS, 80 of 80 PASS under load, three-break red walk red at seq 2, 7 and 8 and green restored) and promoted the test to `test/plugin/`. Committed in 1b91eb712e.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -655,3 +655,160 @@ None open.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/release/features/spec-show-rib-2-plugin-declaration.md`
+
+## Implementation Summary
+
+### What Was Implemented
+- Phase 1, eac12c86ef: `rpc.ProtocolProviderDecl`, `rpc.ProviderViewDecl`, `rpc.RedirectEntryDecl` and their bounds with `rpc.ValidateRedirectBounds` (`pkg/plugin/rpc/protocol_providers.go`); `DeclareRegistrationInput.ProtocolProviders` and `CommandDecl.LeftoverRedirect` (`types.go`); the message-only judgment `validateLeftoverRedirect` in `ValidateCommandDeclarations` (`command_declarations.go`); the three SDK aliases (`pkg/plugin/sdk/sdk_types.go`); in `ze-plugin-engine.yang`, `list protocol-provider` (keys, views, families, redirect), `list default-selector-choices` and `list leftover-redirect` under `list command`.
+- Phase 2, 85b736de54: the isolated sink entry `protocol-providers` (`stage1_checks.go`) running `validateProtocolProviderDecls` (`stage1_providers.go`: child 1's `command.ValidateProtocolProvider` first, then `providerBoundsRefusal`, `providerArrivalRefusal`, `providerHiddenCommandRefusal`); `registerPluginProtocolProviders` in `onRegistration` after the pipes, unwound on every later arm, withdrawn by the `OnStop` hook and by `releasePluginRegistrations` (`restart.go`); `validateLeftoverRedirectKinds` in the server's `validateCommandDeclarations` (`startup.go`); `command.RedirectEntriesFromDecls`, used by `PluginCommandDeclarationsFromDecls` (`command_scope.go`).
+- Phase 3, b8a75b2fa8: `Dispatcher.forwardToProvider`, `withoutProviderSelection` and `hiddenProviderRefusal` (`provider_forward.go`), called from both routes of `Dispatcher.dispatchLine` (`command.go`) after authorization.
+- Phase 4, 0906d92913: the pages of the Documentation Update Checklist (below).
+- Phase 5, 1b91eb712e: the external SDK fixture `plugin/show-rib-provider` (`internal/test/fixture/show_rib_provider_fixture.go`) and `test/plugin/show-rib-external-provider.ci`.
+
+### Bugs Found/Fixed
+- A gocritic `equalFold` finding in `providerHiddenCommandRefusal`, met by lint in phase 2 and fixed in b8a75b2fa8. The closure's review found no product defect.
+
+### Documentation Updates
+- `docs/architecture/api/process-protocol.md` (the Stage 1 member, its refusals, run-time forwarding), `docs/architecture/plugin/plugin-system.md` ("One table of Stage 1 checks": the `protocol-providers` entry; "One plugin, two ways to reach the bus": the provider row), `docs/architecture/api/commands.md` (the forwarding paragraph, the hidden-command exception, the plugin-owner provider sentence), `docs/architecture/aaa-tacacs.md` and `docs/guide/authorization.md` (authorization on the line as read), `docs/plugin-development/commands.md`, `protocol.md` and `testing.md`, `internal/component/plugin/README.md`, `pkg/plugin/README.md`, `docs/functional-tests.md` (the fixture). Each claim carries a `<!-- source: -->` anchor naming the producer.
+- `./le doc check all` at closure: no finding on any page or source file of this spec; it fails on 17 anchors and one command example elsewhere, all on files this spec did not touch.
+
+### Deviations from Plan
+- `rpc.ProviderViewDecl` is a type the plan did not name: a provider view is declared as a pipe operation without its command and keys, so `PipeDecl` could not carry it; the SDK aliases it beside the two named types.
+- `command.RedirectEntriesFromDecls` is exported, since the server converts a provider's redirect with the same function `PluginCommandDeclarationsFromDecls` uses for a command's.
+- The words `limit` and `protocol` of the selecting stage are copied in `provider_forward.go`, since the command package exports no spelling of them and this spec's `internal/component/command` scope is the conversion alone; the copy names its source (`command.isProtocolStage`) and `TestProviderHiddenRPCRefusedWhenTyped` dispatches the refusal's fix and requires it to select the same provider, so a drift turns it red.
+- An AC-10 (a provider registering before its command's owner reaches Stage 1) was drafted and removed: Thomas rejected it as contrary to the plugin startup design (the main thread's account of his ruling: no plugin starts before every plugin is initialised); it is not reintroduced.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | An AC-10 was drafted to let a provider register before its command's owner reached Stage 1 | By the startup design, as Thomas ruled it (relayed by the main thread), every plugin is initialised before any starts, so the ordering it guarded against does not arise | Thomas rejected it | The criterion and its uncommitted edits were dropped with his permission; the closure read the plugin design pages before judging |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Stage 1 `ProtocolProviders` member, SDK alias and YANG | Done | `pkg/plugin/rpc/types.go` `DeclareRegistrationInput.ProtocolProviders`; `pkg/plugin/sdk/sdk_types.go`; `ze-plugin-engine.yang` `list protocol-provider` | |
+| Judgment in the Stage 1 table | Done | `stage1_checks.go` entry `protocol-providers`; `stage1_providers.go` `validateProtocolProviderDecls` | |
+| Registration into child 1's registry, release with the plugin | Done | `stage1_providers.go` `registerPluginProtocolProviders`; `startup.go` `onRegistration`; `restart.go` `releasePluginRegistrations` | |
+| Leftover-word redirect at Stage 1 on a provider and a command | Done | `ProtocolProviderDecl.Redirect`, `CommandDecl.LeftoverRedirect`; `command_declarations.go` `validateLeftoverRedirect`; `startup.go` `validateLeftoverRedirectKinds`; `command_scope.go` `RedirectEntriesFromDecls` | |
+| Forwarding of a provider-selecting line, builtins first | Done | `provider_forward.go` `Dispatcher.forwardToProvider`; `command.go` `dispatchLine` | |
+| Refusal of a typed hidden RPC | Done | `provider_forward.go` `hiddenProviderRefusal` | |
+| Authorization on the canonical line | Done | `command.go` `dispatchLine` (authorization before forwarding, none after) | Protocol stage first is child 1's `readDispatchLine` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestStage1ProtocolProviderDeclared`, `TestStage1CommandLeftoverRedirect`, `TestPluginCommandDeclarationsCarryRedirect`, `TestShowRIBProviderDeclarationJudged`; `.ci` seq 2-3 | The leftover-word fix from a Stage 1 redirect is proven by composition: these tests pin the registry content exactly, and child 1's `TestLeftoverRedirectRegistered` and `TestProtocolProviderLeftoverRedirect` build the fix from that registry |
+| AC-2 | Done | `TestStage1ProtocolProviderRefusals`, `TestStage1CommandLeftoverRedirect`, `TestValidateCommandDeclarationsLeftoverRedirect` | |
+| AC-3 | Done | `TestProtocolProviderReleasedWithPlugin` | |
+| AC-4 | Done | `TestProtocolProviderForwarding` (in process and forked); `.ci` seq 3-6 | |
+| AC-5 | Done | `TestProviderHiddenRPCRefusedWhenTyped`; `.ci` seq 7 | |
+| AC-6 | Done | `TestProtocolProviderAuthorizedOnCanonicalLine`; `.ci` seq 8-13 | |
+| AC-7 | Done | `TestProtocolProviderEngineSideRPC` | |
+| AC-8 | Done | `TestProtocolProviderPluginCommandRPC` | |
+| AC-9 | Done | `TestEngineModuleDeclaresProviderAndRedirect` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestStage1ProtocolProviderDeclared`, `TestStage1ProtocolProviderRefusals`, `TestProtocolProviderReleasedWithPlugin`, `TestStage1CommandLeftoverRedirect` | Done | `internal/component/plugin/server/protocol_provider_stage1_test.go` | |
+| `TestProtocolProviderForwarding`, `TestProviderHiddenRPCRefusedWhenTyped`, `TestProtocolProviderAuthorizedOnCanonicalLine`, `TestProtocolProviderEngineSideRPC`, `TestProtocolProviderPluginCommandRPC` | Done | `internal/component/plugin/server/protocol_provider_forward_test.go` | |
+| `TestPluginCommandDeclarationsCarryRedirect` | Done | `internal/component/command/selector_choices_test.go` | |
+| `TestEngineModuleDeclaresProviderAndRedirect` | Done | `internal/core/ipc/yang/pipe_keys_schema_test.go` | |
+| `show-rib-external-provider` | Done | `test/plugin/show-rib-external-provider.ci` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| The spec names no file; the change set is the 34 files of eac12c86ef, 85b736de54, b8a75b2fa8, 0906d92913 and 1b91eb712e | Done | Each lies under a directory of Subsystems changed, or is a planned test, fixture or page |
+
+### Audit Summary
+- **Total items:** 9 ACs, 7 task requirements, 12 planned tests
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** three, recorded in Deviations
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| An external plugin declares a provider at Stage 1, judged, registered and released with it | functional + unit | `.ci` seq 2-3: the forked fixture's provider for `fakeredist` answers `show rib fakeredist`, which only a registered provider can; `TestStage1ProtocolProviderRefusals`, `TestProtocolProviderReleasedWithPlugin` |
+| A line selecting a provider reaches its hidden RPC, builtins first, the selecting stage consumed | functional + unit | `.ci` seq 3-6 (`provider-pipe` is `none`, then `limit family ipv4/unicast` alone; bare `show rib` never reaches it); red walk: forwarding disabled turns seq 2 red; `TestProtocolProviderEngineSideRPC`, `TestProtocolProviderPluginCommandRPC` |
+| An operator cannot type a provider's hidden RPC | functional, negative | `.ci` seq 7 exits 1 with the fix `show rib \| limit protocol fakeredist`; red walk: `hiddenProviderRefusal` answering nil turns seq 7 red |
+| Authorization judges the canonical line, the forwarded call never again | functional, negative | `.ci` seq 8-10 refuse `noc`'s three spellings, seq 11-12 allow `show rib` and `show rib \| best`, seq 13 lets `ribonly` reach the provider; red walk: authorization fed the line as typed turns seq 8 red |
+| An external owner's leftover-word redirect, on a provider and on a command | unit | `TestStage1ProtocolProviderDeclared`, `TestStage1CommandLeftoverRedirect` (registry content, in order), with child 1's refusal tests on that registry |
+| The engine module declares the new members with their bounds | unit | `TestEngineModuleDeclaresProviderAndRedirect` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Nothing in scope | Every AC is done; the rejected AC-10 was removed from scope by Thomas, not left undone | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-2-plugin-declaration-bca36fc2-97a1-4da1-9f29-5b36bffc0672.md` |
+| `./le spec review check` | clean: 22 code files, hashes match |
+| Rounds | 1 |
+| Reviewer lenses used | wiring and functional coverage; logic, guards and security (Stage 1 input bounds, authorization, hidden-command exposure); design documents (`./le spec design check`: ready); style pass on every changed Go file; `/ze-review-spec` over AC-1..AC-9, the TDD plan and the Wiring Test table |
+
+Run 1, the closing agent over the combined diff of the five commits: 0 BLOCKER, 0 ISSUE. `./le test weakened check base origin/main` clean; `./le repo check` finds 3 issues, all in files this spec did not touch (`internal/component/firewall/applied_destinations.go`, `internal/plugins/addressgroup/config.go`, `internal/plugins/addressgroup/rir_parse.go`).
+
+NOTEs, recorded and not blocking:
+1. `providerKindRefusal` and `providerHiddenCommandRefusal` (`stage1_providers.go`) echo the provider's command and hidden-command paths unclamped, as child 1's `providerRefusal` does; the existing pipe refusals of `validatePipeDecls` do the same with a pipe's command, and the whole message is bounded by its frame.
+2. The words `limit` and `protocol` copied in `provider_forward.go` (Deviations).
+3. `hiddenProviderRefusal` walks `command.ProtocolProviders()` on each operator line; a plugin's dispatch returns before the walk, and an operator line is no hot path.
+4. `registerPluginProtocolProviders` takes the wire type the table judged, as `registerPluginPipes` does, the split "One table of Stage 1 checks" documents.
+5. AC-1's leftover-word fix is proven by composition, not by the `.ci`, whose fixture declares no redirect.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | - | None: Run 1 found no BLOCKER or ISSUE | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `pkg/plugin/rpc/protocol_providers.go`, `protocol_providers_test.go` | Yes | `ls` at closure |
+| `internal/component/plugin/server/stage1_providers.go`, `provider_forward.go`, `protocol_provider_stage1_test.go`, `protocol_provider_forward_test.go` | Yes | `ls` at closure |
+| `internal/test/fixture/show_rib_provider_fixture.go`, `register_show_rib_provider.go`, `show_rib_provider_fixture_test.go` | Yes | `ls` at closure |
+| `test/plugin/show-rib-external-provider.ci` | Yes | `ls` at closure |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | Stage 1 declaration, refusals, release | Main thread, 2026-12-16: `plugin/server` package green except the foreign `TestBuildTxInputsSplitsOwnedFromReadRoots`; `command` and `command/registrywalk` green |
+| AC-4..AC-6 | Forwarding, hidden-command refusal, canonical authorization | Main thread, 2026-12-16: `show-rib-external-provider` draft PASS, 80 of 80 PASS under load, red walk red at seq 2, 7 and 8 |
+| AC-7, AC-8 | Hidden RPC resolution order | `TestProtocolProviderEngineSideRPC`, `TestProtocolProviderPluginCommandRPC` in the green `plugin/server` run |
+| AC-9 | Engine YANG | `TestEngineModuleDeclaresProviderAndRedirect`, green in phase 1 (eac12c86ef) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib <p> \| ...` with an external provider | `test/plugin/show-rib-external-provider.ci` | Yes: read at closure, seq 2-6 and 13 drive `ze cli -c` over SSH to the forked fixture |
+| A provider's hidden RPC typed by an operator | `test/plugin/show-rib-external-provider.ci` | Yes: seq 7 |
+| External plugin declaring `ProtocolProviders`; engine-side hidden RPC | unit (`TestStage1ProtocolProviderDeclared`, `TestProtocolProviderEngineSideRPC`) | Yes: the Wiring Test table names unit tests for these rows |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestProtocolProviderAuthorizedOnCanonicalLine`; `.ci` seq 8-10 |
+| A-2 | confirmed | `readDispatchLine` calls `protocolFirstLine` (`internal/component/command/provider_merge.go`) |
+| A-3 | confirmed | `Dispatcher.ForwardToPluginWithPipe` calls no authorizer (`command.go`) |
+| A-4 | confirmed | `RegisterPluginCommandDeclarations` runs `ValidateLeftoverRedirect` and records with `declareFor` (`command_scope.go`) |
+| A-5 | confirmed | `forwardToProvider` sets `ctx.pipeOperations` and `validated.WithPipeOperations` (`provider_forward.go`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| API/RPC, plugin SDK (#4, #8) | `process-protocol.md`, `plugin-system.md`, `plugin-development/*.md`, `pkg/plugin/README.md` anchor `stage1_providers.go` and `provider_forward.go` symbols that exist | Yes: `./le doc check all` names none of them |
+| Internal architecture (#12) | `internal/component/plugin/README.md` `server` row states builtins-first forwarding, as `forwardToProvider` does | Yes |
+| Authorization pages | `aaa-tacacs.md`, `guide/authorization.md` state the line as read and no second authorization, as `dispatchLine` and `forwardToProvider` do | Yes |
+| No for #1, #2, #3, #5-#7, #9-#11, #13-#15 | No command, config leaf, plugin, wire format, RFC or metric is added; the `show rib` feature page is children 3 to 9's | Yes |
