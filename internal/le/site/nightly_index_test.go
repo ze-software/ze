@@ -79,7 +79,6 @@ func TestNightlyNextIndex(t *testing.T) {
 		{"dirty live nightly", nightlyLiveVersion("nightly-26.51.43-dirty"), nil, "4"},
 		{"tags not named for the day", "",
 			[]string{"v26.51.45", "26.51.47-rc", "26.51.405", "2026.51.46", "26.51.40"}, "0"},
-		{"version named before day numbering", nightlyLiveVersion("preview-55aa07e19df9-c2cc5e6c4bf2"), nil, "0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			digit, explanation, err := nightlyNextIndex(t, nightlyLiveBuild(t, test.live), test.tags)
@@ -116,6 +115,8 @@ func TestNightlyNextIndexRefuses(t *testing.T) {
 		{"version without its digit", nightlyLiveVersion("nightly-26.51.4"), nil,
 			[]string{"is not a nightly name", nightlyLiveBuildFix}},
 		{"version with a commit", nightlyLiveVersion("nightly-26.51.40-55aa07e19df9"), nil,
+			[]string{"is not a nightly name", nightlyLiveBuildFix}},
+		{"version named before day numbering", nightlyLiveVersion("preview-55aa07e19df9-c2cc5e6c4bf2"), nil,
 			[]string{"is not a nightly name", nightlyLiveBuildFix}},
 		{"not JSON", "<html><body>404 Not Found</body></html>\n", nil,
 			[]string{"is not a readable Ze build.json", nightlyLiveBuildFix}},

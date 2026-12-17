@@ -476,9 +476,8 @@ only when it names the current UTC day, and only tags named exactly
 holds no Ze build: the workflow removes the saved file when the site answers
 404. The command refuses a file whose `version` is not a nightly name
 (`nightly-YY.WW.DR`, optionally followed by `-dirty`), and a day whose builds
-already used `9`: no digit is left, and the next UTC day starts at `0`. The
-`preview-<commit>-<inputs>` version that builds carried before they were
-named for their day holds no digit. A third argument, a date written
+already used `9`: no digit is left, and the next UTC day starts at `0`. A
+third argument, a date written
 `YYYY-MM-DD`, counts that UTC day in place of today.
 
 ```sh
@@ -488,7 +487,7 @@ python3 third_party/unkernel/nightly.py next-index tmp/live-ze.json .
 
 `TestNightlyNextIndex` and `TestNightlyNextIndexRefuses` run it on a fixed
 date against a temporary checkout's tags.
-<!-- source: third_party/unkernel/nightly.py -- next_index, live_nightly_version, build_day, NIGHTLY_VERSION, UNNUMBERED_VERSION -->
+<!-- source: third_party/unkernel/nightly.py -- next_index, live_nightly_version, build_day, NIGHTLY_VERSION -->
 <!-- source: internal/le/site/nightly_index_test.go -- TestNightlyNextIndex, TestNightlyNextIndexRefuses -->
 
 `TestNightlySiteLayout`, `TestNightlyZeRefusesWithoutStrip`,

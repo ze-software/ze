@@ -1434,10 +1434,6 @@ def site_index(site):
 # the digits a day used are the live nightly's, when it was built that day,
 # and the day's release tags.
 NIGHTLY_VERSION = re.compile(r"^nightly-([0-9]{2}\.[0-9]{2}\.[1-7])([0-9])(-dirty)?$")
-# The version the preview producer wrote before builds were named for their
-# day, preview-<commit12>-<inputs12>[-dirty], which the live site held on
-# 2026-12-17: it uses no digit of any day.
-UNNUMBERED_VERSION = re.compile(r"^preview-[0-9a-f]{12}-[0-9a-f]{12}(-dirty)?$")
 DAY_DIGIT_MAX = 9
 DAY_YEAR_MIN = 2000
 DAY_YEAR_MAX = 2099
@@ -1501,15 +1497,14 @@ def next_index(live_build, checkout, date=None):
     version = live_nightly_version(live_build)
     if version is not None:
         named = NIGHTLY_VERSION.match(version)
-        if named:
-            if named.group(1) == day:
-                used[int(named.group(2))] = f"the live nightly {version}"
-        elif not UNNUMBERED_VERSION.match(version):
+        if named is None:
             refuse(
                 f"The version {version!r} in {live_build} is not a nightly name, nightly-YY.WW.DR or nightly-YY.WW.DR-dirty.",
                 LIVE_VERSION_WHY,
                 LIVE_VERSION_FIX,
             )
+        if named.group(1) == day:
+            used[int(named.group(2))] = f"the live nightly {version}"
     listed = git("tag", "--list", f"{day}[1-9]", checkout=checkout)
     if listed.returncode != 0:
         refuse(
