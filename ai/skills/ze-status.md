@@ -1,78 +1,123 @@
 ---
 name: ze-status
-description: Attention view across the project, with specs by bucket, priority and status and a suggested next action. Use when asked what needs attention; /ze-debrief covers only this session.
+description: Catch up on the current task or show what needs attention across Ze. Use full for a session debrief, progress for the first unmet spec step, or project for the whole project. Read-only.
 ---
 
 # Status
 
-Unified attention view across all project concerns. Shows what needs attention, with suggested next actions.
+Report only. Never claim a spec, change files or branches, run tests, clean up
+resources or start the action you recommend.
 
-See also: `/ze-debrief` (deep dive on current session/spec)
+## Choose one view
 
-## Steps
+Read `./le spec current` for this session's claim. Use `$ARGUMENTS` or the
+user's request to select one view. An explicit view always wins.
 
-1. **Selected spec:** Run `./le spec current`. If set, read spec metadata (Status, Phase, Updated).
-2. **Open specs:** Run `./le spec status`. Its declared folders include release fixes, validation, delivery and features, post-release features, engineering and kernel, and proposals (`plan/README.md`). Read priority and dependencies separately from lifecycle status. Present:
+| Request | View |
+|---------|------|
+| `/ze-status` or “catch me up” | Briefing on the claimed spec or the task in this conversation. With neither, show Project. |
+| `/ze-status full` | Full session debrief, including skipped work |
+| `/ze-status progress` | Progress on the claimed spec, stopping at the first unmet step |
+| `/ze-status project` or “what needs attention across Ze?” | Project, even during a task |
 
-| Spec | Bucket | Priority | Status | Updated |
-|------|--------|----------|--------|---------|
-| spec-name | category from inventory | declared priority | declared status | date |
+A spec name or path instead of a view requests a briefing on that spec.
+Never substitute another claim. If several tasks match, ask which one and stop.
+A dirty checkout alone does not identify a task.
 
-2b. **Work in flight:** Run `./le spec wip`. Report the count against the cap and the three stalest. Every rule in `ai/rules/` governs how well ONE spec is executed; the cap is the only thing that limits how many are open at once, so an over-cap count is an attention item in its own right, not background noise.
-3. **Git state:** Run `git status` and `git log --oneline -5`. Summarize:
-   - Current branch
-   - Uncommitted changes (count and key files)
-   - Recent commits (last 5)
-4. **Release categories:** Use the inventory's category counts, not an independent set of directory globs. Show release fixes first, with validation and delivery alongside their prerequisites. Then read the selected spec's **Work Not Done** table and list any row whose owning spec is absent from the inventory.
-5. **Test state:** Check `tmp/ze-verify.log`. If it exists, report its age and whether it shows failures. Never start a verify to refresh it.
-   - Passing: "Tests: PASS (Nh ago)"
-   - Failing: "Tests: FAIL -- [count] failures (Nh ago)"
-   - Missing: "Tests: no run recorded"
-   An old or missing run is not an attention item. An agent runs only the
-   scoped tests for what changed, and never any `./le verify` command: GitHub
-   CI verifies the pushed commit, and a full verification is the release check
-   Thomas starts himself.
-6. **Present the status** using this format:
+## Gather evidence once
 
-```
-## Status
+- For a spec, resolve its exact path with `./le spec status report`. Read the
+  task, status, phase, dependencies, acceptance criteria, review, blockers and
+  **Work Not Done**. If the spec is absent, check its history for a move or closure.
+- For a task view, read the latest handoff if available. For a spec, use
+  `./le spec state latest spec <stem>` with the filename without `.md`.
+  Compare the original request and later corrections with the current tree.
+  A handoff tells you where to look. Distinguish earlier results from evidence
+  for today's revision. Account for unresolved review IDs.
+- Check the branch, `git status --short` and relevant history. For task views,
+  scope `git diff HEAD` to related files and inspect relevant untracked files.
+  Other sessions share this tree. Never attribute their changes to this task.
 
-**Spec:** [selected spec name and status, or "none selected"]
-**Branch:** [branch] | **Uncommitted:** [count] files
-**Tests:** [PASS/FAIL/not run] | **Categories:** [counts from inventory] | **In flight:** [n]/[cap] specs
+## Briefing
 
-### Open Specs
-[table from step 2, or "none"]
+Check whether the problem still exists against the relevant page and the
+code that produces the behavior. If another change solved it or invalidated
+the approach, explain what changed. Reply in four short lines:
 
-### Attention
-[prioritized list of items needing action, each with a suggested command]
-```
+- **Goal:** What the user wanted and why it matters.
+- **Now:** What you can confirm and the decisive evidence.
+- **Remaining:** Blockers, unfinished work or missing proof, or “none”.
+- **Next:** Who takes which single action, or “nothing remains”.
 
-### Attention Items (prioritized)
+## Full session debrief
 
-Generate the attention list by checking these conditions in order:
+Check the session's task list, `git diff --stat` and `git log --oneline -10`.
+With neither a claim nor session context, say so and report only git state. Otherwise
+give the spec, branch and goal, then these sections. Say “none” for empty
+sections. Do not recommend a next action.
 
-| Condition | Attention Item | Suggested Action |
-|-----------|---------------|------------------|
-| Spec with `Status \| done` | "[spec] passed its gate but was never closed -- closure violation" | `/ze-close` (step 6 prepares the two closure commits) |
-| Spec listed by `./le spec status closure list` | "[spec] completed but not closed" | `/ze-close` (step 6 prepares the two closure commits) |
-| `./le spec wip` count over `ZE_SPEC_WIP_CAP` | "N specs in flight (cap M) -- no new spec can be started" | `/ze-close` the stalest in-progress spec (WIP cap is never raised) |
-| Tests failing | "N test failures in last run" | `/ze-debug` |
-| Spec in-progress with uncommitted changes | "Uncommitted work on [spec]" | `/ze-verify` then `/ze-commit` |
-| Spec in skeleton/design status | "[spec] needs design and approval" | `/ze-spec` |
-| Spec blocked | "[spec] blocked on [dependency]" | Check dependency |
-| A **Work Not Done** row naming a spec that is not on disk | "[spec] routes N items at a spec nobody wrote" | Write the spec in the bucket that item belongs to |
-| No spec selected but specs exist | "No spec selected" | `/ze-spec` to resume or create |
+- **Done:** Relevant commits, finished phases and criteria with evidence out of the total.
+- **In progress:** Active tasks, size and key files of uncommitted work.
+- **Remaining:** Unfinished criteria, phases, review findings and blockers.
+- **Work not done:** Each item and its owning spec. Check each destination on disk.
+- **Skipped this session:** Cases, tests, postponed work or scope cuts the table missed.
 
-Only show items that actually apply. If nothing needs attention, say "Nothing pending."
+## Progress
 
-## Rules
+Without a claim, say so, recommend `/ze-spec` and stop. Otherwise check the
+last 20 commits and the history of the spec and affected files. Stop at the
+first unmet stage. Report the recorded status, latest relevant commit, stage,
+counts and exceptions with evidence. End with one action and its reason.
 
-- Do NOT edit anything. Read-only.
-- Do NOT propose a plan or start working. Just report status and suggest commands.
-- Keep it concise -- this is a dashboard, not a narrative.
-- Attention items should be actionable: each one links to the command that resolves it.
+1. **Implementation.** For each acceptance criterion, name the producing file
+   and symbol. Check each planned test by name, each declared subsystem against
+   the change history (file lists in older specs), and each wiring test through
+   its actual entry point. Mark each done, partial or missing from evidence.
+   A renamed test does not satisfy the listed name. Recommend `/ze-implement`
+   for gaps. A checkbox or status field proves nothing.
+2. **Work not done.** Check both directions of the **Work Not Done** tables:
+   this spec's destinations and every other live spec that sends work here.
+   A blank, prose, missing or self-referential destination leaves work unowned.
+   Check the code before recommending a correction. For work already delivered,
+   identify the obsolete row. Otherwise recommend assigning unowned work to a
+   live spec or completing what this spec owes. Never drop scope.
+3. **Review.** Compare the latest review with the last related edit, including
+   uncommitted changes. Check coverage, current file contents and outstanding
+   findings by ID. For a recorded closure review use
+   `./le spec review check spec <stem> file <path>` with each reviewable file.
+   A mention in a commit message cannot prove a clean review. Recommend fixing
+   an open finding first, otherwise `/ze-review` or `/ze-review-spec` as needed.
+4. **Implementation commit.** Check the recorded results of the scoped package
+   and functional tests against the current change. Recommend `/ze-verify` if
+   proof is missing. Confirm the commit includes the code, tests, documentation
+   and completed spec. If closure still needs that commit, recommend `/ze-close`.
+5. **Closure commit.** Confirm the separate removal of the completed spec in
+   history. A move or an untracked deletion is insufficient. Recommend finishing
+   the removal through `/ze-close` if outstanding. If both commits landed,
+   report completion and suggest `/ze-spec` for the next task.
 
-## Done when
+## Project
 
-Done when the `## Status` report from step 6 is presented, with its Attention list or "Nothing pending."
+Use `./le spec status report` for the inventory and category counts. Show the
+claim or “none”, branch, uncommitted file count and key files, and the last
+five commits. Report `./le spec wip report` against the cap and name the three
+stalest specs in flight. Check `tmp/ze-verify.log` if present. Give its age and
+recorded outcome or failure count. Missing, incomplete or old results do not
+establish current failures or success. Never start a verification to refresh it.
+
+Summarize open specs by bucket, priority, status and update date. Separate
+dependencies from priority. Show release fixes first, then validation and
+delivery with their prerequisites. Use counts and list the exceptions.
+
+List only applicable attention items in this order, with a suggested action:
+
+1. Specs marked done or listed by `./le spec status closure list`: `/ze-close`.
+2. Over the work-in-progress cap: finish the oldest eligible work before starting more.
+3. Recorded failures still relevant to this revision: `/ze-debug`.
+4. Uncommitted work on an active spec: `/ze-verify` before `/ze-commit`.
+5. Skeleton or design specs: `/ze-spec` for design and approval.
+6. Blocked specs: name the dependency to check.
+7. A selected spec's unfinished work has no owner in the inventory: identify the missing destination.
+8. No claim but work available: `/ze-spec` to resume a spec.
+
+If nothing needs attention, say “Nothing pending.”

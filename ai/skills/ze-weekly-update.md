@@ -9,7 +9,7 @@ Write the Zeledon weekly update, update the gh-pages site, and post the approved
 
 Use this when Thomas asks for the weekly update, Zeledon update, Discord update, `ze-news` post, or weekly changelog.
 
-See also: `/ze-status` for current work context, `/ze-doc-update` for broader docs sync, `/ze-commit` for preparing a commit after publishing.
+See also: `/ze-status project` for project activity, `/ze-doc-update` for broader docs sync, `/ze-commit` for preparing a commit after publishing.
 
 ## Hard gates
 

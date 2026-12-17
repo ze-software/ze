@@ -46,4 +46,4 @@ Fill the `## Review Gate` section in the spec. Loop until 0 BLOCKER, 0 ISSUE.
 
 See `ai/rules/planning.md` "Spec Closure" for the full two-commit rule and banned patterns.
 
-`/ze-status` flags in-progress specs with clean Review Gates as "completed but not closed."
+`/ze-status project` flags in-progress specs with clean Review Gates as "completed but not closed."

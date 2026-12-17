@@ -19,7 +19,7 @@ the verdict in the spec.
 It is triage. It changes no code, redesigns nothing, and never deletes a spec.
 
 See also: `/ze-audit` (what of a live spec is already built), `/ze-spec`
-(rework a design), `/ze-status` (the attention view that lists stale specs)
+(rework a design), `/ze-status project` (stale specs)
 
 ## Input
 

@@ -7,7 +7,7 @@ are available inside Claude Code when working in the ze repository.
 
 | Command | What it does |
 |---------|-------------|
-| `/ze-status` | What needs my attention? Dashboard with suggested next actions |
+| `/ze-status` | Get a four-line task briefing or, with no active task, a project overview. See Session management for all views. |
 | `/ze-explore <topic>` | Find and read all files related to a topic |
 | `/ze-spec` | Create or resume a spec (design document for a task) |
 | `/ze-design` | Stress-test a design through structured decisions |
@@ -21,9 +21,6 @@ are available inside Claude Code when working in the ze repository.
 | `/ze-review-spec` | Post-implementation: did we build what the spec says? |
 | `/ze-review-docs` | Documentation accuracy, completeness, and quality |
 | `/ze-commit` | Commit the named changes through a scoped commit script from `internal/le/commit.Answer`, run at once; no verification (`/ze-commit-check` adds it) |
-| `/ze-catch-up [spec]` | Get a four-line briefing on a task and the next action, without changing anything |
-| `/ze-debrief` | Summarize the session, including skipped work, without recommending an action |
-| `/ze-progress` | Find the first unmet step of the claimed spec and recommend one action |
 | `/ze-handoff` | Generate a handoff document for the next session |
 | `/ze-rfc` | Generate an implementation summary from an RFC |
 | `/ze-find-alloc` | Scan encoding paths for allocations that should use buffers |
@@ -33,9 +30,7 @@ are available inside Claude Code when working in the ze repository.
 | `/ze-weekly-update` | Draft the Zeledon weekly update, update gh-pages, and post the approved `ze-news` message |
 
 
-<!-- source: ai/skills/ze-catch-up.md -- Catch up on one task -->
-<!-- source: ai/skills/ze-debrief.md -- Debrief -->
-<!-- source: ai/skills/ze-progress.md -- Progress -->
+<!-- source: ai/skills/ze-status.md -- Choose one view -->
 <!-- source: ai/skills/ze-review-deep.md -- Select agents -->
 <!-- source: ai/skills/ze-commit.md -- scoped commit workflow -->
 <!-- source: internal/le/commit/actions.go -- Answer -->
@@ -85,12 +80,17 @@ The command owns the Discord approval gate, the Zeledon voice rules, the gh-page
 ### Session management
 
 ```
-/ze-status                 -- what needs attention across everything?
-/ze-catch-up               -- where did we leave off and what comes next?
-/ze-debrief                -- what did this session do or skip?
-/ze-progress               -- which step of the claimed spec is incomplete?
+/ze-status                 -- current task and next action, or project overview with no active task
+/ze-status full            -- what did this session do or skip?
+/ze-status progress        -- which step of the claimed spec is incomplete?
+/ze-status project         -- what needs attention across Ze, even during a task?
 /ze-handoff                -- prepare state for a new session
 ```
+
+You can also give `/ze-status` a spec name or path for a briefing on that spec.
+All views are read-only. The full debrief reports what happened without
+recommending a next action.
+<!-- source: ai/skills/ze-status.md -- Choose one view, Full session debrief -->
 
 ## Review Family
 
