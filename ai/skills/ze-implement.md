@@ -302,7 +302,12 @@ start").
    every one passes (`ai/rules/pre-release.md`). Then run step 6's targeted set
    once over what the fixes touched, under the same split as step 6: the fix
    agent lists the reruns as owed, and the main thread runs them.
-10. **Repeat steps 7-9** until the review finds zero issues and all tests pass. Five review rounds are the session's to spend. The sixth is Thomas's decision: at the end of the fifth round you stop, say what the loop keeps finding, and ask him whether it runs again, and you never set `owner-authorised <reason>` on your own initiative. Each pass covers LESS than the one before it: round 1 the whole diff, round N+1 only round N's fixes and what they touched. Stop when a pass finds no BLOCKER and no ISSUE inside its own scope (`ai/rules/planning.md`, "Work Phases and the Review Loop"; why a pass ends inside its own scope: `ai/rationale/ze-implement.md`, "Why a round has a scope").
+10. **Repeat steps 7-9** until no BLOCKER or ISSUE remains and the scoped tests
+    pass. Use `ai/skills/ze-review.md`, "Follow findings across rounds", from
+    the first pass. Include IDs, fixes and review evidence in the phase handoff.
+    Follow `ai/rules/planning.md`, "Work Phases and the Review Loop", for scope
+    and round limits. Stop before round six for Thomas's decision (why scope
+    narrows: `ai/rationale/ze-implement.md`, "Why a round has a scope").
 11. **Stop here and hand off to `/ze-close`.** The implementation is done when
     steps 7-9 find nothing, every target is green, AND you have read the whole
     diff yourself, every phase agent's hunks included. Read it here, before the

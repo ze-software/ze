@@ -13,26 +13,12 @@ See also: `/ze-spec` (create a spec from findings), `/ze-design` (stress-test a 
 
 ## Delegation
 
-`ai/rules/planning.md`: the main thread supervises, it does not run this
-phase itself.
-
-- **If you are the main thread:** spawn an agent to run this skill, hand it the
-  spec path and the phase, then stop. Use `subagent_type: ze-read`, which costs
-  about 6k fewer startup tokens per agent than the default
-  (`ai/rules/context-economy.md`). Do not run the steps below inline. You do
-  not need to ask permission first (`ai/META-DECISIONS.md`, "Delegate to subagents").
-  Independent work goes out in ONE message with parallel `Agent` calls.
-- **If you are that agent:** run the steps below. Resolve symbols with the LSP
-  tool if your registry carries it and with `gopls` from Bash if it does not
-  (`ai/rules/context-economy.md`). You cannot ask the user, so when you hit a
-  STOP-and-ask condition, halt and put the question in your report for the main
-  thread to carry.
-- **Either way:** every claim in the report names the function that PRODUCES the
-  behavior, as the file plus the symbol (`ai/rules/evidence.md`). The main
-  thread verifies each one against source before acting; relaying a report
-  unverified is fabrication with an extra hop. Report the conclusion and the
-  evidence that would overturn it, never the search. Under 40 lines
-  (`ai/rules/writing.md`).
+The main thread gives the scope and phase to `ze-read`, sends independent
+briefs together and verifies the returned evidence. It does not run the steps
+inline (`ai/rules/planning.md`). The reader follows `ai/rules/context-economy.md`
+for symbol lookup and returns any blocking question to the main thread.
+Report conclusions and what would disprove them in under 40 lines. Cite the
+producing file and symbol for each claim (`ai/rules/evidence.md`).
 
 ## Steps
 

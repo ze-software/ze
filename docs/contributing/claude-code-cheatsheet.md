@@ -17,11 +17,13 @@ are available inside Claude Code when working in the ze repository.
 | `/ze-verify` | Main thread only: run the scoped tests for what changed, in the main checkout, and report results; it never runs any `./le verify` command |
 | `/ze-debug` | Investigate failing tests with parallel hypotheses |
 | `/ze-review` | Quick single-pass code review of uncommitted changes |
-| `/ze-review-deep` | Multi-agent exhaustive review (9 specialized agents) |
+| `/ze-review-deep` | Multi-agent exhaustive review (up to 11 specialized agents) |
 | `/ze-review-spec` | Post-implementation: did we build what the spec says? |
 | `/ze-review-docs` | Documentation accuracy, completeness, and quality |
 | `/ze-commit` | Commit the named changes through a scoped commit script from `internal/le/commit.Answer`, run at once; no verification (`/ze-commit-check` adds it) |
-| `/ze-debrief` | Summarize current session state |
+| `/ze-catch-up [spec]` | Get a four-line briefing on a task and the next action, without changing anything |
+| `/ze-debrief` | Summarize the session, including skipped work, without recommending an action |
+| `/ze-progress` | Find the first unmet step of the claimed spec and recommend one action |
 | `/ze-handoff` | Generate a handoff document for the next session |
 | `/ze-rfc` | Generate an implementation summary from an RFC |
 | `/ze-find-alloc` | Scan encoding paths for allocations that should use buffers |
@@ -31,6 +33,10 @@ are available inside Claude Code when working in the ze repository.
 | `/ze-weekly-update` | Draft the Zeledon weekly update, update gh-pages, and post the approved `ze-news` message |
 
 
+<!-- source: ai/skills/ze-catch-up.md -- Catch up on one task -->
+<!-- source: ai/skills/ze-debrief.md -- Debrief -->
+<!-- source: ai/skills/ze-progress.md -- Progress -->
+<!-- source: ai/skills/ze-review-deep.md -- Select agents -->
 <!-- source: ai/skills/ze-commit.md -- scoped commit workflow -->
 <!-- source: internal/le/commit/actions.go -- Answer -->
 <!-- source: ai/skills/ze-weekly-update.md -- weekly update drafting, site update, and Discord post workflow -->
@@ -80,7 +86,9 @@ The command owns the Discord approval gate, the Zeledon voice rules, the gh-page
 
 ```
 /ze-status                 -- what needs attention across everything?
-/ze-debrief                -- where am I in the current task?
+/ze-catch-up               -- where did we leave off and what comes next?
+/ze-debrief                -- what did this session do or skip?
+/ze-progress               -- which step of the claimed spec is incomplete?
 /ze-handoff                -- prepare state for a new session
 ```
 
@@ -91,9 +99,15 @@ The four review commands serve different purposes:
 | Command | Scope | Depth | When to use |
 |---------|-------|-------|-------------|
 | `/ze-review` | Uncommitted changes | Single pass, ~2 min | Quick sanity check |
-| `/ze-review-deep` | Uncommitted or branch | 9 parallel agents | Before merge or commit of significant work |
+| `/ze-review-deep` | Uncommitted or branch | Up to 11 parallel agents | Before merge or commit of significant work |
 | `/ze-review-spec` | Selected spec | Spec vs code comparison | After implementing a spec |
 | `/ze-review-docs` | `docs/` directory | Accuracy and completeness | Periodic documentation audit |
+
+A finding keeps its ID across review rounds. For example, if `code-2` reports
+that a reload test is missing, the next reviewer checks whether the new test
+exercises reload. The reviewer reports `code-2` as resolved with evidence or
+keeps it open and explains what the test still misses.
+<!-- source: ai/skills/ze-review.md -- Follow findings across rounds -->
 
 ## Where a Skill Lives
 

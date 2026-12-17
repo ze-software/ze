@@ -11,37 +11,12 @@ See also: `/ze-review` (quick single-pass), `/ze-review-spec` (spec completeness
 
 ## Delegation
 
-`ai/rules/planning.md`: this skill runs in the MAIN THREAD and does its
-own fan-out. Do not wrap the whole skill in a single agent. That buries the
-parallel lenses one level down and costs exactly the independence they exist to
-provide (`ai/rules/planning.md`).
-
-Launch the selected lens agents in ONE message, each with `subagent_type: ze-read`
-on the **development tier** (`ai/META-DECISIONS.md`: review runs on the
-development tier, never on a cheaper tier than development tier, and the spawn
-always names the tier rather than inheriting blindly). Never trade their model
-down for cost; cut their NUMBER instead (`ai/rules/planning.md`). You do not
-need to ask permission to spawn them (`ai/META-DECISIONS.md`, "Delegate to subagents").
-
-The lens agents read and run nothing heavy. `./le test weakened check` is a
-light action and stays theirs. A test rerun, a lint or another heavy gate a
-lens wants goes in its report as an owed command: the exact line, what it
-proves and the result it expects. You run those yourself, one at a time,
-after reading `./le job report` (`/ze-verify` step 1).
-
-The user may optionally specify a scope and/or agent selection:
-- `/ze-review-deep` -- all uncommitted changes, ask which agents to run
-- `/ze-review-deep internal/plugin/` -- path scope
-- `/ze-review-deep for security and logic only` -- run only named agents (skip selection prompt)
-- `/ze-review-deep branch` -- current branch vs main
-
-When the argument contains agent names (e.g., "security", "logic", "concurrency"), run only those agents without prompting. Otherwise, present the agent menu and wait for selection.
-
-## Model Selection
-
-Run every lens on the **development tier** (`ai/META-DECISIONS.md`, "Delegate to
-subagents") unless the user explicitly asks for another tier. Each reviewer must
-have a context independent of the author (`ai/rules/planning.md`).
+The main thread runs this skill and sends all selected reviews together to
+independent `ze-read` agents on the development tier (`ai/META-DECISIONS.md`,
+"Delegate to subagents"). Never delegate the whole skill to one agent.
+Reviewers may run `./le test weakened check`. For heavy checks they return
+`Owed commands` with the exact command, purpose and expected result. The main
+thread schedules those runs per `/ze-verify` step 1.
 
 ## Agent Preamble (`{AGENT_PREAMBLE}`)
 
@@ -66,7 +41,10 @@ Determine what code to review based on the argument:
 - Path: files under that path with changes
 - `branch`: `git diff main...HEAD --name-only`
 
-Read the diff to understand the full changeset. Build a file list.
+Read the diff and build the file list. For follow-ups, use
+`ai/skills/ze-review.md`, "Follow findings across rounds". Include the relevant
+prior IDs and proposed fixes in each brief. Account for all IDs in the combined
+report, even if a reviewer times out or the selected reviewers change.
 
 Then run the deterministic test-relaxation audit and keep its output for the Test Coverage agent (and the final report):
 - `./le test weakened check` (uncommitted), or `./le test weakened check base origin/main` to also cover committed-but-unpushed work. Since this repo commits directly to main, `main` is normally the same commit as HEAD; the tool refuses that base (exit 2) instead of auditing an empty range and reporting clean. Use `main` only from an actual feature branch.
@@ -107,12 +85,10 @@ Enter numbers (e.g., 1,5), "all", or names (e.g., "security, logic"):
 
 ### 3. Launch selected agents
 
-Launch the selected agents simultaneously using the Agent tool. Follow Model Selection above. Each agent gets the file list, diff context, and the Agent Preamble above. Each agent MUST:
+Launch the selected agents simultaneously using the Agent tool. Each agent gets the file list, diff context, and the Agent Preamble above. Each agent MUST:
 - Read the actual changed files (not just the diff)
 - Apply its specific lens exhaustively
 - Return findings in the structured format below
-
-**IMPORTANT:** Launch all selected agents in a SINGLE message with parallel Agent tool calls.
 
 **Fallback:** If an agent times out or fails, note it in the report as "[Agent] -- timed out, not reviewed" rather than blocking the entire review. Proceed with results from agents that completed.
 
@@ -513,13 +489,16 @@ For each remaining finding, classify it as one of:
 
 **PLAUSIBLE is the default.** Do not refute a finding for being "speculative" or "depends on runtime state" when the state is realistic: concurrency races, nil on a rare-but-reachable path (error handler, cold cache, missing optional field), falsy-zero treated as missing, off-by-one on a boundary the code does not exclude, retry storms, partial failures, regex that lost an anchor. Only refute when you can construct the proof from the code itself.
 
-Drop REFUTED findings. Keep CONFIRMED and PLAUSIBLE.
+Keep CONFIRMED and PLAUSIBLE findings. For a REFUTED prior ID, report the evidence for resolution before removing it from the open list.
 
 When under 20 findings remain after dedup, verify each one yourself by reading the relevant code. When 20 or more, spawn a verification agent with the diff, relevant files, and the candidate list.
 
 ### 6. Format report
 
-Format the surviving findings into the report:
+Report prior IDs with status and evidence first. Use stable IDs in the `#`
+column after deduplication. For follow-ups, treat critical and high as BLOCKER,
+medium as ISSUE and low as NOTE. Keep any higher severity required by
+`ai/rules/planning.md`.
 
 ```
 ## Deep Review: [scope description]
@@ -573,24 +552,15 @@ the actual implementation, not rely on documentation or comments. Treat docs
 as potentially stale. Every capability claim in the report must cite a source
 file and line.
 
-**Fresh eyes, and a fresh LENS, on every pass. A fresh full diff only on the
-first.** Round 1 examines the whole diff. This skill is the one an "audit this"
-ask reaches, so it earns three lenses or more there. Later rounds change the
-lens but shrink the scope. Round N+1 covers only round N's fixes and what
-they touched. Re-reading the whole diff every round never stops, because a
-diff of any size always yields something new, and the deep review is where that
-bites hardest. A finding outside the round's scope is still fixed when the goal
-depends on it, when you are unsure whether it does, or when it is one of the
-eight always-in-scope classes: `ai/rules/planning.md`, "Bounding the
-loop", governs, and it is the only place those tests are written.
+Use fresh reviewers and change the lens on later passes. Apply
+`ai/rules/planning.md`, "Work Phases and the Review Loop", for round scope,
+exceptions and limits. Give reviewers the prior findings before they start.
 
 ## Rules
 
 - Do NOT fix anything. Report findings only.
 - Do NOT make any changes to code -- no Edit, Write, or Bash commands that modify files.
-- After presenting the report, ask the user which findings to fix.
 - **Regression test required per fix:** When fixing an issue found by this review, add a test that would have caught the problem during development. The issue exists because a test was missing; the fix is incomplete without one. If a regression test is genuinely impossible (e.g., the finding is a naming convention violation), note why in the fix. Otherwise, no test = not fixed.
-- Each agent runs in the background -- launch all selected agents simultaneously.
 - If an agent finds nothing, that's fine -- report "clean" for that category.
 - If an agent times out, report "timed out" -- do not block the review.
 - False positive filter: discard linter-catchable issues and intentional changes clearly visible in the diff. Discard a finding on unmodified lines ONLY when the goal does not depend on it, and it is not one of the eight always-in-scope classes (`ai/rules/planning.md`, "Work Phases and the Review Loop"). Those classes are never NOTEs. An unqualified unmodified-lines filter deletes exactly what they are. An absence sits on no changed line, so it would discard this skill's own "what DOESN'T exist" lens in full.

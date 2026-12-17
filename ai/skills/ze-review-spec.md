@@ -13,26 +13,12 @@ See also: `/ze-audit` (pre-impl: what already exists?), `/ze-review` (code quali
 
 ## Delegation
 
-`ai/rules/planning.md`: the main thread supervises, it does not run this
-phase itself.
-
-- **If you are the main thread:** spawn an agent to run this skill, hand it the
-  spec path and the phase, then stop. Use `subagent_type: ze-read`, which costs
-  about 6k fewer startup tokens per agent than the default
-  (`ai/rules/context-economy.md`). Do not run the steps below inline. You do
-  not need to ask permission first (`ai/META-DECISIONS.md`, "Delegate to subagents").
-  Independent work goes out in ONE message with parallel `Agent` calls.
-- **If you are that agent:** run the steps below. Resolve symbols with the LSP
-  tool if your registry carries it and with `gopls` from Bash if it does not
-  (`ai/rules/context-economy.md`). You cannot ask the user, so when you hit a
-  STOP-and-ask condition, halt and put the question in your report for the main
-  thread to carry.
-- **Either way:** every claim in the report names the function that PRODUCES the
-  behavior, as the file plus the symbol (`ai/rules/evidence.md`). The main
-  thread verifies each one against source before acting; relaying a report
-  unverified is fabrication with an extra hop. Report the conclusion and the
-  evidence that would overturn it, never the search. Under 40 lines
-  (`ai/rules/writing.md`).
+The main thread gives the scope and phase to `ze-read`, sends independent
+briefs together and verifies the returned evidence. It does not run the steps
+inline (`ai/rules/planning.md`). The reader follows `ai/rules/context-economy.md`
+for symbol lookup and returns any blocking question to the main thread.
+Report conclusions and what would disprove them in under 40 lines. Cite the
+producing file and symbol for each claim (`ai/rules/evidence.md`).
 
 ## Steps
 
@@ -48,18 +34,13 @@ phase itself.
 10. **Task-vs-ACs cross-check (BLOCKING):** Re-read the spec's **Task** description and **Data Flow** section. For every operation the Task promises (e.g., "allows ExaBGP plugins to announce SR-Policy routes," "enables Ze to decode X"), verify there is at least one AC that covers that operation end-to-end. ACs tend to drift toward unit-level checks ("Parse returns correct fields") while the Task describes user-level capabilities ("announce routes"). If the Task promises an operation and no AC covers it, that is a BLOCKER: "spec gap -- Task promises [operation] but no AC covers the end-to-end path."
 11. **Reference comparison (for new features):** If the spec adds a new feature type (NLRI family, plugin, protocol, command category), find the most similar existing feature. Compare registrations, handlers, wiring tests, and functional tests. If the reference has a component that the spec does not mention in ACs, Wiring Tests, or Subsystems changed, that is an ISSUE: "reference [feature] has [component] at [file] -- spec does not require it."
 12. **End-to-end user stories check:** If the spec has an "End-to-End User Stories" section, verify every story has a corresponding functional or wiring test. If the spec lacks this section (older specs), construct the stories from the Task description and check them anyway.
-13. **Report findings** as a numbered list with severity:
+13. **Report findings** using `ai/skills/ze-review.md`, "Follow findings across rounds". Give each new finding a severity:
    - **BLOCKER:** Spec requirement not implemented, test missing, or file not created
    - **ISSUE:** Test name mismatch, documentation gap, or convention violation
    - **NOTE:** Minor observation
 
-## Rules
-
-- Do NOT fix anything. Report findings only.
-- Do NOT review code quality, edge cases, or security -- that is `/ze-review`.
-- After the user reviews your list, they will tell you which to fix.
-- No cap on the NUMBER of passes, a hard bound on each one's SCOPE. Fixes can break spec alignment, so every change earns a fresh pass, over the fixes that changed it: round 1 the whole spec, round N+1 only round N's fixes. Stop when a pass finds no BLOCKER and no ISSUE within its own scope (`ai/rules/planning.md`, "Work Phases and the Review Loop").
-
 ## Done when
 
-Done when the findings are reported as a numbered list with BLOCKER, ISSUE or NOTE on each, and nothing was fixed.
+Report the evidence for each prior ID and each new finding. Leave all files
+unchanged. Use `ai/rules/planning.md`, "Work Phases and the Review Loop", for
+scope and round limits. Leave code quality, edge cases and security to `/ze-review`.

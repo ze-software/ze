@@ -179,14 +179,18 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
    - **Record the machine artifact, not just prose:** `./le spec review record spec <spec> verdict CLEAN rounds <N> file <path> ...`, then `./le spec review check spec <spec> file <path> ...`. `./le commit create` runs that same check on the closure commit and refuses without a fresh, hash-pinned, CLEAN artifact, so a hand-written table alone does not satisfy the gate. A file the commit carries through `hunks <path> <patch-file>` is recorded with the same pair, `hunks <path> <patch-file>` in place of `file <path>`, so the pin covers the content the commit lands (`docs/contributing/committing.md`, "Committing some hunks of a shared file"). Put the artifact path, the check result and the round count in the Review Gate table.
    - `rounds` is required and more than five is refused without `rounds-reason <reason>`. The reason must name the PRODUCT defect a later round found. A false statement in the spec's own closure prose is not one: those are NOTEs, they are fixed in ONE edit, and they never earn another round (`ai/rules/planning.md`, "Work Phases and the Review Loop"). A round whose findings are all record defects is the last round.
    - **More than five passes is THOMAS'S decision.** A sixth round is also refused without `owner-authorised <reason>` (owner ruling 2026-08-17). Both tolls are owed past the cap, and neither substitutes for the other. You MUST NOT set that keyword on your own initiative. At the cap you stop, report what the loop keeps finding, and ask him whether it runs another pass.
-   - Record every BLOCKER/ISSUE under `### Findings fixed` (Severity / Finding / Location / Fixed by). NOTEs do not block: record and proceed.
+   - Use `ai/skills/ze-review.md`, "Follow findings across rounds", for both
+     reviews. Carry the IDs and evidence into each `### Run 2+` block. Keep
+     open findings there until independently resolved. Use the same `#` in
+     `### Findings fixed` for each resolved BLOCKER or ISSUE. Include the
+     last report in any handoff, even if the round stopped early.
    - Fix every BLOCKER and ISSUE (anything above NOTE) per `ai/rules/completion.md`. Write the root cause traced to the producing function. Take the `[source]` fix and record it under `### Fixes applied`. NOTE-only findings do not block -- record them and proceed.
    - List as owed the reruns of only what the fixes touched: the scoped package
      test of each package a fix changed, its changed-code lint, and the
      functional test of each behavior it changed. The main thread runs them,
      and a red comes back to you as a finding of the next round.
    - Re-run `/ze-review`; add a `### Run 2+` block. Loop until a run reports 0 BLOCKER and 0 ISSUE, within the five rounds that the `rounds` bullet and the "More than five passes" bullet of this step bound. If the same finding survives 3 fix attempts (3-Fix Rule, `ai/rules/completion.md`), STOP and ask the user.
-   - Paste the final clean run into the Review Gate section. The gate is satisfied only when the last run shows 0 BLOCKER, 0 ISSUE.
+   - Paste the final clean run and its resolutions into the Review Gate section.
 6. **Close spec and commit (BLOCKING -- do ALL of this BEFORE the commit lines are handed back and run):**
    Precondition: the spec's **Review Gate** section (step 5) shows a final `/ze-review` run with
    0 BLOCKER and 0 ISSUE. Do not write the commit lines until it does.

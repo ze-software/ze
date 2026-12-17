@@ -13,31 +13,17 @@ See also: `/ze-review-deep` (exhaustive multi-agent review), `/ze-review-spec` (
 
 ## Delegation
 
-`ai/rules/planning.md`: the main thread supervises, it does not run this
-phase itself.
+The main thread gives the scope and phase to `ze-read`, sends independent
+briefs together and verifies the returned evidence. It does not run the steps
+inline (`ai/rules/planning.md`). The reader follows `ai/rules/context-economy.md`
+for symbol lookup and returns any blocking question to the main thread.
+Report conclusions and what would disprove them in under 40 lines. Cite the
+producing file and symbol for each claim (`ai/rules/evidence.md`).
 
-- **If you are the main thread:** spawn an agent to run this skill, hand it the
-  spec path and the phase, then stop. Use `subagent_type: ze-read`, which costs
-  about 6k fewer startup tokens per agent than the default
-  (`ai/rules/context-economy.md`). Do not run the steps below inline. You do
-  not need to ask permission first (`ai/META-DECISIONS.md`, "Delegate to subagents").
-  Independent work goes out in ONE message with parallel `Agent` calls.
-- **Write the diff to a file ONCE and hand every reviewer its path** (why:
-  `ai/rationale/ze-review.md`, "One diff file for every reviewer"). Put the diff under
-  `$(./le session scratch ensure)` and name the path in the prompt.
-  **This replaces the DISCOVERY, never the verification.** A finding still names
-  the producing function, read from source (`ai/rules/evidence.md`).
-- **If you are that agent:** run the steps below. Resolve symbols with the LSP
-  tool if your registry carries it and with `gopls` from Bash if it does not
-  (`ai/rules/context-economy.md`). You cannot ask the user, so when you hit a
-  STOP-and-ask condition, halt and put the question in your report for the main
-  thread to carry.
-- **Either way:** every claim in the report names the function that PRODUCES the
-  behavior, as the file plus the symbol (`ai/rules/evidence.md`). The main
-  thread verifies each one against source before acting; relaying a report
-  unverified is fabrication with an extra hop. Report the conclusion and the
-  evidence that would overturn it, never the search. Under 40 lines
-  (`ai/rules/writing.md`).
+The main thread saves one diff under `$(./le session scratch ensure)` and
+passes its path to every reviewer. It identifies the changes. Verify each
+finding in the source (`ai/rationale/ze-review.md`, "One diff file for every reviewer").
+
 - **Read the per-spec state file first.** When a spec is claimed, run
   `./le spec state latest spec <spec-stem>` and read the reported file.
   It carries each implementation phase's handoff: files changed with a digest,
@@ -59,7 +45,8 @@ phase itself.
   - a security or authorization surface
   - a test that pins any of the above
 
-  One lens covers everything else. The count is not padding where it applies
+  Use at least two lenses otherwise (`ai/rules/planning.md`).
+  The count is not padding where it applies
   (`ai/rationale/ze-review.md`, "Three lenses where they apply"). The artifact is required for every
   closure commit carrying code, whichever count you run
   (`commit.reviewGateProblems`, `internal/le/commit/review.go`). This scales the
@@ -289,7 +276,7 @@ phase itself.
 
     **Skip this step** if the diff has no protocol code (pure config, CLI, web, docs).
 
-22. **Report findings** as a numbered list with severity:
+22. **Report findings** by ID and severity ("Follow findings across rounds" below):
     - **BLOCKER:** Bug that will cause incorrect behavior, crash, or security vulnerability
     - **ISSUE:** Logic error, performance problem on hot path, missing test, edge case not handled
     - **NOTE:** Suggestion or minor observation
@@ -372,27 +359,39 @@ spawn parallel agents to read each one.
 each round beats re-running one lens: logic and security on one pass,
 performance and completeness on the next.
 
-**Later rounds shrink, they do not repeat.** Round N+1 examines only the fixes
-round N made and what those fixes touched (why: `ai/rationale/ze-review.md`,
-"Why later rounds shrink"). A finding
-outside the round's scope is still fixed when the goal this work exists to
-achieve depends on it, when you are unsure whether it does, when it is small
-(the spec's scope is widened to carry it), or when it belongs
-to the always-in-scope classes. What those classes are, what happens to
-everything else, and why none of it is parking are settled in ONE place:
-`ai/rules/planning.md` "Work Phases and the Review Loop". Do not restate the list or
-the tests here (why: `ai/rationale/ze-review.md`, "Why the always-in-scope list
-is not restated").
+Follow `ai/rules/planning.md`, "Work Phases and the Review Loop", for scope,
+exceptions and round limits (why: `ai/rationale/ze-review.md`,
+"Why later rounds shrink" and `ai/rationale/ze-review.md`,
+"Why the always-in-scope list is not restated").
+
+## Follow findings across rounds
+
+1. Give each finding a stable ID in the existing `#` column or numbered report.
+   Use a distinct prefix per review, such as `code-2`, `spec-1`, `deep-3` or
+   `phase-2-1`. Keep the same ID if a finding moves, changes severity or recurs.
+   Append new numbers. When merging duplicates, retain the other IDs as aliases.
+2. Before the next pass, the main thread gives the independent reviewer the
+   prior report, each proposed fix or rebuttal, and the changes since that pass.
+   Use the existing phase handoff or Review Gate for a spec, and the prior
+   conversation for a standalone review. If the prior report is missing, say
+   what is unverified. Do not infer a clean result from its absence.
+3. Recheck every outstanding ID against the current producer, its affected
+   callers and the relevant test or output. Report `resolved` with the proof
+   that the failure is fixed or impossible, or `open` with the remaining failure
+   or missing evidence. Reopen a recurrence under its old ID. A fix author's
+   assertion or a finding omitted from the next report cannot resolve it.
+4. List new findings separately. A clean verdict needs every earlier BLOCKER
+   and ISSUE accounted for and none open, as well as a clean current pass.
+   Record NOTEs without starting a round for them. Reviewers report only;
+   the agent responsible for the spec records the results.
 
 ## Rules
 
 - Do NOT fix anything. Report findings only.
 - Do NOT check spec completeness -- that is `/ze-review-spec`.
-- After the user reviews your list, they will tell you which to fix.
 - **Regression test required per fix:** When fixing an issue found by this review, add a test that would have caught the problem during development (why: `ai/rationale/ze-review.md`, "A regression test per fix"). If a regression test is genuinely impossible (e.g., the finding is a naming convention violation), note why in the fix. Otherwise, no test = not fixed.
-- The diff's SIZE caps no review pass, and each pass has a hard bound on its SCOPE. Run a fresh pass whenever the code has changed since the last one, over the fixes that changed it. Stop when a pass finds nothing within its own scope. "I already reviewed this" is not a reason to stop. "A full re-read of the whole diff found something unrelated" is not a reason to continue (`ai/rules/planning.md`, "Work Phases and the Review Loop").
-- **What the passes FIND does bound them.** A false statement in the spec's own closure record is a NOTE and never re-opens a round, and a round whose findings are all record defects is the last round. `./le spec review record` takes `rounds <N>` and refuses more than five without `rounds-reason <reason>` naming the PRODUCT defect a later round found. Past five it also refuses without `owner-authorised <reason>`. A sixth pass is Thomas's decision, so you stop at the cap and ask him. You never set that keyword yourself (owner ruling 2026-08-17, `ai/rules/planning.md`, "Work Phases and the Review Loop").
 
 ## Done when
 
-Done when the findings are reported as a numbered list with BLOCKER, ISSUE or NOTE on each, and nothing was fixed.
+Report the status and evidence for prior IDs and the severity of each new
+finding. Leave all files unchanged.
