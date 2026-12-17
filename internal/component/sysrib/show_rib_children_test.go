@@ -9,7 +9,10 @@ import (
 	"errors"
 	"net/netip"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -183,7 +186,158 @@ func TestShowRIBRPFRefusals(t *testing.T) {
 
 	_, rebuilding := childHandler(&routeViewProjectionReader{projection: projectionFixture(t)})
 	_, _, err = rebuilding(cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"))
-	assert.Contains(t, refusalOf(t, err).Problem(), "rebuilding", "an incomplete forked projection")
+	incomplete := refusalOf(t, err)
+	assert.Contains(t, incomplete.Problem(), "rebuilding", "an incomplete forked projection")
+	assert.Equal(t, "ze show rib rpf family ipv4/unicast address 192.0.2.1", incomplete.Fix(),
+		"the fix is the line the operator typed, which answers once the snapshot completes")
+}
+
+// resetDuringLookup is a forked reader that a reset reaches between the
+// lookups a command makes and the command's answer: each LPM answers from the
+// table as it stands, then a reset page lands under the reader's write lock,
+// as the worker's publication takes it.
+type resetDuringLookup struct {
+	*routeViewProjectionReader
+	t *testing.T
+}
+
+func (reader resetDuringLookup) LPM(fam family.Family, addr netip.Addr) (locrib.Path, netip.Prefix, bool) {
+	path, prefix, found := reader.routeViewProjectionReader.LPM(fam, addr)
+	reader.mu.Lock()
+	_, err := reader.projection.Apply(projectionPage(reader.projection.Cursor(), rpc.RouteViewPhaseReset, false))
+	reader.mu.Unlock()
+	require.NoError(reader.t, err)
+	return path, prefix, found
+}
+
+// VALIDATES: spec-show-rib-3-sysrib AC-17: a forked projection that was
+// synchronized when show rib rpf or show rib nexthop checked it, and that a
+// reset discarded while the command looked it up, is refused with the
+// rebuilding refusal and the line the operator typed, never answered from the
+// lookups it made.
+// PREVENTS: a reset landing between the readiness check and the lookup
+// answering found false or resolved false, a silently wrong answer
+// (readConsumer's check after the read).
+func TestShowRIBChildrenRefuseAResetDuringTheLookup(t *testing.T) {
+	for _, check := range []struct {
+		command string
+		args    []string
+		fix     string
+	}{
+		{cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "ze show rib rpf family ipv4/unicast address 192.0.2.1"},
+		{cmdShowRIBNexthop, nil, "ze show rib nexthop"},
+	} {
+		forked, projected := childPlacements(t)["forked"].(*routeViewProjectionReader)
+		require.True(t, projected, "the forked placement reads the selected projection")
+		require.True(t, forked.Synchronized(), "%s: the projection is complete when the command checks it", check.command)
+		s, run := childHandler(resetDuringLookup{routeViewProjectionReader: forked, t: t})
+		s.nextHopResolver().Track(netip.MustParseAddr(rpfTestGateway), netip.MustParsePrefix("10.0.0.0/24"))
+
+		status, data, err := run(check.command, check.args)
+		refusal, refused := errors.AsType[*opererr.Error](err)
+		require.True(t, refused, "%s: want an operator refusal, got %v answering %s", check.command, err, encodedAnswer(t, data))
+		assert.False(t, forked.Synchronized(), "%s: the lookup met the reset", check.command)
+		assert.Equal(t, "error", status, check.command)
+		assert.Equal(t, "", data, "%s: a refusal writes no answer", check.command)
+		assert.Equal(t, "The system routing view is rebuilding its selected table", refusal.Problem(), check.command)
+		assert.Equal(t, check.fix, refusal.Fix(), check.command)
+	}
+}
+
+// VALIDATES: spec-show-rib-3-sysrib AC-17 through the forked worker's own
+// reopen: before the worker starts, show rib nexthop is refused with the
+// not-started refusal; after a reset reopened the view, which withdraws the
+// next-hop resolver until the replacement snapshot completes, show rib nexthop
+// and show rib rpf are refused with the rebuilding refusal and the line the
+// operator typed; once the replacement completes, both answer.
+// PREVENTS: a worker that runs and rebuilds its table answering that it has
+// not started (routeViewClient.withoutResolver).
+func TestShowRIBChildrenRefuseWhileAResetRebuilds(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	var opens atomic.Int32
+	replacementRead := make(chan struct{})
+	var firstReplacementRead sync.Once
+	feed := runtimeFeedOverride(t, ctx, func(request *rpc.Request) (any, bool, error) {
+		switch request.Method {
+		case rpc.MethodRouteViewOpen:
+			if opens.Add(1) == 1 {
+				return nil, false, nil
+			}
+			return rpc.RouteViewOpenOutput{Session: "replacement", Epoch: "daemon", Snapshot: "replacement-snapshot"}, true, nil
+		case rpc.MethodRouteViewClose:
+			var input rpc.RouteViewCloseInput
+			if err := json.Unmarshal(request.Params, &input); err != nil {
+				return nil, true, err
+			}
+			return rpc.RouteViewCloseOutput(input), true, nil
+		case rpc.MethodRouteViewDistances:
+			var input rpc.RouteViewDistancesInput
+			if err := json.Unmarshal(request.Params, &input); err != nil {
+				return nil, true, err
+			}
+			return rpc.RouteViewDistancesOutput{Session: input.Session, Operation: input.Operation}, true, nil
+		case rpc.MethodRouteViewRead:
+			var input rpc.RouteViewReadInput
+			if err := json.Unmarshal(request.Params, &input); err != nil {
+				return nil, true, err
+			}
+			// The worker reads the replacement session only once reopenOnce
+			// has withdrawn the resolver and configured the new view; the feed
+			// then holds the read until the test sends the replacement snapshot.
+			if input.Session == "replacement" {
+				firstReplacementRead.Do(func() { close(replacementRead) })
+			}
+		}
+		return nil, false, nil
+	})
+	feed.pages <- runtimeSnapshot(1, true)
+	client := openRuntimeFeedClient(t, ctx, feed)
+	defer closeRuntimeFeedClient(t, ctx, client)
+	handler := routeViewCommandHandler(ctx, client.rib, client)
+	run := func(command string, args []string) error {
+		_, _, err := handler("", command, args, "", nil)
+		return err
+	}
+	refusalOf := func(command string, err error) *opererr.Error {
+		t.Helper()
+		refusal, refused := errors.AsType[*opererr.Error](err)
+		require.True(t, refused, "%s: want an operator refusal, got %v", command, err)
+		return refusal
+	}
+
+	notStarted := refusalOf(cmdShowRIBNexthop, run(cmdShowRIBNexthop, nil))
+	assert.Equal(t, "The system routing-view worker has not started", notStarted.Problem())
+
+	require.NoError(t, client.Start(ctx))
+	awaitRouteViewDoctor(t, ctx, client.health, "")
+	require.NoError(t, run(cmdShowRIBNexthop, nil), "the completed initial snapshot answers")
+
+	feed.pages <- rpc.RouteViewReadOutput{Session: "runtime-owner", Epoch: "daemon", Cursor: 1, Phase: rpc.RouteViewPhaseReset}
+	select {
+	case <-replacementRead:
+	case <-ctx.Done():
+		t.Fatalf("the reset never reopened the view: %v", client.Failure())
+	}
+	require.Nil(t, client.rib.nextHopResolver(), "the reopen withdrew the resolver until the replacement snapshot completes")
+	for _, check := range []struct {
+		command string
+		args    []string
+		fix     string
+	}{
+		{cmdShowRIBNexthop, nil, "ze show rib nexthop"},
+		{cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1"), "ze show rib rpf family ipv4/unicast address 192.0.2.1"},
+	} {
+		refusal := refusalOf(check.command, run(check.command, check.args))
+		assert.Equal(t, "The system routing view is rebuilding its selected table", refusal.Problem(), check.command)
+		assert.Equal(t, "A reset discarded the table this command reads, and the replacement snapshot has not completed", refusal.Why(), check.command)
+		assert.Equal(t, check.fix, refusal.Fix(), check.command)
+	}
+
+	feed.pages <- rpc.RouteViewReadOutput{Session: "replacement", Epoch: "daemon", Snapshot: "replacement-snapshot", Cursor: 1, Phase: rpc.RouteViewPhaseSnapshot, Complete: true}
+	awaitRouteViewDoctor(t, ctx, client.health, "")
+	require.NoError(t, run(cmdShowRIBNexthop, nil), "the completed replacement snapshot answers show rib nexthop")
+	require.NoError(t, run(cmdShowRIBRPF, rpfWords("ipv4/unicast", "192.0.2.1")), "the completed replacement snapshot answers show rib rpf")
 }
 
 // VALIDATES: spec-show-rib-3-sysrib AC-7 and AC-9 for show rib nexthop: in
@@ -304,7 +458,7 @@ func TestShowRIBNexthopRefusesProjectionAResetLeftIncomplete(t *testing.T) {
 	assert.Equal(t, "", data, "a refusal writes no table")
 	assert.Equal(t, "The system routing view is rebuilding its selected table", refusal.Problem())
 	assert.Equal(t, "A reset discarded the table this command reads, and the replacement snapshot has not completed", refusal.Why())
-	assert.Equal(t, "Retry the command after the system RIB completes its snapshot", refusal.Fix())
+	assert.Equal(t, "ze show rib nexthop", refusal.Fix(), "the fix is the line the operator typed, which answers once the snapshot completes")
 }
 
 // VALIDATES: spec-show-rib-3-sysrib AC-6 and AC-7: the system RIB test binary

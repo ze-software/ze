@@ -257,21 +257,23 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 			}
 			return cmdDone, data, nil
 		case cmdShowRIBRPF:
-			resolver, err := consumerResolver(s, client)
+			lookup, err := rpfLookupOf(args)
 			if err != nil {
 				return cmdError, "", err
 			}
-			data, err := showRIBRPF(resolver.rib, args)
+			data, err := readConsumer(s, client, lookup.line(), func(resolver *nhResolver) *rpfAnswer {
+				return showRIBRPF(resolver.rib, lookup)
+			})
 			if err != nil {
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
 		case cmdShowRIBNexthop:
-			resolver, err := consumerResolver(s, client)
+			data, err := readConsumer(s, client, nexthopLine, (*nhResolver).showRIBNexthop)
 			if err != nil {
 				return cmdError, "", err
 			}
-			return cmdDone, resolver.showRIBNexthop(), nil
+			return cmdDone, data, nil
 		default:
 			return cmdError, "", opererr.New("Unknown system routing command: "+command,
 				"The system RIB serves show rib, show rib rpf and show rib nexthop",

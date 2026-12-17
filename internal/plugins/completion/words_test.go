@@ -284,14 +284,23 @@ func TestWordsPipeOperatorsFiltered(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d", code)
 	}
 
-	// Each record is `<candidate>\t<summary>`, and a candidate is judged whole:
-	// a command whose name ends in an operator's name (`nexthop-table`) is no
-	// pipe operator.
+	// Each record is `<candidate>\t<summary>`, and a candidate is judged whole.
+	// `log` and `status` are pipe operators and also `show` children (`show
+	// log`, `show status`): writeWords drops a suggestion by its type, never by
+	// its name, so each of those children is offered once, as a command, and
+	// no operator is offered.
 	pipes := []string{"match", "count", "table", "no-more"}
+	offered := map[string]int{}
 	for record := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
 		candidate, _, _ := strings.Cut(record, "\t")
+		offered[candidate]++
 		if slices.Contains(pipes, candidate) {
 			t.Errorf("words output should not contain pipe operator %q: record %q", candidate, record)
+		}
+	}
+	for _, child := range []string{"log", "status"} {
+		if offered[child] != 1 {
+			t.Errorf("the show child %q, named like a pipe operator, is offered %d times, want once", child, offered[child])
 		}
 	}
 }

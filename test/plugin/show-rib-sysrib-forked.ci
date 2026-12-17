@@ -213,13 +213,16 @@ expect=stdout:pattern="metric": ?null
 
 # 11. show rib nexthop, once the resolver tracks the static route's gateway:
 #     its rows (the CLI renders the next-hops envelope as its row array), the gateway with the prefix that depends on it.
+#     The Loc-RIB holds only the five configured prefixes (step 1), none of which covers 10.255.0.1 or
+#     10.255.0.2, so the resolver's lookup misses and every row answers resolved false (nhResolver.Resolve).
 cmd=foreground:seq=17:exec=le test fixture daemon/await-answer-all "show rib nexthop | json" 10.255.0.1 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=18:exec=ze cli -c "show rib nexthop | json":exit=0
 expect=stdout:pattern=^\[
 expect=stdout:pattern="dependents": ?\[
 expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
-expect=stdout:pattern="resolved": ?(true|false)
+expect=stdout:pattern="resolved": ?false
+reject=stdout:pattern="resolved": ?true
 expect=stdout:pattern="203\.0\.113\.0/24"
 reject=stdout:pattern="routes":
 cmd=stop:seq=19:name=daemon:signal=term

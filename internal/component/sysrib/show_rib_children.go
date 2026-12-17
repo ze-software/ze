@@ -36,15 +36,42 @@ type routeViewReadiness interface {
 	Synchronized() bool
 }
 
-// consumerResolver answers the next-hop resolver of the running consumer. Its
-// reader is the consumer's own view of the daemon Loc-RIB in the placement it
-// runs in: the Loc-RIB itself internal, the selected projection forked. Both
-// children of show rib read it, so neither crosses into another component.
+// nexthopLine is the whole show rib nexthop line, which a refusal of a
+// consumer still reading its table offers to run again.
+const nexthopLine = "ze " + cmdShowRIBNexthop
+
+// readConsumer answers read over the next-hop resolver of the running
+// consumer. The resolver's reader is the consumer's own view of the daemon
+// Loc-RIB in the placement it runs in: the Loc-RIB itself internal, the
+// selected projection forked. Both children of show rib read it, so neither
+// crosses into another component. retry is the whole line the operator typed,
+// the fix of a refusal of a consumer still reading its table.
 //
-// A consumer that cannot answer is refused, never read as an empty table: one
-// that never started or holds no reader yet, one that failed, and a forked one
-// whose projection a reset left incomplete.
-func consumerResolver(s *sysRIB, client *routeViewClient) (*nhResolver, error) {
+// A consumer that cannot answer is refused, never read as an empty table, both
+// before read (consumerResolver) and after it: a forked reader is published
+// synchronized, and a reset replaces it with a new reader rather than
+// synchronizing it again, so it only goes from synchronized to unsynchronized.
+// A reader still synchronized after read was synchronized for the whole read.
+// One that lapsed may have answered read from a table the reset discarded, a
+// miss or an unresolved next hop the replacement snapshot would not give.
+func readConsumer[T any](s *sysRIB, client *routeViewClient, retry string, read func(*nhResolver) T) (T, error) {
+	var refused T
+	resolver, err := consumerResolver(s, client, retry)
+	if err != nil {
+		return refused, err
+	}
+	answer := read(resolver)
+	if err := resolverReadable(resolver, retry); err != nil {
+		return refused, err
+	}
+	return answer, nil
+}
+
+// consumerResolver answers the next-hop resolver of the running consumer, or
+// refuses a consumer that cannot answer: one with no client, one that failed,
+// one that holds no resolver (withoutResolver), and a forked one whose
+// projection a reset left incomplete.
+func consumerResolver(s *sysRIB, client *routeViewClient, retry string) (*nhResolver, error) {
 	if client == nil {
 		return nil, routeViewNotStarted()
 	}
@@ -53,19 +80,85 @@ func consumerResolver(s *sysRIB, client *routeViewClient) (*nhResolver, error) {
 	}
 	resolver := s.nextHopResolver()
 	if resolver == nil {
-		return nil, routeViewNotStarted()
+		return nil, client.withoutResolver(retry)
 	}
-	view, mayLapse := resolver.rib.(routeViewReadiness)
-	// refuse-by-default: guards routeViewCommandHandler -- the internal placement's Loc-RIB has no unavailable state, so its resolver answers as it is.
-	if !mayLapse {
-		return resolver, nil
-	}
-	if !view.Synchronized() {
-		return nil, routeViewRefusal("The system routing view is rebuilding its selected table",
-			"A reset discarded the table this command reads, and the replacement snapshot has not completed",
-			"Retry the command after the system RIB completes its snapshot")
+	if err := resolverReadable(resolver, retry); err != nil {
+		return nil, err
 	}
 	return resolver, nil
+}
+
+// resolverReadable refuses a resolver whose reader is a forked selected
+// projection a reset left incomplete. A resolver is published only over a
+// synchronized reader, so an unsynchronized one was reset.
+func resolverReadable(resolver *nhResolver, retry string) error {
+	view, mayLapse := resolver.rib.(routeViewReadiness)
+	// refuse-by-default: guards readConsumer -- the internal placement's Loc-RIB has no unavailable state, so its resolver answers as it is.
+	if !mayLapse {
+		return nil
+	}
+	if !view.Synchronized() {
+		return routeViewRebuilding(retry)
+	}
+	return nil
+}
+
+// withoutResolver refuses a command of a consumer that holds no next-hop
+// resolver. A worker that has not started has none, and one that ended
+// answers its stop. A running forked worker publishes its resolver only once
+// its selected projection completes a snapshot, and withdraws it when a reset
+// reopens the view (routeViewWorker.reopenOnce) until the replacement snapshot
+// completes: it refuses with the snapshot it is reading, the first one or a
+// replacement. The internal worker publishes its resolver as it starts and
+// again as it reopens, so it reaches this only in between.
+func (client *routeViewClient) withoutResolver(retry string) error {
+	client.mu.Lock()
+	worker := client.worker
+	client.mu.Unlock()
+	if worker == nil {
+		return routeViewNotStarted()
+	}
+	select {
+	case <-worker.done:
+		return client.stoppedError()
+	default:
+	}
+	if client.health.initializing() {
+		return routeViewBuilding(retry)
+	}
+	// Past its first snapshot, a running worker holds no resolver only while a
+	// reset rebuilds it. A worker that published one after the caller looked
+	// answers the same line when it runs again.
+	return routeViewRebuilding(retry)
+}
+
+// initializing reports whether the consumer is still reading its first
+// snapshot: no reset has begun a resynchronization, and no reconciliation has
+// completed (doctor_route_view.go owns the transitions). Safe for concurrent
+// use.
+func (health *routeViewHealth) initializing() bool {
+	health.mu.Lock()
+	defer health.mu.Unlock()
+	_, first := health.state.(routeViewInitializing)
+	return first
+}
+
+// routeViewBuilding refuses a command that reads the selected table while the
+// worker reads its first snapshot of the daemon Loc-RIB. retry is the line the
+// operator typed, which answers once the snapshot completes.
+func routeViewBuilding(retry string) error {
+	return routeViewRefusal("The system routing view is building its selected table",
+		"The system RIB has started, and its first snapshot of the daemon Loc-RIB has not completed",
+		retry)
+}
+
+// routeViewRebuilding refuses a command that reads the selected table while a
+// reset has discarded it and the replacement snapshot has not completed. retry
+// is the line the operator typed, which answers once the snapshot completes.
+func routeViewRebuilding(retry string) error {
+	return routeViewRefusal("The system routing view is rebuilding its selected table",
+		"A reset discarded the table this command reads, and the replacement snapshot has not completed",
+		retry)
 }
 
 // rpfAnswer is show rib rpf's answer: the selected Loc-RIB path a reverse-path
@@ -83,32 +176,52 @@ type rpfAnswer struct {
 	Metric        *uint32          `json:"metric"`
 }
 
-// showRIBRPF answers show rib rpf from reader, the consumer's own LPM view of
-// the Loc-RIB (consumerResolver): the most specific prefix with a selectable
-// path covering the address, as the Loc-RIB's LPM answers it.
-func showRIBRPF(reader igpcost.Reader, args []string) (*rpfAnswer, error) {
+// rpfLookup is a show rib rpf line judged before the consumer is asked: the
+// family and the address the operator typed, a pair a longest-prefix match
+// can answer.
+type rpfLookup struct {
+	family  family.Family
+	address netip.Addr
+}
+
+// rpfLookupOf judges the words the show rib rpf proxy forwards, so a line
+// no lookup can answer is refused whatever state the consumer is in.
+func rpfLookupOf(args []string) (rpfLookup, error) {
 	familyName, addressText, err := rpfArgs(args)
 	if err != nil {
-		return nil, err
+		return rpfLookup{}, err
 	}
 	address, err := netip.ParseAddr(addressText)
-	// refuse-by-default: guards showRIBRPF -- the address leaf's YANG type refuses a value that does not parse, so one here reached the plugin unjudged.
+	// refuse-by-default: guards routeViewCommandHandler -- the address leaf's YANG type refuses a value that does not parse, so one here reached the plugin unjudged.
 	if err != nil {
-		return nil, rpfUnjudged("the address " + addressText + " does not parse")
+		return rpfLookup{}, rpfUnjudged("the address " + addressText + " does not parse")
 	}
 	fam, registered := family.LookupFamily(familyName)
-	// refuse-by-default: guards showRIBRPF -- the family leaf is judged against the daemon's registry, which a system RIB built from the same commit holds too.
+	// refuse-by-default: guards routeViewCommandHandler -- the family leaf is judged against the daemon's registry, which a system RIB built from the same commit holds too.
 	if !registered {
-		return nil, rpfUnjudged("the family " + familyName + " is not registered")
+		return rpfLookup{}, rpfUnjudged("the family " + familyName + " is not registered")
 	}
 	if err := rpfLooksUp(fam, address); err != nil {
-		return nil, err
+		return rpfLookup{}, err
 	}
-	answer := &rpfAnswer{Source: address, Family: fam.String()}
-	path, prefix, found := reader.LPM(fam, address)
-	// refuse-by-default: guards routeViewCommandHandler -- a miss of a reader consumerResolver proved readable is the lookup's own answer, found false with every lookup field null.
+	return rpfLookup{family: fam, address: address}, nil
+}
+
+// line is the whole show rib rpf line of the lookup, which a refusal of a
+// consumer still reading its table offers to run again.
+func (lookup rpfLookup) line() string {
+	return "ze " + cmdShowRIBRPF + " " + rpfLeafFamily + " " + lookup.family.String() + " " + rpfLeafAddress + " " + lookup.address.String()
+}
+
+// showRIBRPF answers lookup from reader, the consumer's own LPM view of the
+// Loc-RIB (readConsumer): the most specific prefix with a selectable path
+// covering the address, as the Loc-RIB's LPM answers it.
+func showRIBRPF(reader igpcost.Reader, lookup rpfLookup) *rpfAnswer {
+	answer := &rpfAnswer{Source: lookup.address, Family: lookup.family.String()}
+	path, prefix, found := reader.LPM(lookup.family, lookup.address)
+	// refuse-by-default: guards routeViewCommandHandler -- a miss of a reader readConsumer proved readable is the lookup's own answer, found false with every lookup field null.
 	if !found {
-		return answer, nil
+		return answer
 	}
 	metric := path.Metric
 	answer.Found = true
@@ -116,21 +229,21 @@ func showRIBRPF(reader igpcost.Reader, args []string) (*rpfAnswer, error) {
 	answer.NextHop = ribrows.Address(path.NextHop)
 	answer.Distance = ribrows.DistanceOf(path.AdminDistance)
 	answer.Metric = &metric
-	return answer, nil
+	return answer
 }
 
 // rpfArgs reads the words the show rib rpf proxy forwards: family, then
 // address, each keyword before its value (forwardShowRIBRPF).
 func rpfArgs(args []string) (familyName, address string, err error) {
-	// refuse-by-default: guards showRIBRPF -- the proxy forwards exactly the two keyword leaves, so any other shape reached the plugin unjudged.
+	// refuse-by-default: guards rpfLookupOf -- the proxy forwards exactly the two keyword leaves, so any other shape reached the plugin unjudged.
 	if len(args) != 4 {
 		return "", "", rpfUnjudged("the words after it are not family <family> address <address>")
 	}
-	// refuse-by-default: guards showRIBRPF -- the proxy forwards the family keyword first.
+	// refuse-by-default: guards rpfLookupOf -- the proxy forwards the family keyword first.
 	if args[0] != rpfLeafFamily {
 		return "", "", rpfUnjudged("the words after it are not family <family> address <address>")
 	}
-	// refuse-by-default: guards showRIBRPF -- the proxy forwards the address keyword second.
+	// refuse-by-default: guards rpfLookupOf -- the proxy forwards the address keyword second.
 	if args[2] != rpfLeafAddress {
 		return "", "", rpfUnjudged("the words after it are not family <family> address <address>")
 	}

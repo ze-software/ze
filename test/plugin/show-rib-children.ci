@@ -92,24 +92,28 @@ expect=stderr:contains=ze show rib rpf family ipv4/unicast address 192.0.2.1
 reject=stdout:pattern="found":
 
 # 4. show rib nexthop: the resolver's rows (the CLI renders the next-hops envelope as its row array), the static route's
-#    gateway with the prefix that depends on it.
+#    gateway with the prefix that depends on it. The gateway 10.255.0.1 is covered only by the blackhole
+#    10.255.0.0/24, and a path that discards traffic resolves no next hop (nhResolver.Resolve), so the row
+#    answers resolved false.
 cmd=foreground:seq=7:exec=ze cli -c "show rib nexthop | json":exit=0
 expect=stdout:pattern=^\[
 expect=stdout:pattern="dependents": ?\[
 expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
-expect=stdout:pattern="resolved": ?(true|false)
+expect=stdout:pattern="resolved": ?false
+reject=stdout:pattern="resolved": ?true
 expect=stdout:pattern="203\.0\.113\.0/24"
 reject=stdout:pattern="routes":
 
-# 5. The child boundary: show rib's `| limit` keys and views stop at its children.
+# 5. The child boundary: show rib's `| limit` keys and views stop at its children, so each child refuses
+#    them as operations it does not declare (undeclaredOperationRefusal's why, which names the operation).
 cmd=foreground:seq=8:exec=ze cli -c "show rib nexthop | limit protocol bgp":exit=1
-expect=stderr:contains=limit
+expect=stderr:contains=declares no pipe operation named limit, and no generic pipe operation has that name
 reject=stdout:pattern="dependents":
 cmd=foreground:seq=9:exec=ze cli -c "show rib nexthop | best":exit=1
-expect=stderr:contains=best
+expect=stderr:contains=declares no pipe operation named best, and no generic pipe operation has that name
 reject=stdout:pattern="dependents":
 cmd=foreground:seq=10:exec=ze cli -c "show rib rpf family ipv4/unicast address 203.0.113.9 | limit protocol static":exit=1
-expect=stderr:contains=limit
+expect=stderr:contains=declares no pipe operation named limit, and no generic pipe operation has that name
 reject=stdout:pattern="found":
 
 # 6. A word after show rib nexthop is refused: it takes no argument.

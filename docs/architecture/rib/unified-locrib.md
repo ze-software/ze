@@ -623,11 +623,21 @@ so both placements answer alike. Neither child takes the `| limit` keys or
 views of `show rib`, which registers a child boundary.
 
 A consumer that cannot answer refuses both children and never answers an
-empty table: one that has not started or holds no resolver yet, one that
-failed, and, forked, one whose projection a reset left incomplete, until the
-replacement snapshot completes. The local Loc-RIB has no such state, so the
-internal placement answers as it is.
-<!-- source: internal/component/sysrib/show_rib_children.go -- consumerResolver, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop -->
+empty table: one whose worker has not started, one that stopped or failed,
+and, forked, one still reading a snapshot of the selected table. The forked
+worker publishes its next-hop resolver only once its projection completes a
+snapshot, and a reset withdraws it when it reopens the view, so until the
+replacement snapshot completes both children answer the rebuilding refusal
+(the building refusal during the first snapshot), whose fix is the line the
+operator typed. A forked reader goes only from synchronized to
+unsynchronized, because a reset replaces it with a new reader, so a child
+checks the reader again after its lookups and refuses an answer a reset
+reached while it looked up the table. The local Loc-RIB has no such state, so
+the internal placement answers as it is. `show rib rpf` judges its family and
+address before it asks the consumer, so a line no lookup can answer is
+refused in every consumer state.
+<!-- source: internal/component/sysrib/show_rib_children.go -- readConsumer, consumerResolver, resolverReadable, routeViewClient.withoutResolver, rpfLookupOf, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop -->
+<!-- source: internal/component/sysrib/route_view_worker_operations.go -- routeViewWorker.reopenOnce -->
 <!-- source: internal/component/sysrib/route_view_worker.go -- routeViewProjectionReader.LPM, routeViewProjectionReader.Synchronized -->
 <!-- source: internal/component/sysrib/register.go -- init, routeViewCommandHandler -->
 
