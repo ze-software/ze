@@ -44,7 +44,9 @@ type commandArg struct {
 // shape a catalog row publishes, from the declaration the catalog already
 // resolved for the command (command.DeclaredForCommand), so a compiled-in
 // plugin's operations and aliases reach this offline catalog as its commands
-// do. The join is command.PipeOperations, the one `show command help` reads.
+// do. The join is command.PublishedPipeOperations, the one `show command help`
+// reads, so the row carries each protocol provider's operations as that help
+// does.
 //
 // A command no surface pipes publishes neither (command.PipeLayerReached).
 // wireToPaths is cli.WireToPaths, fetched once by the caller, which reports its
@@ -54,7 +56,7 @@ func pipeOperationsFor(cliPath string, declared command.Declared, wireToPaths ma
 	if !command.PipeLayerReached(cliPath, daemonServes) {
 		return nil, ""
 	}
-	operations := command.PipeOperations(declared)
+	operations := command.PublishedPipeOperations(cliPath, declared)
 	if !declared.ShapeDeclared {
 		return operations, ""
 	}
@@ -83,12 +85,14 @@ func daemonHandlesPath(cliPath string, wireToPaths map[string][]string) bool {
 // them tells a caller an operator is unconditional when it is not.
 func operationNames(operations []command.PipeOperationEntry, available string, localOnly bool) []string {
 	var names []string
-	for _, operation := range operations {
+	for index := range operations {
+		operation := &operations[index]
 		switch operation.Source {
 		case command.PipeSourceGeneric, command.PipeSourceOverride:
 		default:
-			// A command operation and an alias carry no catalog qualifier;
-			// they are printed one per line beside these.
+			// A command operation, an alias and a protocol provider's
+			// operation carry no catalog qualifier; they are printed one per
+			// line beside these.
 			continue
 		}
 		if localOnly {
@@ -127,9 +131,10 @@ type commandEntry struct {
 	// it carries no position.
 	Grammar []command.UsageToken `json:"grammar,omitempty"`
 	// PipeOperations is everything the command answers to after a pipe: the
-	// generics the chain admits for it, its overrides, its own operations and
-	// its aliases, each with its source, argument and availability. It is the
-	// list `show command help` answers (command.PipeOperations).
+	// generics the chain admits for it, its overrides, its own operations, its
+	// aliases and each protocol provider's operations, each with its source,
+	// argument and availability, and a provider's with its protocol. It is the
+	// list `show command help` answers (command.PublishedPipeOperations).
 	PipeOperations []command.PipeOperationEntry `json:"pipe-operations,omitempty"`
 	// AnswerShape is the shape the command DECLARED, absent when it declared
 	// none. It decides which operators are always available.
@@ -593,22 +598,28 @@ func printCommandVerbose(rw *helpfmt.RenderWriter, diag io.Writer, entries []com
 	rw.Line(tb.Slice())
 }
 
-// printOwnOperations writes one line per alias, override and own operation of
-// a command: each has a description of its own, which the grouped generic
-// lines do not repeat.
+// printOwnOperations writes one line per alias, override, own operation and
+// protocol provider operation of a command: each has a description of its own,
+// which the grouped generic lines do not repeat. A provider's line names its
+// protocol, because a line reaches the operation only by selecting it.
 func printOwnOperations(rw *helpfmt.RenderWriter, tb *textbuf.Buffer, operations []command.PipeOperationEntry) {
 	c := textbuf.C
-	for _, operation := range operations {
+	for index := range operations {
+		operation := &operations[index]
 		switch operation.Source {
 		case command.PipeSourceAlias:
 			tb.Reset().Str("    ").Str(operation.Name).Str("  ").Colored(c.Dim).
 				Str(operation.Description).Str(" (= ").Str(operation.Expansion).Str(")").Colored(c.Reset)
-		case command.PipeSourceOverride, command.PipeSourceCommand:
+		case command.PipeSourceOverride, command.PipeSourceCommand, command.PipeSourceProvider:
 			tb.Reset().Str("    ").Str(operation.Name)
 			if operation.Argument != command.ArgNone.String() {
 				tb.Str(" <value>")
 			}
-			tb.Str("  ").Colored(c.Dim).Str(operation.Description).Colored(c.Reset)
+			tb.Str("  ").Colored(c.Dim).Str(operation.Description)
+			if operation.Protocol != "" {
+				tb.Str(" (protocol ").Str(operation.Protocol).Str(")")
+			}
+			tb.Colored(c.Reset)
 		default:
 			// A generic is printed in the grouped lines.
 			continue

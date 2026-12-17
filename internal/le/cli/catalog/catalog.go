@@ -74,7 +74,8 @@ type Entry struct {
 	TaskSupport string     `json:"task-support,omitempty"`
 	Args        []Argument `json:"args,omitempty"`
 	// PipeOperations is everything the command answers to after a pipe, the
-	// list `ze help command '|' json` publishes (command.PipeOperations).
+	// list `ze help command '|' json` publishes
+	// (command.PublishedPipeOperations), each protocol provider's included.
 	PipeOperations []command.PipeOperationEntry `json:"pipe-operations,omitempty"`
 	AnswerShape    string                       `json:"answer-shape,omitempty"`
 	AddressFields  []string                     `json:"address-fields,omitempty"`
@@ -505,9 +506,9 @@ func argumentKind(kind command.ArgKind) string {
 
 // pipeOperationsFor answers the `pipe-operations` list and the declared answer
 // shape of one command, from the declaration the catalog already resolved for
-// it. The join is command.PipeOperations, which `ze help command '|' json` and
-// `show command help` read too, so the catalogs agree by derivation rather
-// than by comparison. A command no surface pipes publishes neither
+// it. The join is command.PublishedPipeOperations, which `ze help command '|'
+// json` and `show command help` read too, so the catalogs agree by derivation
+// rather than by comparison, each protocol provider's operations included. A command no surface pipes publishes neither
 // (command.PipeLayerReached). wireToPaths is cli.WireToPaths, fetched once by
 // Collect.
 func pipeOperationsFor(path string, declared command.Declared, wireToPaths map[string][]string) ([]command.PipeOperationEntry, string) {
@@ -522,7 +523,7 @@ func pipeOperationsFor(path string, declared command.Declared, wireToPaths map[s
 	if !command.PipeLayerReached(path, daemonServes) {
 		return nil, ""
 	}
-	operations := command.PipeOperations(declared)
+	operations := command.PublishedPipeOperations(path, declared)
 	if !declared.ShapeDeclared {
 		return operations, ""
 	}

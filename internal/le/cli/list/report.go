@@ -47,8 +47,8 @@ type Command struct {
 	// prefix. Their presence is what admits `| resolve` and `| origin`.
 	AddressFields []string `json:"address-fields,omitempty"`
 	// PipeOperations is everything the command answers to after a pipe, its
-	// aliases included: the list `ze help command '|' json` publishes
-	// (command.PipeOperations).
+	// aliases and each protocol provider's operations included: the list
+	// `ze help command '|' json` publishes (command.PublishedPipeOperations).
 	PipeOperations []command.PipeOperationEntry `json:"pipe-operations,omitempty"`
 	// Failures are the operational failure modes declared for this exact
 	// command path (command.DeclaredForCommand). Absent when the command
@@ -74,7 +74,8 @@ func (c Commands) Text() string {
 	tb.Str("# Command Inventory\n\n")
 	tb.Str("| Verb | CLI Path | Wire Method | Source | Shape | Column Order | Address Fields | Aliases |\n")
 	tb.Str("|------|----------|-------------|--------|-------|--------------|----------------|---------|\n")
-	for _, entry := range c {
+	for index := range c {
+		entry := &c[index]
 		tb.Str("| ").Str(entry.Verb).Str(" | ").Str(entry.Path).Str(" | ").
 			Str(entry.WireMethod).Str(" | ").Str(entry.Source).Str(" | ").
 			Str(cell(entry.Shape)).Str(" | ").

@@ -134,7 +134,7 @@ func Collect() (Commands, error) {
 		}
 		entry.ColumnOrders = command.ColumnNames(declared.Columns)
 		entry.AddressFields = declared.AddressFields
-		entry.PipeOperations = command.PipeOperations(declared)
+		entry.PipeOperations = command.PublishedPipeOperations(entry.Path, declared)
 		entry.Failures = declared.Failures
 	}
 
@@ -151,8 +151,8 @@ func Collect() (Commands, error) {
 // with the caller's equality. The two callers differ: a streaming prefix is
 // matched case-insensitively, and the dashboard path exactly.
 func hasPath(commands Commands, path string, equal func(a, b string) bool) bool {
-	for _, entry := range commands {
-		if equal(entry.Path, path) {
+	for index := range commands {
+		if equal(commands[index].Path, path) {
 			return true
 		}
 	}

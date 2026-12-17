@@ -360,7 +360,8 @@ func writeColumnOrders(out *bytes.Buffer, orders [][]string) {
 
 func renderPipes(out *bytes.Buffer, entry *Entry) error {
 	var unknown []string
-	for _, operator := range entry.PipeOperations {
+	for index := range entry.PipeOperations {
+		operator := &entry.PipeOperations[index]
 		switch operator.Available {
 		case command.PipeAvailableAlways, command.PipeAvailableWithRows, command.PipeAvailableWhenStreaming:
 		default:
@@ -412,7 +413,8 @@ func renderPipes(out *bytes.Buffer, entry *Entry) error {
 	if aliases := operationsFrom(entry.PipeOperations, command.PipeSourceAlias); len(aliases) > 0 {
 		line(out, "")
 		line(out, "Named chains:")
-		for _, alias := range aliases {
+		for index := range aliases {
+			alias := &aliases[index]
 			out.WriteString("- ")
 			writeCodeSpan(out, alias.Name)
 			out.WriteString(" -- ")
@@ -425,40 +427,59 @@ func renderPipes(out *bytes.Buffer, entry *Entry) error {
 	if own := operationsFrom(entry.PipeOperations, command.PipeSourceOverride, command.PipeSourceCommand); len(own) > 0 {
 		line(out, "")
 		line(out, "Command-specific:")
-		for _, pipe := range own {
-			out.WriteString("- ")
-			writeCodeSpan(out, pipe.Name)
-			switch len(pipe.Keys) {
-			case 0:
-				if pipe.Argument != command.ArgNone.String() {
-					out.WriteByte(' ')
-					writeCodeSpan(out, "<value>")
-				}
-			case 1:
-				out.WriteByte(' ')
-				writeCodeSpan(out, pipe.Keys[0])
-				out.WriteByte(' ')
-				writeCodeSpan(out, "<value>")
-			default:
-				out.WriteByte(' ')
-				writeCodeSpan(out, "<"+strings.Join(pipe.Keys, "|")+">")
-				out.WriteByte(' ')
-				writeCodeSpan(out, "<value>")
-			}
+		for index := range own {
+			writePipeBullet(out, &own[index])
 			out.WriteString(" -- ")
-			line(out, markdownLiteralProse(pipe.Description))
+			line(out, markdownLiteralProse(own[index].Description))
+		}
+	}
+	// A protocol provider's operation is reached only on a line that selects
+	// its protocol, so each bullet names the protocol beside the operation.
+	if provided := operationsFrom(entry.PipeOperations, command.PipeSourceProvider); len(provided) > 0 {
+		line(out, "")
+		line(out, "Protocol-specific:")
+		for index := range provided {
+			writePipeBullet(out, &provided[index])
+			out.WriteString(" (protocol ")
+			writeCodeSpan(out, provided[index].Protocol)
+			out.WriteString(") -- ")
+			line(out, markdownLiteralProse(provided[index].Description))
 		}
 	}
 	return nil
+}
+
+// writePipeBullet writes the head of one bullet for an operation a command or
+// a protocol provider runs: its name, then its keys and value placeholder.
+func writePipeBullet(out *bytes.Buffer, pipe *command.PipeOperationEntry) {
+	out.WriteString("- ")
+	writeCodeSpan(out, pipe.Name)
+	switch len(pipe.Keys) {
+	case 0:
+		if pipe.Argument != command.ArgNone.String() {
+			out.WriteByte(' ')
+			writeCodeSpan(out, "<value>")
+		}
+	case 1:
+		out.WriteByte(' ')
+		writeCodeSpan(out, pipe.Keys[0])
+		out.WriteByte(' ')
+		writeCodeSpan(out, "<value>")
+	default:
+		out.WriteByte(' ')
+		writeCodeSpan(out, "<"+strings.Join(pipe.Keys, "|")+">")
+		out.WriteByte(' ')
+		writeCodeSpan(out, "<value>")
+	}
 }
 
 // operationsFrom answers the operations whose source is one of sources, in
 // list order.
 func operationsFrom(operations []command.PipeOperationEntry, sources ...string) []command.PipeOperationEntry {
 	var out []command.PipeOperationEntry
-	for _, operation := range operations {
-		if slices.Contains(sources, operation.Source) {
-			out = append(out, operation)
+	for index := range operations {
+		if slices.Contains(sources, operations[index].Source) {
+			out = append(out, operations[index])
 		}
 	}
 	return out
@@ -469,7 +490,8 @@ func operationsFrom(operations []command.PipeOperationEntry, sources ...string) 
 func operatorNames(operations []command.PipeOperationEntry, availability string, localOnly bool) []string {
 	operators := operationsFrom(operations, command.PipeSourceGeneric, command.PipeSourceOverride)
 	names := make([]string, 0, len(operators))
-	for _, operator := range operators {
+	for index := range operators {
+		operator := &operators[index]
 		if localOnly {
 			if operator.LocalOnly {
 				names = append(names, operator.Name)

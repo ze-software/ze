@@ -490,7 +490,7 @@ func codeSpanList(values []string) string {
 func writeCommandPipeCell(out *textbuf.Buffer, command *catalogCommand) {
 	grouped := operatorsByAvailability(command)
 	if len(grouped) == 0 && len(command.Pipes()) == 0 && len(command.Aliases()) == 0 &&
-		command.AnswerShape == "" && len(command.AddressFields) == 0 &&
+		len(command.ProviderPipes()) == 0 && command.AnswerShape == "" && len(command.AddressFields) == 0 &&
 		len(command.ColumnOrders) == 0 {
 		out.Str(`<span class="cli-pipe-none">None</span>`)
 		return
@@ -532,6 +532,15 @@ func writeCommandPipeCell(out *textbuf.Buffer, command *catalogCommand) {
 		}
 		out.Str("</dl>")
 	}
+	if len(command.ProviderPipes()) != 0 {
+		out.Str("<strong>Protocol pipes</strong><dl>")
+		for _, pipe := range command.ProviderPipes() {
+			out.Str("<dt><code>").Str(html.EscapeString(pipeDisplayName(pipe.catalogPipe))).
+				Str("</code> (protocol <code>").Str(html.EscapeString(pipe.Protocol)).Str("</code>)</dt><dd>").
+				Str(html.EscapeString(pipe.Description)).Str("</dd>")
+		}
+		out.Str("</dl>")
+	}
 	for _, availability := range availabilityOrder {
 		names := grouped[availability]
 		if len(names) == 0 {
@@ -557,6 +566,9 @@ func commandPipeSummary(command *catalogCommand) string {
 			word = " alias"
 		}
 		parts = append(parts, strconv.Itoa(count)+word)
+	}
+	if count := len(command.ProviderPipes()); count != 0 {
+		parts = append(parts, plural(count, "protocol pipe"))
 	}
 	if count := len(command.Operators()); count != 0 {
 		parts = append(parts, plural(count, "operator"))
@@ -789,6 +801,9 @@ func commandMirrorPipes(command *catalogCommand) string {
 	}
 	if len(command.Aliases()) != 0 {
 		parts = append(parts, "Aliases: "+aliasMirrorList(command, markdownCellCode))
+	}
+	if len(command.ProviderPipes()) != 0 {
+		parts = append(parts, "Protocol pipes: "+providerPipeMirrorList(command, markdownCellCode))
 	}
 	grouped := operatorsByAvailability(command)
 	for _, availability := range availabilityOrder {

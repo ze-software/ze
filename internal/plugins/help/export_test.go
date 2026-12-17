@@ -116,9 +116,10 @@ func renderAnswer(w io.Writer, path string, answer command.LocalAnswer) int {
 // the entries the row used to publish under its own `pipe-aliases` key.
 func Aliases(entry *commandEntry) []command.PipeOperationEntry {
 	var aliases []command.PipeOperationEntry
-	for _, operation := range entry.PipeOperations {
+	for index := range entry.PipeOperations {
+		operation := &entry.PipeOperations[index]
 		if operation.Source == command.PipeSourceAlias {
-			aliases = append(aliases, operation)
+			aliases = append(aliases, *operation)
 		}
 	}
 	return aliases

@@ -79,7 +79,8 @@ func equivalentZeCard(command *catalogCommand) string {
 		writeDetailRow(&card, detailPipeLabel(availability, command.AnswerShape != ""),
 			html.EscapeString(strings.Join(names, ", ")))
 	}
-	if len(grouped) == 0 && len(command.Pipes()) == 0 && len(command.Aliases()) == 0 {
+	if len(grouped) == 0 && len(command.Pipes()) == 0 && len(command.Aliases()) == 0 &&
+		len(command.ProviderPipes()) == 0 {
 		writeDetailRow(&card, "Pipes", "none: this command reaches no pipe layer")
 	}
 	if len(command.Pipes()) != 0 {
@@ -87,6 +88,9 @@ func equivalentZeCard(command *catalogCommand) string {
 	}
 	if len(command.Aliases()) != 0 {
 		writeDetailRow(&card, "Pipe aliases", strings.Join(aliasLines(command), "<br>"))
+	}
+	if len(command.ProviderPipes()) != 0 {
+		writeDetailRow(&card, "Protocol pipes", strings.Join(providerPipeLines(command), "<br>"))
 	}
 	if command.AnswerShape != "" {
 		writeDetailRow(&card, "Answer shape", html.EscapeString(command.AnswerShape))
@@ -138,6 +142,21 @@ func commandPipeLines(command *catalogCommand) []string {
 	lines := make([]string, 0, len(command.Pipes()))
 	for _, pipe := range command.Pipes() {
 		line := "<code>" + html.EscapeString(pipeDisplayName(pipe)) + "</code>"
+		if pipe.Description != "" {
+			line += ": " + html.EscapeString(pipe.Description)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// providerPipeLines renders each operation a protocol provider adds to the
+// command as one line, naming the protocol a line selects to reach it.
+func providerPipeLines(command *catalogCommand) []string {
+	lines := make([]string, 0, len(command.ProviderPipes()))
+	for _, pipe := range command.ProviderPipes() {
+		line := "<code>" + html.EscapeString(pipeDisplayName(pipe.catalogPipe)) + "</code> (protocol <code>" +
+			html.EscapeString(pipe.Protocol) + "</code>)"
 		if pipe.Description != "" {
 			line += ": " + html.EscapeString(pipe.Description)
 		}
@@ -391,7 +410,13 @@ func equivalentDetailMirror(mapping *equivalentMapping, row *equivalentRow, vend
 			Str(markdownProse(orNone(strings.Join(grouped[availability], ", ")))).Byte('\n')
 	}
 	out.Str("- Command pipes: ").Str(orNone(commandPipeMirrorList(command, markdownCode))).Byte('\n')
-	out.Str("- Pipe aliases: ").Str(orNone(aliasMirrorList(command, markdownCode))).Str("\n\n")
+	out.Str("- Pipe aliases: ").Str(orNone(aliasMirrorList(command, markdownCode))).Byte('\n')
+	// The page writes the row only for a command a protocol provider adds to,
+	// and the mirror follows it, so every other command's mirror reads as before.
+	if len(command.ProviderPipes()) != 0 {
+		out.Str("- Protocol pipes: ").Str(providerPipeMirrorList(command, markdownCode)).Byte('\n')
+	}
+	out.Byte('\n')
 	if command.Description != "" {
 		out.Str(markdownProse(command.Description)).Str("\n\n")
 	}
@@ -527,6 +552,20 @@ func commandPipeMirrorList(command *catalogCommand, renderCode func(string) stri
 	values := make([]string, 0, len(command.Pipes()))
 	for _, pipe := range command.Pipes() {
 		value := renderCode(pipeDisplayName(pipe))
+		if pipe.Description != "" {
+			value += ": " + markdownProse(pipe.Description)
+		}
+		values = append(values, value)
+	}
+	return strings.Join(values, "; ")
+}
+
+// providerPipeMirrorList writes the operations the protocol providers of a
+// command add as one mirror line, each naming its protocol.
+func providerPipeMirrorList(command *catalogCommand, renderCode func(string) string) string {
+	values := make([]string, 0, len(command.ProviderPipes()))
+	for _, pipe := range command.ProviderPipes() {
+		value := renderCode(pipeDisplayName(pipe.catalogPipe)) + " (protocol " + renderCode(pipe.Protocol) + ")"
 		if pipe.Description != "" {
 			value += ": " + markdownProse(pipe.Description)
 		}

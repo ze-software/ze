@@ -161,16 +161,20 @@ type catalogPipeOperation struct {
 	LocalOnly   bool     `json:"local-only,omitempty"`
 	Description string   `json:"description"`
 	Expansion   string   `json:"expansion,omitempty"`
+	// Protocol names the protocol provider that adds the operation, which a
+	// line reaches only by selecting that protocol: provider entries only.
+	Protocol string `json:"protocol,omitempty"`
 }
 
-// The sources a pipe operation names (internal/component/command, PipeSource).
-// An entry carrying anything else is refused by name, because no projection
-// below would publish it and it would vanish in silence.
+// The sources a pipe operation names (internal/component/command, PipeSource
+// and PipeSourceProvider). An entry carrying anything else is refused by name,
+// because no projection below would publish it and it would vanish in silence.
 const (
 	pipeSourceGeneric  = "generic"
 	pipeSourceOverride = "override"
 	pipeSourceCommand  = "command"
 	pipeSourceAlias    = "alias"
+	pipeSourceProvider = "provider"
 )
 
 // pipeArgumentNone is the argument kind of an operation that takes no value.
@@ -198,6 +202,14 @@ type catalogOperator struct {
 	Description string
 }
 
+// catalogProviderPipe is an operation a protocol provider adds to the command:
+// its `| limit` keys or one of its views. A line reaches it only by selecting
+// Protocol, so every surface names the protocol beside the operation.
+type catalogProviderPipe struct {
+	catalogPipe
+	Protocol string
+}
+
 // catalogAlias is a named chain the command answers to.
 type catalogAlias struct {
 	Name        string
@@ -211,7 +223,8 @@ type catalogAlias struct {
 // and the command runs it.
 func (command *catalogCommand) Operators() []catalogOperator {
 	var operators []catalogOperator
-	for _, operation := range command.PipeOperations {
+	for index := range command.PipeOperations {
+		operation := &command.PipeOperations[index]
 		switch operation.Source {
 		case pipeSourceGeneric, pipeSourceOverride:
 			operators = append(operators, catalogOperator{
@@ -231,24 +244,45 @@ func (command *catalogCommand) Operators() []catalogOperator {
 // place, and a reader scans the command's own pipes alphabetically.
 func (command *catalogCommand) Pipes() []catalogPipe {
 	var pipes []catalogPipe
-	for _, operation := range command.PipeOperations {
+	for index := range command.PipeOperations {
+		operation := &command.PipeOperations[index]
 		switch operation.Source {
 		case pipeSourceOverride, pipeSourceCommand:
 			pipes = append(pipes, catalogPipe{
 				Name: operation.Name, Description: operation.Description, Argument: operation.Argument, Keys: operation.Keys,
 			})
 		default:
-			// A generic and an alias run nothing in the command's handler.
+			// A generic and an alias run nothing in the command's handler,
+			// and a provider's operation is ProviderPipes'.
 		}
 	}
 	sort.Slice(pipes, func(left, right int) bool { return pipes[left].Name < pipes[right].Name })
 	return pipes
 }
 
+// ProviderPipes answers the operations the protocol providers of the command
+// add, in list order: the catalog groups them under their protocol, protocols
+// sorted, keys before views.
+func (command *catalogCommand) ProviderPipes() []catalogProviderPipe {
+	var pipes []catalogProviderPipe
+	for index := range command.PipeOperations {
+		operation := &command.PipeOperations[index]
+		if operation.Source != pipeSourceProvider {
+			continue
+		}
+		pipes = append(pipes, catalogProviderPipe{
+			Name: operation.Name, Description: operation.Description, Argument: operation.Argument, Keys: operation.Keys,
+			Protocol: operation.Protocol,
+		})
+	}
+	return pipes
+}
+
 // Aliases answers the named chains the command answers to, in list order.
 func (command *catalogCommand) Aliases() []catalogAlias {
 	var aliases []catalogAlias
-	for _, operation := range command.PipeOperations {
+	for index := range command.PipeOperations {
+		operation := &command.PipeOperations[index]
 		if operation.Source != pipeSourceAlias {
 			continue
 		}
@@ -360,9 +394,24 @@ func (command *catalogCommand) validate() error {
 	if command.Mode == "" {
 		return fmt.Errorf("command %q states no mode", command.Path)
 	}
-	for _, operation := range command.PipeOperations {
+	for index := range command.PipeOperations {
+		operation := &command.PipeOperations[index]
 		switch operation.Source {
 		case pipeSourceGeneric, pipeSourceOverride, pipeSourceCommand, pipeSourceAlias:
+			// The protocol is published beside a provider's operation alone,
+			// so on any other entry it would vanish in silence.
+			if operation.Protocol != "" {
+				return fmt.Errorf("command %q: pipe operation %q of source %q names the protocol %q, "+
+					"which only a provider operation carries", command.Path, operation.Name, operation.Source,
+					operation.Protocol)
+			}
+		case pipeSourceProvider:
+			// A line reaches a provider's operation only by selecting its
+			// protocol, so one published without it names no way to reach it.
+			if operation.Protocol == "" {
+				return fmt.Errorf("command %q: provider pipe operation %q names no protocol",
+					command.Path, operation.Name)
+			}
 		default:
 			return fmt.Errorf("command %q: pipe operation %q names the unknown source %q",
 				command.Path, operation.Name, operation.Source)

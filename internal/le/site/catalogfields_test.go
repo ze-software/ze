@@ -53,7 +53,9 @@ const enrichedCommandCatalog = `[{
   {"name": "peer", "source": "command", "argument": "text", "available": "always",
    "description": "Filter by peer"},
   {"name": "brief", "source": "alias", "argument": "none", "available": "always",
-   "description": "The aggregate fields", "expansion": "select router-id"}
+   "description": "The aggregate fields", "expansion": "select router-id"},
+  {"name": "extensive", "source": "provider", "protocol": "bgp", "argument": "none", "available": "always",
+   "description": "Every path attribute of each route"}
  ],
  "answer-shape": "tab",
  "address-fields": ["target"],
@@ -192,9 +194,11 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 	},
 	"pipe-operations.source": {
 		Reason: "the source decides which list publishes the entry: the command's own pipes, " +
-			"its aliases, or the operators grouped by availability. An override is published " +
-			"in both the first and the last, because both facts are true of it.",
-		Detail: []string{"Command pipes", "Pipe aliases"},
+			"its aliases, the operations its protocol providers add, or the operators grouped " +
+			"by availability. An override is published in both the first and the last, because " +
+			"both facts are true of it.",
+		Reference: []string{"Protocol pipes"},
+		Detail:    []string{"Command pipes", "Pipe aliases", "Protocol pipes"},
 	},
 	"pipe-operations.argument": {
 		Reason:    "an operation that takes a value is written with the placeholder the operator fills.",
@@ -238,6 +242,14 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 		Reason:    "the expansion is the chain the alias stands for.",
 		Reference: []string{"select router-id"},
 		Detail:    []string{"select router-id"},
+	},
+	"pipe-operations.protocol": {
+		Reason: "a protocol provider's operation is reached only on a line that selects its " +
+			"protocol, so every surface names the protocol beside the operation, or a reader " +
+			"would type it on a line that refuses it.",
+		Reference: []string{"extensive (protocol bgp)", "Every path attribute of each route"},
+		Detail:    []string{"extensive (protocol bgp)", "Every path attribute of each route"},
+		LLMS:      []string{"protocol-pipes bgp:extensive"},
 	},
 	"answer-shape": {
 		Reason:    "the declared shape is what decides which operators are always available.",
@@ -345,6 +357,42 @@ func TestEveryPublishedCatalogFieldReachesAReader(t *testing.T) {
 	}
 	if got := pipeDisplayName(catalogPipe{Name: "extensive", Argument: pipeArgumentNone}); got != "extensive" {
 		t.Errorf("no-arg pipeDisplayName = %q, want %q", got, "extensive")
+	}
+}
+
+// VALIDATES: a protocol provider's operation reaches the command surfaces only
+// with the protocol a line selects to reach it, and no other entry carries one.
+// PREVENTS: an operation published with no way to reach it, or a protocol the
+// surfaces drop in silence because only provider entries render it.
+func TestAProviderPipeIsPublishedOnlyWithItsProtocol(t *testing.T) {
+	for _, refused := range []struct {
+		name, operation, want string
+	}{
+		{
+			name: "provider entry without a protocol",
+			operation: `{"name": "extensive", "source": "provider", "argument": "none", "available": "always",
+			 "description": "Every path attribute"}`,
+			want: `provider pipe operation "extensive" names no protocol`,
+		},
+		{
+			name: "command entry with a protocol",
+			operation: `{"name": "peer", "source": "command", "protocol": "bgp", "argument": "text",
+			 "available": "always", "description": "Filter by peer"}`,
+			want: `pipe operation "peer" of source "command" names the protocol "bgp"`,
+		},
+	} {
+		t.Run(refused.name, func(t *testing.T) {
+			paths := commandSurfacePaths(t)
+			writeCatalog(t, paths.Output, `[{"path": "show test", "mode": "read-only", "pipe-operations": [`+
+				refused.operation+`]}]`)
+			_, err := loadCommandCatalog(paths.Output)
+			if err == nil {
+				t.Fatalf("the catalog loaded, and it must refuse: %s", refused.want)
+			}
+			if !strings.Contains(err.Error(), refused.want) {
+				t.Fatalf("the refusal reads %q, and it must say %q", err, refused.want)
+			}
+		})
 	}
 }
 

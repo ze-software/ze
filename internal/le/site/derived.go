@@ -460,6 +460,13 @@ func commandMetadataLine(command *catalogCommand) string {
 		}
 		meta = append(meta, "aliases "+strings.Join(values, ", "))
 	}
+	if len(command.ProviderPipes()) != 0 {
+		values := make([]string, 0, len(command.ProviderPipes()))
+		for _, pipe := range command.ProviderPipes() {
+			values = append(values, pipe.Protocol+":`"+pipe.Name+"`")
+		}
+		meta = append(meta, "protocol-pipes "+strings.Join(values, " "))
+	}
 	if len(command.Args) != 0 {
 		values := make([]string, 0, len(command.Args))
 		for _, argument := range command.Args {

@@ -446,9 +446,10 @@ func mainPackageLocal(path string) bool {
 // aliasesOf answers the alias entries of a catalog row's pipe-operations list.
 func aliasesOf(entry *Entry) []command.PipeOperationEntry {
 	var aliases []command.PipeOperationEntry
-	for _, operation := range entry.PipeOperations {
+	for index := range entry.PipeOperations {
+		operation := &entry.PipeOperations[index]
 		if operation.Source == command.PipeSourceAlias {
-			aliases = append(aliases, operation)
+			aliases = append(aliases, *operation)
 		}
 	}
 	return aliases

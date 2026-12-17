@@ -123,6 +123,9 @@ type publishedPipeOperation struct {
 	LocalOnly   bool     `json:"local-only,omitempty"`
 	Description string   `json:"description"`
 	Expansion   string   `json:"expansion,omitempty"`
+	// Protocol names the protocol provider that adds the operation, which a
+	// line reaches only by selecting that protocol: provider entries only.
+	Protocol string `json:"protocol,omitempty"`
 }
 
 // The sources a published pipe operation names.
@@ -131,6 +134,7 @@ const (
 	pipeSourceOverride = "override"
 	pipeSourceCommand  = "command"
 	pipeSourceAlias    = "alias"
+	pipeSourceProvider = "provider"
 )
 
 type publishedCommandPipe struct {
@@ -266,7 +270,8 @@ type publishedCommand struct {
 // generics and its overrides, in list order.
 func (c *publishedCommand) Operators() []publishedCommandOperator {
 	var out []publishedCommandOperator
-	for _, op := range c.PipeOperations {
+	for index := range c.PipeOperations {
+		op := &c.PipeOperations[index]
 		switch op.Source {
 		case pipeSourceGeneric, pipeSourceOverride:
 			out = append(out, publishedCommandOperator{
@@ -285,24 +290,55 @@ func (c *publishedCommand) Operators() []publishedCommandOperator {
 // own names, sorted by name to match internal/le/site/catalog.go.
 func (c *publishedCommand) Pipes() []publishedCommandPipe {
 	var out []publishedCommandPipe
-	for _, op := range c.PipeOperations {
+	for index := range c.PipeOperations {
+		op := &c.PipeOperations[index]
 		switch op.Source {
 		case pipeSourceOverride, pipeSourceCommand:
 			out = append(out, publishedCommandPipe{
-				Name: op.Name, Description: op.Description, Keys: op.Keys, TakesArg: op.Argument != "none",
+				Name: op.Name, Description: op.Description, Keys: op.Keys, TakesArg: op.Argument != absentValueNone,
 			})
 		default:
-			// A generic and an alias run nothing in the command's handler.
+			// A generic and an alias run nothing in the command's handler,
+			// and a provider's operation is ProviderPipes'.
 		}
 	}
 	sort.Slice(out, func(left, right int) bool { return out[left].Name < out[right].Name })
 	return out
 }
 
+// publishedProviderPipe is an operation a protocol provider adds to the
+// command, with the protocol a line selects to reach it.
+type publishedProviderPipe struct {
+	publishedCommandPipe
+	Protocol string
+}
+
+// ProviderPipes answers the operations the protocol providers of the command
+// add, in list order: the producer groups them under their protocol,
+// protocols sorted, keys before views (command.PublishedPipeOperations).
+func (c *publishedCommand) ProviderPipes() []publishedProviderPipe {
+	var out []publishedProviderPipe
+	for index := range c.PipeOperations {
+		op := &c.PipeOperations[index]
+		if op.Source != pipeSourceProvider {
+			continue
+		}
+		out = append(out, publishedProviderPipe{
+			Name:        op.Name,
+			Description: op.Description,
+			Keys:        op.Keys,
+			TakesArg:    op.Argument != absentValueNone,
+			Protocol:    op.Protocol,
+		})
+	}
+	return out
+}
+
 // Aliases answers the named chains the command answers to, in list order.
 func (c *publishedCommand) Aliases() []publishedCommandAlias {
 	var out []publishedCommandAlias
-	for _, op := range c.PipeOperations {
+	for index := range c.PipeOperations {
+		op := &c.PipeOperations[index]
 		if op.Source == pipeSourceAlias {
 			out = append(out, publishedCommandAlias{Name: op.Name, Description: op.Description, Expansion: op.Expansion})
 		}
@@ -728,38 +764,8 @@ func validatePublishedCommand(source string, entry *publishedCommand, seen map[s
 		}
 		seenAddressFields[field] = true
 	}
-	seenOperations := make(map[string]bool, len(entry.PipeOperations))
-	for _, op := range entry.PipeOperations {
-		if op.Name == "" {
-			return fmt.Errorf("parse %s: command %q has a pipe operation without a name", source, entry.Path)
-		}
-		if seenOperations[op.Name] {
-			return duplicatePublishedCommandIdentity(source, entry.Path, "pipe-operations", op.Name)
-		}
-		seenOperations[op.Name] = true
-		if op.Description == "" {
-			return fmt.Errorf("parse %s: command %q pipe operation %q has no description", source, entry.Path, op.Name)
-		}
-		switch op.Available {
-		case availabilityAlways, availabilityWithRows, availabilityWhenStreaming:
-		default:
-			return fmt.Errorf("parse %s: command %q pipe operation %q has unknown availability %q",
-				source, entry.Path, op.Name, op.Available)
-		}
-		switch op.Source {
-		case pipeSourceGeneric, pipeSourceOverride:
-			if op.Class == "" {
-				return fmt.Errorf("parse %s: command %q operator %q has no class", source, entry.Path, op.Name)
-			}
-		case pipeSourceAlias:
-			if op.Expansion == "" {
-				return fmt.Errorf("parse %s: command %q alias %q has no expansion", source, entry.Path, op.Name)
-			}
-		case pipeSourceCommand:
-		default:
-			return fmt.Errorf("parse %s: command %q pipe operation %q has unknown source %q",
-				source, entry.Path, op.Name, op.Source)
-		}
+	if err := validatePublishedPipeOperations(source, entry); err != nil {
+		return err
 	}
 	seenSubcommands := make(map[string]bool, len(entry.Subcommands))
 	for _, subcommand := range entry.Subcommands {
@@ -780,6 +786,131 @@ func validatePublishedCommand(source string, entry *publishedCommand, seen map[s
 		return fmt.Errorf("parse %s: %w", source, err)
 	}
 	return nil
+}
+
+// publishedOperationIdentity identifies one entry of a `pipe-operations` list:
+// the command's own entries carry no protocol, and each protocol provider's
+// carry its protocol, so `show rib` lists `limit` once for itself and once
+// for each provider that adds keys to it.
+type publishedOperationIdentity struct {
+	protocol string
+	name     string
+}
+
+// validatePublishedPipeOperations refuses a malformed `pipe-operations` list:
+// an entry with no name, no description, an unknown availability or source, or
+// the fields its source owes missing; a protocol on an entry that is not a
+// provider's, or none on one that is; a name repeated within the command's own
+// set or within one protocol; and a provider entry that clashes with the
+// command's own set (publishedProviderClash).
+func validatePublishedPipeOperations(source string, entry *publishedCommand) error {
+	seen := make(map[publishedOperationIdentity]bool, len(entry.PipeOperations))
+	own := make(map[string]*publishedPipeOperation, len(entry.PipeOperations))
+	for index := range entry.PipeOperations {
+		op := &entry.PipeOperations[index]
+		if op.Name == "" {
+			return fmt.Errorf("parse %s: command %q has a pipe operation without a name", source, entry.Path)
+		}
+		identity := publishedOperationIdentity{protocol: op.Protocol, name: op.Name}
+		if seen[identity] {
+			if op.Protocol != "" {
+				return duplicatePublishedCommandIdentity(source, entry.Path, "pipe-operations of protocol "+op.Protocol, op.Name)
+			}
+			return duplicatePublishedCommandIdentity(source, entry.Path, "pipe-operations", op.Name)
+		}
+		seen[identity] = true
+		if op.Description == "" {
+			return fmt.Errorf("parse %s: command %q pipe operation %q has no description", source, entry.Path, op.Name)
+		}
+		switch op.Available {
+		case availabilityAlways, availabilityWithRows, availabilityWhenStreaming:
+		default:
+			return fmt.Errorf("parse %s: command %q pipe operation %q has unknown availability %q",
+				source, entry.Path, op.Name, op.Available)
+		}
+		if err := validatePublishedOperationSource(source, entry.Path, op); err != nil {
+			return err
+		}
+		if op.Source != pipeSourceProvider {
+			own[op.Name] = op
+		}
+	}
+	for index := range entry.PipeOperations {
+		op := &entry.PipeOperations[index]
+		if op.Source != pipeSourceProvider {
+			continue
+		}
+		if err := publishedProviderClash(source, entry.Path, op, own[op.Name]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validatePublishedOperationSource refuses an unknown source, an entry
+// missing what its source owes (a class, an expansion, a protocol), and a
+// protocol on an entry that is not a provider's.
+func validatePublishedOperationSource(source, path string, op *publishedPipeOperation) error {
+	switch op.Source {
+	case pipeSourceGeneric, pipeSourceOverride:
+		if op.Class == "" {
+			return fmt.Errorf("parse %s: command %q operator %q has no class", source, path, op.Name)
+		}
+	case pipeSourceAlias:
+		if op.Expansion == "" {
+			return fmt.Errorf("parse %s: command %q alias %q has no expansion", source, path, op.Name)
+		}
+	case pipeSourceCommand:
+	case pipeSourceProvider:
+		// A line reaches a provider's operation only by selecting its
+		// protocol, so one published without it names no way to reach it.
+		if op.Protocol == "" {
+			return fmt.Errorf("parse %s: command %q provider pipe operation %q names no protocol", source, path, op.Name)
+		}
+		return nil
+	default:
+		return fmt.Errorf("parse %s: command %q pipe operation %q has unknown source %q",
+			source, path, op.Name, op.Source)
+	}
+	if op.Protocol != "" {
+		return fmt.Errorf("parse %s: command %q pipe operation %q of source %q names the protocol %q, which only a provider operation carries",
+			source, path, op.Name, op.Source, op.Protocol)
+	}
+	return nil
+}
+
+// publishedProviderClash refuses a provider operation that the command's own
+// entry of the same name, own, already answers, as the provider registry
+// refuses it at registration (command.RegisterProtocolProvider): a `| limit`
+// key the command's own `| limit` declares, and a view named like one of the
+// command's own operations or aliases. A view named like a generic is no
+// clash: on a line that selects the protocol it answers in the generic's
+// place, as an override does on the command's own line. nil own is a name the
+// command's own set does not hold.
+func publishedProviderClash(source, path string, op, own *publishedPipeOperation) error {
+	if own == nil {
+		return nil
+	}
+	// A provider entry with keys is the keys it adds to `| limit`, so it
+	// shares the name of the command's own `| limit` and clashes only on a key.
+	if len(op.Keys) > 0 {
+		for _, key := range op.Keys {
+			if slices.Contains(own.Keys, key) {
+				return fmt.Errorf("parse %s: command %q protocol %q adds the key %q to %q, which the command declares as its own",
+					source, path, op.Protocol, key, op.Name)
+			}
+		}
+		return nil
+	}
+	switch own.Source {
+	case pipeSourceOverride, pipeSourceCommand, pipeSourceAlias:
+		return fmt.Errorf("parse %s: command %q protocol %q declares the view %q, which the command declares as its own %s",
+			source, path, op.Protocol, op.Name, own.Source)
+	default:
+		// A generic: the provider's view answers in its place on that
+		// protocol's line.
+		return nil
+	}
 }
 
 func duplicatePublishedCommandIdentity(source, path, list, identity string) error {
@@ -1105,7 +1236,7 @@ func validateGeneratedWikiCommandSurface(
 		issues = append(issues, validateWikiPipeSupport(
 			surface, command.Path, pipeScan,
 			len(command.Operators()) != 0 || len(command.Pipes()) != 0 ||
-				len(command.Aliases()) != 0,
+				len(command.Aliases()) != 0 || len(command.ProviderPipes()) != 0,
 		)...)
 		for _, availability := range commandOperatorAvailabilities {
 			issues = append(issues, compareCommandOperatorGroups(
@@ -1127,25 +1258,24 @@ func validateGeneratedWikiCommandSurface(
 		)...)
 		expectedFilters := make([]string, 0, len(command.Pipes()))
 		for _, filter := range command.Pipes() {
-			rendered.Reset().Str("- ").Str(markdownCodeLiteral(filter.Name))
-			switch len(filter.Keys) {
-			case 0:
-				if filter.TakesArg {
-					rendered.Byte(' ').Str(markdownCodeLiteral("<value>"))
-				}
-			case 1:
-				rendered.Byte(' ').Str(markdownCodeLiteral(filter.Keys[0])).
-					Byte(' ').Str(markdownCodeLiteral("<value>"))
-			default:
-				rendered.Byte(' ').Str(markdownCodeLiteral("<" + strings.Join(filter.Keys, "|") + ">")).
-					Byte(' ').Str(markdownCodeLiteral("<value>"))
-			}
+			writeWikiPipeBullet(rendered.Reset(), filter)
 			rendered.Str(" -- ").Str(wikiLiteralProse(filter.Description))
 			expectedFilters = append(expectedFilters, rendered.String())
 		}
 		issues = append(issues, compareCommandNamedGroups(
 			surface, command.Path, "wiki command filter", expectedFilters,
 			wikiBulletGroups(detail, "Command-specific:"),
+		)...)
+		expectedProviderPipes := make([]string, 0, len(command.ProviderPipes()))
+		for _, pipe := range command.ProviderPipes() {
+			writeWikiPipeBullet(rendered.Reset(), pipe.publishedCommandPipe)
+			rendered.Str(" (protocol ").Str(markdownCodeLiteral(pipe.Protocol)).Str(") -- ").
+				Str(wikiLiteralProse(pipe.Description))
+			expectedProviderPipes = append(expectedProviderPipes, rendered.String())
+		}
+		issues = append(issues, compareCommandNamedGroups(
+			surface, command.Path, "wiki protocol pipe", expectedProviderPipes,
+			wikiBulletGroups(detail, "Protocol-specific:"),
 		)...)
 		issues = append(issues, validateWikiCommandFailures(
 			surface, command.Path, detail, command.Failures,
@@ -1167,6 +1297,26 @@ func validateGeneratedWikiCommandSurface(
 		surface, hiddenSection, hiddenHeadingCount, hidden,
 	)...)
 	return issues
+}
+
+// writeWikiPipeBullet writes into rendered the head of the wiki catalog's
+// bullet for an operation a command or a protocol provider runs, as
+// internal/le/cli/catalog (writePipeBullet) renders it: its name, then its keys
+// and value placeholder.
+func writeWikiPipeBullet(rendered *textbuf.Buffer, pipe publishedCommandPipe) {
+	rendered.Str("- ").Str(markdownCodeLiteral(pipe.Name))
+	switch len(pipe.Keys) {
+	case 0:
+		if pipe.TakesArg {
+			rendered.Byte(' ').Str(markdownCodeLiteral("<value>"))
+		}
+	case 1:
+		rendered.Byte(' ').Str(markdownCodeLiteral(pipe.Keys[0])).
+			Byte(' ').Str(markdownCodeLiteral("<value>"))
+	default:
+		rendered.Byte(' ').Str(markdownCodeLiteral("<" + strings.Join(pipe.Keys, "|") + ">")).
+			Byte(' ').Str(markdownCodeLiteral("<value>"))
+	}
 }
 
 type wikiVerbGroup struct {
