@@ -9,7 +9,10 @@
 package rfc
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 // PriorityAnswer is the priority tree of one rendered input: the whole
@@ -73,20 +76,43 @@ func RequirementStems(tree string, summaries map[string]string) (map[string]stri
 	return out, nil
 }
 
-// LoadRequirementStems answers RequirementStems over a checkout's standards/rfc/short/.
+// LoadRequirementStems answers every requirement id listed by every
+// publisher's standards/<publisher>/short/*.md summary in tree, mapped to its
+// summary stem (matching the population readRoadmapCorpus reads).
 func LoadRequirementStems(tree string) (map[string]string, error) {
-	stems, err := summaryStems(tree)
+	paths, err := filepath.Glob(filepath.Join(tree, "standards", "*", "short", "*.md"))
 	if err != nil {
 		return nil, err
 	}
-	summaries := make(map[string]string, len(stems))
-	for stem := range stems {
-		rel := summaryRel + "/" + stem + ".md"
-		text, err := readFile(filepath.Join(treePath(tree, summaryRel), stem+".md"), rel)
+	slices.Sort(paths)
+	out := map[string]string{}
+	seen := map[string]string{}
+	for _, full := range paths {
+		rel, err := filepath.Rel(tree, full)
 		if err != nil {
 			return nil, err
 		}
-		summaries[stem] = text
+		rel = filepath.ToSlash(rel)
+		stem := strings.TrimSuffix(filepath.Base(full), ".md")
+		if prev, dup := seen[stem]; dup {
+			return nil, fmt.Errorf("duplicate summary stem %s in %s and %s", stem, prev, rel)
+		}
+		seen[stem] = rel
+		text, err := readFile(full, rel)
+		if err != nil {
+			return nil, err
+		}
+		register, err := KeywordRegisterOf(tree, stem)
+		if err != nil {
+			return nil, err
+		}
+		requirements, err := ParseSummaryText(text, stem, rel, register)
+		if err != nil {
+			return nil, err
+		}
+		for index := range requirements {
+			out[requirements[index].RID] = stem
+		}
 	}
-	return RequirementStems(tree, summaries)
+	return out, nil
 }

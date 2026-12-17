@@ -614,6 +614,28 @@ func TestValidateSpecRefusesUnknownRFCGap(t *testing.T) {
 	}
 }
 
+// TestValidateSpecAcceptsPublisherSummaryRFCGap proves that `RFC gaps` items
+// naming a non-RFC publisher's summary under standards/<publisher>/short/ (such
+// as ONIE's onie-nos-interface.md) are accepted alongside standards/rfc/short/,
+// matching the population readRoadmapCorpus reads.
+func TestValidateSpecAcceptsPublisherSummaryRFCGap(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "standards", "onie", "short"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	summary := "- [ ] [ONIE-NOS-INTERFACE-x-2] [MUST NOT] An ONIE compliant NOS must not remove diagnostics partitions (§x)\n"
+	if err := os.WriteFile(filepath.Join(root, "standards", "onie", "short", "onie-nos-interface.md"), []byte(summary), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := "# Spec: fixture\n\n| Field | Value |\n|-------|-------|\n| Status | design |\n| Updated | 2026-12-17 |\n| RFC gaps | ONIE-NOS-INTERFACE-x-2, onie-nos-interface |\n"
+	errors, _ := validateSpecText(root, body)
+	for _, problem := range errors {
+		if strings.Contains(problem, "RFC gaps") {
+			t.Errorf("a non-RFC publisher id or stem was refused: %q", problem)
+		}
+	}
+}
+
 // VALIDATES: a run that blocks prints its blocking and code-1 messages and
 // drops its code-0 hints; a run that does not block prints every message.
 // PREVENTS: advisory hints (a numeric-validation guess, the derived-artifact

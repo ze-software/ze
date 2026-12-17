@@ -93,7 +93,7 @@ split only in the commit that removes the named spec.
 <!-- source: internal/le/spec/status/specstatus.go -- ResolveRFCGaps, UnknownRFCGap -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- validateSpecRFCGaps -->
 That judgement is made where a spec edit is refused. The spec validation hook
-reads the working tree's `standards/rfc/short/` index (`rfc.LoadRequirementStems`) and
+reads the working tree's `standards/<publisher>/short/` summaries (`rfc.LoadRequirementStems`) and
 refuses an item that is neither a requirement id a summary lists nor a summary
 stem, naming the item and the command that finds the right one. The id's shape
 never decides the stem: `SFLOW-V5-x-1` belongs to `sflow-v5`. A spec with no

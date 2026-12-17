@@ -1121,11 +1121,12 @@ func validateSpecText(root, text string) ([]string, []string) {
 }
 
 // validateSpecRFCGaps refuses an `RFC gaps` item that names no requirement id
-// and no summary stem of the working tree's standards/rfc/short/ (AC-16 of
-// spec-rfc-priority-tree): the roadmap places a spec in a release profile
-// through that item, so an unknown one would silently place it in none. A
-// spec that declares no gaps reads no summary. An index that cannot be read
-// is an error too: an unjudged cell is not a valid one.
+// and no summary stem of any publisher's standards/<publisher>/short/ summary
+// (AC-16 of spec-rfc-priority-tree, matching readRoadmapCorpus): the roadmap
+// places a spec in a release profile through that item, so an unknown one
+// would silently place it in none. A spec that declares no gaps reads no
+// summary. An index that cannot be read is an error too: an unjudged cell is
+// not a valid one.
 func validateSpecRFCGaps(root, text string) ([]string, []string) {
 	warnings := make([]string, 0)
 	gaps := specstatus.RFCGaps([]byte(text), "this spec", func(message string) { warnings = append(warnings, message) })
@@ -1134,10 +1135,10 @@ func validateSpecRFCGaps(root, text string) ([]string, []string) {
 	}
 	requirementStems, err := rfc.LoadRequirementStems(root)
 	if err != nil {
-		return []string{"RFC gaps could not be judged, because the standards/rfc/short/ index did not load: " + err.Error() +
+		return []string{"RFC gaps could not be judged, because the standards/<publisher>/short/ index did not load: " + err.Error() +
 			". Fix that summary (./le rfc check names it), then save the spec again"}, warnings
 	}
-	paths, err := filepath.Glob(filepath.Join(root, "standards", "rfc", "short", "*.md"))
+	paths, err := filepath.Glob(filepath.Join(root, "standards", "*", "short", "*.md"))
 	if err != nil {
 		return []string{"RFC gaps could not be judged: " + err.Error()}, warnings
 	}

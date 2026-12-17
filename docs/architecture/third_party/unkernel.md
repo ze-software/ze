@@ -1,6 +1,6 @@
 # Router lab build (`third_party/unkernel/`)
 
-Parent: [Architecture Documentation](../README.md)
+Parent: [Third-Party Builds](README.md)
 
 The homepage router lab runs Linux in the visitor's browser on the Unkernel
 emulator. Ze builds two things from the vendored upstream tree

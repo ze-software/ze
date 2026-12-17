@@ -6,6 +6,8 @@ package rfc
 // index that silently drops a summary that did not parse.
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -48,5 +50,57 @@ func TestProfileMembersAndRequirementStems(t *testing.T) {
 	}
 	if _, err := RequirementStems(t.TempDir(), map[string]string{"rfc9999": line + line}); err == nil {
 		t.Error("a summary with a duplicate id was indexed")
+	}
+}
+
+// TestLoadRequirementStemsIncludesOtherPublishers proves LoadRequirementStems
+// indexes summaries under every publisher's standards/<publisher>/short/,
+// refuses duplicate stems across publishers, and resolves ONIE-NOS-INTERFACE-x-2
+// in this checkout.
+func TestLoadRequirementStemsIncludesOtherPublishers(t *testing.T) {
+	root := t.TempDir()
+	for rel, body := range map[string]string{
+		"standards/rfc/short/rfc9999.md":             "- [ ] [RFC9999-2-1] [MUST] A speaker MUST send the widget (§2)\n",
+		"standards/onie/short/onie-nos-interface.md": "- [ ] [ONIE-NOS-INTERFACE-x-2] [MUST NOT] An ONIE compliant NOS must not remove diagnostics partitions (§x)\n",
+	} {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stems, err := LoadRequirementStems(root)
+	if err != nil {
+		t.Fatalf("LoadRequirementStems(fixture): %v", err)
+	}
+	if stems["RFC9999-2-1"] != "rfc9999" || stems["ONIE-NOS-INTERFACE-x-2"] != "onie-nos-interface" {
+		t.Errorf("fixture stems = %v, want both rfc9999 and onie-nos-interface", stems)
+	}
+
+	// Duplicate stem across two publishers must be refused.
+	dup := filepath.Join(root, "standards", "other", "short", "onie-nos-interface.md")
+	if err := os.MkdirAll(filepath.Dir(dup), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dup, []byte("- [ ] [OTHER-1-1] [MUST] Duplicate stem (§1)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadRequirementStems(root); err == nil {
+		t.Error("LoadRequirementStems accepted duplicate stem across publishers")
+	}
+
+	// Real checkout: ONIE-NOS-INTERFACE-x-2 must resolve to onie-nos-interface.
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	realStems, err := LoadRequirementStems(repoRoot)
+	if err != nil {
+		t.Fatalf("LoadRequirementStems(repo): %v", err)
+	}
+	if realStems["ONIE-NOS-INTERFACE-x-2"] != "onie-nos-interface" {
+		t.Errorf("real repo ONIE-NOS-INTERFACE-x-2 = %q, want onie-nos-interface", realStems["ONIE-NOS-INTERFACE-x-2"])
 	}
 }
