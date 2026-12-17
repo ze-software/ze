@@ -251,7 +251,6 @@ var notACommandRegistrar = map[string]string{
 	"RegisterArgDefSource":      "installs the source the argument judgment reads, for every command",
 	"RegisterCallerPathDirs":    "installs caller-file confinement callbacks without declaring a command",
 	"RegisterTableCells":        "records the table cells of a command another registrar declared",
-	"RegisterTableColumnLabels": "records the column headings of a command another registrar declared",
 	"RegisterExamples":          "records the example invocations of a command another registrar declared",
 	"RegisterPluginExamples":    "records the example invocations of a plugin's commands, declared elsewhere",
 	// RegisterDeclaredCommandSource installs the YANG lookup LookupLocalData

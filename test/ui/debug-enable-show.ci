@@ -2,6 +2,6 @@
 # VALIDATES: verb-first stored debug view (set/delete/show grammar)
 cmd=foreground:seq=1:exec=ze cli -c "show debug profile | limit name default"
 expect=exit:code=0
-expect=stdout:contains=MODULE
-expect=stdout:contains=LEVEL
-expect=stdout:contains=FLAGS
+expect=stdout:contains=module
+expect=stdout:contains=level
+expect=stdout:contains=flags

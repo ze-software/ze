@@ -3210,10 +3210,10 @@ configured peer across reconnects. The rows of `show bgp` and `show bgp peer`
 also carry the current connection's `session-messages-received` and
 `session-messages-sent` totals.
 
-`InQ (UPDATEs)` counts UPDATEs waiting in the peer's receive queue.
-`OutQ (work items)` counts entries waiting in the outbound worker's queue and
-overflow buffer, including synchronization entries. Both depths cover the
-whole peer.
+`incoming-queue-updates` counts UPDATEs waiting in the peer's receive queue.
+`outgoing-queue-work-items` counts entries waiting in the outbound worker's
+queue and overflow buffer, including synchronization entries. Both depths cover
+the whole peer.
 
 With the BGP RIB running, the summary shows distinct accepted and sent prefixes
 per peer. The table revision and destination count describe the learned

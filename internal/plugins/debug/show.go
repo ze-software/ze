@@ -115,7 +115,7 @@ func drawDebugModules(raw json.RawMessage) (string, error) {
 	}
 	var out bytes.Buffer
 	w := tabwriter.NewWriter(&out, 0, 4, 2, ' ', 0)
-	writeTableRow(w, "MODULE", "LEVEL", "FLAGS", "SCOPES")
+	writeTableRow(w, "module", "level", "flags", "scopes")
 	writeTableRow(w, "------", "-----", "-----", "------")
 	for _, e := range entries {
 		writeTableRow(w, e.Module, e.Level, e.Flags, e.Scopes)

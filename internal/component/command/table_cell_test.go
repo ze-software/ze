@@ -60,7 +60,6 @@ func cellFixture(t *testing.T) {
 	t.Helper()
 	t.Cleanup(tableCellRegistry.emptyForTest())
 	t.Cleanup(columnRegistry.emptyForTest())
-	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(EmptyPipeFiltersForTest())
 	require.NoError(t, RegisterCommandPath(cellCommand))
 	RegisterPipeFilters([]string{cellCommand},
@@ -71,10 +70,6 @@ func cellFixture(t *testing.T) {
 		ColumnOrder{"total", "items"},
 		ColumnOrder{"name", "phase", "mode", "admin-off", "extra", "note", "count"},
 	)
-	RegisterTableColumnLabels([]string{cellCommand}, map[string]string{
-		"name": "Name", "phase": "Phase", "mode": "Mode", "admin-off": "Off",
-		"extra": "Extra", "note": "Note", "count": "Count",
-	})
 	RegisterTableCells([]string{cellCommand}, TableCell{
 		Column:   "phase",
 		View:     "summary",
@@ -103,10 +98,10 @@ func assertCellDrawn(t *testing.T, out string) {
 	t.Helper()
 	assert.Contains(t, out, "up/fast#3", "alpha's cell")
 	assert.Contains(t, out, "off", "beta's cell")
-	for _, heading := range []string{"Mode", "Off", "Extra"} {
+	for _, heading := range []string{"mode", "admin-off", "extra"} {
 		assert.NotContains(t, out, heading, "a replaced column is hidden where the cell renders")
 	}
-	for _, heading := range []string{"Phase", "Name", "Note", "Count"} {
+	for _, heading := range []string{"phase", "name", "note", "count"} {
 		assert.Contains(t, out, heading, "the anchor keeps its heading and every other column stays")
 	}
 }
@@ -163,8 +158,8 @@ func TestTableCellSingleRowAndOrientations(t *testing.T) {
 	const oneRow = `{"total":1,"items":[{"name":"alpha","phase":"up","mode":"fast","admin-off":false,"extra":"e1","note":"n1","count":3}]}`
 	card := renderCellLine(t, cellCommand+" | summary", oneRow)
 	assert.Contains(t, card, "up/fast#3")
-	assert.NotContains(t, card, "Mode")
-	assert.NotContains(t, card, "Extra")
+	assert.NotContains(t, card, "mode")
+	assert.NotContains(t, card, "extra")
 
 	for _, layout := range []string{"wide", "transpose", "vertical"} {
 		out := renderCellLine(t, cellCommand+" | summary | "+layout, cellAnswer)
@@ -182,7 +177,6 @@ func TestTableCellChildBoundaryAndFloor(t *testing.T) {
 	t.Cleanup(tableCellRegistry.emptyForTest())
 	t.Cleanup(shapeRegistry.emptyForTest())
 	t.Cleanup(columnRegistry.emptyForTest())
-	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(aliasRegistry.emptyForTest())
 	t.Cleanup(EmptyPipeFiltersForTest())
@@ -284,7 +278,7 @@ func TestTableCellSelectHideFillAndMatchInteractions(t *testing.T) {
 	// replaced stay gone; `| fill` draws no column for the hidden note.
 	hiddenNote := render("hide note | fill")
 	assert.Contains(t, hiddenNote, "up/fast#3", "hiding an unrelated field keeps the cell")
-	for _, gone := range []string{"Mode", "Off", "Note"} {
+	for _, gone := range []string{"mode", "admin-off", "note"} {
 		assert.NotContains(t, hiddenNote, gone, "%q must not render once the cell replaced it or it is hidden", gone)
 	}
 	kept := render("hide extra")
@@ -293,14 +287,14 @@ func TestTableCellSelectHideFillAndMatchInteractions(t *testing.T) {
 		out := render(chain)
 		assert.NotContains(t, out, "up/fast", "%s removes what the cell reads", chain)
 	}
-	assert.Contains(t, render("hide admin-off"), "Mode", "the raw columns render in its place")
+	assert.Contains(t, render("hide admin-off"), "mode", "the raw columns render in its place")
 
 	selected := render("select name phase")
 	assert.NotContains(t, selected, "up/fast", "a select leaving out an input suppresses the cell")
 	assert.Contains(t, selected, "down", "the raw anchor value shows")
 	filled := render("select name count | fill")
 	assert.Contains(t, filled, "up/fast#3", "select | fill keeps every input")
-	assert.NotContains(t, filled, "Mode")
+	assert.NotContains(t, filled, "mode")
 	assert.NotContains(t, render("select name mode | fill"), "up/fast", "a select naming a replaced key suppresses the cell")
 
 	for _, chain := range []string{"match off", "match off | table", "table | match off", "text | match off"} {

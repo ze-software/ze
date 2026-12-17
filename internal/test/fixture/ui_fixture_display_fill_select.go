@@ -171,14 +171,14 @@ system {
 	if err != nil {
 		return err
 	}
-	header, err := displayFillSelectTableHeader(out, summaryHeadingState)
+	header, err := displayFillSelectTableHeader(out, columnState)
 	if err != nil {
 		return err
 	}
 	if !displayFillSelectEqualStrings(header, []string{columnAddress, columnState, fieldName}) {
 		return fmt.Errorf("peer columns %q, want the three selected ones", header)
 	}
-	for _, absent := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime} {
+	for _, absent := range []string{columnRemoteAS, columnGroup, columnUptime} {
 		if strings.Contains(out, absent) {
 			return fmt.Errorf("a column nobody selected survived: %q in %q", absent, out)
 		}
@@ -195,7 +195,7 @@ system {
 	if err != nil {
 		return err
 	}
-	for _, present := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime, bgpPeerHeadingName, summaryHeadingState} {
+	for _, present := range []string{columnRemoteAS, columnGroup, columnUptime, fieldName, columnState} {
 		if !strings.Contains(whole, present) {
 			return fmt.Errorf("the unfiltered answer is missing %q: %q", present, whole)
 		}
@@ -331,11 +331,7 @@ func displayFillSelectTableHeader(text, marker string) ([]string, error) {
 		if len(cells) > 0 && (cells[0] == aliasPeers || cells[0] == fieldPeer) {
 			cells = cells[1:]
 		}
-		keys := make([]string, 0, len(cells))
-		for _, cell := range cells {
-			keys = append(keys, bgpStage3HeadingKey(cell))
-		}
-		return keys, nil
+		return cells, nil
 	}
 	return nil, fmt.Errorf("no header row carrying %q in: %q", marker, text)
 }

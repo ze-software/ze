@@ -78,7 +78,7 @@ func cmdList(_ []string) int {
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "KEY\tTYPE\tDESCRIPTION"); err != nil { //nolint:errcheck // output
+	if _, err := fmt.Fprintln(w, "key\ttype\tdescription"); err != nil { //nolint:errcheck // output
 		return 1
 	}
 	for _, k := range all {
@@ -145,7 +145,7 @@ func cmdListProfiles(_ []string) int {
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "PROFILE\tKEYS\tBUILTIN\tDESCRIPTION"); err != nil { //nolint:errcheck // output
+	if _, err := fmt.Fprintln(w, "profile\tkeys\tbuiltin\tdescription"); err != nil { //nolint:errcheck // output
 		return 1
 	}
 	for _, p := range profiles {

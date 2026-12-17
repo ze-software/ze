@@ -213,12 +213,12 @@ func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
 			// alone ("opensent": its reason is none). A reason other than none
 			// reaching the text, `idle (notification-received)`, is proved by
 			// TestShowBGPSummaryStateCellTextAndTable (state_cell_test.go).
-			for _, value := range []string{"192.0.2.254", "65000", "Neighbor", "192.0.2.1", "opensent", "5m0s", "2026-12-01T15:25:00Z", "MsgRcvd", "InQ (UPDATEs)", "OutQ (work items)", "Out buffer (bytes)"} {
+			for _, value := range []string{"192.0.2.254", "65000", fieldAddress, "192.0.2.1", "opensent", "5m0s", "2026-12-01T15:25:00Z", summaryFieldMessagesReceived, fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes} {
 				assert.Contains(t, out, value)
 			}
 			assert.NotContains(t, out, "session-messages")
 			assert.NotContains(t, out, "connecting", "the peer state is not shown in the text cell")
-			for _, heading := range []string{"Peer state", "Reason", "Admin down"} {
+			for _, heading := range []string{fieldPeerState, fieldStateReason, summaryFieldAdministrativeDown} {
 				assert.NotContains(t, out, heading, "the cell replaced this column")
 			}
 		})

@@ -13,13 +13,13 @@ import (
 
 // TestRouteTableNamesTheShowRouteKeys verifies that `ze interface routes`
 // heads the columns of its offline route table with the `show route` row keys
-// in upper case, and fills each column from the matching route field.
+// in lowercase kebab-case, and fills each column from the matching route field.
 //
-// VALIDATES: spec-show-rib-10-kernel-route-keys AC-6: the headers read PREFIX,
-// NEXT-HOP, INTERFACE, PROTOCOL, METRIC, FAMILY, a gatewayed row prints its
-// gateway and egress interface under NEXT-HOP and INTERFACE, and a connected
-// row prints `-` under NEXT-HOP.
-// PREVENTS: the offline table keeping DESTINATION, NEXTHOP and DEVICE, a second
+// VALIDATES: spec-show-rib-10-kernel-route-keys AC-6: the headers read prefix,
+// next-hop, interface, protocol, metric, family, a gatewayed row prints its
+// gateway and egress interface under next-hop and interface, and a connected
+// row prints `-` under next-hop.
+// PREVENTS: the offline table keeping destination, nexthop and device, a second
 // spelling of the fields the daemon answer names prefix, next-hop and interface.
 func TestRouteTableNamesTheShowRouteKeys(t *testing.T) {
 	var out bytes.Buffer
@@ -30,8 +30,8 @@ func TestRouteTableNamesTheShowRouteKeys(t *testing.T) {
 
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
 	require.Len(t, lines, 4, "a header, a rule and one line per route: %q", out.String())
-	assert.Equal(t, []string{"PREFIX", "NEXT-HOP", "INTERFACE", "PROTOCOL", "METRIC", "FAMILY"}, strings.Fields(lines[0]))
-	for _, retired := range []string{"DESTINATION", "NEXTHOP", "DEVICE"} {
+	assert.Equal(t, []string{"prefix", "next-hop", "interface", "protocol", "metric", "family"}, strings.Fields(lines[0]))
+	for _, retired := range []string{"destination", "nexthop", "device", "DESTINATION", "NEXTHOP", "DEVICE"} {
 		assert.NotContains(t, lines[0], retired, "the route table header must not name %q", retired)
 	}
 	assert.Equal(t, []string{"10.0.0.0/8", "192.0.2.2", "eth0", "bgp", "20", "ipv4"}, strings.Fields(lines[2]))

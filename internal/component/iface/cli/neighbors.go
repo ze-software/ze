@@ -86,7 +86,7 @@ func cmdNeighbors(args []string) int {
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	printRow(w, "ADDRESS", "MAC", "DEVICE", "FAMILY", "STATE")
+	printRow(w, "address", "mac", "device", "family", "state")
 	printRow(w, "-------", "---", "------", "------", "-----")
 	for _, n := range neighbors {
 		mac := n.MAC

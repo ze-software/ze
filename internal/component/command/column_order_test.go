@@ -361,8 +361,6 @@ func TestRegisterChildBoundaryStopsPipeFilterInheritance(t *testing.T) {
 	t.Cleanup(restoreColumns)
 	restoreValues := tableCellRegistry.emptyForTest()
 	t.Cleanup(restoreValues)
-	restoreLabels := tableColumnLabels.emptyForTest()
-	t.Cleanup(restoreLabels)
 	restoreAddr := addressFieldRegistry.emptyForTest()
 	t.Cleanup(restoreAddr)
 	restoreAliases := aliasRegistry.emptyForTest()

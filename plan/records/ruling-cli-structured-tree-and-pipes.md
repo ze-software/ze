@@ -351,3 +351,21 @@ Shown a `show bgp peer | history` example whose transition row named the configu
 The reading taken, the main session's and not his words: every transition row of `show bgp peer | history` names the configured peer in `name`, as the peer rows do under the second 2026-12-14 row, and carries no `peer` field, neither beside `name` nor in its place; a peer with no configured name has no `name` on its rows, and `address` is unchanged.
 
 The decision is the 2026-12-15 row, on the `show bgp peer | history` rows, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-17: CLI table headings and operational JSON keys use plain English lowercase kebab-case with no display-only override
+
+After running `show bgp | summary` on a router and observing a mix of capitalized, abbreviated, and lowercase kebab-case headings (`Neighbor`, `Remote AS`, `V`, `MsgRcvd`, `PfxRcd`, `InQ (UPDATEs)` alongside `router-id` and `routes-received`), Thomas wrote (typed):
+
+> we should have plain english, lower case, - connected, keys for all our keys so it works well in json and is standard
+
+Shown that `bgpPeerColumnLabels` (`RegisterTableColumnLabels`) was the only shipped display-only column heading override table while the underlying JSON keys were already lowercase kebab-case, and that several offline and custom CLI tables still printed uppercase headers, Thomas wrote (typed):
+
+> In that case fix the single display-only override table to give clear conistent naming (do not use abbreviation if possible)
+
+and:
+
+> fix it everywhere we display in that way
+
+The reading taken, the main session's and not his words: remove `RegisterTableColumnLabels`, `TableCell.Label`, and `bgpPeerColumnLabels` so `| text` and `| table` always display the exact lowercase kebab-case JSON keys directly without a display-only override layer, and lowercase every offline and custom CLI table header across `ze` (`show debug profile`, `ze interface routes`, `ze interface neighbors`, `ze interface show`, `ze sysctl`, `ze env`, and the RFC 8522 BGP text summary header) to match.
+
+The decision is the 2026-12-17 row, on lowercase kebab-case keys and table headings, in the `## Design decisions` table of `docs/architecture/api/commands.md`.

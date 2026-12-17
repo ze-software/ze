@@ -722,25 +722,17 @@ func TestApplyTableNullIsEmptyNotGoNil(t *testing.T) {
 }
 
 // VALIDATES: a single-object list renders vertically as key-value rows in both
-// table and text modes, keeping declared column order and labels.
+// table and text modes, keeping declared column order and raw JSON keys.
 // PREVENTS: wide single-row columnar tables when one item is selected.
 func TestRenderSingleObjectListRendersVertically(t *testing.T) {
 	ResetColumnsForTest()
-	restoreLabels := tableColumnLabels.emptyForTest()
-	t.Cleanup(func() {
-		restoreLabels()
-		ResetColumnsForTest()
-	})
+	t.Cleanup(ResetColumnsForTest)
 	RegisterColumns([]string{"show test stats"}, ColumnOrder{"address", "state", "updates-received"})
-	RegisterTableColumnLabels([]string{"show test stats"}, map[string]string{
-		"address": "Neighbor",
-		"state":   "State",
-	})
 
 	payload := `{"peers":[{"address":"192.0.2.1","state":"established","updates-received":42}]}`
 
 	textOut := renderThroughPipes(t, "show test stats | text", payload)
-	wantText := "Neighbor          192.0.2.1\nState             established\nupdates-received  42\n"
+	wantText := "address           192.0.2.1\nstate             established\nupdates-received  42\n"
 	if textOut != wantText {
 		t.Errorf("single-item text =\n%q\nwant:\n%q", textOut, wantText)
 	}
@@ -755,11 +747,11 @@ func TestRenderSingleObjectListRendersVertically(t *testing.T) {
 	if len(lines) != 5 {
 		t.Fatalf("single-item table had %d lines, want 5:\n%s", len(lines), tableOut)
 	}
-	if !strings.Contains(lines[1], "Neighbor") || !strings.Contains(lines[1], "192.0.2.1") {
-		t.Errorf("line 1 = %q, want Neighbor and 192.0.2.1", lines[1])
+	if !strings.Contains(lines[1], "address") || !strings.Contains(lines[1], "192.0.2.1") {
+		t.Errorf("line 1 = %q, want address and 192.0.2.1", lines[1])
 	}
-	if !strings.Contains(lines[2], "State") || !strings.Contains(lines[2], "established") {
-		t.Errorf("line 2 = %q, want State and established", lines[2])
+	if !strings.Contains(lines[2], "state") || !strings.Contains(lines[2], "established") {
+		t.Errorf("line 2 = %q, want state and established", lines[2])
 	}
 	if !strings.Contains(lines[3], "updates-received") || !strings.Contains(lines[3], "42") {
 		t.Errorf("line 3 = %q, want updates-received and 42", lines[3])
@@ -873,17 +865,12 @@ func TestRenderLayoutEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("shared key uses raw name on outer record and heading on 1-item list", func(t *testing.T) {
+	t.Run("shared key uses the same raw kebab-case name on outer record and 1-item list", func(t *testing.T) {
 		ResetColumnsForTest()
-		restoreLabels := tableColumnLabels.emptyForTest()
-		t.Cleanup(func() {
-			restoreLabels()
-			ResetColumnsForTest()
-		})
-		RegisterTableColumnLabels([]string{"show test shared"}, map[string]string{"local-as": "Local AS"})
+		t.Cleanup(ResetColumnsForTest)
 		payload := `{"local-as":65000,"peers":[{"local-as":65001}]}`
 		got := renderThroughPipes(t, "show test shared | text", payload)
-		want := "local-as  65000\n\npeers:\nLocal AS  65001\n"
+		want := "local-as  65000\n\npeers:\nlocal-as  65001\n"
 		if got != want {
 			t.Errorf("got:\n%q\nwant:\n%q", got, want)
 		}

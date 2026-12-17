@@ -22,14 +22,13 @@ const pipeMetaKey = "pipe"
 
 // tableStyle controls rendering: box-drawing (table) or plain spacing (text).
 type tableStyle struct {
-	plain       bool              // true = space-aligned columns, no box-drawing
-	orders      []ColumnOrder     // the command's declared column orders; nil renders alphabetically
-	request     columnRequest     // what `| select` and `| fill` asked for; it replaces orders rather than joining them
-	labels      map[string]string // object field to heading in row tables
-	width       int               // terminal width in columns; <= 0 means unbounded horizontal
-	maxDepth    int               // 0 = default (1 for tables, 2 for single record), >0 = cap, RenderDepthRecursive = unbounded
-	depth       int               // current nesting depth during recursive rendering
-	orientation TableOrientation  // layout orientation override
+	plain       bool             // true = space-aligned columns, no box-drawing
+	orders      []ColumnOrder    // the command's declared column orders; nil renders alphabetically
+	request     columnRequest    // what `| select` and `| fill` asked for; it replaces orders rather than joining them
+	width       int              // terminal width in columns; <= 0 means unbounded horizontal
+	maxDepth    int              // 0 = default (1 for tables, 2 for single record), >0 = cap, RenderDepthRecursive = unbounded
+	depth       int              // current nesting depth during recursive rendering
+	orientation TableOrientation // layout orientation override
 	// registered is every table cell the command path declares, for any view
 	// (table_cell.go); cells is those the invocation's view keeps (forView).
 	registered []TableCell
@@ -46,15 +45,13 @@ type tableStyle struct {
 
 func tableStyleForCommand(path string) tableStyle {
 	cells, _ := tableCellRegistry.lookup(path)
-	labels, _ := tableColumnLabels.lookup(path)
-	return tableStyle{orders: ColumnsForCommand(path), labels: labels, registered: cells, cells: tableCellsForView(cells, "")}
+	return tableStyle{orders: ColumnsForCommand(path), registered: cells, cells: tableCellsForView(cells, "")}
 }
 
 func tableStyleForWords(words []string) tableStyle {
 	cells, _ := tableCellRegistry.lookupWords(words)
-	labels, _ := tableColumnLabels.lookupWords(words)
 	orders, _ := columnRegistry.lookupWords(words)
-	return tableStyle{orders: orders, labels: labels, registered: cells, cells: tableCellsForView(cells, "")}
+	return tableStyle{orders: orders, registered: cells, cells: tableCellsForView(cells, "")}
 }
 
 // forView keeps the registered cells that apply to an invocation that ran the
@@ -102,21 +99,12 @@ func hasTableStyleOp(ops []pipeOp) bool {
 	return false
 }
 
-func (s tableStyle) heading(field string) string {
-	if label := s.labels[field]; label != "" {
-		return label
-	}
-	return field
-}
-
 // tableCellPlan is the projection of the live cells over the rows of one
 // table or record (projectTableRow): what each row shows in a rendered cell's
-// place, which replaced keys leave the table, and the heading of each anchor a
-// row rendered.
+// place and which replaced keys leave the table.
 type tableCellPlan struct {
 	rows    []cellProjection
 	dropped map[string]struct{}
-	labels  map[string]string
 }
 
 // planTableCells evaluates the live cells once per row. A replaced key leaves
@@ -138,12 +126,6 @@ func (s tableStyle) planTableCells(rows []map[string]any) tableCellPlan {
 	for _, cell := range s.live {
 		if !plan.rendered(cell.Column) {
 			continue
-		}
-		if cell.Label != "" {
-			if plan.labels == nil {
-				plan.labels = make(map[string]string)
-			}
-			plan.labels[cell.Column] = cell.Label
 		}
 		for _, key := range cell.Replaces {
 			if !plan.replacedOnEveryRow(rows, cell.Column, key) {
@@ -203,15 +185,6 @@ func (p tableCellPlan) visible(keys []string) []string {
 		kept = append(kept, key)
 	}
 	return kept
-}
-
-// planHeading answers the heading of a column: the label of a cell a row
-// rendered in it, else the column label, else the key.
-func (s tableStyle) planHeading(plan tableCellPlan, key string) string {
-	if label := plan.labels[key]; label != "" {
-		return label
-	}
-	return s.heading(key)
 }
 
 // cellAt renders one field of a row: the text of a cell the row rendered in its
@@ -354,9 +327,7 @@ func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string
 	// All columns: parent key header + child key headers.
 	allCols := make([]string, 0, 1+len(childKeys))
 	allCols = append(allCols, "") // first column has no header (it's the key)
-	for _, childKey := range childKeys {
-		allCols = append(allCols, s.planHeading(plan, childKey))
-	}
+	allCols = append(allCols, childKeys...)
 
 	// Initialize widths from header names.
 	widths := make([]int, len(allCols))
@@ -413,10 +384,6 @@ func objectList(v any) ([]any, bool) {
 // sibling object lists full-width below the scalar block under a "<key>:"
 // heading.
 func (s tableStyle) renderRecord(m map[string]any) string {
-	return s.renderRecordWithHeadings(m, false)
-}
-
-func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool) string {
 	s = s.withDefaultMaxDepth(defaultRecordMaxDepth)
 	// For each cell the record renders, its replaced keys leave and its text
 	// takes the anchor's value. A record no cell renders (the speaker header
@@ -448,43 +415,32 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 	}
 
 	if len(lists) == 0 {
-		return s.renderKeyValues(m, scalarKeys, useHeadings, plan)
+		return s.renderKeyValues(m, scalarKeys, plan)
 	}
 
 	var b textbuf.Buffer
 	if len(scalarKeys) > 0 {
-		b.WriteString(s.renderKeyValues(m, scalarKeys, useHeadings, plan))
+		b.WriteString(s.renderKeyValues(m, scalarKeys, plan))
 	}
 	nestedStyle := s.nested()
 	for _, section := range lists {
 		if b.Len() > 0 {
 			b.Byte('\n')
 		}
-		label := section.key
-		if useHeadings {
-			label = s.heading(section.key)
-		}
-		b.WriteString(label)
+		b.WriteString(section.key)
 		b.WriteString(":\n")
 		b.WriteString(nestedStyle.renderList(section.arr))
 	}
 	return b.String()
 }
 
-func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings bool, plan tableCellPlan) string {
+func (s tableStyle) renderKeyValues(m map[string]any, keys []string, plan tableCellPlan) string {
 	keyCells := make([]tableCell, len(keys))
 	valCells := make([]tableCell, len(keys))
 	keyWidth, valWidth := 0, 0
 
 	for i, k := range keys {
-		label := k
-		if useHeadings {
-			label = s.heading(k)
-		}
-		if cellLabel := plan.labels[k]; cellLabel != "" {
-			label = cellLabel
-		}
-		keyCells[i] = cellFromString(label)
+		keyCells[i] = cellFromString(k)
 		valCells[i] = s.cellAt(plan.row(0), k, m[k])
 		if keyCells[i].width > keyWidth {
 			keyWidth = keyCells[i].width
@@ -510,7 +466,7 @@ func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings
 func (s tableStyle) renderList(arr []any) string {
 	if len(arr) == 1 {
 		if m, ok := arr[0].(map[string]any); ok {
-			return s.renderRecordWithHeadings(m, true)
+			return s.renderRecord(m)
 		}
 	}
 
@@ -550,8 +506,8 @@ func (s tableStyle) renderList(arr []any) string {
 	headings := make([]string, len(keys))
 	widths := make([]int, len(keys))
 	for i, k := range keys {
-		headings[i] = s.planHeading(plan, k)
-		widths[i] = displayWidth(headings[i])
+		headings[i] = k
+		widths[i] = displayWidth(k)
 	}
 
 	// Build data rows and update widths.

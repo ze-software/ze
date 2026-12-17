@@ -60,6 +60,7 @@ branch free when no filter is configured.
 <!-- source: internal/core/slogutil/debug.go -- subsystem validation and matching -->
 <!-- source: internal/plugins/debug/cmd/handlers.go -- live debug state query -->
 <!-- source: internal/core/duration/duration.go -- shared duration parsing for CLI input -->
+<!-- source: test/ui/debug-enable-show.ci -- stored debug profile table rendering -->
 
 ## One ZeFS trap
 

@@ -388,10 +388,10 @@ system {
 		return fmt.Errorf("| table did not answer a table: %q", table.Stdout)
 	}
 
-	// Remote AS identifies the header row unambiguously: no cell carries it.
+	// remote-as identifies the header row unambiguously: no cell carries it.
 	var header []string
 	for line := range strings.SplitSeq(table.Stdout, "\n") {
-		if !strings.Contains(line, summaryHeadingRemoteAS) {
+		if !strings.Contains(line, columnRemoteAS) {
 			continue
 		}
 		for cell := range strings.SplitSeq(line, "│") {
@@ -399,7 +399,7 @@ system {
 			if trimmed == "" {
 				continue
 			}
-			header = append(header, bgpStage3HeadingKey(trimmed))
+			header = append(header, trimmed)
 		}
 		break
 	}

@@ -174,8 +174,8 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 			var textOut string
 			require.NoError(t, json.Unmarshal(encodedText, &textOut))
 			for _, needle := range []string{
-				"192.0.2.254", "65000", "peers:", "Neighbor", "192.0.2.1",
-				"MsgRcvd", "InQ (UPDATEs)", "OutQ (work items)", "Out buffer (bytes)",
+				"192.0.2.254", "65000", "peers:", fieldAddress, "192.0.2.1",
+				summaryFieldMessagesReceived, fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
 			} {
 				assert.Contains(t, textOut, needle)
 			}

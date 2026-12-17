@@ -73,14 +73,20 @@ with a `bgp-nlri-*` plugin, so removing that plugin removes the family.
 
 ## Field naming
 
-JSON keys are lowercase kebab-case, never camelCase and never snake_case. The
-key matches the YANG leaf name or config tree key it carries, so the config key
-`remove-private-as` is `json:"remove-private-as"`.
+JSON keys and displayed CLI table column headings are plain English, lowercase
+kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`), never camelCase, never snake_case, and
+never abbreviated outside universal protocol acronyms (`bgp`, `as`, `asn`, `ip`,
+`ttl`, `mtu`, `tcp`, `udp`, `bfd`, `rib`, `vrf`, `mpls`, `rpki`, `roa`, `vrp`,
+`aspa`, `eor`, `med`, `id`, `utc`). Where a config tree key or YANG leaf exists,
+the JSON key matches it in full (`remove-private-as` is
+`json:"remove-private-as"`). Table renderers (`| text` and `| table`) print the
+exact JSON key directly and never rename or abbreviate it on screen.
 
 | Wrong | Right | Why |
 |-------|-------|-----|
 | `json:"remove-private"` | `json:"remove-private-as"` | Truncated; the key must match the full config key |
 | `json:"policyAttrASPathRemovePrivate"` | `json:"remove-private-as"` | camelCase is not kebab-case |
+| `MsgRcvd`, `PfxRcd`, `Neighbor` | `messages-received`, `accepted-prefixes`, `address` | Display headings must match the plain-English lowercase kebab-case JSON keys without abbreviations |
 | No `json` tag on an exported field | `json:"kebab-name"` | Go's default marshaling leaks the PascalCase field name |
 
 `internal/component/lg/handler_api.go` is the one exemption: the looking-glass

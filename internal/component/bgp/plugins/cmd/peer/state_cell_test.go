@@ -111,22 +111,19 @@ func lineOf(t *testing.T, out, name string) string {
 }
 
 func peerHeading(key string) string {
-	if label := bgpPeerColumnLabels[key]; label != "" {
-		return label
-	}
 	return key
 }
 
 // VALIDATES: AC-7 and AC-12: `show bgp | summary`, its shorthand and its
 // `| table` show one state cell per peer in the Junos form under the heading
-// State: the counts of an established peer (`-/10/8/0`, and `-/10/-/0` where
+// state: the counts of an established peer (`-/10/8/0`, and `-/10/-/0` where
 // the RIB answered no accepted count), `disabled`, `active`, `idle (<reason>)`
-// and a configured peer's `idle`, with no Peer state, Reason or Admin down
-// column and the route counts their own columns; the structured formats keep
-// the fields apart; bare `show bgp`, `| status` and `show bgp peer` keep the
-// separate columns; `| where state == active` selects the peer whose cell reads
-// active; `| match disabled` keeps the disabled peer alone and
-// `| exclude disabled` drops it.
+// and a configured peer's `idle`, with no peer-state, state-reason or
+// administrative-down column and the route counts their own columns; the
+// structured formats keep the fields apart; bare `show bgp`, `| status` and
+// `show bgp peer` keep the separate columns; `| where state == active` selects
+// the peer whose cell reads active; `| match disabled` keeps the disabled peer
+// alone and `| exclude disabled` drops it.
 // PREVENTS: the four separate state columns in the summary, a count shown as
 // 0 that no producer answered, and a word the operator reads that `| match`
 // cannot find.
@@ -150,8 +147,8 @@ func TestShowBGPSummaryStateCellTextAndTable(t *testing.T) {
 		configured := lineOf(t, out, "cfg1")
 		assert.Contains(t, configured, "idle")
 		assert.NotContains(t, configured, "(", "a peer with no session has no reason")
-		assert.Contains(t, out, "State")
-		for _, gone := range []string{"Peer state", "Reason", "Admin down"} {
+		assert.Contains(t, out, fieldState)
+		for _, gone := range []string{fieldPeerState, fieldStateReason, summaryFieldAdministrativeDown} {
 			assert.NotContains(t, out, gone)
 		}
 		for _, kept := range []string{fieldRoutesReceived, fieldRoutesAccepted, fieldRoutesSent} {
@@ -170,7 +167,7 @@ func TestShowBGPSummaryStateCellTextAndTable(t *testing.T) {
 
 	for _, line := range []string{cmdBgp, cmdBgp + " | status"} {
 		out := renderBGPLine(t, line, answer)
-		assert.Contains(t, out, "Peer state", "%s keeps the separate columns", line)
+		assert.Contains(t, out, fieldPeerState, "%s keeps the separate columns", line)
 		assert.NotContains(t, out, "-/10/8/0", "%s draws no summary cell", line)
 	}
 	var rowsOnly struct {
@@ -180,7 +177,7 @@ func TestShowBGPSummaryStateCellTextAndTable(t *testing.T) {
 	peerRows, err := json.Marshal(rowsOnly.Peers)
 	require.NoError(t, err)
 	peerOut := renderBGPLine(t, cmdBgpPeer, string(peerRows))
-	assert.Contains(t, peerOut, "Peer state", "show bgp peer keeps the separate columns")
+	assert.Contains(t, peerOut, fieldPeerState, "show bgp peer keeps the separate columns")
 	assert.NotContains(t, peerOut, "-/10/8/0")
 
 	where := renderBGPLine(t, cmdBgp+" | summary | where state == active", answer)
@@ -216,12 +213,12 @@ func TestShowBGPSummaryStateCellThroughTheDispatcher(t *testing.T) {
 	piped := render(cmdBgp + " | summary | text")
 	assert.Contains(t, piped, "-/10/-/0", "no RIB is loaded, so no accepted count")
 	assert.Contains(t, piped, "disabled")
-	assert.NotContains(t, piped, "Admin down")
+	assert.NotContains(t, piped, summaryFieldAdministrativeDown)
 	assert.Equal(t, piped, render(cmdBgp+" summary | text"))
 }
 
 // headingsOf answers the column headings of the table line that holds
-// Neighbor, split on the box drawing or the plain-text column gap.
+// address, split on the box drawing or the plain-text column gap.
 func headingsOf(t *testing.T, out string) []string {
 	t.Helper()
 	gap := regexp.MustCompile(`\s*│\s*|\s{2,}`)

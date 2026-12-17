@@ -222,10 +222,10 @@ state names (`Active`, `Idle`). Ze writes them in lower case, as the peer row's
 `state` field holds them:
 
 ```text
-Peer        AS     ...  State
-edge1       65001  ...  -/10/8/0
-edge2       65002  ...  disabled
-edge3       65003  ...  active
+address     remote-as  ...  state
+192.0.2.1   65001      ...  -/10/8/0
+192.0.2.2   65002      ...  disabled
+192.0.2.3   65003      ...  active
 ```
 
 `edge3` reads `active`, and `show bgp peer | where state == active` selects
@@ -240,7 +240,7 @@ row).
 
 The cell is the peer command's registered table cell
 (`docs/architecture/api/commands.md`, "Per-command declarations"): anchored on
-the `state` column under its `State` heading, declared for the `| summary` view
+the `state` column, declared for the `| summary` view
 of `show bgp` alone, it replaces the `peer-state`, `state-reason` and
 `administrative-down` columns, while `routes-received`, `routes-accepted`,
 `routes-sent` and every other field of the compact table stay their own
@@ -261,6 +261,8 @@ replaces, shows the raw columns instead, so the raw `state` words read
 `established`, `idle` and `active`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/state_cell.go -- registerTableCells, renderSummaryStateCell -->
 <!-- source: internal/component/command/table_cell.go -- RegisterTableCells, tableCellSuppressed, projectTableRow -->
+<!-- source: test/ui/show-bgp-peer-subject.ci -- show bgp summary headings and state cell -->
+<!-- source: test/ui/pipe-stage2-operators.ci -- transpose and wide headings -->
 
 ## The pipe language: Nushell, but simpler
 

@@ -52,44 +52,20 @@ var bgpSummaryRecordOrder = []string{
 	"healthy", fieldCount, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
 }
 
-// bgpPeerColumnHeadings maps each heading `show bgp` and `show bgp peer`
-// declare for a peer-row column back to the key it heads (bgpPeerColumnLabels
-// in internal/component/bgp/plugins/cmd/peer/peer.go). A column with no
-// declared heading is headed by its key.
-var bgpPeerColumnHeadings = map[string]string{
-	"Neighbor": columnAddress, bgpPeerHeadingName: fieldName, summaryHeadingRemoteAS: columnRemoteAS, "Local AS": fieldLocalAS,
-	"V": "bgp-version", summaryHeadingState: columnState, "Peer state": fieldPeerState,
-	"Reason": columnStateReason, "Admin down": "administrative-down",
-	"Up/Down": "up-down", "Established (UTC)": "established-at", "Negotiated": "family-negotiated",
-	"MsgRcvd": "messages-received", "MsgSent": "messages-sent", "PfxRcd": "accepted-prefixes",
-	"InQ (UPDATEs)": "incoming-queue-updates", "OutQ (work items)": "outgoing-queue-work-items",
-	"Out buffer (bytes)": "outgoing-buffer-bytes", "Flaps": fieldFlapCount, "Last error": fieldLastError,
-	"PfxSnt": "sent-prefixes", summaryHeadingUptime: columnUptime, "Description": columnDescription,
-}
-
 // bgpHeaderCellSeparator is the gap the plain text renderer writes between two
 // cells: two spaces, then the padding of the cell before (tableStyle in
-// internal/component/command/pipe_table.go). A heading holds single spaces
-// only, so a run of two or more ends a cell.
+// internal/component/command/pipe_table.go).
 var bgpHeaderCellSeparator = regexp.MustCompile(` {2,}`)
 
-// bgpPeerHeaderKeys splits a `| text` header line of `show bgp peer` peer rows into
-// its cells and maps each heading to the key it heads. A leading cell naming
-// the record key that holds the rows is dropped.
+// bgpPeerHeaderKeys splits a `| text` header line of `show bgp peer` peer rows
+// into its lowercase kebab-case JSON keys. A leading cell naming the record key
+// that holds the rows is dropped.
 func bgpPeerHeaderKeys(line string) []string {
 	cells := bgpHeaderCellSeparator.Split(strings.TrimSpace(line), -1)
 	if len(cells) != 0 && cells[0] == aliasPeers {
 		cells = cells[1:]
 	}
-	keys := make([]string, 0, len(cells))
-	for _, cell := range cells {
-		if key, ok := bgpPeerColumnHeadings[cell]; ok {
-			keys = append(keys, key)
-			continue
-		}
-		keys = append(keys, cell)
-	}
-	return keys
+	return cells
 }
 
 func init() {

@@ -304,8 +304,8 @@ func handleDaemonStatus(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			"uptime":     stats.Uptime.Truncate(time.Second).String(),
-			"peer_count": stats.PeerCount,
-			"start_time": stats.StartTime.Format("2006-01-02T15:04:05Z07:00"),
+			"peer-count": stats.PeerCount,
+			"start-time": stats.StartTime.Format("2006-01-02T15:04:05Z07:00"),
 		},
 	}, nil
 }

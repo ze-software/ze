@@ -530,12 +530,11 @@ system {
 
 		// Under the 2026-12-06 layout decision, selecting one peer renders
 		// vertically as key-value rows while selecting multiple peers renders
-		// horizontally as a columnar table. `show bgp peer` labels "name" as
-		// "Name", "address" as "Neighbor" and "state" as "State" in human
-		// output. `| select` answers its fields in the order it names them, and
-		// both aliases select `name` first, so the one-peer render leads with
-		// the peer's name and carries its address on a key-value line of its
-		// own.
+		// horizontally as a columnar table. Every column heading is its exact
+		// lowercase kebab-case JSON key (`name`, `address`, `state`). `| select`
+		// answers its fields in the order it names them, and both aliases select
+		// `name` first, so the one-peer render leads with the peer's name and
+		// carries its address on a key-value line of its own.
 		oneRendered, err := cli(ctx, fixture, cliEnv, oneCommand+" | text")
 		if err != nil {
 			return err
@@ -543,7 +542,7 @@ system {
 		oneFirstLine, _, _ := strings.Cut(oneRendered, "\n")
 		oneFirstFields := strings.Fields(oneFirstLine)
 		if err := fixture.Observe(
-			len(oneFirstFields) == 2 && oneFirstFields[0] == bgpPeerHeadingName && oneFirstFields[1] == peerNameOne,
+			len(oneFirstFields) == 2 && oneFirstFields[0] == fieldName && oneFirstFields[1] == peerNameOne,
 			"%s | text did not render single peer vertically: first line = %q\nfull:\n%s",
 			oneCommand,
 			oneFirstLine,
@@ -554,7 +553,7 @@ system {
 		addressLine := false
 		for line := range strings.SplitSeq(oneRendered, "\n") {
 			fields := strings.Fields(line)
-			if len(fields) == 2 && fields[0] == "Neighbor" && fields[1] == addrTestNet1First {
+			if len(fields) == 2 && fields[0] == columnAddress && fields[1] == addrTestNet1First {
 				addressLine = true
 				break
 			}
@@ -575,7 +574,7 @@ system {
 		severalFirstLine, _, _ := strings.Cut(severalRendered, "\n")
 		severalFirstFields := strings.Fields(severalFirstLine)
 		if err := fixture.Observe(
-			slices.Contains(severalFirstFields, "Neighbor") && slices.Contains(severalFirstFields, summaryHeadingState),
+			slices.Contains(severalFirstFields, columnAddress) && slices.Contains(severalFirstFields, columnState),
 			"%s | wide | text did not render multi-peer header horizontally: first line = %q\nfull:\n%s",
 			severalCommand,
 			severalFirstLine,

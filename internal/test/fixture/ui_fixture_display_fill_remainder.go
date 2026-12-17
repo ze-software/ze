@@ -348,24 +348,7 @@ func uiDisplayFillRemainderRunCLI(ctx context.Context, dir string, env []string,
 
 // tableHeaderMarker names the rendered heading that marks the header row of a
 // `show bgp peer` peer table.
-const tableHeaderMarker = summaryHeadingState
-
-// bgpPeerHeadingName is the heading `show bgp peer` declares for the "name"
-// column of a peer row, the configured peer name (bgpPeerColumnLabels in
-// internal/component/bgp/plugins/cmd/peer/peer.go).
-const bgpPeerHeadingName = "Name"
-
-// bgpStage3HeadingKey maps a rendered `show bgp peer` table column heading back to
-// its Stage 3 JSON key ("Name" -> "name").
-func bgpStage3HeadingKey(heading string) string {
-	if heading == bgpPeerHeadingName {
-		return fieldName
-	}
-	if key, ok := bgpPeerColumnHeadings[heading]; ok {
-		return key
-	}
-	return heading
-}
+const tableHeaderMarker = columnState
 
 func tableHeader(text string) ([]string, error) {
 	for line := range strings.SplitSeq(text, "\n") {
@@ -376,11 +359,7 @@ func tableHeader(text string) ([]string, error) {
 		if len(cells) > 0 && (cells[0] == aliasPeers || cells[0] == fieldPeer) {
 			cells = cells[1:]
 		}
-		keys := make([]string, 0, len(cells))
-		for _, cell := range cells {
-			keys = append(keys, bgpStage3HeadingKey(cell))
-		}
-		return keys, nil
+		return cells, nil
 	}
 	return nil, fmt.Errorf("no header row carrying %q in: %q", tableHeaderMarker, text)
 }

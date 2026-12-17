@@ -569,5 +569,4 @@ const (
 	summaryHeadingPeer     = "Peer"    // Also heads the peer column of the looking glass route table.
 	summaryHeadingRemoteAS = "Remote AS"
 	summaryHeadingState    = "State"
-	summaryHeadingUptime   = "Uptime"
 )

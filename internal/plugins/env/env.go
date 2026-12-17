@@ -74,10 +74,10 @@ func showAll(verbose bool) int {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 
 	if verbose {
-		printRow(w, "KEY", "TYPE", "DEFAULT", "CURRENT", "DESCRIPTION")
+		printRow(w, "key", "type", "default", "current", "description")
 		printRow(w, "---", "----", "-------", "-------", "-----------")
 	} else {
-		printRow(w, "KEY", "TYPE", "DEFAULT", "DESCRIPTION")
+		printRow(w, "key", "type", "default", "description")
 		printRow(w, "---", "----", "-------", "-----------")
 	}
 

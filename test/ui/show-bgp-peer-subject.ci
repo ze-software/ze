@@ -386,19 +386,19 @@ expect=stdout:contains="healthy":false
 # The state cell of `show bgp | summary` (AC-7 step 8c, AC-11, AC-12)
 # ---------------------------------------------------------------------------
 
-# Default text: the speaker header, one `State` cell per peer in the Junos
-# form, no Peer state, Reason or Admin down column, `routes-sent` its own
-# column, and the columns in the summary order.
+# Default text: the speaker header, one `state` cell per peer in the Junos
+# form, no peer-state, state-reason or administrative-down column, `routes-sent`
+# its own column, and the columns in the summary order.
 cmd=foreground:seq=32:exec=ze cli -c "show bgp | summary":exit=0
 expect=stdout:contains=198.51.100.254
 expect=stdout:contains=-/3/2/0
 expect=stdout:contains=disabled
 expect=stdout:contains=active (passive-wait)
-expect=stdout:pattern=Neighbor +Name +Remote AS +V +State +Up/Down
+expect=stdout:pattern=address +name +remote-as +bgp-version +state +up-down
 expect=stdout:pattern=routes-received +routes-accepted +routes-sent
-reject=stdout:contains=Peer state
-reject=stdout:contains=Reason
-reject=stdout:contains=Admin down
+reject=stdout:contains=peer-state
+reject=stdout:contains=state-reason
+reject=stdout:contains=administrative-down
 reject=stdout:contains=Active
 reject=stdout:contains=Idle
 
@@ -407,9 +407,9 @@ cmd=foreground:seq=33:exec=ze cli -c "show bgp | summary | table":exit=0
 expect=stdout:contains=-/3/2/0
 expect=stdout:contains=disabled
 expect=stdout:contains=active (passive-wait)
-expect=stdout:contains=State
-reject=stdout:contains=Peer state
-reject=stdout:contains=Admin down
+expect=stdout:contains=state
+reject=stdout:contains=peer-state
+reject=stdout:contains=administrative-down
 
 # `show bgp summary` answers as `show bgp | summary`, cell included.
 cmd=foreground:seq=34:exec=le test fixture daemon/same-answer disabled "show bgp | summary" "show bgp summary":exit=0
@@ -455,8 +455,8 @@ reject=stdout:contains="name":"edge1"
 # A cell suppressed only after the `| match` still decides the match.
 cmd=foreground:seq=43:exec=ze cli -c "show bgp | summary | match disabled | select name address":exit=0
 expect=stdout:contains=maint3
-expect=stdout:contains=Name
-expect=stdout:contains=Neighbor
+expect=stdout:contains=name
+expect=stdout:contains=address
 reject=stdout:contains=edge1
 
 # `| where` acts on the real field: the peer whose cell reads `active`.
@@ -474,18 +474,18 @@ reject=stdout:contains=-/3/2/0
 reject=stdout:contains=disabled
 # `| select` naming a replaced column shows that raw column.
 cmd=foreground:seq=46:exec=ze cli -c "show bgp | summary | select name administrative-down | fill":exit=0
-expect=stdout:contains=Admin down
+expect=stdout:contains=administrative-down
 reject=stdout:contains=disabled
 # `| hide` of an input suppresses the cell; of an unrelated key keeps it.
 cmd=foreground:seq=47:exec=ze cli -c "show bgp | summary | hide administrative-down":exit=0
-expect=stdout:contains=Peer state
+expect=stdout:contains=peer-state
 expect=stdout:contains=operator-shutdown
 reject=stdout:contains=disabled
 reject=stdout:contains=-/3/2/0
 cmd=foreground:seq=48:exec=ze cli -c "show bgp | summary | hide description":exit=0
 expect=stdout:contains=disabled
 expect=stdout:contains=-/3/2/0
-reject=stdout:contains=Admin down
+reject=stdout:contains=administrative-down
 
 # ---------------------------------------------------------------------------
 # Refusals: no peer word, peer key or peer view on `show bgp`, no `| peers` or

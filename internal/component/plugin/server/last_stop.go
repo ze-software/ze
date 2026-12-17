@@ -153,7 +153,7 @@ func (r *LastStopReason) UnmarshalText(text []byte) error {
 type LastStopEntry struct {
 	Reason LastStopReason `json:"reason"`
 	// DiagnosticCode is set by the dependency owner for LastStopDependencyRefused.
-	DiagnosticCode string `json:"diagnostic_code,omitempty"`
+	DiagnosticCode string `json:"diagnostic-code,omitempty"`
 	// Plugin names the plugin, or for a late cleanup the owner, that caused
 	// the entry. A boot refusal names it when the refusal is a missing
 	// dependency (registry.MissingDependencyError); any other refusal leaves

@@ -734,7 +734,7 @@ func TestDebugAnswersAreDataAndDrawAsBefore(t *testing.T) {
 			}))
 		},
 			"show debug profile",
-			"MODULE           LEVEL  FLAGS  SCOPES\n------           -----  -----  ------\ntest.debug.draw  debug  f      \n"},
+			"module           level  flags  scopes\n------           -----  -----  ------\ntest.debug.draw  debug  f      \n"},
 		{"restore", func() command.LocalAnswer { return runRestoreProfile(commandtest.Args("p1")) },
 			"set debug active name", "debug profile \"p1\" applied\n"},
 		{"delete flag", func() command.LocalAnswer {

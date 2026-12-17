@@ -66,7 +66,7 @@ func showAll() int {
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	printRow(w, "NAME", "INDEX", "TYPE", "STATE", "MTU", "MAC", "ADDRESSES")
+	printRow(w, "name", "index", "type", "state", "mtu", "mac", "addresses")
 	printRow(w, "----", "-----", "----", "-----", "---", "---", "---------")
 
 	for i := range ifaces {

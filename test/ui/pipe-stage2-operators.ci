@@ -202,8 +202,8 @@ expect=stdout:contains=route-refresh
 
 # AC-6: `| transpose` places items across the top and fields down the left.
 cmd=foreground:seq=21:exec=ze cli -c "show bgp peer | select name remote-as | sort name asc | transpose | text":exit=0
-expect=stdout:pattern=Name[[:space:]]+alpha[[:space:]]+beta[[:space:]]+gamma
-expect=stdout:pattern=Remote AS[[:space:]]+65010[[:space:]]+65030[[:space:]]+65020
+expect=stdout:pattern=name[[:space:]]+alpha[[:space:]]+beta[[:space:]]+gamma
+expect=stdout:pattern=remote-as[[:space:]]+65010[[:space:]]+65030[[:space:]]+65020
 
 # AC-6: `| vertical` renders stacked key-value boxes with no columnar header separator.
 cmd=foreground:seq=22:exec=ze cli -c "show bgp peer | select name remote-as | sort name asc | vertical | table":exit=0
@@ -215,7 +215,7 @@ reject=stdout:contains=├
 
 # AC-6: `| wide` renders horizontal columns.
 cmd=foreground:seq=23:exec=ze cli -c "show bgp peer | select name remote-as | sort name asc | wide | text":exit=0
-expect=stdout:pattern=Name[[:space:]]+Remote AS
+expect=stdout:pattern=name[[:space:]]+remote-as
 expect=stdout:pattern=alpha[[:space:]]+65010
 
 # AC-1: retired `| display` is refused by name with exit 1.

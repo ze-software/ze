@@ -333,19 +333,19 @@ system {
 		}
 
 		// The rows render as a TABLE, so one header line names the peer columns and
-		// each peer sits on a line of its own. The columns are headed by the
-		// headings `show bgp` declares, so each is mapped back to its key.
+		// each peer sits on a line of its own. The columns are headed by their exact
+		// lowercase kebab-case JSON keys.
 		var header []string
 		for line := range strings.SplitSeq(rows, "\n") {
 			cells := bgpHeaderCellSeparator.Split(strings.TrimSpace(line), -1)
-			if !slices.Contains(cells, "State") {
+			if !slices.Contains(cells, columnState) {
 				continue
 			}
 			header = bgpPeerHeaderKeys(line)
 			break
 		}
 		if header == nil {
-			return fmt.Errorf("the peer rows did not render as a table with a State column: %q", rows)
+			return fmt.Errorf("the peer rows did not render as a table with a state column: %q", rows)
 		}
 		if len(header) == 0 || header[0] != columnAddress {
 			return fmt.Errorf("the peer table must lead with the peer: %q", header)

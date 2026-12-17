@@ -24,7 +24,6 @@ import (
 
 // The children of `show bgp` that another in-tree package declares for itself.
 const (
-	cmdBgpRib  = "show bgp rib"
 	cmdBgpIRR  = "show bgp irr"
 	cmdBgpRS   = "show bgp rs"
 	cmdBgpRPKI = "show bgp rpki"
@@ -39,7 +38,6 @@ var showBGPBranchCases = []string{
 	"show bgp health",
 	"show bgp healthcheck",
 	"show bgp irr",
-	"show bgp rib",
 	"show bgp rpki",
 	"show bgp rs",
 	"show bgp update-delay",
@@ -59,8 +57,6 @@ var childOwnDeclarations = map[string]struct {
 	addressFields []string
 	owner         string
 }{
-	// internal/component/bgp/plugins/cmd/rib/rib.go
-	cmdBgpRib: {command.ShapeTab, []string{fieldAddress, fieldPeer, "best-peer", "next-hop"}, "the rib command plugin"},
 	// internal/component/bgp/plugins/filter_irr/cmd_irr.go. Its rows hold
 	// addresses only inside an array, which neither transform decorates, so it
 	// declares a shape and no address field.
@@ -491,13 +487,10 @@ func TestDetailColumnOrderBeatsStatisticsForMinimalPeer(t *testing.T) {
 	require.Empty(t, errMsg)
 	rendered := format(string(encoded))
 
-	// `| text` heads local-as with its declared label (bgpPeerColumnLabels);
-	// updates-received declares none and keeps its key.
-	localASLabel := bgpPeerColumnLabels[fieldLocalAS]
-	require.NotEmpty(t, localASLabel, "local-as declares a label")
-	localASIdx := strings.Index(rendered, localASLabel)
+	// `| text` heads every column with its lowercase kebab-case JSON key.
+	localASIdx := strings.Index(rendered, fieldLocalAS)
 	updatesIdx := strings.Index(rendered, "updates-received")
-	require.NotEqual(t, -1, localASIdx, "rendered detail missing local-as (%q):\n%s", localASLabel, rendered)
+	require.NotEqual(t, -1, localASIdx, "rendered detail missing %q:\n%s", fieldLocalAS, rendered)
 	require.NotEqual(t, -1, updatesIdx, "rendered detail missing updates-received:\n%s", rendered)
 	assert.Less(t, localASIdx, updatesIdx, "minimal detail must follow detail column order (local-as before updates-received):\n%s", rendered)
 }

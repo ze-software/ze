@@ -32,12 +32,11 @@ import (
 // the cell applies to every invocation of the command, or the name of one
 // declared answer-replacing view (a pipe operation the command declares that
 // replaces its answer, such as `summary`): the cell then applies only when that
-// view ran, through its pipe or its one-word shorthand. Label is the heading
-// while the cell renders; empty falls back to the column labels, then to the
-// key. Replaces names further keys of the row that are hidden where the cell
-// renders, never the anchor. Inputs names the keys Render reads, empty meaning
-// the anchor alone: a `| select` or `| hide` that removes one suppresses the
-// cell for the chain, so it is never drawn from a partial row.
+// view ran, through its pipe or its one-word shorthand. Replaces names further
+// keys of the row that are hidden where the cell renders, never the anchor.
+// Inputs names the keys Render reads, empty meaning the anchor alone: a
+// `| select` or `| hide` that removes one suppresses the cell for the chain,
+// so it is never drawn from a partial row.
 //
 // Render reads one row and appends the cell's text to buf, a buffer the caller
 // reuses, answering whether the row carries the cell. A row it declines renders
@@ -46,7 +45,6 @@ import (
 type TableCell struct {
 	Column   string
 	View     string
-	Label    string
 	Replaces []string
 	Inputs   []string
 	Render   func(row TableRow, buf *textbuf.Buffer) bool

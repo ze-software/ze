@@ -7,7 +7,6 @@ package command
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -27,15 +26,6 @@ type ColumnOrder []string
 // columnRegistry holds the column orders each command declares.
 var columnRegistry = newDeclarationRegistry("column order",
 	func(orders []ColumnOrder) bool { return len(orders) == 0 })
-
-var tableColumnLabels = newDeclarationRegistry("table column labels",
-	func(labels map[string]string) bool { return len(labels) == 0 })
-
-// RegisterTableColumnLabels gives text and table columns shorter headings.
-// Field selection and structured formats continue to use the original keys.
-func RegisterTableColumnLabels(commands []string, labels map[string]string) {
-	tableColumnLabels.declare(commands, maps.Clone(labels))
-}
 
 // RegisterColumns declares the column order the table and text renderers use
 // for command paths. Every name is a JSON key of the command's answer,
@@ -94,8 +84,7 @@ func ResetColumnsForTest() {
 }
 
 // RegisterChildBoundary confines a parent's shape, columns, table cells,
-// column labels, address fields, aliases, and declared pipe filters to that
-// parent.
+// address fields, aliases, and declared pipe filters to that parent.
 // Every typed child branch resolves an empty floor at its first keyword unless
 // an equal or longer path declares its own value. Selector tokens inserted
 // farther down the branch therefore cannot expose the parent's declarations.
@@ -123,7 +112,6 @@ func RegisterChildBoundary(parent string) {
 	shapeRegistry.registerChildBoundary(parent)
 	columnRegistry.registerChildBoundary(parent)
 	tableCellRegistry.registerChildBoundary(parent)
-	tableColumnLabels.registerChildBoundary(parent)
 	addressFieldRegistry.registerChildBoundary(parent)
 	aliasRegistry.registerChildBoundary(parent)
 	pipeFilterRegistry.registerChildBoundary(parent)

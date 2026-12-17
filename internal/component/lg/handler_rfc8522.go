@@ -1192,7 +1192,7 @@ func formatRFC8522BGPSummaryLines(zeData map[string]any) []string {
 	if localAS, ok := numValue(zeData, "local-as"); ok {
 		tb.Str(", local AS number ").Uint(uint64(localAS))
 	}
-	lines = append(lines, tb.String(), "Neighbor AS State Up/Down PfxRcd")
+	lines = append(lines, tb.String(), "address remote-as state uptime routes-accepted")
 	for _, p := range peers {
 		peer, ok := p.(map[string]any)
 		if !ok {
@@ -1207,9 +1207,8 @@ func formatRFC8522BGPSummaryLines(zeData map[string]any) []string {
 		if up := getStr(peer, "uptime"); up != "" {
 			tb.Byte(' ').Str(up)
 		}
-		// PfxRcd is the Adj-RIB-In count after import policy, the row's
-		// routes-accepted, not the peer session's count before that policy
-		// (routes-received).
+		// routes-accepted is the Adj-RIB-In count after import policy, not the
+		// peer session's count before that policy (routes-received).
 		if pfx, hasPfx := numValue(peer, "routes-accepted"); hasPfx {
 			tb.Byte(' ').Int(int64(pfx))
 		}

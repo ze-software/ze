@@ -40,7 +40,6 @@ func probeBoundaryFixture(t *testing.T) {
 	t.Cleanup(shapeRegistry.emptyForTest())
 	t.Cleanup(columnRegistry.emptyForTest())
 	t.Cleanup(tableCellRegistry.emptyForTest())
-	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(aliasRegistry.emptyForTest())
 

@@ -230,14 +230,12 @@ func TestScanInvocationLargeInputLowAllocs(t *testing.T) {
 func TestReadDispatchLineLargeNonPipedLowAllocs(t *testing.T) {
 	t.Cleanup(columnRegistry.emptyForTest())
 	t.Cleanup(tableCellRegistry.emptyForTest())
-	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(EmptyPipeFiltersForTest())
 	t.Cleanup(EmptyAliasesForTest())
 
 	RegisterColumns([]string{"show bgp peer list", "send bgp"}, ColumnOrder{"peer", "state"})
 	RegisterTableCells([]string{"show bgp peer list"}, ChildFieldCell("peer", "ip"))
-	RegisterTableColumnLabels([]string{"show bgp peer list"}, map[string]string{"peer": "Peer"})
 	RegisterAddressFields([]string{"show bgp peer list"}, "peer")
 	RegisterPipeFilters([]string{"show bgp peer rib"}, PipeFilter{Name: "received", Description: "received routes"})
 
@@ -270,14 +268,12 @@ func TestReadDispatchLineLargeNonPipedLowAllocs(t *testing.T) {
 func TestReadDispatchLinePipedReusesScannedWords(t *testing.T) {
 	t.Cleanup(columnRegistry.emptyForTest())
 	t.Cleanup(tableCellRegistry.emptyForTest())
-	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(EmptyPipeFiltersForTest())
 	t.Cleanup(EmptyAliasesForTest())
 
 	const cmdPath = "show perf demo"
 	RegisterColumns([]string{cmdPath}, ColumnOrder{"peer", "state"})
-	RegisterTableColumnLabels([]string{cmdPath}, map[string]string{"peer": "Neighbor"})
 	RegisterAddressFields([]string{cmdPath}, "peer")
 	RegisterPipeFilters([]string{cmdPath}, PipeFilter{Name: "only", Description: "filter by state", Argument: ArgText})
 	RegisterAliases([]string{cmdPath}, Alias{Name: "brief", Description: "compact view", Expansion: "select peer state | table"})
@@ -292,7 +288,7 @@ func TestReadDispatchLinePipedReusesScannedWords(t *testing.T) {
 	rendered, isText, failure := line.ApplyAnswerStep(`{"rows":[{"state":"up","peer":"192.0.2.1"}]}`)
 	assert.Empty(t, failure)
 	assert.True(t, isText)
-	assert.Contains(t, rendered, "Neighbor")
+	assert.Contains(t, rendered, "peer")
 	assert.Contains(t, rendered, "192.0.2.1")
 
 	resolveLine, err := ReadDispatchLine("show perf demo | resolve")

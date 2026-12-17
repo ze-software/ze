@@ -135,19 +135,6 @@ var bgpStatusPeerRowColumns = command.ColumnOrder{
 	summaryFieldAdministrativeDown, summaryFieldUpDown, fieldDescription, summaryFieldLastError,
 }
 
-// bgpPeerColumnLabels are the shorter table headings of the peer row fields,
-// on `show bgp peer` and on bare `show bgp` and its views alike.
-var bgpPeerColumnLabels = map[string]string{
-	fieldAddress: "Neighbor", fieldName: "Name", fieldRemoteAS: "Remote AS", fieldLocalAS: "Local AS",
-	summaryFieldBGPVersion: "V", fieldState: "State", fieldPeerState: "Peer state",
-	fieldStateReason: "Reason", summaryFieldAdministrativeDown: "Admin down",
-	summaryFieldUpDown: "Up/Down", summaryFieldEstablishedAt: "Established (UTC)", summaryFieldFamilyNegotiated: "Negotiated",
-	summaryFieldMessagesReceived: "MsgRcvd", summaryFieldMessagesSent: "MsgSent", summaryFieldAcceptedPrefixes: "PfxRcd",
-	fieldIncomingQueueUpdates: "InQ (UPDATEs)", fieldOutgoingQueueWorkItems: "OutQ (work items)",
-	fieldOutgoingBufferBytes: "Out buffer (bytes)", summaryFieldFlapCount: "Flaps", summaryFieldLastError: "Last error",
-	summaryFieldSentPrefixes: "PfxSnt", fieldUptime: "Uptime", fieldDescription: "Description",
-}
-
 // cmdBgpUpdateDelayColumns is the order an operator reads the hold in: is the
 // feature on, is it holding, and if not why did it stop; then what it is still
 // waiting for; then the two bounds that decide when it gives up.
@@ -200,7 +187,6 @@ func init() {
 	command.RegisterChildBoundary(cmdBgpPeer)
 	registerColumns()
 	registerShapes()
-	registerColumnLabels()
 	registerTableCells()
 	registerBgpPipes()
 	registerBgpPeerPipes()
@@ -410,17 +396,6 @@ func registerShapes() {
 	// An explicit document shape refuses row operators before dispatch.
 	command.RegisterShape([]string{cmdBgpUpdateDelay}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdBgpUpdateDelay})
-}
-
-// registerColumnLabels registers the table column labels of the peer row
-// fields on `show bgp peer` and on bare `show bgp`, whose "peers" rows and
-// views carry the same fields.
-//
-// `show bgp peer` registers no `| peers` view: the subject is the peer list,
-// so such a view would name the subject a second time
-// (docs/architecture/api/commands.md, Design decisions, 2026-12-14).
-func registerColumnLabels() {
-	command.RegisterTableColumnLabels([]string{cmdBgp, cmdBgpPeer}, bgpPeerColumnLabels)
 }
 
 func peerLimitSelectors(validated command.ValidatedArgs) []string {

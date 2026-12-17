@@ -115,12 +115,12 @@ func cmdRoutes(args []string) int {
 
 // writeRouteTable prints the kernel routes as the offline route table. Its
 // column headers spell the `show route` row keys (`prefix`, `next-hop`,
-// `interface`, `protocol`, `metric`, `family`) in upper case, so the offline
-// table and the daemon answer name one field one way. A route with no gateway
-// or no egress interface prints `-` in that column.
+// `interface`, `protocol`, `metric`, `family`) in lowercase kebab-case, so the
+// offline table and the daemon answer name one field one way. A route with no
+// gateway or no egress interface prints `-` in that column.
 func writeRouteTable(out io.Writer, routes []ifacepkg.KernelRoute) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	printRow(w, "PREFIX", "NEXT-HOP", "INTERFACE", "PROTOCOL", "METRIC", "FAMILY")
+	printRow(w, "prefix", "next-hop", "interface", "protocol", "metric", "family")
 	printRow(w, "------", "--------", "---------", "--------", "------", "------")
 	for _, r := range routes {
 		nextHop := r.NextHop

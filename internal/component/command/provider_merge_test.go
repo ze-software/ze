@@ -270,7 +270,7 @@ func TestProtocolProviderCompletionBelowChildBoundary(t *testing.T) {
 	// test and handed back.
 	for _, empty := range []func() func(){
 		shapeRegistry.emptyForTest, columnRegistry.emptyForTest, tableCellRegistry.emptyForTest,
-		tableColumnLabels.emptyForTest, addressFieldRegistry.emptyForTest, aliasRegistry.emptyForTest,
+		addressFieldRegistry.emptyForTest, aliasRegistry.emptyForTest,
 	} {
 		t.Cleanup(empty())
 	}
