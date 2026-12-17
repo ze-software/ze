@@ -7,11 +7,11 @@
 | Priority | P3 |
 | Subsystem | ospf |
 | Release reason | OSPF ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
-| RFC gaps | - |
+| RFC gaps | RFC6549-3.2-1, RFC6549-3.2-2 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-02 |
+| Updated | 2026-12-17 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -38,11 +38,38 @@ instance with rows tagged by `instance-id`, and a typed keyword narrows it to
 one; the source spec's Key Design Decisions carry the reasoning. Design starts
 when this spec moves to `design`.
 
+**Second part, added 2026-12-17: the table each OSPFv2 instance installs into
+(RFC 6549 Section 3.2).** The section reads: Instance ID 1, "Base IPv4
+Multicast Instance - This IPv4 instance corresponds to the separate IPv4
+routing table used for the Reverse Path Forwarding (RPF) checking performed on
+IPv4 multicast traffic."; Instance ID 2, "Base IPv4 In-band Management
+Instance - This IPv4 instance corresponds to a separate IPv4 routing table used
+for network management applications." Ze installs every OSPFv2 engine's SPF
+routes into `ipv4/unicast` whatever its Instance ID: `engine.installFamily`
+(`internal/plugins/ospf/multiaf.go`) returns `family.IPv4Unicast` for the
+OSPFv2 codec, and `spf_wiring.go` hands that family to the Loc-RIB installer.
+An Instance ID 1 or 2 instance's routes therefore steer unicast forwarding. The
+requirement rows are `RFC6549-3.2-1` and `RFC6549-3.2-2`
+(`standards/rfc/short/rfc6549.md`, both `{gap}`), and the defect is the
+2026-12-17 row of `plan/journal/rfc-extension-not-implemented.md`. Found by the
+design judge of `spec-show-rib-7-ospf`, whose `show rib ospf` rows report the
+family each route is actually installed into, so they follow this fix with no
+change of their own. The fix needs a design of its own for the two tables
+before any install change: where the IPv4 multicast RPF table lives (the
+`ipv4/multicast` family the RFC 5838 OSPFv3 IPv4-multicast address family
+already installs into is the candidate to extend), what the in-band management
+table is (a named routing table, a VRF, or a Loc-RIB table), and which consumer
+reads each. Instance IDs 3 to 127 are Private Use, whose semantics the local
+administrator defines, so they keep the unicast table unless that design
+decides otherwise.
+
 ## Required Reading
 
 ### Architecture Docs
 - [ ] `docs/architecture/ospf/ospf-ext-12-multi-instance.md` - [fill during design]
   → Decision: [fill during design]
+- [ ] `standards/rfc/full/rfc6549.txt` Section 3.2, and `standards/rfc/short/rfc6549.md` rows `RFC6549-3.2-1`, `RFC6549-3.2-2` - the second part
+  → Constraint: Instance ID 1 routes belong in the separate IPv4 multicast RPF table and Instance ID 2 routes in a separate management table, never in the unicast table
 
 ## Current Behavior (MANDATORY)
 
@@ -103,6 +130,7 @@ when this spec moves to `design`.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `view-reads-one-instance-of-several.md` | 2026-11-02 | OSPFv2 views read only the base instance |
+| `rfc-extension-not-implemented.md` | 2026-12-17 | OSPFv2 instances 1 and 2 install into the unicast table |
 
 ## Checklist
 

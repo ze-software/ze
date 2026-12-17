@@ -43,7 +43,11 @@
     {
       "id": "3.2",
       "sites": 0,
-      "disposition": "walked"
+      "disposition": "walked",
+      "unsourced-ids": [
+        "RFC6549-3.2-1",
+        "RFC6549-3.2-2"
+      ]
     },
     {
       "id": "4",
