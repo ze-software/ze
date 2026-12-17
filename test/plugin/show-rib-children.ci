@@ -1,0 +1,119 @@
+# Test: do show rib's two children, show rib rpf and show rib nexthop, answer
+#       through the real CLI from the system RIB, and do they take none of
+#       show rib's `| limit` keys and views?
+#
+# A unit test drives the handler over a fixture reader; only a daemon run
+# proves that the dispatcher judges `rpf` and `nexthop` as child commands
+# before show rib's views and default selector, that the proxy forwards the
+# rpf leaves to the system RIB plugin, that the plugin answers from its own
+# reader of the Loc-RIB with no BGP command involved, and that the child
+# boundary keeps show rib's `| limit` keys off the children.
+#
+# VALIDATES: spec-show-rib-3-sysrib AC-7 (rpf hit and miss with the fields
+#            show bgp rib rpf answered, a non-CIDR family refused with a
+#            problem, a why and a fix, show rib nexthop's rows as
+#            a row array, `| limit protocol` refused on show rib nexthop),
+#            user story 3.
+# PREVENTS:  rpf or nexthop read as a protocol name or a selector value, an
+#            rpf miss answered with zeros, a refused family answered as no
+#            route, or show rib's keys leaking onto its children.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=show-rib-children.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 10.255.0.0/24 { blackhole { } distance 10; }
+		route 203.0.113.0/24 { next { hop 10.255.0.1 { } } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start show-rib-children.conf:name=daemon:ready=Ze running.
+# Wait for Loc-RIB admission of both configured routes.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 10.255.0.0/24 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+
+# 1. show rib rpf, a hit: the most specific covering prefix and its selected path.
+cmd=foreground:seq=4:exec=ze cli -c "show rib rpf family ipv4/unicast address 203.0.113.9 | json":exit=0
+expect=stdout:pattern="source": ?"203\.0\.113\.9"
+expect=stdout:pattern="family": ?"ipv4/unicast"
+expect=stdout:pattern="found": ?true
+expect=stdout:pattern="matched-prefix": ?"203\.0\.113\.0/24"
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
+expect=stdout:pattern="distance": ?[0-9]+
+expect=stdout:pattern="metric": ?[0-9]+
+reject=stdout:pattern="routes":
+
+# 2. show rib rpf, a miss: found false, every lookup field null.
+cmd=foreground:seq=5:exec=ze cli -c "show rib rpf family ipv4/unicast address 198.18.0.1 | json":exit=0
+expect=stdout:pattern="found": ?false
+expect=stdout:pattern="matched-prefix": ?null
+expect=stdout:pattern="next-hop": ?null
+expect=stdout:pattern="distance": ?null
+expect=stdout:pattern="metric": ?null
+
+# 3. A family whose routes are not IP prefixes is refused, never answered as no route.
+cmd=foreground:seq=6:exec=ze cli -c "show rib rpf family l2vpn/evpn address 192.0.2.1":exit=1
+expect=stderr:contains=show rib rpf cannot look up family l2vpn/evpn
+expect=stderr:contains=longest-prefix match
+expect=stderr:contains=ze show rib rpf family ipv4/unicast address 192.0.2.1
+reject=stdout:pattern="found":
+
+# 4. show rib nexthop: the resolver's rows (the CLI renders the next-hops envelope as its row array), the static route's
+#    gateway with the prefix that depends on it.
+cmd=foreground:seq=7:exec=ze cli -c "show rib nexthop | json":exit=0
+expect=stdout:pattern=^\[
+expect=stdout:pattern="dependents": ?\[
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
+expect=stdout:pattern="resolved": ?(true|false)
+expect=stdout:pattern="203\.0\.113\.0/24"
+reject=stdout:pattern="routes":
+
+# 5. The child boundary: show rib's `| limit` keys and views stop at its children.
+cmd=foreground:seq=8:exec=ze cli -c "show rib nexthop | limit protocol bgp":exit=1
+expect=stderr:contains=limit
+reject=stdout:pattern="dependents":
+cmd=foreground:seq=9:exec=ze cli -c "show rib nexthop | best":exit=1
+expect=stderr:contains=best
+reject=stdout:pattern="dependents":
+cmd=foreground:seq=10:exec=ze cli -c "show rib rpf family ipv4/unicast address 203.0.113.9 | limit protocol static":exit=1
+expect=stderr:contains=limit
+reject=stdout:pattern="found":
+
+# 6. A word after show rib nexthop is refused: it takes no argument.
+cmd=foreground:seq=11:exec=ze cli -c "show rib nexthop 10.255.0.1":exit=1
+expect=stderr:contains=show rib nexthop
+reject=stdout:pattern="dependents":
+cmd=stop:seq=12:name=daemon:signal=term

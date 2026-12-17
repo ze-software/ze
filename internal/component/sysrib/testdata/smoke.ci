@@ -1,7 +1,7 @@
 # Smoke fixture for the rib (sysrib) plugin (`internal/component/sysrib`).
 # Wakes the routeViewClient Loc-RIB consumer stream, distance table publication,
-# routeViewHealth monitor, sysrib/mplsfib event handlers, and `show rib` /
-# `show nexthop-table` / `show ecmp-groups` command handlers.
+# routeViewHealth monitor, sysrib/mplsfib event handlers, and `show rib`,
+# `show rib rpf` and `show rib nexthop` command handlers.
 
 option=timeout:value=30s
 option=env:var=ze.ssh.username:value=admin

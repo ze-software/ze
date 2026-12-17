@@ -21,14 +21,14 @@ func sysribHealthDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, prefix := range []string{sysribExecutionTagged, sysribExecutionPlain} {
-			if err := sysribExecutionCandidates(ctx, p, "show rib candidates | limit prefix "+prefix); err != nil {
+			if err := sysribExecutionCandidates(ctx, p, cmdShowRIBExact+prefix); err != nil {
 				return err
 			}
 			if err := waitRIBWinner(ctx, p, prefix, protocolStatic); err != nil {
 				return err
 			}
 		}
-		if err := sysribExecutionCandidates(ctx, p, "show rib candidates"); err != nil {
+		if err := sysribExecutionCandidates(ctx, p, cmdShowRIB); err != nil {
 			return err
 		}
 		if err := sysribExecutionKernel(ctx); err != nil {

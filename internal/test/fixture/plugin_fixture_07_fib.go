@@ -65,20 +65,18 @@ func fibSysRIB07(ctx context.Context, p *sdk.Plugin) error {
 	if result := command07(ctx, p, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.20.0.0/24 origin igp"); result.status != statusDone {
 		return fmt.Errorf("inject-route: status=%s error=%w", result.status, result.err)
 	}
-	result := until07(ctx, p, "show rib", 20, 250*time.Millisecond, func(result commandResult07) bool {
-		for _, row := range array07(result.data) {
-			if object07(row)["prefix"] == prefixTenTwenty {
-				return result.status == statusDone
-			}
-		}
-		return false
-	})
-	for _, row := range array07(result.data) {
-		if object07(row)["prefix"] == prefixTenTwenty {
-			return waitEOR07(ctx, p, 1)
-		}
+	var last error
+	if Poll(ctx, 20, 250*time.Millisecond, func() bool {
+		held, err := ribHolds(ctx, p, prefixTenTwenty)
+		last = err
+		return held
+	}) {
+		return waitEOR07(ctx, p, 1)
 	}
-	return fmt.Errorf("10.20.0.0/24 not in system RIB: %s", text07(result.data))
+	if last != nil {
+		return fmt.Errorf("10.20.0.0/24 not in system RIB: %w", last)
+	}
+	return fmt.Errorf("10.20.0.0/24 not in system RIB (%s)", cmdShowRIBBest)
 }
 
 func fibTable07(ctx context.Context, p *sdk.Plugin) error {

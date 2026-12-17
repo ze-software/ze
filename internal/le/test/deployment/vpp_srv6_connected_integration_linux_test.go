@@ -83,19 +83,38 @@ func TestVPPSRv6ConnectedProbe(t *testing.T) {
 	deadline, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
 	for {
-		status, payload, err := p.DispatchCommand(deadline, "show rib")
+		// The selected rows of the system RIB: bare show rib lists every
+		// Loc-RIB candidate, and these covers must be the selected routes the
+		// system RIB holds, the rows joined with its selected state, which carry
+		// the installed priority (show_rib.go winnerRowOf).
+		status, payload, err := p.DispatchCommand(deadline, "show rib | best")
 		if err != nil || status != "done" {
 			t.Fatalf("query actual connected RIB: status=%s error=%v payload=%s", status, err, payload)
 		}
-		var routes []struct {
-			Prefix   netip.Prefix `json:"prefix"`
-			Protocol string       `json:"protocol"`
+		var answer struct {
+			Routes []struct {
+				Prefix     netip.Prefix `json:"prefix"`
+				Protocol   string       `json:"protocol"`
+				Selected   bool         `json:"selected"`
+				Attributes struct {
+					Priority *int `json:"priority"`
+				} `json:"attributes"`
+			} `json:"routes"`
 		}
-		if err := json.Unmarshal(payload, &routes); err != nil {
+		if err := json.Unmarshal(payload, &answer); err != nil {
 			t.Fatal(err)
 		}
+		if answer.Routes == nil {
+			t.Fatalf("show rib | best holds no routes list: %s", payload)
+		}
 		nextHop, sid := false, false
-		for _, route := range routes {
+		for _, route := range answer.Routes {
+			if !route.Selected {
+				continue
+			}
+			if route.Attributes.Priority == nil {
+				continue
+			}
 			if route.Protocol != "connected" {
 				continue
 			}

@@ -1,9 +1,10 @@
 // Design: docs/architecture/api/commands.md -- system RIB show proxy handlers
 // Related: register.go -- registers these proxies beside the plugin's command declarations
+// Related: show_rib_children.go -- what show rib rpf and show rib nexthop answer
 //
-// Owned by the system RIB plugin, so removing it removes the show rib, show
-// nexthop-table and show ecmp-groups command nodes (yang/ze-sysrib-cmd.yang),
-// these proxies and the handlers together (ai/rules/plugins.md).
+// Owned by the system RIB plugin, so removing it removes the show rib, show rib
+// rpf and show rib nexthop command nodes (yang/ze-sysrib-cmd.yang), these
+// proxies and the handlers together (ai/rules/plugins.md).
 
 package sysrib
 
@@ -14,24 +15,28 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// The commands the system RIB serves, each the path of its node.
+// The commands the system RIB serves, each the path of its node. show rib rpf
+// and show rib nexthop are children of show rib behind its child boundary, so
+// neither inherits show rib's `| limit` keys or views.
 const (
-	cmdShowRIB          = "show rib"
-	cmdShowNexthopTable = "show nexthop-table"
-	cmdShowECMPGroups   = "show ecmp-groups"
+	cmdShowRIB        = "show rib"
+	cmdShowRIBRPF     = "show rib rpf"
+	cmdShowRIBNexthop = "show rib nexthop"
 )
 
 // showCommandRPCs answers the builtins that serve the system RIB's show
-// command nodes by forwarding to the plugin process. Each node declares no
-// leaf, so the dispatcher refuses every word typed after it, except the one
-// word show rib takes, a view it registers or the value of its default
-// selector (its first accepting `| limit` key, show_rib_pipes.go), which it
-// rewrites into a pipe operation and hands on.
+// command nodes by forwarding to the plugin process. show rib and show rib
+// nexthop declare no leaf, so the dispatcher refuses every word typed after
+// them, except the one word show rib takes, a view it registers or the value
+// of its default selector (its first accepting `| limit` key,
+// show_rib_pipes.go), which it rewrites into a pipe operation and hands on.
+// show rib rpf declares its two keyword leaves, family and address, which the
+// dispatcher judges against their YANG types before the proxy forwards them.
 func showCommandRPCs() []pluginserver.RPCRegistration {
 	return []pluginserver.RPCRegistration{
 		{WireMethod: "ze-sysrib:show-rib", Handler: forwardShow(cmdShowRIB), PluginCommand: cmdShowRIB},
-		{WireMethod: "ze-sysrib:show-nexthop-table", Handler: forwardShow(cmdShowNexthopTable), PluginCommand: cmdShowNexthopTable},
-		{WireMethod: "ze-sysrib:show-ecmp-groups", Handler: forwardShow(cmdShowECMPGroups), PluginCommand: cmdShowECMPGroups},
+		{WireMethod: "ze-sysrib:show-rib-rpf", Handler: forwardShowRIBRPF, PluginCommand: cmdShowRIBRPF},
+		{WireMethod: "ze-sysrib:show-rib-nexthop", Handler: forwardShow(cmdShowRIBNexthop), PluginCommand: cmdShowRIBNexthop},
 	}
 }
 
@@ -40,14 +45,38 @@ func showCommandRPCs() []pluginserver.RPCRegistration {
 // (CommandContext.PipeOperations).
 func forwardShow(name string) pluginserver.Handler {
 	return func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-		d := ctx.Dispatcher()
-		if d == nil {
-			return plugin.OperatorErrorResponse(opererr.New(
-				name+" cannot run without an active command dispatcher",
-				"The request cannot be forwarded to the running system RIB plugin.",
-				"ze show plugin list",
-			)), nil
-		}
-		return d.ForwardToPlugin(ctx, name, nil, ctx.PeerSelector())
+		return forwardShowWords(ctx, name, nil)
 	}
+}
+
+// forwardShowRIBRPF forwards show rib rpf with its two leaves, keyword before
+// value, in the order the plugin reads them (rpfArgs).
+func forwardShowRIBRPF(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	familyName, hasFamily := validated.Value(rpfLeafFamily)
+	// refuse-by-default: guards forwardShowRIBRPF -- the family leaf is mandatory in the YANG node, so a line without it reached the proxy unjudged.
+	if !hasFamily {
+		fault := rpfUnjudged("the family leaf is missing")
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	address, hasAddress := validated.Value(rpfLeafAddress)
+	// refuse-by-default: guards forwardShowRIBRPF -- the address leaf is mandatory in the YANG node, so a line without it reached the proxy unjudged.
+	if !hasAddress {
+		fault := rpfUnjudged("the address leaf is missing")
+		return plugin.OperatorErrorResponse(fault), fault
+	}
+	return forwardShowWords(ctx, cmdShowRIBRPF, []string{rpfLeafFamily, familyName, rpfLeafAddress, address})
+}
+
+// forwardShowWords forwards one system RIB show command with the words its
+// plugin handler reads.
+func forwardShowWords(ctx *pluginserver.CommandContext, name string, words []string) (*plugin.Response, error) {
+	d := ctx.Dispatcher()
+	if d == nil {
+		return plugin.OperatorErrorResponse(opererr.New(
+			name+" cannot run without an active command dispatcher",
+			"The request cannot be forwarded to the running system RIB plugin.",
+			"ze show plugin list",
+		)), nil
+	}
+	return d.ForwardToPlugin(ctx, name, words, ctx.PeerSelector())
 }

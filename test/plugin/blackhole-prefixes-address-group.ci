@@ -145,13 +145,15 @@ cmd=foreground:seq=3:exec=ze -:stdin=config:timeout=25s
 
 command=show rib
 # AC-9: 198.51.100.7/32 is covered by @victims (198.51.100.0/24) and honored as blackhole.
-expect=output:matches="prefix":"198\.51\.100\.7/32"[^}]*"route-type":"blackhole":timeout=15
+expect=output:matches="prefix":"198\.51\.100\.7/32"[^}]*"selected":true[^}]*"forwarding-action":"blackhole":timeout=15
 command=show rib
-# AC-9: 203.0.113.1/32 is outside @victims and stays an ordinary route (no route-type).
-expect=output:matches="prefix":"203\.0\.113\.1/32"[^}]*"priority":[0-9]+\}:timeout=15
+# AC-9: 203.0.113.1/32 is outside @victims and stays an ordinary route (no
+# forwarding action: its attributes hold only the instance, and a tag when the
+# path has one, before the priority).
+expect=output:matches="prefix":"203\.0\.113\.1/32"[^}]*"selected":true[^}]*"attributes":\{"instance":[0-9]+,("tag":[0-9]+,)?"priority":[0-9]+[,}]:timeout=15
 command=show rib
 # AC-19: peer2's @nobody (cidr [ none ]) authorizes zero prefixes and creates no default agreement.
-expect=output:matches="prefix":"198\.51\.100\.8/32"[^}]*"priority":[0-9]+\}:timeout=15
+expect=output:matches="prefix":"198\.51\.100\.8/32"[^}]*"selected":true[^}]*"attributes":\{"instance":[0-9]+,("tag":[0-9]+,)?"priority":[0-9]+[,}]:timeout=15
 expect=exit:code=0
 expect=stderr:contains=engine-steps: all steps passed
 reject=stderr:pattern=panic recovered

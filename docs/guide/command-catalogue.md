@@ -4241,7 +4241,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show dns lookup` | read-only | Look up a DNS name from the router. |
 | `show dns resolver` | read-only | LAN DNS resolver status, cache and counters. |
 | `show doctor` | read-only | Check if this box is ready to run Ze. |
-| `show ecmp-groups` | read-only | Show each prefix with equal-cost paths. |
 | `show env get` | read-only, offline | Show one environment variable in detail. |
 | `show env list` | read-only, offline | List all Ze environment variables with their current values. |
 | `show env registered` | read-only, offline | List every registered environment variable with metadata. |
@@ -4320,7 +4319,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane. |
 | `show mtu` | read-only | Measure path MTU and size IPsec and non-IPsec tunnels. |
 | `show neighbor` | read-only | Show the ARP and neighbor discovery table. |
-| `show nexthop-table` | read-only | Show each tracked next hop and how it resolves. |
 | `show ospf` | read-only | Show the OSPFv2 process summary (RFC 2328). |
 | `show ospf border-routers` | read-only | Show routes to OSPF area-border and AS-boundary routers. |
 | `show ospf database` | read-only | Show the OSPF link-state database. |
@@ -4368,6 +4366,8 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
 | `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number. |
 | `show rib` | read-only | Show every path each protocol offered the Loc-RIB. |
+| `show rib nexthop` | read-only | Show each tracked next hop and how it resolves. |
+| `show rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show route` | read-only | Show the kernel routing table. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
 | `show rr` | read-only | Route reflector status and client peers. |
@@ -6272,19 +6272,6 @@ Column orders: `ready`, `schema-version`, `diagnostics`; `severity`, `code`, `me
 
 **Subcommands:** `subsystem`
 
-### `show ecmp-groups`
-
-Lists each prefix the system RIB holds equal-cost paths for, whether or not Ze
-programs them. The command takes no argument: a word typed after it is refused.
-
-Mode: read-only | Wire: `ze-sysrib:show-ecmp-groups`
-Usage: `show ecmp-groups`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `family`, `paths`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `show env get`
 
 Returns the variable name, current value, default, and what it controls.
@@ -7621,19 +7608,6 @@ Column orders: `address`, `mac-address`, `device`, `family`, `state`
 Command-specific:
 - `limit` `family` `<value>` -- Narrow neighbors by address family (ipv4, ipv6, any, all)
 
-### `show nexthop-table`
-
-Lists each next hop the resolver tracks and the direct next hop it resolves to.
-The command takes no argument: a word typed after it is refused.
-
-Mode: read-only | Wire: `ze-sysrib:show-nexthop-table`
-Usage: `show nexthop-table`
-Answer shape: `tab`
-Address fields: `next-hop`, `direct-nh`, `dependents`
-Column orders: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
 ### `show ospf`
 
 Returns the router-id, the areas, the ABR and ASBR status, and the
@@ -8425,7 +8399,8 @@ and the paths an import chain hid, each marked selected or hidden, a hidden path
 chain that hid it. \| best keeps the selected rows, \| hidden the hidden ones and \| ecmp the
 selected rows of equal-cost groups. One word typed after the command is an address (the
 longest match), a prefix, the start of a prefix or a registered protocol, run as the
-\| limit key that takes it; any other word is refused.
+\| limit key that takes it; any other word is refused. The words rpf and nexthop are the
+child commands below.
 
 Mode: read-only | Wire: `ze-sysrib:show-rib`
 Usage: `show rib`
@@ -8442,6 +8417,50 @@ Command-specific:
 - `histogram` -- Count the prefixes by prefix length for each family
 - `limit` `<protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table>` `<value>` -- Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table
 - `totals` -- Count the rows, prefixes and selected rows by protocol and family
+
+**Subcommands:** `nexthop`, `rpf`
+
+### `show rib nexthop`
+
+Lists each next hop the resolver tracks, under next-hops: whether it
+resolves, the directly connected next hop it resolves to, the IGP metric of the way there
+and the prefixes that depend on it. The command takes no argument and none of the \| limit
+keys or views of show rib: a word typed after it is refused.
+
+Mode: read-only | Wire: `ze-sysrib:show-rib-nexthop`
+Usage: `show rib nexthop`
+Answer shape: `tab`
+Address fields: `next-hop`, `direct-nh`, `dependents`
+Column orders: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents`
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+### `show rib rpf`
+
+Finds the selected Loc-RIB route a reverse-path forwarding check of the
+address uses: the most specific prefix of the family with a selectable path covering the
+address, with its next hop, distance and metric, or found false when no route covers it.
+The family is an IPv4 or IPv6 unicast or multicast family. The system RIB answers from its
+own view of the Loc-RIB, internal or forked. The command takes none of the \| limit keys or
+views of show rib.
+
+Mode: read-only | Wire: `ze-sysrib:show-rib-rpf`
+Usage: `show rib rpf family <family> address <address>`
+Answer shape: `doc`
+Address fields: `source`, `matched-prefix`, `next-hop`
+Column orders: `source`, `family`, `found`, `matched-prefix`, `next-hop`, `distance`, `metric`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `family` | `string` | yes |  | Address family, such as ipv4/unicast | Address family to look up, such as ipv4/unicast or ipv6/unicast. |
+| `address` | `union` | yes |  | Source IP address | Source IP address to check against the Loc-RIB. |
+
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+
+**Examples:**
+- `show rib rpf family ipv4/unicast address 192.0.2.1` -- Find the selected Loc-RIB route a reverse-path forwarding check of the address uses
 
 ### `show route`
 

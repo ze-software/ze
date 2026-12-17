@@ -7,9 +7,9 @@
 #                 and next hops 10.0.0.11 and 10.0.0.12.
 # Live change:    the staged fixture rewrites maximum-paths 1 -> 2 and sends
 #                 SIGHUP. Nothing else changes.
-# Expected:       before the reload the system RIB entry has no ecmp-paths;
-#                 after it, with no route injected or received since, the
-#                 entry carries the second next hop as an ecmp path. Only the
+# Expected:       before the reload `show rib | ecmp` lists no row for the
+#                 prefix; after it, with no route injected or received since,
+#                 it lists the prefix's rows with an equal-cost group of 2. Only the
 #                 apply's reselect walk over stored routes can put it there.
 #
 # VALIDATES: spec-plugin-reload-applies-or-refuses AC-1, AC-6 and wiring row
@@ -163,11 +163,16 @@ cover 10.0.0.11 10.0.0.12
 has request bgp rib inject 10.0.0.98 ipv4/unicast 10.1.0.0/24 origin igp aspath 65001 localpref 100 nexthop 10.0.0.11 => 10.1.0.0/24
 has request bgp rib inject 10.0.0.99 ipv4/unicast 10.1.0.0/24 origin igp aspath 65001 localpref 100 nexthop 10.0.0.12 => 10.1.0.0/24
 # Before the reload: one best path, no equal-cost sibling.
-has show rib => 10.1.0.0/24
-lacks show rib => ecmp-paths
+has show rib | best => 10.1.0.0/24
+# The system RIB holds the route: priority is written only on a row joined
+# with its selected state (winnerRowOf), never from the Loc-RIB scan alone.
+has show rib | limit exact 10.1.0.0/24 | best => "priority"
+lacks show rib | ecmp => 10.1.0.0/24
 reload config2.conf
-# After it: the stored prefix was reselected under maximum-paths 2.
-has show rib => ecmp-paths
+# After it: the stored prefix was reselected under maximum-paths 2, and the
+# system RIB's selected state carries the group (the joined row's priority).
+has show rib | limit exact 10.1.0.0/24 | ecmp => "ecmp-paths":2
+has show rib | limit exact 10.1.0.0/24 | ecmp => "priority"
 has show bgp rib | best => multipath-peers
 say MAXIMUM-PATHS-RELOAD: the stored prefix gained its equal-cost path at the reload
 EOF_SCRIPT

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	connectedevents "github.com/ze-software/ze/internal/plugins/connected/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -54,33 +55,48 @@ func fixture06FIBBlackhole(ctx context.Context, p *sdk.Plugin) error {
 	return fixture06WaitEOR(ctx, p, 1)
 }
 
-func fixture06RIBEntry(rows []map[string]any, prefix string) map[string]any {
-	for _, row := range rows {
-		if row["prefix"] == prefix {
-			return row
+// fixture06AllNextHops answers the next hops of a prefix's selected rows, each
+// once, sorted. Each row of the group is one member, so the set is the group's.
+func fixture06AllNextHops(group []ribRow) []string {
+	out := make([]string, 0, len(group))
+	for i := range group {
+		row := &group[i]
+		if row.NextHop == nil {
+			continue
 		}
-	}
-	return nil
-}
-
-func fixture06AllNextHops(entry map[string]any) []string {
-	set := map[string]struct{}{}
-	if nextHop, ok := entry["next-hop"].(string); ok && nextHop != "" {
-		set[nextHop] = struct{}{}
-	}
-	paths, _ := entry["ecmp-paths"].([]any)
-	for _, raw := range paths {
-		path, _ := raw.(map[string]any)
-		if nextHop, ok := path["next-hop"].(string); ok && nextHop != "" {
-			set[nextHop] = struct{}{}
+		if !slices.Contains(out, *row.NextHop) {
+			out = append(out, *row.NextHop)
 		}
-	}
-	out := make([]string, 0, len(set))
-	for nextHop := range set {
-		out = append(out, nextHop)
 	}
 	slices.Sort(out)
 	return out
+}
+
+// fixture06GroupSize answers the member count of the forwarding group a
+// prefix's selected rows show: 1 for one row in no group, the ecmp-paths every
+// row carries when there is one row per member, 0 for no row, and -1 when the
+// rows disagree with each other or with their count. The count is read apart
+// from the next-hop set, so a duplicated member or a member the set hides
+// still fails a check of both.
+func fixture06GroupSize(group []ribRow) int {
+	if len(group) == 0 {
+		return 0
+	}
+	if len(group) == 1 {
+		if group[0].ECMPPaths == nil {
+			return 1
+		}
+	}
+	for i := range group {
+		row := &group[i]
+		if row.ECMPPaths == nil {
+			return -1
+		}
+		if *row.ECMPPaths != len(group) {
+			return -1
+		}
+	}
+	return len(group)
 }
 
 // ecmpNextHop1, ecmpNextHop2, and ecmpNextHop3 are the next hops the FIB ECMP
@@ -110,16 +126,13 @@ func fixture06FIBECMPRealtime(ctx context.Context, p *sdk.Plugin) error {
 			return err
 		}
 	}
-	rows, err := fixture06PollArray(ctx, p, 30, func(rows []map[string]any) bool {
-		entry := fixture06RIBEntry(rows, prefix)
-		paths, _ := entry["ecmp-paths"].([]any)
-		return len(paths) >= 1
+	rows, err := fixture06PollRIB(ctx, p, 30, func(rows []ribRow) bool {
+		return fixture06GroupSize(ribWinnerRows(rows, prefix)) >= 2
 	})
 	if err != nil {
 		return fmt.Errorf("%s not in sysrib with ECMP: %w", prefix, err)
 	}
-	entry := fixture06RIBEntry(rows, prefix)
-	nextHops := fixture06AllNextHops(entry)
+	nextHops := fixture06AllNextHops(ribWinnerRows(rows, prefix))
 	if strings.Join(nextHops, ",") != "10.0.0.11,10.0.0.12" {
 		return fmt.Errorf("expected ECMP next-hops [10.0.0.11 10.0.0.12], got %v", nextHops)
 	}
@@ -127,15 +140,13 @@ func fixture06FIBECMPRealtime(ctx context.Context, p *sdk.Plugin) error {
 	if err := fixture06DispatchDone(ctx, p, "request bgp rib withdraw peer 10.0.0.2 ipv4/unicast "+prefix); err != nil {
 		return err
 	}
-	rows, err = fixture06PollArray(ctx, p, 30, func(rows []map[string]any) bool {
-		entry := fixture06RIBEntry(rows, prefix)
-		paths, _ := entry["ecmp-paths"].([]any)
-		return entry != nil && len(paths) == 0
+	rows, err = fixture06PollRIB(ctx, p, 30, func(rows []ribRow) bool {
+		return fixture06GroupSize(ribWinnerRows(rows, prefix)) == 1
 	})
 	if err != nil {
 		return fmt.Errorf("ECMP set did not shrink: %w", err)
 	}
-	if fixture06RIBEntry(rows, prefix) == nil {
+	if len(ribWinnerRows(rows, prefix)) == 0 {
 		return fmt.Errorf("%s vanished after withdrawing one path", prefix)
 	}
 	fmt.Fprintln(os.Stderr, "OK: ECMP set shrank to a single next-hop after withdraw")
@@ -233,25 +244,23 @@ func fixture06ECMPNextHop(peer string) string {
 }
 
 // fixture06AwaitECMP waits until the system RIB holds prefix with exactly the
-// next hops want: the winner's next-hop plus one ecmp-paths member for each
-// other path. The member count is checked apart from the next-hop set, so a
-// duplicated member or a member the set hides still fails.
+// next hops want: one selected row per member, each carrying the member count
+// in ecmp-paths (none for a single next hop). The member count is checked
+// apart from the next-hop set, so a duplicated member or a member the set
+// hides still fails.
 func fixture06AwaitECMP(ctx context.Context, p *sdk.Plugin, prefix string, want ...string) error {
 	slices.Sort(want)
-	var entry map[string]any
-	_, err := fixture06PollArray(ctx, p, 40, func(rows []map[string]any) bool {
-		entry = fixture06RIBEntry(rows, prefix)
-		if entry == nil {
+	var group []ribRow
+	_, err := fixture06PollRIB(ctx, p, 40, func(rows []ribRow) bool {
+		group = ribWinnerRows(rows, prefix)
+		if fixture06GroupSize(group) != len(want) {
 			return false
 		}
-		paths, _ := entry["ecmp-paths"].([]any)
-		if len(paths) != len(want)-1 {
-			return false
-		}
-		return slices.Equal(fixture06AllNextHops(entry), want)
+		return slices.Equal(fixture06AllNextHops(group), want)
 	})
 	if err != nil {
-		return fmt.Errorf("system RIB %s: want next hops %v (%d ecmp-paths), last entry %v: %w", prefix, want, len(want)-1, entry, err)
+		return fmt.Errorf("system RIB %s: want next hops %v (a group of %d), last rows hold %v (group size %d): %w",
+			prefix, want, len(want), fixture06AllNextHops(group), fixture06GroupSize(group), err)
 	}
 	fmt.Fprintf(os.Stderr, "OK: system RIB %s carries %d equal-cost next hops %v\n", prefix, len(want), want)
 	return nil
@@ -264,8 +273,7 @@ func fixture06FIBMetric(ctx context.Context, p *sdk.Plugin) error {
 	if err := fixture06DispatchDone(ctx, p, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.20.0.0/24 origin igp med 200"); err != nil {
 		return err
 	}
-	rows, err := fixture06PollArray(ctx, p, 40, func(rows []map[string]any) bool { return fixture06RIBEntry(rows, "10.20.0.0/24") != nil })
-	if err != nil || fixture06RIBEntry(rows, "10.20.0.0/24") == nil {
+	if _, err := fixture06PollRIB(ctx, p, 40, func(rows []ribRow) bool { return len(ribWinnerRows(rows, "10.20.0.0/24")) != 0 }); err != nil {
 		return fmt.Errorf("AC-2: route missing from sysrib: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK AC-2: route with metric 200 delivered through sysrib to fib-kernel")
@@ -299,14 +307,20 @@ func fixture06FIBMPLSKernel(ctx context.Context, p *sdk.Plugin) error {
 	return fixture06WaitEOR(ctx, p, 1)
 }
 
-// fixture06NextHopEntry answers the show nexthop-table row for nextHop, or nil
+// fixture06NextHopEntry answers the `show rib nexthop` row for nextHop, or nil
 // when the resolver does not track it or the command fails.
 func fixture06NextHopEntry(ctx context.Context, p *sdk.Plugin, nextHop string) map[string]any {
-	rows, err := fixture06DispatchArray(ctx, p, "show nexthop-table")
+	var answer struct {
+		NextHops []map[string]any `json:"next-hops"`
+	}
+	status, err := Dispatch(ctx, p, cmdShowRIBNHops, &answer)
 	if err != nil {
 		return nil
 	}
-	for _, row := range rows {
+	if status != statusDone {
+		return nil
+	}
+	for _, row := range answer.NextHops {
 		if row["next-hop"] == nextHop {
 			return row
 		}
@@ -326,7 +340,7 @@ func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
 	// one level deeper than the shortest one that tells the two apart.
 	// Model the connected producer's device-only path in this daemon's Loc-RIB.
 	// The BGP ORIGIN attribute cannot make a BGP injection a connected route.
-	terminal := rpc.RouteInstallEntry{Protocol: connectedevents.Namespace, AFI: 1, SAFI: 1, Prefix: "198.51.100.0/24", Interface: "fixture0"}
+	terminal := rpc.RouteInstallEntry{Protocol: connectedevents.Namespace, AFI: 1, SAFI: 1, Prefix: prefixTestNet2, Interface: "fixture0"}
 	if err := sysribInstall(ctx, p, terminal); err != nil {
 		return err
 	}
@@ -342,8 +356,7 @@ func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
 			return err
 		}
 	}
-	rows, err := fixture06PollArray(ctx, p, 40, func(rows []map[string]any) bool { return fixture06RIBEntry(rows, "172.16.0.0/16") != nil })
-	if err != nil || fixture06RIBEntry(rows, "172.16.0.0/16") == nil {
+	if _, err := fixture06PollRIB(ctx, p, 40, func(rows []ribRow) bool { return len(ribWinnerRows(rows, "172.16.0.0/16")) != 0 }); err != nil {
 		return fmt.Errorf("AC-2: recursive route missing from system RIB: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK AC-2: recursive route 172.16.0.0/16 present in system RIB")
@@ -352,15 +365,21 @@ func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
 		tracked = fixture06NextHopEntry(ctx, p, "10.0.0.2")
 		return tracked != nil && tracked["resolved"] == true && tracked["direct-nh"] == "198.51.100.1"
 	}) {
-		return fmt.Errorf("AC-2: show nexthop-table: want 10.0.0.2 resolved to direct next hop 198.51.100.1, got %v", tracked)
+		return fmt.Errorf("AC-2: %s: want 10.0.0.2 resolved to direct next hop 198.51.100.1, got %v", cmdShowRIBNHops, tracked)
 	}
 	fmt.Fprintln(os.Stderr, "OK AC-2: next hop 10.0.0.2 resolves recursively to direct next hop 198.51.100.1")
-	for _, command := range []string{"show ecmp-groups"} {
-		rows, err := fixture06DispatchArray(ctx, p, command)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "OK %s: returned %d entries\n", strings.ReplaceAll(command, " ", "-"), len(rows))
+	raw, err := requireDone02(ctx, p, cmdShowRIBEcmp)
+	if err != nil {
+		return err
+	}
+	ecmpRows, err := decodeShowRIB(cmdShowRIBEcmp, raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", cmdShowRIBEcmp, err)
+	}
+	var ok textbuf.Buffer
+	ok.Str("OK show-rib-ecmp: returned ").Uint(uint64(len(ecmpRows))).Str(" rows\n")
+	if err := ok.StdErr(); err != nil {
+		return err
 	}
 	return fixture06WaitEOR(ctx, p, 1)
 }

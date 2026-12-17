@@ -46,7 +46,7 @@ func ospfRedistributeDefaultDiagnostics(ctx context.Context, lab interoplab.Chec
 		"show bgp rib | limit peer " + frrHop + " | advertised",
 		"show bgp rib | status",
 		"show ospf route",
-		"show rib candidates | limit prefix " + ospfRedistributeDefaultPrefix,
+		"show rib | limit exact " + ospfRedistributeDefaultPrefix,
 		"show log levels",
 		"show metrics values",
 	} {

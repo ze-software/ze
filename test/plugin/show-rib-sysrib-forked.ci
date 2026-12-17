@@ -1,0 +1,225 @@
+# Test: with the system RIB running forked, as a `ze plugin rib` subprocess,
+#       do bare `show rib`, its shared views (| best, | hidden, | ecmp), a
+#       `| limit protocol <p>` no provider answers, `show rib rpf` and
+#       `show rib nexthop` answer through the real CLI with the JSON the
+#       internal system RIB answers, and does `| limit family ipv6/unicast`
+#       narrow the rows with no refusal?
+#
+# The internal twins are test/plugin/show-rib-every-path.ci and
+# test/plugin/show-rib-shared-views.ci (same IPv4 static routes, same import
+# chain) and test/plugin/show-rib-children.ci: every pattern below is theirs,
+# the counters raised by the one IPv6 route this file adds, and the IPv4 rows
+# alone (step 3) answer exactly the internal counters. A unit test drives the
+# answers over a fixture reader; only a daemon run proves that the dispatcher
+# forwards each line over the plugin connection to the subprocess, that the
+# daemon pages the candidates to it, that its selected projection answers the
+# longest-prefix match of show rib rpf and the resolver rows of show rib
+# nexthop, and that a family the daemon judged narrows in the subprocess.
+#
+# Static registers no show rib provider (only IS-IS does, in this build), so
+# `| limit protocol static` reaches the system RIB itself.
+#
+# The selected projection is fed apart from the candidate scan show rib
+# reads, so the rpf and nexthop steps each wait first, on their own answer,
+# for the projection to hold the prefix they read.
+#
+# VALIDATES: spec-show-rib-3-sysrib AC-9 (forked placement answers the same
+#            JSON as internal), the 2026-12-16 decision row of
+#            docs/architecture/rib/unified-locrib.md (a forked system RIB
+#            decodes every family Ze compiles: | limit family ipv6/unicast
+#            narrows and is never refused).
+# PREVENTS:  a forked system RIB answering show rib, a view, rpf or nexthop
+#            differently from the internal one, an rpf miss answered with
+#            zeros, or a family the dispatcher accepted refused or answered
+#            with no rows in the subprocess.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=show-rib-forked.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	statement HIDE-BOGON {
+		rule drop-bogon {
+			when { prefix 192.0.2.0/24; }
+			action deny;
+		}
+		default continue;
+	}
+}
+rib {
+	filter {
+		import {
+			filters [ HIDE-BOGON ];
+			final accept;
+		}
+	}
+}
+static {
+	table default {
+		route 198.51.100.0/24 { blackhole { } distance 10; tag 10; }
+		route 198.51.0.0/16 { blackhole { } distance 10; }
+		route 192.0.2.0/24 { blackhole { } distance 10; }
+		route 203.0.113.0/24 { next { hop 10.255.0.1 { } hop 10.255.0.2 { } } }
+		route 2001:db8:100::/48 { blackhole { } distance 10; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start show-rib-forked.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+# Wait for Loc-RIB admission of every configured route, the hidden one included.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 198.51.100.0/24 198.51.0.0/16 192.0.2.0/24 203.0.113.0/24 2001:db8:100::/48:exit=0
+expect=stdout:contains=OK:
+
+# 0. The placement: the configured system RIB owner runs as its own process,
+#    with a live PID, never inside the daemon.
+cmd=foreground:seq=4:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:pattern="name": ?"sysrib-owner"[^{}]*"process-mode": ?"external"|"process-mode": ?"external"[^{}]*"name": ?"sysrib-owner"
+expect=stdout:pattern="name": ?"sysrib-owner"[^{}]*"pid": ?[1-9]|"pid": ?[1-9][0-9]*[^{}]*"name": ?"sysrib-owner"
+
+# 1. Bare show rib: the routes envelope, one flat row per path and per
+#    equal-cost next hop (6 rows over 5 prefixes, 5 selected), the hidden path
+#    listed, every core key present, null where the Loc-RIB holds no value.
+cmd=foreground:seq=5:exec=ze cli -c "show rib | json":exit=0
+expect=stdout:pattern="routes-total": ?6
+expect=stdout:pattern="prefixes-total": ?5
+expect=stdout:pattern="routes-selected": ?5
+expect=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
+expect=stdout:pattern="prefix": ?"2001:db8:100::/48"
+expect=stdout:pattern="family": ?"ipv4/unicast"
+expect=stdout:pattern="family": ?"ipv6/unicast"
+expect=stdout:pattern="table": ?"default"
+expect=stdout:pattern="age": ?null
+expect=stdout:pattern="hidden-reason": ?"rib import"
+expect=stdout:pattern="forwarding-action": ?"blackhole"
+expect=stdout:pattern="tag": ?10
+reject=stdout:pattern="paths":
+
+# 2. | limit family ipv6/unicast narrows in the subprocess to the IPv6 row,
+#    and is never refused.
+cmd=foreground:seq=6:exec=ze cli -c "show rib | limit family ipv6/unicast | json":exit=0
+expect=stdout:pattern="routes-total": ?1
+expect=stdout:pattern="prefixes-total": ?1
+expect=stdout:pattern="prefix": ?"2001:db8:100::/48"
+expect=stdout:pattern="family": ?"ipv6/unicast"
+reject=stdout:pattern="family": ?"ipv4/unicast"
+
+# 3. The IPv4 rows alone answer the internal twin's counters
+#    (show-rib-every-path.ci step 1).
+cmd=foreground:seq=7:exec=ze cli -c "show rib | limit family ipv4/unicast | json":exit=0
+expect=stdout:pattern="routes-total": ?5
+expect=stdout:pattern="prefixes-total": ?4
+expect=stdout:pattern="routes-selected": ?4
+reject=stdout:pattern="2001:db8:100::/48"
+
+# 4. | best: the selected rows only, both equal-cost rows of 203.0.113.0/24
+#    and the IPv6 row included, never the hidden path.
+cmd=foreground:seq=8:exec=ze cli -c "show rib | best | json":exit=0
+expect=stdout:pattern="routes-total": ?5
+expect=stdout:pattern="routes-selected": ?5
+reject=stdout:pattern="192\.0\.2\.0/24"
+reject=stdout:pattern="selected": ?false
+
+# 5. | hidden: the one path the rib import chain hid, with its reason.
+cmd=foreground:seq=9:exec=ze cli -c "show rib | hidden | json":exit=0
+expect=stdout:pattern="routes-total": ?1
+expect=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
+expect=stdout:pattern="hidden-reason": ?"rib import"
+
+# 6. | ecmp: one row per member of the equal-cost group, each carrying the count.
+cmd=foreground:seq=10:exec=ze cli -c "show rib | ecmp | json":exit=0
+expect=stdout:pattern="routes-total": ?2
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.2"
+expect=stdout:pattern="ecmp-paths": ?2
+reject=stdout:pattern="ecmp-paths": ?null
+
+# 7. | limit protocol static, which no provider answers: every static row,
+#    from the system RIB itself.
+cmd=foreground:seq=11:exec=ze cli -c "show rib | limit protocol static | json":exit=0
+expect=stdout:pattern="routes-total": ?6
+expect=stdout:pattern="protocol": ?"static"
+reject=stdout:pattern="protocol": ?"(bgp|ospf|isis|connected)"
+
+# 8. show rib rpf, a hit, once the selected projection holds the prefix: the
+#    most specific covering prefix and its selected path.
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show rib rpf family ipv4/unicast address 203.0.113.9 | json" 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=13:exec=ze cli -c "show rib rpf family ipv4/unicast address 203.0.113.9 | json":exit=0
+expect=stdout:pattern="source": ?"203\.0\.113\.9"
+expect=stdout:pattern="family": ?"ipv4/unicast"
+expect=stdout:pattern="found": ?true
+expect=stdout:pattern="matched-prefix": ?"203\.0\.113\.0/24"
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
+expect=stdout:pattern="distance": ?[0-9]+
+expect=stdout:pattern="metric": ?[0-9]+
+reject=stdout:pattern="routes":
+
+# 9. show rib rpf takes the longest match, never a covering /16, and a
+#    blackhole path, which has no gateway, answers a null next hop.
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show rib rpf family ipv4/unicast address 198.51.100.9 | json" 198.51.100.0/24:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=15:exec=ze cli -c "show rib rpf family ipv4/unicast address 198.51.100.9 | json":exit=0
+expect=stdout:pattern="found": ?true
+expect=stdout:pattern="matched-prefix": ?"198\.51\.100\.0/24"
+expect=stdout:pattern="next-hop": ?null
+reject=stdout:pattern="198\.51\.0\.0/16"
+
+# 10. show rib rpf, a miss: found false, every lookup field null.
+cmd=foreground:seq=16:exec=ze cli -c "show rib rpf family ipv4/unicast address 198.18.0.1 | json":exit=0
+expect=stdout:pattern="found": ?false
+expect=stdout:pattern="matched-prefix": ?null
+expect=stdout:pattern="next-hop": ?null
+expect=stdout:pattern="distance": ?null
+expect=stdout:pattern="metric": ?null
+
+# 11. show rib nexthop, once the resolver tracks the static route's gateway:
+#     its rows (the CLI renders the next-hops envelope as its row array), the gateway with the prefix that depends on it.
+cmd=foreground:seq=17:exec=le test fixture daemon/await-answer-all "show rib nexthop | json" 10.255.0.1 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=18:exec=ze cli -c "show rib nexthop | json":exit=0
+expect=stdout:pattern=^\[
+expect=stdout:pattern="dependents": ?\[
+expect=stdout:pattern="next-hop": ?"10\.255\.0\.1"
+expect=stdout:pattern="resolved": ?(true|false)
+expect=stdout:pattern="203\.0\.113\.0/24"
+reject=stdout:pattern="routes":
+cmd=stop:seq=19:name=daemon:signal=term

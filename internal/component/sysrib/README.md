@@ -15,7 +15,7 @@ Owns the system RIB plugin that consumes the daemon Loc-RIB's selected routes (l
 | `docs/architecture/forked-route-install.md` | How routes from forked producers reach Loc-RIB and `sysrib` |
 | `docs/architecture/route-selection.md` | Administrative distance and best-path selection rules feeding `sysrib` |
 | `docs/architecture/api/process-protocol.md` | Authenticated `route-view-*` protocol for external `sysrib` subprocesses |
-| `docs/architecture/api/commands.md` | `show rib`, `show nexthop-table`, and `show ecmp-groups` proxy registration, and `show rib`'s keys, views and default selector |
+| `docs/architecture/api/commands.md` | `show rib`, `show rib rpf` and `show rib nexthop` proxy registration, and `show rib`'s keys, views and default selector; its children take none of them |
 | `docs/architecture/doctor-and-health-checks.md` | Route-view doctor diagnostics and health check registration |
 | `docs/plugin-development/protocol.md` | Plugin wire framing and RPC payload sizing limits |
 | `ai/digests/rib.md` | End-to-end RIB architecture and load-bearing invariants |

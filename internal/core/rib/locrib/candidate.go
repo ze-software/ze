@@ -239,8 +239,8 @@ type Path struct {
 	Hidden bool
 
 	// HiddenBy names the chain that hid the path, the source's own chain or
-	// the central one, so `show rib candidates` and the rejection counter say
-	// which chain to relax. ChainRoleUnspecified exactly when Hidden is false.
+	// the central one, so `show rib` (a hidden row's `attributes.hidden-by`)
+	// and the rejection counter say which chain to relax. ChainRoleUnspecified exactly when Hidden is false.
 	// Owned by the RIB like Hidden (admit). Compared by Equal, excluded from
 	// key().
 	HiddenBy ribpolicy.ChainRole

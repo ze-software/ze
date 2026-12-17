@@ -19,7 +19,7 @@
 #    pulls `rib` in via Dependencies), `bgp-rib`, and a main-table static
 #    covering route for 192.0.2.0/24 so 192.0.2.1 resolves per RFC 4271
 #    Section 9.1.2 and both BGP prefixes enter the system RIB.
-# 3. Wait until `show rib` carries all three prefixes, then verify
+# 3. Wait until `show rib | best` carries all three prefixes, then verify
 #    `show fib dummy` (`| json` and `| count`) and `show fib dummy | counters | json`.
 
 # Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
@@ -107,7 +107,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start fib-dummy.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib" 192.0.2.0/24 198.51.100.0/24 203.0.113.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib | best" 192.0.2.0/24 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show fib dummy" 192.0.2.0/24 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:

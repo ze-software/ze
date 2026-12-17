@@ -156,7 +156,7 @@ const (
 	ChainRoleCount = 3
 )
 
-// String names the role as `show rib candidates` and the
+// String names the role as `show rib` (`attributes.hidden-by`) and the
 // ze_rib_policy_rejected_total chain label spell it.
 func (c ChainRole) String() string {
 	switch c {

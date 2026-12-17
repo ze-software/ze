@@ -12,7 +12,7 @@
 # installed passes when EVERY route is installed as one. Both announcements come
 # from the SAME session with the SAME community and the SAME next-hop, and
 # differ only in whether the prefix is covered by an authorized prefix. One
-# entry must carry route-type and the other must not.
+# row must carry the forwarding action and the other must not.
 #
 # Flow:
 # 1. ze-peer sends three UPDATEs from one session with one next-hop:
@@ -22,7 +22,8 @@
 #                                    community, which the peer also agreed
 # 2. A connected covering route for the next-hop is injected so both resolve and
 #    reach the system RIB (the same mechanism engine-steps-predicates.ci uses).
-# 3. `show rib` renders route-type for a discard route and omits it otherwise.
+# 3. `show rib` renders `forwarding-action` under the `attributes` of a discard
+#    route's selected row and omits it otherwise.
 
 option=env:var=ze.log.bgp.plugins.rib:value=info
 stdin=peer:terminator=EOF_PEER
@@ -118,19 +119,20 @@ cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=25s
 
 command=show rib
 # AC-2: the covered prefix is a discard route. The regexp is scoped inside one
-# JSON object ([^}]*) so it cannot match route-type belonging to another entry.
-expect=output:matches="prefix":"10\.0\.0\.1/32"[^}]*"route-type":"blackhole":timeout=15
+# row ([^}]*) so it cannot match a forwarding action belonging to another row.
+expect=output:matches="prefix":"10\.0\.0\.1/32"[^}]*"selected":true[^}]*"forwarding-action":"blackhole":timeout=15
 command=show rib
-# AC-3: the uncovered prefix reached the system RIB and carries NO route-type.
-# The entry closes right after priority, because route-type and ecmp-paths are
-# both omitted when unset.
-expect=output:matches="prefix":"192\.0\.2\.1/32"[^}]*"priority":[0-9]+\}:timeout=15
+# AC-3: the uncovered prefix reached the system RIB and carries NO forwarding
+# action. Its attributes hold only the instance, and a tag when the path has
+# one, before the priority, because forwarding-action, which sits between them,
+# is omitted when unset.
+expect=output:matches="prefix":"192\.0\.2\.1/32"[^}]*"selected":true[^}]*"attributes":\{"instance":[0-9]+,("tag":[0-9]+,)?"priority":[0-9]+[,}]:timeout=15
 command=show rib
 # The operator's own community discards on the same terms as the well-known one.
 # This is the case a hardcoded community could not express, and it discriminates
 # against the row above: same session, same next-hop, covered prefix, and the
 # only difference from 192.0.2.1/32 is which community the peer agreed.
-expect=output:matches="prefix":"10\.0\.0\.2/32"[^}]*"route-type":"blackhole":timeout=15
+expect=output:matches="prefix":"10\.0\.0\.2/32"[^}]*"selected":true[^}]*"forwarding-action":"blackhole":timeout=15
 expect=exit:code=0
 expect=stderr:contains=engine-steps: all steps passed
 reject=stderr:pattern=panic recovered

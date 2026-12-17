@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- selection, and the FIB write that follows it
 // Related: ../../component/sysrib/fibimport.go -- the gate this scenario drives
-// Related: static_distance_fixture.go -- ribWinner02, the `show rib` read reused here
+// Related: static_distance_fixture.go -- ribWinner02, the `show rib | best` read reused here
 // Related: register_fib_withhold.go -- registers the driver below
 
 package fixture
@@ -128,7 +128,7 @@ func fibWithholdRIBHolds(ctx context.Context, plugin *sdk.Plugin, prefix, protoc
 	}
 	var tb textbuf.Buffer
 	tb.Str(prefix).Str(": system RIB winner is ").Str(winner).Str(", want ").Str(protocol)
-	tb.Str("; show rib: ").Str(seen)
+	tb.Str("; ").Str(cmdShowRIBBest).Str(": ").Str(seen)
 	return errors.New(tb.String())
 }
 

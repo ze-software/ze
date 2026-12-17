@@ -34,7 +34,7 @@
 # the system RIB selects that route and the engine resolves 10.0.0.1 through it
 # at zero cost without recursion. The device is route metadata: no FIB writer is
 # configured, so nothing reaches the kernel and no privilege is needed. The
-# system RIB is loaded for that read-back (`show rib candidates`).
+# system RIB is loaded for that read-back (`show rib`).
 
 # ze-peer runs as a sink: only a dial target, asserts nothing (routes injected via API)
 stdin=peer:terminator=EOF_PEER

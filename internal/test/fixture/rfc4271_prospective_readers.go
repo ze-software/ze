@@ -124,14 +124,14 @@ func rfc4271ProspectiveAbsent(ctx context.Context, plugin *sdk.Plugin, prefix st
 	}
 	var last string
 	if !Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		command := cmdShowRIBCandidatesPrefix + prefix
+		command := cmdShowRIBExact + prefix
 		data, err := requireDone02(ctx, plugin, command)
 		if err != nil {
 			last = err.Error()
 			return false
 		}
 		last = text02(data)
-		rows, err := decodeRIBCandidates[candidateRow](command, data)
+		rows, err := ribCandidatesOf(command, data)
 		if err != nil {
 			last = err.Error()
 			return false

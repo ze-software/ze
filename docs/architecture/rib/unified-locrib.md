@@ -598,9 +598,38 @@ RIB, which declares the keys' kinds, registers the lookup from `init()`
 <!-- source: internal/core/rib/ribrows/answer.go -- Answer, AnswerCounting, PrefixCounter, CountedRoutes, Narrow, RoutesOf, TotalsOf, HistogramOf -->
 
 Unknown system-RIB commands return a complete operator refusal listing
-`show rib`, `show nexthop-table` and `show ecmp-groups`,
+`show rib`, `show rib rpf` and `show rib nexthop`,
 with `ze show rib` as the recovery command.
 <!-- source: internal/component/sysrib/register.go -- routeViewCommandHandler -->
+
+`show rib rpf` and `show rib nexthop`, the two children of `show rib`, read
+the reader the consumer's next-hop resolver holds, its own view of the
+Loc-RIB in the placement it runs in, so neither crosses into another
+component. Internally that reader is the daemon Loc-RIB itself. Forked it is
+the selected projection the consumer builds from the `selected-feed` pages,
+read under the same lock its page publication takes. `show rib rpf family
+<family> address <address>` answers that reader's longest-prefix match of the
+address, the selected path of the most specific prefix with a selectable path
+covering it, which a reverse-path forwarding check uses: seven keys, `source`,
+`family`, `found`, `matched-prefix`, `next-hop`, `distance` and `metric`. A miss is an answer, `found` false and the four
+lookup keys null, and a path with no gateway writes a null `next-hop`. A
+family whose routes are not IP prefixes, and an address of the other IP
+version than the family's, are refused with the line that looks the address
+up in its own unicast family. `show rib nexthop` answers under `next-hops` one
+row per next hop the resolver tracks: whether it resolves, the directly
+connected next hop and the IGP metric of the way there, and the prefixes that
+depend on it, the rows in address order and the dependents in prefix order,
+so both placements answer alike. Neither child takes the `| limit` keys or
+views of `show rib`, which registers a child boundary.
+
+A consumer that cannot answer refuses both children and never answers an
+empty table: one that has not started or holds no resolver yet, one that
+failed, and, forked, one whose projection a reset left incomplete, until the
+replacement snapshot completes. The local Loc-RIB has no such state, so the
+internal placement answers as it is.
+<!-- source: internal/component/sysrib/show_rib_children.go -- consumerResolver, showRIBRPF, rpfLooksUp, rpfAnswer, nhResolver.showRIBNexthop -->
+<!-- source: internal/component/sysrib/route_view_worker.go -- routeViewProjectionReader.LPM, routeViewProjectionReader.Synchronized -->
+<!-- source: internal/component/sysrib/register.go -- init, routeViewCommandHandler -->
 
 The local worker subscribes before its initial scan and queues at most 4096
 prefix keys. It copies selected paths under the Loc-RIB lock, then resolves and

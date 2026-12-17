@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
 
 // withholdConfig renders the section body a plugin receives for
@@ -461,7 +462,7 @@ func TestReconfigureDoesNotResurrectAnUnreachableRoute(t *testing.T) {
 // TestWithholdingAgainReleasesTheNextHopThePermitTracked closes the cycle. The
 // sweep tracks a next-hop when it permits a protocol, so it owes the release
 // when it withholds it again; otherwise the resolver walks a prefix Ze does not
-// program and showNHTable prints it.
+// program and show rib nexthop lists it.
 func TestWithholdingAgainReleasesTheNextHopThePermitTracked(t *testing.T) {
 	redistevents.RegisterProtocol("bgp")
 	wireLocRIB(t)
@@ -808,31 +809,15 @@ func ribEntries(t *testing.T, s *candidateForwardingFixture) map[string]any {
 	return answer
 }
 
-// ecmpEntries reads `show ecmp-groups` the same way.
+// ecmpEntries reads `show rib | ecmp` the same way: one row per member of each
+// selected equal-cost group.
 func ecmpEntries(t *testing.T, s *candidateForwardingFixture) []map[string]any {
 	t.Helper()
-	data, err := s.showECMPGroups()
-	if err != nil {
-		t.Fatalf("show ecmp-groups: %v", err)
-	}
-	return decodeEntries(t, data)
-}
-
-func decodeEntries(t *testing.T, data any) []map[string]any {
-	t.Helper()
-	encoded, err := json.Marshal(data)
-	if err != nil {
-		t.Fatalf("render the answer: %v", err)
-	}
-	var entries []map[string]any
-	if err := json.Unmarshal(encoded, &entries); err != nil {
-		t.Fatalf("read the answer back: %v", err)
-	}
-	return entries
+	return routesOf(t, fixtureShowRIB(t, s, viewOp(ribrows.ViewECMP)))
 }
 
 // TestWithheldPrefixKeepsItsGroupInTheRIBViews is the display half of "a
-// withheld route is not a dropped route". Both commands name the RIB, and the
+// withheld route is not a dropped route". Both views name the RIB, and the
 // RIB holds the equal-cost paths that competed for the prefix. Reporting them
 // from the last group EMITTED would answer a RIB question with a FIB filter,
 // and an operator would read the withheld prefix as one with no second path.
@@ -847,10 +832,15 @@ func TestWithheldPrefixKeepsItsGroupInTheRIBViews(t *testing.T) {
 	addPath(s, "bgp", pfx, netip.MustParseAddr("192.0.2.1"), "", 20)
 	addPath(s, "ospf", pfx, netip.MustParseAddr("192.0.2.2"), "", 20)
 
-	groups := ecmpEntries(t, s)
-	if len(groups) != 1 {
-		t.Errorf("show ecmp-groups reports %d groups, want the one %s holds: the prefix is "+
-			"withheld from the FIB, not dropped from the RIB", len(groups), pfx)
+	members := ecmpEntries(t, s)
+	if len(members) != 2 {
+		t.Errorf("show rib | ecmp reports %d rows, want the two members of the one group %s holds: "+
+			"the prefix is withheld from the FIB, not dropped from the RIB: %+v", len(members), pfx, members)
+	}
+	for _, member := range members {
+		if member["prefix"] != pfx.String() || member["ecmp-paths"] != float64(2) {
+			t.Errorf("show rib | ecmp reports %+v, want a member of the two-path group of %s", member, pfx)
+		}
 	}
 
 	answer := ribEntries(t, s)

@@ -685,8 +685,8 @@ func runDPDoorStaticDataPlane(ctx context.Context, plugin *sdk.Plugin) error {
 		winner, ribRaw = ribWinner02(ctx, plugin, mainTablePrefix)
 		return winner == protocolStatic
 	}) {
-		return fmt.Errorf("main-table static %s never reached the system RIB (winner %q); show rib: %s",
-			mainTablePrefix, winner, ribRaw)
+		return fmt.Errorf("main-table static %s never reached the system RIB (winner %q); %s: %s",
+			mainTablePrefix, winner, cmdShowRIBBest, ribRaw)
 	}
 
 	var doctorRaw map[string]any

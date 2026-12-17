@@ -536,6 +536,26 @@ the RIB iterator. It does not serialize every route and count the answer.
 
 See [Route Injection guide](route-injection.md) for UPDATE syntax details.
 
+## System RIB Commands
+
+`show rib` reads the Loc-RIB, every protocol's paths in one table, and its
+answer is `{"routes": [...], "routes-total", "prefixes-total",
+"routes-selected"}`, one flat row per path and per equal-cost next hop.
+
+| Command | Description |
+|---------|-------------|
+| `show rib` | Every path each protocol offered, selected, standing by or hidden by an import chain |
+| `show rib <address>` | The paths of the most specific prefix containing the address (`\| limit longest-match`) |
+| `show rib <prefix>` | The paths of exactly that prefix (`\| limit exact`) |
+| `show rib <protocol>` | The paths of one registered protocol (`\| limit protocol`) |
+| `show rib \| best` | The selected rows only; `show rib best` runs it too |
+| `show rib \| hidden` | The rows an import chain hid, with their `hidden-reason` |
+| `show rib \| ecmp` | The selected rows of equal-cost groups, one per member, `ecmp-paths` carrying the member count |
+| `show rib nexthop` | The next hops the resolver tracks and how each resolves, under `next-hops` |
+| `show rib rpf family <family> address <address>` | The selected path a reverse-path check of the address uses |
+<!-- source: internal/component/sysrib/show_rib.go -- ShowRIB -->
+<!-- source: internal/component/sysrib/show_rib_children.go -- showRIBNexthop, showRIBRPF -->
+
 ## Cache Commands
 
 | Command | Description |

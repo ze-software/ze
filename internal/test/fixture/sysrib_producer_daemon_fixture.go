@@ -427,14 +427,14 @@ func sysribProducerAbsent(ctx context.Context, p *sdk.Plugin, source string, pre
 	for _, prefix := range prefixes {
 		var last string
 		if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
-			command := cmdShowRIBCandidatesPrefix + prefix
+			command := cmdShowRIBExact + prefix
 			data, err := requireDone02(ctx, p, command)
 			if err != nil {
 				last = err.Error()
 				return false
 			}
 			last = text02(data)
-			rows, err := decodeRIBCandidates[candidateRow](command, data)
+			rows, err := ribCandidatesOf(command, data)
 			if err != nil {
 				last = err.Error()
 				return false

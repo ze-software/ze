@@ -137,7 +137,7 @@ produce continuously-updating output.
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
 | RIB | routes, best, status, clear |
-| System RIB | show rib, show rib candidates, show nexthop-table, show ecmp-groups |
+| System RIB | show rib (every Loc-RIB candidate path as flat rows; `\| best`, `\| hidden`, `\| ecmp`, `\| totals`, `\| histogram`; `\| limit protocol <p>` hands the line to the provider protocol `<p>`'s plugin registered), show rib rpf (reverse-path lookup), show rib nexthop (resolver next hops) |
 | FIB Dummy | show fib dummy (table: table, prefix, protocol, route-type, next-hop, interface, paths, programmed=no), show fib dummy \| counters (document: forwarding=none, routes-held, installs, replaces, removals, invalid-changes, label-entries-refused, since) |
 | Log | levels, set (runtime log levels) |
 | Metrics | values, list (Prometheus metrics) |
@@ -2631,6 +2631,60 @@ an API route (`docs/architecture/api/update-syntax.md`, "Watchdog Commands").
 
 ### RIB Commands
 
+The system RIB owns `show rib`, the routes of every protocol as the Loc-RIB
+holds them, and its two children:
+
+```
+show rib [<word>] [| limit <key> <value>...] [| view]  # Every Loc-RIB candidate path, every protocol
+    envelope: {"routes": [...], "routes-total", "prefixes-total", "routes-selected"},
+             the counters taken after every | limit and view. One flat row per path,
+             and one per equal-cost next hop of a path, each carrying the fourteen
+             core keys (prefix, family, protocol, selected, next-hop, interface,
+             distance, metric, age, table, route-type, hidden, hidden-reason,
+             ecmp-paths), null where the path holds no value; a protocol's own
+             fields sit under attributes
+    limit keys: protocol, family, longest-match, covering, next-hop, exact, longer,
+             prefix, table
+    views: best (the selected rows), hidden (the paths an import chain hid, with
+             the chain in hidden-reason), ecmp (the selected rows of the prefixes
+             that forward over equal-cost paths); totals and histogram replace the
+             answer with counters per protocol and family, and prefix counts per
+             prefix length
+    one word: an address runs as | limit longest-match, a prefix as | limit exact,
+             the start of a prefix (10.0., 2001:db8:) as | limit prefix, a registered
+             protocol as | limit protocol (the 2026-12-12 decision row); a word
+             naming a view runs the view (show rib best); any other word is refused
+    provider: | limit protocol <p>, or show rib <p>, hands the whole line to the
+             provider protocol <p>'s plugin registered, whose keys and views join
+             show rib's on that line; a protocol with no provider is answered by
+             the system RIB, narrowed to that protocol's rows
+show rib rpf family <family> address <address>  # Reverse-path lookup: longest-prefix match in the Loc-RIB
+    answer: source, family, found, matched-prefix, next-hop, distance, metric, all
+             seven always present; a miss is found false with matched-prefix,
+             next-hop, distance and metric null, and a path with no gateway has a
+             null next-hop. A family whose routes are not IP prefixes, or an
+             address of the other IP version, is refused
+show rib nexthop                                # The next hops the system RIB resolver tracks
+    answer: {"next-hops": [...]}, one row per next hop in address order: next-hop,
+             resolved, direct-nh and igp-metric when it resolves, and dependents,
+             the prefixes that use it, in prefix order
+```
+
+Neither child takes the `| limit` keys or views of `show rib`: the system RIB
+registers a child boundary on it. Both read the reader of the system RIB's own
+next-hop resolver, the Loc-RIB internally and the selected projection forked,
+and both refuse, rather than answer an empty table, while the system RIB has
+not started, after it failed, and while a forked one rebuilds its selected
+table (`docs/architecture/rib/unified-locrib.md`). The daemon serves the three
+commands through proxies that forward them to the system RIB plugin, in
+process or forked; the `show rib rpf` proxy forwards its two leaves, keyword
+before value.
+<!-- source: internal/component/sysrib/register.go -- init, commandDecls, routeViewCommandHandler -->
+<!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBSelectorChoices, showRIBKeyValues, showRIBPipeDecls -->
+<!-- source: internal/component/sysrib/show_rib_children.go -- consumerResolver, showRIBRPF, rpfLooksUp, nhResolver.showRIBNexthop -->
+<!-- source: internal/component/sysrib/cmd_show.go -- forwardShow, forwardShowRIBRPF -->
+<!-- source: internal/core/rib/ribrows/row.go -- Core, Row -->
+
 ```
 show bgp rib [| view] [| limit <key> <value>...] [| terminal]  # Unified route display with pipeline
     views: received | advertised | sent | sent-received | candidates | best [| reason] |
@@ -3483,13 +3537,18 @@ factories for them set the statement.
 <!-- source: internal/component/web/cli_terminal.go -- executeTerminalOperationalResult -->
 
 A renderer in another process holds no `CallerIdentity`. The editor's model
-over SSH (`ze config edit`) and the functional-test engine steps (a plugin's
-`dispatch-command`) therefore send `DispatchLine.DeclaredLine`: the command
-part and only the operations the command declares, then `| raw`, so the
-daemon runs the declared operations in the handler and answers the handler's
-JSON with no pipe metadata, and the sender applies the residual chain once.
-`ze cli -c` sends the typed line over SSH exec, where the exec channel renders
-it.
+over SSH (`ze config edit`) therefore sends `DispatchLine.DeclaredLine`: the
+command part and only the operations the command declares, then `| raw`, so
+the daemon runs the declared operations in the handler and answers the
+handler's JSON with no pipe metadata, and the sender applies the residual
+chain once. `ze cli -c` sends the typed line over SSH exec, where the exec
+channel renders it. The functional-test engine steps (a plugin's
+`dispatch-command`) send the typed line, with the default format stage
+appended when the chain names no format (`command.DefaultFormatStage`), and
+render nothing: a plugin process holds only the operations its own `init()`
+declared, never those another plugin declares at Stage 1 (`show rib | best`),
+so only the daemon can partition the chain, and the step reads the answer it
+gives a data caller, the text `ze cli -c` prints for a chain rendering text.
 <!-- source: internal/component/command/dispatch_line.go -- DeclaredLine -->
 <!-- source: internal/component/config/cli/cmd_edit.go -- sshCommandExecutor -->
 <!-- source: internal/test/cli/cmd_engine_steps.go -- pipedEngineDispatch -->

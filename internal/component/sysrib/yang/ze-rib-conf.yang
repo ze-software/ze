@@ -177,7 +177,7 @@ module ze-rib-conf {
                  prefix off `system-rib/best-change`, the stream every FIB
                  writer reads, so the list applies to every FIB. Ze also
                  releases the next-hop tracking for the prefix, so
-                 `show nexthop-table` stops listing it under its next-hop.
+                 `show rib nexthop` stops listing it under its next-hop.
                  An empty list withholds nothing, which is the behavior of a
                  router that says nothing here. Withholding is one of the
                  reasons a selected route is not programmed: a route the

@@ -20,7 +20,7 @@ origin or redistribution path.
 ```bash
 ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42"
 ze cli -c "show bgp rib | best | limit prefix 198.51.100.0/24"
-ze cli -c "show rib"
+ze cli -c "show rib | best"
 ```
 
 Withdraw the same candidate with the matching synthetic peer, family, and prefix:

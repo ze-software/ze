@@ -100,8 +100,11 @@ func TestDoctorIGPImportHidesNextHop(t *testing.T) {
 			t.Errorf("message %q does not name %s", d.Message, want)
 		}
 	}
-	if !strings.Contains(d.Help, "show rib candidates | limit prefix 10.1.0.0/24") {
+	if !strings.Contains(d.Help, "`show rib 10.1.0.0/24` shows the hidden path") {
 		t.Errorf("help %q does not give the command that shows the hidden path", d.Help)
+	}
+	if d.Fix != "show rib 10.1.0.0/24" {
+		t.Errorf("fix %q, want the command that shows the hidden path, show rib 10.1.0.0/24", d.Fix)
 	}
 
 	// A longer visible prefix still resolves the next hop: no blackhole.

@@ -39,7 +39,7 @@ func TestOSPFRedistributeDiagnosticsAfterCancellation(t *testing.T) {
 		"show log recent | limit component redistribute.orchestrator | first 100",
 		"show bgp rib | limit peer 172.30.44.3 | advertised",
 		"show ospf route",
-		"show rib candidates | limit prefix " + ospfRedistributeDefaultPrefix,
+		"show rib | limit exact " + ospfRedistributeDefaultPrefix,
 	} {
 		query := "ze " + strings.Join(zeCommand(command), " ")
 		if !slices.Contains(lab.queries, query) {

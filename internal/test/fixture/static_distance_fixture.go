@@ -1,5 +1,5 @@
 // Design: docs/architecture/static-routes.md -- static routes reach the FIB through the Loc-RIB
-// Related: ../../component/sysrib/sysrib.go -- showRIB, the arbitration result this reads
+// Related: ../../component/sysrib/show_rib.go -- ShowRIB, the arbitration result this reads
 // Related: ../../plugins/static/locrib.go -- staticPath, which stamps the declared distance
 // Related: netfilter_fixture.go -- registers the two drivers below
 
@@ -22,8 +22,8 @@ const arbitratedPrefix = "10.0.0.0/8"
 // contested prefix in the system RIB.
 //
 // The route arrives through `request bgp rib inject`, so the daemon needs no live
-// peer announcing it, and the winner is read from `show rib`, which is the answer
-// the FIB plugin is handed. The two configurations that use this differ only in
+// peer announcing it, and the winner is read from `show rib | best`, whose
+// installed winner row is the answer the FIB plugin is handed. The two configurations that use this differ only in
 // `rib { distance { static } }`, so the winner is the one thing the operator
 // changed.
 func staticDistanceWinner02(wantProtocol string) ObserverScenario {
@@ -45,7 +45,7 @@ func staticDistanceWinner02(wantProtocol string) ObserverScenario {
 		}) {
 			var tb textbuf.Buffer
 			tb.Str(arbitratedPrefix).Str(": system RIB winner is ").Str(winner)
-			tb.Str(", want ").Str(wantProtocol).Str("; show rib: ").Str(seen)
+			tb.Str(", want ").Str(wantProtocol).Str("; ").Str(cmdShowRIBBest).Str(": ").Str(seen)
 			return errors.New(tb.String())
 		}
 		var ok textbuf.Buffer
@@ -54,26 +54,15 @@ func staticDistanceWinner02(wantProtocol string) ObserverScenario {
 	}
 }
 
-// ribWinner02 returns the protocol that holds prefix in the system RIB, plus the
-// raw answer for a failure message. An absent prefix returns an empty protocol,
-// which no expectation matches.
+// ribWinner02 returns the protocol that holds prefix in the system RIB's
+// selected state, read from `show rib | best` (ribWinnerProtocol), plus the raw
+// answer for a failure message. An absent prefix, or an answer that cannot be
+// read, returns an empty protocol, which no expectation matches; the raw text
+// then names why.
 func ribWinner02(ctx context.Context, plugin *sdk.Plugin, prefix string) (protocol, raw string) {
-	data, err := requireDone02(ctx, plugin, "show rib")
+	rows, raw, err := readRIBBest(ctx, plugin)
 	if err != nil {
-		return "", err.Error()
+		return "", err.Error() + ": " + raw
 	}
-	raw = text02(data)
-	var rows []struct {
-		Prefix   string `json:"prefix"`
-		Protocol string `json:"protocol"`
-	}
-	if decodeErr := decode02(data, &rows); decodeErr != nil {
-		return "", raw
-	}
-	for _, row := range rows {
-		if row.Prefix == prefix {
-			return row.Protocol, raw
-		}
-	}
-	return "", raw
+	return ribWinnerProtocol(rows, prefix), raw
 }

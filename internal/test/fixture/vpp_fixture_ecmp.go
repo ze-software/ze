@@ -188,8 +188,8 @@ func waitVPPECMPRuntimeReady(ctx context.Context, p *sdk.Plugin) error {
 		return errors.New("fib-vpp writer did not become ready")
 	}
 	if !Poll(ctx, 60, vppECMPPollDelay, func() bool {
-		rows, err := fixture06DispatchArray(ctx, p, fixture06RIBCommand)
-		return err == nil && fixture06RIBEntry(rows, vppECMPConnectedNet) != nil
+		held, err := ribHolds(ctx, p, vppECMPConnectedNet)
+		return err == nil && held
 	}) {
 		return fmt.Errorf("connected cover %s did not appear in sysrib", vppECMPConnectedNet)
 	}

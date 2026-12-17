@@ -29,8 +29,12 @@ const configRootRIB = "rib"
 
 // Columns the route views declare in their column order and address fields.
 const (
-	columnFamily  = "family"
-	columnNextHop = "next-hop"
+	// columnDistance is the path's administrative distance column. The
+	// `rib distance` config container shares its spelling and is a different
+	// fact, so it does not use this name.
+	columnDistance = "distance"
+	columnFamily   = "family"
+	columnNextHop  = "next-hop"
 	// columnPrefix is the route's prefix field. It shares its spelling with
 	// ribrows.KeyPrefix, the `| limit prefix` key, and stays a separate name
 	// because a column and a limit key are different facts.
@@ -139,6 +143,9 @@ func init() {
 	// word `show rib <p>`), its keys and views joining show rib's own
 	// (showRIBPipeDecls) on that line alone; the command names no protocol.
 	command.RegisterProviderCommand(cmdShowRIB)
+	// show rib rpf and show rib nexthop are subjects of their own: neither
+	// inherits show rib's `| limit` keys, views, columns or address fields.
+	command.RegisterChildBoundary(cmdShowRIB)
 }
 
 // publishDistances installs the resolved table on the shared seam
@@ -249,21 +256,25 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
-		case cmdShowNexthopTable:
-			data, err := s.showNHTable()
+		case cmdShowRIBRPF:
+			resolver, err := consumerResolver(s, client)
+			if err != nil {
+				return cmdError, "", err
+			}
+			data, err := showRIBRPF(resolver.rib, args)
 			if err != nil {
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
-		case cmdShowECMPGroups:
-			data, err := s.showECMPGroups()
+		case cmdShowRIBNexthop:
+			resolver, err := consumerResolver(s, client)
 			if err != nil {
 				return cmdError, "", err
 			}
-			return cmdDone, data, nil
+			return cmdDone, resolver.showRIBNexthop(), nil
 		default:
 			return cmdError, "", opererr.New("Unknown system routing command: "+command,
-				"The system RIB serves show rib, show nexthop-table and show ecmp-groups",
+				"The system RIB serves show rib, show rib rpf and show rib nexthop",
 				"ze show rib")
 		}
 	}
@@ -291,7 +302,7 @@ func commandDecls() []sdk.CommandDecl {
 			// The core keys of every row of the routes envelope, in reading
 			// order (showRIBRow).
 			Columns: []string{columnPrefix, columnFamily, "protocol", "selected", columnNextHop, "interface",
-				"distance", "metric", "age", "table", "route-type", "hidden", "hidden-reason", "ecmp-paths"},
+				columnDistance, "metric", "age", "table", "route-type", "hidden", "hidden-reason", "ecmp-paths"},
 			AddressFields: []string{columnPrefix, columnNextHop},
 			// One word after the command is an address, a prefix, the start of
 			// one, or a registered protocol; the dispatcher rewrites it into the
@@ -299,16 +310,22 @@ func commandDecls() []sdk.CommandDecl {
 			DefaultSelectorChoices: showRIBSelectorChoices(),
 		},
 		{
-			Name:          cmdShowNexthopTable,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{columnNextHop, "resolved", "direct-nh", "igp-metric", "dependents"},
-			AddressFields: []string{columnNextHop, "direct-nh", "dependents"},
+			Name:  cmdShowRIBRPF,
+			Shape: rpc.AnswerTypeDocument,
+			// The lookup's one answer (rpfAnswer), in reading order.
+			Columns:       []string{"source", columnFamily, "found", "matched-prefix", columnNextHop, columnDistance, "metric"},
+			AddressFields: []string{"source", "matched-prefix", columnNextHop},
+			Examples: []rpc.CommandExampleDecl{{
+				Command: "show rib rpf family ipv4/unicast address 192.0.2.1",
+				Summary: "Find the selected Loc-RIB route a reverse-path forwarding check of the address uses",
+			}},
 		},
 		{
-			Name:          cmdShowECMPGroups,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{columnPrefix, columnFamily, "paths"},
-			AddressFields: []string{columnPrefix, columnNextHop},
+			Name:  cmdShowRIBNexthop,
+			Shape: rpc.AnswerTypeTable,
+			// The columns of each row of the next-hops envelope (nextHopRow).
+			Columns:       []string{columnNextHop, "resolved", "direct-nh", "igp-metric", "dependents"},
+			AddressFields: []string{columnNextHop, "direct-nh", "dependents"},
 		},
 	}
 }

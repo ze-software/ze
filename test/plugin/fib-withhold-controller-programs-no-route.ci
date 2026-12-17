@@ -2,7 +2,7 @@
 #       and the kernel carries not one prefix of it.
 # VALIDATES: spec-per-protocol-fib-import AC-6 -- the deployment the feature
 #            exists for. `rib { fib-withhold [ bgp ] }` leaves no kernel route
-#            for any of 200 BGP prefixes, and `show rib` reports every one of
+#            for any of 200 BGP prefixes, and `show rib | best` reports every one of
 #            them, won by bgp. The plugin driving the scenario reads them back
 #            over the plugin API while the forwarding table holds none.
 # PREVENTS: a gate that works for a route and not for a table. Every other

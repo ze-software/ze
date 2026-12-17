@@ -15,25 +15,38 @@ import (
 )
 
 // VALIDATES: every command the system RIB declares at Stage 1 (show rib, show
-// nexthop-table, show ecmp-groups) has its node in the
-// registered YANG command tree (ze-sysrib-cmd.yang), under the wire method of
-// the proxy that forwards it, the proxy's plugin command is the node's path,
-// and no node declares a leaf.
+// rib rpf, show rib nexthop) has its node in the registered YANG command tree
+// (ze-sysrib-cmd.yang), under the wire method of the proxy that forwards it,
+// the proxy's plugin command is the node's path, show rib and show rib nexthop
+// declare no leaf, and show rib rpf declares exactly its two mandatory
+// leaves, family then address.
 // PREVENTS: a system RIB command living only in the plugin's Stage 1
 // declaration, an RPC with no YANG node, which since the leftover-word refusal
-// refuses every word typed after it, or a proxy whose plugin command is not
-// its node path.
+// refuses every word typed after it, a proxy whose plugin command is not its
+// node path, or show rib rpf taking words other than the two its handler reads.
 func TestSysribShowCommandsAreInRegisteredYANG(t *testing.T) {
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
 	tree := configyang.BuildCommandTree(resolved)
 
+	leaves := map[string][]string{
+		cmdShowRIB:        nil,
+		cmdShowRIBRPF:     {rpfLeafFamily, rpfLeafAddress},
+		cmdShowRIBNexthop: nil,
+	}
 	proxied := make([]string, 0, len(showCommandRPCs()))
 	for _, rpc := range showCommandRPCs() {
 		node := command.FindNode(tree, strings.Fields(rpc.PluginCommand))
 		require.NotNil(t, node, "the registered command schema has no %s node", rpc.PluginCommand)
 		assert.Equal(t, rpc.WireMethod, node.WireMethod, "the proxy of %s serves its node's wire method", rpc.PluginCommand)
-		assert.Empty(t, node.ArgDefs, "%s takes no argument", rpc.PluginCommand)
+		want, known := leaves[rpc.PluginCommand]
+		require.True(t, known, "the proxy of %s serves a command this test does not know", rpc.PluginCommand)
+		var declared []string
+		for _, def := range node.ArgDefs {
+			declared = append(declared, def.Name())
+			assert.True(t, def.Mandatory(), "%s leaf %s is mandatory", rpc.PluginCommand, def.Name())
+		}
+		assert.Equal(t, want, declared, "the leaves %s declares", rpc.PluginCommand)
 		proxied = append(proxied, rpc.PluginCommand)
 	}
 
@@ -48,20 +61,20 @@ func TestSysribShowCommandsAreInRegisteredYANG(t *testing.T) {
 
 // VALIDATES: the model judgment every plugin command meets before its process
 // is asked (command.ValidateModelArgs, which ForwardToPlugin runs) accepts each
-// system RIB show command alone and refuses any word typed after show rib,
-// show nexthop-table or show ecmp-groups, which declare no default selector,
-// with an operator error whose problem quotes the line and whose fix carries
-// no refused word.
+// system RIB show command that declares no leaf alone, and refuses any word
+// typed after show rib or show rib nexthop, which the model judges with no
+// default selector recorded, with an operator error whose problem quotes the
+// line and whose fix carries no refused word.
 // PREVENTS: a stray word after one of those commands reaching a handler that
 // reads none.
 func TestSysribShowCommandsRefuseAStrayWord(t *testing.T) {
-	for _, path := range []string{cmdShowRIB, cmdShowNexthopTable, cmdShowECMPGroups} {
+	for _, path := range []string{cmdShowRIB, cmdShowRIBNexthop} {
 		validated, err := command.ValidateModelArgs(path, nil, nil)
 		require.NoError(t, err, "%s alone", path)
 		assert.Empty(t, validated.Tokens(), "%s alone is accepted", path)
 	}
 
-	for _, path := range []string{cmdShowRIB, cmdShowNexthopTable, cmdShowECMPGroups} {
+	for _, path := range []string{cmdShowRIB, cmdShowRIBNexthop} {
 		for _, tc := range []struct {
 			words []string
 			named string

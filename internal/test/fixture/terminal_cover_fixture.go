@@ -7,7 +7,6 @@ package fixture
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"time"
@@ -42,7 +41,7 @@ func engineStepsPredicateCover(ctx context.Context, _ []string) error {
 // scenario that uses this configures no FIB writer.
 //
 // The configuration MUST load the system RIB (`internal rib { use rib; }`):
-// state reads each route back through its `show rib candidates` command.
+// state reads each route back through `show rib | limit exact <cover>`.
 type terminalCovers struct {
 	label     string // names the scenario in every failure, such as "LLGR"
 	device    string
@@ -56,24 +55,6 @@ type terminalCoverSpec struct {
 	safi   uint8
 	family family.Family
 	prefix string
-}
-
-// terminalCoverRow is one prefix of the `show rib candidates | limit prefix` answer.
-type terminalCoverRow struct {
-	Prefix string              `json:"prefix"`
-	Family family.Family       `json:"family"`
-	Paths  []terminalCoverPath `json:"paths"`
-}
-
-// terminalCoverPath is one candidate path of a terminalCoverRow.
-type terminalCoverPath struct {
-	Source    string          `json:"source"`
-	Instance  uint32          `json:"instance"`
-	Interface string          `json:"interface"`
-	NextHop   json.RawMessage `json:"next-hop"`
-	Metric    *uint32         `json:"metric"`
-	Selected  bool            `json:"selected"`
-	Hidden    *bool           `json:"hidden"`
 }
 
 // parseTerminalCover validates one address and derives its host prefix and family.
@@ -204,19 +185,20 @@ func (covers terminalCovers) metricsState(ctx context.Context, p *sdk.Plugin) er
 
 // pathState reads one cover back from the system RIB.
 func (covers terminalCovers) pathState(ctx context.Context, p *sdk.Plugin, spec terminalCoverSpec) error {
-	// The `| limit prefix` stage shaped the answer, so the engine injects its
-	// pipe metadata, and a bare row list cannot carry it: the rows arrive under
-	// `data`, beside `pipe` (injectPipeMeta, internal/component/command/pipe.go).
-	var answer struct {
-		Data []terminalCoverRow `json:"data"`
-	}
-	status, err := Dispatch(ctx, p, cmdShowRIBCandidatesPrefix+spec.prefix, &answer)
+	// The `| limit exact` stage shaped the answer, so the engine adds its pipe
+	// metadata beside the routes envelope, which ribCandidatesOf checks. An
+	// answer that omits a row's metric or hidden state is refused there.
+	command := cmdShowRIBExact + spec.prefix
+	status, raw, err := p.DispatchCommand(ctx, command)
 	if err != nil {
 		return err
 	}
-	rows := answer.Data
 	if status != rpc.StatusDone {
 		return fmt.Errorf("%s cover %s inspection answered %q instead of done", covers.label, spec.prefix, status)
+	}
+	rows, err := ribCandidatesOf(command, raw)
+	if err != nil {
+		return fmt.Errorf("%s cover %s inspection: %w", covers.label, spec.prefix, err)
 	}
 	if len(rows) != 1 {
 		return fmt.Errorf("%s cover %s inspection returned %d prefixes, want one", covers.label, spec.prefix, len(rows))
@@ -241,22 +223,16 @@ func (covers terminalCovers) pathState(ctx context.Context, p *sdk.Plugin, spec 
 	if path.Interface != covers.device {
 		return fmt.Errorf("%s cover %s device is %q, want %s", covers.label, spec.prefix, path.Interface, covers.device)
 	}
-	if len(path.NextHop) != 0 {
+	if path.NextHop != "" {
 		return fmt.Errorf("%s terminal cover %s unexpectedly names a gateway", covers.label, spec.prefix)
 	}
-	if path.Metric == nil {
-		return fmt.Errorf("%s cover %s inspection omitted its metric", covers.label, spec.prefix)
-	}
-	if *path.Metric != 0 {
-		return fmt.Errorf("%s cover %s metric is %d, want zero", covers.label, spec.prefix, *path.Metric)
+	if path.Metric != 0 {
+		return fmt.Errorf("%s cover %s metric is %d, want zero", covers.label, spec.prefix, path.Metric)
 	}
 	if !path.Selected {
 		return fmt.Errorf("%s cover %s is not selected", covers.label, spec.prefix)
 	}
-	if path.Hidden == nil {
-		return fmt.Errorf("%s cover %s inspection omitted its hidden state", covers.label, spec.prefix)
-	}
-	if *path.Hidden {
+	if path.Hidden {
 		return fmt.Errorf("%s cover %s is hidden", covers.label, spec.prefix)
 	}
 	return nil

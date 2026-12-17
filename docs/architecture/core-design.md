@@ -3467,7 +3467,7 @@ its administrative distance like any other, and what changes is what winning
 MEANS. `recordOSInstalledWinner` (`internal/component/sysrib/sysrib.go`) installs
 nothing and WITHDRAWS the entry Ze had programmed for a previous winner, because
 leaving it would put a second route beside the one the kernel already holds. The
-prefix stays in the system RIB, so `show rib` reports who holds it.
+prefix stays in the system RIB, so `show rib | best` reports who holds it.
 
 The connected producer keeps one path per prefix at instance 0. Its invalid
 next-hop terminates recursive resolution, while its `Interface` names the
@@ -3606,7 +3606,7 @@ there, and one it does not is left alone.
 
 Selection and programming stay independent. A withheld protocol still wins the
 prefix when its distance is the lower one. The path stays in the Loc-RIB, in
-`show rib` and `show ecmp-groups` with the equal-cost paths that competed for
+`show rib` and its `| ecmp` view with the equal-cost paths that competed for
 the prefix, and available to the redistribution producers.
 
 A protocol the PERMISSION set does not name is PERMITTED. `fibPermitted` takes
@@ -3620,6 +3620,7 @@ resolved-next-hop one above.
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- configure, flush -->
 <!-- source: internal/component/sysrib/route_view_worker_output.go -- publish -->
 <!-- source: internal/component/sysrib/ecmp.go -- forwardingPath, ecmpCollect, ecmpRIBGroup -->
+<!-- source: test/plugin/fib-withhold-controller-programs-no-route.ci -- 200 withheld BGP prefixes stay in show rib | best, won by bgp, with no kernel route -->
 
 After distance selection, the system RIB performs two additional phases:
 
@@ -3635,12 +3636,12 @@ After distance selection, the system RIB performs two additional phases:
    with `ECMPPaths[]`. FIB backends receive one event per prefix, not N separate
    single-path events.
 
-CLI: `show nexthop-table` (resolver tracking table), `show ecmp-groups` (the
-equal-cost groups the RIB holds). Both `show rib` and `show ecmp-groups` report
-the RIB, so they compute the group from the selected routes rather than reading
+CLI: `show rib nexthop` (resolver tracking table), `show rib | ecmp` (the
+equal-cost groups the RIB holds). `show rib` and its `| ecmp` view report the
+RIB, so they compute the group from the selected routes rather than reading
 the last group emitted to the FIB: a prefix `rib { fib-withhold }` keeps out of
 the forwarding table still has its equal-cost paths, and an operator reading
-either command sees them.
+either sees them.
 <!-- source: internal/component/sysrib/sysrib.go -- protocolRoute, admin distance, outgoingBatch -->
 <!-- source: internal/component/sysrib/nhresolver.go -- recursive NH resolution, IGP metric, cascade -->
 <!-- source: internal/component/sysrib/ecmp.go -- ECMP path collection -->

@@ -73,7 +73,7 @@ func connectedDistanceWinner02(wantProtocol string, wantZeRoute bool) ObserverSc
 		}) {
 			var tb textbuf.Buffer
 			tb.Str(connectedPrefix).Str(": system RIB winner is ").Str(winner)
-			tb.Str(", want ").Str(wantProtocol).Str("; show rib: ").Str(seen)
+			tb.Str(", want ").Str(wantProtocol).Str("; ").Str(cmdShowRIBBest).Str(": ").Str(seen)
 			return errors.New(tb.String())
 		}
 

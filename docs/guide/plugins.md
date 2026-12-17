@@ -870,7 +870,7 @@ Bus topics published:
 The `rib` plugin consumes the daemon Loc-RIB's selected routes, after import
 policy and administrative-distance selection. It resolves next hops, retains
 equal-cost paths, and publishes forwarding changes through its authenticated
-output lease. `show rib candidates` queries the daemon's full candidate table,
+output lease. `show rib` queries the daemon's full candidate table,
 including hidden and standby paths, in either placement.
 <!-- source: internal/component/sysrib/register.go -- runRouteViewPlugin, routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/route_view_client.go -- openRouteViewClient -->

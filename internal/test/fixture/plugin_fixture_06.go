@@ -134,9 +134,8 @@ func fixture06Registration(name string) *sdk.Registration {
 				{Message: "cli:request bgp rib inject"},
 				{Message: "cli:show bgp rib"},
 				{Message: busMsgShowBGP},
+				// Covers `show rib | best`, `show rib | ecmp` and `show rib nexthop`.
 				{Message: "cli:show rib"},
-				{Message: "cli:show nexthop-table"},
-				{Message: "cli:show ecmp-groups"},
 			},
 		}
 	case "plugin/explicit-plugin-config":
@@ -167,18 +166,6 @@ func fixture06DispatchObject(ctx context.Context, p *sdk.Plugin, command string)
 	return value, nil
 }
 
-func fixture06DispatchArray(ctx context.Context, p *sdk.Plugin, command string) ([]map[string]any, error) {
-	var value []map[string]any
-	status, err := Dispatch(ctx, p, command, &value)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", command, err)
-	}
-	if status != statusDone {
-		return nil, fmt.Errorf("%s: status=%s", command, status)
-	}
-	return value, nil
-}
-
 func fixture06DispatchDone(ctx context.Context, p *sdk.Plugin, command string) error {
 	status, _, err := p.DispatchCommand(ctx, command)
 	if err != nil {
@@ -205,20 +192,20 @@ func fixture06PollObject(ctx context.Context, p *sdk.Plugin, command string, att
 	return last, nil
 }
 
-// fixture06RIBCommand is the only command fixture06PollArray polls.
-const fixture06RIBCommand = "show rib"
-
-func fixture06PollArray(ctx context.Context, p *sdk.Plugin, attempts int, predicate func([]map[string]any) bool) ([]map[string]any, error) {
-	var last []map[string]any
+// fixture06PollRIB polls `show rib | best` until predicate holds over its
+// selected rows, and answers the last rows it read.
+func fixture06PollRIB(ctx context.Context, p *sdk.Plugin, attempts int, predicate func([]ribRow) bool) ([]ribRow, error) {
+	var last []ribRow
+	var raw string
 	var lastErr error
 	if !Poll(ctx, attempts, fixture06PollDelay, func() bool {
-		last, lastErr = fixture06DispatchArray(ctx, p, fixture06RIBCommand)
+		last, raw, lastErr = readRIBBest(ctx, p)
 		return lastErr == nil && predicate(last)
 	}) {
 		if lastErr != nil {
 			return nil, lastErr
 		}
-		return last, fmt.Errorf("%s: predicate not satisfied after %d attempts", fixture06RIBCommand, attempts)
+		return last, fmt.Errorf("%s: predicate not satisfied after %d attempts: %s", cmdShowRIBBest, attempts, raw)
 	}
 	return last, nil
 }
@@ -265,7 +252,10 @@ func fixture06WaitEOR(ctx context.Context, p *sdk.Plugin, minimum float64) error
 		}
 		return false
 	}) {
-		return fmt.Errorf("peer1 never sent %.0f End-of-RIB marker(s): last error %v", minimum, lastErr)
+		if lastErr != nil {
+			return fmt.Errorf("peer1 never sent %.0f End-of-RIB marker(s): last error %w", minimum, lastErr)
+		}
+		return fmt.Errorf("peer1 never sent %.0f End-of-RIB marker(s)", minimum)
 	}
 	return nil
 }

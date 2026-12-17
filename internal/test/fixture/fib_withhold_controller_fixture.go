@@ -154,29 +154,30 @@ func fibControllerRIBHoldsTable(ctx context.Context, plugin *sdk.Plugin, table [
 	var tb textbuf.Buffer
 	tb.Str("the system RIB holds ").Uint(uint64(held)).Str(" of the ").Uint(uint64(len(table)))
 	tb.Str(" prefixes as won by ").Str(fibControllerProtocol).Str("; the first one it does not is ")
-	tb.Str(absent).Str("; show rib: ").Str(raw)
+	tb.Str(absent).Str("; ").Str(cmdShowRIBBest).Str(": ").Str(raw)
 	return errors.New(tb.String())
 }
 
-// fibControllerRIBWinners reads `show rib` once and answers the winner for each
-// prefix, so one command serves a whole table. It returns the raw answer beside
-// the map, which is what the caller reports when the map is short.
+// fibControllerRIBWinners reads `show rib | best` once and answers, for each
+// prefix the system RIB's selected state holds, the protocol of the winner it
+// installed, so one command serves a whole table. It returns the raw answer
+// beside the map, which is what the caller reports when the map is short; a
+// read that fails answers no map and the reason in place of the raw answer.
 func fibControllerRIBWinners(ctx context.Context, plugin *sdk.Plugin) (winners map[string]string, raw string) {
-	data, err := requireDone02(ctx, plugin, "show rib")
+	rows, raw, err := readRIBBest(ctx, plugin)
 	if err != nil {
-		return nil, err.Error()
-	}
-	raw = text02(data)
-	var rows []struct {
-		Prefix   string `json:"prefix"`
-		Protocol string `json:"protocol"`
-	}
-	if decodeErr := decode02(data, &rows); decodeErr != nil {
-		return nil, raw
+		if raw == "" {
+			return nil, err.Error()
+		}
+		return nil, err.Error() + ": " + raw
 	}
 	winners = make(map[string]string, len(rows))
-	for _, row := range rows {
-		winners[row.Prefix] = row.Protocol
+	for i := range rows {
+		prefix := rows[i].Prefix
+		if _, seen := winners[prefix]; seen {
+			continue
+		}
+		winners[prefix] = ribWinnerProtocol(rows, prefix)
 	}
 	return winners, raw
 }

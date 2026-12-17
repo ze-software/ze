@@ -41,7 +41,8 @@ var (
 // installs and nothing else. Assertions 1 and 2 are the two adjacencies, so a
 // dead link cannot pass what follows. Assertions 3 to 6 read Ze: the control
 // prefix installed, both prefixes in IS-IS's own route table (its SPF result),
-// the hidden one absent from `show rib` and the kernel FIB, each absence read
+// the hidden one absent from `show rib | best` (the selected routes; bare
+// `show rib` lists the hidden path too) and the kernel FIB, each absence read
 // beside the control's presence. Assertion 7 binds the hidden path's verdict
 // (hidden by the IS-IS source chain) and the control path's (selected, not
 // hidden) to their own paths. Assertion 8 is the flooding proof: FRR-B, whose only neighbor is Ze,
@@ -53,7 +54,7 @@ func checkISISImportPolicy(ctx context.Context, check *interoplab.CheckContext) 
 	adjacenciesAndControl := []operation{
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: peerFRRSink, command: []string{cmdVtysh, "-c", frrShowISISNeighbor}, contains: []string{"Up"}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib"), contains: []string{isisImportControlPrefix}, timeout: importPolicyWait},
+		{kind: opWaitContains, peer: "ze", command: zeCommand(zeShowRIBBest), contains: []string{isisImportControlPrefix}, timeout: importPolicyWait},
 	}
 	for index := range adjacenciesAndControl {
 		if err := runOperation(ctx, check.Network, check.Lab, &adjacenciesAndControl[index]); err != nil {
@@ -67,7 +68,7 @@ func checkISISImportPolicy(ctx context.Context, check *interoplab.CheckContext) 
 		return fmt.Errorf("assertion 4: %w", err)
 	}
 	hiddenAbsent := []operation{
-		{kind: opRequireAbsent, peer: "ze", command: zeCommand("show rib"), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}},
+		{kind: opRequireAbsent, peer: "ze", command: zeCommand(zeShowRIBBest), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}},
 		{kind: opRequireAbsent, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}},
 	}
 	for index := range hiddenAbsent {
@@ -119,11 +120,12 @@ func checkOSPFImportPolicy(ctx context.Context, check *interoplab.CheckContext) 
 	return nil
 }
 
-// waitRIBCandidates waits until Ze's `show rib candidates | limit prefix <prefix>`
-// holds exactly wants (ribCandidatesVerdict), and reports the last verdict
-// and reply when it never does.
+// waitRIBCandidates waits until Ze's `show rib | limit exact <prefix>`, every
+// Loc-RIB candidate path of prefix, holds exactly wants
+// (ribCandidatesVerdict), and reports the last verdict and reply when it never
+// does.
 func waitRIBCandidates(ctx context.Context, lab interoplab.CheckerLab, prefix netip.Prefix, wants []ribCandidateWant) error {
-	command := zeCommand("show rib candidates | limit prefix " + prefix.String())
+	command := ribCandidatesCommand(prefix)
 	var last string
 	var verdict error
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{

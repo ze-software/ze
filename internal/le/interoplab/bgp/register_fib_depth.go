@@ -38,8 +38,8 @@ const (
 	fibDepthGoBGPOriginIGP    = "igp"
 	fibDepthGoBGPLocalPref    = "local-pref"
 	fibDepthGoBGPMED          = "med"
-	fibDepthZeShowECMPGroups  = "show ecmp-groups"
-	fibDepthZeShowNextHopTbl  = "show nexthop-table"
+	fibDepthZeShowRIBECMP     = "show rib | ecmp"
+	fibDepthZeShowRIBNextHop  = "show rib nexthop"
 	fibDepthZeShowRIBReceived = "show bgp rib | received"
 	fibDepthWaitBudget        = 90 * time.Second
 )

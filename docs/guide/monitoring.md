@@ -509,7 +509,7 @@ lifetimes that remain.
 An import chain (`<protocol> filter import`, `rib filter import`) can hide a
 path: the Loc-RIB keeps it but never selects it. These two series count what
 the chains hid, labelled by the protocol that offered the path. What each
-hidden path is and which chain hid it: `show rib candidates | limit prefix <prefix>`
+hidden path is and which chain hid it: `show rib <prefix>`
 ([route policy](route-policy.md)).
 
 | Metric | Type | Labels | Description |

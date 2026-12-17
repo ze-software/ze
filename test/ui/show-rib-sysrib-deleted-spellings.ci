@@ -1,0 +1,99 @@
+# Test: do the three Loc-RIB spellings the unified show rib replaced get Ze's
+#       ordinary refusals through the real CLI, with nothing that recognises
+#       them or names what replaced them?
+#
+# A unit test proves the system RIB declares no node, proxy or command for
+# them; only a daemon run proves what the dispatcher answers an operator who
+# types one: `candidates` is a word show rib does not take, and the two root
+# commands are commands Ze does not have.
+#
+# VALIDATES: spec-show-rib-3-sysrib AC-8 (Ruling 2, no backward
+#            compatibility: the ordinary leftover-word and unknown-command
+#            refusals, no refusal naming a replacement).
+# PREVENTS:  a deleted spelling kept as an alias or a forwarder, or a refusal
+#            that teaches the spelling that replaced it.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=deleted-spellings.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 10.255.0.0/24 { blackhole { } distance 10; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start deleted-spellings.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 10.255.0.0/24:exit=0
+expect=stdout:contains=OK:
+
+# 1. candidates is a word show rib does not take: the leftover-word refusal,
+#    whose fix is show rib's own pipe form, never a replacement spelling.
+cmd=foreground:seq=4:exec=ze cli -c "show rib candidates":exit=1
+expect=stderr:contains="show rib candidates" holds the word candidates, which show rib does not take
+expect=stderr:contains=fix: show rib |
+reject=stderr:contains=retired
+reject=stderr:contains=renamed
+reject=stdout:pattern="routes":
+
+cmd=foreground:seq=5:exec=ze cli -c "show rib candidates 10.255.0.0/24":exit=1
+expect=stderr:contains="show rib candidates 10.255.0.0/24" holds the words candidates 10.255.0.0/24, which show rib does not take
+reject=stderr:contains=retired
+reject=stderr:contains=renamed
+reject=stdout:pattern="routes":
+
+# 2. The two root commands are commands Ze does not have.
+cmd=foreground:seq=6:exec=ze cli -c "show nexthop-table":exit=1
+expect=stderr:contains=nexthop-table
+reject=stderr:contains=show rib nexthop
+reject=stderr:contains=retired
+reject=stderr:contains=renamed
+reject=stdout:pattern="next-hops":
+
+cmd=foreground:seq=7:exec=ze cli -c "show ecmp-groups":exit=1
+expect=stderr:contains=ecmp-groups
+reject=stderr:contains=| ecmp
+reject=stderr:contains=retired
+reject=stderr:contains=renamed
+reject=stdout:pattern="routes":
+
+# 3. Help lists show rib's living children and none of the deleted spellings.
+cmd=foreground:seq=8:exec=ze show rib help
+expect=exit:code=0
+expect=stderr:contains=rpf
+expect=stderr:contains=nexthop
+reject=stderr:contains=candidates
+reject=stderr:contains=nexthop-table
+reject=stderr:contains=ecmp-groups
+cmd=stop:seq=9:name=daemon:signal=term

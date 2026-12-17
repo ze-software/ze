@@ -1,5 +1,6 @@
 // Design: docs/guide/configuration.md -- Blackhole Honoring (RFC 7999).
 // Related: sysrib_forwarding_capture_fixture.go -- acknowledged SDK route installation.
+// Related: rib_import_policy_fixture.go -- decodeShowRIB and ribCandidatesOf, the show rib readers this uses.
 // Related: ../../../test/plugin/bgp-blackhole-honor.ci -- three unchanged wire announcements.
 
 package fixture
@@ -65,25 +66,12 @@ func blackholeHonor(ctx context.Context, p *sdk.Plugin) error {
 	return err
 }
 
-type blackholeHonorCoverRow struct {
-	Prefix string                    `json:"prefix"`
-	Family family.Family             `json:"family"`
-	Paths  []blackholeHonorCoverPath `json:"paths"`
-}
-
-type blackholeHonorCoverPath struct {
-	Source    string          `json:"source"`
-	Instance  uint32          `json:"instance"`
-	Interface string          `json:"interface"`
-	NextHop   json.RawMessage `json:"next-hop"`
-	Distance  uint8           `json:"distance"`
-	Metric    *uint32         `json:"metric"`
-	Selected  bool            `json:"selected"`
-	Hidden    *bool           `json:"hidden"`
-}
-
+// blackholeHonorCoverState checks the SDK cover through `show rib | limit
+// exact`, whose shared reader refuses a row that omits its metric or its
+// hidden state, then the next hop's resolution and the system RIB's selected
+// state.
 func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
-	const command = cmdShowRIBCandidatesPrefix + blackholeHonorCover
+	const command = cmdShowRIBExact + blackholeHonorCover
 	status, raw, err := p.DispatchCommand(ctx, command)
 	if err != nil {
 		return err
@@ -91,7 +79,7 @@ func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
 	if status != rpc.StatusDone {
 		return fmt.Errorf("cover inspection answered %q instead of done", status)
 	}
-	candidates, err := decodeRIBCandidates[blackholeHonorCoverRow](command, raw)
+	candidates, err := ribCandidatesOf(command, raw)
 	if err != nil {
 		return fmt.Errorf("cover inspection: %w", err)
 	}
@@ -118,25 +106,19 @@ func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
 	if path.Interface != blackholeHonorDevice {
 		return fmt.Errorf("cover device is %q, want %s", path.Interface, blackholeHonorDevice)
 	}
-	if len(path.NextHop) != 0 {
+	if path.NextHop != "" {
 		return errors.New("terminal cover unexpectedly names a gateway")
 	}
 	if path.Distance != 10 {
 		return fmt.Errorf("cover distance is %d, want the configured static default 10", path.Distance)
 	}
-	if path.Metric == nil {
-		return errors.New("cover inspection omitted its metric")
-	}
-	if *path.Metric != 0 {
-		return fmt.Errorf("terminal cover metric is %d, want zero", *path.Metric)
+	if path.Metric != 0 {
+		return fmt.Errorf("terminal cover metric is %d, want zero", path.Metric)
 	}
 	if !path.Selected {
 		return errors.New("terminal cover is not selected")
 	}
-	if path.Hidden == nil {
-		return errors.New("cover inspection omitted its hidden state")
-	}
-	if *path.Hidden {
+	if path.Hidden {
 		return errors.New("terminal cover is hidden")
 	}
 	metrics, err := p.RouteMetrics(ctx, []string{blackholeHonorHop})
@@ -156,48 +138,87 @@ func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
 	return blackholeHonorCoverRIB(rows)
 }
 
+// blackholeHonorCoverRIB checks the cover the system RIB holds: a terminal
+// route installed at the static distance, with no gateway, no equal-cost
+// group and the unicast forwarding action its installation asked for.
 func blackholeHonorCoverRIB(rows map[string]blackholeHonorRIBRow) error {
 	cover, present := rows[blackholeHonorCover]
 	if !present {
 		return errors.New("system RIB omitted the SDK cover")
 	}
-	if *cover.Priority != 10 {
-		return fmt.Errorf("system cover priority is %d, want 10", *cover.Priority)
+	if *cover.Attributes.Priority != 10 {
+		return fmt.Errorf("system cover priority is %d, want 10", *cover.Attributes.Priority)
 	}
-	if len(cover.NextHop) != 0 {
+	if cover.NextHop != nil {
 		return errors.New("system cover unexpectedly names a gateway")
 	}
-	if len(cover.ECMPPaths) != 0 {
+	if cover.ECMPPaths != nil {
 		return errors.New("terminal system cover unexpectedly has ecmp-paths")
 	}
-	return blackholeHonorType(&cover, "unicast")
+	return blackholeHonorAction(&cover, "unicast")
 }
 
+// blackholeHonorRIBRow is one row of `show rib | best` with its forwarding
+// action kept raw. The system RIB leaves the key out on a route that forwards,
+// so an answer that writes it null is refused rather than read as one that
+// forwards.
 type blackholeHonorRIBRow struct {
-	Prefix    string          `json:"prefix"`
-	Family    family.Family   `json:"family"`
-	Protocol  string          `json:"protocol"`
-	Priority  *int            `json:"priority"`
-	NextHop   json.RawMessage `json:"next-hop"`
-	RouteType json.RawMessage `json:"route-type"`
-	ECMPPaths json.RawMessage `json:"ecmp-paths"`
+	ribRow
+	Action json.RawMessage
 }
 
+// blackholeHonorReadRIB reads `show rib | best` once and indexes the rows the
+// system RIB's selected state holds.
 func blackholeHonorReadRIB(ctx context.Context, p *sdk.Plugin) (map[string]blackholeHonorRIBRow, error) {
-	var rows []blackholeHonorRIBRow
-	status, err := Dispatch(ctx, p, "show rib", &rows)
+	raw, err := requireDone02(ctx, p, cmdShowRIBBest)
 	if err != nil {
 		return nil, err
 	}
-	if status != rpc.StatusDone {
-		return nil, fmt.Errorf("system RIB inspection answered %q instead of done", status)
+	rows, err := blackholeHonorRows(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cmdShowRIBBest, err)
 	}
 	return blackholeHonorIndex(rows)
 }
 
+// blackholeHonorRows decodes a `show rib | best` answer through the shared
+// reader, which refuses an envelope or a row the system RIB did not shape,
+// and pairs each row with its raw forwarding action.
+func blackholeHonorRows(raw json.RawMessage) ([]blackholeHonorRIBRow, error) {
+	rows, err := decodeShowRIB(cmdShowRIBBest, raw)
+	if err != nil {
+		return nil, err
+	}
+	var actions struct {
+		Routes []struct {
+			Attributes struct {
+				ForwardingAction json.RawMessage `json:"forwarding-action"`
+			} `json:"attributes"`
+		} `json:"routes"`
+	}
+	if err := decode02(raw, &actions); err != nil {
+		return nil, err
+	}
+	if len(actions.Routes) != len(rows) {
+		return nil, fmt.Errorf("the answer decoded to %d rows and %d forwarding actions", len(rows), len(actions.Routes))
+	}
+	paired := make([]blackholeHonorRIBRow, len(rows))
+	for i := range rows {
+		paired[i] = blackholeHonorRIBRow{ribRow: rows[i], Action: actions.Routes[i].Attributes.ForwardingAction}
+	}
+	return paired, nil
+}
+
+// blackholeHonorIndex indexes by prefix the rows the system RIB's selected
+// state holds: those carrying the priority their route was installed at
+// (show_rib.go, winnerRowOf). A selected row with no priority is a path the
+// Loc-RIB selected and the system RIB has not consumed yet, so it is left out
+// and the caller's poll reads again. Every row, held or not, must be one of
+// the scenario's prefixes from the protocol that offers it.
 func blackholeHonorIndex(rows []blackholeHonorRIBRow) (map[string]blackholeHonorRIBRow, error) {
 	indexed := make(map[string]blackholeHonorRIBRow, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		protocol := namespaceBGP
 		switch row.Prefix {
 		case blackholeHonorCover:
@@ -206,29 +227,32 @@ func blackholeHonorIndex(rows []blackholeHonorRIBRow) (map[string]blackholeHonor
 		default:
 			return nil, fmt.Errorf("system RIB returned unknown prefix %q", row.Prefix)
 		}
-		if _, duplicate := indexed[row.Prefix]; duplicate {
-			return nil, fmt.Errorf("system RIB duplicated %s", row.Prefix)
-		}
 		if row.Family != family.IPv4Unicast {
 			return nil, fmt.Errorf("system RIB %s has family %s", row.Prefix, row.Family)
 		}
 		if row.Protocol != protocol {
 			return nil, fmt.Errorf("system RIB %s has protocol %q, want %s", row.Prefix, row.Protocol, protocol)
 		}
-		if row.Priority == nil {
-			return nil, fmt.Errorf("system RIB %s omitted its priority", row.Prefix)
+		if row.Attributes.Priority == nil {
+			continue
 		}
-		if *row.Priority < 0 {
-			return nil, fmt.Errorf("system RIB %s has negative priority %d", row.Prefix, *row.Priority)
+		if *row.Attributes.Priority < 0 {
+			return nil, fmt.Errorf("system RIB %s has negative priority %d", row.Prefix, *row.Attributes.Priority)
 		}
-		indexed[row.Prefix] = row
+		if _, duplicate := indexed[row.Prefix]; duplicate {
+			return nil, fmt.Errorf("system RIB duplicated %s", row.Prefix)
+		}
+		indexed[row.Prefix] = *row
 	}
 	return indexed, nil
 }
 
+// blackholeHonorRoutes checks the steady state: the cover and the three wire
+// routes over the cover's next hop, the two inside the authorized block
+// discarded and the outside one forwarding as an ordinary route.
 func blackholeHonorRoutes(rows map[string]blackholeHonorRIBRow) error {
 	if len(rows) != 4 {
-		return fmt.Errorf("system RIB returned %d routes, want the cover and three wire routes", len(rows))
+		return fmt.Errorf("system RIB holds %d routes, want the cover and three wire routes", len(rows))
 	}
 	if err := blackholeHonorCoverRIB(rows); err != nil {
 		return err
@@ -236,38 +260,39 @@ func blackholeHonorRoutes(rows map[string]blackholeHonorRIBRow) error {
 	for _, prefix := range []string{blackholeHonorInside, blackholeHonorOutside, blackholeHonorCustom} {
 		row, present := rows[prefix]
 		if !present {
-			return fmt.Errorf("system RIB omitted wire route %s", prefix)
+			return fmt.Errorf("system RIB holds no route for wire prefix %s", prefix)
 		}
-		var hop string
-		if err := json.Unmarshal(row.NextHop, &hop); err != nil {
-			return fmt.Errorf("system RIB %s next hop: %w", prefix, err)
+		if row.NextHop == nil {
+			return fmt.Errorf("system RIB %s names no next hop, want %s", prefix, blackholeHonorHop)
 		}
-		if hop != blackholeHonorHop {
-			return fmt.Errorf("system RIB %s next hop is %q, want %s", prefix, hop, blackholeHonorHop)
+		if *row.NextHop != blackholeHonorHop {
+			return fmt.Errorf("system RIB %s next hop is %q, want %s", prefix, *row.NextHop, blackholeHonorHop)
 		}
 		if prefix == blackholeHonorOutside {
-			if len(row.RouteType) != 0 {
-				return errors.New("outside BLACKHOLE route unexpectedly has route-type")
+			if len(row.Action) != 0 {
+				return errors.New("outside BLACKHOLE route unexpectedly has forwarding-action")
 			}
-			if len(row.ECMPPaths) != 0 {
+			if row.ECMPPaths != nil {
 				return errors.New("outside BLACKHOLE route unexpectedly has ecmp-paths")
 			}
 			continue
 		}
-		if err := blackholeHonorType(&row, "blackhole"); err != nil {
+		if err := blackholeHonorAction(&row, "blackhole"); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func blackholeHonorType(row *blackholeHonorRIBRow, want string) error {
+// blackholeHonorAction requires row's forwarding action to be want. A missing
+// or null action is refused, never read as an ordinary route.
+func blackholeHonorAction(row *blackholeHonorRIBRow, want string) error {
 	var got string
-	if err := json.Unmarshal(row.RouteType, &got); err != nil {
-		return fmt.Errorf("system RIB %s route-type: %w", row.Prefix, err)
+	if err := json.Unmarshal(row.Action, &got); err != nil {
+		return fmt.Errorf("system RIB %s forwarding-action: %w", row.Prefix, err)
 	}
 	if got != want {
-		return fmt.Errorf("system RIB %s has route-type %q, want %s", row.Prefix, got, want)
+		return fmt.Errorf("system RIB %s has forwarding-action %q, want %s", row.Prefix, got, want)
 	}
 	return nil
 }

@@ -51,6 +51,15 @@ func (reader *routeViewProjectionReader) LPM(fam family.Family, addr netip.Addr)
 	return reader.projection.LPM(fam, addr)
 }
 
+// Synchronized reports whether the projection holds a completed table, so a
+// miss of LPM is an answer and not an unavailable view (consumerResolver).
+// Safe for concurrent use.
+func (reader *routeViewProjectionReader) Synchronized() bool {
+	reader.mu.RLock()
+	defer reader.mu.RUnlock()
+	return reader.projection.Synchronized()
+}
+
 // Start MUST return without waiting for runtime RPC admission. Its caller MUST
 // eventually call Close, including after cancellation of the supplied context.
 func (client *routeViewClient) Start(ctx context.Context) error {

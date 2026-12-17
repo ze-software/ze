@@ -63,7 +63,7 @@ tries it again and reports it if it is still there. An install into its table
 replaces it, and the sweep deletes and counts only the routes startup listed
 that nothing has replaced or removed since.
 
-The `show rib candidates` command has one answer path in both placements.
+The `show rib` command has one answer path in both placements.
 
 ## Corrects
 

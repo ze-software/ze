@@ -39,23 +39,6 @@ const (
 	sysribPluginName = "rib"
 )
 
-// sysribExecutionCandidate is the stored static path read over the command API.
-// Tag deliberately retains presence, since zero is a valid configured tag.
-type sysribExecutionCandidate struct {
-	Source   string  `json:"source"`
-	Instance uint32  `json:"instance"`
-	Distance uint8   `json:"distance"`
-	Metric   uint32  `json:"metric"`
-	Tag      *uint32 `json:"tag"`
-	Selected bool    `json:"selected"`
-	Hidden   bool    `json:"hidden"`
-}
-
-type sysribExecutionRow struct {
-	Prefix string                     `json:"prefix"`
-	Paths  []sysribExecutionCandidate `json:"paths"`
-}
-
 func sysribExecutionDriver(ctx context.Context, args []string) error {
 	if len(args) != 2 {
 		return errors.New("sysrib execution fixture takes placement internal|forked and proof kernel")
@@ -75,12 +58,12 @@ func sysribExecutionDriver(ctx context.Context, args []string) error {
 		if err := sysribExecutionPlacement(ctx, plugin, placement); err != nil {
 			return err
 		}
-		// Candidates are queried before selected output: the old external
+		// Every path is queried before selected output: the old external
 		// command refuses here even though its child completed TLS startup.
 		for _, command := range []string{
-			cmdShowRIBCandidates,
-			cmdShowRIBCandidatesPrefix + sysribExecutionTagged,
-			cmdShowRIBCandidatesPrefix + sysribExecutionPlain,
+			cmdShowRIB,
+			cmdShowRIBExact + sysribExecutionTagged,
+			cmdShowRIBExact + sysribExecutionPlain,
 		} {
 			if err := sysribExecutionCandidates(ctx, plugin, command); err != nil {
 				return err
@@ -374,12 +357,14 @@ func sysribExecutionCandidates(ctx context.Context, plugin *sdk.Plugin, command 
 	if err != nil {
 		return err
 	}
-	rows, err := decodeRIBCandidates[sysribExecutionRow](command, data)
+	// Tag retains presence (candidateItem.Tag), since zero is a valid
+	// configured tag.
+	rows, err := ribCandidatesOf(command, data)
 	if err != nil {
 		return fmt.Errorf("%s: %w", command, err)
 	}
 	for _, prefix := range []string{sysribExecutionTagged, sysribExecutionPlain} {
-		if strings.HasPrefix(command, cmdShowRIBCandidatesPrefix) {
+		if strings.HasPrefix(command, cmdShowRIBExact) {
 			if !strings.HasSuffix(command, " "+prefix) {
 				continue
 			}

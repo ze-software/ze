@@ -28,7 +28,7 @@ The same chain, `filter { import { filters [ ... ]; final accept; } }` (or
 to `rib { filter { import { } } }`, which judges every source's route after
 that source's own chain, BGP's best path included. A route a chain rejects stays
 in the RIB as a hidden path: it is never selected or written to the kernel,
-`show rib candidates` lists it with the chain that hid it, and relaxing the
+`show rib | hidden` lists it with the chain that hid it, and relaxing the
 filter re-admits it at the next commit with no protocol event. An IS-IS or OSPF
 import filter decides only what this router installs: the link-state database
 and flooding are untouched.

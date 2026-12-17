@@ -88,8 +88,8 @@ func staticKernelDistanceWinner(wantProtocol, wantGateway string) ObserverScenar
 			winner, seen = ribWinner02(ctx, plugin, arbitratedPrefix)
 			return winner == wantProtocol
 		}) {
-			return fmt.Errorf("%s: system RIB winner is %q, want %q; show rib: %s",
-				arbitratedPrefix, winner, wantProtocol, seen)
+			return fmt.Errorf("%s: system RIB winner is %q, want %q; %s: %s",
+				arbitratedPrefix, winner, wantProtocol, cmdShowRIBBest, seen)
 		}
 
 		var entries []string
@@ -215,7 +215,7 @@ func staticKernelDistanceReload(ctx context.Context, plugin *sdk.Plugin) error {
 			kernelBGPGateway, entries)
 	}
 	if winner, seen := ribWinner02(ctx, plugin, arbitratedPrefix); winner != protocolBGP {
-		return fmt.Errorf("after the reload to static 250: system RIB winner is %q, want bgp; show rib: %s", winner, seen)
+		return fmt.Errorf("after the reload to static 250: system RIB winner is %q, want bgp; %s: %s", winner, cmdShowRIBBest, seen)
 	}
 	fmt.Fprintln(os.Stderr, "OK: reload re-ranked "+arbitratedPrefix+", kernel now via "+kernelBGPGateway)
 	return nil
@@ -283,8 +283,8 @@ func staticKernelDistanceRouteOverride(ctx context.Context, plugin *sdk.Plugin) 
 		return fmt.Errorf("after the reload to static 250, the route with its own distance 3: %w", err)
 	}
 	if winner, seen := ribWinner02(ctx, plugin, arbitratedPrefix); winner != protocolStatic {
-		return fmt.Errorf("after the reload to static 250: %s system RIB winner is %q, want %q; show rib: %s",
-			arbitratedPrefix, winner, protocolStatic, seen)
+		return fmt.Errorf("after the reload to static 250: %s system RIB winner is %q, want %q; %s: %s",
+			arbitratedPrefix, winner, protocolStatic, cmdShowRIBBest, seen)
 	}
 	fmt.Fprintln(os.Stderr, "OK: "+arbitratedPrefix+" kept its own distance 3 across the reload, kernel via "+kernelStaticGateway)
 	return nil

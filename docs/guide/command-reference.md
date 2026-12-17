@@ -5081,13 +5081,19 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `request bgp rib inject <peer> <family> <prefix> [attrs...]` | write | Insert a synthetic forwarding candidate; the supplied address grants no learned-source authority |
 | `request bgp rib withdraw peer <peer> <family> <prefix>` | write | Remove the matching synthetic candidate while preserving independently owned learned routes |
 | `show bgp rib rpf family <family> address <source-addr>` | read | RPF lookup: longest-prefix-match against Loc-RIB for CIDR families <!-- source: internal/component/bgp/plugins/cmd/rib/ -- RIB proxy RPCs; internal/component/bgp/plugins/rib/ -- RIB plugin --> |
-| `show rib candidates [prefix <prefix>]` | read-only | Every Loc-RIB path each protocol offered, selected, standing by or hidden by an import chain, with `hidden-by` and `chain` on a hidden path (`docs/guide/route-policy.md`, "Seeing the hidden paths") <!-- source: internal/component/sysrib/route_view_candidates.go -- readCandidates --> |
+| `show rib [<address>\|<prefix>\|<start of a prefix>\|<protocol>]` | read-only | Every Loc-RIB path each protocol offered, selected, standing by or hidden by an import chain, as flat rows of `{"routes": [...], "routes-total", "prefixes-total", "routes-selected"}`: one row per path and one per equal-cost next hop. Each row carries `prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`, `distance`, `metric`, `age`, `table`, `route-type`, `hidden`, `hidden-reason` and `ecmp-paths`, `null` where the path holds no value, and the rest under `attributes` (such as `hidden-by`, `forwarding-action`, `priority`, `tag` and `level`). One word after the command runs as `\| limit longest-match` (an address), `\| limit exact` (a prefix), `\| limit prefix` (the start of one) or `\| limit protocol` (a registered protocol); the other keys are `family`, `covering`, `longer`, `next-hop` and `table` (`docs/guide/route-policy.md`, "Seeing the hidden paths") <!-- source: internal/component/sysrib/show_rib.go -- ShowRIB --> |
+| `show rib \| best` | read-only | The selected rows only, the paths the Loc-RIB selected and their equal-cost members; `show rib best` runs it too |
+| `show rib \| hidden` | read-only | The rows an import chain hid, each with its `hidden-reason` |
+| `show rib \| ecmp` | read-only | The selected rows of equal-cost groups, one row per group member, `ecmp-paths` carrying the member count |
+| `show rib nexthop` | read-only | The next hops the resolver tracks, as `{"next-hops": [...]}`: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents` <!-- source: internal/component/sysrib/show_rib_children.go -- showRIBNexthop --> |
+| `show rib rpf family <family> address <source-addr>` | read-only | RPF lookup: the selected Loc-RIB path a reverse-path check of the address uses (`source`, `family`, `found`, `matched-prefix`, `next-hop`, `distance`, `metric`), for IPv4 and IPv6 families <!-- source: internal/component/sysrib/show_rib_children.go -- showRIBRPF --> |
 
-The system RIB serves `show rib`, `show rib candidates`, `show nexthop-table`
-and `show ecmp-groups` in either internal or external placement. Candidate
-queries read the daemon's full Loc-RIB. The other commands read the selected
-worker's route cache, recursive next hops and equal-cost groups. An unavailable
-authority returns an error, rather than an empty candidate table.
+The system RIB serves `show rib`, `show rib nexthop` and `show rib rpf` in
+either internal or external placement. `show rib` reads the daemon's full
+Loc-RIB and joins the selected worker's route cache and equal-cost groups. The
+two child commands read the worker's own view of the Loc-RIB and its recursive
+next hops. An unavailable authority returns an error, rather than an empty
+table.
 <!-- source: internal/component/sysrib/register.go -- routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- candidates, enqueue, stoppedError -->
 <!-- source: internal/component/sysrib/route_view.go -- open -->

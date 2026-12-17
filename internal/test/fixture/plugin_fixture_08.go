@@ -67,14 +67,6 @@ func object08(raw json.RawMessage) (map[string]any, error) {
 	return out, nil
 }
 
-func list08(raw json.RawMessage) ([]map[string]any, error) {
-	var out []map[string]any
-	if err := decode08(raw, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func number08(v any) float64 {
 	switch n := v.(type) {
 	case float64:

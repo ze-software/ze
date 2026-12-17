@@ -60,8 +60,8 @@ func staticNamedTableUnchanged(ctx context.Context, plugin *sdk.Plugin) error {
 		winner, seen = ribWinner02(ctx, plugin, mainTablePrefix)
 		return winner == protocolStatic
 	}) {
-		return fmt.Errorf("main-table static %s never reached the system RIB (winner %q); show rib: %s",
-			mainTablePrefix, winner, seen)
+		return fmt.Errorf("main-table static %s never reached the system RIB (winner %q); %s: %s",
+			mainTablePrefix, winner, cmdShowRIBBest, seen)
 	}
 	var mainRoute string
 	if !Poll(ctx, namedTablePolls, 100*time.Millisecond, func() bool {
@@ -89,8 +89,8 @@ func staticNamedTableUnchanged(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("named-table static %s leaked into the main table: %q", namedTablePrefix, leaked)
 	}
 	if protocol, raw := ribWinner02(ctx, plugin, namedTablePrefix); protocol != "" {
-		return fmt.Errorf("named-table static %s became a Loc-RIB path won by %q; show rib: %s",
-			namedTablePrefix, protocol, raw)
+		return fmt.Errorf("named-table static %s became a Loc-RIB path won by %q; %s: %s",
+			namedTablePrefix, protocol, cmdShowRIBBest, raw)
 	}
 	fmt.Fprintln(os.Stderr, "OK: "+namedTablePrefix+" is in table "+namedTableID+" as proto 251, absent from the main table and the system RIB")
 	return nil

@@ -225,8 +225,9 @@ RIB then emits one ECMP group to the active FIB backend. Membership-only
 changes, such as one equal-cost peer disappearing, update the installed group
 without requiring the winning peer to change.
 
-`show rib` reports the primary `next-hop` and the additional `ecmp-paths`.
-Together they are the complete installed next-hop set.
+`show rib | ecmp` reports one row per member of the group, each carrying the
+group's member count in `ecmp-paths`. Together the rows are the complete
+installed next-hop set.
 
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- SelectMultipath, mirrorToLocRIB -->
 <!-- source: internal/core/rib/locrib/candidate.go -- Path.ECMP -->

@@ -484,8 +484,9 @@ bus {
 
 Use the same `rib`, source import chains and `policy` instances with either
 block. `show rib` reads the daemon's full candidates, including hidden
-paths. `show nexthop-table` and `show ecmp-groups` read the configured
-worker's resolved forwarding state. Changing placement does not change these
+paths, and `show rib | best` and `show rib | ecmp` mark the configured
+worker's selected and equal-cost forwarding state on them. `show rib nexthop`
+reads the worker's resolved next hops. Changing placement does not change these
 commands or their selectors.
 <!-- source: internal/component/sysrib/register.go -- routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- Candidates, candidates -->
@@ -516,7 +517,7 @@ blackholed or loops. `show doctor` warns with
 `doctor-policy-igp-import-hides-nexthop` when a hidden IS-IS or OSPF path is
 longer than the cover a selected route's next hop resolves through now. The
 warning names the chain, the hidden prefix, the next hop and the route, and
-points at `show rib candidates | limit prefix <prefix>`. Let the chain accept that
+points at `show rib <prefix>`. Let the chain accept that
 prefix, or stop originating it in the IGP. The check reads the running
 daemon's Loc-RIB, so `ze doctor` before a start does not report it.
 <!-- source: internal/component/policy/doctor.go -- igpImportDoctorCheck, igpImportHidesNextHop -->

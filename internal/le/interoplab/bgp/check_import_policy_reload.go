@@ -105,7 +105,7 @@ func checkISISImportReload(ctx context.Context, check *interoplab.CheckContext) 
 
 // waitISISImportHidden waits until the chain's rejection of hidden shows at
 // every layer: its one IS-IS path hidden by the `isis import` chain, the
-// control path selected, hidden absent from `show rib` and the kernel FIB
+// control path selected, hidden absent from `show rib | best` and the kernel FIB
 // beside the control, and both still in IS-IS's own route table.
 func waitISISImportHidden(ctx context.Context, check *interoplab.CheckContext, hidden, control netip.Prefix) error {
 	if err := waitRIBCandidates(ctx, check.Lab, hidden, []ribCandidateWant{
@@ -119,7 +119,7 @@ func waitISISImportHidden(ctx context.Context, check *interoplab.CheckContext, h
 		return err
 	}
 	operations := []operation{
-		{kind: opWaitAbsent, peer: "ze", command: zeCommand("show rib"), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}, timeout: importPolicyWait},
+		{kind: opWaitAbsent, peer: "ze", command: zeCommand(zeShowRIBBest), absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}, timeout: importPolicyWait},
 		{kind: opWaitAbsent, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, absent: []string{isisImportHiddenPrefix}, proof: []string{isisImportControlPrefix}, timeout: importPolicyWait},
 	}
 	if err := runISISImportOperations(ctx, check, operations); err != nil {
@@ -139,7 +139,7 @@ func requireISISRIBStep(ctx context.Context, check *interoplab.CheckContext, ste
 }
 
 // waitISISImportAdmitted waits until hidden is installed like the control: its
-// one IS-IS path selected and not hidden, and both prefixes in `show rib`, the
+// one IS-IS path selected and not hidden, and both prefixes in `show rib | best`, the
 // kernel FIB and IS-IS's own route table.
 func waitISISImportAdmitted(ctx context.Context, check *interoplab.CheckContext, hidden, control netip.Prefix) error {
 	for _, prefix := range []netip.Prefix{hidden, control} {
@@ -151,7 +151,7 @@ func waitISISImportAdmitted(ctx context.Context, check *interoplab.CheckContext,
 	}
 	both := []string{isisImportHiddenPrefix, isisImportControlPrefix}
 	operations := []operation{
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib"), contains: both, timeout: importPolicyWait},
+		{kind: opWaitContains, peer: "ze", command: zeCommand(zeShowRIBBest), contains: both, timeout: importPolicyWait},
 		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, contains: both, timeout: importPolicyWait},
 	}
 	if err := runISISImportOperations(ctx, check, operations); err != nil {

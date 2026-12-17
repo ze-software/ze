@@ -2726,8 +2726,8 @@ the error names what that build accepts.
 
 **A withheld route is not a dropped route.** Ze declines the FIB write and
 changes nothing else. The route stays in the Loc-RIB, whichever protocol
-produced it, and `show rib` and `show ecmp-groups` still report it with the
-equal-cost paths that competed for the prefix. It still competes on
+produced it, and `show rib | best` and `show rib | ecmp` still report it with
+the equal-cost paths that competed for the prefix. It still competes on
 administrative distance, and it still wins when its distance is the lower one.
 `redistribute` still moves it into another protocol, and every reader of the
 Loc-RIB still sees it. Only `system-rib/best-change`, the stream the FIB writers

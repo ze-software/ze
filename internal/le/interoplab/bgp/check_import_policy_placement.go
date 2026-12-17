@@ -151,7 +151,7 @@ func checkOSPFImportCentral(ctx context.Context, check *interoplab.CheckContext)
 	}
 	operations := []operation{
 		{kind: opRequireContains, peer: "ze", command: zeCommand("show ospf route"), contains: []string{ospfImportCentralPrefix, ospfImportUntaggedPrefix}},
-		{kind: opRequireAbsent, peer: "ze", command: zeCommand("show rib"), absent: []string{ospfImportCentralPrefix}, proof: []string{ospfImportUntaggedPrefix}},
+		{kind: opRequireAbsent, peer: "ze", command: zeCommand(zeShowRIBBest), absent: []string{ospfImportCentralPrefix}, proof: []string{ospfImportUntaggedPrefix}},
 		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, contains: []string{ospfImportUntaggedPrefix}, timeout: importPolicyWait},
 		{kind: opRequireAbsent, peer: "ze", command: []string{"ip", "-4", ipObjectRoute, ipActionShow}, absent: []string{ospfImportCentralPrefix}, proof: []string{ospfImportUntaggedPrefix}},
 	}

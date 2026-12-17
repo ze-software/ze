@@ -15,7 +15,7 @@
 #    next-hop 192.0.2.1.
 # 2. Boot `ze` with `bus { endpoint fib-dummy { internal fib-dummy; process separate; } }`,
 #    `fib { dummy { } }`, `bgp-rib`, and a covering static route for 192.0.2.0/24.
-# 3. Wait until `show rib` and `show fib dummy` hold all three prefixes, then
+# 3. Wait until `show rib | best` and `show fib dummy` hold all three prefixes, then
 #    verify `show fib dummy | json`, `show fib dummy | count | json`, and
 #    `show fib dummy | counters | json`.
 
@@ -108,7 +108,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start fib-dummy-forked.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib" 192.0.2.0/24 198.51.100.0/24 203.0.113.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib | best" 192.0.2.0/24 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show fib dummy" 192.0.2.0/24 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:

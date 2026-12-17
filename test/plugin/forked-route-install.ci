@@ -4,7 +4,7 @@
 #            ze-plugin-engine:route-remove RPCs are dispatched by the engine
 #            (dispatch.go switch -> handleRouteInstallRPC/handleRouteRemoveRPC ->
 #            applyRouteInstall/applyRouteRemove -> locrib.Default()), that the
-#            installed route reaches sysrib (`show rib`) via the Loc-RIB OnChange
+#            installed route reaches sysrib (`show rib | best`) via the Loc-RIB OnChange
 #            path, that route-remove withdraws it, and that a malformed protocol
 #            name is rejected with an RPC error (AC-1/AC-3/AC-6). This is the
 #            single-daemon, cross-platform proof that OSPF/IS-IS can install into

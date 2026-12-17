@@ -143,8 +143,8 @@ func TestParseLinuxKernelNextHops(t *testing.T) {
 	}
 }
 
-// TestZeFIBDepthParsers verifies Ze CLI JSON parsers for show ecmp-groups,
-// show nexthop-table, show bgp rib | received, show bgp rib | best | reason, and
+// TestZeFIBDepthParsers verifies Ze CLI JSON parsers for show rib | ecmp,
+// show rib nexthop, show bgp rib | received, show bgp rib | best | reason, and
 // show bgp peer | limit peer <p>.
 //
 // VALIDATES: each parser accepts canonical Ze JSON and rejects missing, wrong,
@@ -158,34 +158,58 @@ func TestZeFIBDepthParsers(t *testing.T) {
 	nhFRR := netip.MustParseAddr(igpCostFRRNextHop)
 	nhGoBGP := netip.MustParseAddr(igpCostGoBGPNextHop)
 
-	t.Run("show ecmp-groups", func(t *testing.T) {
-		good := `[{"prefix":"10.100.0.0/24","family":"ipv4/unicast","paths":[{"next-hop":"172.30.0.15","weight":1}]}]`
-		if err := requireZeECMPGroup(good, ecmpEqualPrefix, []netip.Addr{hop5, hop15}); err != nil {
-			t.Fatalf("valid ecmp-groups rejected: %v", err)
+	t.Run("show rib | ecmp", func(t *testing.T) {
+		allowed := []netip.Addr{hop5, hop15}
+		member := func(nextHop, ecmpPaths string) string {
+			return `{"prefix":"10.100.0.0/24","family":"ipv4/unicast","protocol":"bgp","selected":true,` +
+				`"next-hop":"` + nextHop + `","ecmp-paths":` + ecmpPaths + `,"attributes":{"weight":1}}`
 		}
-		if err := requireZeECMPGroup(`[]`, ecmpEqualPrefix, []netip.Addr{hop5, hop15}); err == nil {
-			t.Fatal("empty ecmp-groups accepted")
+		envelope := func(rows ...string) string {
+			return `{"routes":[` + strings.Join(rows, ",") + `],"pipe":[{"op":"ecmp"}]}`
 		}
-		wrongHop := `[{"prefix":"10.100.0.0/24","family":"ipv4/unicast","paths":[{"next-hop":"172.30.0.99","weight":1}]}]`
-		if err := requireZeECMPGroup(wrongHop, ecmpEqualPrefix, []netip.Addr{hop5, hop15}); err == nil {
-			t.Fatal("ecmp-groups with unexpected sibling accepted")
+		good := envelope(member("172.30.0.5", "2"), member("172.30.0.15", "2"))
+		if err := requireZeECMPGroup(good, ecmpEqualPrefix, allowed); err != nil {
+			t.Fatalf("valid show rib | ecmp rejected: %v", err)
+		}
+		if err := requireZeECMPGroup(envelope(), ecmpEqualPrefix, allowed); err == nil {
+			t.Fatal("empty show rib | ecmp accepted")
+		}
+		if err := requireZeECMPGroup(`[]`, ecmpEqualPrefix, allowed); err == nil {
+			t.Fatal("a bare array accepted as the routes envelope")
+		}
+		wrongHop := envelope(member("172.30.0.5", "2"), member("172.30.0.99", "2"))
+		if err := requireZeECMPGroup(wrongHop, ecmpEqualPrefix, allowed); err == nil {
+			t.Fatal("show rib | ecmp with unexpected sibling accepted")
+		}
+		noSibling := envelope(member("172.30.0.5", "2"))
+		if err := requireZeECMPGroup(noSibling, ecmpEqualPrefix, allowed); err == nil {
+			t.Fatal("show rib | ecmp with no sibling row accepted")
+		}
+		singlePath := envelope(member("172.30.0.5", "null"), member("172.30.0.15", "null"))
+		if err := requireZeECMPGroup(singlePath, ecmpEqualPrefix, allowed); err == nil {
+			t.Fatal("rows with no ecmp-paths accepted as an equal-cost group")
 		}
 	})
 
-	t.Run("show nexthop-table", func(t *testing.T) {
-		good := `[{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}]`
+	t.Run("show rib nexthop", func(t *testing.T) {
+		envelope := func(row string) string { return `{"next-hops":[` + row + `]}` }
+		good := envelope(`{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
 		if err := requireZeNextHopResolved(good, nhRec, hop15, recursiveSubjectPrefix); err != nil {
-			t.Fatalf("valid nexthop-table rejected: %v", err)
+			t.Fatalf("valid show rib nexthop rejected: %v", err)
 		}
-		unresolved := `[{"next-hop":"10.250.0.1","resolved":false,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}]`
+		bareArray := `[{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}]`
+		if err := requireZeNextHopResolved(bareArray, nhRec, hop15, recursiveSubjectPrefix); err == nil {
+			t.Fatal("a bare array accepted as the next-hops envelope")
+		}
+		unresolved := envelope(`{"next-hop":"10.250.0.1","resolved":false,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
 		if err := requireZeNextHopResolved(unresolved, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("unresolved nexthop accepted")
 		}
-		wrongDirect := `[{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.5","dependents":["10.200.0.0/24"]}]`
+		wrongDirect := envelope(`{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.5","dependents":["10.200.0.0/24"]}`)
 		if err := requireZeNextHopResolved(wrongDirect, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("wrong direct-nh accepted")
 		}
-		missingDep := `[{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.2.0/24"]}]`
+		missingDep := envelope(`{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.2.0/24"]}`)
 		if err := requireZeNextHopResolved(missingDep, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("missing dependent prefix accepted")
 		}

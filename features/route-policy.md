@@ -20,7 +20,7 @@
 
 One policy library supplies source import chains for connected, static, OSPF and
 IS-IS routes and a central `rib` import chain for every Loc-RIB source. Rejected
-paths remain hidden candidates, visible through `show rib candidates`. A policy
+paths remain hidden candidates, visible through `show rib \| hidden`. A policy
 reload re-judges stored producer values. Named static tables bypass these
 Loc-RIB attachments.
 <!-- source: internal/core/rib/locrib/policy.go -- admit, PublishPolicy -->

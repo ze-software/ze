@@ -6,7 +6,7 @@
 # 3. Verify correct protocol and priority in output
 #
 # VALIDATES: AC-4 -- System RIB receives and selects by priority
-# VALIDATES: AC-18 -- ze show rib shows system RIB best routes
+# VALIDATES: AC-18 -- ze show rib | best shows system RIB best routes
 # PREVENTS: sysrib plugin not wired into Bus
 
 # ze-peer expectations

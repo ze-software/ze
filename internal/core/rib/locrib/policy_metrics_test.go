@@ -83,7 +83,7 @@ func (v gaugeVec) With(labels ...string) metrics.Gauge { return v.recordingVec.W
 // that ze_rib_policy_rejected_total{source,chain} counts each rejection once,
 // under the chain that rejected it, with no recount when a reload re-judges an
 // unchanged verdict. It also checks the chain each hidden path records
-// (HiddenBy), which `show rib candidates` reports.
+// (HiddenBy), which `show rib` reports as a hidden row's `attributes.hidden-by`.
 func TestLocRIBPolicyMetrics(t *testing.T) {
 	ospf := redistevents.RegisterProtocol("ospf")
 	static := redistevents.RegisterProtocol("static")

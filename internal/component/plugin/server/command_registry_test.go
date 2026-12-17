@@ -537,7 +537,7 @@ func TestValidateCommandNameRejectsMalformed(t *testing.T) {
 func TestValidateCommandNameAcceptsShippingCommands(t *testing.T) {
 	for _, name := range []string{
 		"show bgp rib status",
-		"show ecmp-groups",
+		"show class-of-service",
 		"request bgp rib inject",
 		"request bgp adj-rib-in replay",
 		"clear bgp rib in",

@@ -301,7 +301,7 @@ func validateRIBFIB() error {
 	for range 100 {
 		var bestErr, ribErr error
 		best, bestErr = cli(env, "show bgp rib | best | no-more")
-		rib, ribErr = cli(env, "show rib | no-more")
+		rib, ribErr = cli(env, "show rib | best | no-more")
 		out, kernelErr := runCommand("ip", []string{"-details", ipRoute, commandShow, ipExact, prefix}, commandOptions{})
 		if hung := hungCommand(bestErr, ribErr, kernelErr); hung != nil {
 			return hung
@@ -319,7 +319,7 @@ func validateRIBFIB() error {
 		return fmt.Errorf("show bgp rib | best, after the inject answered %q: %w", inject, err)
 	}
 	if err := requireAll(rib, prefix); err != nil {
-		return fmt.Errorf("show rib: %w", err)
+		return fmt.Errorf("show rib | best: %w", err)
 	}
 	if err := requireAll(kernel, prefix, "proto 250"); err != nil {
 		return fmt.Errorf("kernel route: %w", err)

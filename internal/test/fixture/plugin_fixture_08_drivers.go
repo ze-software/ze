@@ -143,21 +143,24 @@ func forkedRouteKernel08(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
-func ribHas08(ctx context.Context, p *sdk.Plugin, prefix string) bool {
-	status, raw, err := command08(ctx, p, "show rib")
-	if err != nil || status != statusDone {
-		return false
-	}
-	rows, err := list08(raw)
-	if err != nil {
-		return false
-	}
-	for _, row := range rows {
-		if row["prefix"] == prefix {
-			return true
+// forkedRouteHeld08 polls `show rib | best` until the system RIB's selected
+// state holds the forked route (held) or no longer holds it (!held). It
+// answers whether that state was reached, and the error of the last read when
+// that read failed: a failed read is never taken for the route's absence.
+func forkedRouteHeld08(ctx context.Context, p *sdk.Plugin, held bool) (bool, error) {
+	var readErr error
+	reached := Poll(ctx, 20, 250*time.Millisecond, func() bool {
+		holds, err := ribHolds(ctx, p, prefixTenNinetyNine)
+		readErr = err
+		if err != nil {
+			return false
 		}
+		return holds == held
+	})
+	if reached {
+		return true, nil
 	}
-	return false
+	return false, readErr
 }
 
 func forkedRoute08(ctx context.Context, p *sdk.Plugin) error {
@@ -165,15 +168,23 @@ func forkedRoute08(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil || installed != 1 {
 		return fmt.Errorf("route-install: expected installed=1, got %d: %w", installed, err)
 	}
-	if !Poll(ctx, 20, 250*time.Millisecond, func() bool { return ribHas08(ctx, p, prefixTenNinetyNine) }) {
-		return fmt.Errorf("route-install: 10.99.0.0/24 never reached sysrib (`show rib`)")
+	reached, err := forkedRouteHeld08(ctx, p, true)
+	if err != nil {
+		return fmt.Errorf("route-install: 10.99.0.0/24 never read in sysrib: %w", err)
+	}
+	if !reached {
+		return fmt.Errorf("route-install: 10.99.0.0/24 never reached sysrib (`%s`)", cmdShowRIBBest)
 	}
 	removed, err := p.RouteRemove(ctx, []rpc.RouteRemoveEntry{routeRemove08()})
 	if err != nil || removed != 1 {
 		return fmt.Errorf("route-remove: expected removed=1, got %d: %w", removed, err)
 	}
-	if !Poll(ctx, 20, 250*time.Millisecond, func() bool { return !ribHas08(ctx, p, prefixTenNinetyNine) }) {
-		return fmt.Errorf("route-remove: 10.99.0.0/24 still in sysrib after withdrawal")
+	reached, err = forkedRouteHeld08(ctx, p, false)
+	if err != nil {
+		return fmt.Errorf("route-remove: 10.99.0.0/24 withdrawal never read in sysrib: %w", err)
+	}
+	if !reached {
+		return fmt.Errorf("route-remove: 10.99.0.0/24 still in sysrib after withdrawal (`%s`)", cmdShowRIBBest)
 	}
 	bad := routeEntry08("")
 	bad.Prefix = "10.98.0.0/24"

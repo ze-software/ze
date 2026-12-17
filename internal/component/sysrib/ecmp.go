@@ -144,7 +144,7 @@ func (s *sysRIB) ecmpCollect(protocols map[string]*protocolRoute, winner *protoc
 }
 
 // ecmpRIBGroup gathers the equal-cost group as SELECTION holds it, with no FIB
-// permission filter. It is the view `show rib` and `show ecmp-groups` report:
+// permission filter. It is the view `show rib` and `show rib | ecmp` report:
 // both name the RIB, and a withheld route is not a dropped route, so an
 // operator reading them sees the paths that competed for the prefix whether or
 // not any of them is programmed. What the FIB holds is the emitted state, and

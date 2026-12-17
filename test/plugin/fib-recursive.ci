@@ -4,14 +4,14 @@
 # 1. Inject 198.51.100.0/24 with no next hop: the terminal covering route
 # 2. Inject 192.0.2.0/24 via 198.51.100.1, 10.0.0.0/24 via 192.0.2.1, then
 #    172.16.0.0/16 via 10.0.0.2
-# 3. Poll "show rib" until 172.16.0.0/16 is in the system RIB
-# 4. Poll "show nexthop-table" until 10.0.0.2 is resolved to the direct
+# 3. Poll "show rib | best" until 172.16.0.0/16 is in the system RIB
+# 4. Poll "show rib nexthop" until 10.0.0.2 is resolved to the direct
 #    next hop 198.51.100.1, three levels of recursion down: a resolver that
 #    stops at the first covering route answers 192.0.2.1 and fails
 #
 # VALIDATES: spec-fib-depth AC-2 -- recursive next-hop resolved to direct NH
-# VALIDATES: show nexthop-table command returns resolver state
-# PREVENTS: NH resolver not wired, show nexthop-table not reachable
+# VALIDATES: show rib nexthop command returns resolver state
+# PREVENTS: NH resolver not wired, show rib nexthop not reachable
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

@@ -164,7 +164,7 @@ func TestFIBWithholdLeavesNoKernelRoute(t *testing.T) {
 		}
 
 		// Assertion 2: the withheld route is still SELECTED. The surface read is
-		// the system RIB's own `show rib`, over the plugin connection this test
+		// the system RIB's own `show rib | best`, over the plugin connection this test
 		// already holds, because that is the answer an operator gets and it is
 		// sysrib's state rather than the Loc-RIB the paths were inserted into.
 		if winner := withholdRIBWinner(ctx, t, engine, withholdPrefixBGP); winner != "bgp" {
@@ -271,14 +271,18 @@ func startSysRIB(ctx context.Context, t *testing.T, bus ze.EventBus, section rpc
 }
 
 // withholdRIBWinner answers which protocol the system RIB reports as the winner
-// of the prefix, and the empty string when the RIB holds no entry for it.
+// of the prefix, and the empty string when the RIB holds no entry for it. The
+// winner is the selected row the system RIB joined with its own selected
+// state, the one row of the prefix that carries the installed priority
+// (attributes.priority, show_rib.go winnerRowOf); a selected row without it is
+// the Loc-RIB's choice the system RIB has not consumed yet.
 func withholdRIBWinner(ctx context.Context, t *testing.T, engine *pluginipc.PluginConn, prefix string) string {
 	t.Helper()
 
 	answer, err := engine.SendExecuteCommandAnswer(ctx,
-		&rpc.ExecuteCommandInput{Serial: "1", Command: "show rib"})
+		&rpc.ExecuteCommandInput{Serial: "1", Command: "show rib | best"})
 	if err != nil {
-		t.Fatalf("show rib: %v", err)
+		t.Fatalf("show rib | best: %v", err)
 	}
 
 	// One document answer: the head, one record carrying the whole reply, the
@@ -288,20 +292,36 @@ func withholdRIBWinner(ctx context.Context, t *testing.T, engine *pluginipc.Plug
 		document = record.Item
 	}
 	if answerErr := answer.Err(); answerErr != nil {
-		t.Fatalf("show rib answer: %v", answerErr)
+		t.Fatalf("show rib | best answer: %v", answerErr)
 	}
 
-	var entries []struct {
-		Prefix   string `json:"prefix"`
-		Protocol string `json:"protocol"`
+	var rib struct {
+		Routes []struct {
+			Prefix     string `json:"prefix"`
+			Protocol   string `json:"protocol"`
+			Selected   bool   `json:"selected"`
+			Attributes struct {
+				Priority *int `json:"priority"`
+			} `json:"attributes"`
+		} `json:"routes"`
 	}
-	if err := json.Unmarshal(document, &entries); err != nil {
-		t.Fatalf("decode show rib %s: %v", document, err)
+	if err := json.Unmarshal(document, &rib); err != nil {
+		t.Fatalf("decode show rib | best %s: %v", document, err)
 	}
-	for _, entry := range entries {
-		if entry.Prefix == prefix {
-			return entry.Protocol
+	if rib.Routes == nil {
+		t.Fatalf("show rib | best holds no routes list: %s", document)
+	}
+	for _, route := range rib.Routes {
+		if route.Prefix != prefix {
+			continue
 		}
+		if !route.Selected {
+			continue
+		}
+		if route.Attributes.Priority == nil {
+			continue
+		}
+		return route.Protocol
 	}
 	return ""
 }

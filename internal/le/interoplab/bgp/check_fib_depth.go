@@ -100,7 +100,7 @@ func checkECMPFRR(ctx context.Context, check *interoplab.CheckContext) error {
 		}
 	}
 
-	// Assertions 6-8 (AC-3): equal-cost FIB parity on 10.100.0.0/24 and show ecmp-groups.
+	// Assertions 6-8 (AC-3): equal-cost FIB parity on 10.100.0.0/24 and show rib | ecmp.
 	frrEqualHops, err := waitFRRInstalledNextHops(ctx, check.Lab, ecmpEqualPrefix, bothHops)
 	if err != nil {
 		return fail(6, err)
@@ -487,12 +487,12 @@ func waitLinuxKernelRouteAbsent(ctx context.Context, lab interoplab.CheckerLab, 
 }
 
 func waitZeECMPGroup(ctx context.Context, lab interoplab.CheckerLab, prefix string, allowedHops []netip.Addr) error {
-	argv := zeCommand(fibDepthZeShowECMPGroups)
+	argv := zeCommand(fibDepthZeShowRIBECMP)
 	var lastOutput string
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     fibDepthWaitBudget,
 		Interval:    time.Second,
-		Description: "ze show ecmp-groups for " + prefix,
+		Description: "ze show rib | ecmp for " + prefix,
 	}, func(probeCtx context.Context) (string, error) {
 		output, queryErr := lab.Query(probeCtx, "ze", argv, queryEnvironment("ze", argv))
 		lastOutput = output
@@ -507,12 +507,12 @@ func waitZeECMPGroup(ctx context.Context, lab interoplab.CheckerLab, prefix stri
 }
 
 func waitZeNextHopResolved(ctx context.Context, lab interoplab.CheckerLab, nextHop, directNH netip.Addr, dependent string) error {
-	argv := zeCommand(fibDepthZeShowNextHopTbl)
+	argv := zeCommand(fibDepthZeShowRIBNextHop)
 	var lastOutput string
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     fibDepthWaitBudget,
 		Interval:    time.Second,
-		Description: "ze show nexthop-table for " + nextHop.String(),
+		Description: "ze show rib nexthop for " + nextHop.String(),
 	}, func(probeCtx context.Context) (string, error) {
 		output, queryErr := lab.Query(probeCtx, "ze", argv, queryEnvironment("ze", argv))
 		lastOutput = output
@@ -802,71 +802,88 @@ func requireLinuxKernelRouteAbsent(output, prefix string) error {
 	return nil
 }
 
-// requireZeECMPGroup verifies that Ze's `show ecmp-groups` JSON array lists
-// prefix with at least one equal-cost sibling path whose next-hop belongs to
-// allowedHops (sysrib.go:showECMPGroups reports sibling paths excluding the primary winner).
+// requireZeECMPGroup verifies that Ze's `show rib | ecmp` answer lists prefix
+// as a selected equal-cost group: at least two rows, the winner and at least
+// one sibling (show_rib.go writes one row per member of the selected
+// forwarding group), each selected, each carrying a member count of at least
+// two in ecmp-paths, and each forwarding to a next hop in allowedHops.
 func requireZeECMPGroup(output, prefix string, allowedHops []netip.Addr) error {
 	wantPrefix, err := netip.ParsePrefix(prefix)
 	if err != nil {
 		return fmt.Errorf("invalid expected ECMP prefix %q: %w", prefix, err)
 	}
-	var groups []struct {
-		Prefix string `json:"prefix"`
-		Paths  []struct {
-			NextHop string `json:"next-hop"`
-		} `json:"paths"`
+	var answer struct {
+		Routes []struct {
+			Prefix    string `json:"prefix"`
+			Selected  bool   `json:"selected"`
+			NextHop   string `json:"next-hop"`
+			ECMPPaths *int   `json:"ecmp-paths"`
+		} `json:"routes"`
 	}
-	if err := json.Unmarshal([]byte(output), &groups); err != nil {
-		return fmt.Errorf("decode ze show ecmp-groups JSON: %w", err)
+	if err := json.Unmarshal([]byte(output), &answer); err != nil {
+		return fmt.Errorf("decode ze show rib | ecmp JSON: %w", err)
 	}
-	if groups == nil {
-		return errors.New("ze show ecmp-groups JSON is null")
+	if answer.Routes == nil {
+		return errors.New("ze show rib | ecmp JSON holds no routes list")
 	}
-	for _, group := range groups {
-		gotPrefix, parseErr := netip.ParsePrefix(group.Prefix)
+	members := 0
+	for _, row := range answer.Routes {
+		gotPrefix, parseErr := netip.ParsePrefix(row.Prefix)
 		if parseErr != nil {
 			continue
 		}
 		if gotPrefix != wantPrefix {
 			continue
 		}
-		if len(group.Paths) == 0 {
-			return fmt.Errorf("ze show ecmp-groups entry for %s has no sibling paths", prefix)
+		if !row.Selected {
+			return fmt.Errorf("ze show rib | ecmp row for %s via %s is not selected", prefix, row.NextHop)
 		}
-		for _, path := range group.Paths {
-			addr, addrErr := netip.ParseAddr(path.NextHop)
-			if addrErr != nil {
-				return fmt.Errorf("invalid ze ECMP sibling next hop %q: %w", path.NextHop, addrErr)
-			}
-			if !slices.Contains(allowedHops, addr) {
-				return fmt.Errorf("ze show ecmp-groups %s sibling %s is outside %v", prefix, addr, allowedHops)
-			}
+		if row.ECMPPaths == nil {
+			return fmt.Errorf("ze show rib | ecmp row for %s via %s carries no ecmp-paths", prefix, row.NextHop)
 		}
-		return nil
+		if *row.ECMPPaths < 2 {
+			return fmt.Errorf("ze show rib | ecmp row for %s via %s counts %d paths", prefix, row.NextHop, *row.ECMPPaths)
+		}
+		addr, addrErr := netip.ParseAddr(row.NextHop)
+		if addrErr != nil {
+			return fmt.Errorf("invalid ze ECMP member next hop %q: %w", row.NextHop, addrErr)
+		}
+		if !slices.Contains(allowedHops, addr) {
+			return fmt.Errorf("ze show rib | ecmp %s member %s is outside %v", prefix, addr, allowedHops)
+		}
+		members++
 	}
-	return fmt.Errorf("ze show ecmp-groups does not list %s", prefix)
+	if members == 0 {
+		return fmt.Errorf("ze show rib | ecmp does not list %s", prefix)
+	}
+	if members < 2 {
+		return fmt.Errorf("ze show rib | ecmp lists %s with no sibling path", prefix)
+	}
+	return nil
 }
 
-// requireZeNextHopResolved verifies that Ze's `show nexthop-table` JSON array
-// tracks nextHop as resolved to directNH with dependent in its dependents list.
+// requireZeNextHopResolved verifies that Ze's `show rib nexthop` answer tracks
+// nextHop as resolved to directNH with dependent in its dependents list.
 func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, dependent string) error {
 	wantDependent, err := netip.ParsePrefix(dependent)
 	if err != nil {
 		return fmt.Errorf("invalid expected dependent prefix %q: %w", dependent, err)
 	}
-	var rows []struct {
-		NextHop    string   `json:"next-hop"`
-		Resolved   bool     `json:"resolved"`
-		DirectNH   string   `json:"direct-nh"`
-		Dependents []string `json:"dependents"`
+	var answer struct {
+		NextHops []struct {
+			NextHop    string   `json:"next-hop"`
+			Resolved   bool     `json:"resolved"`
+			DirectNH   string   `json:"direct-nh"`
+			Dependents []string `json:"dependents"`
+		} `json:"next-hops"`
 	}
-	if err := json.Unmarshal([]byte(output), &rows); err != nil {
-		return fmt.Errorf("decode ze show nexthop-table JSON: %w", err)
+	if err := json.Unmarshal([]byte(output), &answer); err != nil {
+		return fmt.Errorf("decode ze show rib nexthop JSON: %w", err)
 	}
-	if rows == nil {
-		return errors.New("ze show nexthop-table JSON is null")
+	if answer.NextHops == nil {
+		return errors.New("ze show rib nexthop JSON holds no next-hops list")
 	}
-	for _, row := range rows {
+	for _, row := range answer.NextHops {
 		gotNH, parseErr := netip.ParseAddr(row.NextHop)
 		if parseErr != nil {
 			continue
@@ -875,14 +892,14 @@ func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, depen
 			continue
 		}
 		if !row.Resolved {
-			return fmt.Errorf("ze nexthop-table reports %s unresolved", nextHop)
+			return fmt.Errorf("ze show rib nexthop reports %s unresolved", nextHop)
 		}
 		gotDirect, directErr := netip.ParseAddr(row.DirectNH)
 		if directErr != nil {
 			return fmt.Errorf("invalid ze direct-nh %q for %s: %w", row.DirectNH, nextHop, directErr)
 		}
 		if gotDirect != directNH {
-			return fmt.Errorf("ze nexthop-table resolves %s to %s, want %s", nextHop, gotDirect, directNH)
+			return fmt.Errorf("ze show rib nexthop resolves %s to %s, want %s", nextHop, gotDirect, directNH)
 		}
 		for _, dep := range row.Dependents {
 			gotDep, depErr := netip.ParsePrefix(dep)
@@ -890,9 +907,9 @@ func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, depen
 				return nil
 			}
 		}
-		return fmt.Errorf("ze nexthop-table for %s omits dependent %s (have %v)", nextHop, dependent, row.Dependents)
+		return fmt.Errorf("ze show rib nexthop for %s omits dependent %s (have %v)", nextHop, dependent, row.Dependents)
 	}
-	return fmt.Errorf("ze show nexthop-table does not track %s", nextHop)
+	return fmt.Errorf("ze show rib nexthop does not track %s", nextHop)
 }
 
 // requireZeReceivedCandidates verifies that Ze's `show bgp rib | received`

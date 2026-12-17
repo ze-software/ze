@@ -467,9 +467,9 @@ ze-sysctl:set-sysctl
 ze-sysctl:show-sysctl
 ze-sysctl:show-sysctl-keys
 ze-sysctl:show-sysctl-profiles
-ze-sysrib:show-ecmp-groups
-ze-sysrib:show-nexthop-table
 ze-sysrib:show-rib
+ze-sysrib:show-rib-nexthop
+ze-sysrib:show-rib-rpf
 ze-system-dns:show-system-dns
 ze-traceroute:monitor-traceroute
 ze-traceroute:resolve-traceroute

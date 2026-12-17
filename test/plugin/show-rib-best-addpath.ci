@@ -27,7 +27,7 @@
 # than the announced 10.0.0.0/24, so the next hop still resolves through it once
 # the /24 is offered. The device is route metadata: no FIB writer is configured,
 # so nothing reaches the kernel and no privilege is needed. The system RIB is
-# loaded for that read-back (`show rib candidates`).
+# loaded for that read-back (`show rib`).
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

@@ -17,6 +17,7 @@ forked path carries the routes over RPC instead of failing fast.
 <!-- source: internal/component/plugin/server/dispatch_route.go -- route-install and route-remove RPC -->
 <!-- source: internal/core/rib/routeinstall/sink.go -- forked sink, buffering and retry -->
 <!-- source: pkg/plugin/rpc/types.go -- RouteInstallEntry and RouteNextHop, the wire form -->
+<!-- source: test/plugin/forked-route-install.ci -- a forked install reaches show rib | best, route-remove withdraws it, an unknown protocol name is refused -->
 
 ## The wire carries a name, the engine resolves it
 

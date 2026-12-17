@@ -113,8 +113,8 @@ A single-path source leaves the ECMP list empty.
 The group sysrib WRITES is filtered once more. `ecmpCollect` drops a member
 whose protocol `rib { fib-withhold }` names, and answers with no group at all
 when the winner's own protocol is named, so `fib-withhold [ isis ]` keeps an
-IS-IS multipath out of the FIB. Selection is untouched: `show rib` and `show
-ecmp-groups` read `ecmpRIBGroup`, which filters nothing, so an operator still
+IS-IS multipath out of the FIB. Selection is untouched: `show rib` and its
+`| ecmp` view read `ecmpRIBGroup`, which filters nothing, so an operator still
 reads the equal-cost paths that competed for the prefix.
 <!-- source: internal/component/sysrib/ecmp.go -- ecmpCollect, ecmpRIBGroup -->
 

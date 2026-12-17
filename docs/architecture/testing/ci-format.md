@@ -2631,15 +2631,30 @@ re-dispatches the most recent `command=` until its predicate holds or the
 timeout expires; `expect=stream` matches delivered `stream=` events;
 `expect=event` matches a delivered event by its `(namespace, name)` identity.
 
-A `command=` line carrying a pipe chain (`show doctor config <file> | json`) is
-split the way the SSH exec channel splits one: the executor dispatches the
-command alone and renders the daemon's answer through the chain, so the step
-reads what `ze cli -c` prints for the same line. The daemon's dispatcher gives
-`|` no meaning, so a chain sent whole would reach the handler as arguments. A
-line with no pipe gets the raw JSON answer, with no default format added, which
-is what `json=` predicates walk. A chain the pipe layer refuses fails the step
-before anything is dispatched, and `expect=command-error` can read it.
-<!-- source: internal/test/cli/cmd_engine_steps.go -- pipedEngineDispatch -->
+A `command=` line carrying a pipe chain (`show rib | best`) reaches the daemon
+as typed. The daemon's dispatcher partitions the chain against the operations
+each command declares, runs the declared ones in the handler and applies the
+rest over the answer, as for any caller that does not render the chain itself
+(`docs/architecture/api/commands.md`, "Command Dispatch"). The executor reads
+no chain: it runs in a plugin process, and a plugin declares its pipe
+operations, aliases and answer shapes to the daemon alone, at Stage 1, so the
+executor's own registries cannot tell a view such as `show rib | best`, which
+the system RIB plugin declares, from an unknown operator.
+
+A chain naming no format is sent with the default format stage `ze cli -c`
+renders it in appended (`command.DefaultFormatStage`: the configured
+`ze.cli.format`, text when unset, and text for a command declaring the blob
+shape), so `show bgp peer | limit peer peer1` is sent as
+`show bgp peer | limit peer peer1 | text`. Read as JSON, that answer holds keys
+such as `peers-established`, which would satisfy `matches=established` before
+the session is up. A chain holding a format that prints text (`| text`,
+`| table`, `| yaml`, `| ndjson`), typed or appended, answers that text, which
+the step reads: what `ze cli -c` prints for the line. A chain naming `| json`
+or `| raw` answers the JSON document `json=` predicates walk, and a line with
+no pipe keeps its answer byte for byte. A chain the daemon refuses fails the
+step, and `expect=command-error` can read the refusal.
+<!-- source: internal/test/cli/cmd_engine_steps.go -- pipedEngineDispatch, chainAnswerText -->
+<!-- source: internal/component/command/pipe.go -- DefaultFormatStage -->
 
 ### expect=event
 
@@ -2736,11 +2751,12 @@ withdraw) the `absent=` proves. See `test/plugin/engine-steps-predicates.ci`.
 
 ```
 command=request bgp rib inject 10.0.0.1 ipv4/unicast 172.16.0.0/16 origin igp nexthop 10.0.0.2
-command=show rib
+command=show rib | best
 expect=output:matches=172\.16\.[0-9.]+/16:timeout=10
-expect=output:json=0.prefix=172.16.0.0/16:timeout=10
+command=show rib 172.16.0.0/16
+expect=output:json=routes.0.prefix=172.16.0.0/16:timeout=10
 command=request bgp rib withdraw peer 10.0.0.1 ipv4/unicast 172.16.0.0/16
-command=show rib
+command=show rib | best
 expect=output:absent=172.16.0.0/16:timeout=10
 ```
 

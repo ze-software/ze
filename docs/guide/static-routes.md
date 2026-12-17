@@ -419,7 +419,7 @@ own number.
 <!-- source: internal/plugins/static/config.go -- parseRouteDistance -->
 <!-- source: internal/plugins/static/locrib.go -- staticPath -->
 
-`show rib` reports the winner per prefix with the protocol that holds it.
+`show rib | best` reports the winner per prefix with the protocol that holds it.
 
 ## Redistribute
 

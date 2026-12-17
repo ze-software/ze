@@ -192,7 +192,7 @@ func importCentralKernel(ctx context.Context, p *sdk.Plugin) error {
 // importCandidateState checks both operator command forms against the same
 // expected stored path. The full listing cannot silently omit hidden entries.
 func importCandidateState(ctx context.Context, p *sdk.Plugin, prefix, source string, distance uint8, tag *uint32, selected bool, hiddenBy, chain string) error {
-	for _, command := range []string{cmdShowRIBCandidatesPrefix + prefix, cmdShowRIBCandidates} {
+	for _, command := range []string{cmdShowRIBExact + prefix, cmdShowRIB} {
 		var last string
 		if !Poll(ctx, importPollAttempts, importPollDelay, func() bool {
 			data, err := requireDone02(ctx, p, command)
@@ -201,7 +201,7 @@ func importCandidateState(ctx context.Context, p *sdk.Plugin, prefix, source str
 				return false
 			}
 			last = text02(data)
-			rows, err := decodeRIBCandidates[candidateRow](command, data)
+			rows, err := ribCandidatesOf(command, data)
 			if err != nil {
 				last = err.Error()
 				return false
