@@ -1134,3 +1134,20 @@ func TestTheHomepageRFCCardSaysWhatTheOldFigureCounted(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: the homepage links the published nightly builds site from the hero
+// status line and the evaluation paths list, derived from nightlyBaseURL.
+// PREVENTS: the nightly builds site being unreachable from the Ze homepage.
+func TestHomeLinksToNightlyBuilds(t *testing.T) {
+	page, mirror := renderHomeFixture(t)
+	hero := sliceBetween(t, page, `<p class="hero-status">`, `</p>`)
+	other := sliceBetween(t, page, `<div class="index4-other-paths">`, `</div>`)
+	for label, section := range map[string]string{"hero status": hero, "other evaluation paths": other} {
+		if !strings.Contains(section, `href="`+nightlyBaseURL+`"`) {
+			t.Errorf("homepage %s lacks a link to %s:\n%s", label, nightlyBaseURL, section)
+		}
+	}
+	if !strings.Contains(mirror, `](`+nightlyBaseURL+`)`) {
+		t.Errorf("homepage Markdown mirror lacks a link to %s", nightlyBaseURL)
+	}
+}

@@ -155,6 +155,7 @@ func renderHome(paths Paths) ([]string, error) {
 	hero = append(hero, "{router_lab_download}", summary, "{router_lab_ready}", strconv.FormatBool(labReady),
 		"{router_lab_sizes}", breakdown,
 		"{router_lab_nightly_base}", html.EscapeString(paths.nightlyBase()), "{router_lab_nightly_host}", nightlyHostName,
+		"{nightly_builds_url}", nightlyBaseURL,
 		"{router_lab_cpus}", strconv.Itoa(routerLabCPUs), "{router_lab_memory_mib}", strconv.Itoa(routerLabMemoryMiB))
 	releaseProgress, err := homeReleaseProgress(paths)
 	if err != nil {

@@ -63,6 +63,7 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-termi
 //	{router_lab_sizes}             the size breakdown, routerLabSizeTemplate
 //	{router_lab_nightly_base} {router_lab_nightly_host}
 //	                              the nightly site the lab loads from and the guest's mapped host name
+//	{nightly_builds_url}           the published nightly builds site linked from the homepage
 //	{router_lab_cpus} {router_lab_memory_mib} settings announced here and used by the launcher
 //	{tour_demo_href}               the browser showcase's demonstration link
 //	{web_demo_poster} {web_demo_transcript}
@@ -105,7 +106,7 @@ const homeTemplate = `        <div class="site-home">
                                     <a class="button primary" href="guides/quickstart/">Try the BGP quickstart <span aria-hidden="true">→</span></a>
                                     <a class="button ghost" href="demos/terminal/">Watch the demos <span aria-hidden="true">→</span></a>
                                 </div>
-                                <p class="hero-status">Linux service or immutable appliance. <span>No stable release yet.</span></p>
+                                <p class="hero-status">Linux service or immutable appliance. <span>No stable release yet.</span> <a href="{nightly_builds_url}">Download nightly builds →</a></p>
                             </div>
                             <div class="hero-lab-preface">
                                 <h2 id="hero-lab-title">Run Ze in your browser</h2>
@@ -399,6 +400,7 @@ Keep the logs if a check fails.</code></pre>
                 </div>
                 <div class="index4-other-paths">
                     <strong>Other ways to evaluate</strong>
+                    <a href="{nightly_builds_url}">Download nightly builds</a>
                     <a href="guides/quickstart/">Two-peer quickstart</a>
                     <a href="guides/netlab/">netlab and containerlab</a>
                     <a href="labs/netlab/">Explore a supplied topology</a>

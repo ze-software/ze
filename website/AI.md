@@ -976,7 +976,8 @@ of the configuration and plugin engine, its pre-installed network functions and
 shared configuration through SSH, CLI, web, MCP and APIs.
 "Try the BGP quickstart" is the first, primary action and links directly to
 `guides/quickstart/`; the demo gallery is secondary. The introduction, actions and
-pre-release notice sit below the headline. The hero holds the live router lab
+pre-release notice sit below the headline; the pre-release notice and "Other ways
+to evaluate" link the published nightly builds page (`nightlyBaseURL`). The hero holds the live router lab
 in a 16:10 frame beside the copy on desktop and below it on narrow screens.
 The start card measures the terminal assets when the site is built. When the
 page loads, it reads the lab image's kernel and compressed filesystem sizes,
