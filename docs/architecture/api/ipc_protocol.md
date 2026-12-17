@@ -905,7 +905,11 @@ A failed command keeps its completed data on stdout and exits with status 1.
 The envelope scalars of a streamed answer travel in the rendering on stdout,
 because the daemon renders, so the frame's terminator is `end` or `wrn` and never
 `sum`. A rendered document carries them beside its rows. `| ndjson` writes them as
-one last line after the rows, which the terminator's count leaves out. The drain
+one last canonical JSON line after the rows at every size, streamed and collapsed
+alike (alphabetical key order, `<`, `>`, `&` unescaped), which the terminator's
+count leaves out; declared command-owned operations (`| limit ...`, views) keep
+this streamed shape, while a residual row-selection chain such as
+`| first 5 | ndjson` stays one document carrying its `pipe` metadata. The drain
 above is what makes a counter cover every row under `| first 1`. A walk that
 failed, or that the session broke off, states no scalar, and neither does a chain
 that answers for itself (`| count`) or that transforms the lines after `| ndjson`.

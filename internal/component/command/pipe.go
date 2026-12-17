@@ -432,7 +432,7 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 		//exhaustive:ignore
 		switch op.kind {
 		case pipeMatch:
-			meta = append(meta, pipeChainStep{Op: "match", Arg: op.arg})
+			meta = append(meta, pipeChainStep{Op: pipeNameMatch, Arg: op.arg})
 		case pipeExclude:
 			meta = append(meta, pipeChainStep{Op: pipeNameExclude, Arg: op.arg})
 		case pipeWhere:
@@ -441,11 +441,11 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 			meta = append(meta, pipeChainStep{Op: pipeNameCount})
 		case pipeFirst:
 			if _, err := strconv.Atoi(op.arg); err == nil {
-				meta = append(meta, pipeChainStep{Op: "first", Arg: op.arg})
+				meta = append(meta, pipeChainStep{Op: pipeNameFirst, Arg: op.arg})
 			}
 		case pipeLast:
 			if _, err := strconv.Atoi(op.arg); err == nil {
-				meta = append(meta, pipeChainStep{Op: "last", Arg: op.arg})
+				meta = append(meta, pipeChainStep{Op: pipeNameLast, Arg: op.arg})
 			}
 		case pipeUnknown:
 			// A command-owned operation the partition hands the handler, which
@@ -458,6 +458,31 @@ func collectPipeMeta(ops []pipeOp) pipeChainMeta {
 		}
 	}
 	return meta
+}
+
+// hasRowSelectionMeta reports whether meta carries any generic row-selection
+// operator (match, exclude, where, count, first, last), as opposed to only
+// command-owned declared operations such as `| limit` or a view.
+func hasRowSelectionMeta(meta pipeChainMeta) bool {
+	for _, step := range meta {
+		switch step.Op {
+		case pipeNameMatch, pipeNameExclude, pipeNameWhere, pipeNameCount, pipeNameFirst, pipeNameLast:
+			return true
+		}
+	}
+	return false
+}
+
+// injectsMetaBeforeFormat reports whether meta is folded into the document
+// before format runs. Declared command-owned operations belong to the command's
+// query rather than folded residual display metadata, so `| ndjson` leaves the
+// envelope without a `pipe` key and unpacks rows plus trailing envelope scalars
+// at every size, matching the streamed record path.
+func injectsMetaBeforeFormat(format pipeKind, meta pipeChainMeta) bool {
+	if format == pipeNDJSON {
+		return hasRowSelectionMeta(meta)
+	}
+	return true
 }
 
 // ApplyPipes runs the output through each pipe operator in order.
@@ -577,10 +602,12 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 		if !metaInjected {
 			if isFormatOp(op.kind) {
 				if i > lastTransform {
-					var msg string
-					result, msg = injectPipeMeta(result, meta)
-					if msg != "" {
-						return "", msg
+					if injectsMetaBeforeFormat(op.kind, meta) {
+						var msg string
+						result, msg = injectPipeMeta(result, meta)
+						if msg != "" {
+							return "", msg
+						}
 					}
 					metaInjected = true
 				}
@@ -698,7 +725,7 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 		case pipeJSON:
 			result = applyJSON(result, op.arg)
 		case pipeNDJSON:
-			result = applyNDJSON(result)
+			result = applyNDJSONForChain(result, ndjsonBeforeLineTransform(ops))
 			lineFormatExecuted = true
 		case pipeTable:
 			drawing := style
@@ -1942,26 +1969,111 @@ func applyJSON(input, mode string) string {
 }
 
 // applyNDJSON reformats JSON output as newline-delimited JSON (one compact
-// object per line). Single-key wrapper maps containing arrays are unwrapped.
+// value per line). An answer whose envelope holds one list of rows (found by
+// rowsIn) beside other keys prints one line per row, each collapsed rejected
+// row as its own line, and then one last line carrying every other key of the
+// envelope; an answer with zero rows prints that last line alone. An envelope
+// carrying folded display metadata (pipeMetaKey) or more than one list stays
+// one document on one line.
 func applyNDJSON(input string) string {
+	return applyNDJSONForChain(input, false)
+}
+
+// applyNDJSONForChain is applyNDJSON for a pipe chain. When dropScalars is true
+// (a line transform follows `| ndjson`), the trailing line of other envelope
+// keys is omitted so line operations (`| ndjson | count`, `| ndjson | last 1`)
+// act on the rows alone, matching the streamed record renderer.
+func applyNDJSONForChain(input string, dropScalars bool) string {
 	var data any
 	if err := decodePipeJSON(strings.NewReader(strings.TrimSpace(input)), &data); err != nil {
 		return input
 	}
 
-	data = unwrapSingleKeyArray(data)
-
-	arr, ok := data.([]any)
-	if !ok {
-		out, err := marshalPipeJSON(data)
-		if err != nil {
-			return input
-		}
-		var tb textbuf.Buffer
-		tb.Str(string(out)).Byte('\n')
-		return tb.String()
+	if arr, isArr := data.([]any); isArr {
+		return marshalNDJSON(arr, marshalPipeJSON)
 	}
-	return marshalNDJSON(arr, marshalPipeJSON)
+
+	if obj, isObj := data.(map[string]any); isObj {
+		if rows, rejected, rest, ok := ndjsonEnvelope(obj); ok {
+			var sb textbuf.Buffer
+			appendNDJSONLines(&sb, rows, marshalPipeJSON)
+			appendNDJSONLines(&sb, rejected, marshalPipeJSON)
+			if !dropScalars {
+				if len(rest) > 0 {
+					if out, err := marshalPipeJSON(rest); err == nil {
+						sb.Write(out) //nolint:errcheck // textbuf.Write never fails
+						sb.Byte('\n')
+					}
+				}
+			}
+			return sb.String()
+		}
+	}
+
+	out, err := marshalPipeJSON(data)
+	if err != nil {
+		return input
+	}
+	var tb textbuf.Buffer
+	tb.Str(string(out)).Byte('\n')
+	return tb.String()
+}
+
+// ndjsonEnvelope unpacks an object holding one list of rows (found by rowsIn),
+// optional rejected rows from record collapse (rpc.AnswerErrorsKey), and any
+// remaining envelope keys (such as counters). An object carrying folded pipe
+// metadata (pipeMetaKey) stays one document.
+func ndjsonEnvelope(m map[string]any) (rows, rejected []any, rest map[string]any, ok bool) {
+	if _, hasPipeMeta := m[pipeMetaKey]; hasPipeMeta {
+		return nil, nil, nil, false
+	}
+	if rawErrors, hasErrors := m[rpc.AnswerErrorsKey]; hasErrors {
+		if errList, isList := rawErrors.([]any); isList {
+			withoutErrors := mapWithoutKey(m, rpc.AnswerErrorsKey)
+			if r, rowKey, found := singleArrayRows(withoutErrors); found {
+				return r, errList, envelopeRest(withoutErrors, rowKey), true
+			}
+		}
+	}
+	r, rowKey, found := singleArrayRows(m)
+	if !found {
+		return nil, nil, nil, false
+	}
+	return r, nil, envelopeRest(m, rowKey), true
+}
+
+// singleArrayRows answers the one JSON array row list in m found by rowsIn,
+// returning false for empty maps, identity maps, and documents holding zero or
+// several row sets.
+func singleArrayRows(m map[string]any) (rows []any, rowKey string, ok bool) {
+	r, keys, key, found := rowsInKeyed(m)
+	if !found {
+		return nil, "", false
+	}
+	if key == "" {
+		return nil, "", false
+	}
+	if keys != nil {
+		return nil, "", false
+	}
+	return r, key, true
+}
+
+func mapWithoutKey(m map[string]any, drop string) map[string]any {
+	out := make(map[string]any, max(0, len(m)-1))
+	for k, v := range m {
+		if k != drop {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func envelopeRest(m map[string]any, rowKey string) map[string]any {
+	if len(m) <= 1 {
+		return nil
+	}
+	return mapWithoutKey(m, rowKey)
 }
 
 func unwrapSingleKeyArray(v any) any {
@@ -1979,6 +2091,11 @@ func unwrapSingleKeyArray(v any) any {
 
 func marshalNDJSON(arr []any, marshal func(any) ([]byte, error)) string {
 	var sb textbuf.Buffer
+	appendNDJSONLines(&sb, arr, marshal)
+	return sb.String()
+}
+
+func appendNDJSONLines(sb *textbuf.Buffer, arr []any, marshal func(any) ([]byte, error)) {
 	for _, item := range arr {
 		out, err := marshal(item)
 		if err != nil {
@@ -1987,7 +2104,6 @@ func marshalNDJSON(arr []any, marshal func(any) ([]byte, error)) string {
 		sb.Write(out) //nolint:errcheck // textbuf.Write never fails
 		sb.Byte('\n')
 	}
-	return sb.String()
 }
 
 // applyYAML reformats JSON output as valid YAML.

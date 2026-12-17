@@ -24,6 +24,7 @@
 package command
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -73,10 +74,10 @@ func RenderRecords(w io.Writer, input, sessionFormat, key string, fields []strin
 // The scalars describe every row the command produced, whichever of them the
 // chain kept, as the counters of a document do under the same chain, and the
 // chain leaves the scalars it leaves of a document (chainScalars). A rendered
-// document carries them beside its rows. A streamed `| ndjson` writes them as
-// one last line, which is no record and is counted in no count; a chain that
-// transforms its lines (`| ndjson | first 3`) asked for rows as lines, so it
-// states none.
+// document carries them beside its rows. `| ndjson` writes them as one last
+// line at every size (streamed and collapsed alike), which is no record and is
+// counted in no count; a chain that transforms its lines (`| ndjson | first 3`)
+// asked for rows as lines, so it states none.
 func RenderRecordsWithOptions(
 	w io.Writer,
 	input, sessionFormat, key string,
@@ -84,6 +85,16 @@ func RenderRecordsWithOptions(
 	rows iter.Seq[rpc.Record],
 	opts RenderOptions,
 ) (RecordAnswer, error) {
+	resolve := opts.Resolve
+	// refuse-by-default: guards RenderRecordsWithOptions -- a caller in a process with no dispatcher passes none, and this process's own resolver is the one that knows its commands.
+	if resolve == nil {
+		resolve = dispatchedCommand
+	}
+	canonical, err := canonicalLineWith(input, resolve)
+	if err != nil {
+		return RecordAnswer{}, err
+	}
+	input = canonical
 	command, ops := parsePipeChain(input)
 	part := partitionPipeChain(command, ops)
 	style := applyRenderOptions(part.renderStyle(), opts, part.renderDepth)
@@ -275,12 +286,55 @@ func renderRecordsDocument(
 		}
 		held = append(held, record)
 	}
-	rendered, err := renderDocument(held, key, fields, false, scalars, ops, meta, style)
+	document, err := answerDocument(held, key, fields, false, scalars)
 	if err != nil {
 		return answer, err
 	}
+	if formatAt := formatWithoutLaterTransform(ops); formatAt >= 0 {
+		// Run pre-format transforms first so answer.Count reflects the exact
+		// row count (0 on empty rows, N on N rows) before a format like
+		// `| ndjson` appends trailing envelope scalars or `| table` draws lines.
+		splitStyle := style
+		splitStyle.request = columnsInChain(ops)
+		splitStyle = applyRenderModifiers(splitStyle, ops).withChain(ops)
+		preFormat, errMsg := applyPipesWithStyle(string(document), ops[:formatAt], nil, splitStyle, pipeSurfaceOneShot)
+		if errMsg != "" {
+			return answer, errors.New(errMsg)
+		}
+		answer.Count = renderedRecordCount(preFormat, false)
+		metaForFormat := meta
+		if !chainInjectsMetadata(ops, metaForFormat) {
+			metaForFormat = nil
+		}
+		splitStyle.chainAt = formatAt
+		rendered, errMsg := applyPipesWithStyle(preFormat, ops[formatAt:], metaForFormat, splitStyle, pipeSurfaceOneShot)
+		if errMsg != "" {
+			return answer, errors.New(errMsg)
+		}
+		return answer, writeRenderedDocument(w, rendered)
+	}
+	rendered, errMsg := applyPipesStyled(string(document), ops, meta, style)
+	if errMsg != "" {
+		return answer, errors.New(errMsg)
+	}
 	answer.Count = renderedRecordCount(rendered, chainInjectsMetadata(ops, meta))
 	return answer, writeRenderedDocument(w, rendered)
+}
+
+// formatWithoutLaterTransform returns the index of the chain's format operator
+// when no data or line transform follows it, or -1 otherwise.
+func formatWithoutLaterTransform(ops []pipeOp) int {
+	formatAt := -1
+	for i, op := range ops {
+		if isFormatOp(op.kind) {
+			formatAt = i
+			continue
+		}
+		if formatAt >= 0 && (isLineTransformOp(op.kind) || isDataTransformOp(op.kind)) {
+			return -1
+		}
+	}
+	return formatAt
 }
 
 func chainInjectsMetadata(ops []pipeOp, meta pipeChainMeta) bool {
@@ -290,6 +344,11 @@ func chainInjectsMetadata(ops []pipeOp, meta pipeChainMeta) bool {
 	for _, op := range ops {
 		if op.kind == pipeRaw {
 			return false
+		}
+		if op.kind == pipeNDJSON {
+			if !hasRowSelectionMeta(meta) {
+				return false
+			}
 		}
 	}
 	return true
@@ -435,9 +494,11 @@ func answerDocument(held []rpc.Record, key string, fields []string, answered boo
 }
 
 // writeScalarsLine writes the envelope scalars of a streamed `| ndjson` answer
-// as its last line, one JSON object, because the rows went out one at a time
-// and no document is left to carry them. key is the envelope the rows belong
-// under, which no scalar may name. An answer that states none writes no line.
+// as its last line, one canonical JSON object (alphabetical key order and
+// unescaped HTML characters, matching applyNDJSONForChain on a collapsed
+// document), because the rows went out one at a time and no document is left
+// to carry them. key is the envelope the rows belong under, which no scalar
+// may name. An answer that states none writes no line.
 func writeScalarsLine(w io.Writer, key string, scalars func() []rpc.EnvelopeScalar) error {
 	if scalars == nil {
 		return nil
@@ -449,7 +510,15 @@ func writeScalarsLine(w io.Writer, key string, scalars func() []rpc.EnvelopeScal
 	if key == "" {
 		key = rpc.AnswerDefaultKey
 	}
-	line, err := rpc.AppendScalarsObject(nil, key, stated)
+	raw, err := rpc.AppendScalarsObject(nil, key, stated)
+	if err != nil {
+		return err
+	}
+	var object any
+	if err := decodePipeJSON(bytes.NewReader(raw), &object); err != nil {
+		return err
+	}
+	line, err := marshalPipeJSON(object)
 	if err != nil {
 		return err
 	}
@@ -505,12 +574,18 @@ func writeRecordJSON(w io.Writer, record rpc.Record, alreadyRendered bool) error
 // NDJSON. A non-empty schema here therefore means no NDJSON operator converted
 // it, and the answer still needs a document that carries the schema.
 //
-// The chain must have folded no display metadata. Metadata rides in the
-// envelope beside the rows (injectPipeMeta, pipe.go), and a stream has no
-// envelope, so `| first 10 | ndjson` renders its document rather than dropping
-// the `first` the operator asked to be told about.
+// The chain must have folded no row-selection display metadata
+// (hasRowSelectionMeta). Declared command-owned operations (`| limit ...`,
+// views) shape the query at the command rather than folding residual display
+// metadata, so they stream under `| ndjson` and emit rows plus trailing
+// envelope scalars at every size; a row-selection chain such as
+// `| first 10 | ndjson` collapses to one document carrying its `pipe` metadata
+// so it keeps the same shape at every size.
 func streamsPerRecord(ops []pipeOp, fields []string, meta pipeChainMeta) bool {
-	if len(fields) > 0 || len(meta) > 0 {
+	if len(fields) > 0 {
+		return false
+	}
+	if hasRowSelectionMeta(meta) {
 		return false
 	}
 	for _, op := range ops {

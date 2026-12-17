@@ -122,7 +122,7 @@ func TestCLIStreamedShowRibBGPCarriesCounters(t *testing.T) {
 		require.NoError(t, err)
 		lines := strings.Split(body, "\n")
 		require.Len(t, lines, streamedRIBRoutes+1)
-		assert.Equal(t, `{"routes-total":300,"prefixes-total":299,"routes-selected":299}`, lines[streamedRIBRoutes])
+		assert.Equal(t, `{"prefixes-total":299,"routes-selected":299,"routes-total":300}`, lines[streamedRIBRoutes])
 		assert.Equal(t, uint64(streamedRIBRoutes), answer.Count)
 	})
 

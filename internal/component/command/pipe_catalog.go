@@ -182,6 +182,8 @@ const (
 	pipeNameYAML      = "yaml"
 	pipeNameCount     = "count"
 	pipeNameFirst     = "first"
+	pipeNameLast      = "last"
+	pipeNameMatch     = "match"
 	pipeNameSelect    = "select"
 	pipeNameHide      = "hide"
 	pipeNameGet       = "get"
@@ -466,7 +468,7 @@ var pipeCatalog = []PipeOperator{
 		Description: "Expand all nested structures without a depth limit", override: overrideStructured},
 	{Name: pipeNameWhere, Kind: pipeWhere, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Keep rows matching a field comparison", override: overrideRows},
-	{Name: "match", Kind: pipeMatch, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
+	{Name: pipeNameMatch, Kind: pipeMatch, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Keep the rows holding this text", override: overrideRows},
 	{Name: pipeNameExclude, Kind: pipeExclude, Class: ClassData, Arg: ArgText, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Drop the rows holding this text", override: overrideRows},
@@ -474,9 +476,9 @@ var pipeCatalog = []PipeOperator{
 		Description: "Sort rows by a field (ascending or desc)", override: overrideRows},
 	{Name: pipeNameCount, Kind: pipeCount, Class: ClassData, Arg: ArgNone, Repeat: RepeatRefuse, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Count the rows", override: overrideCount},
-	{Name: "first", Kind: pipeFirst, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
+	{Name: pipeNameFirst, Kind: pipeFirst, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Take first N rows", override: overrideRowsAtMost},
-	{Name: "last", Kind: pipeLast, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
+	{Name: pipeNameLast, Kind: pipeLast, Class: ClassData, Arg: ArgCount, Repeat: RepeatCompose, Group: PipeGroupFilter, shapes: rowShapes,
 		Description: "Take last N rows", override: overrideRowsAtMost},
 	{Name: pipeNameSelect, Kind: pipeSelect, Class: ClassData, Arg: ArgFields, Repeat: RepeatCompose, Group: PipeGroupShape, shapes: rowShapes,
 		Description: "Answer with these fields, in this order", override: overrideRows},

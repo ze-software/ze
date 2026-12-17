@@ -150,8 +150,9 @@ func TestExecCountedDocumentPipeRefusesAmbiguousPartialData(t *testing.T) {
 	assert.Contains(t, text, warning)
 }
 
-// Formatting the two-list result as one NDJSON line makes a line count valid.
-// Producing that one count result must not clear the source's refused record.
+// Formatting the result as NDJSON prints each cleanup row and each collapsed
+// rejected row on its own line (2 cleanup + 1 rejected = 3 lines). Producing
+// that count result must not clear the source's refused record.
 func TestExecCountedDocumentCountRetainsSourceFaults(t *testing.T) {
 	const warning = "retry the cleanup retained by its original owner"
 	srv := answerServer(t, func(string) (*plugin.Response, error) {
@@ -167,7 +168,7 @@ func TestExecCountedDocumentCountRetainsSourceFaults(t *testing.T) {
 	assert.Equal(t, rpc.VerdictPartial, answer.Verdict)
 	assert.Equal(t, uint64(1), answer.Count)
 	assert.Equal(t, uint64(1), answer.Faults)
-	assert.JSONEq(t, `{"count":1,"pipe":[{"op":"count"}]}`, body.String())
+	assert.JSONEq(t, `{"count":3,"pipe":[{"op":"count"}]}`, body.String())
 	assert.Contains(t, answer.Warnings+"\n"+err.Error(), warning)
 }
 

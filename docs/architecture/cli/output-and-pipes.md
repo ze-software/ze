@@ -37,13 +37,17 @@ An envelope that carries anything beside its list (counters, pipe metadata)
 keeps every key, and `| raw` keeps the envelope. `ze cli --format json` sends
 the format as `| json`, so a script reading it gets the same shape.
 
-An answer of more than 256 rows that `| ndjson` prints as it arrives has no
-document to keep those keys in. Its rows go out one per line, and the counters
-follow as one last line, `{"routes-total":300,...}`. The same envelope in 256
-rows or fewer is one document, so `| ndjson` prints it as one line. An operation
-that works on the printed lines (`| ndjson | last 1`) reads the rows alone.
+An answer whose envelope holds one list of rows beside other keys (such as
+counters) prints through `| ndjson` in one shape at every size: one JSON line
+per row, followed by one last JSON line holding every other key of the envelope
+(`{"routes-total":300,...}`). An answer with zero rows prints that last line
+alone. Rejected rows from record collapse (`errors`) print one per line rather
+than making the envelope a two-list document, while a document holding two
+lists or folded display metadata (`| first 5 | ndjson`) stays one line. An
+operation that works on the printed lines (`| ndjson | count`,
+`| ndjson | last 1`) reads the rows alone, never the trailing counters line.
 <!-- source: internal/component/command/render_records.go -- RenderRecordsWithOptions, writeScalarsLine -->
-<!-- source: internal/component/command/pipe.go -- applyJSON, applyNDJSON, unwrapSingleKeyArray -->
+<!-- source: internal/component/command/pipe.go -- applyJSON, applyNDJSON, applyNDJSONForChain, ndjsonEnvelope, unwrapSingleKeyArray -->
 <!-- source: internal/component/cli/client/main.go -- commandWithFormat -->
 
 <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog, AnswerShape -->
