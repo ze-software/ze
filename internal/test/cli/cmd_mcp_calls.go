@@ -70,6 +70,16 @@ func (c *mcpClient) waitEstablished(timeout time.Duration) error {
 	for time.Now().Before(deadline) {
 		result, err := c.execute("show bgp peer")
 		if err == nil {
+			var peers []struct {
+				State string `json:"state"`
+			}
+			if json.Unmarshal([]byte(result), &peers) == nil {
+				for _, p := range peers {
+					if strings.EqualFold(p.State, "established") {
+						return nil
+					}
+				}
+			}
 			var overview struct {
 				PeersEstablished int `json:"peers-established"`
 				Peers            []struct {
@@ -96,8 +106,14 @@ func (c *mcpClient) waitPeers(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		result, err := c.execute("show bgp peer")
-		if err == nil && !strings.Contains(result, `"peers":[]`) && strings.Contains(result, `"peers":[`) {
-			return nil
+		if err == nil {
+			var peers []json.RawMessage
+			if json.Unmarshal([]byte(result), &peers) == nil && len(peers) > 0 {
+				return nil
+			}
+			if !strings.Contains(result, `"peers":[]`) && strings.Contains(result, `"peers":[`) {
+				return nil
+			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
