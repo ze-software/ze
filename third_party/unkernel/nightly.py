@@ -108,7 +108,10 @@ NIGHTLY_STYLE = """
 .nightly-hero p { margin: 0.6rem 0 0; color: var(--muted); }
 .nightly-mascot { flex: 0 0 auto; width: clamp(4rem, 10vw, 6.5rem); height: auto; filter: drop-shadow(0 0.4rem 0.6rem var(--shadow)); }
 .nightly-crumbs { font-size: var(--type-small); }
+.nightly-page a.button { text-decoration: none; }
 .nightly-page code { overflow-wrap: anywhere; }
+.nightly-page > .nightly-downloads { max-width: none !important; }
+.nightly-page > .nightly-table { max-width: none !important; }
 .nightly-downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--space-4); margin: 1.2rem 0 2rem; }
 .nightly-download { padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card-surface); box-shadow: var(--shadow-lifted); }
 .nightly-download h3 { margin: 0 0 0.3rem; }
@@ -119,6 +122,10 @@ NIGHTLY_STYLE = """
 .nightly-facts dd { margin: 0; overflow-wrap: anywhere; }
 .nightly-download .nightly-facts { margin: 0; font-size: var(--type-small); }
 .nightly-table { overflow-x: auto; }
+.nightly-page .nightly-table th:first-child { position: static; background: var(--bg-soft); color: var(--text); }
+.nightly-page .nightly-table td:first-child { position: static; background: var(--panel); }
+.nightly-nowrap { white-space: nowrap; }
+.nightly-page code.nightly-hash { display: inline-block; max-width: 100%; padding: 0; background: transparent; word-break: break-all; }
 .nightly-note { padding: 0.9rem 1.1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--brand-surface); }
 @media (max-width: 600px) { .nightly-hero { flex-direction: column; align-items: flex-start; } }
 """
@@ -165,6 +172,7 @@ LAB_QUICKSTART = {"Ze1": "examples/quickstart/r1.conf", "Ze2": "examples/quickst
 # identity, holding the emulator SDK and the image built with it.
 ROUTER_LAB_PROJECT = "router-lab"
 BUILD_DIRECTORY_DIGITS = 12
+SHORT_COMMIT_DIGITS = 10
 IMAGE_BYTES_MAX = 100 * 1024 * 1024
 
 # What a lab build directory holds, as build.sh and build-image.sh write it,
@@ -389,8 +397,10 @@ def files_table(files, purposes=None):
         name = html.escape(entry["name"])
         purpose = f"<td>{html.escape(purposes.get(entry['name'], ''))}</td>" if purposes else ""
         rows.append(
-            f'<tr><td><a href="{name}">{name}</a></td>{purpose}<td>{megabytes(entry["bytes"])}</td>'
-            f'<td>{entry["bytes"]}</td><td><code>{html.escape(entry["sha256"])}</code></td></tr>\n'
+            f'<tr><td class="nightly-nowrap"><a href="{name}">{name}</a></td>{purpose}'
+            f'<td class="nightly-nowrap">{megabytes(entry["bytes"])}</td>'
+            f'<td class="nightly-nowrap">{entry["bytes"]}</td>'
+            f'<td><code class="nightly-hash">{html.escape(entry["sha256"])}</code></td></tr>\n'
         )
     return (
         f'<div class="nightly-table">\n<table>\n<thead><tr><th>File</th>{head}<th>Size</th><th>Bytes</th><th>SHA-256</th></tr></thead>\n<tbody>\n'
@@ -401,7 +411,28 @@ def files_table(files, purposes=None):
 
 def commit_link(commit):
     escaped = html.escape(commit)
-    return f'<a href="{REPOSITORY_URL}/commit/{escaped}"><code>{escaped}</code></a>'
+    short = html.escape(commit[:SHORT_COMMIT_DIGITS])
+    return f'<a href="{REPOSITORY_URL}/commit/{escaped}" title="{escaped}"><code>{short}</code></a>'
+
+
+def day_version(build_date):
+    """Derive a nightly-YY.WW.D display version from an RFC 3339 UTC build date."""
+    try:
+        day = datetime.datetime.strptime(build_date[:10], "%Y-%m-%d").date()
+    except ValueError:
+        refuse(
+            f"Build date {build_date!r} does not start with a YYYY-MM-DD date.",
+            "The router lab's display version is nightly-YY.WW.D from its UTC build date.",
+            f"Publish the router lab again: python3 {SCRIPT} publish-router-lab <lab build> <site>",
+        )
+    return f"nightly-{build_day(day)}"
+
+
+def project_display_version(project, version, build_date):
+    """Human-readable version for HTML pages; build.json and index.json keep the raw value."""
+    if project == ROUTER_LAB_PROJECT and HEX64.match(version):
+        return day_version(build_date)
+    return version
 
 
 # ---------------------------------------------------------------------------
@@ -858,25 +889,37 @@ ZE_PLATFORMS = {
 }
 
 
-def ze_index(build):
-    files = build["files"]
-    sizes = {entry["name"]: entry for entry in files}
-    downloads = []
-    installs = []
+def ze_download_cards(files, prefix=""):
+    """Side-by-side download cards for every Ze archive in ZE_ARCHIVES."""
+    sizes = {entry["name"]: entry for entry in files if isinstance(entry, dict) and isinstance(entry.get("name"), str)}
+    cards = []
     for arch, name in ZE_ARCHIVES:
         platform, processors = ZE_PLATFORMS[arch]
-        entry = sizes[name]
-        downloads.append(
+        entry = sizes.get(name)
+        facts = ""
+        if entry is not None:
+            facts = (
+                '<dl class="nightly-facts">\n'
+                f"<dt>Size</dt><dd>{megabytes(entry['bytes'])} ({entry['bytes']:,} bytes)</dd>\n"
+                f'<dt>SHA-256</dt><dd><code class="nightly-hash">{html.escape(entry["sha256"])}</code></dd>\n'
+                "</dl>\n"
+            )
+        cards.append(
             f'<article class="nightly-download" id="download-{arch}">\n'
             f"<h3>{html.escape(platform)}</h3>\n"
             f"<p>{html.escape(processors)}</p>\n"
-            f'<a class="button primary" href="{name}" download>Download {name}</a>\n'
-            '<dl class="nightly-facts">\n'
-            f"<dt>Size</dt><dd>{megabytes(entry['bytes'])} ({entry['bytes']:,} bytes)</dd>\n"
-            f"<dt>SHA-256</dt><dd><code>{html.escape(entry['sha256'])}</code></dd>\n"
-            "</dl>\n"
+            f'<a class="button primary" href="{prefix}{name}" download>Download {name}</a>\n'
+            f"{facts}"
             "</article>\n"
         )
+    return '<div class="nightly-downloads">\n' + "".join(cards) + "</div>\n"
+
+
+def ze_index(build):
+    files = build["files"]
+    installs = []
+    for arch, name in ZE_ARCHIVES:
+        platform, _ = ZE_PLATFORMS[arch]
         installs.append(
             f"<h3>{html.escape(platform)}</h3>\n"
             "<pre><code>"
@@ -913,10 +956,8 @@ def ze_index(build):
         f"<p>Ze runs on Linux, and these {len(ZE_ARCHIVES)} archives are its only builds. Choose the one for the"
         " machine Ze will run on, which need not be the computer you are reading this on: from a Mac or a desktop,"
         " download the build of your Linux server and copy it there.</p>\n"
-        '<div class="nightly-downloads">\n'
-        + "".join(downloads)
-        + "</div>\n"
-        '<h2 id="verify-and-install">Verify and install</h2>\n'
+        + ze_download_cards(files)
+        + '<h2 id="verify-and-install">Verify and install</h2>\n'
         f'<p>On the Linux machine, put <a href="{CHECKSUMS}">{CHECKSUMS}</a> beside the archive, check the archive'
         " against it, then unpack and install it. Each archive holds <code>ze</code>, its licence and a README with"
         " the installation steps. Review the initial configuration and set up authentication before you open"
@@ -1156,7 +1197,8 @@ def router_lab_index(build):
         "Ze router lab build",
         hero,
         '<dl class="nightly-facts">\n'
-        f"<dt>Lab build identity</dt><dd><code>{html.escape(build['version'])}</code></dd>\n"
+        f"<dt>Version</dt><dd><code>{html.escape(day_version(build['build-date']))}</code></dd>\n"
+        f'<dt>Lab build identity</dt><dd><code class="nightly-hash">{html.escape(build["version"])}</code></dd>\n'
         f"<dt>Build directory</dt><dd><code>{directory}/</code></dd>\n"
         f"<dt>Commit</dt><dd>{commit_link(build['commit'])}</dd>\n"
         f"<dt>Build date</dt><dd>{html.escape(build['build-date'])}</dd>\n"
@@ -1345,6 +1387,7 @@ def carry_forward(project, site, base=DEFAULT_BASE_URL):
 def site_index(site):
     site = os.path.abspath(site)
     projects = []
+    ze_build = None
     for name in sorted(os.listdir(site)) if os.path.isdir(site) else ():
         if name.startswith(".") or not os.path.isdir(os.path.join(site, name)):
             continue
@@ -1371,6 +1414,8 @@ def site_index(site):
                     "The site index shows each project's version, commit and build date.",
                     f"Publish or carry the project into {site} again: python3 {SCRIPT} carry-forward {name} {site}",
                 )
+        if name == ZE_PROJECT:
+            ze_build = build
         projects.append({
             "project": name,
             "version": build["version"],
@@ -1384,17 +1429,24 @@ def site_index(site):
             "The site index lists the projects of one deployment, so it is written after every project.",
             f"Publish or carry each project into {site} first: python3 {SCRIPT} carry-forward ze {site}",
         )
-    rows = "".join(
-        f'<tr><td><a href="{html.escape(entry["link"])}">{html.escape(entry["project"])}</a></td>'
-        f'<td><code>{html.escape(entry["version"])}</code></td><td>{commit_link(entry["commit"])}</td>'
-        f'<td>{html.escape(entry["build-date"])}</td></tr>\n'
-        for entry in projects
-    )
+    rows = []
+    for entry in projects:
+        shown_version = project_display_version(entry["project"], entry["version"], entry["build-date"])
+        version_title = f' title="Lab build identity: {html.escape(entry["version"])}"' if shown_version != entry["version"] else ""
+        rows.append(
+            f'<tr><td class="nightly-nowrap"><a href="{html.escape(entry["link"])}">{html.escape(entry["project"])}</a></td>'
+            f'<td class="nightly-nowrap"><code{version_title}>{html.escape(shown_version)}</code></td>'
+            f'<td class="nightly-nowrap">{commit_link(entry["commit"])}</td>'
+            f'<td class="nightly-nowrap">{html.escape(entry["build-date"])}</td></tr>\n'
+        )
     download = (
-        f'<p><a class="button primary" href="{ZE_PROJECT}/#download">Download Ze for Linux</a></p>\n'
-        f"<p>The <code>{ZE_PROJECT}</code> page offers Ze for every platform it is built for, whatever computer"
-        " you browse from, with the commands that verify and install it.</p>\n"
-        if any(entry["project"] == ZE_PROJECT for entry in projects)
+        f'<h2 id="download">Download Ze {html.escape(ze_build["version"])}</h2>\n'
+        "<p>Ze runs on Linux, cross-compiled for x86-64 (<code>amd64</code>) and 64-bit ARM (<code>arm64</code>)."
+        " Choose the archive for the machine Ze will run on. See the"
+        f' <a href="{ZE_PROJECT}/#verify-and-install">verify and install steps</a> and'
+        f' <a href="{ZE_PROJECT}/{CHECKSUMS}">{CHECKSUMS}</a> on the <a href="{ZE_PROJECT}/">Ze nightly page</a>.</p>\n'
+        + ze_download_cards(ze_build.get("files") or (), prefix=f"{ZE_PROJECT}/")
+        if ze_build is not None
         else ""
     )
     hero = page_hero(
@@ -1407,7 +1459,7 @@ def site_index(site):
         + "<h2>Projects</h2>\n"
         '<div class="nightly-table">\n'
         "<table>\n<thead><tr><th>Project</th><th>Version</th><th>Commit</th><th>Build date</th></tr></thead>\n<tbody>\n"
-        + rows
+        + "".join(rows)
         + "</tbody>\n</table>\n</div>\n"
         f'<p>The same list is in <a href="{INDEX_JSON}">{INDEX_JSON}</a>.</p>\n'
     )

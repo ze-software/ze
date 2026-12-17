@@ -156,16 +156,15 @@ stripped `ze`'s size),
 `SHA256SUMS` and a page generated from `build.json`. A night whose `main`
 commit is already published builds nothing.
 
-The page names the build by its version, build date and commit, and
-opens with the download: one choice for each Linux build, "Linux x86-64
+The site index and `ze/index.html` both present the two Linux builds directly, "Linux x86-64
 (amd64)" and "Linux 64-bit ARM (arm64)", each a plain link to its archive with
 its size and SHA-256, so a reader on any computer, a Mac included, can fetch
-the build of the Linux machine Ze will run on. It says that Ze runs on Linux
-and that these are its only builds. For each archive it gives the commands
+the build of the Linux machine Ze will run on. `ze/index.html` names the build by its version, build date and 10-character short commit link, says that Ze runs on Linux
+and that these are its only builds, and for each archive gives the commands
 that fetch it with `SHA256SUMS`, check it, unpack it and install it. The
 router lab's archive and configs stay out of that choice: the list of every
-file names them as the router lab's. The page wears the Ze website's design,
-linking the website's stylesheet, fonts, logo and Zeledon mascot, and opens
+file names them as the router lab's. The pages wear the Ze website's design,
+linking the website's stylesheet, fonts, logo and Zeledon mascot, and open
 dark unless the reader chose light with its theme toggle.
 
 It is an unsigned development build, never a release. It creates no GitHub

@@ -350,7 +350,7 @@ directory behind. A command refuses a site that already holds its project.
 
 | Path | Holds |
 |------|-------|
-| `index.html`, `index.json` | One entry per project: version, commit, build date and link, from each project's `build.json` |
+| `index.html`, `index.json` | Direct Linux `amd64` and `arm64` Ze download cards (linking to `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz`, and `ze/#verify-and-install`) plus one Projects row per project from each project's `build.json`; `index.html` shows a day-based `nightly-YY.WW.D` display version for `router-lab` and 10-character short commit links, while `index.json` keeps the raw `build.json` `version` and full 40-character `commit` |
 | `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` | The preview bundle's archives, byte for byte, under fixed names |
 | `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the arm64 archive's members with the same names and in the same order, each byte for byte but `ze`, which is the bundle's checked arm64 binary stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
 | `ze/ze-lab-configs.tar.gz` | The two lab configs, `etc/ze-lab/Ze1/ze.conf` and `etc/ze-lab/Ze2/ze.conf` (mode 600, owner root), for the launcher to unpack at the guest's root |
@@ -501,7 +501,7 @@ the `verify` workflow installs Ubuntu's `llvm` package for them.
 <!-- source: third_party/unkernel/nightly.py -- publish_ze, publish_router_lab, carry_forward, site_index -->
 <!-- source: third_party/unkernel/nightly.py -- find_llvm_strip, strip_lab_binary, check_lab_strip, write_lab_archive -->
 <!-- source: internal/le/site/nightly_publish_test.go -- TestNightlySiteLayout, TestNightlyZeRefusesWithoutStrip, TestNightlyZeRefusesAnAlteredStrip, TestNightlyRouterLabLayout, TestNightlyRouterLabRefusesMismatch -->
-<!-- source: third_party/unkernel/nightly.py -- page, page_hero, megabytes, ze_index, ZE_PLATFORMS -->
+<!-- source: third_party/unkernel/nightly.py -- page, page_hero, megabytes, commit_link, day_version, project_display_version, ze_download_cards, ze_index, ZE_PLATFORMS -->
 <!-- source: internal/le/site/nightly_pages_test.go -- TestNightlyPagesWearTheWebsite, nightlyCheckWebsiteDesign -->
 
 ## Test the lab end to end
