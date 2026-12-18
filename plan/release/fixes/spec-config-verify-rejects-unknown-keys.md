@@ -63,6 +63,40 @@ sits on the same path: `ParseExaBGPConfig` discards the parser's warnings, so
 the warning that a freeform block holds a nested block whose data may be lost
 never reaches the operator who runs `ze exabgp migrate`.
 
+**ExaBGP neighbor options the migration schema does not declare (added
+2026-12-18).** The schema of `ze exabgp migrate`
+(`internal/exabgp/migration/yang/exabgp.yang`) must hold every neighbor option
+ExaBGP 4.2, 5.0 and 6.0 accept, because a name it lacks is refused as unknown
+although ExaBGP runs the file. A review read the option lists in the ExaBGP
+sources on 2026-12-18 (4.2 and 5.0 `configuration/neighbor/__init__.py`,
+`ParseNeighbor.known`; 6.0 `configuration/grammar/tree/neighbor.py`, `LEAVES`).
+These are missing from the schema:
+
+| ExaBGP option | Releases | Ze setting that does the same |
+|---|---|---|
+| `connect` | all | `connection remote port` |
+| `listen` | all | `connection local port`. ExaBGP binds it on `md5-ip` and accepts only on `local-address`, so it works only when the two are one address |
+| `outgoing-ttl` | all | `connection ttl set` |
+| `incoming-ttl` | all | `connection ttl min`. 5.0 and 6.0 also send TTL 255 when no `outgoing-ttl` is stated, so `ttl set 255` is written with it |
+| `md5-base64` | all | none: the migration decodes the key, and refuses one that is not text |
+| `peer-address` | all | `connection remote ip`, in place of the name of the block |
+| `role` | 6.0 | the `role` container of the peer |
+| `rate-limit`, `adj-rib-in`, `adj-rib-out` | all | to be designed: what each does in ExaBGP is read first |
+| `source-interface` | 5.0, 6.0 | to be designed |
+| `confederation`, `flow-validation`, `route-target-filter` | 6.0 | to be designed |
+| `tcp-ao` | 6.0 | none until `plan/post-release/features/spec-tcp-ao-rfc5925.md` |
+
+Three smaller differences of the same kind:
+
+- `ttl-security` is declared and is an option of none of the three releases,
+  which spell it `outgoing-ttl` and `incoming-ttl`. It leaves the schema and
+  the translator.
+- ExaBGP reads `enabled` and `disabled` as booleans, and a bare `passive;` as
+  true. The migration refuses both.
+- A neighbor with no `local-address` (5.0 and 6.0 read it as `auto`; 4.2
+  refuses the file) migrates to a peer with no local ip, which Ze refuses with
+  "local ip is required". The migration writes `connection local ip auto`.
+
 ## Disposition
 
 | Field | Value |
@@ -303,6 +337,7 @@ Four rows say something about this change: the door's rule on messages, the door
 | AC-8 | The source tree after the change | The block reader, `Validator.ValidateContainer` and the two functions only it reached are gone with their tests, and the scoped tests of `internal/component/config` and `internal/component/config/yang` pass. Permitted survivor: every validator entry point a production caller reaches. |
 | AC-9 | A reader of `walkTree` and of the claim gate's package comment | Each comment names the parser as the place an unknown key is refused, and `walkTree`'s says why the walk skips a key its module does not declare. Neither names a function that no longer exists. |
 | AC-10 | `docs/architecture/config/syntax.md`, "Unknown keys"; `docs/exabgp/exabgp-migration.md`, "Config Migration"; `docs/architecture/config/yang-config-design.md` | The first states the rule for flex and inline-list nodes; the second states that an unknown field is refused at the parse and that parser warnings are printed; the third no longer points at a config reader. |
+| AC-11 | An ExaBGP 4.2, 5.0 or 6.0 config using a neighbor option from the table in the Task | An option with a Ze setting migrates to that setting, and `ze config validate` accepts the result. An option Ze cannot reproduce is refused by name, saying that ExaBGP has it and Ze does not, and what to do; it is never called an unknown field. A value that asks for nothing (`rate-limit 0`) is accepted. A neighbor with no `local-address` migrates with `connection local ip auto`. Permitted survivor: a name no ExaBGP release has is refused as unknown, with the closest key. |
 
 ## 🧪 TDD Test Plan
 
@@ -319,6 +354,7 @@ Four rows say something about this change: the door's rule on messages, the door
 | `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` (`internal/exabgp/migration`) | AC-2 through the migration schema | |
 | `TestMigrateNamedVPLSBlockKeepsEveryField` (`internal/exabgp/migration`) | The survivor of AC-1: each field of the named block of `test/exabgp-compat/etc/conf-l2vpn.conf` is in the migrated text | |
 | `TestMigrationConfigBytesPrintsParserWarnings` (`internal/plugins/exabgp`) | AC-7. Red today | |
+| `TestMigrateEveryNeighborOption` (`internal/exabgp/migration`) | AC-11, one row per option of the table in the Task: the migrated setting, or the refusal that names the option. Red today: each option the schema lacks is called an unknown field | |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
@@ -328,13 +364,13 @@ Four rows say something about this change: the door's rule on messages, the door
 ## Subsystems changed
 - `internal/component/config` - the named flex block and the one-line inline-list entry refuse an undeclared name; the flex and inline-list refusals carry the closest key; the block reader and its tests are removed.
 - `internal/component/config/yang` - the validator entry point only the block reader used is removed; the walk's comment names its guard.
-- `internal/exabgp/migration` - the parse answers the parser's warnings; the migration schema gains any node R-1 finds; tests.
+- `internal/exabgp/migration` - the parse answers the parser's warnings; the migration schema gains any node R-1 finds; the migration schema declares every neighbor option of ExaBGP 4.2, 5.0 and 6.0, and the translator converts it or refuses it by name; tests.
 - `internal/plugins/exabgp` - the migration command prints the parser's warnings.
 - `internal/le/config/claims` - the package comment only.
 - `test/parse` - the functional test.
 
 ### Integration Checklist
-- [ ] YANG schema: N-A, no Ze node is added; the migration schema gains a node only under R-1. CLI grammar: N-A, no command or flag changes. Runtime dependency and its check: N-A, none is added and no new log line; the refusals are parse errors on paths that already report. Functional test: `cli-exabgp-migrate-unknown-field-refused`.
+- [ ] YANG schema: N-A, no Ze node is added; the migration schema gains a node only under R-1 and AC-11. CLI grammar: N-A, no command or flag changes. Runtime dependency and its check: N-A, none is added and no new log line; the refusals are parse errors on paths that already report. Functional test: `cli-exabgp-migrate-unknown-field-refused`.
 
 ### Documentation Update Checklist
 - [ ] `docs/architecture/config/syntax.md`, "Unknown keys": add the flex and inline-list forms. `docs/exabgp/exabgp-migration.md`, "Config Migration": the parse refuses an unknown field, and parser warnings are printed. `docs/architecture/config/yang-config-design.md`: the opening note that points at a config reader. Each in the phase that changes the code. `./le spec citation anchors spec plan/release/fixes/spec-config-verify-rejects-unknown-keys.md` names the anchored claims, the removed reader's included.
