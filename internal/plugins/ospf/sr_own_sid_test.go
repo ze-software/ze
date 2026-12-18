@@ -77,7 +77,7 @@ func ownSIDEngineV4(t *testing.T, bus *srCaptureBus, peerStubs ...packet.RouterL
 
 	toPeer := packet.RouterLink{Type: packet.RouterLinkTypeP2P, LinkID: types.LinkStateID(ownSIDPeer), LinkData: [4]byte{10, 0, 0, 1}, Metric: 10}
 	toSelf := packet.RouterLink{Type: packet.RouterLinkTypeP2P, LinkID: types.LinkStateID(ownSIDSelf), LinkData: [4]byte{10, 0, 0, 2}, Metric: 10}
-	if !e.lsdb.Install(types.BackboneArea, bgplsReachabilityRouter(ownSIDSelf, toPeer, ownSIDHostStub(10, 255, 255, 2))) {
+	if !e.lsdb.Install(types.BackboneArea, bgplsReachabilityRouter(ownSIDSelf, toPeer, ownSIDHostStub([4]byte{10, 255, 255, 2}))) {
 		t.Fatal("install this router's Router-LSA")
 	}
 	if !e.lsdb.Install(types.BackboneArea, bgplsReachabilityRouter(ownSIDPeer, append([]packet.RouterLink{toSelf}, peerStubs...)...)) {
@@ -90,8 +90,8 @@ func ownSIDEngineV4(t *testing.T, bus *srCaptureBus, peerStubs ...packet.RouterL
 	return e
 }
 
-func ownSIDHostStub(a, b, c, d byte) packet.RouterLink {
-	return packet.RouterLink{Type: packet.RouterLinkTypeStub, LinkID: types.LinkStateID{a, b, c, d}, LinkData: [4]byte{255, 255, 255, 255}}
+func ownSIDHostStub(host [4]byte) packet.RouterLink {
+	return packet.RouterLink{Type: packet.RouterLinkTypeStub, LinkID: types.LinkStateID(host), LinkData: [4]byte{255, 255, 255, 255}}
 }
 
 // ownSIDPeerBinds makes the peer advertise a no-PHP Prefix-SID for one host prefix.
@@ -251,7 +251,7 @@ func TestSROwnPrefixSIDWithdrawn(t *testing.T) {
 func TestSROwnPrefixSIDAnycast(t *testing.T) {
 	fec := netip.MustParsePrefix("10.255.255.2/32")
 	bus := &srCaptureBus{}
-	e := ownSIDEngineV4(t, bus, ownSIDHostStub(10, 255, 255, 2))
+	e := ownSIDEngineV4(t, bus, ownSIDHostStub([4]byte{10, 255, 255, 2}))
 	ownSIDPeerBinds(t, e, [4]byte{10, 255, 255, 2}, 200)
 	srWire.set(ownSIDSelf, ownSIDConfig(sr.PrefixSIDConfig{Prefix: fec, Index: 200, NoPHP: true}))
 
@@ -284,7 +284,7 @@ func TestSROwnPrefixSIDAnycast(t *testing.T) {
 // and its SID; this router's config names the same prefix and index.
 func TestSROwnPrefixSIDOnlyForAdvertisedPrefix(t *testing.T) {
 	bus := &srCaptureBus{}
-	e := ownSIDEngineV4(t, bus, ownSIDHostStub(10, 9, 9, 9))
+	e := ownSIDEngineV4(t, bus, ownSIDHostStub([4]byte{10, 9, 9, 9}))
 	ownSIDPeerBinds(t, e, [4]byte{10, 9, 9, 9}, 9)
 	srWire.set(ownSIDSelf, ownSIDConfig(sr.PrefixSIDConfig{Prefix: netip.MustParsePrefix("10.9.9.9/32"), Index: 9, NoPHP: true}))
 

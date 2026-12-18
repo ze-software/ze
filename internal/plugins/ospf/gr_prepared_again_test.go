@@ -39,8 +39,8 @@ var grFamilyCases = []struct {
 }{{"v2", false}, {"v3", true}}
 
 // requirePreparedUntil fails unless e keeps its forwarding table for a restart whose saved fact
-// and shown state both end at end and carry reason.
-func requirePreparedUntil(t *testing.T, e *engine, end time.Time, reason uint8) {
+// and shown state both end at end and carry the reason every caller prepares with, grReasonReload.
+func requirePreparedUntil(t *testing.T, e *engine, end time.Time) {
 	t.Helper()
 	if !e.gr.suppressInstall() {
 		t.Fatal("the engine does not keep its forwarding table")
@@ -52,11 +52,11 @@ func requirePreparedUntil(t *testing.T, e *engine, end time.Time, reason uint8) 
 	if !fact.Restarting {
 		t.Fatal("no restart fact is in force, so the next start would be cold")
 	}
-	if fact.GraceEndUnix != end.Unix() || fact.Reason != reason {
-		t.Fatalf("restart fact ends at %d with reason %d, want %d and %d", fact.GraceEndUnix, fact.Reason, end.Unix(), reason)
+	if fact.GraceEndUnix != end.Unix() || fact.Reason != grReasonReload {
+		t.Fatalf("restart fact ends at %d with reason %d, want %d and %d", fact.GraceEndUnix, fact.Reason, end.Unix(), grReasonReload)
 	}
-	if snap := e.grSnapshot(); snap.GraceEndUnix != end.Unix() || snap.Reason != reason {
-		t.Fatalf("shown state = %+v, want the end %d and reason %d", snap, end.Unix(), reason)
+	if snap := e.grSnapshot(); snap.GraceEndUnix != end.Unix() || snap.Reason != grReasonReload {
+		t.Fatalf("shown state = %+v, want the end %d and reason %d", snap, end.Unix(), grReasonReload)
 	}
 }
 
@@ -91,9 +91,9 @@ func TestSecondPreparationRestartsTheGracePeriod(t *testing.T) {
 				t.Fatalf("second Grace-LSA sequence = %v, want %v", got, want)
 			}
 			end := now.Add(120 * time.Second)
-			requirePreparedUntil(t, e, end, grReasonReload)
+			requirePreparedUntil(t, e, end)
 			timers.fire(t, 0)
-			requirePreparedUntil(t, e, end, grReasonReload)
+			requirePreparedUntil(t, e, end)
 			timers.fire(t, 1)
 			requireNoGracefulState(t, e)
 		})
@@ -184,7 +184,7 @@ func TestSecondPreparationWithinMinLSIntervalKeepsTheGraceEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("second prepareRestart: %v", err)
 			}
-			requirePreparedUntil(t, e, end, grReasonReload)
+			requirePreparedUntil(t, e, end)
 			if len(results) != 1 || results[0].Installed || !results[0].Held {
 				t.Fatalf("second preparation = %+v, want the Grace-LSA of the first held", results)
 			}
@@ -270,7 +270,7 @@ func TestSecondPreparationIsWholeForWhatEndsTheFirst(t *testing.T) {
 			if !kept {
 				t.Fatal("the forwarding table was released in the middle of the second preparation")
 			}
-			requirePreparedUntil(t, e, now.Add(120*time.Second), grReasonReload)
+			requirePreparedUntil(t, e, now.Add(120*time.Second))
 		})
 	}
 }
@@ -305,7 +305,7 @@ func TestRefusedPreparationKeepsTheOneInForce(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("second prepareRestart = %v, want %v", err, tc.want)
 			}
-			requirePreparedUntil(t, e, end, grReasonReload)
+			requirePreparedUntil(t, e, end)
 		})
 	}
 }

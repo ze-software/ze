@@ -356,7 +356,7 @@ func (e *engine) srAdjNeighborLost(snap ospfneighbor.Snapshot) {
 		return
 	}
 	// The stop closes every interface, which takes each neighbor out of Full. The neighbors
-	// keep this router's LSAs across the restart, so labelled packets still arrive.
+	// keep this router's LSAs across the restart, so labeled packets still arrive.
 	//
 	// RFC 3623 Section 2.1: "Router X must ensure that its forwarding table(s) is/are
 	// up-to-date and will remain in place across the restart."

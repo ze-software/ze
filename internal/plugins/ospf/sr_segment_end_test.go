@@ -47,7 +47,7 @@ func segmentEndABR(t *testing.T, e *engine, ranges ...ospfspf.AreaRange) {
 	if !e.lsdb.Install(area, bgplsReachabilityRouter(ownSIDSelf, toFar)) {
 		t.Fatal("install this router's Router-LSA in area 0.0.0.1")
 	}
-	if !e.lsdb.Install(area, bgplsReachabilityRouter(segmentEndFar, toSelf, ownSIDHostStub(10, 9, 9, 9))) {
+	if !e.lsdb.Install(area, bgplsReachabilityRouter(segmentEndFar, toSelf, ownSIDHostStub([4]byte{10, 9, 9, 9}))) {
 		t.Fatal("install the far router's Router-LSA")
 	}
 	opaque := func(opaqueType uint8, body []byte) {
@@ -116,7 +116,7 @@ func TestSROwnPrefixSIDOfATranslatedPrefix(t *testing.T) {
 	prefix := netip.PrefixFrom(netip.AddrFrom4(host), 32)
 	start := func(t *testing.T, translated bool) *srFIB {
 		t.Helper()
-		e := ownSIDEngineV4(t, &srCaptureBus{}, ownSIDHostStub(10, 8, 8, 8))
+		e := ownSIDEngineV4(t, &srCaptureBus{}, ownSIDHostStub([4]byte{10, 8, 8, 8}))
 		ownSIDPeerBinds(t, e, host, 8)
 		_, stored, err := e.lsdb.OriginateExternal(ownSIDSelf, host, [4]byte{255, 255, 255, 255}, types.OptionE, true, 20, [4]byte{10, 0, 0, 2}, 0)
 		if err != nil || !stored {
@@ -158,7 +158,7 @@ func TestSROwnPrefixSIDNeedsItsCarrier(t *testing.T) {
 		{"extended-prefix false", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := ownSIDEngineV4(t, &srCaptureBus{}, ownSIDHostStub(10, 255, 255, 2))
+			e := ownSIDEngineV4(t, &srCaptureBus{}, ownSIDHostStub([4]byte{10, 255, 255, 2}))
 			ownSIDPeerBinds(t, e, [4]byte{10, 255, 255, 2}, 200)
 			e.mu.Lock()
 			e.cfg.Opaque, e.cfg.ExtendedPrefix = tc.opaque, tc.extendedPrefix
