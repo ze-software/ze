@@ -28,9 +28,9 @@ import (
 // hook, so a rule that would have dropped, stolen or rewritten that ESP never sees
 // it. espFormFirewallBlocks reads the KERNEL ruleset, Ze's tables and foreign ones
 // alike, and answers whether any base chain bare IPv4 ESP crosses before local
-// delivery could act on it. It reads the kernel because firewall.LastApplied is a
-// package global: a forked IKE engine holds its own empty copy, which would read as
-// "no rule".
+// delivery could act on it. It reads the kernel because firewall.LastApplied holds
+// Ze's own tables only: a rule another program loaded (nft, firewalld) is not in it,
+// and would read as "no rule".
 //
 // The walk is conservative by construction, and it models no register file: four
 // rounds of review each found a register write the model forgot, and every one was

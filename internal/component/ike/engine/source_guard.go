@@ -94,7 +94,8 @@ func (kernelGuard) replaceRoute(route iprule.Route) error { return route.Replace
 func (kernelGuard) deleteRoute(route iprule.Route) error  { return route.Delete() }
 
 // publish registers the guard's tables and reconciles the firewall. The registry is
-// process-local, which holds: the IKE engine is a component and never runs forked.
+// process-local, and the engine runs in the daemon that holds it (RunsInProcessOnly,
+// register.go), so `show firewall` lists the table and a clean stop flushes it.
 func (kernelGuard) publish(tables []firewall.Table) error {
 	if err := firewall.RegisterTables(sourceGuardOwner, tables); err != nil {
 		return err

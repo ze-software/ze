@@ -152,9 +152,9 @@ var natKeepaliveSink atomic.Pointer[NATKeepaliveSink]
 
 // RegisterNATKeepaliveSink records sink as the taker of NAT-T keepalive failure
 // and recovery transitions, and a nil sink removes it. The IKE engine registers
-// it in runEngine so keepalive failures reach the daemon's report bus
-// non-blockingly in both internal and forked plugin modes without coupling
-// transport to sdk or issuequeue. Safe for concurrent use.
+// it in runEngine so keepalive failures reach the daemon's report bus without
+// blocking the sender and without coupling transport to sdk or issuequeue. Safe
+// for concurrent use.
 func RegisterNATKeepaliveSink(sink NATKeepaliveSink) {
 	if sink == nil {
 		natKeepaliveSink.Store(nil)

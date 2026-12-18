@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -379,6 +378,12 @@ func init() {
 		}},
 		Sends:     ikeSends(),
 		RunEngine: runEngine,
+		// The daemon's show and clear commands, the web page and the health check read
+		// the engine's SA table in memory (ActiveTable), the tunnel-source guard fills
+		// the daemon's firewall registry, and the event bus that carries SA events and
+		// routes is set in the daemon only. An engine in a process of its own installs
+		// live tunnels that none of them sees.
+		RunsInProcessOnly: true,
 		// The SAME chain the runtime OnConfigVerify below runs, reached OFFLINE by
 		// ze config validate and by the web and hub commit paths
 		// (config.VerifyPluginConfig, internal/component/config/plugin_verify.go).
@@ -531,13 +536,6 @@ func init() {
 			Check:        checkIPsecEAPTLSIdentity,
 		}},
 	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
-	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: ike: registration failed: " + err.Error())
 	}
@@ -639,8 +637,8 @@ func runEngine(conn net.Conn) int {
 
 		// Start the plugin-owned non-blocking report queue before the engine runs
 		// and stop it AFTER engine shutdown and dataplane close (before p.Close),
-		// so transient events from runtime and shutdown paths drain over p in both
-		// internal and forked plugin modes without blocking hot goroutines.
+		// so transient events from runtime and shutdown paths drain over p without
+		// blocking hot goroutines.
 		issues = issuequeue.Start(p)
 		ikeIssueQueue.Store(issues)
 
@@ -650,8 +648,7 @@ func runEngine(conn net.Conn) int {
 		transport.RegisterNATKeepaliveSink(newNATKeepaliveSink(issues, log))
 
 		// The dual-form receiver's reader stops reach the daemon's report bus through this
-		// plugin's own report-issue request, which crosses the process boundary in-process and
-		// forked alike (espFormReaderStoppedSink).
+		// plugin's own report-issue request (espFormReaderStoppedSink).
 		dataplane.RegisterESPFormReaderStopped(espFormReaderStoppedSink(p, log))
 
 		if reg := registry.GetMetricsRegistry(); reg != nil {
@@ -790,10 +787,10 @@ func runEngine(conn net.Conn) int {
 		return nil
 	})
 
-	// The engine's runtime doctor checks read state that lives in this process (the
+	// The engine's runtime doctor checks read state that lives in the daemon (the
 	// dataplane loaded above and its dual-form receiver), so they are declared in the
-	// Stage 1 registration below and answered here, internal and forked alike
-	// (engineDoctorChecks, doctor_runtime.go).
+	// Stage 1 registration below and answered here: the process an operator's own
+	// `ze doctor` runs in holds none of it (engineDoctorChecks, doctor_runtime.go).
 	p.OnDoctorCheck(state.answerDoctorCheck)
 
 	ctx, cancel := sdk.SignalContext()

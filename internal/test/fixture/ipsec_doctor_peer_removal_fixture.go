@@ -33,8 +33,8 @@ func init() {
 }
 
 // ipsecDoctorPeerRemoval drives the same engine through three applied peer sets.
-// The .ci keeps this observer, the IKE root and any external IKE block identical
-// in all configurations so neither process is replaced between observations.
+// The .ci keeps this observer and the IKE root identical in all configurations, so
+// neither the observer nor the engine is replaced between observations.
 func ipsecDoctorPeerRemoval(ctx context.Context, p *sdk.Plugin) error {
 	if err := ipsecDoctorPeerSnapshot(ctx, p, true); err != nil {
 		return fmt.Errorf("configured idle peer: %w", err)

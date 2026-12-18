@@ -292,6 +292,7 @@ plugin's process:
 | `ipsec-spd-forward-bypass` | `ike` | an installed operator SPD bypass with a port, on a dataplane with a forward lookup (XFRM) whose kernel does not reassemble forwarded fragments first (no capability bit 3, or a receipt Ze could not read), whose local prefix is not one address the host holds now, so forwarded traffic on its ports misses it (RFC 4301 Section 7.4); a commit refuses such an entry and a start installs and logs it. Ze's runtime kernel gathers fragments, so the entry is projected and nothing is reported | `doctor-ipsec-spd-forward-bypass` |
 | `ipsec-ike-socket-bypass` | `ike` | an IKE socket the engine holds whose per-socket IPsec bypass the kernel refused, with the socket and the kernel's answer | `doctor-ipsec-ike-socket-bypass` |
 | `l2tp-shaper-apply` | `l2tp-shaper` | a subscriber session whose rate the traffic backend refused at session-up or at a rate change, with the interface, the cause and `ze show l2tp shaper` as fix; an interface whose original queueing the backend refused to restore after its session ended, with the departed subscriber, the cause and `ze show warnings` as fix (warning) | `doctor-l2tp-shaper-not-applied`, `doctor-l2tp-shaper-not-restored` |
+| `routing-rule-delete` | `routing-table` | a stale or rolled-back standalone kernel fwmark `ip rule` that failed to delete during reconcile, rollback, or shutdown, retained in `pendingDeletes` and retried until a later reconcile deletes it cleanly (warning) | `doctor-routing-rule-delete-failed` |
 
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in
@@ -310,6 +311,8 @@ ownership-restore behavior behind `doctor-fib-vpp-srv6-refused` is in
 <!-- source: internal/component/ike/engine/doctor_source_guard.go -- sourceGuardCheckDecl -->
 <!-- source: internal/component/ike/engine/doctor_ike_socket_bypass.go -- ikeSocketBypassCheckDecl -->
 <!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks -->
+<!-- source: internal/plugins/routingtable/register_doctor_codes.go -- routingRuleDeleteCheckDecl, codeRoutingRuleDeleteFailed -->
+<!-- source: internal/plugins/routingtable/rule_reconcile.go -- routingRuleReconciler.doctorDeleteFindings -->
 
 The `l2tp-shaper` findings are report-bus warnings the running plugin raises, so
 its callback reads them. A
@@ -718,6 +721,24 @@ from the plugin's package, never from the always-on code table, because a
 build can leave the plugin out
 (`docs/architecture/container/runtime.md`, "The kernel requirement").
 <!-- source: internal/plugins/container/kernelcap_linux.go -- containerKernelCapabilities, containerInUse, cpuLimitProbe -->
+
+The kernel firewall backend (`internal/plugins/firewall/nft`) enrols five
+capabilities: `firewall-nftables` (`CONFIG_NF_TABLES`), `firewall-flowtable`
+(`CONFIG_NFT_FLOW_OFFLOAD`), `firewall-tproxy` (`CONFIG_NFT_TPROXY`),
+`firewall-socket` (`CONFIG_NFT_SOCKET`), and `firewall-concat-interval`
+(`CONFIG_NF_TABLES`, module `nf_tables`, codes
+`doctor-firewall-concat-interval-unavailable` and
+`doctor-firewall-concat-interval-unknown`). Upstream Linux >=5.6 compiles
+PIPAPO (`nft_set_pipapo.o`) unconditionally into `nf_tables` with no separate
+Kconfig symbol, so `firewall-concat-interval` runs a behavioral probe over netlink
+that creates and immediately deletes a scratch `family inet` table carrying an
+`ipv4_addr . ipv4_addr` concatenated interval set (`Concatenation: true`,
+`Interval: true`, `Constant: false`), returning `absent` on `EOPNOTSUPP` or
+`ENOENT` and `unknown` on `EPERM` or `EACCES`. It activates whenever the
+configuration declares a `policy address-pair-group` or a firewall term using
+`source-destination-address` on the `kernel` firewall backend.
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallKernelCapabilities, firewallConcatIntervalInUse, firewallConcatIntervalProbe, probeConcatIntervalSet -->
+<!-- source: internal/plugins/firewall/nft/register_doctor_codes.go -- codeFirewallConcatIntervalUnavailable, codeFirewallConcatIntervalUnknown -->
 
 None of these needs a privilege except the xfrm interface probe. rtnetlink
 answers `ENODEV` to a request without `NLM_F_CREATE` before it looks at the
@@ -1162,9 +1183,8 @@ None of these checks probes the host: the TUN device outcome is recorded by the 
 the fast path's readiness is likewise recorded at apply (`recordESPFormFastPath`)
 so an idle receiver still reports a missing capability or absent TCX support.
 `ipsec-application-override` is also a runtime check in `engineDoctorChecks`,
-so `show doctor` reaches the engine's recorded override state and refusal in
-internal and forked modes alike, while an offline local run never reads empty
-engine state as healthy.
+so `show doctor` reaches the engine's recorded override state and refusal,
+while an offline local run never reads empty engine state as healthy.
 When the daemon checks its own configuration, its listener probe ignores
 address-in-use errors. A second bind fails on a port the daemon already serves.
 The serving component reports its own bind failures. An offline run or a check

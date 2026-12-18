@@ -29,15 +29,12 @@ func init() {
 // ruleset. The hold turns the fast path off before the commit, and it is turned
 // back on only by an evaluation that started after the release.
 //
-// The forked-engine limit: the observer acts only in the process that holds the
-// dataplane, which is the one runEngine loaded it in (dataplane.Load). With the
-// engine forked (ze plugin ike, internal/component/plugin/cli), this init runs in
-// the daemon too, the same binary, but there dataplane.Get() answers nil, or,
+// The daemon makes every firewall commit, and the engine that loads the
+// dataplane runs inside it (RunsInProcessOnly, register.go), so the hold covers
+// the commits of every table owner: the operator's firewall, the tunnel-source
+// guard and the rest. With no engine running, dataplane.Get() answers nil, or,
 // when OSPF loaded the XFRM backend for RFC 4552, a backend with no dual-form
-// receiver, whose release is a no-op: the daemon's reconciles, the operator's
-// firewall and every other owner's, take no hold. Only the monitor then covers
-// them, with the window it carries. In the forked process the hold covers only
-// the reconciles that process commits itself (the tunnel-source guard).
+// receiver, whose release is a no-op: no fast path runs that needs holding off.
 //
 // It never calls into the firewall package: it runs inside reconcileMu, and a
 // call back would deadlock (firewall.CommitObserver).

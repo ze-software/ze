@@ -31,7 +31,7 @@ Owns Ze's native IKEv2/IPsec subsystem: typed IPsec configuration model and YANG
 | `cmd` | Operational command handlers (`show vpn ipsec`, `clear vpn ipsec`, monitor, and fleet metrics) |
 | `crypto` | Pure-Go IKEv2 cryptographic transforms, DH groups, PRF/key derivation, and proposal negotiation (ungated) |
 | `dataplane` | Child SA and security policy installation abstraction with Linux XFRM and `ze_vpp` backends (ungated) |
-| `engine` | IKEv2 initiator/responder FSM, SA lifecycle, rekey, DPD, EAP, config apply, redistribution, and doctor checks |
+| `engine` | IKEv2 initiator/responder FSM, SA lifecycle, rekey, DPD, EAP, config apply, redistribution, and doctor checks. Runs inside the daemon only (`RunsInProcessOnly`) |
 | `ipsec` | Typed IPsec configuration model, parser, and cross-validation against PKI and interfaces |
 | `ipsec/yang` | Embeds and registers the IPsec configuration YANG schema module |
 | `transport` | IKE UDP socket transport on ports 500/4500 with NAT-T encapsulation and keepalives |

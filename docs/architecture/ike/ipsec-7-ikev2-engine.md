@@ -14,13 +14,60 @@ those answers unknown rather than drift.
 <!-- source: internal/component/ike/engine/reconcile.go -- PeerSession, reconcilePeers, startPeerSession -->
 <!-- source: internal/component/ike/engine/register.go -- runEngine, dispatchInbound, newInboundRateLimiter -->
 
-`ze plugin ike` uses the shared plugin CLI to connect to the hub through TLS
-and enter the registered IKE engine. `--log-level` selects the engine's plugin
-logger. The shared CLI answers `--features` before it connects to the hub.
-Declaration queries return from the plugin dispatcher without starting the engine.
-<!-- source: internal/component/ike/engine/register.go -- init -->
-<!-- source: internal/component/plugin/cli/cli.go -- BaseConfig, RunPlugin, connFromEnv -->
-<!-- source: internal/component/plugin/cli/main.go -- Run -->
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The IPsec engine (the `ike` plugin) runs inside the daemon only, for now, and a process of its own (`external { run "ze plugin ike"; }`) is refused. The main session recommended it and Thomas answered yes. The reason: an engine in a separate process installs live tunnels that show, clear, the health check and redistribution do not see. | Running the engine in a process of its own, or giving the `ike` registration a CLI handler that starts the engine, while those four depend on state that only the daemon holds | plan/post-release/engineering/spec-system-plugins-in-process-only.md | 2026-12-18 |
+
+## The engine runs inside the daemon only
+
+The `ike` registration declares `RunsInProcessOnly` and holds no CLI handler
+([registration fields](../plugin/plugin-system.md#registration-fields)):
+
+| The operator writes | What Ze does |
+|---------------------|--------------|
+| `bus { endpoint ike { internal ike; process separate; } }` | `ze config validate` and a commit refuse it, with the endpoint to write |
+| `external { run "ze plugin ike"; }` | `ze doctor` reports `doctor-plugin-external-unsupported`. The process exits 1, and the daemon log carries the problem, the reason and the `internal` endpoint to write |
+
+The daemon reaches the engine through memory that both must share:
+
+- `show vpn ipsec`, `clear vpn ipsec sa`, the web page and the `ipsec` health
+  check read the engine's SA table and peer map (`ActiveTable`, `ActivePeers`).
+- The SA events, the redistributed tunnel routes and the interface plugin's
+  address events cross the event bus, which is set in the daemon only
+  (`ConfigureEventBus`).
+- The tunnel-source guard fills the daemon's firewall table registry, so
+  `show firewall` lists its table and a clean stop removes it.
+- The firewall commit observer holds the ESP form fast path off for every commit
+  the daemon makes, because the dataplane it asks is loaded in the same process.
+
+Two things the engine does follow from its place as a plugin rather than from a
+second process. Its dataplane and its transport hold no route to the report bus,
+so each hands its failures to a sink the engine registers, which sends them
+through the plugin's own `report-issue` request. Its runtime doctor checks are
+declared at Stage 1 and answered by the running engine, because the process an
+operator's own `ze doctor` runs in holds none of the state they read.
+
+<!-- source: internal/component/ike/engine/register.go -- init, ActiveTable, runEngine -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- show vpn ipsec, read from ActiveTable -->
+<!-- source: internal/component/ike/cmd/ipsec.go -- clear vpn ipsec sa -->
+<!-- source: internal/component/ike/engine/health.go -- checkIPsecHealth -->
+<!-- source: internal/component/ike/engine/source_guard.go -- kernelGuard.publish -->
+<!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
+<!-- source: internal/component/ike/dataplane/espform_state.go -- RegisterESPFormReaderStopped, RegisterXFRMRollbackFailed -->
+<!-- source: internal/component/ike/dataplane/espform_firewall_linux.go -- espFormFirewallBlocks, the kernel ruleset read -->
+<!-- source: internal/component/ike/transport/keepalive.go -- RegisterNATKeepaliveSink -->
+<!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks, answerDoctorCheck -->
+<!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormFastPathCheckDecl -->
+<!-- source: internal/component/ike/engine/doctor_application_override.go -- applicationOverrideCheckDecl -->
+<!-- source: internal/component/ike/engine/register_esp_form_offload_linux.go -- init, the ipsec-esp-form-offload check -->
+<!-- source: internal/component/plugin/inprocess.go -- ConfigureEventBus -->
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig -->
+<!-- source: internal/component/plugin/doctor/check_external.go -- checkExternalInProcess -->
+<!-- source: test/ipsec/ipsec-engine-own-process-refused.ci -- both refusals, as an operator reads them -->
+<!-- test: internal/component/ike/engine/cli_entrypoint_test.go TestIKERunsInProcessOnly -->
 
 ## Decisions
 

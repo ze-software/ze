@@ -2051,8 +2051,8 @@ and opens the paths again until an open succeeds or the paths are stopped. The
 stop is transient, and the first reopen often succeeds, leaving no record for a
 check to read, so the engine raises it on the report bus as an error event under
 that code, a registered event code, through its own `report-issue` request
-(`espFormReaderStoppedSink`): the dataplane runs in the engine's process, in-process
-or forked, and holds no route to the daemon's bus. The wait before each attempt
+(`espFormReaderStoppedSink`): the dataplane itself holds no route to the
+daemon's bus. The wait before each attempt
 is the receiver's, not one reader's (`reopenWait`): it doubles from one second
 up to `ESPFormCompletePathReopenMax` (30 seconds) at each attempt and returns to
 zero only at the stop of a reader that served `espFormReopenResetAfter` (a
@@ -2276,7 +2276,7 @@ writes into `ze-espform` then passes the hooks again as UDP to port 4500.
 
 So the fast path rewrites only while no nftables rule on the input path can
 drop or change ESP. The fast path's worker reads the kernel's ruleset, not Ze's own
-copy, because a forked IKE engine holds no copy, and judges it
+copy, because that copy holds no table another program loaded, and judges it
 (`espFormFirewallBlocks`): the base chains of the ingress, prerouting and input
 hooks of every table in the inet, ip, netdev and bridge families, each walked
 rule by rule. It opens the gate only when every such chain is safe. It judges
@@ -2620,10 +2620,8 @@ A commit by another program is seen only after it landed: the window is the
 watch's latency, plus the end of the one dump the worker may be running when
 the signal arrives, after which the signal shuts the gate. A stream of commits
 keeps the gate shut until a judgment reads the ruleset with nothing moving. A
-forked IKE engine takes no hold, so it has
-that window for Ze's commits too. A datagram in that window is still
-decrypted and checked against the SA's selectors; what it misses is the
-firewall's decision.
+datagram in that window is still decrypted and checked against the SA's
+selectors; what it misses is the firewall's decision.
 
 <!-- source: internal/component/ike/dataplane/espform_fastpath_gate_linux.go -- judgeFirewall, publishFirewall, hold, releaseHold -->
 <!-- source: internal/component/ike/dataplane/espform_firewall_hold.go -- ESPFormFirewallHolder -->
@@ -2633,10 +2631,12 @@ The IKE engine takes that hold through a firewall commit observer
 (`holdESPFormFastPathForCommit`, registered from `init()` with
 `firewall.RegisterCommitObserver`). `firewall.ApplyAll` runs it inside its
 reconcile lock just before the backend applies, and calls its release once the
-apply returns, on success and on failure. The observer runs in every process
-that links the engine, so with the engine forked the daemon's copy finds no
-IPsec dataplane in the daemon (`dataplane.Get` answers nil, or an XFRM backend
-OSPF loaded with no dual-form receiver) and holds nothing. The doctor check
+apply returns, on success and on failure. The engine and every firewall commit
+run in the daemon ([the engine runs inside the daemon
+only](ipsec-7-ikev2-engine.md#the-engine-runs-inside-the-daemon-only)), so the
+hold covers the commits of every table owner. With no engine running it holds
+nothing, because no fast path runs: `dataplane.Get` answers nil, or an XFRM
+backend OSPF loaded with no dual-form receiver. The doctor check
 `ipsec-esp-form-fast-path` reports a shut gate of an attached fast path as
 `doctor-ipsec-esp-form-firewall`: the first blocking site, or the cause when
 the ruleset was not read or followed, the complete path's rate bound, the
@@ -2668,6 +2668,8 @@ cannot hold gets the ruleset listing.
 <!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, applyObserved -->
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormFirewallFindings, espFormFirewallBlocked, espFormFirewallUnread -->
+<!-- source: test/ipsec/ipsec-esp-form-fast-path-doctor.ci -- show doctor reaches the engine's runtime check -->
+<!-- source: test/ipsec/ipsec-esp-form-doctor-peer-removal.ci -- the device finding follows the configured peers across a reload -->
 
 The `lo` re-presentation that `ze-espform` replaced arrived with
 `disable_policy` 1, which sets `IPSKB_NOPOLICY`, so `__xfrm_policy_check2`

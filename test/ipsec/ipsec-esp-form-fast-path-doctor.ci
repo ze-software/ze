@@ -11,9 +11,8 @@
 # The zetest-only recording backend reports one deterministic load refusal.
 # No peer is configured, so apply opens no TUN device and no handshake or
 # kernel privilege is needed. This proves runtime doctor wiring, not a BPF
-# load failure or packet delivery. IKE runs internally here; the separate
-# ipsec-esp-form-fast-path-doctor-external draft checks the same finding from
-# the actual DUT's forked ze plugin ike entrypoint.
+# load failure or packet delivery. The engine runs inside the daemon only:
+# ipsec-engine-own-process-refused.ci proves the refusal of a separate process.
 #
 # DISCRIMINATION: remove the espFormFastPathCheckDecl/answerESPFormFastPath
 # entry from engineDoctorChecks (engine/doctor_runtime.go), rebuild the DUT,

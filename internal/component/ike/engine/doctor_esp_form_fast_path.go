@@ -22,10 +22,10 @@ import (
 const espFormFastPathCheckName = "ipsec-esp-form-fast-path"
 
 // espFormFastPathCheckDecl declares the check at the runtime phase in the engine's
-// Stage 1 registration (runEngine, register.go), so show doctor asks the engine's own
-// process for it, internal and forked alike. The dataplane and its dual-form receiver
-// live only there: a registry.DoctorCheckDef would run in whichever process answers
-// doctor, where dataplane.Get() is nil (ai/rules/plugins.md).
+// Stage 1 registration (runEngine, register.go), so show doctor asks the running engine
+// for it. The dataplane and its dual-form receiver live only in the daemon: a
+// registry.DoctorCheckDef would also run in the process of an operator's own
+// `ze doctor`, where dataplane.Get() is nil (ai/rules/plugins.md).
 var espFormFastPathCheckDecl = rpc.DoctorCheckDecl{
 	Name:  espFormFastPathCheckName,
 	Phase: rpc.DoctorPhaseRuntime,

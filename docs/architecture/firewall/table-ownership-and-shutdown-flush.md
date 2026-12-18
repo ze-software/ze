@@ -75,10 +75,12 @@ prove renewal before enabling learning.
 | Linux `nf_tables` enforces a maximum chain jump stack depth of 16 (`NFT_JUMP_STACK_SIZE = 16`) and rejects deeper nested jumps with `EMLINK`. | https://github.com/torvalds/linux v6.12 include/net/netfilter/nf_tables.h NFT_JUMP_STACK_SIZE, internal/plugins/firewall/nft/dynamic_integration_linux_test.go TestDynamicJumpDepthKernelLimit | verified: `TestDynamicJumpDepthKernelLimit` in a Linux netns proved `nft_chain_validate` permits 16 stack frames (base chain plus 15 jumps or gotos, including `_ze_dyn_` helpers). It rejects 17 frames with `EMLINK`. | 2026-12-15 |
 | Vendored `google/nftables/expr/tproxy.go` `marshalData` emits 4-byte big-endian `NFTA_TPROXY_FAMILY` and unconditionally emits `NFTA_TPROXY_REG_PORT` even when `RegPort == 0`, while `unmarshal` reads `NFTA_TPROXY_FAMILY` with `ad.Uint8()` (failing on a 4-byte attribute) and `NFTA_TPROXY_REG_PORT`/`NFTA_TPROXY_REG_ADDR` with `ad.Uint32()`. | vendor/github.com/google/nftables/expr/tproxy.go marshalData, vendor/github.com/google/nftables/expr/tproxy.go unmarshal | verified: read `marshalData` and `unmarshal` in `vendor/github.com/google/nftables/expr/tproxy.go` | 2026-12-18 |
 | Vendored `google/nftables/set.go` `Conn.AddSet` emits a first `NFTA_SET_DESC` attribute when `Set.Constant` is true and a second `NFTA_SET_DESC` when `Set.Size > 0` or `Set.Concatenation` is true; `vendor/golang.org/x/sys/unix/ztypes_linux.go` defines 16-byte `NFT_REG_1..4` (`0x1..0x4`) and 4-byte `NFT_REG32_00..15` (`0x8..0x17`). | vendor/github.com/google/nftables/set.go AddSet, vendor/golang.org/x/sys/unix/ztypes_linux.go | verified: read `AddSet` in `vendor/github.com/google/nftables/set.go` and register constants in `vendor/golang.org/x/sys/unix/ztypes_linux.go` | 2026-12-18 |
-| Linux `nf_tables` `tproxy` and `socket` rules require `prerouting` filter chains and TCP/UDP L4 matching for `tproxy`, use `Family: AF_INET`/`AF_INET6` in `inet` tables and `0` (`NFPROTO_UNSPEC`) in `ip`/`ip6` tables, return `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and store 1-byte `1` for `NFT_SOCKET_TRANSPARENT`. | https://github.com/torvalds/linux v6.12 net/netfilter/nft_tproxy.c, https://github.com/torvalds/linux v6.12 net/netfilter/nft_socket.c | unverified: Wave 1 Linux netns integration test `TestTProxyEndToEndNetNS` settles hook, family, `NFT_BREAK`, and 1-byte socket register behavior against Ze's runtime kernel | 2026-12-18 |
-| Linux `nf_tables` concatenated interval (PIPAPO) sets compile unconditionally into `nf_tables` with no `CONFIG_NFT_SET_PIPAPO` Kconfig option, take inclusive `[Key, KeyEnd]` elements (`IntervalEnd: false`), and match 2x4-byte IPv4 concat loads in `NFT_REG32_00`/`NFT_REG32_01` and 2x16-byte IPv6 concat loads in `NFT_REG_1`/`NFT_REG_2`. | https://github.com/torvalds/linux v6.12 net/netfilter/nft_set_pipapo.c, https://github.com/torvalds/linux v6.12 net/netfilter/Makefile | unverified: runtime kernel Kconfig inspection and Wave 2 Linux netns integration test `TestPIPAPOAndExternalSetPreservationNetNS` settle PIPAPO element framing, register packing, and Kconfig presence | 2026-12-18 |
-| `lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks. | internal/plugins/firewall/nft/lower_linux.go lowerDestinationLocalMatch, https://github.com/torvalds/linux v6.12 net/netfilter/nft_fib_inet.c | unverified: `lowerDestinationLocalMatch` 4-byte host-order `uint32` compare verified in `internal/plugins/firewall/nft/lower_linux.go`; Wave 2 Linux netns integration test `TestFIBInetTCPFlagsAndMSSNetNS` settles `family inet` hook and multi-type lookup behavior under `CONFIG_NFT_FIB_INET` | 2026-12-18 |
+| Linux `nf_tables` `tproxy` requires `prerouting` filter chains and TCP/UDP L4 matching, while `socket` (`nft_socket_validate`) is valid on `prerouting`, `input`, and `output` chains (and rejected on `forward` and `postrouting`). Both use `Family: AF_INET`/`AF_INET6` in `inet`, `ip`, and `ip6` tables; `tproxy` returns `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and `socket` stores 1-byte `1` for `NFT_SOCKET_TRANSPARENT`. | https://github.com/torvalds/linux v6.12 net/netfilter/nft_tproxy.c, https://github.com/torvalds/linux v6.12 net/netfilter/nft_socket.c, internal/plugins/firewall/nft/tproxy_integration_linux_test.go TestTProxyEndToEndNetNS | verified: `TestTProxyEndToEndNetNS` passed on Linux `7.3.0-ze` inside Ze's QEMU guest, proving `AF_INET`/`AF_INET6` on `inet`, `ip`, and `ip6` tables (where `NFPROTO_UNSPEC` returned `EINVAL`), `exprFromName` + `NFTA_TPROXY_FAMILY` readback, live IPv4/IPv6 TCP and UDP `IP_TRANSPARENT` delivery, 1-byte `socket-transparent` matching on established transparent sockets, and `NFT_BREAK` skipping `mark-set` when the listener is closed; `nft_socket_validate` hook mask (`prerouting`, `input`, `output`) verified in Linux `net/netfilter/nft_socket.c`. | 2026-12-18 |
+| Linux `nf_tables` concatenated interval (PIPAPO) sets compile unconditionally into `nf_tables` with no `CONFIG_NFT_SET_PIPAPO` Kconfig option, take inclusive `[Key, KeyEnd]` elements (`IntervalEnd: false`), reject nested pairs in `nft_pipapo_insert` (`ENOTEMPTY`), and match 2x4-byte IPv4 concat loads in `NFT_REG32_00`/`NFT_REG32_01` and 2x16-byte IPv6 concat loads in `NFT_REG_1`/`NFT_REG_2`. | https://github.com/torvalds/linux v6.12 net/netfilter/nft_set_pipapo.c, https://github.com/torvalds/linux v6.12 net/netfilter/Makefile, internal/plugins/firewall/nft/concat_external_set_integration_linux_test.go TestPIPAPOAndExternalSetPreservationNetNS | verified: `TestPIPAPOAndExternalSetPreservationNetNS` passed on Linux `7.3.0-ze` (proving live IPv4/IPv6 correlated pair traffic matching, cross-pair rejection, inclusive `[Key, KeyEnd]` readback, `nft_dump_register` canonicalizing `NFT_REG32_00` to `NFT_REG_1` on dump while keeping `NFT_REG32_01`, external set reload/rollback preservation, and `firewall-concat-interval` probe), Ze 7.3 runtime kernel `.config` confirmed no `CONFIG_NFT_SET_PIPAPO` symbol exists, and `nft_pipapo_insert` `ENOTEMPTY` nested-pair rejection verified in Linux `net/netfilter/nft_set_pipapo.c`. | 2026-12-18 |
+| `lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks. On Linux IPv4 (`net/ipv4/netfilter/nft_fib_ipv4.c` `nft_fib4_eval_type` -> `inet_dev_addr_type`), address-type lookup queries only `RT_TABLE_LOCAL` and never reports `RTN_BLACKHOLE`, `RTN_UNREACHABLE`, or `RTN_PROHIBIT`; on IPv6 (`nft_fib6_eval_type`), all three are reported and `RTN_UNREACHABLE` also matches addresses with no route. | internal/plugins/firewall/nft/lower_linux.go lowerDestinationLocalMatch, https://github.com/torvalds/linux v6.12 net/netfilter/nft_fib_inet.c, https://github.com/torvalds/linux v6.12 net/ipv4/netfilter/nft_fib_ipv4.c nft_fib4_eval_type, https://github.com/torvalds/linux v6.12 net/ipv4/fib_frontend.c inet_dev_addr_type, https://github.com/torvalds/linux v6.12 net/ipv6/netfilter/nft_fib_ipv6.c nft_fib6_eval_type | unverified: `lowerDestinationLocalMatch` 4-byte host-order `uint32` compare and `nft_fib4_eval_type` / `inet_dev_addr_type` source are verified; Wave 2 Linux netns integration test `TestFIBInetTCPFlagsAndMSSNetNS` settles `family inet` `CONFIG_NFT_FIB_INET` hook behavior and IPv6 `blackhole`/`unreachable`/`prohibit` matching on `7.3.0-ze` | 2026-12-18 |
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
+<!-- source: test/firewall/tproxy-and-socket-match.ci -- end-to-end TPROXY and socket-transparent functional test -->
+<!-- source: test/firewall/pair-and-external-sets.ci -- end-to-end address-pair-group and external set functional test -->
 
 ## Empty interval sets
 
@@ -102,6 +104,8 @@ owner and no held-back table:
 
 - `pg4_<name>` (`ipv4_addr`, `flags interval`) and `pg6_<name>` (`ipv6_addr`,
   `flags interval`) for `policy address-group`
+- `pg2v4_<name>` (`ipv4_addr . ipv4_addr`, `flags interval`) and `pg2v6_<name>`
+  (`ipv6_addr . ipv6_addr`, `flags interval`) for `policy address-pair-group`
 - `pgp_<name>` (`inet_service`, `flags interval` when any entry is a range) for
   `policy port-group`
 - `pgi_<name>` (`ifname`) for `policy interface-group`
@@ -117,13 +121,14 @@ field, and family when any member is a sourced (`url` or `dns`) address group
 (lowered directly by the firewall from the `address-group` owner's stored
 datasets, with no separate table-registry owner).
 The kernel-facing `firewall.Set` model retains its flags (`SetFlagInterval`,
-`SetFlagTimeout`, `SetFlagConstant`, `SetFlagDynamic`), validation
-(`Set.Validate`), and per-element timeout support for internal producers
-(CoPP, IRR, policy routes) and dynamic packet-filled sets.
-<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
+`SetFlagTimeout`, `SetFlagConstant`, `SetFlagDynamic`, `SetFlagExternal`),
+validation (`Set.Validate`), concatenated pair elements (`SetElementPair`), and
+per-element timeout support for internal producers (CoPP, IRR, policy routes),
+dynamic packet-filled sets, and externally populated sets.
+<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixIPv4Pair, GroupSetPrefixIPv6Pair, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
 <!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
 <!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTableWithDatasets -->
-<!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, Set.Validate -->
+<!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, SetElementPair, Set.Validate -->
 
 ## Packet learning at capacity
 
@@ -162,30 +167,30 @@ To prevent double counting, `buildTermWithDynamicHelpers` sets `Term.SuppressCou
 
 ### In-place atomic reload and restore
 
-When `Apply` or `PrepareTableRestore` updates an existing `ze_*` table that holds a surviving dynamic set, the backend skips `DelTable`. It runs `applyTableInPlace` inside the same atomic netlink batch instead. `findSurvivingDynamicSets` keeps a dynamic set when its name, flags, key type, and `Size` match the kernel set. `Set.Timeout` does not need to match, so a timeout edit keeps live entries and their remaining deadlines. Rewritten writer rules then apply the new `expr.Dynset.Timeout` to later insertions and refreshes.
+When `Apply` or `PrepareTableRestore` updates an existing `ze_*` table that holds a surviving stateful (`SetFlagDynamic` or `SetFlagExternal`) set, the backend skips `DelTable`. It runs `applyTableInPlace` inside the same atomic netlink batch instead. `findSurvivingStatefulSets` keeps a dynamic set when its name, flags, key type, and `Size` match the kernel set (`Set.Timeout` does not need to match, so a timeout edit keeps live entries and their remaining deadlines while rewritten writer rules apply the new `expr.Dynset.Timeout`). For an `external` set, key type, concatenation, interval, dynamic, constant, timeout flag/value, and `Size` must all match; an incompatible pre-existing kernel set that does not match the prior Ze-managed external set is refused instead of silently wiped, while an explicit operator edit of `family`, `interval`, `size`, or `timeout` recreates the set cleanly.
 
 Inside `applyTableInPlace`, the batch runs seven ordered steps:
 
 1. Call `Conn.FlushChain` on every existing chain in the table to drop rule references.
 2. Delete removed chains and base chains whose hook, priority, type, or policy changed.
-3. Delete removed sets, non-dynamic sets, and dynamic sets whose `Size` or `family` changed, leaving surviving dynamic sets untouched.
+3. Delete removed sets, non-stateful sets, and recreated dynamic/external sets, leaving every surviving stateful set untouched.
 4. Delete old flowtables and conntrack helper objects.
-5. Add desired non-dynamic sets and new or recreated dynamic sets, reusing surviving kernel sets directly.
+5. Add desired non-stateful sets and new or recreated stateful sets, reusing surviving kernel sets directly.
 6. Add desired flowtables, conntrack helpers, and new or recreated chains.
 7. Add all desired rules to every desired chain.
 
-Tables with no surviving dynamic sets continue to use whole-table delete and recreate. Both candidate and rollback batches in `restore_linux.go` (`PrepareTableRestore`, `buildNftRestoreBatchInPlace`, `stageNftRestoreBatchInPlace`) share `applyTableInPlace` so stored-feed restores and rollbacks preserve live dynamic entries.
-<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply, findSurvivingDynamicSets, snapshotInPlaceTable, snapshotFromModelTable, nftBatch.applyTableInPlace -->
+Tables with no surviving stateful sets continue to use whole-table delete and recreate. Both candidate and rollback batches in `restore_linux.go` (`PrepareTableRestore`, `buildNftRestoreBatchInPlace`, `stageNftRestoreBatchInPlace`) share `applyTableInPlace` so stored-feed restores and rollbacks preserve live dynamic and external entries.
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply, findSurvivingStatefulSets, snapshotInPlaceTable, snapshotFromModelTable, nftBatch.applyTableInPlace -->
 <!-- source: internal/plugins/firewall/nft/restore_linux.go -- backend.PrepareTableRestore, buildNftRestoreBatchInPlace, stageNftRestoreBatchInPlace -->
 <!-- test: internal/plugins/firewall/nft/dynamic_integration_linux_test.go TestDynamicSlidingExpiry, TestDynamicRebuild, TestDynamicJumpDepthKernelLimit -->
 
 ### Drift audit filtering and live show readback
 
-`AuditTables` and `checkFirewallDrift` compare `LastApplied()` against `Backend.ListTables()` by table presence, operator chain count, and per-chain term count. To keep synthetic chains out of drift comparisons, `readTables` (`fillChains` and `raiseTableChains`) filters out `_ze_dyn_` chains. It also recovers each lowered operator term's name from its helper action rule's `Rule.UserData`. Runtime-learned set elements do not trigger drift.
+`AuditTables` and `checkFirewallDrift` compare `LastApplied()` against `Backend.ListTables()` by table presence, operator chain count, per-chain term count, and kernel-present set compatibility (checking static pair elements while ignoring `SetFlagExternal` kernel-bit absence and skipping runtime elements on `SetFlagDynamic` and `SetFlagExternal` sets). To keep synthetic chains out of drift comparisons, `readTables` (`fillChains` and `raiseTableChains`) filters out `_ze_dyn_` chains. It also recovers each lowered operator term's name from its helper action rule's `Rule.UserData`, decodes concatenated pair lookup sequences in `raiseRule`, and collapses consecutive kernel rules carrying the same non-empty `Rule.UserData` term name (such as IPv4/IPv6 rules split from one `family inet` `tproxy` or `dscp-set` term) back into one raised term while keeping unnamed foreign rules separate. Runtime-learned and externally populated set elements do not trigger drift.
 
-Learned addresses live only in the kernel and never in `LastApplied()`. For every `SetFlagDynamic` set, `handleShowFirewallGroup` and `handleShowFirewallRuleset` query `ReadDynamicSetElements`. `raiseKernelSet` decodes `Set.Size`, `Set.Timeout`, and per-element remaining `Expires` durations from a Linux netlink readback so operators can inspect live occupancy and remaining lifetimes.
-<!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.readTables, backend.fillChains, raiseTableChains, backend.fillSets, backend.ReadDynamicSetElements, raiseKernelSet -->
-<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup, readLiveDynamicSetElements -->
+Learned and externally populated entries live only in the kernel and never in `LastApplied()`. For `SetFlagDynamic` and `SetFlagExternal` sets, `handleShowFirewallGroup` and `handleShowFirewallRuleset` query `ReadDynamicSetElements` and `readLiveSetFromKernel`. `raiseKernelSet` decodes concatenated pair elements (`PairElements`), `Set.Size`, `Set.Timeout`, and per-element remaining `Expires` durations from kernel readback over netlink so operators can inspect live occupancy and remaining lifetimes.
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.readTables, backend.fillChains, raiseTableChains, raiseRule, backend.fillSets, backend.ReadDynamicSetElements, backend.readLiveSetFromKernel, raiseKernelSet -->
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup, readLiveDynamicSetElements, readLiveSet -->
 <!-- source: internal/component/firewall/audit.go -- AuditTables -->
 <!-- source: internal/component/firewall/drift.go -- checkFirewallDrift -->
 
@@ -556,8 +561,8 @@ MUST NOT call back into the firewall package: `ApplyAll` would wait on itself.
 The one observer today is the IKE engine's. Its ESP form fast path rewrites
 bare ESP before netfilter, so it holds the fast path off while Ze's own commit
 lands (`docs/guide/ipsec.md`). The registry is process-local like the table
-registry: with the IKE engine forked, the daemon's `ApplyAll` finds no IPsec
-dataplane in its own process and takes no hold.
+registry, and the IKE engine runs inside the daemon only, so the daemon's
+`ApplyAll` always reaches the dataplane of a running engine.
 
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, RegisterCommitObserver, applyObserved -->
 <!-- source: internal/component/firewall/registry.go -- ApplyAll -->

@@ -430,9 +430,8 @@ var espFormReaderStoppedSink atomic.Pointer[ESPFormReaderStoppedSink]
 
 // RegisterESPFormReaderStopped records sink as the taker of every reader stop, and a nil
 // sink removes it. The IKE engine registers it once its plugin exists (runEngine), so the
-// stop reaches the daemon's report bus through the plugin's own report-issue request,
-// in-process and forked alike: the dataplane runs in the engine's process and holds no
-// route to the bus. Safe for concurrent use.
+// stop reaches the daemon's report bus through the plugin's own report-issue request:
+// the dataplane itself holds no route to the bus. Safe for concurrent use.
 func RegisterESPFormReaderStopped(sink ESPFormReaderStoppedSink) {
 	if sink == nil {
 		espFormReaderStoppedSink.Store(nil)
@@ -465,9 +464,8 @@ var xfrmRollbackFailedSink atomic.Pointer[XFRMRollbackFailedSink]
 
 // RegisterXFRMRollbackFailed records sink as the taker of XFRM install rollback
 // failures, and a nil sink removes it. The IKE engine registers it in runEngine
-// so rollback failures reach the daemon's report bus non-blockingly in both
-// internal and forked plugin modes without coupling dataplane to sdk or
-// issuequeue. Safe for concurrent use.
+// so rollback failures reach the daemon's report bus without blocking the install
+// and without coupling dataplane to sdk or issuequeue. Safe for concurrent use.
 func RegisterXFRMRollbackFailed(sink XFRMRollbackFailedSink) {
 	if sink == nil {
 		xfrmRollbackFailedSink.Store(nil)

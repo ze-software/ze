@@ -52,8 +52,8 @@ func doctorStateScopeEngine(configured bool) *ikeEngineState {
 	return state
 }
 
-// TestDoctorStateScopeRegistered requires the actual runtime declaration that
-// makes the daemon ask the engine's own process, including when it runs forked.
+// TestDoctorStateScopeRegistered requires the runtime declaration that makes show
+// doctor ask the running engine, which holds the loaded backend.
 func TestDoctorStateScopeRegistered(t *testing.T) {
 	const name = "ipsec-state-scope"
 	count := 0

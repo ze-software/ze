@@ -49,6 +49,19 @@ The IPsec stack is split across several packages:
 | `internal/component/ike/dataplane` | XFRM policy and state programming through netlink |
 | `internal/component/pki` | X.509 certificate and private-key store |
 
+The IPsec engine is the `ike` plugin, and it runs inside the daemon only. The
+`show vpn ipsec` and `clear vpn ipsec sa` commands, the `ipsec` health check and
+the redistribution of tunnel routes work on what the engine holds in the
+daemon's memory, so an engine in a process of its own would install live tunnels
+that none of them sees. A configuration with `vpn { ipsec { } }` starts the
+engine, and no `bus` block is needed. A commit refuses `process separate;` for
+it, `ze doctor` reports an `external` block that runs it, and `ze plugin ike`
+says why it stops. Each gives the `internal` endpoint to write, as in
+`bus { endpoint ike { internal ike; } }`.
+
+<!-- source: internal/component/ike/engine/register.go -- init, RunsInProcessOnly with no CLIHandler -->
+<!-- test: test/ipsec/ipsec-engine-own-process-refused.ci -->
+
 ## Configuration
 
 IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes. Each `site-to-site` peer references a group pair, sets its authentication, and binds to an XFRM interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are leafrefs: commit, a SIGHUP reload and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
@@ -2461,14 +2474,12 @@ the monitor keeps failing, usually a missing `CAP_NET_ADMIN`.
 Ze's own firewall commits hold the fast path off while they land: the IKE
 engine registers a firewall commit observer that takes the hold before the
 nftables backend applies a reconcile and releases it once the apply returns.
-With the IKE engine run as a forked plugin, the daemon's commits take no hold,
-and Ze learns of them from the nftables monitor alone.
 
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- checkIPsecESPFormFastPath, espFormFastPathUnavailable, espFormLinkRefused, espFormLinkFix, espFormFastPathUnread, espFormFirewallBlocked, espFormFirewallUnread -->
 <!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
 <!-- source: internal/component/firewall/commit_observer.go -- CommitObserver, RegisterCommitObserver, applyObserved -->
 
-The check reads the state the IKE engine's own process holds, so it is a runtime
+The check reads the state the running IKE engine holds, so it is a runtime
 check the engine answers: `show doctor` runs it, and so does `ze doctor` when the
 running daemon answers it. A `ze doctor` no daemon answered reports
 `doctor-runtime-not-checked` instead.
@@ -2766,9 +2777,6 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   checked against the Child SA's selectors: what it misses is the rule. If that
   window matters, commit the rule that drops ESP through Ze's firewall, whose
   commits hold the fast path off while they land.
-- An IKE engine run as an external plugin takes no hold across Ze's own
-  firewall reloads, so those reloads have the same monitor window. Where the
-  window matters, run the IKE engine inside the daemon, as Ze does by default.
 - The hold Ze's own firewall commit takes stops the fast path from rewriting
   from the moment it begins. A datagram the fast path rewrote just before that
   is still on its way to the firewall hooks as UDP to port 4500, and if the
@@ -2793,7 +2801,7 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
 <!-- source: internal/component/ike/dataplane/espform_firewall_kernel_linux.go -- openESPFormNFTReader, startESPFormNFTWatch -->
 <!-- source: internal/component/ike/dataplane/espform_fastpath_linux.go -- linkAdded, serve -->
 <!-- source: internal/component/ike/dataplane/espform_program_linux.go -- espFormFastPathNext -->
-<!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit, the forked-engine limit -->
+<!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
 
 A peer that encapsulates ESP itself (strongSwan `encap = yes`) never uses either
 path.

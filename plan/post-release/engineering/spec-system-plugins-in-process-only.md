@@ -59,9 +59,10 @@ require.
 The work that makes GitHub CI green set `Registration.RunsInProcessOnly` on
 plugins whose CLI handler returned at once, so that a forked start ended
 without a word. With the field set, `process separate` is refused with a fix
-line, and `ze doctor` reports an `external` block that runs the plugin. The
-start itself does not refuse `external { run "ze plugin mrt"; }`: a declared
-plugin that keeps its stub handler still exits 1 there with no message.
+line, and `ze doctor` reports an `external` block that runs the plugin. A
+commit does not refuse `external { run "ze plugin mrt"; }`: the process exits 1
+there, and since d108405a3e the daemon log gives the problem, the reason and the
+`internal` endpoint to write.
 
 This states the limit Ze has today. It is not Thomas's answer to C-1: option
 (b) stays open, and a plugin later made to work forked drops its declaration in
@@ -76,7 +77,9 @@ that work's own commit, not with this record.
 | anomaly-detect, anomaly-observe, anomaly-shape, ddos-detect, ddos-observe, ddos-local, as112, dhcpserver, flow-export, flowspec-firewall, mrt, traffic-usage | declared; these are 12 of the 18 |
 | bgp, firewall, interface, traffic, policy, iface-dhcp, iface-ra, imageserver, tftpserver | declared in the same work; outside the 18 |
 | ddos-flowtriq | not declared; one of the 18. It gained a real CLI handler, and forked it still has no event bus until `plan/release/fixes/spec-plugin-event-bus-across-the-process-boundary.md` lands |
-| ddos-flowspec, cos, connected, kernel, vrrp | not declared, unchanged by that work; 5 of the 18 |
+| vrrp | declared in 73a49a3e88; one of the 18 |
+| ddos-flowspec, cos, connected, kernel | not declared, unchanged by that work; 4 of the 18 |
+| ike | declared by Thomas's decision of 2026-12-18 (C-1); outside the 18 |
 
 ## Required Reading
 
@@ -228,7 +231,7 @@ Skeleton: the two rows below moved from spec 14. The verdicts on the decision ro
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | The 18 plugins that work only in the daemon's process (moved from `spec-doctor-coverage-14-system-plugins` on 2026-11-30) | (a) declare them in-process only through `Registration.RunsInProcessOnly`, so doctor and config validation report an `external` or `process separate` block, and correct both doors (AC-2, Documents departed from); (b) make each one work forked through the bus, DirectBridge or a command, as the doors require, which is a redesign of each plugin (AC-3) | open: Thomas made it a post-release fix on 2026-11-30 and has not chosen between (a) and (b). Declaring today's limit on some of the plugins (Task, "Today's limit declared") does not choose (a) and leaves (b) open |
+| C-1 | The 18 plugins that work only in the daemon's process (moved from `spec-doctor-coverage-14-system-plugins` on 2026-11-30) | (a) declare them in-process only through `Registration.RunsInProcessOnly`, so doctor and config validation report an `external` or `process separate` block, and correct both doors (AC-2, Documents departed from); (b) make each one work forked through the bus, DirectBridge or a command, as the doors require, which is a redesign of each plugin (AC-3) | open: Thomas made it a post-release fix on 2026-11-30 and has not chosen between (a) and (b) for them. Declaring today's limit on some of the plugins (Task, "Today's limit declared") does not choose (a) and leaves (b) open. Decided for one plugin outside the 18 on 2026-12-18: the IPsec engine (`ike`) takes (a) for now. The main session recommended it and Thomas answered yes: the engine runs inside the daemon only and `external { run "ze plugin ike"; }` is refused, because a separate process installs live tunnels that show, clear, health and redistribution do not see (`docs/architecture/ike/ipsec-7-ikev2-engine.md`, "Design decisions") |
 
 ## Implementation Steps
 

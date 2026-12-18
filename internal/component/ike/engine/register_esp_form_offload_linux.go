@@ -9,8 +9,8 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// The module list is the engine process's view of the host, so this check uses the
-// same runtime callback as the receiver's state, including when IKE runs forked.
+// The check compares the host's module list with the receiver's state, which only the
+// running engine holds, so it uses the same runtime callback as that state.
 func init() {
 	engineDoctorChecks = append(engineDoctorChecks, engineDoctorCheck{
 		decl: rpc.DoctorCheckDecl{

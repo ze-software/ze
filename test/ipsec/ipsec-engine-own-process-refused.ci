@@ -1,0 +1,79 @@
+# Test: the IPsec engine is refused a process of its own, by both ways to ask.
+# Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- the engine runs inside the daemon only.
+#
+# QUESTION: does an operator who gives the IPsec engine a process of its own
+# read why Ze refuses and what to write, before the start and after it? A unit
+# test reads the declaration of the registration. It cannot decide that the
+# real `ike` registration reaches ze config validate, ze doctor and the process
+# the daemon forks, nor that the daemon relays what that process prints.
+#
+# VALIDATES: the decision of 2026-12-18 that the engine runs inside the daemon
+#            only. `process separate` is refused at config validation. ze doctor
+#            reports an external block that runs `ze plugin ike`, and the daemon
+#            that starts on it logs the problem, the reason and the fix.
+# PREVENTS:  an engine outside the daemon installing live tunnels that show,
+#            clear, the health check and redistribution do not see.
+#
+# The external block is named ike-probe, not after the plugin, so each fix can
+# take that name only from the configuration.
+#
+# The test variables keep an engine that does start harmless: it would load the
+# dataplane that programs nothing, on a leased port. Such a start prints no
+# refusal, so the awaits below then fail by name.
+#
+# DISCRIMINATION: remove RunsInProcessOnly from the registration
+# (internal/component/ike/engine/register.go), give it back a CLIHandler that
+# calls cli.RunPlugin, and rebuild: ze config validate then accepts
+# separate.conf and step 1 fails on its exit code.
+
+option=env:var=ze_test_ike_dataplane:value=noop
+option=env:var=ze_test_ike_port:value=$PORT2
+option=timeout:value=45s
+
+tmpfs=separate.conf:refused=config-plugin-extract:terminator=EOF_SEPARATE
+bus {
+	endpoint ike {
+		internal ike;
+		process separate;
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass
+	}
+}
+EOF_SEPARATE
+
+tmpfs=external.conf:terminator=EOF_EXTERNAL
+bus {
+	endpoint ike-probe {
+		external {
+			run "ze plugin ike";
+		}
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass
+	}
+}
+EOF_EXTERNAL
+
+cmd=foreground:seq=1:exec=ze config validate separate.conf:exit=1
+expect=stdout:contains=process separate is not supported for "ike"
+expect=stdout:contains=accesses daemon-local state and declares RunsInProcessOnly, so it can run only inside the daemon
+expect=stdout:contains=bus { endpoint ike { internal ike; process in-daemon; } }
+
+cmd=foreground:seq=2:exec=ze doctor config external.conf | json:exit=1
+expect=stdout:contains=doctor-plugin-external-unsupported
+expect=stdout:contains=runs ike as a separate process, which works only inside the daemon
+expect=stdout:contains=bus { endpoint ike-probe { internal ike; } }
+
+cmd=foreground:seq=3:exec=ze start external.conf:timeout=20s
+await=stderr:contains=plugin 'ike' cannot run as a process of its own
+await=stderr:contains=it uses state that only the ze daemon holds, so it works only inside the daemon
+await=stderr:contains=fix: bus { endpoint ike-probe { internal ike; } }
+expect=stderr:contains=plugin 'ike' cannot run as a process of its own
+expect=stderr:contains=it uses state that only the ze daemon holds, so it works only inside the daemon
+expect=stderr:contains=fix: bus { endpoint ike-probe { internal ike; } }
+reject=stderr:pattern=panic

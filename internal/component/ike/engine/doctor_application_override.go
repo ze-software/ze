@@ -28,12 +28,12 @@ var procRoot = "/proc"
 
 // applicationOverrideCheckDecl declares ipsec-application-override at the runtime phase
 // in the engine's Stage 1 registration (engineDoctorChecks, doctor_runtime.go), so show
-// doctor asks the engine's own process for it, internal and forked alike. What it reads
-// (appliedOverride, overrideRefusal, the dataplane's guard) exists only there: as a
-// registry.DoctorCheckDef it ran in whichever process answered doctor, where all three
-// are empty, so a forked engine or the local route answered no row, read as healthy,
-// while the guard was refused (docs/architecture/doctor-and-health-checks.md, "The
-// phase decides what a check may read").
+// doctor asks the running engine for it. What it reads (appliedOverride,
+// overrideRefusal, the dataplane's guard) exists only in the daemon: a
+// registry.DoctorCheckDef also runs in the process of an operator's own `ze doctor`,
+// where all three are empty, so it would answer no row, read as healthy, while the
+// guard was refused (docs/architecture/doctor-and-health-checks.md, "The phase decides
+// what a check may read").
 var applicationOverrideCheckDecl = rpc.DoctorCheckDecl{
 	Name:  "ipsec-application-override",
 	Phase: rpc.DoctorPhaseRuntime,
