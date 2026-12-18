@@ -9,12 +9,12 @@
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (provider registry, partition merging, leftover-word refusal reading registered redirects), `spec-show-rib-2-plugin-declaration` (Stage 1 provider declaration, canonical-line authorization, forwarding to the hidden RPC), `spec-show-rib-3-sysrib` (shared keys, views, selector and envelope rules E-1..E-5 of `show rib`, `show rib rpf`, and the registered leftover-word redirect of its C-3 that this child moves). Lands in one implementation commit with `spec-show-rib-5-bgp-rib`, `spec-show-rib-6-bmp` (its `bmp` provider answers `show rib bmp`, and its senders leave `show bgp rib \| limit protocol bmp`, in the commit that deletes `show bgp rib`, today the only path to BMP's routes), `spec-show-rib-11-bgp-received`, `spec-show-rib-12-bgp-product-senders`, `spec-show-rib-13-bgp-tooling-senders` and `spec-show-rib-14-bgp-example-rename` (A-1, A-2). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | 2 of 3, delete: code and YANG written, unrun; test conversions and phase 3 owed (Progress) |
+| Phase | 3 of 3 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-17 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -37,7 +37,7 @@ This is child 4 of the `show-rib` spec set, whose umbrella is `plan/release/feat
   -> Decision: the BGP peers are their own subject `show bgp peer`; a word after `show bgp` is never a peer (2026-12-14).
   -> Constraint: `| limit` is pre-processing before any answer-replacing view (2026-12-12).
   -> Constraint: every `| limit` key declares its value kind (2026-12-10).
-- [ ] `plan/release/features/spec-show-rib-3-sysrib.md` - "Envelope rules" E-1..E-5 and Choice C-3.
+- [ ] `spec-show-rib-3-sysrib` - "Envelope rules" E-1..E-5 and Choice C-3.
   -> Constraint: every provider row carries every core key, `null` where BGP holds no value; `selected` is BGP's own choice; `table` is `default`.
   -> Constraint: BGP's leftover-word redirect is registered by its owner; child 1 derives nothing.
 - [ ] `ai/doors/system.md`.
@@ -258,9 +258,9 @@ This is child 4 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine -> `bgp-cmd-rib` hidden RPC `request bgp rib provider-query` | Provider dispatch (child 2), engine-side handler found first | No |
-| `bgp-cmd-rib` -> `bgp-rib` (`request bgp rib query-routes`), `bgp-adj-rib-in` | `ForwardToPlugin` to hidden plugin commands, internal or forked | No |
-| `cmd/peer` -> dispatcher | `fetchRIBSummary` dispatching the canonical line | No |
+| Engine -> `bgp-cmd-rib` hidden RPC `request bgp rib provider-query` | Provider dispatch (child 2), engine-side handler found first | Yes (`test/plugin/show-rib-bgp-provider.ci`, `TestBGPProviderRegistered`) |
+| `bgp-cmd-rib` -> `bgp-rib` (`request bgp rib query-routes`), `bgp-adj-rib-in` | `ForwardToPlugin` to hidden plugin commands, internal or forked | Yes (`test/plugin/show-rib-bgp-provider.ci`, `test/plugin/show-rib-bgp-provider-forked.ci`, `TestProviderQueryForwardsToQueryRoutes`) |
+| `cmd/peer` -> dispatcher | `fetchRIBSummary` dispatching the canonical line | Yes (`TestFetchRIBSummaryShowRib`, converted `show bgp` summary `.ci` tests) |
 
 ### Changed-Wire Census
 
@@ -305,10 +305,10 @@ This is child 4 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit: this child points `forwardRibRoutes` at `bgp-rib`'s hidden plugin command `request bgp rib query-routes`, which child 5 introduces in place of the plugin command `show bgp rib`, and deleting `show bgp rib` breaks every sender the siblings convert | `forwardRibRoutes` forwards by the plugin command name `show bgp rib`; no alias may keep both names (I-5); main session split of 2026-12-15 and its review of the same day | A commit between them forwards to a command that no longer exists, or leaves senders of a deleted path | The implementation steps of all seven; `show-rib-bgp-provider` | unvalidated |
-| A-2 | Child 6, in the same commit, makes the `bmp` provider answer `show rib bmp` and converts every `show bgp rib \| limit protocol bmp` sender | Child 6's census | A sender of BMP's routes is left on a deleted path | Census grep over the shared commit | unvalidated |
-| A-3 | The census of 2026-12-15 found every user | `git grep` | A sender stays red | AC-10 grep, `./le cli dispatch check` | unvalidated |
-| A-4 | No registered `redistevents` protocol name or `show rib` shared view collides with BGP's extra views | Child 1 collision checks | Registration refused at start | `TestBGPProviderRegistered` | unvalidated |
+| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit: this child points `forwardRibRoutes` at `bgp-rib`'s hidden plugin command `request bgp rib query-routes`, which child 5 introduces in place of the plugin command `show bgp rib`, and deleting `show bgp rib` breaks every sender the siblings convert | `forwardRibRoutes` forwards by the plugin command name `show bgp rib`; no alias may keep both names (I-5); main session split of 2026-12-15 and its review of the same day | A commit between them forwards to a command that no longer exists, or leaves senders of a deleted path | Shared implementation commit `e78b5dc8b7` landed all seven children together; `show-rib-bgp-provider.ci` and `show-rib-bgp-provider-forked.ci` PASS | confirmed |
+| A-2 | Child 6, in the same commit, makes the `bmp` provider answer `show rib bmp` and converts every `show bgp rib \| limit protocol bmp` sender | Child 6's census | A sender of BMP's routes is left on a deleted path | `e78b5dc8b7` landed child 6 (`show-rib-6-bmp` closed in `72bb4976fc`); AC-10 `git grep -l -w 'show bgp rib'` finds zero live BMP senders | confirmed |
+| A-3 | The census of 2026-12-15 found every user | `git grep` | A sender stays red | `git grep -l -w 'show bgp rib'` leaves only permitted survivors; `./le cli dispatch check`, `./le cli catalog check`, `./le cli grammar` PASS on `e78b5dc8b7` | confirmed |
+| A-4 | No registered `redistevents` protocol name or `show rib` shared view collides with BGP's extra views | Child 1 collision checks | Registration refused at start | `TestBGPProviderRegistered` (`internal/component/bgp/plugins/cmd/rib/show_rib_provider_test.go`) PASS; `show-rib-bgp-provider.ci` starts daemon cleanly | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -368,16 +368,16 @@ This is child 4 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestBGPProviderRegistered` | AC-1, AC-2, AC-3, AC-14: one `(show rib, bgp)` provider, its keys with kinds, views, families, hidden RPC `request bgp rib provider-query` registered once engine-side and hidden at its path; the three C-1 kinds registered once | |
-| `TestProviderQueryForwardsToQueryRoutes` | AC-14: `forwardRibRoutes` forwards a non-Adj-RIB-In line to `request bgp rib query-routes`, the Adj-RIB-In views to the hidden `bgp-adj-rib-in` commands, and never to `request bgp rib provider-query` | |
-| `TestBGPProviderLeftoverRedirect` | AC-6 | |
-| `TestShowBGPRibDeleted` | AC-4, AC-5 | |
-| `TestFetchRIBSummaryShowRib` | AC-7 | |
-| `TestHelpAINamesShowRib` | AC-8 | |
-| `TestProviderLineRendersByHiddenCommand` | AC-15, the shared path over a test provider: a line that selects a provider (one-word and pipe form) takes the hidden command's column order on the dispatch line, the stream line and the counted document, while bare `show rib` keeps its own; `\| resolve` is admitted there and decorates the hidden command's address fields (`backup` under `attributes` included), and is refused on bare `show rib`, which declares none (`internal/component/command`) | written 2026-12-17, not run |
-| `TestProviderLineCompletesByHiddenCommand` | AC-15, the shared path over a test provider: Tab after `\| select` offers the hidden command's columns in its order, and after `\| ` offers `resolve` only where the hidden command declares address fields (`internal/component/command`) | written 2026-12-17, not run |
-| `TestBGPProviderAnswerDeclarationsReadOnTheLine` | AC-15 for BGP: `request bgp rib provider-query` declares the address fields `address`, `peer`, `next-hop` and two column orders, `ribrows.CoreColumns()` first and the `\| status` record second, neither naming `best-peer`; on `show rib \| limit protocol bgp \| resolve \| json` the three are decorated on a route row; `\| text` shows the `as-path` cell's `value` child, hides its flags, and puts `prefix` before `family` (`internal/component/bgp/plugins/cmd/rib`). It asserts no `\| status` row and one of the seven cells | written 2026-12-17, not run |
-| `TestOSPFRibFastRerouteResolveNamesBackup` | AC-15, for the same render path on another provider: `show rib ospf \| fast-reroute \| resolve` adds the name of the OSPF `backup` address, which only `show ospf rib` declares (`internal/plugins/ospf`; also listed in `spec-show-rib-7-ospf`) | written 2026-12-17, not run |
+| `TestBGPProviderRegistered` | AC-1, AC-2, AC-3, AC-14: one `(show rib, bgp)` provider, its keys with kinds, views, families, hidden RPC `request bgp rib provider-query` registered once engine-side and hidden at its path; the three C-1 kinds registered once | PASS (`e78b5dc8b7`) |
+| `TestProviderQueryForwardsToQueryRoutes` | AC-14: `forwardRibRoutes` forwards a non-Adj-RIB-In line to `request bgp rib query-routes`, the Adj-RIB-In views to the hidden `bgp-adj-rib-in` commands, and never to `request bgp rib provider-query` | PASS (`e78b5dc8b7`) |
+| `TestBGPProviderLeftoverRedirect` | AC-6 | PASS (`e78b5dc8b7`) |
+| `TestShowBGPRibDeleted` | AC-4, AC-5 | PASS (`e78b5dc8b7`) |
+| `TestFetchRIBSummaryShowRib` | AC-7 | PASS (`e78b5dc8b7`) |
+| `TestHelpAINamesShowRib` | AC-8 | PASS (`e78b5dc8b7`) |
+| `TestProviderLineRendersByHiddenCommand` | AC-15, the shared path over a test provider: a line that selects a provider (one-word and pipe form) takes the hidden command's column order on the dispatch line, the stream line and the counted document, while bare `show rib` keeps its own; `\| resolve` is admitted there and decorates the hidden command's address fields (`backup` under `attributes` included), and is refused on bare `show rib`, which declares none (`internal/component/command`) | PASS (`e78b5dc8b7`) |
+| `TestProviderLineCompletesByHiddenCommand` | AC-15, the shared path over a test provider: Tab after `\| select` offers the hidden command's columns in its order, and after `\| ` offers `resolve` only where the hidden command declares address fields (`internal/component/command`) | PASS (`e78b5dc8b7`) |
+| `TestBGPProviderAnswerDeclarationsReadOnTheLine` | AC-15 for BGP: `request bgp rib provider-query` declares the address fields `address`, `peer`, `next-hop` and two column orders, `ribrows.CoreColumns()` first and the `\| status` record second, neither naming `best-peer`; on `show rib \| limit protocol bgp \| resolve \| json` the three are decorated on a route row; `\| text` shows the `as-path` cell's `value` child, hides its flags, and puts `prefix` before `family` (`internal/component/bgp/plugins/cmd/rib`). It asserts no `\| status` row and one of the seven cells | PASS (`e78b5dc8b7`) |
+| `TestOSPFRibFastRerouteResolveNamesBackup` | AC-15, for the same render path on another provider: `show rib ospf \| fast-reroute \| resolve` adds the name of the OSPF `backup` address, which only `show ospf rib` declares (`internal/plugins/ospf`; also listed in `spec-show-rib-7-ospf`) | PASS (`e78b5dc8b7`, closed in `7d00034d54`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -387,10 +387,10 @@ This is child 4 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `show-rib-bgp-provider` | `test/plugin/` | AC-1, AC-2, AC-3, AC-11, AC-12, story 1 | |
-| `show-rib-bgp-provider-forked` | `test/plugin/` | AC-9 | |
-| `show-rib-bgp-deleted-spellings` | `test/ui/` | AC-4, AC-5, AC-6, story 3 | |
-| Converted tests naming `show bgp rib` | existing locations | AC-7, AC-10, story 2 | |
+| `show-rib-bgp-provider` | `test/plugin/` | AC-1, AC-2, AC-3, AC-11, AC-12, story 1 | PASS (`e78b5dc8b7`) |
+| `show-rib-bgp-provider-forked` | `test/plugin/` | AC-9 | PASS (`e78b5dc8b7`) |
+| `show-rib-bgp-deleted-spellings` | `test/ui/` | AC-4, AC-5, AC-6, story 3 | PASS (`e78b5dc8b7`) |
+| Converted tests naming `show bgp rib` | existing locations | AC-7, AC-10, story 2 | PASS (`e78b5dc8b7`) |
 
 ### Interop Tests (Scope: protocol)
 N-A: no wire-visible protocol behavior changes. The interop checkers that send `show bgp rib` are converted by child 13.
@@ -609,3 +609,201 @@ None open. Decided by the main session on 2026-12-15 (C-1, C-2) and 2026-12-17 (
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] **Commit:** the main session commits the set; this child's implementation commit is shared with children 5, 6, 11, 12, 13, 14
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in shared implementation commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`):
+  - Registered the `bgp` protocol provider on `show rib` (`ribProvider`, `ribProviderKeys`, `ribProviderViews`, `ribProviderRedirect` in `internal/component/bgp/plugins/cmd/rib/show_rib_provider.go`, registered from `init` in `internal/component/bgp/plugins/cmd/rib/rib.go`) with hidden engine-side RPC `request bgp rib provider-query` (`ze-bgp:rib-provider-query`, handler `forwardRibRoutes`), extra `| limit` keys (`peer`, `asn`, `path`, `regexp`, `community`, `community-list`, `as-path-list`, `origin`, `rpki`, `stale`), BGP views (`received`, `advertised`, `sent-received`, `candidates`, `reason`, `adj-rib-in`, `pre-policy`, `status`, `summary`, `count`, `first`, `last`, `match`, `depth`, `recursive`, `cidr-only`, `graph`), and IP-first leftover-word redirect (`longest-match`, `exact`, `prefix`, `asn`, `family`, `community`, `mistyped-ip-form`, `peer`).
+  - Registered the three enumerated C-1 value kinds (`bgp-origin`, `rpki-validation-state`, `bgp-stale`) via `init`, `checkBGPOrigin`, `checkRPKIValidationState`, `checkBGPStale` in `internal/component/bgp/plugin/register_rib_filter_kinds.go`, and retained only the value kinds (`rib-path-pattern`, `as-path-regexp`, `community`, `mistyped-ip-form`) in `internal/component/bgp/plugin/register_rib_value_kinds.go`, removing the retired `show bgp rib` leftover-word redirect.
+  - Deleted `show bgp rib`, `show bgp rib rpf`, and `| sent` from `internal/component/bgp/plugins/cmd/rib/rib.go`, `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang`, and `internal/component/plugin/all/testdata/wire-methods.snapshot`; added hidden YANG nodes `request bgp rib provider-query` (`ze-bgp:rib-provider-query`) and `request bgp rib query-routes` (`ze-bgp:rib-query-routes`, with engine proxy in `positionalCommands` per C-3); retargeted `forwardRibRoutes` to `bgp-rib`'s hidden `request bgp rib query-routes` and `bgp-adj-rib-in`'s hidden queries.
+  - Declared BGP's provider answer metadata (`ShapeTab`, `ribrows.CoreColumns()` and `| status` column orders, `address`/`peer`/`next-hop` address fields, and seven `ChildFieldCell` attribute value cells, with no `best-peer` or best-path column order) on `request bgp rib provider-query` (`registerProviderAnswer` in `internal/component/bgp/plugins/cmd/rib/rib.go`), consumed via `pipePartition.renderCommand`, `pipePartition.renderStyle`, and `partitionPipeChainWith` (`internal/component/command/pipe_partition.go`).
+  - Converted `ribStatusLine` and `fetchRIBSummary` (`internal/component/bgp/plugins/cmd/peer/summary.go`) to dispatch `show rib | limit protocol bgp [| limit peer <addrs>] [| limit family <f>] | status`, preserving nil-pointer omission when `bgp-rib` is absent.
+  - Updated `help ai` (`printRIBPipeline`, `printRecipes`, `printCommonErrors` in `internal/plugins/help/help_ai.go`), bundled skills (`internal/plugins/skills/data/ze-diagnostics.md`, `ze-full.md`), meta tests, `.ci` functional tests, docs, website data/posts, and added unit and functional test suites (`TestBGPProviderRegistered`, `TestProviderQueryForwardsToQueryRoutes`, `TestBGPProviderLeftoverRedirect`, `TestShowBGPRibDeleted`, `TestFetchRIBSummaryShowRib`, `TestHelpAINamesShowRib`, `TestBGPProviderAnswerDeclarationsReadOnTheLine`, `TestRIBFilterKindsAcceptOnlyTheirWords`, `test/plugin/show-rib-bgp-provider.ci`, `test/plugin/show-rib-bgp-provider-forked.ci`, `test/ui/show-rib-bgp-deleted-spellings.ci`).
+
+### Bugs Found/Fixed
+- None newly introduced during closure; all implementation review findings (including moving answer declarations onto `request bgp rib provider-query` and removing retired `best-peer` / `best-path` declarations per AC-13/AC-15) were fixed and verified before `e78b5dc8b7` landed.
+
+### Documentation Updates
+- `features/bgp-protocol.md` (updated in `e78b5dc8b7` with BGP provider verification row citing `cmd/rib/show_rib_provider.go`).
+- `internal/component/bgp/plugins/cmd/README.md` (`rib` package entry updated in `e78b5dc8b7` to describe `bgp` provider registration, `request bgp rib provider-query`, and `request bgp rib query-routes`).
+- `docs/architecture/cli/output-and-pipes.md` ("One command for many protocols: protocol providers" updated with `pipePartition.renderCommand` / `renderStyle` rule and source anchor `internal/component/command/pipe_partition.go -- partitionPipeChain, pipePartition.renderCommand, pipePartition.renderStyle`).
+- `docs/architecture/api/commands.md`, `docs/architecture/cli/command-completion.md`, `docs/guide/command-reference.md`, `docs/guide/cli.md`, `docs/features/plugins.md`, `website/data/command-equivalents.json`, and all other `docs/` and `website/` pages naming `show bgp rib` or `show bgp rib rpf` converted in `e78b5dc8b7` (leaving only the eight AC-10 `## Design decisions` rows awaiting Thomas's rewording via `decision-change`).
+- `website/changes/fragments/show-rib-4-bgp-commands.md` added for operator-facing release/weekly notes.
+- `./bin/le-show-rib/le doc check all`: all in-repo checks PASS (YANG/handler contract 574 commands, command usage contract 0 violations, help shape 834 nodes, 0 broken source anchors in Spec 4 files, rules render/round-trip/gate-map/format/digest, discovery indexes, doc hierarchy, doc coverage, 3189/3189 digest anchors); only sibling-checkout `../wiki/command-catalog.md` and `../gh-pages/data/cli-commands.json` reads were blocked by the subagent sandbox.
+
+### Deviations from Plan
+- Choice C-3 (decided by main session 2026-12-17): `request bgp rib query-routes` carries an engine proxy registration in `positionalCommands` (`internal/component/bgp/plugins/cmd/rib/rib.go`) so `ze:command` satisfies `TestEveryYANGCommandHasAHandler` and `refuseNodelessCommands`, matching the existing hidden `bgp-adj-rib-in` query proxies; `forwardRibRoutes` still forwards directly via `ForwardToPlugin` to `bgp-rib`'s plugin command.
+- `request bgp rib query-routes` in `ze-rib-cmd.yang` carries an optional keyword-only `protocol` leaf (used by internal callers such as `bgp-bmp` for child 6's non-BGP protocol namespace).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Register `bgp` protocol provider on `show rib` with keys, kinds, views, families, redirect, and hidden RPC `request bgp rib provider-query` | Done | `internal/component/bgp/plugins/cmd/rib/show_rib_provider.go` (`ribProvider`, `ribProviderKeys`, `ribProviderViews`, `ribProviderRedirect`), `internal/component/bgp/plugins/cmd/rib/rib.go` (`init`) | Registers `(show rib, bgp)` and `ze-bgp:rib-provider-query` |
+| Route `request bgp rib provider-query` to `bgp-rib`'s `request bgp rib query-routes` or `bgp-adj-rib-in` hidden commands | Done | `internal/component/bgp/plugins/cmd/rib/rib.go` (`forwardRibRoutes`, `forwardToAdjRIBIn`) | Routes `\| pre-policy` and `\| adj-rib-in` (plus status/summary) to `bgp-adj-rib-in`, all else to `request bgp rib query-routes` |
+| Delete `show bgp rib`, `show bgp rib rpf`, and `\| sent` with YANG, selector, child boundary, and ordinary refusal | Done | `internal/component/bgp/plugins/cmd/rib/rib.go`, `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang`, `internal/component/plugin/all/testdata/wire-methods.snapshot` | Verified by `TestShowBGPRibDeleted` and `test/ui/show-rib-bgp-deleted-spellings.ci` |
+| Move BGP leftover-word redirect onto `bgp` provider (IP-first) and register C-1 kinds (`origin`, `rpki`, `stale`) | Done | `internal/component/bgp/plugins/cmd/rib/show_rib_provider.go` (`ribProviderRedirect`), `internal/component/bgp/plugin/register_rib_filter_kinds.go` (`init`, `checkBGPOrigin`, `checkRPKIValidationState`, `checkBGPStale`), `internal/component/bgp/plugin/register_rib_value_kinds.go` (`init`, `checkMistypedIPForm`) | `show bgp rib` redirect deleted |
+| Convert `fetchRIBSummary` / `ribStatusLine` to canonical `show rib \| limit protocol bgp ... \| status` | Done | `internal/component/bgp/plugins/cmd/peer/summary.go` (`ribStatusCommand`, `ribStatusLine`, `fetchRIBSummary`) | Preserves nil-pointer omission when `bgp-rib` absent |
+| Convert `help ai`, skill bundles, meta tests, `.ci` tests, docs, demos, and website pages | Done | `internal/plugins/help/help_ai.go` (`printRIBPipeline`, `printRecipes`, `printCommonErrors`), `internal/plugins/skills/data/ze-diagnostics.md`, `ze-full.md`, `docs/`, `website/` | Verified by `TestHelpAINamesShowRib`, `skills_show_rib_test.go`, AC-10 grep |
+| Provider-line rendering, `\| resolve`/`\| origin` binding, admission, and Tab completion read provider hidden command declarations | Done | `internal/component/command/pipe_partition.go` (`pipePartition.renderCommand`, `pipePartition.renderStyle`, `partitionPipeChainWith`), `internal/component/bgp/plugins/cmd/rib/rib.go` (`registerProviderAnswer`) | No fallback to `show rib` declarations |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/bgp/plugins/cmd/rib/show_rib_provider.go` (`ribProvider`), `rib.go` (`init`); `TestBGPProviderRegistered`, `test/plugin/show-rib-bgp-provider.ci` | Shorthand and canonical form return identical JSON |
+| AC-2 | Done | `show_rib_provider.go` (`ribProviderKeys`), `internal/component/bgp/plugin/register_rib_filter_kinds.go` (`checkBGPOrigin`, `checkRPKIValidationState`, `checkBGPStale`); `TestBGPProviderRegistered`, `TestRIBFilterKindsAcceptOnlyTheirWords`, `show-rib-bgp-provider.ci` | All 10 BGP keys + shared keys declared with kinds; invalid values refused before dispatch |
+| AC-3 | Done | `show_rib_provider.go` (`ribProviderViews`), `rib.go` (`forwardRibRoutes`); `TestBGPProviderRegistered`, `TestProviderQueryForwardsToQueryRoutes`, `show-rib-bgp-provider.ci` | All BGP views, Adj-RIB-In views, `\| hidden`, `\| ecmp`, `\| totals`, `\| histogram` verified |
+| AC-4 | Done | `show_rib_provider.go` (`ribProviderViews` omits `sent`); `TestShowBGPRibDeleted`, `test/ui/show-rib-bgp-deleted-spellings.ci` | `\| sent` gets ordinary unknown-view refusal naming no replacement |
+| AC-5 | Done | `rib.go`, `ze-rib-cmd.yang`; `TestShowBGPRibDeleted`, `test/ui/show-rib-bgp-deleted-spellings.ci` | `show bgp rib`, `show bgp rib rpf` refused as unknown word after `show bgp`; omitted from completion |
+| AC-6 | Done | `show_rib_provider.go` (`ribProviderRedirect`), `register_rib_value_kinds.go` (`checkMistypedIPForm`, `mistypedIPForm`); `TestBGPProviderLeftoverRedirect`, `test/ui/show-rib-bgp-deleted-spellings.ci` | IP forms tried first (`10` -> `\| limit prefix 10`, `256.` -> IP forms, `received` -> `\| received`) |
+| AC-7 | Done | `internal/component/bgp/plugins/cmd/peer/summary.go` (`ribStatusCommand`, `ribStatusLine`, `fetchRIBSummary`); `TestFetchRIBSummaryShowRib`, converted `show bgp` summary `.ci` tests | Canonical line dispatched; counts omitted when `bgp-rib` absent |
+| AC-8 | Done | `internal/plugins/help/help_ai.go` (`printRIBPipeline`, `printRecipes`, `printCommonErrors`), `internal/plugins/skills/data/ze-diagnostics.md`, `ze-full.md`; `TestHelpAINamesShowRib`, `skills_show_rib_test.go`, `help_rest_of_line_test.go` | `show rib bgp`, `show rib bmp`, `show rib rpf`, `\| limit` before views, no `\| sent` |
+| AC-9 | Done | `rib.go` (`forwardRibRoutes`, `forwardToAdjRIBIn`); `test/plugin/show-rib-bgp-provider-forked.ci` | Forked `bgp-rib` and `bgp-adj-rib-in` verified external and answer identically |
+| AC-10 | Done | `e78b5dc8b7`; `git grep -l -w 'show bgp rib'` | Only permitted survivors remain (8 decision rows, YANG revisions, negative-assertion tests, history records, open sibling specs, news fragments) |
+| AC-11 | Done | `test/plugin/show-rib-bgp-provider.ci`, `show-rib-bgp-provider-forked.ci` | All 14 core keys, `protocol: "bgp"`, `table: "default"`, `distance: null`, `attributes` nested, envelope counters verified |
+| AC-12 | Done | `test/plugin/show-rib-bgp-provider.ci` | `\| limit covering` and `\| limit longer` narrow BGP rows |
+| AC-13 | Done | `rib.go` (`registerProviderAnswer`), `provider_answer_test.go`, `show_rib_provider_test.go`; `git grep 'best-peer\|best-path'` in Spec 4 dirs | Zero retired `best-peer` or `best-path` keys/fields/columns remain |
+| AC-14 | Done | `rib.go` (`cmdRibProviderQuery`, `cmdRibQueryRoutes`, `init`, `positionalCommands`, `forwardRibRoutes`), `ze-rib-cmd.yang` (`provider-query`, `query-routes`); `TestBGPProviderRegistered`, `TestProviderQueryForwardsToQueryRoutes`, `show-rib-bgp-deleted-spellings.ci` | Distinct names and owners; `forwardRibRoutes` forwards via `ForwardToPlugin` to `request bgp rib query-routes` |
+| AC-15 | Done | `internal/component/command/pipe_partition.go` (`pipePartition.renderCommand`, `pipePartition.renderStyle`, `partitionPipeChainWith`), `rib.go` (`registerProviderAnswer`); `TestProviderLineRendersByHiddenCommand`, `TestProviderLineCompletesByHiddenCommand`, `TestBGPProviderAnswerDeclarationsReadOnTheLine`, `TestOSPFRibFastRerouteResolveNamesBackup`, `show-rib-bgp-provider.ci` | Provider line renders, binds `\| resolve`, and completes from `request bgp rib provider-query` declarations |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestBGPProviderRegistered` | Done | `internal/component/bgp/plugins/cmd/rib/show_rib_provider_test.go` (`TestBGPProviderRegistered`) | PASS in `e78b5dc8b7` |
+| `TestProviderQueryForwardsToQueryRoutes` | Done | `internal/component/bgp/plugins/cmd/rib/show_rib_provider_test.go` (`TestProviderQueryForwardsToQueryRoutes`) | PASS in `e78b5dc8b7` |
+| `TestBGPProviderLeftoverRedirect` | Done | `internal/component/bgp/plugin/register_rib_provider_redirect_test.go` (`TestBGPProviderLeftoverRedirect`) | PASS in `e78b5dc8b7` |
+| `TestShowBGPRibDeleted` | Done | `internal/component/bgp/plugins/cmd/rib/show_bgp_rib_deleted_test.go` (`TestShowBGPRibDeleted`) | PASS in `e78b5dc8b7` |
+| `TestFetchRIBSummaryShowRib` | Done | `internal/component/bgp/plugins/cmd/peer/rib_summary_show_rib_test.go` (`TestFetchRIBSummaryShowRib`) | PASS in `e78b5dc8b7` |
+| `TestHelpAINamesShowRib` | Done | `internal/plugins/help/help_ai_show_rib_test.go` (`TestHelpAINamesShowRib`) | PASS in `e78b5dc8b7` |
+| `TestProviderLineRendersByHiddenCommand` | Done | `internal/component/command/provider_render_test.go` (`TestProviderLineRendersByHiddenCommand`) | PASS in `e78b5dc8b7` |
+| `TestProviderLineCompletesByHiddenCommand` | Done | `internal/component/command/provider_render_test.go` (`TestProviderLineCompletesByHiddenCommand`) | PASS in `e78b5dc8b7` |
+| `TestBGPProviderAnswerDeclarationsReadOnTheLine` | Done | `internal/component/bgp/plugins/cmd/rib/provider_answer_test.go` (`TestBGPProviderAnswerDeclarationsReadOnTheLine`) | PASS in `e78b5dc8b7` |
+| `TestOSPFRibFastRerouteResolveNamesBackup` | Done | `internal/plugins/ospf/show_rib_provider_resolve_test.go` (`TestOSPFRibFastRerouteResolveNamesBackup`) | PASS in `e78b5dc8b7` (`show-rib-7-ospf` closed in `7d00034d54`) |
+| `TestRIBFilterKindsAcceptOnlyTheirWords` | Done | `internal/component/bgp/plugin/register_rib_filter_kinds_test.go` (`TestRIBFilterKindsAcceptOnlyTheirWords`) | Extra unit test validating C-1 kinds |
+| `show-rib-bgp-provider.ci` | Done | `test/plugin/show-rib-bgp-provider.ci` | PASS in `e78b5dc8b7` |
+| `show-rib-bgp-provider-forked.ci` | Done | `test/plugin/show-rib-bgp-provider-forked.ci` | PASS in `e78b5dc8b7` |
+| `show-rib-bgp-deleted-spellings.ci` | Done | `test/ui/show-rib-bgp-deleted-spellings.ci` | PASS in `e78b5dc8b7` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/command/` (`pipe_partition.go`, `provider_render_test.go`, `column_order.go`, `tail_judgment.go`, `declared.go`, `command_scope.go`, `pipe_records.go`, tests) | Done | Provider-line render/resolve/complete dispatch and tests (`e78b5dc8b7` and prior provider commits) |
+| `internal/component/bgp/plugins/cmd/rib/` (`show_rib_provider.go`, `rib.go`, `yang/ze-rib-cmd.yang`, `provider_answer_test.go`, `show_bgp_rib_deleted_test.go`, `show_rib_provider_test.go`, deleted `rib_shape_test.go` and `pipe_operations_test.go`) | Done | `bgp` provider, hidden RPCs, answer declarations, deleted old commands (`e78b5dc8b7`) |
+| `internal/component/bgp/plugins/cmd/peer/` (`summary.go`, `peer.go`, `rib_summary_show_rib_test.go`, `summary_test.go`, `peer_list_answer_test.go`, `peer_inspection_auth_test.go`) | Done | Canonical `fetchRIBSummary` dispatch and tests (`e78b5dc8b7`) |
+| `internal/component/bgp/plugin/` (`register_rib_filter_kinds.go`, `register_rib_value_kinds.go`, `register_rib_filter_kinds_test.go`, `register_rib_provider_redirect_test.go`, `register_kinds_moved_test.go`) | Done | C-1 kinds, kept value kinds, deleted old redirect (`e78b5dc8b7`) |
+| `internal/plugins/help/` (`help_ai.go`, `help_ai_show_rib_test.go`, `help_command_plugin_test.go`, `help_command_test.go`) | Done | `help ai` prose/examples and tests (`e78b5dc8b7`) |
+| `internal/plugins/skills/` (`data/ze-diagnostics.md`, `data/ze-full.md`, `skills_show_rib_test.go`, `skills_test.go`) | Done | Bundled skills updated and tested (`e78b5dc8b7`) |
+| `internal/plugins/meta/cmd/` (`help_rest_of_line_test.go`) | Done | Help tests updated (`e78b5dc8b7`) |
+| `test/plugin/show-rib-bgp-provider.ci`, `test/plugin/show-rib-bgp-provider-forked.ci`, `test/ui/show-rib-bgp-deleted-spellings.ci`, converted `.ci` suites | Done | End-to-end live daemon functional coverage (`e78b5dc8b7`) |
+| `docs/`, `features/bgp-protocol.md`, `website/data/command-equivalents.json`, `website/changes/fragments/show-rib-4-bgp-commands.md` | Done | Documentation, command equivalents, and operator news fragment |
+
+### Audit Summary
+- **Total items:** 45 (7 Task requirements, 15 ACs, 14 TDD tests, 9 file groups)
+- **Done:** 45
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: C-3 engine proxy on `request bgp rib query-routes`, optional `protocol` keyword leaf on `query-routes`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Make BGP's table a protocol provider of `show rib` (`show rib bgp` and `show rib \| limit protocol bgp`) answering all BGP keys, views, and shared views | functional + unit tests | `test/plugin/show-rib-bgp-provider.ci` (shorthand/pipe identity, D-3 envelope, `covering`/`longer`/`table`, C-1 kind refusals, `\| best`, `\| candidates`, `\| sent-received`, `\| hidden`, `\| ecmp`, `\| status`, `\| summary`, `\| totals`, `\| histogram`, `\| ndjson`, `\| reason`, `\| graph`, `\| table`, `\| resolve`, `\| adj-rib-in`); `TestBGPProviderRegistered`, `TestProviderQueryForwardsToQueryRoutes`, `TestBGPProviderAnswerDeclarationsReadOnTheLine` |
+| Work identically when `bgp-rib` and `bgp-adj-rib-in` run in separate processes | functional test | `test/plugin/show-rib-bgp-provider-forked.ci` (asserts `process-mode: external` for both `bgp-rib` and `adj-rib-in` and identical JSON/table/resolve answers across the RPC boundary) |
+| Delete `show bgp rib`, `show bgp rib rpf`, and `\| sent` with ordinary refusal and move BGP leftover-word redirect onto the `bgp` provider | functional + unit tests | `test/ui/show-rib-bgp-deleted-spellings.ci` (ordinary refusals naming no replacement, `rib` absent from `show bgp` completion, `request bgp rib provider-query` refused when typed, IP-first redirects `10` -> `\| limit prefix 10`, `256.` -> IP forms, `received` -> `\| received`); `TestShowBGPRibDeleted`, `TestBGPProviderLeftoverRedirect` |
+| Keep `show bgp`, `show bgp peer`, and `show bgp \| summary` RIB counts working via `show rib \| limit protocol bgp \| status` and omitted when absent | unit + functional tests | `TestFetchRIBSummaryShowRib` (`internal/component/bgp/plugins/cmd/peer/rib_summary_show_rib_test.go`) and converted `show bgp` summary `.ci` tests |
+| Convert `help ai`, bundled skills, meta tests, docs, demos, and website pages to `show rib bgp` / `show rib rpf` with no live `show bgp rib` survivors | unit tests + repo grep + doc checks | `TestHelpAINamesShowRib`, `internal/plugins/skills/skills_show_rib_test.go`, `git grep -l -w 'show bgp rib'` (zero non-survivor hits), `./le cli catalog check`, `./le cli dispatch check`, `./le cli grammar` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | Every in-scope deliverable and AC-1..AC-15 landed in `e78b5dc8b7` (rewording of the eight `## Design decisions` rows citing `show bgp rib` is explicitly out of scope per AC-10 and awaits Thomas's words via `decision-change`) | None |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-4-bgp-commands-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | clean |
+| Rounds | 2 (R1/R2 independent Review Gate CLEAN on `e78b5dc8b7`, plus inline closure `/ze-review` + `/ze-review-spec` pass CLEAN with 0 BLOCKER, 0 ISSUE, 0 NOTE) |
+| Reviewer lenses used | wiring + top-down walkthrough, design-documents lens, removed-behavior audit, security + input validation + authorization, Go style pass (`ze-go-style.md`), spec completeness (`/ze-review-spec`), documentation drift |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | Inline closure review over `e78b5dc8b7` and closure files found 0 BLOCKER, 0 ISSUE, 0 NOTE (prior R1/R2 review gate on `e78b5dc8b7` already returned CLEAN) | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/cmd/rib/show_rib_provider.go` | Yes | `-rw-r--r--@ 1 thomas staff 9315 17 Dec 05:11 internal/component/bgp/plugins/cmd/rib/show_rib_provider.go` |
+| `internal/component/bgp/plugins/cmd/rib/show_rib_provider_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 24553 17 Dec 08:10 internal/component/bgp/plugins/cmd/rib/show_rib_provider_test.go` |
+| `internal/component/bgp/plugins/cmd/rib/show_bgp_rib_deleted_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7053 17 Dec 08:01 internal/component/bgp/plugins/cmd/rib/show_bgp_rib_deleted_test.go` |
+| `internal/component/bgp/plugins/cmd/rib/provider_answer_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 8949 17 Dec 07:36 internal/component/bgp/plugins/cmd/rib/provider_answer_test.go` |
+| `internal/component/bgp/plugin/register_rib_filter_kinds.go` | Yes | `-rw-r--r--@ 1 thomas staff 4010 17 Dec 05:10 internal/component/bgp/plugin/register_rib_filter_kinds.go` |
+| `internal/component/bgp/plugin/register_rib_filter_kinds_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 2196 17 Dec 05:13 internal/component/bgp/plugin/register_rib_filter_kinds_test.go` |
+| `internal/component/bgp/plugin/register_rib_provider_redirect_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 11631 17 Dec 08:40 internal/component/bgp/plugin/register_rib_provider_redirect_test.go` |
+| `internal/component/bgp/plugins/cmd/peer/rib_summary_show_rib_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7721 17 Dec 07:40 internal/component/bgp/plugins/cmd/peer/rib_summary_show_rib_test.go` |
+| `internal/plugins/help/help_ai_show_rib_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3162 17 Dec 17:23 internal/plugins/help/help_ai_show_rib_test.go` |
+| `internal/plugins/skills/skills_show_rib_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3174 17 Dec 05:28 internal/plugins/skills/skills_show_rib_test.go` |
+| `test/plugin/show-rib-bgp-provider.ci` | Yes | `-rw-r--r--@ 1 thomas staff 10138 17 Dec 20:45 test/plugin/show-rib-bgp-provider.ci` |
+| `test/plugin/show-rib-bgp-provider-forked.ci` | Yes | `-rw-r--r--@ 1 thomas staff 8136 17 Dec 20:45 test/plugin/show-rib-bgp-provider-forked.ci` |
+| `test/ui/show-rib-bgp-deleted-spellings.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6490 17 Dec 20:50 test/ui/show-rib-bgp-deleted-spellings.ci` |
+| `website/changes/fragments/show-rib-4-bgp-commands.md` | Yes | Created in this closure |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `bgp` provider registered once with hidden RPC `request bgp rib provider-query`; `show rib bgp` and `show rib \| limit protocol bgp` give identical JSON | `show_rib_provider.go` (`ribProvider`), `rib.go` (`init`); `TestBGPProviderRegistered` (`show_rib_provider_test.go`), `show-rib-bgp-provider.ci` (PASS in `e78b5dc8b7`) |
+| AC-2 | All 10 BGP `\| limit` keys + shared keys declared with kinds; C-1 kinds accept only their enumerated words | `show_rib_provider.go` (`ribProviderKeys`), `register_rib_filter_kinds.go` (`checkBGPOrigin`, `checkRPKIValidationState`, `checkBGPStale`); `TestRIBFilterKindsAcceptOnlyTheirWords` (`register_rib_filter_kinds_test.go`), `show-rib-bgp-provider.ci` (PASS) |
+| AC-3 | All BGP views, Adj-RIB-In views, `\| hidden`, `\| ecmp`, `\| totals`, `\| histogram` declared and answered | `show_rib_provider.go` (`ribProviderViews`), `rib.go` (`forwardRibRoutes`); `show-rib-bgp-provider.ci` (PASS) |
+| AC-4 | `show rib bgp \| sent` gets ordinary unknown-view refusal naming no replacement | `show_rib_provider.go` (`ribProviderViews` omits `sent`); `TestShowBGPRibDeleted` (`show_bgp_rib_deleted_test.go`), `show-rib-bgp-deleted-spellings.ci` (PASS) |
+| AC-5 | `show bgp rib` and `show bgp rib rpf` deleted from YANG/RPC/selector/completion with ordinary refusal | `ze-rib-cmd.yang`, `rib.go`; `TestShowBGPRibDeleted` (`show_bgp_rib_deleted_test.go`), `show-rib-bgp-deleted-spellings.ci` (PASS) |
+| AC-6 | Leftover words after `show rib bgp` get IP-first redirect fixes (`10` -> `\| limit prefix 10`, `256.` -> IP forms, `received` -> `\| received`) | `show_rib_provider.go` (`ribProviderRedirect`), `register_rib_value_kinds.go` (`checkMistypedIPForm`, `mistypedIPForm`); `TestBGPProviderLeftoverRedirect` (`register_rib_provider_redirect_test.go`), `show-rib-bgp-deleted-spellings.ci` (PASS) |
+| AC-7 | `fetchRIBSummary` dispatches canonical `show rib \| limit protocol bgp ... \| status` and omits counts when absent | `summary.go` (`ribStatusCommand`, `ribStatusLine`, `fetchRIBSummary`); `TestFetchRIBSummaryShowRib` (`rib_summary_show_rib_test.go`, PASS) |
+| AC-8 | `help ai`, bundled skills, and `meta/cmd` tests name `show rib bgp`, `show rib bmp`, `show rib rpf` with `\| limit` before views and no `\| sent` | `help_ai.go` (`printRIBPipeline`, `printRecipes`, `printCommonErrors`), `ze-diagnostics.md`, `ze-full.md`; `TestHelpAINamesShowRib` (`help_ai_show_rib_test.go`), `skills_show_rib_test.go` (PASS) |
+| AC-9 | Forked `bgp-rib` and `bgp-adj-rib-in` answer identical JSON/table/resolve across RPC | `show-rib-bgp-provider-forked.ci` (verifies `process-mode: external` for both plugins, PASS) |
+| AC-10 | No live `show bgp rib` outside permitted survivors | `git grep -l -w 'show bgp rib'` returned only the 8 `## Design decisions` rows, YANG revisions, negative-assertion tests, history records/audits/testdata, `third_party/`, open `show-rib` specs, and news fragments |
+| AC-11 | Received BGP row follows 14-key provider row contract with nested `attributes` and envelope counters | `show-rib-bgp-provider.ci` and `show-rib-bgp-provider-forked.ci` (PASS) |
+| AC-12 | `\| limit covering` and `\| limit longer` narrow BGP rows | `show-rib-bgp-provider.ci` (PASS) |
+| AC-13 | Zero retired `best-peer` / `best-path` keys, fields, envelopes, or columns in Spec 4 directories | `git grep -n 'best-peer\|best-path'` across Spec 4 dirs returned only RFC 4271 "best-path" prose descriptions and negative-assertion comments/tests |
+| AC-14 | `request bgp rib provider-query` (engine-side) and `request bgp rib query-routes` (`bgp-rib` + C-3 proxy) distinct; `forwardRibRoutes` forwards via `ForwardToPlugin` to `query-routes` | `rib.go` (`cmdRibProviderQuery`, `cmdRibQueryRoutes`, `init`, `positionalCommands`, `forwardRibRoutes`), `ze-rib-cmd.yang` (`provider-query`, `query-routes`), `wire-methods.snapshot`; `TestBGPProviderRegistered`, `TestProviderQueryForwardsToQueryRoutes`, `show-rib-bgp-deleted-spellings.ci` (PASS) |
+| AC-15 | Provider-line `\| table`, `\| resolve`, and Tab read `request bgp rib provider-query` declarations via `pipePartition.renderCommand` with no fallback | `pipe_partition.go` (`pipePartition.renderCommand`, `pipePartition.renderStyle`, `partitionPipeChainWith`), `rib.go` (`registerProviderAnswer`); `TestProviderLineRendersByHiddenCommand`, `TestProviderLineCompletesByHiddenCommand`, `TestBGPProviderAnswerDeclarationsReadOnTheLine`, `TestOSPFRibFastRerouteResolveNamesBackup`, `show-rib-bgp-provider.ci` (PASS) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib bgp \| limit peer <peer> \| received` (and all views/keys/envelope/`\| table`/`\| resolve`) | `test/plugin/show-rib-bgp-provider.ci` | Yes (read file in full: boots live daemon with `bgp-rib`, `bgp-adj-rib-in`, `rib`, real BGP peer sending 3 routes, asserts all views, C-1 kind refusals, envelope counters, `\| table`, `\| resolve`) |
+| `show bgp rib`, `show bgp rib rpf ...`, `show rib bgp \| sent`, `show rib bgp member-a`, `request bgp rib provider-query` | `test/ui/show-rib-bgp-deleted-spellings.ci` | Yes (read file in full: boots live daemon over SSH, asserts ordinary refusals, completion omission, IP-first leftover redirects, hidden RPC refusal) |
+| Forked `bgp-rib` and `bgp-adj-rib-in` (`process separate`) | `test/plugin/show-rib-bgp-provider-forked.ci` | Yes (read file in full: verifies `process-mode: external` and full view/row/table/resolve parity across process boundary) |
+| `show bgp \| summary` via `fetchRIBSummary` | Converted `show bgp` summary `.ci` tests + `TestFetchRIBSummaryShowRib` (`internal/component/bgp/plugins/cmd/peer/rib_summary_show_rib_test.go`) | Yes (`summary.go`, `ribStatusLine` and `fetchRIBSummary` dispatch `show rib \| limit protocol bgp ... \| status` and omit counts on absence) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Shared implementation commit `e78b5dc8b7` landed children 4, 5, 6, 11, 12, 13, and 14 atomically; `show-rib-bgp-provider.ci` and `show-rib-bgp-provider-forked.ci` pass |
+| A-2 | confirmed | Child 6 landed in `e78b5dc8b7` and closed in `72bb4976fc`; `git grep -l -w 'show bgp rib'` shows zero live BMP senders |
+| A-3 | confirmed | `git grep -l -w 'show bgp rib'` shows only permitted AC-10 survivors; `./le cli dispatch check`, `./le cli catalog check`, `./le cli grammar` passed on `e78b5dc8b7` |
+| A-4 | confirmed | `TestBGPProviderRegistered` (`show_rib_provider_test.go`) passes and live daemon boots cleanly in `show-rib-bgp-provider.ci` with zero view/protocol collisions |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1. Feature declaration (`features/bgp-protocol.md`) | `git show e78b5dc8b7 -- features/bgp-protocol.md` updated verification row citing `cmd/rib/show_rib_provider.go`; `./le feature report` shows `bgp-protocol` experimental | Yes |
+| 2, 5, 7, 8, 9, 10, 13, 14. Config syntax / Plugin / Wire format / SDK / RFC / Test infra / Route metadata / Metrics | No config leaf, plugin, wire format, SDK, RFC behavior, test infra, or metric changed by Spec 4 (`git show --name-status e78b5dc8b7` over Spec 4 subsystems); route metadata is child 5 | Yes |
+| 3, 6, 11, 17. CLI reference, guide, daemon comparison, examples | `git show e78b5dc8b7 -- docs/guide/command-reference.md docs/guide/cli.md website/data/command-equivalents.json` updated all entries to `show rib` / `show rib bgp` / `show rib rpf`; `git grep -l -w 'show bgp rib'` finds zero live doc/website hits | Yes |
+| 4, 12. API/RPC & internal architecture (`docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-completion.md`, `internal/component/bgp/plugins/cmd/README.md`) | `git show e78b5dc8b7` updated prose, `cmd/README.md` (`rib` package entry), and `output-and-pipes.md` ("One command for many protocols: protocol providers") with source anchor `internal/component/command/pipe_partition.go -- partitionPipeChain, pipePartition.renderCommand, pipePartition.renderStyle`; `./le spec design check` -> `ready to present`; 8 `## Design decisions` rows untouched per AC-10 | Yes |
+| 15, 16. Plugin inventory & source anchors (`docs/features/plugins.md`, `./le spec citation anchors`, `./le doc check all`) | `docs/features/plugins.md` updated in `e78b5dc8b7`; `./le doc check all` verified 574 YANG commands, 0 command-usage violations, 0 broken Spec 4 source anchors, and 3189/3189 digest anchors | Yes |
