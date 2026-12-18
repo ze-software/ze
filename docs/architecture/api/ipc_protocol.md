@@ -812,14 +812,22 @@ behind it is. The consumer stops the generator inside the buffering window.
 <!-- source: internal/component/ssh/answer.go -- writeExecFailure -->
 
 ```
-#7 nay 0: 31:unknown command: shwo bgp peers
-|  |   |  |  |
-|  |   |  |  +----- those 31 bytes, the reason an operator reads
-|  |   |  +-------- 31, the message's BYTE count, then its colon
+#7 nay 0: 155:unknown command "shwo bgp peers"
+no registered command takes these words: no command starts with the word "shwo": unknown command
+fix: show command catalog
+|  |   |  |   |
+|  |   |  |   +---- those 155 bytes, the reason an operator reads
+|  |   |  +-------- 155, the message's BYTE count, then its colon
 |  |   +----------- error code, 0 BYTES, so this answer names none
 |  +--------------- kind nay: the whole answer, and the only line for this id
 +------------------ correlation id 7
 ```
+
+The message is the whole operator error: the problem, the reason and the fix,
+one per line. Its byte count covers the line breaks inside it, so a reader takes
+the message by its count and never by the end of a line.
+<!-- source: internal/component/plugin/server/unknown_command.go -- unknownCommandRefusal -->
+<!-- source: internal/core/opererr/opererr.go -- Error.Error -->
 
 A client therefore offers completion for the first, and an operational message
 for the second.

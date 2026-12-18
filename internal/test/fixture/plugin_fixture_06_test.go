@@ -20,6 +20,12 @@ func TestFixture06FrameCheckAcceptsEveryContractCase(t *testing.T) {
 	failedMessage := "pki: certificate Жé not found\n" +
 		"the configured PKI store holds no CA or device certificate with that name\n" +
 		"fix: show pki certificates"
+	// The unknown case's message is the whole operator error too: the SSH exec
+	// channel frames what unknownCommandRefusal (internal/component/plugin/server)
+	// answers for a line whose first word starts no command.
+	unknownMessage := "unknown command \"shwo bgp peers\"\n" +
+		"no registered command takes these words: no command starts with the word \"shwo\": unknown command\n" +
+		"fix: show command catalog"
 	tests := []struct {
 		name  string
 		frame string
@@ -27,7 +33,7 @@ func TestFixture06FrameCheckAcceptsEveryContractCase(t *testing.T) {
 	}{
 		{name: "document", frame: "top doc 0: 0:\nend 1 0 0:\n", body: "version\n"},
 		{name: "streamed", frame: "top map 8:commands 0:\nend 257 0 0:\n", body: streamedBody},
-		{name: "unknown", frame: "nay 0: 15:unknown command\n"},
+		{name: "unknown", frame: fmt.Sprintf("nay 0: %d:%s\n", len(unknownMessage), unknownMessage)},
 		{name: "failed", frame: fmt.Sprintf("top doc 0: 0:\nend 0 0 %d:%s\n", len(failedMessage), failedMessage)},
 	}
 	for _, test := range tests {
