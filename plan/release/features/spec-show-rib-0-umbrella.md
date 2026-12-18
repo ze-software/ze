@@ -52,14 +52,14 @@ Ze spreads control-plane routing tables across these commands today, with differ
   -> Decision: one rich tree per subject, flat row lists with identity fields, named envelope, lazy materialization of heavy protocol tables.
   -> Constraint: bare `show rib` never dumps a protocol-private table unless `| limit protocol <p>` selects that protocol's provider.
 - [ ] `docs/architecture/rib/unified-locrib.md` - unified Loc-RIB arbitration and candidate paths.
-  -> Constraint: `sysrib` arbitrates across all route-producing protocols without hardcoding protocol names; BGP mirrors only its best path for CIDR families into Loc-RIB.
+  -> Constraint: `sysrib` arbitrates across all route-producing protocols without hardcoding protocol names; BGP mirrors its best CIDR path of each family into Loc-RIB, so one unicast prefix can hold up to three BGP rows there — the unicast winner (Instance 0), a configured aggregate (Instance 1) and the labeled-unicast winner mirrored into the unicast family (Instance 2), told apart by `attributes.instance` (child 3 AC-1, child 5 Required Reading).
 - [ ] `ai/doors/system.md`.
   -> Constraint: a plugin can run in another process, so every provider is reached through the command dispatcher or DirectBridge, never a plain Go call ("A plugin can run in another process").
   -> Constraint: a compile tag is a boundary: always-on code (`sysrib`, `command`) never imports a gated protocol (`ze_bgp`, `ze_ospf`, `ze_isis`) and reaches it only through a registry the protocol fills from its own `init()`.
   -> Constraint: a change under `pkg/` is a change to a published contract (the Stage 1 `ProtocolProviders` member of child 2).
 
 **Key insights:**
-- BGP mirrors only its single best path for CIDR families into Loc-RIB; OSPF, IS-IS, static and BMP likewise hold paths Loc-RIB never holds. Dispatching `show rib | limit protocol <p>` to `<p>`'s registered provider lets one command reach both the cross-protocol Loc-RIB (bare `show rib`) and each protocol's complete table, without duplicating tables in `sysrib`.
+- BGP mirrors only its CIDR winners and configured aggregates into Loc-RIB (up to three BGP rows per unicast prefix: the unicast winner at Instance 0, an aggregate at Instance 1 and the labeled-unicast winner at Instance 2, told apart by `attributes.instance`), never its losing paths or non-CIDR families; OSPF, IS-IS, static and BMP likewise hold paths Loc-RIB never holds. Dispatching `show rib | limit protocol <p>` to `<p>`'s registered provider lets one command reach both the cross-protocol Loc-RIB (bare `show rib`) and each protocol's complete table, without duplicating tables in `sysrib`.
 - `show bgp rib rpf` already runs `loc.LPM` against the system Loc-RIB, not BGP's table, so it moves to `sysrib` as `show rib rpf` and works without `ze_bgp`.
 - A single named `routes` envelope with flat one-row-per-path rows and nested `attributes` makes generic pipes (`| where`, `| sort`, `| select`, `| count`, `| json`) work the same over every protocol.
 
@@ -197,7 +197,7 @@ The umbrella's criteria are the set's own; the criteria of the original are carr
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | Every child of the split table | Each is closed, its acceptance criteria demonstrated; every criterion of `spec-show-rib-every-protocol` that the rulings keep is carried by exactly one child (AC distribution table) | None |
-| AC-2 | `git grep` over the tree (code, tests, fixtures, demos, docs, help, MCP schemas) for every deleted spelling of the Task table and for `best-path` | No line sends, documents, hints at or recognises a deleted spelling, and no route answer carries `best-path` (Ruling 2) | A literal inside a test proving the spelling is now an ordinary unknown word or command (D-5), and history records (`plan/learned/`, journal, records, and records of the same kind kept byte for byte: lab recordings, published-site captures and archived specs, such as the three child 13 keeps under its D-3); website posts are not records and carry the current spelling |
+| AC-2 | `git grep` over the tree (code, tests, fixtures, demos, docs, help, MCP schemas) for every deleted spelling of the Task table and for `best-path` | No line sends, documents, hints at or recognises a deleted spelling, and no route answer carries `best-path` (Ruling 2) | A literal inside a test proving the spelling is now an ordinary unknown word or command (D-5), and history records (`plan/learned/`, journal, records, and records of the same kind kept byte for byte: lab recordings, published-site captures and archived specs, such as the three child 13 keeps under its D-3); website posts are not records and carry the current spelling. Three more texts stay: the `## Design decisions` rows that show a deleted spelling, each until Thomas rewords it through `decision-change` (D-7; the rows for `show bgp rib` are listed in child 4's AC-10); the `revision` statements of a command YANG module, its own history; and the set's news fragments, which announce the deletions and must name what they replace |
 | AC-3 | Every row of the before/after table below | The "After" spelling answers as the row says; the "Before" spelling gets Ze's ordinary refusal with no replacement named | None |
 
 ## End-to-End User Stories
@@ -314,7 +314,7 @@ Every "Before" spelling is refused afterwards by Ze's ordinary refusal for an un
 | D-4 | `\| limit family` on `show rib` takes canonical registered families only, narrowed to the selected provider's supported families; shorthand (`ipv4`) is refused by the key's value kind | 1, 3, 7, 8 | Approval 2026-12-13; commands.md 2026-12-10 rows |
 | D-5 | A deleted spelling is an ordinary word: the parent's grammar judges it as any other word (child, view, default selector, leftover), so it gets the refusal any unknown word or command gets there, and no code, message, help line or doc recognises it. Because `show bgp peer` is now its own subject (`f3e38d2d71`, `docs/architecture/api/commands.md` 2026-12-14 rows), a word after `show bgp` is never a peer, so `rib` after `show bgp` is an unknown child word. A test asserting a deleted spelling's refusal asserts the ordinary refusal and that it names no replacement | 3, 4, 5, 7, 8, 9 | Ruling 2; `commands.md` 2026-12-14 rows |
 | D-6 | No deferral of sender conversions: every child converts every user, test, fixture, interop checker, diagnostic, doctor hint and doc of the spellings or payloads it deletes or reshapes in the same commit (`ai/META-DECISIONS.md` "Ze is pre-release"). For `show bgp rib` alone, whose 458+ file blast radius exceeds one spec's reading budget, children 4, 5, 6 and sender siblings 11 to 14 land together in one commit | every child | `ai/META-DECISIONS.md` "Ze is pre-release" (BGP split 2026-12-15) |
-| D-7 | A child that makes a page wrong edits that page in the same work: the child that deletes a spelling rewords every page sentence and example naming it (in particular child 4 for `show bgp rib` in the `docs/architecture/api/commands.md` and `docs/architecture/cli/command-completion.md` rows listed under "Documents departed from") | every child | `ai/rules/documentation.md` |
+| D-7 | A child that makes a page wrong edits that page in the same work: the child that deletes a spelling rewords every page sentence and example naming it. A `## Design decisions` row is the exception: it changes only with Thomas's words, so the child puts the row's rewording to him through `decision-change` and leaves the row as it is until he has answered (in particular child 4 for the rows of `docs/architecture/api/commands.md` and `docs/architecture/cli/command-completion.md` that show `show bgp rib`, its AC-10) | every child | `ai/rules/documentation.md` |
 | D-8 | Authorization runs on the canonical line `show rib \| limit protocol <p> ...` before forwarding (original AC-18); no child adds an authorization-profile check for an old path (Ruling 3: there are no earlier profiles) | 2 | Approval 2026-12-13; Ruling 3 |
 
 ### Invariants every child keeps
@@ -345,7 +345,7 @@ Every "Before" spelling is refused afterwards by Ze's ordinary refusal for an un
 
 ### Documents departed from
 
-The design table verdicts belong to the children whose subsystems derive each page; this list names, across the set, each departure and the child whose change makes the page wrong and so carries its edit (D-7).
+The design table verdicts belong to the children whose subsystems derive each page; this list names, across the set, each departure and the child whose change makes the page wrong and so carries its edit (D-7). Every row below is a `## Design decisions` row, so a rewording the table names is the wording that child puts to Thomas through `decision-change`; the page keeps the row as it is until he has answered.
 
 | Page, row | Departure | Child that edits the page |
 |-----------|-----------|---------------------------|
@@ -471,7 +471,7 @@ Tests dropped with them: `TestRetiredRoutingTableSpellings`, `TestObjectNamedLik
 | One envelope with flat rows and nested `attributes` (D-3) | Bare arrays, nested `paths[]`, `best-path` | Generic pipes work alike over every protocol and view |
 
 ## Known Limitations
-- Bare `show rib` shows only the best CIDR path BGP offered Loc-RIB; full BGP, VPN, EVPN and FlowSpec inspection uses `show rib bgp`.
+- Bare `show rib` shows only the CIDR paths BGP offered Loc-RIB — up to three BGP rows per unicast prefix (the unicast winner at Instance 0, a configured aggregate at Instance 1 and the labeled-unicast winner at Instance 2, told apart by `attributes.instance`); full BGP, VPN, EVPN and FlowSpec inspection uses `show rib bgp`.
 
 ## Checklist
 
