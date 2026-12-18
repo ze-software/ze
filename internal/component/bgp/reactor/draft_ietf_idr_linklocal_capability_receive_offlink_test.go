@@ -802,11 +802,13 @@ func TestUnreadableInterfaceTableEndsTheConnection(t *testing.T) {
 		_ = server.Close()
 	})
 	startSession(t, s)
+	// A net.Pipe end takes no deadline once its peer is closed, and Accept closes
+	// the server end before it returns.
+	require.NoError(t, client.SetDeadline(time.Now().Add(5*time.Second)))
 
 	require.ErrorIs(t, s.Accept(server), readErr)
 
 	require.Nil(t, s.Conn())
-	require.NoError(t, client.SetDeadline(time.Now().Add(5*time.Second)))
 	_, err := client.Read(make([]byte, 1))
 	require.ErrorIs(t, err, io.EOF, "no OPEN is sent and the socket is closed")
 }

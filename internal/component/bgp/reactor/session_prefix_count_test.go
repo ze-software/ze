@@ -590,12 +590,10 @@ func TestPrefixCountInstalledFamilyIsResolvedOnce(t *testing.T) {
 // BenchmarkCheckPrefixLimitsInstalledChurn measure the receive path under each
 // mode. checkPrefixLimits runs once per UPDATE, so the section array it collects
 // and the journal the installed mode fills have to stay off the heap
-// (ai/rules/performance.md). All three are registered in perf.AllocCeilings
-// (internal/perf/allocgate.go), so the numbers below are a gate rather than a
-// claim.
+// (ai/rules/performance.md). All three are registered in perf.PerfSamples
+// (internal/perf/samples.go), whose ceilings `./le verify deps alloc` enforces.
 //
-// Measured 2026-09-02 on an M4 Max: 0 allocs/op for the first two and 2 for
-// Churn. Two things keep the path off the heap, and each one was a regression
+// Two things keep the path off the heap, and each one was a regression
 // caught here first. The per-family splitter forEachPrefixEntry dispatches to is
 // a WALK rather than a builder (nlrisplit.Splitter), so counting the NLRIs of a
 // section materializes no slice. And the installed mode's visitor is bound once
@@ -606,11 +604,12 @@ func TestPrefixCountInstalledFamilyIsResolvedOnce(t *testing.T) {
 // does not move with the load.
 //
 // The first two re-announce one unchanged table, which is the steady state and
-// the case that used to walk the count into a lockout. Nothing is inserted
-// there, so neither would notice the cost of an insert: Churn is the one that
-// pays it. It alternates a four-prefix announce with the matching withdraw, so
-// every second call inserts four map keys and the one after it deletes them,
-// which is 2 allocs/op by arithmetic rather than by measurement.
+// the case that used to walk the count into a lockout. The table is announced
+// once before the measurement, so the memory a session takes once for a family is
+// not divided by the iteration count. Nothing is inserted there, so neither would
+// notice the cost of an insert: Churn is the one that pays it. It alternates a
+// four-prefix announce with the matching withdraw, so every second call inserts
+// four identities in the family's packed set and the one after it removes them.
 func BenchmarkCheckPrefixLimitsOffered(b *testing.B) {
 	benchmarkCheckPrefixLimits(b, newTestPeerSettingsWithPrefix(1000000, 0))
 }
@@ -649,6 +648,16 @@ func benchmarkCheckPrefixLimits(b *testing.B, ps *PeerSettings) {
 	// One announcement of four prefixes, the shape a full table arrives in.
 	body := []byte{0, 0, 0, 0, 24, 10, 0, 0, 24, 10, 0, 1, 24, 10, 0, 2, 24, 10, 0, 3}
 	wu := testWireUpdate(body)
+	// The first announcement of a family builds its route set, its journal and its
+	// counter, once per session. The subject is every announcement after it, so the
+	// table is announced once before the measurement starts.
+	notif, drop := s.checkPrefixLimits(wu)
+	if notif != nil {
+		b.Fatalf("the first announcement ended the session: %v", notif)
+	}
+	if drop {
+		b.Fatal("the first announcement was dropped")
+	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
