@@ -79,6 +79,20 @@ func TestRestarterExitGraceExpiry(t *testing.T) {
 	}
 }
 
+// TestRestarterExitsWhenGraceEndAlreadyPassed: the grace period can end between the check of the
+// restart fact and the entry into the restart. RFC 3623 Section 2.2 exit 3 still applies, and no
+// other exit is certain while an expected neighbor stays away.
+func TestRestarterExitsWhenGraceEndAlreadyPassed(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	e := grEnableEngine(t, false, now)
+	timers := grCaptureTimers(e.gr)
+	e.gr.enterRestart(now.Add(-time.Second), grReasonReload, []ospftypes.RouterID{{10, 0, 0, 2}})
+	timers.fire(t, 0)
+	if e.gr.inRestart() {
+		t.Fatal("a restart entered after its grace end must exit")
+	}
+}
+
 // TestRestarterStaleGraceTimerKeepsReenteredRestart: enterRestart stops the previous restart
 // timer and arms one for the new grace end. A callback of the replaced timer, already running
 // when it was stopped, must not end the restart: RFC 3623 Section 2.2 exit 3 is the expiry of

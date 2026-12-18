@@ -325,6 +325,16 @@ var ospfDiagnosticCodes = []diagnostic.CodeMeta{
 			"and `ze show ospf neighbor`.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-drain-grace-incomplete"},
 	},
+	{
+		Code:  codeOSPFGracefulRestartLapsed,
+		Title: "OSPF graceful restart prepared, and no restart took place",
+		Description: "A graceful restart was prepared, and its grace period ended while this OSPF engine was " +
+			"still running. OSPF canceled it: it flushed its Grace-LSAs, and its routes and labels follow the " +
+			"network again, so nothing is left to repair. A daemon restart prepares a new graceful restart " +
+			"itself. To prepare one for OSPFv2 by hand, run `ze request ospf graceful-restart` right before " +
+			"the restart.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ospf-graceful-restart-lapsed"},
+	},
 }
 
 func registerOSPFDiagnosticCodes() {
@@ -339,6 +349,9 @@ func registerOSPFDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFDrainGraceIncomplete}); err != nil {
 		panic("BUG: register OSPF drain grace event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeOSPFGracefulRestartLapsed}); err != nil {
+		panic("BUG: register OSPF lapsed graceful restart event: " + err.Error())
 	}
 }
 
@@ -672,6 +685,7 @@ func runOSPFEngine(conn net.Conn) int {
 		consumer := redistConsumer
 		cfgMu.Unlock()
 		next.export.install()
+		installSegmentRouting(&previous, &next)
 		inst.mu.Lock()
 		started := inst.started
 		inst.mu.Unlock()
@@ -698,6 +712,7 @@ func runOSPFEngine(conn net.Conn) int {
 		consumer = redistConsumer
 		cfgMu.Unlock()
 		previous.export.install()
+		installSegmentRouting(&next, &previous)
 		if consumer != nil {
 			consumer.Rejudge(context.Background())
 		}
@@ -715,12 +730,6 @@ func runOSPFEngine(conn net.Conn) int {
 			return err
 		}
 		ensureInitialized()
-		cfgMu.Lock()
-		cfg := active.cfg
-		cfgMu.Unlock()
-		// Resolve the startup SR config for both address families before their
-		// engines start, retaining the existing SR configuration owner.
-		applySRConfig(sdkConfigSections(sections), cfg)
 		return nil
 	})
 	// A failed rollback answers an error, so the daemon can restart the plugin

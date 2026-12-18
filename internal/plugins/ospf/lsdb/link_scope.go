@@ -177,12 +177,49 @@ func (d *LSDB) OriginateLinkSelf(iface string, area types.AreaID, key types.LSAK
 	if h, same := d.existingLinkSelfBodyUnchanged(iface, key, body); same {
 		return h, false
 	}
-	seq, ok, purge := d.nextLinkOwnSequence(iface, key)
+	seq, ok, purge := d.nextLinkOwnSequence(iface, key, false)
 	if !ok {
 		h, _ := d.LookupLink(iface, key)
 		return h, false
 	}
 	return d.installLinkOriginated(iface, area, enc(seq, purge), key)
+}
+
+// RenewLinkSelf originates and floods a new instance of the link-scoped LSA this router holds on
+// iface under key, with the same contents and LS age 0. It answers false, and sends nothing, when
+// there is none, when it is already flushed, or within MinLSInterval of its last origination.
+func (d *LSDB) RenewLinkSelf(iface string, key types.LSAKey) (packet.LSAHeader, bool) {
+	lsa, ok := d.LookupLinkLSA(iface, key)
+	if !ok {
+		return packet.LSAHeader{}, false
+	}
+	if lsa.Header.Age.IsMaxAge() {
+		return packet.LSAHeader{}, false
+	}
+	seq, ok, purge := d.nextLinkOwnSequence(iface, key, false)
+	if !ok {
+		return packet.LSAHeader{}, false
+	}
+	age := types.LSAge(0)
+	if purge {
+		age = types.LSAge(types.MaxAge)
+	}
+	return d.restampLinkSelf(iface, key, lsa, age, seq)
+}
+
+// restampLinkSelf installs and floods lsa again as an instance with the given age and sequence.
+// It re-stamps the encoded bytes, so it serves OSPFv2 and OSPFv3 alike.
+func (d *LSDB) restampLinkSelf(iface string, key types.LSAKey, lsa packet.LSA, age types.LSAge, seq types.LSSequenceNumber) (packet.LSAHeader, bool) {
+	raw := bytes.Clone(lsa.RawBytes)
+	cksum, ok := packet.RefreshLSAInPlace(raw, age, seq)
+	if !ok {
+		return packet.LSAHeader{}, false
+	}
+	h := lsa.Header
+	h.Age = age
+	h.Sequence = seq
+	h.Checksum = cksum
+	return d.installLinkOriginated(iface, d.linkAreaOf(iface), packet.LSA{Header: h, RawBytes: raw}, key)
 }
 
 func (d *LSDB) existingLinkSelfBodyUnchanged(iface string, key types.LSAKey, body []byte) (packet.LSAHeader, bool) {
@@ -206,8 +243,11 @@ func (d *LSDB) existingLinkSelfBodyUnchanged(iface string, key types.LSAKey, bod
 // to (re)originate, and whether this is a MaxAge purge. It mirrors the area path
 // (nextOwnSequence): at MaxSequenceNumber it MaxAge-flushes the instance (purge) instead of
 // re-originating at the max, so the Link-LSA can later restart from InitialSequenceNumber
-// (RFC 2328 sec 12.1.6). The link path previously returned no purge flag and stuck at the max.
-func (d *LSDB) nextLinkOwnSequence(iface string, key types.LSAKey) (types.LSSequenceNumber, bool, bool) {
+// (RFC 2328 sec 12.1.6).
+//
+// flush is set by a caller that flushes the LSA. A flush is no origination: MinLSInterval does
+// not delay it (as in nextOwnSequenceForce), and it does not delay the next origination.
+func (d *LSDB) nextLinkOwnSequence(iface string, key types.LSAKey, flush bool) (types.LSSequenceNumber, bool, bool) {
 	now := d.now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -217,19 +257,35 @@ func (d *LSDB) nextLinkOwnSequence(iface string, key types.LSAKey) (types.LSSequ
 		d.linkOwn[iface] = own
 	}
 	rec, exists := own[key]
-	if exists && !rec.last.IsZero() && now.Sub(rec.last) < d.timers.MinLSInterval {
+	if !flush && exists && !rec.last.IsZero() && now.Sub(rec.last) < d.timers.MinLSInterval {
 		return rec.sequence, false, false
 	}
+	if !flush {
+		rec.last = now
+	}
+	// A neighbor returns the copy the engine before a restart originated, and this engine has no
+	// record of it. An instance counted from the record alone would be older than that copy, and
+	// the install refuses an older one.
+	//
+	// RFC 2328 Section 13.4: "In most cases, the router must then advance the LSA's LS
+	// sequence number one past the received LS sequence number, and originate a new instance
+	// of the LSA."
+	if store := d.links[iface]; store != nil {
+		if held := store.entries[key]; held != nil {
+			if rec.sequence == 0 || held.header.Sequence.NewerThan(rec.sequence) {
+				rec.sequence = held.header.Sequence
+			}
+		}
+	}
 	switch {
-	case !exists || rec.sequence == 0:
+	case rec.sequence == 0:
 		rec.sequence = types.InitialSequenceNumber
 	case rec.sequence.IsMax():
-		own[key] = ownRecord{sequence: rec.sequence, last: now}
+		own[key] = rec
 		return rec.sequence, true, true
 	default:
 		rec.sequence = rec.sequence.Next()
 	}
-	rec.last = now
 	own[key] = rec
 	return rec.sequence, true, false
 }

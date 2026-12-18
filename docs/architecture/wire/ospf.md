@@ -154,6 +154,98 @@ distinguished by function code: `LSType.ASWide()` routes it AS-wide while `LSTyp
 <!-- source: internal/plugins/ospf/v3/types/lsa.go -- LSTypeRouterInformationArea, RIFunctionCode, Known -->
 <!-- source: internal/plugins/ospf/types/lstype.go -- ASWide, ASExternal -->
 
+## Segment Routing label entries
+
+Both address families share one label installer (RFC 8665 for IPv4, RFC 8666 for
+IPv6). After each SPF run it reads the received Prefix-SIDs and SRGBs from the LSDB
+and this router's own configuration, and wants these entries on `(mpls-fib, entry)`:
+
+| In-label | Operation | When |
+|----------|-----------|------|
+| This router's SRGB plus the SID index of another router's prefix | Swap toward the SPF next hop, or pop toward it | SPF holds a route to the prefix through a next hop that supports Segment Routing |
+| This router's SRGB plus the index of its own Prefix-SID | Pop, with no next hop | `no-php true` and no `explicit-null`, and the segment ends at this router |
+| A label of this router's SRLB | Pop toward one neighbor | The neighbor is Full (Adj-SID) |
+
+The ingress push is not in this table: it travels on the OSPF route itself
+(`locrib.Path.Labels`).
+
+A neighbor keeps the Prefix-SID label only when the NP-Flag is set and the E-Flag is
+clear, so those flags alone bring this router a packet with its own label. With the
+NP-Flag clear the neighbor pops it, and with both flags set it sends Explicit NULL,
+which the kernel disposes of without an entry. The pop names the SID's prefix as its
+FEC and carries no next hop. `fib-kernel` sends the packet out the loopback device, so
+the kernel looks up what remains in its IP table, as for an LDP egress pop. RFC 8660
+Section 2.10.2 gives the operation: "Pop the topmost label", then "Apply the
+instruction associated with the incoming label that has been popped".
+
+An own label wins over a transit entry for the same label. SPF gives a router no route
+to its own prefix, except when another router advertises the same prefix (anycast), and
+then that route leads to the other router.
+
+OSPFv2 wants the pop only where the segment ends. The prefix must be one this router
+advertises, and `opaque` and `extended-prefix` must be true, because no Prefix-SID leaves
+this router without them. An ABR also advertises prefixes of other routers, as Type 3
+summaries, and an NSSA translator does so as Type 5 LSAs. RFC 8665 Section 5 gives their
+Prefix-SIDs the same flags, so the flags do not tell them apart: while SPF holds a route to
+such a prefix, its label is swapped along that route. Without a route, the prefix is
+attached to this router or is an area range, and the segment ends here. OSPFv3 originates
+every configured IPv6 Prefix-SID as a prefix of its own, so it pops them all.
+<!-- source: internal/plugins/ospf/sr_install.go -- srEndedPrefixes -->
+<!-- test: internal/plugins/ospf/sr_segment_end_test.go TestSROwnPrefixSIDAtAnABR -->
+
+The own prefixes come from the address family's own configuration (`getAF`). When both
+families configure Segment Routing, the shared configuration is the IPv4 block, so it
+supplies the SRGB that both families advertise and none of the IPv6 prefixes. An IPv6
+Prefix-SID whose index does not fit that SRGB, or is the index of an IPv4 Prefix-SID, is
+refused at verify. A block with
+`enable false` supplies nothing.
+<!-- source: internal/plugins/ospf/sr_config.go -- sharedSRConfig, validateSharedSRGB -->
+<!-- source: internal/plugins/ospf/sr_install.go -- installRoutes, ownLabels, srOwnPrefixSIDs -->
+<!-- source: internal/plugins/ospf/sr_fib.go -- programOwnPop, programSwap, programPop, installAdjSID -->
+<!-- source: internal/plugins/ospf/sr.go -- srWireStore, getAF -->
+
+A config reload replaces the Segment Routing configuration before the engines
+reconcile. Each engine then arms an SPF run, whose hook rebuilds the Prefix-SID entries,
+and withdraws and reallocates the Adj-SIDs when the SRLB or the Router ID changed. One
+block can move onto labels the other held, so a label can get its new entry before its
+previous user withdraws the old one. `srFIB` records whether an Adj-SID or a Prefix-SID
+wants each label, and each of them withdraws only its own.
+<!-- source: internal/plugins/ospf/config_transaction.go -- installSegmentRouting -->
+<!-- source: internal/plugins/ospf/sr_adjsid.go -- reconcileSRAdjacencies, retireBlock -->
+<!-- source: internal/plugins/ospf/sr_fib.go -- withdrawPrefixSID, withdrawAdjSID -->
+
+An engine that stops, because a reload removed its address family or instance or because
+OSPF exits, withdraws every entry it wants: each Adj-SID as its interface closes, and the
+rest in one batch once the workers have returned.
+Engines of one router index the same SRGB, so two of them can want one in-label, and the
+data plane holds one entry for it. Such a label is applied again from the engine that
+stays, over the entry of the one that stops, and is never removed. An SPF run that an
+operator command started can end after the engine, and installs nothing then.
+
+A stop prepared as a graceful restart withdraws nothing, as for the IP routes (RFC 3623
+Section 2.1). Closing the interfaces takes every neighbor out of Full, and their Adj-SID
+entries stay. An SPF run changes no label entry from the preparation until the restarted
+engine leaves the restart (Section 2). A neighbor that reaches Full during the restart gets
+its Adj-SID at that exit, because a label allocated earlier could replace the entry another
+neighbor had before the restart.
+
+When the prepared restart does not take place, the entries follow SPF again at the end of the
+grace period. When it is prepared again first, they are brought up to date at that moment. An
+Adj-SID whose neighbor was lost meanwhile is withdrawn in both cases, and one whose
+neighbor came back at another address is allocated again. An engine that a reload removes
+withdraws its entries even when it has prepared a restart
+(`../ospf/ospf-ext-9-graceful-restart.md`).
+<!-- source: internal/plugins/ospf/gr_restarter.go -- endRestart, discardRestart, grSettleAdjacencies -->
+<!-- source: internal/plugins/ospf/sr_adjsid.go -- srWithdrawKeptAdjSIDs -->
+<!-- test: internal/plugins/ospf/gr_prepared_test.go TestPreparedRestartFreesLabelsAtGraceEnd -->
+<!-- test: internal/plugins/ospf/gr_prepared_test.go TestPreparedRestartMovesReturnedNeighborAtGraceEnd -->
+<!-- source: internal/plugins/ospf/sr_adjsid.go -- releaseSRLabels, srAdjNeighborLost, srAllocateAdjSID -->
+<!-- source: internal/plugins/ospf/sr_install.go -- srInstallFromRoutes -->
+<!-- source: internal/plugins/ospf/sr_fib.go -- release, reapply -->
+<!-- test: internal/plugins/ospf/sr_release_test.go TestSRLabelsLeaveWithARemovedFamily -->
+<!-- test: internal/plugins/ospf/sr_release_test.go TestSRLabelsStayForAGracefulRestart -->
+<!-- test: internal/plugins/ospf/sr_release_test.go TestSRLabelsWaitForTheRestartExit -->
+
 ## LSDB, origination, and flooding
 
 `internal/plugins/ospf/lsdb` stores LSAs as a single owned raw-byte copy plus

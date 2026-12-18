@@ -7,12 +7,14 @@
 // test/interop-rsvpte/Dockerfile.freertr pins. rtr/rtrOspf6.java showNeighs
 // prints the neighbor row and tab/tabLabelEntry.java getShow the label entry
 // judged below. rtr/rtrOspfSr.java putPref and getPref write and read the
-// Prefix-SID, and spf/spfCalc.java populateRoute programs the label.
+// Prefix-SID, and spf/spfCalc.java populateRoute programs the label, on the label
+// entry and on the route. ip/ipFwd.java forwardPacket and doMpls push it on a
+// packet freeRouter itself sends, the ping of user/userExec.java doPing included.
+// Related: prepare_sr_own_sid.go -- Ze's capture of that ping, and its verdict.
 package bgp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,10 +29,13 @@ const (
 	// ospfv3SRZePrefix is the prefix of Ze's Prefix-SID, and ospfv3SRZeRouter
 	// Ze's Router ID, both as the scenario's ze.conf has them.
 	ospfv3SRZePrefix = "2001:db8:cafe::2/128"
+	ospfv3SRZeHost   = "2001:db8:cafe::2"
 	ospfv3SRZeRouter = "192.0.2.2"
 
-	// ospfv3SRFreeRtrNextHop is the link-local freertr-sw.txt gives ethernet1.
+	// ospfv3SRFreeRtrNextHop is the link-local freertr-sw.txt gives ethernet1,
+	// and ospfv3SRFreeRtrHost the loopback0 address its ping is sent from.
 	ospfv3SRFreeRtrNextHop = "fe80::14"
+	ospfv3SRFreeRtrHost    = "2001:db8:cafe::14"
 
 	// ospfv3SRFreeRtrInLabel is freeRouter's own label for Ze's prefix, its
 	// base 30000 plus Ze's index 200. ospfv3SRZeLabel is the label Ze asked
@@ -53,27 +58,33 @@ var (
 	// swapped to freeRouter's own (30000 + 100). It exists only when Ze read
 	// freeRouter's Prefix-SID and its SRGB.
 	ospfv3SRPrefixRoute = []string{"16100", "as", "to", "30100", "via", "inet6", ospfv3SRFreeRtrNextHop, ipOptionDevice, containerInterface}
+
+	// ospfv3SROwnRoute is the pop of Ze's own Prefix-SID. The entry has no next hop,
+	// so the kernel's mpls_dump_route (net/mpls/af_mpls.c) sends no RTA_VIA and
+	// iproute2's print_route prints the label and the loopback device alone.
+	ospfv3SROwnRoute = []string{ospfv3SRZeLabel, ipOptionDevice, "lo"}
 )
 
-// prepareOSPFv3SRFreeRtr puts ospfv3SRZePrefix on Ze's loopback before Ze
-// starts. The core start wrapper runs a Prestart under sh -e, so a refused
-// address stops the container instead of becoming a missing label at freeRouter.
+// prepareOSPFv3SRFreeRtr puts ospfv3SRZePrefix on Ze's loopback before Ze starts
+// and captures what reaches it. The capture holds unlabelled ICMPv6 too, so a
+// ping that arrives without its label is seen and refused. icmp6 comes first in
+// the filter, because `mpls` moves the offsets of everything after it.
 func prepareOSPFv3SRFreeRtr(peers []interoplab.PeerConfig, _ string) ([]interoplab.PeerConfig, error) {
-	at := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == "ze" })
-	if at < 0 {
-		return peers, errors.New(ospfv3SRScenario + " starts no ze peer to carry its Prefix-SID prefix")
-	}
-	peers[at].Prestart += "ip -6 address add " + ospfv3SRZePrefix + " dev lo nodad\n"
-	return peers, nil
+	return prepareZeOwnSID(peers, ospfv3SRScenario, srOwnSIDSetup{
+		address: "ip -6 address add " + ospfv3SRZePrefix + " dev lo nodad",
+		filter:  "icmp6 or " + ipFamilyMPLS,
+	})
 }
 
 // ospfv3SRReading is one assertion: a command on one peer, and the judgement of
-// its answer, nil once the answer holds what the assertion needs.
+// its answer, nil once the answer holds what the assertion needs. provoke, when
+// set, is a freeRouter command run before every read, to cause what it reads.
 type ospfv3SRReading struct {
 	what    string
 	peer    string
 	command []string
 	verdict func(output string) error
+	provoke []string
 }
 
 // ospfv3SRReadings lists the assertions in the order they are made. The last
@@ -84,23 +95,33 @@ func ospfv3SRReadings() []ospfv3SRReading {
 	neighbor := freeRtrShow("show ipv6 ospf 1 neighbor")
 	full := func(output string) error { return freeRtrFullWith(output, ospfv3SRZeRouter) }
 	return []ospfv3SRReading{
-		{"freeRouter is Full with Ze", peerFreeRtr, neighbor, full},
-		{"Ze reports its own SRGB", "ze", zeCommand("show ospf ipv6 segment-routing | limit address-family ipv6-unicast"),
-			func(output string) error { return requireContains(output, "16000") }},
-		{"Ze's kernel pops its Adjacency-SID out of the neighbor's interface", "ze", labels,
-			func(output string) error { return mplsRouteVerdict(output, ospfv3SRAdjacencyRoute) }},
-		{"Ze's kernel swaps to the label freeRouter's Prefix-SID asks for", "ze", labels,
-			func(output string) error { return mplsRouteVerdict(output, ospfv3SRPrefixRoute) }},
-		{"freeRouter swaps to the label Ze's Prefix-SID asks for", peerFreeRtr, freeRtrShow("show mpls forwarding " + ospfv3SRFreeRtrInLabel),
-			func(output string) error { return freeRtrLabelVerdict(output, ospfv3SRZeLabel) }},
-		{"freeRouter is still Full with Ze", peerFreeRtr, neighbor, full},
+		{what: "freeRouter is Full with Ze", peer: peerFreeRtr, command: neighbor, verdict: full},
+		{what: "Ze reports its own SRGB", peer: "ze", command: zeCommand("show ospf ipv6 segment-routing | limit address-family ipv6-unicast"),
+			verdict: func(output string) error { return requireContains(output, "16000") }},
+		{what: "Ze's kernel pops its Adjacency-SID out of the neighbor's interface", peer: "ze", command: labels,
+			verdict: func(output string) error { return mplsRouteVerdict(output, ospfv3SRAdjacencyRoute) }},
+		{what: "Ze's kernel swaps to the label freeRouter's Prefix-SID asks for", peer: "ze", command: labels,
+			verdict: func(output string) error { return mplsRouteVerdict(output, ospfv3SRPrefixRoute) }},
+		{what: "freeRouter swaps to the label Ze's Prefix-SID asks for", peer: peerFreeRtr, command: freeRtrShow("show mpls forwarding " + ospfv3SRFreeRtrInLabel),
+			verdict: func(output string) error { return freeRtrLabelVerdict(output, ospfv3SRZeLabel) }},
+		{what: "Ze's kernel pops the label of its own Prefix-SID to itself", peer: "ze", command: labels,
+			verdict: func(output string) error { return mplsRouteVerdict(output, ospfv3SROwnRoute) }},
+		{what: "freeRouter's ping reaches Ze with that label and is answered", peer: "ze", command: []string{cmdCat, srOwnSIDCapture},
+			verdict: func(output string) error {
+				return srOwnSIDEchoVerdict(output, ospfv3SRZeLabel, ospfv3SRFreeRtrHost, ospfv3SRZeHost)
+			},
+			provoke: freeRtrShow("ping " + ospfv3SRZeHost + " vrf v1 source loopback0 repeat 2")},
+		{what: "freeRouter is still Full with Ze", peer: peerFreeRtr, command: neighbor, verdict: full},
 	}
 }
 
 // checkOSPFv3SRLabels proves the RFC 8666 Prefix-SID exchange in both
-// directions, each read where the receiver programs it, and that Ze's own
-// Adjacency-SID reaches its kernel. It does not prove that freeRouter reads an
-// Adjacency-SID: rtrOspfSr has a writer for one and no reader.
+// directions, each read where the receiver programs it, that Ze's own
+// Adjacency-SID reaches its kernel, and that a packet freeRouter sends with the
+// label of Ze's own Prefix-SID is popped and answered. The answer is read as it
+// leaves Ze: whether freeRouter then pops its own label is not judged. It does not
+// prove that freeRouter reads an Adjacency-SID: rtrOspfSr has a writer for one and
+// no reader.
 func checkOSPFv3SRLabels(ctx context.Context, check *interoplab.CheckContext) error {
 	for index, reading := range ospfv3SRReadings() {
 		if err := waitOSPFv3SRReading(ctx, check.Lab, &reading); err != nil {
@@ -116,6 +137,11 @@ func waitOSPFv3SRReading(ctx context.Context, lab interoplab.CheckerLab, reading
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: ospfv3SRWait, Interval: ospfv3SRPoll, Description: reading.what,
 	}, func(ctx context.Context) (string, error) {
+		if reading.provoke != nil {
+			if _, err := lab.Query(ctx, peerFreeRtr, reading.provoke, nil); err != nil {
+				return "", fmt.Errorf("run the command that causes it on %s: %w", peerFreeRtr, err)
+			}
+		}
 		output, err := lab.Query(ctx, reading.peer, reading.command, queryEnvironment(reading.peer, reading.command))
 		last = output
 		return output, err

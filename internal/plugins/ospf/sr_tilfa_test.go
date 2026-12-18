@@ -111,9 +111,12 @@ func TestSRTILFAResolverLocalAdjStillResolves(t *testing.T) {
 	eng, _ := extFnRegister(t)
 	self := eng.cfg.RouterID
 	nbr := mustRouterID(t, "2.2.2.2")
-	eng.srAdj = &srAdjManager{self: self, labels: map[srAdjKey]srAdjRecord{
-		{iface: "eth0", router: nbr}: {label: 40002},
-	}}
+	eng.srAdj = &srAdjManager{
+		fib: newSRFIB(nil, mplsSourceOSPFSR), store: newSRWireStore(), self: self,
+		labels: map[srAdjKey]srAdjRecord{
+			{iface: "eth0", router: nbr}: {label: 40002},
+		},
+	}
 	label, ok := srTILFAResolver{e: eng}.AdjSIDLabel(self, nbr)
 	if !ok || label != 40002 {
 		t.Fatalf("local Adj-SID resolve = (%d,%v), want (40002,true)", label, ok)

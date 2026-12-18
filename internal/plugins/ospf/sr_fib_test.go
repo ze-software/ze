@@ -108,15 +108,15 @@ func TestSRFIBWithdrawSwapAndAdjSID(t *testing.T) {
 	bus := &srCaptureBus{}
 	f := newSRFIB(bus, mplsSourceOSPFSR)
 	nh := netip.MustParseAddr("10.0.0.2")
-	// removeSwap of an uninstalled label is a no-op; after a swap it emits once.
-	f.removeSwap(16509)
+	// withdrawPrefixSID of an uninstalled label is a no-op; after a swap it emits once.
+	f.withdrawPrefixSID(16509)
 	if len(bus.entries) != 0 {
-		t.Fatalf("removeSwap of uninstalled label must be a no-op")
+		t.Fatalf("withdrawPrefixSID of uninstalled label must be a no-op")
 	}
 	f.programSwap(16509, 16009, nh)
-	f.removeSwap(16509)
+	f.withdrawPrefixSID(16509)
 	if e := bus.last(); e.Action != mplsfibevents.ActionRemove || e.Op != mplsfibevents.OpSwap || e.InLabel != 16509 {
-		t.Fatalf("removeSwap entry = %+v", e)
+		t.Fatalf("withdrawPrefixSID entry = %+v", e)
 	}
 	// Adj-SID lifecycle: install pop then withdraw it (RFC 8665 §7.4.1).
 	f.installAdjSID(40001, nh)

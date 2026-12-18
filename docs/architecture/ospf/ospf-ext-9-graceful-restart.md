@@ -19,7 +19,9 @@ the adjacency at Full for the grace period.
   remove-all are no-ops while the engine is restarting or stopping gracefully, so
   a graceful stop leaves the kernel routes in place. Self-LSA origination is
   gated at the shared origination chokepoint, which covers both address
-  families.
+  families. The Segment Routing label entries follow the same predicate, and
+  Adj-SIDs are allocated again at the exit (`../wire/ospf.md`, Segment Routing
+  label entries).
   <!-- source: internal/plugins/ospf/gr.go -- suppressInstall -->
   <!-- source: internal/plugins/ospf/spf/install.go -- Installer -->
 - **Preparing a planned restart runs SPF before it raises the graceful stop.**
@@ -29,10 +31,87 @@ the adjacency at Full for the grace period.
   run happens while install still applies, so the FIB kept across the restart
   is up to date (RFC 3623 section 2.1).
   <!-- source: internal/plugins/ospf/gr_restarter.go -- prepareRestart, grRefreshFIB -->
-- **The restarter exits on three triggers**: every pre-restart adjacency is Full
-  again, an inconsistent LSA arrives, or the grace period expires. The re-Full
-  trigger is wired through the production neighbour Full sink, and the grace
-  timer is the always-armed backstop.
+- **A preparation ends with its grace period when no restart took place.** The
+  helpers give up then, so nothing is left to keep the FIB for. Preparing arms
+  the one grace timer, and its expiry runs the same actions as the exit from a
+  restart: the IP routes and the Segment Routing label entries follow SPF again,
+  a neighbor lost meanwhile loses its Adj-SID, the Grace-LSAs are flushed and the
+  restart fact is cleared. The engine logs a warning and raises an error event,
+  both under `doctor-ospf-graceful-restart-lapsed`. It counts no restarter exit,
+  because it never was in a restart. A grace end that has already passed fires
+  the timer at once.
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- warnPreparedRestartLapsed -->
+  <!-- test: internal/plugins/ospf/gr_prepared_limits_test.go TestPreparedRestartThatLapsesIsReported -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- armGraceLocked, endRestart -->
+  <!-- source: internal/plugins/ospf/sr_adjsid.go -- srWithdrawKeptAdjSIDs -->
+  <!-- test: internal/plugins/ospf/gr_prepared_test.go TestPreparedRestartFreesRoutesAtGraceEnd -->
+  <!-- test: internal/plugins/ospf/gr_prepared_test.go TestPreparedRestartFreesLabelsAtGraceEnd -->
+- **A second preparation replaces the one in force.** The operator can run the
+  command twice, or run it right before a daemon restart, whose drain prepares
+  again. The second one lifts the suppression first, so the routes, the label
+  entries and the Adj-SIDs of lost neighbors are up to date when it raises it
+  again. It then sends a new Grace-LSA instance even when the contents are the
+  same, because the helpers count the grace period from the instance they hold,
+  and this router moves its own grace end and restart fact with them.
+  Within MinLSInterval (5 seconds by default) of the last Grace-LSA, OSPF may not
+  send another one (RFC 2328 Section 12.4). The second preparation then keeps the
+  Grace-LSAs, the grace end and the reason of the first, and the drain waits for
+  the acknowledgement of those. One that cannot save its fact leaves the first
+  in force.
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- openPreparation, nextGrace, graceLSAWait, grRenewGraceLSAs -->
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- RenewLinkSelf -->
+  <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestSecondPreparationRestartsTheGracePeriod -->
+  <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestSecondPreparationRefreshesRoutes -->
+  <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestSecondPreparationWithinMinLSIntervalKeepsTheGraceEnd -->
+- **A preparation that could send no Grace-LSA is refused.** A preparation or an
+  unplanned restart whose grace period is shorter than MinLSInterval (restart
+  interval 1 to 4 seconds by default) can end while OSPF may not send another
+  Grace-LSA yet. The flushed ones serve nobody, and neighbors that were not asked
+  to help route around this router, so the command answers how many seconds to
+  wait. A daemon restart in that window withdraws the routes as an ordinary stop
+  does, and its drain reports the refusal. With `support planned-and-unplanned`
+  the next start finds no fact, as after any ordinary stop, and enters an
+  unplanned restart: it asks the neighbors to keep forwarding to this router
+  although its routes are gone, until that restart ends.
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- openPreparation, graceLSAWait, recordGraceLSAs -->
+  <!-- test: internal/plugins/ospf/gr_prepared_limits_test.go TestPreparationThatCouldSendNoGraceLSAIsRefused -->
+- **An engine still in a restart refuses to prepare another one.** It installs no
+  route until it leaves the restart (RFC 3623 Section 2), so it cannot bring its
+  forwarding table up to date as Section 2.1 asks. The restart in force keeps its
+  grace end and its fact. A daemon restart at that moment resumes from that fact,
+  and its drain reports the refusal. An unplanned restart saves no fact, so the
+  next start enters a new unplanned one. It sends the Grace-LSA the neighbors
+  already hold, so they keep their first grace end.
+  <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestPreparationRefusedDuringARestart -->
+- **A preparation, the end of one and the engine stop exclude each other.** Each
+  holds `transition` from its first look at the graceful state to its last
+  action. A grace timer that fires during a second preparation waits, and then
+  ends nothing, and a plugin exit finds a preparation complete or not begun. The
+  shutdown stops the graceful-restart manager first, before it takes down a
+  virtual link, so no neighbor is lost while a preparation has the suppression
+  lifted. A stopped engine refuses a preparation before it touches the restart
+  fact, so the fact of an earlier one stays for the next start.
+  <!-- source: internal/plugins/ospf/gr.go -- grManager, stop -->
+  <!-- source: internal/plugins/ospf/instance.go -- shutdown -->
+  <!-- test: internal/plugins/ospf/gr_prepared_limits_test.go TestShutdownStopsPreparationsBeforeItTakesALinkDown -->
+  <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestSecondPreparationIsWholeForWhatEndsTheFirst -->
+  <!-- test: internal/plugins/ospf/gr_prepared_again_test.go TestRefusedPreparationKeepsTheOneInForce -->
+- **A reload that removes an engine is not a restart.** An address family or an
+  instance that leaves the configuration ends its preparation, or the restart it
+  is still in, before its shutdown, so the shutdown withdraws what it installed.
+  The restart fact goes too, so the same engine configured again starts cold.
+  The base OSPFv2 engine does the same when the whole `ospf` block is removed.
+  The plugin exit does not end a preparation: that exit is the restart.
+  <!-- source: internal/plugins/ospf/instance.go -- retire, reconcile -->
+  <!-- source: internal/plugins/ospf/gr_restarter.go -- discardRestart -->
+  <!-- test: internal/plugins/ospf/gr_prepared_test.go TestRemovedInstanceDropsPreparedRestart -->
+  <!-- test: internal/plugins/ospf/gr_prepared_test.go TestRemovedOSPFDropsPreparedRestart -->
+- **The restarter exits on two triggers**: every pre-restart adjacency is Full
+  again, or the grace period expires. The re-Full trigger is wired through the
+  production neighbour Full sink, and the grace timer is the always-armed
+  backstop. The third trigger of RFC 3623 Section 2.2, an LSA inconsistent with
+  the pre-restart Router-LSA, is not wired: `noteInconsistentLSA` has no
+  production caller.
   <!-- source: internal/plugins/ospf/gr_restarter.go -- exitRestart -->
   <!-- source: internal/plugins/ospf/gr_helper.go -- helper -->
 - **The exit settles every area LSA the router received back from its
@@ -96,8 +175,8 @@ the adjacency at Full for the grace period.
   non-passive interface (including refused originations, while `graceLSAs`
   counts installed entries only) with the installed instance header and the
   pre-flood Full neighbor snapshot. `buildGraceWaitSet` admits a Full
-  `(interface, router-id)` pair only when its interface installed a new instance
-  and `LSDB.GraceQueued` holds that exact instance (`SameInstance`), logging
+  `(interface, router-id)` pair only when its interface installed a new instance,
+  or holds the one an earlier preparation sent, and `LSDB.GraceQueued` holds that exact instance (`SameInstance`), logging
   unadmitted pairs; `waitGraceAcks` waits (RFC 3623 Section 2.1) until every
   pair is acknowledged (`!RetransmitPending` while still Full), loses its Full
   adjacency (logged as adjacency lost, never counted acknowledged), or the drain

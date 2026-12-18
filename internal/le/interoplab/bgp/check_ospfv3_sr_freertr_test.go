@@ -37,6 +37,10 @@ func TestMPLSRouteVerdict(t *testing.T) {
 		{"another interface", strings.Replace(pop, "eth0", "eth1", 1), ospfv3SRAdjacencyRoute, false},
 		{"no interface", "15000 via inet6 fe80::14\n", ospfv3SRAdjacencyRoute, false},
 		{"two routes", pop + pop, ospfv3SRAdjacencyRoute, false},
+		{"own label to the loopback", pop + "16200 dev lo proto 250 \n", ospfv3SROwnRoute, true},
+		{"own label missing", pop + swap, ospfv3SROwnRoute, false},
+		{"own label swapped to a neighbor", "16200 as to 30200 via inet6 fe80::14 dev eth0 proto 250 \n", ospfv3SROwnRoute, false},
+		{"own label popped to a neighbor", "16200 via inet6 fe80::14 dev eth0 proto 250 \n", ospfv3SROwnRoute, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			if err := mplsRouteVerdict(row.output, row.want); (err == nil) != row.passes {

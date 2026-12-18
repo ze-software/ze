@@ -358,7 +358,7 @@ func (c *Computer) SetOnChange(fn func(RouteDelta)) {
 
 // SetPostRun registers a read-only callback after each published SPF run and after
 // the Installer has applied its IP route delta. Segment Routing uses it to install
-// transit swap/pop entries on mpls-fib (primary Prefix-SID pushes are attached
+// its swap/pop entries, transit and own-SID, on mpls-fib (primary Prefix-SID pushes are attached
 // before Installer.Apply via SetPrimaryLabeler); BGP-LS uses it to publish native
 // reachability even when no selected IP prefix changed. A nil callback disables it.
 // The callback MUST NOT mutate SPF state; it may use Routes, Snapshot and Reachability.

@@ -125,7 +125,7 @@ func (m *v6EngineSet) apply(families []v6AFConfig, multiAF bool) error {
 		if _, keep := want[af]; keep {
 			continue
 		}
-		e.shutdown()
+		e.retire()
 		delete(m.engines, af)
 		m.afGauge.With(af.String()).Set(0)
 	}

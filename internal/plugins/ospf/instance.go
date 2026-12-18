@@ -884,6 +884,10 @@ type reconcileResult struct {
 
 func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	res := reconcileResult{changed: make(map[string]bool)}
+	if !newCfg.Present() {
+		// The reload removed OSPF, and the base engine outlives its configuration.
+		e.gr.discardRestart()
+	}
 	e.mu.Lock()
 	oldCfg := e.cfg
 	e.cfg = newCfg
@@ -957,6 +961,9 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	// neighbors on newly-enabled interfaces (AC-11), release on disabled/removed ones (AC-10),
 	// without bouncing the adjacency.
 	e.reconcileBFD(desired)
+	// Bring the Adj-SIDs of already-Full neighbors in line with the reloaded Segment Routing
+	// config, before the self-origination below reads them.
+	e.reconcileSRAdjacencies()
 	// Reconcile the per-interface LDP-sync machines to the new config (create/remove/
 	// update); re-originates if the managed set changed.
 	e.updateLDPSyncMachines()
@@ -1405,9 +1412,15 @@ func areaTypeFor(cfg ospfConfig, areaID types.AreaID) areaType {
 // counts again. A step added here MUST stay safe to repeat. The engine is
 // never restarted after shutdown: its context is canceled for good.
 func (e *engine) shutdown() {
+	// The graceful-restart manager stops before any part of the engine does. It waits for a
+	// preparation in progress, which lifts the suppression for a moment and needs the links, the
+	// SPF and the state store. After it no preparation begins and no restarter or helper timer
+	// acts. A graceful-restart stop retains the FIB (suppressInstall); a normal shutdown lets
+	// the SPF Computer.Stop run RemoveAll.
+	e.gr.stop()
 	e.stopBGPLS()
 	// RFC 5443 R-7: drop the LDP event subscription and stop every per-interface timer
-	// first so no stale handler reads freed engine state during teardown.
+	// so no stale handler reads freed engine state during teardown.
 	if e.ldpSyncUnsub != nil {
 		e.ldpSyncUnsub()
 		e.ldpSyncUnsub = nil
@@ -1418,10 +1431,6 @@ func (e *engine) shutdown() {
 	// spec-ospf-ext-7: stop every synthetic virtual interface (spawned goroutines) before
 	// releasing the rest of the engine.
 	e.stopVirtualInterfaces()
-	// Stop any pending graceful-restart timers so no restarter/helper callback fires after
-	// teardown (spec-ospf-ext-9). A graceful-restart stop retains the FIB (suppressInstall);
-	// a normal shutdown lets the SPF Computer.Stop run RemoveAll.
-	e.gr.stop()
 	// Release BFD sessions (and join their subscribers) before canceling the engine context.
 	e.bfdStopAll()
 	// Stop answering label replay requests before SPF stops, so a writer that
@@ -1446,7 +1455,18 @@ func (e *engine) shutdown() {
 		e.transport.Close()
 	}
 	e.wg.Wait()
+	e.releaseSRLabels()
 	e.clearInterfaceAddressWarnings()
+}
+
+// retire stops an engine that a reload removed from the configuration. A graceful restart the
+// engine prepared, or is still in, ends first, so shutdown withdraws its routes and labels. The
+// manager stops before that, so no operator command prepares another restart in between.
+// Callers MUST NOT hold mu or spawnMu.
+func (e *engine) retire() {
+	e.gr.stop()
+	e.gr.discardRestart()
+	e.shutdown()
 }
 
 // originateSelfLSAsDeferred queues a coalesced topology re-evaluation. Its caller

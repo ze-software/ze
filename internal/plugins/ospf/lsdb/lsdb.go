@@ -177,6 +177,14 @@ func (d *LSDB) SetTimers(t TimerConfig) {
 	d.mu.Unlock()
 }
 
+// MinLSInterval returns the minimum time between two originations of one LSA. Safe for
+// concurrent use.
+func (d *LSDB) MinLSInterval() time.Duration {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.timers.MinLSInterval
+}
+
 // SetAreaTypes records config area kinds so AS-external LSAs stay hidden from
 // stub and NSSA areas even when Type 5 LSAs exist in the AS-wide store.
 func (d *LSDB) SetAreaTypes(areaTypes map[types.AreaID]string) {

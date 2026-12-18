@@ -514,6 +514,15 @@ var scenarioExtras = map[string][]operation{
 		{kind: opRequireContains, peer: "ze", command: zeCommand("show ospf segment-routing"), contains: []string{"16000", zeLabAddress}},
 		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-f", ipFamilyMPLS, ipObjectRoute, ipActionShow, "16100"}, contains: []string{"16100"}, timeout: 60 * time.Second},
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ip ospf database segment-routing"}, contains: []string{zeLabAddress}},
+		// Ze's own no-PHP Prefix-SID. FRR 10.7.1 keeps the label: sr_prefix_out_label
+		// (ospfd/ospf_sr.c) answers Ze's SRGB plus the index when the NP-Flag is set and
+		// the E-Flag is clear, ospf_zebra_update_prefix_sid puts it on the RIB route, and
+		// zebra/zebra_vty.c prints it there as ", label 16201". The capture holds labelled
+		// packets alone (prepareOSPFSR), and the ping needs Ze to pop and answer.
+		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-f", ipFamilyMPLS, ipObjectRoute, ipActionShow, ospfSROwnLabel}, contains: []string{ospfSROwnLabel + " dev lo"}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ip route " + ospfSROwnPrefix}, contains: []string{"label " + ospfSROwnLabel}, timeout: 60 * time.Second},
+		{kind: opExec, peer: peerFRR, command: []string{cmdPing, "-n", "-c", "3", "-W", "2", ospfSROwnHost}},
+		{kind: opWaitContains, peer: "ze", command: []string{cmdCat, srOwnSIDCapture}, contains: []string{"(label " + ospfSROwnLabel + ",", "> " + ospfSROwnHost + ": ICMP echo request"}, timeout: 10 * time.Second},
 		{kind: opDelayRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, contains: []string{ospfStateFull}, delay: 5 * time.Second},
 	},
 	"ospfv3-frr": {

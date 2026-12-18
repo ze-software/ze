@@ -10,10 +10,10 @@
 //
 // Primary ingress pushes are attached directly onto spf.RouteEntry.Labels before
 // Installer.Apply (attachPrimaryLabels -> locrib.Path.Labels, in-process and forked).
-// The post-SPF hook (installRoutes) emits only AF_MPLS transit swap/pop entries on
-// mpls-fib toward the SPF next-hop and withdraws stale transit in-labels
-// idempotently. Shared logic; only the LSDB carriage the maps are built from differs
-// by address family.
+// The post-SPF hook (installRoutes) emits only AF_MPLS entries on mpls-fib: the transit
+// swap/pop toward each SPF next-hop, and the local pop of the labels this router asked
+// its neighbors to keep (srOwnPrefixSIDs). It withdraws stale in-labels idempotently.
+// Shared logic; only the LSDB carriage the maps are built from differs by address family.
 // RFC: standards/rfc/short/rfc8665.md -- §5 outgoing label
 // RFC: standards/rfc/short/rfc8666.md -- §6 outgoing label
 // RFC: standards/rfc/short/rfc3032.md -- §2.1 Implicit NULL never appears on wire
@@ -21,8 +21,10 @@
 package ospf
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
+	"sync"
 
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
@@ -86,12 +88,26 @@ func (rs *srRemotePrefixSID) advertisedBy(router types.RouterID) (sr.PrefixSID, 
 }
 
 // srInstaller programs SR MPLS forwarding for one address family. It tracks the
-// transit in-label installed per FEC so a FEC no longer present can be withdrawn.
+// installed in-labels, transit and own, so one no longer wanted can be withdrawn. One FEC
+// can hold two: its transit label and the label of this router's own Prefix-SID for it.
 type srInstaller struct {
 	fib          *srFIB
 	af           string
 	explicitNull uint32
-	active       map[netip.Prefix]uint32 // FEC -> transit in-label (0 = none)
+
+	// pass is held for a whole post-SPF pass, from its reads to its installs. The back-off
+	// timer and an operator command can each run SPF, on their own goroutines, and the pass
+	// that ends last must be the one that read last. Never taken with e.mu held.
+	pass sync.Mutex
+	// active is the installed in-labels, guarded by pass.
+	active map[uint32]struct{}
+}
+
+// srOwnPrefixSID is one Prefix-SID this router advertises whose label its neighbors keep
+// on the packet, so this router has to pop it.
+type srOwnPrefixSID struct {
+	Prefix netip.Prefix
+	Index  uint32
 }
 
 // srForwardingStatus names the outcome of resolving one next-hop's SR outgoing
@@ -107,7 +123,7 @@ const (
 )
 
 func newSRInstaller(fib *srFIB, af string, explicitNull uint32) *srInstaller {
-	return &srInstaller{fib: fib, af: af, explicitNull: explicitNull, active: make(map[netip.Prefix]uint32)}
+	return &srInstaller{fib: fib, af: af, explicitNull: explicitNull, active: make(map[uint32]struct{})}
 }
 
 // attachPrimaryLabels populates RouteEntry.Labels on each selected SPF route
@@ -183,23 +199,29 @@ func (s *srInstaller) attachPrimaryLabels(
 	srMetrics.Load().observeLabelsInstalled(s.af, "push", installedPush)
 }
 
-// installRoutes computes and installs AF_MPLS transit SR forwarding (OpSwap and
-// OpPop for this node's own SID in-label) for the current SPF routes and withdraws
-// any transit in-label that is no longer active. Primary ingress pushes ride
-// RouteEntry.Labels -> locrib.Path.Labels rather than mpls-fib. remoteCaps maps an
+// installRoutes computes and installs AF_MPLS SR forwarding and withdraws any in-label
+// that is no longer active: the transit OpSwap and OpPop for the current SPF routes, and
+// the local OpPop for each of own, this router's own Prefix-SIDs. Primary ingress pushes
+// ride RouteEntry.Labels -> locrib.Path.Labels rather than mpls-fib. remoteCaps maps an
 // originator to its advertised SRGB; algos maps an originator to its advertised
-// SR-Algorithm list; mySRGB is this node's SRGB (for the transit swap/pop in-label).
+// SR-Algorithm list; mySRGB is the SRGB this router advertises, which every in-label is
+// computed from.
+//
+// An own label wins over a transit entry for the same label: a prefix another router
+// advertises too (an anycast prefix) has an SPF route toward that router, and a packet
+// carrying the label Ze asked for ends here.
 func (s *srInstaller) installRoutes(
 	routes []srRoute,
 	prefixSIDs map[netip.Prefix]srRemotePrefixSID,
 	remoteCaps map[types.RouterID]sr.SRGB,
 	algos map[types.RouterID][]uint8,
 	mySRGB sr.SRGB,
+	own ...srOwnPrefixSID,
 ) {
-	if s.active == nil {
-		s.active = make(map[netip.Prefix]uint32)
-	}
-	next := make(map[netip.Prefix]uint32)
+	// next is keyed by label, so a label that moved from one FEC to another is not
+	// withdrawn under its new owner.
+	next := make(map[uint32]struct{})
+	ownLabels := s.ownLabels(own, mySRGB)
 	installedSwap := 0
 	installedPop := 0
 	for _, r := range routes {
@@ -227,6 +249,11 @@ func (s *srInstaller) installRoutes(
 		if !rs.SID.IsLabel {
 			myLabel, myOK = mySRGB.Label(rs.SID.Index)
 		}
+		if myOK {
+			if _, mine := ownLabels[myLabel]; mine {
+				continue // this router ends the segment: the pop below
+			}
+		}
 		installedFEC := false
 		for _, nh := range r.NextHops {
 			outLabel, action, ok := s.forwarding(&r, rs, nh, remoteCaps)
@@ -245,23 +272,41 @@ func (s *srInstaller) installRoutes(
 			installedFEC = true
 		}
 		if installedFEC {
-			next[r.Prefix] = myLabel
+			next[myLabel] = struct{}{}
 		}
 	}
-	// Withdraw transit in-labels installed on a previous run that are no longer
-	// active (or whose local in-label changed after an SRGB update).
-	for fec, inLabel := range s.active {
-		if nextLabel, still := next[fec]; still && nextLabel == inLabel {
+	for label, prefix := range ownLabels {
+		s.fib.programOwnPop(prefix, label)
+		next[label] = struct{}{}
+		installedPop++
+	}
+	// Withdraw in-labels installed on a previous run that no FEC uses any more (a FEC
+	// left, an own Prefix-SID was removed, or an SRGB update moved the labels).
+	for inLabel := range s.active {
+		if _, kept := next[inLabel]; kept {
 			continue
 		}
-		if inLabel != 0 {
-			s.fib.removeSwap(inLabel)
-			s.fib.removePop(inLabel)
-		}
+		s.fib.withdrawPrefixSID(inLabel)
 	}
 	s.active = next
 	srMetrics.Load().observeLabelsInstalled(s.af, "swap", installedSwap)
 	srMetrics.Load().observeLabelsInstalled(s.af, "pop", installedPop)
+}
+
+// ownLabels maps each of own to the label its neighbors send it with: this router's
+// advertised SRGB indexed by the SID. An index beyond that SRGB names no label, for this
+// router and for its neighbors alike, and is counted.
+func (s *srInstaller) ownLabels(own []srOwnPrefixSID, mySRGB sr.SRGB) map[uint32]netip.Prefix {
+	labels := make(map[uint32]netip.Prefix, len(own))
+	for _, sid := range own {
+		label, ok := mySRGB.Label(sid.Index)
+		if !ok {
+			srMetrics.Load().observeComputeError(s.af, "index-out-of-range")
+			continue
+		}
+		labels[label] = sid.Prefix
+	}
+	return labels
 }
 
 // forwarding resolves the outgoing label and forwarding action for one SPF next-hop
@@ -371,9 +416,19 @@ func srMappedSIDAction(r *srRoute, nh srNextHop) sr.OutgoingAction {
 	return sr.ActionKeep
 }
 
-// withdrawAll withdraws every currently-installed SR forwarding entry (SR disabled
-// or the engine stopping).
+// withdrawAll withdraws every SR forwarding entry this installer holds, once SR is
+// disabled or the engine stops. The Adj-SID pops are srAdjManager's, not its own. Caller
+// holds s.pass.
 func (s *srInstaller) withdrawAll() { s.installRoutes(nil, nil, nil, nil, sr.SRGB{}) }
+
+// release withdraws every entry of the stopping engine's srFIB, after the post-SPF pass in
+// progress, if any. A pass that begins later finds the srFIB released and installs nothing.
+func (s *srInstaller) release() {
+	s.pass.Lock()
+	defer s.pass.Unlock()
+	s.fib.release()
+	s.withdrawAll()
+}
 
 // ---- Engine driver: build the maps from the LSDB and drive the installer ----
 
@@ -407,13 +462,30 @@ func (e *engine) srAttachPrimaryLabels(routes []ospfspf.RouteEntry) {
 }
 
 // srInstallFromRoutes is the post-SPF hook. It rebuilds the remote SR state from the
-// LSDB and (re)installs transit AF_MPLS swap/pop entries for the current SPF routes.
+// LSDB and (re)installs the transit AF_MPLS swap/pop entries for the current SPF routes
+// and the local pop of this router's own Prefix-SIDs.
 // Primary ingress pushes were already attached onto locrib.Path.Labels before
 // Installer.Apply. IPv4 reads the RFC 7684 Extended Prefix Opaque LSAs; IPv6 reads
 // the RFC 8362 Extended prefix LSAs (srRemotePrefixSIDs dispatches by address family).
 // The label computation, NP/E/M forwarding decision and mpls-fib install are shared.
 func (e *engine) srInstallFromRoutes() {
 	if e.srInstaller == nil || e.spf == nil || e.lsdb == nil {
+		return
+	}
+	e.srInstaller.pass.Lock()
+	defer e.srInstaller.pass.Unlock()
+	if e.srInstaller.fib.isReleased() {
+		return
+	}
+	// The label entries stay as they are while the engine stops for a graceful restart and
+	// until the restarted one leaves it, as the IP routes do (Installer). endRestart runs
+	// SPF, whose pass then installs, and does so too when a prepared restart did not take
+	// place.
+	//
+	// RFC 3623 Section 2: "the restarting router does *not* install OSPF routes into the
+	// system's forwarding table(s) and relies on the forwarding entries that it installed
+	// prior to the restart."
+	if e.gr.suppressInstall() {
 		return
 	}
 	// The SPF computer runs this hook on its own goroutine while reconcile
@@ -430,7 +502,97 @@ func (e *engine) srInstallFromRoutes() {
 	remoteCaps, algos := e.srRemoteCapabilities()
 	prefixSIDs := e.srRemotePrefixSIDs()
 	mySRGB := sr.NewSRGB(cfg.SRGB)
-	e.srInstaller.installRoutes(e.srRoutes(), prefixSIDs, remoteCaps, algos, mySRGB)
+	// The SRGB above is the shared one, which both families advertise. The prefixes are
+	// this family's own: the shared config is the IPv4 block when both configure SR.
+	family, configured := srWire.getAF(routerID, e.srIsV6())
+	if !configured {
+		e.srInstaller.withdrawAll() // a reload removed SR since the read above
+		return
+	}
+	routes := e.srRoutes()
+	own := e.srOwnPrefixSIDs(routerID, family.Prefixes, routes)
+	e.srInstaller.installRoutes(routes, prefixSIDs, remoteCaps, algos, mySRGB, own...)
+}
+
+// srIsV6 reports whether this engine runs the OSPFv3 family.
+func (e *engine) srIsV6() bool { return e.dispatch != nil && e.dispatch.codec.IsV6() }
+
+// srOwnPrefixSIDs lists which of configured, this family's Prefix-SIDs, have their segment
+// end at this router and flags that make a neighbor keep the label, so the label reaches
+// this router and only this router can pop it. routes is this pass's SPF routes.
+//
+// RFC 8665 Section 5 / RFC 8666 Section 6: "If the NP-Flag is set and the E-Flag is not
+// set, then: Any upstream neighbor of the Prefix-SID originator MUST keep the Prefix-SID on
+// top of the stack." Any other flags bring no such label here: with the NP-Flag clear the
+// neighbor pops it, and with both flags set it sends Explicit NULL, which the data plane
+// disposes of itself.
+func (e *engine) srOwnPrefixSIDs(routerID types.RouterID, configured []sr.PrefixSIDConfig, routes []srRoute) []srOwnPrefixSID {
+	isV6 := e.srIsV6()
+	var own []srOwnPrefixSID
+	for _, p := range configured {
+		if p.Prefix.Addr().Is6() != isV6 {
+			continue
+		}
+		if sr.OutgoingActionFor(sr.SIDFlags{NP: p.NoPHP, E: p.ExplicitNull}) != sr.ActionKeep {
+			continue
+		}
+		own = append(own, srOwnPrefixSID{Prefix: p.Prefix, Index: p.Index})
+	}
+	if isV6 {
+		// OSPFv3 originates every configured IPv6 Prefix-SID (v6OriginateSR).
+		return own
+	}
+	if len(own) == 0 {
+		return own
+	}
+	ended := e.srEndedPrefixes(routerID, routes)
+	return slices.DeleteFunc(own, func(sid srOwnPrefixSID) bool {
+		_, here := ended[sid.Prefix]
+		return !here
+	})
+}
+
+// srEndedPrefixes is the set of prefixes whose Prefix-SID this OSPFv2 router advertises and
+// whose segment ends here. OSPFv2 attaches a Prefix-SID only to a prefix in one of its own
+// Extended Prefix LSAs (extPrefixOnOriginate, srBuildPrefixSID), which it originates only
+// with `opaque` and `extended-prefix` set.
+//
+// An advertised prefix can still be another router's: an ABR summarizes it into another
+// area, or an NSSA translator turns its Type 7 into a Type 5. SPF then holds a route toward
+// that router, and the label is swapped along it. Without a route, such a prefix is attached
+// here or is an area range, so the segment ends here.
+//
+// RFC 8665 Section 5: "The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for
+// Prefix-SIDs allocated to inter-area prefixes that are originated by the ABR based on
+// intra-area or inter-area reachability between areas unless the advertised prefix is
+// directly attached to the ABR." These are the flags of a label kept for this router to pop,
+// so the flags alone do not tell the end of a segment from a transit ABR.
+func (e *engine) srEndedPrefixes(routerID types.RouterID, routes []srRoute) map[netip.Prefix]struct{} {
+	e.mu.Lock()
+	advertises := e.cfg.Opaque && e.cfg.ExtendedPrefix
+	translated := maps.Clone(e.translations)
+	e.mu.Unlock()
+	ended := make(map[netip.Prefix]struct{})
+	if !advertises {
+		return ended
+	}
+	routed := make(map[netip.Prefix]struct{}, len(routes))
+	for i := range routes {
+		routed[routes[i].Prefix] = struct{}{}
+	}
+	for _, adv := range e.selfPrefixAdverts(routerID) {
+		relayed := adv.routeType == packet.ExtRouteTypeInterArea
+		if adv.routeType == packet.ExtRouteTypeASExternal {
+			_, relayed = translated[adv.prefix.Addr().As4()]
+		}
+		if relayed {
+			if _, elsewhere := routed[adv.prefix]; elsewhere {
+				continue
+			}
+		}
+		ended[adv.prefix] = struct{}{}
+	}
+	return ended
 }
 
 // srRoutes flattens the SPF route table into the installer's slim view, with the A-Flag

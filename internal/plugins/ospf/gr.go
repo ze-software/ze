@@ -115,6 +115,12 @@ type grManager struct {
 	resumeOnce sync.Once // resumeFromNVS runs at most once per engine lifecycle
 	resumeErr  error
 
+	// transition is held by prepareRestart, endRestart, discardRestart and stop from their first
+	// look at the graceful state to their last action, so a grace timer or a shutdown finds a
+	// preparation complete or not begun, never halfway. It is taken before mu and before every
+	// engine lock: a caller of those four MUST hold none of them.
+	transition sync.Mutex
+
 	mu  sync.Mutex
 	cfg gracefulRestartConfig
 
@@ -123,9 +129,10 @@ type grManager struct {
 	graceEnd     time.Time
 	reason       uint8
 	expected     map[ospftypes.RouterID]bool // pre-restart adjacencies -> reached Full again
-	restartTimer *time.Timer
-	restartArmed uint64 // generation of restartTimer (timerGen); 0 when none is armed
-	gracefulStop bool   // a graceful-restart stop is in progress: skip RemoveAll
+	restartTimer *time.Timer                 // ends the restart, or the preparation of one, at graceEnd
+	restartArmed uint64                      // generation of restartTimer (timerGen); 0 when none is armed
+	gracefulStop bool                        // a graceful-restart stop is prepared or in progress: skip RemoveAll
+	graceSent    time.Time                   // when this engine last sent a Grace-LSA, also after that restart ended; zero when it sent none
 
 	// stopped is set by stop at engine shutdown and never cleared: the manager then arms no
 	// timer and refuses every exit, so a timer callback that began before stop, or a
@@ -226,11 +233,14 @@ func (m *grManager) setGRMetrics(reg metrics.Registry) {
 
 // stop cancels any pending GR timers on engine shutdown and marks the manager stopped. A
 // timer's Stop cannot cancel a callback that has already begun, so the stopped mark is what
-// makes such a callback, or a timer armed after this point, a no-op.
+// makes such a callback, or a timer armed after this point, a no-op. It waits for a preparation
+// or an exit that has begun, so the teardown that follows knows whether to keep the FIB.
 func (m *grManager) stop() {
 	if m == nil {
 		return
 	}
+	m.transition.Lock()
+	defer m.transition.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopped = true
@@ -267,6 +277,18 @@ func (m *grManager) suppressInstall() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.restarting || m.gracefulStop
+}
+
+// stoppingGracefully reports whether a graceful-restart stop is prepared or in progress. A
+// preparation the engine outlives ends with its grace period (endRestart). It stays false in
+// the restarted engine, where a lost neighbor loses its state as usual.
+func (m *grManager) stoppingGracefully() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.gracefulStop
 }
 
 // suppressSelfFlush reports whether the LSDB must NOT flush the restarter's own pre-restart

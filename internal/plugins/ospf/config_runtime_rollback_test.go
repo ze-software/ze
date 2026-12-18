@@ -20,10 +20,12 @@ import (
 
 const (
 	runtimeRollbackConfigA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
+		`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999}},` +
 		`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{` +
 		`"eth0":{"area":"0","passive":"true","cost":"17"},` +
 		`"eth1":{"area":"0","passive":"true","instance-id":"5"}}}}}`
 	runtimeRollbackConfigB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
+		`"segment-routing":{"enable":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
 		`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{` +
 		`"eth0":{"area":"0","passive":"true","cost":"29"},` +
 		`"eth2":{"area":"0","passive":"true","instance-id":"6"}}}}}`
@@ -32,8 +34,10 @@ const (
 // TestOSPFConfigRollbackRestoresRuntime proves that an accepted apply followed
 // by a later participant's failure restores OSPF's engines, not only its export
 // policy. Method: drive the real plugin through both SDK transports, observe B's
-// changed interface cost, Router-LSA and instance set, roll it back, and observe
+// changed interface cost, Router-LSA, instance set and SRGB, roll it back, and observe
 // A again. A committed B and a repeated rollback must retain their current state.
+// The SRGB is the one the engines read, so a plugin installer that never installs the
+// Segment Routing config fails at startup.
 func TestOSPFConfigRollbackRestoresRuntime(t *testing.T) {
 	// The registered interface backend and redistribution consumer are global;
 	// these cases MUST NOT run in parallel, and engines stop before restoration.
@@ -42,18 +46,22 @@ func TestOSPFConfigRollbackRestoresRuntime(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newOSPFRuntimeRollbackFixture(t, mode)
 			f.assertRuntime(t, 17, 5)
+			requireSRGBBase(t, "startup", ownSIDSelf, 16000)
 			f.apply(t, runtimeRollbackConfigB)
 			f.assertRuntime(t, 29, 6)
+			requireSRGBBase(t, "apply", ownSIDSelf, 20000)
 
 			f.callback(t, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-b"})
 			f.assertRuntime(t, 17, 5)
 			f.callback(t, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-b"})
 			f.assertRuntime(t, 17, 5)
+			requireSRGBBase(t, "rollback", ownSIDSelf, 16000)
 
 			f.apply(t, runtimeRollbackConfigB)
 			f.callback(t, "ze-plugin-callback:config-committed", map[string]string{"transaction-id": "tx-c"})
 			f.callback(t, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-unapplied"})
 			f.assertRuntime(t, 29, 6)
+			requireSRGBBase(t, "committed apply", ownSIDSelf, 20000)
 		})
 	}
 }
@@ -92,8 +100,12 @@ func TestOSPFConfigRollbackRestoresRemovedRoot(t *testing.T) {
 			if got := instEnv.Instances[0]; got.InstanceID != 0 || got.InterfaceCount != 0 {
 				t.Fatalf("removed root base instance = %+v, want idle instance 0", got)
 			}
+			if cfg, ok := srWire.get(ownSIDSelf); ok {
+				t.Fatalf("removed root retained Segment Routing: %+v", cfg)
+			}
 			f.callback(t, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-remove"})
 			f.assertRuntime(t, 17, 5)
+			requireSRGBBase(t, "rollback of the removal", ownSIDSelf, 16000)
 		})
 	}
 }
@@ -108,6 +120,9 @@ type ospfRuntimeRollbackFixture struct {
 
 func newOSPFRuntimeRollbackFixture(t *testing.T, mode string) *ospfRuntimeRollbackFixture {
 	t.Helper()
+	// srWire is process-wide and outlives the plugin, which is stopped before this cleanup.
+	srWire.clear()
+	t.Cleanup(srWire.clear)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	previous, hadPrevious := configredist.LookupConsumer(ospfredistribute.ConsumerName)

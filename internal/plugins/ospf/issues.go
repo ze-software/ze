@@ -4,6 +4,7 @@
 // Related: bfd_client.go -- warnBFDReleaseRefused raises through issueQueue
 // Related: ipsec_install.go -- warnRemoval raises through issueQueue
 // Related: drain.go -- raiseDrainGraceIncomplete raises through issueQueue
+// Related: gr_restarter.go -- warnPreparedRestartLapsed raises through issueQueue
 //
 // OSPF raises a transient problem on the daemon's report bus through the SDK
 // (report-issue), so the raise reaches the daemon whether OSPF runs in it or
@@ -56,5 +57,15 @@ func drainGraceIncompleteRaiseFailed(log *slog.Logger, subject, fix string) func
 	return func(err error) {
 		log.Warn("ospf could not raise a graceful restart drain issue on the daemon's report bus, so ze doctor does not list it",
 			"code", codeOSPFDrainGraceIncomplete, "subject", subject, "error", err, "fix", fix)
+	}
+}
+
+// preparedRestartLapsedRaiseFailed is the failed callback of a codeOSPFGracefulRestartLapsed
+// raise: the daemon did not take it, so ze doctor does not list the canceled graceful restart,
+// and only this line and the cancellation's own WARN line hold it.
+func preparedRestartLapsedRaiseFailed(log *slog.Logger, subject, fix string) func(error) {
+	return func(err error) {
+		log.Warn("ospf could not raise a canceled graceful restart on the daemon's report bus, so ze doctor does not list it",
+			"code", codeOSPFGracefulRestartLapsed, "subject", subject, "error", err, "fix", fix)
 	}
 }

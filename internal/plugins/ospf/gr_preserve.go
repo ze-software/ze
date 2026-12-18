@@ -127,6 +127,16 @@ func (e *engine) v6OriginateGraceLSA(router ospftypes.RouterID, info *ospflsdb.I
 		LinkStateID:       v6SummaryLSID(ifaceID),
 		AdvertisingRouter: router,
 	}
+	if withdraw {
+		// An engine that originated the LSA itself holds the same body, which
+		// OriginateLinkSelf below refuses as unchanged. It stays the route of an engine that
+		// holds no copy, because the one before the restart originated it.
+		//
+		// RFC 3623 Section 2.3: "Any grace-LSAs that the router originated should be flushed."
+		if hdr, flushed := e.lsdb.WithdrawLinkSelf(info.Name, key); flushed {
+			return hdr, true
+		}
+	}
 	return e.lsdb.OriginateLinkSelf(info.Name, info.AreaID, key, bodyBytes, func(seq ospftypes.LSSequenceNumber, purge bool) packet.LSA {
 		return v6SelfLSA(ospfv3packet.LSA{
 			Header: v6OriginHeader(ospfv3types.LSTypeGrace, ospfv3types.LinkStateID(key.LinkStateID), router, seq, purge || withdraw),

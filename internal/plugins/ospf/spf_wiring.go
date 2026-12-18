@@ -69,7 +69,8 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 	// Prefix-SID pushes are attached onto RouteEntry.Labels before Installer.Apply
 	// (SetPrimaryLabeler), so they reach locrib / routeinstall.Sink atomically with
 	// OSPF's IP routes in both in-process and forked modes. The post-SPF hook
-	// programs only transit AF_MPLS swap/pop entries on mpls-fib. The mpls-fib
+	// programs only AF_MPLS entries on mpls-fib: transit swaps and pops, and the pop
+	// of each own Prefix-SID whose label neighbors keep. The mpls-fib
 	// Source tag and the Explicit NULL label are address-family specific; both
 	// OSPFv2 and OSPFv3 share the install decision.
 	srFib := newSRFIB(getEventBus(), e.srSourceTag())

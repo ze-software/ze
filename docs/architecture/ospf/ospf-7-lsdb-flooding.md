@@ -36,6 +36,17 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- LSDB -->
   <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- floodLink, recordSelfGraceQueued -->
   <!-- source: internal/plugins/ospf/lsdb/flooding.go -- RetransmitPending, GraceQueued, SameInstance -->
+- **A link-scope flush is newer than the copy it flushes, and leaves at once.**
+  After a restart the stored copy is the one a neighbor returned, and this router
+  has no own-sequence record of it. The next sequence therefore counts from the
+  stored copy when that is the newer of the two (RFC 2328 Section 13.4). A flush
+  is no origination, so MinLSInterval does not delay it, and it does not delay
+  the next origination. `RenewLinkSelf` sends a new instance with the same
+  contents, and MinLSInterval limits it as any origination.
+  <!-- source: internal/plugins/ospf/lsdb/link_scope.go -- nextLinkOwnSequence, RenewLinkSelf -->
+  <!-- source: internal/plugins/ospf/lsdb/opaque_as.go -- flushSelfLinkOpaque -->
+  <!-- test: internal/plugins/ospf/lsdb/link_flush_test.go TestLinkFlushIsNewerThanAReturnedCopy -->
+  <!-- test: internal/plugins/ospf/lsdb/link_flush_test.go TestLinkFlushIsNotRateLimited -->
 - **Application validation precedes every LS Update disposition.** A malformed
   understood extension LSA is neither stored, acknowledged nor reflooded, even
   when self-originated or MaxAge. Valid companion LSAs continue through the

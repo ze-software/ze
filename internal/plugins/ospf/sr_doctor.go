@@ -26,7 +26,11 @@ func srConfigDiagnostics(cfg *sr.SRConfig) []diagnostic.Diagnostic {
 	if cfg == nil || !cfg.Enabled {
 		return nil
 	}
-	err := cfg.Validate(nil)
+	return srUnsoundDiagnostics(cfg.Validate(nil))
+}
+
+// srUnsoundDiagnostics is the warning that carries a validation error, or none for nil.
+func srUnsoundDiagnostics(err error) []diagnostic.Diagnostic {
 	if err == nil {
 		return nil
 	}
@@ -68,5 +72,8 @@ func checkOSPFSegmentRouting(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 	diags := make([]diagnostic.Diagnostic, 0, 2)
 	diags = append(diags, srConfigDiagnostics(v4)...)
 	diags = append(diags, srConfigDiagnostics(v6)...)
-	return diags
+	if len(diags) > 0 {
+		return diags // the SRGB to judge the IPv6 indexes against is itself in doubt
+	}
+	return srUnsoundDiagnostics(validateSharedSRGB(v4, v6))
 }

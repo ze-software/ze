@@ -129,10 +129,23 @@ func extractSRConfigs(sections []configSection) (v4, v6 *sr.SRConfig, err error)
 	return v4, v6, nil
 }
 
-// applySRConfig parses the SR blocks and populates srWire keyed by the router ID.
-// The RI capability TLVs are shared across both address families (RFC 8666 §4), so
-// the IPv4 block drives the effective/shared config, falling back to the IPv6 block
-// when only that family enables SR. When BOTH families configure SR the IPv6 block is
+// sharedSRConfig returns the block whose SRGB and SRLB both address families advertise
+// (the RI capability TLVs are shared, RFC 8666 §4): the IPv4 block when it enables SR, else
+// the IPv6 block when that one does. It returns nil when neither enables SR.
+func sharedSRConfig(v4, v6 *sr.SRConfig) *sr.SRConfig {
+	for _, block := range []*sr.SRConfig{v4, v6} {
+		if block == nil {
+			continue
+		}
+		if block.Enabled {
+			return block
+		}
+	}
+	return nil
+}
+
+// applySRConfig parses the SR blocks and populates srWire keyed by the router ID, with
+// the block sharedSRConfig picks. When BOTH families enable SR the IPv6 block is
 // ALSO stored as a per-AF override, so the IPv6 origination advertises its own IPv6
 // node Prefix-SIDs rather than the (IPv4-only) shared block's. Removing SR from the
 // config clears the store entry (AC-20).
@@ -143,10 +156,7 @@ func applySRConfig(sections []configSection, cfg ospfConfig) {
 			"code", codeOSPFSegmentRoutingOverlap, "error", err)
 		return
 	}
-	eff := v4
-	if eff == nil {
-		eff = v6
-	}
+	eff := sharedSRConfig(v4, v6)
 	if eff == nil {
 		srWire.set(cfg.RouterID, sr.SRConfig{})
 		srMetrics.Load().updateFromConfig("ipv4", sr.SRConfig{}, 0)
@@ -160,7 +170,7 @@ func applySRConfig(sections []configSection, cfg ospfConfig) {
 	// from a prior dual-stack config: removing the IPv6 SR block while IPv4 SR stays
 	// enabled must not keep originating the withdrawn IPv6 node Prefix-SID (the enabled
 	// path of srWireStore.set does not touch v6caps).
-	if v4 != nil && v6 != nil {
+	if eff == v4 && v6 != nil {
 		srWire.setV6(cfg.RouterID, *v6)
 	} else {
 		srWire.setV6(cfg.RouterID, sr.SRConfig{})
@@ -179,7 +189,8 @@ func applySRConfig(sections []configSection, cfg ospfConfig) {
 }
 
 // validateSRConfig validates the SR blocks in the config sections (SRGB/SRLB
-// Range Size > 0, non-overlap, label bounds, prefix-SID index within the SRGB).
+// Range Size > 0, non-overlap, label bounds, prefix-SID index within the SRGB of its
+// block and, for an IPv6 block, within the SRGB this router advertises).
 func validateSRConfig(sections []configSection) error {
 	v4, v6, err := extractSRConfigs(sections)
 	if err != nil {
@@ -191,6 +202,39 @@ func validateSRConfig(sections []configSection) error {
 		}
 		if err := c.Validate(nil); err != nil {
 			return err
+		}
+	}
+	return validateSharedSRGB(v4, v6)
+}
+
+// validateSharedSRGB refuses an IPv6 Prefix-SID index beyond the advertised SRGB, which is
+// the IPv4 block's when both families enable SR, and one an IPv4 Prefix-SID already has.
+// Every router maps the index through that SRGB, so the first names no label anywhere, and
+// the second names one label for two prefixes.
+func validateSharedSRGB(v4, v6 *sr.SRConfig) error {
+	if v6 == nil {
+		return nil
+	}
+	if !v6.Enabled {
+		return nil
+	}
+	shared := sharedSRConfig(v4, v6)
+	if shared == v6 {
+		return nil // Validate judged the index against this block
+	}
+	advertised := sr.NewSRGB(shared.SRGB)
+	taken := make(map[uint32]netip.Prefix, len(shared.Prefixes))
+	for _, p := range shared.Prefixes {
+		taken[p.Index] = p.Prefix
+	}
+	for _, p := range v6.Prefixes {
+		if owner, used := taken[p.Index]; used {
+			return fmt.Errorf("ospf address-family ipv6 segment-routing prefix-sid %s has index %d, which `ospf segment-routing` prefix-sid %s already uses: both address families advertise one srgb, so one label would name two prefixes; give one of them another index",
+				p.Prefix, p.Index, owner)
+		}
+		if _, ok := advertised.Label(p.Index); !ok {
+			return fmt.Errorf("ospf address-family ipv6 segment-routing prefix-sid %s has index %d, but both address families advertise the srgb of `ospf segment-routing`, which holds %d labels: use an index below %d, or widen that srgb",
+				p.Prefix, p.Index, advertised.TotalSize(), advertised.TotalSize())
 		}
 	}
 	return nil

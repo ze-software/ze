@@ -270,7 +270,8 @@ func warnOSPFGraceNotQueued(e *engine, iface string, rid types.RouterID) {
 
 // buildGraceWaitSet builds the per-engine set of (interface, neighbor router ID) pairs
 // that joined the Grace-LSA acknowledgement wait for one prepareRestart pass. A Full pair
-// joins only when its interface's result installed a new instance AND LSDB.GraceQueued
+// joins only when its interface has a Grace-LSA of the preparation in force, a new instance or
+// the one an earlier preparation sent (graceOriginationResult.inForce), AND LSDB.GraceQueued
 // holds that exact instance for the pair (SameInstance). Every other Full pair on a walked
 // interface is logged under logOSPFGraceNotQueued and never counted acknowledged.
 func buildGraceWaitSet(e *engine, results []graceOriginationResult) []graceWaitPair {
@@ -279,7 +280,7 @@ func buildGraceWaitSet(e *engine, results []graceOriginationResult) []graceWaitP
 		res := &results[i]
 		fullNeighbors := collectInterfaceFullNeighbors(e, res)
 		for _, rid := range fullNeighbors {
-			if !res.Installed {
+			if !res.inForce() {
 				warnOSPFGraceNotQueued(e, res.Interface, rid)
 				continue
 			}

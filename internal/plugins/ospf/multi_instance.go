@@ -195,10 +195,10 @@ func (m *instanceManager) ensureSet(ids []uint8) (created []uint8, started bool)
 	started = m.started
 	m.mu.Unlock()
 	m.mInstances.Set(float64(n))
-	// Shut down removed instances outside the lock: shutdown waits on the engine's
+	// Retire removed instances outside the lock: the shutdown waits on the engine's
 	// goroutines, which must not block concurrent show commands taking m.mu.
 	for _, eng := range removed {
-		eng.shutdown()
+		eng.retire()
 	}
 	return created, started
 }

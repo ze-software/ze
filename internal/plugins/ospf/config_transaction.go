@@ -2,14 +2,31 @@
 // Related: register.go -- runOSPFEngine installs this value through sdk.ConfigTx.
 package ospf
 
-import "github.com/ze-software/ze/pkg/plugin/sdk"
+import (
+	"github.com/ze-software/ze/internal/plugins/ospf/sr"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
+)
 
 // ospfTransactionConfig is one parsed configuration, including the export chain
 // compiled against its delivered policy section. Its zero describes an idle
-// plugin with no export chain; installed values come from the section parser.
+// plugin with no export chain and no Segment Routing; installed values come from
+// the section parser. sections is the validated delivery applySRConfig reads the
+// Segment Routing blocks from.
 type ospfTransactionConfig struct {
-	cfg    ospfConfig
-	export exportChainConfig
+	cfg      ospfConfig
+	export   exportChainConfig
+	sections []configSection
+}
+
+// installSegmentRouting makes next the Segment Routing config the engines read, in
+// place of running's. It MUST run before the engines are configured or reconciled
+// from next: their self-origination, Adj-SIDs and SPF runs all read srWire, which
+// is keyed by Router ID.
+func installSegmentRouting(running, next *ospfTransactionConfig) {
+	if running.cfg.RouterID != next.cfg.RouterID {
+		srWire.set(running.cfg.RouterID, sr.SRConfig{})
+	}
+	applySRConfig(next.sections, next.cfg)
 }
 
 // parseOSPFTransactionSections changes no state. A delivered empty OSPF section
@@ -48,5 +65,5 @@ func parseOSPFTransactionSections(sections []sdk.ConfigSection) (ospfTransaction
 	if err != nil {
 		return ospfTransactionConfig{}, true, err
 	}
-	return ospfTransactionConfig{cfg: cfg, export: export}, true, nil
+	return ospfTransactionConfig{cfg: cfg, export: export, sections: delivered}, true, nil
 }

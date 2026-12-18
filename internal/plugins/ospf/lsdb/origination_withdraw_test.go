@@ -79,8 +79,7 @@ func TestWithdrawLinkSelfFlushesToMaxAge(t *testing.T) {
 	if !ok {
 		t.Fatalf("originate link opaque failed")
 	}
-	// The link-scope withdraw uses the (rate-limited) own-sequence path, so advance past
-	// MinLSInterval before flushing.
+	// The flush comes later than the origination, as a withdrawal does.
 	clock.Add(5 * time.Second)
 	fh, ok := db.WithdrawLinkSelf("eth0", h.Key())
 	if !ok {

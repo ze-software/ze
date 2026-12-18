@@ -7,6 +7,7 @@ system-RIB routes and native label-distribution entries have separate ownership.
 |------|----------|-------------|
 | Table-0 IP push (BGP-LU, OSPF SR, RSVP-TE ingress LSP, LDP-decorated IGP/static) | a labeled best-change entry from `sysrib`, through the rich-route path | an IP route with an `RTA_ENCAP` MPLS label stack |
 | Transit swap and pop (LDP, RSVP-TE, OSPF SR, BGP EPE) | `mplsfib` forwarding entries | an `AF_MPLS` route keyed by in-label |
+| Egress pop with no next hop (LDP, RSVP-TE, the OSPF SR router's own Prefix-SID) | `mplsfib` forwarding entries | an `AF_MPLS` route keyed by in-label, out of `lo` |
 | RSVP bypass control push | acknowledged `mplsfib` entry with a private table (`TableID != 0`) | a mark-selected IP route with an MPLS stack |
 
 The writer of a data plane owns all of its forwarding state, labels included.
@@ -109,9 +110,11 @@ address can repeat on every link. The zone is the Ze interface name, or an
 ifindex: the kernel writer resolves the name through the interface resolver, as
 it does for an IP route's interface, writes the address without its zone in
 `RTA_VIA` and the link as the route's device, and refuses a link-local next hop
-that carries no zone.
+that carries no zone. The interface resolver answers inside the daemon only, so
+`fib-kernel` warns at start when it runs as a separate process.
 
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- resolveMPLSNextHop, mplsZoneIndex -->
+<!-- source: internal/plugins/fib/kernel/register.go -- warnIfExternal -->
 
 `mplsfib.Apply` waits for the data plane's writer to accept the batch
 synchronously. Publishing a batch without an accepting writer is an error, as

@@ -211,6 +211,54 @@ func TestApplySRConfigClearsStaleV6OverrideOnReconfigure(t *testing.T) {
 	}
 }
 
+// VALIDATES: an IPv6 Prefix-SID index is judged against the SRGB this router advertises and
+// the IPv4 Prefix-SIDs that share it.
+// PREVENTS: an accepted IPv6 Prefix-SID whose index no router can map to a label, or whose
+// label an IPv4 Prefix-SID already has, and an IPv4 block with `enable false` that turns the
+// IPv6 family's Segment Routing off.
+func TestSRConfigIPv6IndexWithinTheAdvertisedSRGB(t *testing.T) {
+	router := types.RouterID{10, 0, 0, 7}
+	for _, tc := range []struct {
+		name       string
+		v4Enable   string
+		index      string
+		refused    bool
+		advertised uint32
+	}{
+		{"last index of the IPv4 SRGB", "true", "9", false, 16000},
+		{"first index beyond the IPv4 SRGB", "true", "10", true, 0},
+		{"IPv4 block not enabled", "false", "10", false, 18000},
+		{"index of an IPv4 Prefix-SID", "true", "4", true, 0},
+		{"index in an IPv4 block not enabled", "false", "4", false, 18000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srTestReset(t)
+			sections := []configSection{{Root: "ospf", Data: `{"ospf":{` +
+				`"segment-routing":{"enable":` + tc.v4Enable + `,"srgb":{"lower-bound":16000,"upper-bound":16009},` +
+				`"prefix-sid":{"10.0.0.7/32":{"index":4}}},` +
+				`"address-family":{"ipv6":{"segment-routing":{"enable":true,"srgb":{"lower-bound":18000,"upper-bound":18099},` +
+				`"prefix-sid":{"2001:db8::7/128":{"index":` + tc.index + `}}}}}}}`}}
+
+			err := validateSRConfig(sections)
+			if refused := err != nil; refused != tc.refused {
+				t.Fatalf("validateSRConfig = %v, want refused=%v", err, tc.refused)
+			}
+			if tc.refused {
+				return
+			}
+			applySRConfig(sections, ospfConfig{RouterID: router})
+			shared, ok := srWire.get(router)
+			if !ok || len(shared.SRGB) != 1 || shared.SRGB[0].Base != tc.advertised {
+				t.Fatalf("advertised config = %+v (present %v), want SRGB base %d", shared, ok, tc.advertised)
+			}
+			family, ok := srWire.getAF(router, true)
+			if !ok || len(v6NodePrefixSIDs(family)) != 1 {
+				t.Fatalf("IPv6 config = %+v (present %v), want its one Prefix-SID", family, ok)
+			}
+		})
+	}
+}
+
 func TestValidateSRConfigSectionsRejectsBadRange(t *testing.T) {
 	sections := []configSection{{Root: "ospf", Data: `{"ospf":{"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":23999},"srlb":{"lower-bound":20000,"upper-bound":20999}}}}`}}
 	if err := validateSRConfig(sections); err == nil {

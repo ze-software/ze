@@ -55,7 +55,8 @@ func (e *ospfRollbackEngine) serveFailingIncrements(ctx context.Context, failInc
 }
 
 // TestOSPFFailedApplyRestoresExportChain proves a config apply that fails
-// after installing its export chain takes that chain back before it answers.
+// after installing its export chain and its Segment Routing config takes both
+// back before it answers.
 // Method: run the real OSPF plugin over a pipe, start it with config A
 // (export final accept), offer a redistributed route, then verify and apply
 // config B (export final deny plus a new OSPFv2 instance 5) while the
@@ -67,11 +68,17 @@ func (e *ospfRollbackEngine) serveFailingIncrements(ctx context.Context, failInc
 // to restore.
 func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 	const (
-		cfgA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"accept"}}}}`
+		cfgA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
+			`"segment-routing":{"enable":true,"srgb":{"lower-bound":16000,"upper-bound":16999}},` +
+			`"filter":{"export":{"final":"accept"}}}}`
 		cfgB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
+			`"segment-routing":{"enable":true,"srgb":{"lower-bound":20000,"upper-bound":20999}},` +
 			`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0","instance-id":"5"}}},` +
 			`"filter":{"export":{"final":"deny"}}}}`
 	)
+	// srWire is process-wide and outlives the plugin, which is stopped before this cleanup.
+	srWire.clear()
+	t.Cleanup(srWire.clear)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
@@ -156,6 +163,7 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 	if got := chain.Evaluate(entry.Route).Action; got != ribpolicy.ActionAccept {
 		t.Fatalf("after the failed apply the installed chain answers %v for the route, want accept (chain X)", got)
 	}
+	requireSRGBBase(t, "after the failed apply", ownSIDSelf, 16000)
 }
 
 // TestOSPFFailedApplyThatCannotUndoHandsTheRepairToRollback proves an apply

@@ -153,27 +153,18 @@ func opaqueEncoder(key types.LSAKey, opts types.Options, body []byte) SelfLSAEnc
 
 // flushSelfLinkOpaque MaxAge-flushes a self-originated Type-9 opaque LSA on iface: it
 // re-stamps the stored bytes to MaxAge with the next sequence, floods the purge out the
-// link, and deletes the entry once acknowledged (RFC 2328 §14.1, link-scope variant).
+// link, and deletes the entry once acknowledged (RFC 2328 §14.1, link-scope variant). The stored
+// copy can be the one a neighbor returned after this router restarted.
 func (d *LSDB) flushSelfLinkOpaque(iface string, key types.LSAKey) (packet.LSAHeader, bool) {
 	lsa, ok := d.LookupLinkLSA(iface, key)
 	if !ok || lsa.Header.Age.IsMaxAge() || len(lsa.RawBytes) == 0 {
 		return packet.LSAHeader{}, false
 	}
-	seq, ok, _ := d.nextLinkOwnSequence(iface, key)
+	seq, ok, _ := d.nextLinkOwnSequence(iface, key, true)
 	if !ok {
 		return packet.LSAHeader{}, false
 	}
-	raw := make([]byte, len(lsa.RawBytes))
-	copy(raw, lsa.RawBytes)
-	cksum, ok := packet.RefreshLSAInPlace(raw, types.LSAge(types.MaxAge), seq)
-	if !ok {
-		return packet.LSAHeader{}, false
-	}
-	h := lsa.Header
-	h.Age = types.LSAge(types.MaxAge)
-	h.Sequence = seq
-	h.Checksum = cksum
-	rh, ok := d.installLinkOriginated(iface, d.linkAreaOf(iface), packet.LSA{Header: h, RawBytes: raw}, key)
+	rh, ok := d.restampLinkSelf(iface, key, lsa, types.LSAge(types.MaxAge), seq)
 	if ok {
 		d.deletePurgedLinkIfAcked(iface, d.linkAreaOf(iface), key)
 	}

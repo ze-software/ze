@@ -138,6 +138,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-22 | Two OSPF `.ci` refusal expectations (added 2026-11-15 by the same closure) | `test/ospf/ospf-stub.ci` line 58 and `test/ospf/ospf-redist-bgp.ci` line 141 expect `range 0..16777215`, the validator wording before `b9c22dfb7d`/`833c08af3f`; the refusal now reads `accepts a value in 0..16777215`, so both fail on wording alone. Each expectation is re-validated against the producing validator's text, with the test judge's approval, and both suites pass |
 | AC-23 | OSPF external LSAs after a graceful restart (added 2026-12-18) | RFC 3623 Section 2.3: "Any received self-originated LSAs that are no longer valid should be flushed." A Type 5 (OSPFv3 0x4005) that a neighbor returned during the restart, and that nothing redistributes any more, is flushed after the exit. No external, OSPFv3 Type 7 included, is flushed while its source can still announce it again. The design decides how the engine knows that a source has finished |
 | AC-24 | Adj-SID labels with both families on one SRLB (added 2026-12-18) | With an OSPFv2 and an OSPFv3 neighbor Full, the two Adj-SIDs carry different labels of the SRLB and both label entries are installed. An engine that stops frees its own labels alone |
+| AC-25 | OSPF forwarding entries after a graceful restart (added 2026-12-18) | RFC 3623 Section 2.3: "Any remnant entries in the system forwarding table that were installed before the restart, but that are no longer valid, should be removed." After a restart of the OSPF plugin alone, an IP route, one next hop of an ECMP route, and a Segment Routing label entry that the previous engine installed and no engine wants are gone once the restart ends. An entry another engine of the router still wants, or still keeps for its own restart, stays |
 
 ## 🧪 TDD Test Plan
 
@@ -199,6 +200,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | `announced-before-it-is-installed` | 2026-11-15 | AC-19: VRRP IPv6 NA burst lost before the virtual link-local is installed |
 | `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-23: OSPF graceful restart exit leaves a stale external LSA in place |
 | `two-owners-share-one-name` | 2026-12-18 | AC-24: the OSPFv2 and OSPFv3 engines give the same SRLB label to two neighbors |
+| `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-25: OSPF graceful restart exit, kept routes, next hops and labels nothing wants |
 
 ## Rows found already fixed
 

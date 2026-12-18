@@ -1,8 +1,8 @@
-// Design: docs/architecture/wire/ospf.md -- OSPF Segment Routing MPLS transit install.
+// Design: docs/architecture/wire/ospf.md -- OSPF Segment Routing MPLS label install.
 // srFIB is the OSPF-SR producer on the mpls-fib bus (the same seam LDP and
 // RSVP-TE use). It applies the shared NP/E/M truth table (internal/plugins/ospf/sr)
-// to apply transit swap and PHP/Adj-SID pop entries through the writer of the
-// selected data plane (fib-kernel on the Linux kernel, fib-vpp on VPP); OSPF
+// to apply transit swap and PHP/Adj-SID pop entries, and the pop of this router's own
+// Prefix-SIDs, through the writer of the selected data plane (fib-kernel on the Linux kernel, fib-vpp on VPP); OSPF
 // names no writer. Primary ingress Prefix-SID pushes ride OSPF's locrib.Path.Labels
 // rather than mpls-fib. Two distinct Source tags keep the two address families
 // separable in diagnostics.
@@ -13,6 +13,7 @@ package ospf
 import (
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sync"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
@@ -29,7 +30,7 @@ const (
 	mplsSourceOSPFv3SR uint16 = 4
 )
 
-// srFIB translates SR transit forwarding decisions into (mpls-fib, entry) batches
+// srFIB translates SR label forwarding decisions into (mpls-fib, entry) batches
 // it applies through the writer of the selected data plane. Its two sets record
 // what SR WANTS installed, not what a writer accepted: an entry a writer
 // refused, or one applied before any writer was running (fib-vpp opens when
@@ -49,6 +50,15 @@ type srFIB struct {
 	// both in an undefined order.
 	pops  map[uint32]mplsfibevents.Entry
 	swaps map[uint32]mplsfibevents.Entry
+	// adj marks the pops that belong to an Adj-SID; every other entry belongs to a
+	// Prefix-SID. A reload can move the SRLB onto labels of the old SRGB, or the SRGB onto
+	// labels of the old SRLB, so a label can pass to its new user before the old one
+	// withdraws it. The mark tells them apart, so each withdraws only its own entry.
+	adj map[uint32]struct{}
+	// released is set, for good, when the engine stops. An operator command can still be
+	// running SPF on its own goroutine then, and what it computes must not be installed
+	// behind the withdrawal.
+	released bool
 	// refusals holds the last entry for each slot that no writer carried
 	// out, with the cause, until a later apply of the same slot succeeds.
 	// mu guards it. The ospf-sr-label-entries doctor check reports it
@@ -64,6 +74,7 @@ func newSRFIB(bus ze.EventBus, source uint16) *srFIB {
 		source: source,
 		pops:   make(map[uint32]mplsfibevents.Entry),
 		swaps:  make(map[uint32]mplsfibevents.Entry),
+		adj:    make(map[uint32]struct{}),
 	}
 }
 
@@ -96,8 +107,9 @@ func (f *srFIB) emit(e mplsfibevents.Entry) {
 	f.refusals.Clear(&e)
 }
 
-// programSwap installs a transit swap (InLabel -> OutLabel toward NextHop). It
-// replaces a pop wanted for the same in-label.
+// programSwap installs a Prefix-SID's transit swap (InLabel -> OutLabel toward NextHop). It
+// replaces a pop wanted for the same in-label, and takes the label from an Adj-SID. It does
+// nothing once f is released.
 func (f *srFIB) programSwap(inLabel, outLabel uint32, nh netip.Addr) {
 	e := mplsfibevents.Entry{
 		Action:    mplsfibevents.ActionAdd,
@@ -109,49 +121,97 @@ func (f *srFIB) programSwap(inLabel, outLabel uint32, nh netip.Addr) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.released {
+		return
+	}
 	delete(f.pops, inLabel)
+	delete(f.adj, inLabel)
 	f.swaps[inLabel] = e
 	f.emit(e)
 }
 
-// removeSwap withdraws a transit swap keyed by InLabel (idempotent).
-func (f *srFIB) removeSwap(inLabel uint32) {
+// programPop installs a Prefix-SID's pop/forward entry keyed by InLabel (PHP transit). It
+// replaces a swap wanted for the same in-label.
+func (f *srFIB) programPop(inLabel uint32, nh netip.Addr) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, wanted := f.swaps[inLabel]; !wanted {
-		return
-	}
-	delete(f.swaps, inLabel)
-	f.emit(mplsfibevents.Entry{Action: mplsfibevents.ActionRemove, Op: mplsfibevents.OpSwap, InLabel: inLabel, Source: f.source})
+	f.wantPopLocked(f.popToward(inLabel, nh))
 }
 
-// programPop installs a pop/forward entry keyed by InLabel (PHP transit and
-// Adj-SID egress). It replaces a swap wanted for the same in-label.
-func (f *srFIB) programPop(inLabel uint32, nh netip.Addr) {
-	e := mplsfibevents.Entry{
+// popToward is the entry that pops inLabel and forwards what remains to nh.
+func (f *srFIB) popToward(inLabel uint32, nh netip.Addr) mplsfibevents.Entry {
+	return mplsfibevents.Entry{
 		Action:  mplsfibevents.ActionAdd,
 		Op:      mplsfibevents.OpPop,
 		InLabel: inLabel,
 		NextHop: nh,
 		Source:  f.source,
 	}
+}
+
+// programOwnPop installs the pop for a Prefix-SID of this router itself. The entry has no
+// next hop, so the writer gives the packet back to this router's own forwarding after the
+// pop. fec is the SID's prefix: it names the payload's network layer protocol, which a
+// writer that looks the payload up itself (fib-vpp) needs (RFC 3032 Section 2.2).
+//
+// RFC 8660 Section 2.10.2: "Pop the topmost label" and "Apply the instruction associated
+// with the incoming label that has been popped". For a prefix this router owns, that is to
+// deliver or forward here what remains.
+//
+// RFC 3031 Section 3.10: "If the packet's "next hop" is the current LSR, then the label
+// stack operation MUST be to "pop the stack"."
+func (f *srFIB) programOwnPop(fec netip.Prefix, inLabel uint32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.swaps, inLabel)
-	f.pops[inLabel] = e
+	f.wantPopLocked(mplsfibevents.Entry{
+		Action:  mplsfibevents.ActionAdd,
+		Op:      mplsfibevents.OpPop,
+		InLabel: inLabel,
+		FEC:     fec,
+		Source:  f.source,
+	})
+}
+
+// wantPopLocked records the pop e as a Prefix-SID's and applies it, replacing a swap wanted
+// for the same in-label and taking the label from an Adj-SID. It does nothing once f is
+// released. Caller holds f.mu.
+func (f *srFIB) wantPopLocked(e mplsfibevents.Entry) {
+	if f.released {
+		return
+	}
+	delete(f.swaps, e.InLabel)
+	delete(f.adj, e.InLabel)
+	f.pops[e.InLabel] = e
 	f.emit(e)
 }
 
-// removePop withdraws a pop entry keyed by InLabel (idempotent). Used to withdraw
-// an Adj-SID when the adjacency drops below 2-Way (RFC 8665 §7.4.1 / RFC 8666 §8.4.1).
-func (f *srFIB) removePop(inLabel uint32) {
+// withdrawPrefixSID removes the entry a Prefix-SID wanted for inLabel, swap or pop. It does
+// nothing when f wants none, or when the label belongs to an Adj-SID by now.
+func (f *srFIB) withdrawPrefixSID(inLabel uint32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, passedOn := f.adj[inLabel]; passedOn {
+		return
+	}
+	if _, wanted := f.swaps[inLabel]; wanted {
+		delete(f.swaps, inLabel)
+		f.emit(f.removal(mplsfibevents.OpSwap, inLabel))
+	}
+	f.removePopLocked(inLabel)
+}
+
+// removePopLocked withdraws the pop wanted for inLabel (idempotent). Caller holds f.mu.
+func (f *srFIB) removePopLocked(inLabel uint32) {
 	if _, wanted := f.pops[inLabel]; !wanted {
 		return
 	}
 	delete(f.pops, inLabel)
-	f.emit(mplsfibevents.Entry{Action: mplsfibevents.ActionRemove, Op: mplsfibevents.OpPop, InLabel: inLabel, Source: f.source})
+	f.emit(f.removal(mplsfibevents.OpPop, inLabel))
+}
+
+// removal is the entry that takes op for inLabel out of the data plane.
+func (f *srFIB) removal(op mplsfibevents.Op, inLabel uint32) mplsfibevents.Entry {
+	return mplsfibevents.Entry{Action: mplsfibevents.ActionRemove, Op: op, InLabel: inLabel, Source: f.source}
 }
 
 // subscribeReplay makes f answer (mpls-fib, replay-request) on its bus and
@@ -164,8 +224,71 @@ func (f *srFIB) subscribeReplay() func() {
 	return mplsfibevents.ReplayRequest.Subscribe(f.bus, f.replay)
 }
 
+// release withdraws every swap and pop f wants, in one batch, when its engine stops. A
+// label another running engine of the same Source tag still wants goes to that engine
+// instead: the engines of one router share its SRGB, and the data plane holds one entry
+// per in-label. f MUST have left srLabelSources. f installs nothing after it. Safe to repeat.
+func (f *srFIB) release() {
+	removals := slices.DeleteFunc(f.forgetWanted(), func(e mplsfibevents.Entry) bool {
+		return srLabelSources.takeOver(f.source, e.InLabel)
+	})
+	if len(removals) == 0 {
+		return
+	}
+	if f.bus == nil {
+		return // with no bus nothing was ever installed
+	}
+	if err := mplsfibevents.Apply(f.bus, removals); err != nil {
+		f.log.Warn("ospf-sr: the forwarding writer did not remove every Segment Routing label entry of a stopped OSPF engine, so the data plane can still forward labels this router no longer advertises; run `ze show doctor` to see the state of the writer",
+			"entries", len(removals), "source", f.source, "error", err,
+			"code", mplsfibevents.CodeDoctorNoWriter)
+	}
+}
+
+// forgetWanted marks f released, empties its sets and returns the removal of each entry
+// they held.
+func (f *srFIB) forgetWanted() []mplsfibevents.Entry {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.released = true
+	removals := make([]mplsfibevents.Entry, 0, len(f.pops)+len(f.swaps))
+	for inLabel := range f.pops {
+		removals = append(removals, f.removal(mplsfibevents.OpPop, inLabel))
+	}
+	for inLabel := range f.swaps {
+		removals = append(removals, f.removal(mplsfibevents.OpSwap, inLabel))
+	}
+	clear(f.pops)
+	clear(f.swaps)
+	clear(f.adj)
+	return removals
+}
+
+// isReleased reports whether the engine of f has stopped.
+func (f *srFIB) isReleased() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.released
+}
+
+// reapply applies the entry f wants for inLabel again, over the one a stopping engine
+// holds there, and reports false when f wants none.
+func (f *srFIB) reapply(inLabel uint32) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, wanted := f.pops[inLabel]
+	if !wanted {
+		e, wanted = f.swaps[inLabel]
+	}
+	if !wanted {
+		return false
+	}
+	f.emit(e)
+	return true
+}
+
 // replay answers a label writer's (mpls-fib, replay-request): it re-applies
-// every transit swap and pop entry SR wants installed, tagged with the request's
+// every swap and pop entry SR wants installed, tagged with the request's
 // token, so only the writer that asked consumes it. A writer opens after SPF
 // installed the SR labels (VPP connects late), or after it lost its FIB (VPP
 // restarted), and holds none of them until this answer.
@@ -243,7 +366,25 @@ func srScopedNextHop(nh netip.Addr, iface string) netip.Addr {
 // installAdjSID installs a pop/forward entry for one of this node's Adj-SIDs: the
 // local SRLB label is popped and the packet forwarded to the specific adjacency,
 // bypassing SPF (RFC 8665 §6.1 / RFC 8666 §7.1).
-func (f *srFIB) installAdjSID(label uint32, nh netip.Addr) { f.programPop(label, nh) }
+func (f *srFIB) installAdjSID(label uint32, nh netip.Addr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.released {
+		return
+	}
+	f.wantPopLocked(f.popToward(label, nh))
+	f.adj[label] = struct{}{}
+}
 
-// withdrawAdjSID removes an Adj-SID pop entry.
-func (f *srFIB) withdrawAdjSID(label uint32) { f.removePop(label) }
+// withdrawAdjSID removes the pop of an Adj-SID, when its adjacency drops below 2-Way (RFC
+// 8665 §7.4.1 / RFC 8666 §8.4.1) or a reload moves the SRLB. It does nothing when label
+// holds no Adj-SID, or belongs to a Prefix-SID by now.
+func (f *srFIB) withdrawAdjSID(label uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, held := f.adj[label]; !held {
+		return
+	}
+	delete(f.adj, label)
+	f.removePopLocked(label)
+}

@@ -183,12 +183,15 @@ lifecycle callbacks, transport enrollment and config validation.
   and the fix under the code it raises, and the line says whether the queue took
   the raise (`report=queued`, or `report-error`); a raise the daemon refuses
   later is logged at WARN under the same code with the same fix.
-  Three sites raise an error event: an event the bus refused to publish and a
+  These sites raise an error event: an event the bus refused to publish and a
   BFD session the BFD engine refused to release, both under
-  `doctor-internal-defect`, because only a Ze defect reaches them; and an IPsec
+  `doctor-internal-defect`, because only a Ze defect reaches them; an IPsec
   entry the installer could not delete, under
-  `doctor-ospfv3-ipsec-entry-left` (`ospf-ext-16-ipsec-auth.md`).
-  <!-- source: internal/plugins/ospf/issues.go -- issueQueue, internalDefectRaiseFailed, ipsecEntryLeftRaiseFailed -->
+  `doctor-ospfv3-ipsec-entry-left` (`ospf-ext-16-ipsec-auth.md`); and, for
+  graceful restart (`ospf-ext-9-graceful-restart.md`), an incomplete restart
+  drain, under `doctor-ospf-drain-grace-incomplete`, and a prepared restart that
+  did not take place, under `doctor-ospf-graceful-restart-lapsed`.
+  <!-- source: internal/plugins/ospf/issues.go -- issueQueue, internalDefectRaiseFailed, ipsecEntryLeftRaiseFailed, drainGraceIncompleteRaiseFailed, preparedRestartLapsedRaiseFailed -->
   <!-- source: internal/plugins/ospf/events.go -- warnEmitRefused -->
   <!-- source: internal/plugins/ospf/bfd_client.go -- warnBFDReleaseRefused -->
 - **Stop drain is configured by `ospf drain-on-shutdown` and steers both transit

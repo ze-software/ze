@@ -49,7 +49,8 @@ var srLabelEntriesCheckDecl = rpc.DoctorCheckDecl{
 }
 
 // srFIBSet is every srFIB the OSPF engines of this process hold, so one
-// doctor answer covers them all. Safe for concurrent use.
+// doctor answer covers them all and a stopping engine finds another that still
+// wants its label. Safe for concurrent use.
 type srFIBSet struct {
 	mu   sync.Mutex
 	fibs map[*srFIB]struct{}
@@ -74,17 +75,38 @@ func (s *srFIBSet) add(f *srFIB) func() {
 	}
 }
 
+// held returns every srFIB in the set. The caller reads them without the set's
+// lock, so no srFIB lock is taken under it.
+func (s *srFIBSet) held() []*srFIB {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fibs := make([]*srFIB, 0, len(s.fibs))
+	for f := range s.fibs {
+		fibs = append(fibs, f)
+	}
+	return fibs
+}
+
+// takeOver makes one srFIB with the given Source tag that wants inLabel apply its
+// own entry for it, and reports false when none does. Only the same source can
+// replace an entry: the kernel writer refuses a label another source owns.
+func (s *srFIBSet) takeOver(source uint16, inLabel uint32) bool {
+	for _, f := range s.held() {
+		if f.source != source {
+			continue
+		}
+		if f.reapply(inLabel) {
+			return true
+		}
+	}
+	return false
+}
+
 // srLabelDoctorFindings answers the ospf-sr-label-entries check from every
 // srFIB the process holds. Safe for concurrent use.
 func srLabelDoctorFindings() []rpc.DoctorCheckDiagnostic {
-	srLabelSources.mu.Lock()
-	fibs := make([]*srFIB, 0, len(srLabelSources.fibs))
-	for f := range srLabelSources.fibs {
-		fibs = append(fibs, f)
-	}
-	srLabelSources.mu.Unlock()
 	var findings []rpc.DoctorCheckDiagnostic
-	for _, f := range fibs {
+	for _, f := range srLabelSources.held() {
 		findings = append(findings, f.labelDoctorFindings()...)
 	}
 	return findings
