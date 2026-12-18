@@ -12,6 +12,9 @@ Wait+Screen /====/
 Sleep 3s
 Type "sshpass -e ssh ze-demo"
 Enter
+Wait+Screen /ze> /
+Type "configure"
+Enter
 Wait+Screen /ze#/
 Card topic-irr server
 Type "load file absolute merge topics/irr/1-server.conf"

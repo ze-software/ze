@@ -72,24 +72,22 @@ func observeTopicOSPF(stage string) error {
 			full = true
 		}
 	}
-	routes, err := networkJSON[[]struct {
-		Prefix   string `json:"prefix"`
-		NextHops []struct {
+	// show rib ospf answers one row per primary next hop of each OSPF route.
+	routes, err := networkJSON[struct {
+		Routes []struct {
+			Prefix    string `json:"prefix"`
+			Protocol  string `json:"protocol"`
 			NextHop   string `json:"next-hop"`
 			Interface string `json:"interface"`
-		} `json:"next-hops"`
-	}]("show ospf route")
+		} `json:"routes"`
+	}]("show rib ospf")
 	if err != nil {
 		return err
 	}
 	route := false
-	for _, entry := range routes {
-		if entry.Prefix == "10.255.1.2/32" {
-			for _, hop := range entry.NextHops {
-				if hop.NextHop == showcaseFRRPeerAddress && hop.Interface == showcaseFRRLink {
-					route = true
-				}
-			}
+	for _, row := range routes.Routes {
+		if row.Prefix == "10.255.1.2/32" && row.Protocol == "ospf" && row.NextHop == showcaseFRRPeerAddress && row.Interface == showcaseFRRLink {
+			route = true
 		}
 	}
 	interfaces, err := networkJSON[[]struct {

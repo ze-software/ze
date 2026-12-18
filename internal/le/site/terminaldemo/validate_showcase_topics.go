@@ -129,6 +129,16 @@ func validateShowcaseDashboard() error {
 // `exit` has left configuration mode (idleInfoLine, internal/component/cli).
 const operationalModeLine = `operational\]`
 
+// operationalPrompt and configurationPrompt are the patterns of the prompt each
+// CLI mode draws. A plain SSH login opens at the operational one
+// (ResolveLoginMode, internal/component/ssh/login_mode.go). A session that needs
+// that mode names it as its ready pattern, so a login that opens in the editor
+// is refused before the first command is typed.
+const (
+	operationalPrompt   = `ze>`
+	configurationPrompt = `ze#`
+)
+
 const dashboardReturnWait = tapeWaitDirective + " dashboard stopped"
 
 // showcaseDashboardSession answers the recorder arguments of the showcase's
@@ -141,8 +151,7 @@ func showcaseDashboardSession() []string {
 	// One wait sees both paint orders. A second command-mode wait would start
 	// after the current screen history and could miss an unchanged peer row.
 	const opened = `(?m)(?:` + transitRow + betweenRows + customerRow + `|` + customerRow + betweenRows + transitRow + `)`
-	return []string{flagTimeout, "30", flagDelay, liveTopicKeyDelay,
-		flagCommand, cliExitCommand, flagCommand, ptyWait(operationalModeLine),
+	return []string{flagTimeout, "30", flagDelay, liveTopicKeyDelay, flagReady, operationalPrompt,
 		flagCommand, "monitor bgp", flagCommand, ptyWait(opened),
 		flagCommand, ptyType("s"), flagCommand, ptyWait(`ASN \^`),
 		flagCommand, ptyType("q"), flagCommand, dashboardReturnWait,

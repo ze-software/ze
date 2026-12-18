@@ -1,6 +1,6 @@
 Commit confirmed: rollback and acceptance on the running router
 
-Connect with sshpass -e ssh ze-demo. The SSH editor starts from edge-original.
+Connect with sshpass -e ssh ze-demo and type configure. The editor starts from edge-original.
 Load topics/commit-confirmed/1-trial-host.conf, review
 show | compare, then run commit confirmed 15. Ze's timeout is in seconds,
 unlike Junos commit confirmed, whose timeout is in minutes.
@@ -8,6 +8,7 @@ unlike Junos commit confirmed, whose timeout is in minutes.
 $ ze-demo card topic-commit-confirmed lab
 $ ze-demo card topic-commit-confirmed overview
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare

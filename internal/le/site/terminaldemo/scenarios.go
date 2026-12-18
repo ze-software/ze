@@ -97,6 +97,11 @@ func initializeStore(id, inputPath string) error {
 	return closeErr
 }
 
+// importScenarioConfig installs the config `ze init` wrote with sources appended.
+// `ze init` writes the SSH listener as `server local` (writeSSHListener,
+// internal/plugins/init/main.go), so a source that states the same endpoint MUST
+// give it that name: under another name the merged config holds two SSH servers
+// on one address and port, and the daemon refuses to start.
 func importScenarioConfig(id string, sources ...string) error {
 	state := demoState(id)
 	environ := scenarioEnv(id, demoPassword)
@@ -558,6 +563,7 @@ const (
 	flagReady           = "--ready"
 	flagTape            = "--tape"
 	cliExitCommand      = "exit"
+	cliConfigureCommand = "configure"
 	keywordFormat       = "format"
 	tapeSleepDirective  = "@sleep"
 	tapeEscapeDirective = "@escape"

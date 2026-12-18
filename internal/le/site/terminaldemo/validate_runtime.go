@@ -134,8 +134,7 @@ func validateCLIDashboard() error {
 // cliDashboardSession answers the recorder arguments of the dashboard demo's
 // check, which validateCLIDashboard explains key by key.
 func cliDashboardSession() []string {
-	return []string{flagTimeout, "20",
-		flagCommand, cliExitCommand, flagCommand, ptyWait(operationalModeLine),
+	return []string{flagTimeout, "20", flagReady, operationalPrompt,
 		flagCommand, "monitor bgp", flagCommand, ptyWait(`127\.0\.0\.4`),
 		flagCommand, ptyType("s"), flagCommand, ptyWait(`ASN \^`),
 		flagCommand, ptyKey(ptyKeyDown), flagCommand, ptyKey(keyEnter),
@@ -165,11 +164,14 @@ func validateZeFSConfig() error {
 	if err := runZeFSConfig(commandStart); err != nil {
 		return err
 	}
-	// The demo reads the speaker figures (router-id, local-as, the peer
-	// counts), which bare `show bgp` answers, and then the peer rows alone,
-	// which `show bgp peer` answers (docs/architecture/api/commands.md, Design
-	// decisions, the 2026-12-14 rows). Each probe runs what demo.tape types.
-	before, err := cli(env, "show bgp")
+	// The demo compares the BGP summary before and after the format commit:
+	// `show bgp | summary` answers the speaker header and a compact peer table,
+	// which fits one screen, where bare `show bgp` answers the whole BGP tree
+	// and scrolls the router-id away. It then selects speaker figures from bare
+	// `show bgp` and reads the peer rows alone, which `show bgp peer` answers
+	// (docs/architecture/api/commands.md, Design decisions, the 2026-12-14
+	// rows). Each probe runs what demo.tape types.
+	before, err := cli(env, "show bgp | summary")
 	if err != nil {
 		return err
 	}
@@ -179,11 +181,11 @@ func validateZeFSConfig() error {
 	if err := requireNone(before, "┌"); err != nil {
 		return err
 	}
-	output, err := runPTYFixture(env, flagCommand, "set environment cli format default table", flagCommand, "show | compare", flagCommand, "commit now", flagCommand, ptyWait(sessionCommitted), flagCommand, cliExitCommand, flagCommand, ptyWait(operationalModeLine), flagCommand, cliExitCommand, "--", "sshpass", "-e", "ssh", "ze-demo")
+	output, err := runPTYFixture(env, flagCommand, cliConfigureCommand, flagCommand, ptyWait(configurationPrompt), flagCommand, "set environment cli format default table", flagCommand, "show | compare", flagCommand, "commit now", flagCommand, ptyWait(sessionCommitted), flagCommand, cliExitCommand, flagCommand, ptyWait(operationalModeLine), flagCommand, cliExitCommand, "--", "sshpass", "-e", "ssh", "ze-demo")
 	if err != nil {
 		return err
 	}
-	after, err := cli(env, "show bgp")
+	after, err := cli(env, "show bgp | summary")
 	if err != nil {
 		return err
 	}
@@ -200,12 +202,16 @@ func validateZeFSConfig() error {
 	if err := contains(active, "default table"); err != nil {
 		return err
 	}
-	text, _ := cli(env, "show bgp | text")
+	text, _ := cli(env, "show bgp | summary | text")
 	if err := notContains(text, "┌"); err != nil {
 		return err
 	}
 	raw, _ := cli(env, "show bgp | raw")
 	if err := contains(raw, `"router-id"`); err != nil {
+		return err
+	}
+	summaryRaw, _ := cli(env, "show bgp | summary | raw")
+	if err := contains(summaryRaw, `"router-id"`); err != nil {
 		return err
 	}
 	displayed, _ := cli(env, "show bgp | select router-id local-as peers-established")
@@ -389,7 +395,7 @@ func validateHealthReports() error {
 	if err := requireAll(teardown, "peer: 127.0.0.2", "subcode: 4"); err != nil {
 		return err
 	}
-	events, err := waitForCommandText(100, "doctor-bgp-notification-sent", func() (string, error) { return cli(env, "show errors source bgp | no-more | yaml") })
+	events, err := waitForCommandText(100, "doctor-bgp-notification-sent", func() (string, error) { return cli(env, "show errors | limit source bgp | no-more | yaml") })
 	if err != nil {
 		return err
 	}
@@ -449,21 +455,34 @@ func validateConfigViews() error {
 	return nil
 }
 
+// hostView answers `ze show host | <view> | json` as the demo types it, with no
+// daemon running. Only stdout is the answer: with no daemon, this ze process
+// answers the command itself and says so on stderr (offlineAnswerNote,
+// internal/component/command/local.go), and that note is not JSON.
+func hostView(env []string, view string) (string, error) {
+	var stdout, stderr bytes.Buffer
+	args := []string{commandShow, commandHost, "|", view, "|", "json"}
+	if _, err := runCommand("ze", args, commandOptions{stdout: &stdout, stderr: &stderr, env: env}); err != nil {
+		return "", fmt.Errorf("%w\n%s%s", err, stdout.String(), stderr.String())
+	}
+	return stdout.String(), nil
+}
+
 func validateHostInventory() error {
 	env := demoEnvironment()
-	kernel, err := runZe([]string{commandShow, commandHost, "kernel"}, env, nil)
+	kernel, err := hostView(env, "kernel")
 	if err != nil {
 		return err
 	}
-	cpu, err := runZe([]string{commandShow, commandHost, "cpu"}, env, nil)
+	cpu, err := hostView(env, "cpu")
 	if err != nil {
 		return err
 	}
-	memory, err := runZe([]string{commandShow, commandHost, "memory"}, env, nil)
+	memory, err := hostView(env, "memory")
 	if err != nil {
 		return err
 	}
-	nic, err := runZe([]string{commandShow, commandHost, "nic"}, env, nil)
+	nic, err := hostView(env, "nics")
 	if err != nil {
 		return err
 	}

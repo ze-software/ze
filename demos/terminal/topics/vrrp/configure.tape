@@ -17,6 +17,9 @@ Enter
 Sleep 2s
 Type "sshpass -e ssh ze-demo"
 Enter
+Wait+Screen /ze> /
+Type "configure"
+Enter
 Wait+Screen /ze#/
 Card topic-vrrp group
 Type "load file absolute merge topics/vrrp/1-group.conf"

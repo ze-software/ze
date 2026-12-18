@@ -20,11 +20,7 @@ Enter
 Show
 Type "sshpass -e ssh ze-demo"
 Enter
-Wait+Screen /ze#/
-Sleep 1500ms
-Type "exit"
-Enter
-Wait+Screen /ze>/
+Wait+Screen /ze> /
 Sleep 1500ms
 Type "monitor bgp"
 Enter

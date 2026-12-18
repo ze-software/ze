@@ -6,7 +6,7 @@ Type "ze cli -c 'show bgp rpki | status | yaml | no-more'"
 Enter
 Wait+Screen /running: false/
 Sleep 1500ms
-Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
+Type "ze cli -c 'show rib bgp | adj-rib-in | no-more'"
 Enter
 Wait+Screen /11\.43\.0\.0\/24/
 Sleep 1500ms
@@ -22,6 +22,9 @@ Enter
 Wait+Screen /====/
 Sleep 3s
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Card topic-rpki cache

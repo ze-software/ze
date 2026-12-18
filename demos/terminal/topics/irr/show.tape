@@ -15,7 +15,7 @@ Wait+Screen /accepted: true/
 Type "ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: false/
-Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
+Type "ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'"
 Enter
 Wait+Screen /10\.0\.0\.0\/24/
 Wait+Screen /10\.0\.1\.0\/24/
@@ -25,6 +25,9 @@ Enter
 Wait+Screen /====/
 Sleep 2500ms
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Card topic-irr wrong
@@ -59,7 +62,7 @@ Wait+Screen /accepted: false/
 Type "ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'"
 Enter
 Wait+Screen /192\.0\.2\.0\/24/
-Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
+Type "ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'"
 Enter
 Wait+Screen /192\.0\.2\.0\/24/
 Sleep 2s
@@ -68,6 +71,9 @@ Enter
 Wait+Screen /====/
 Sleep 2500ms
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Card topic-irr as-set
@@ -102,7 +108,7 @@ Show
 Type "ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: true/
-Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
+Type "ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'"
 Enter
 Wait+Screen /10\.0\.0\.0\/24/
 Wait+Screen /10\.0\.1\.0\/24/

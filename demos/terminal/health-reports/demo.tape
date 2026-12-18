@@ -32,9 +32,6 @@ Wait+Screen /stale prefix data/
 Sleep 2500ms
 Type "exit"
 Enter
-Wait+Screen /ze>/
-Type "exit"
-Enter
 Wait+Screen /\$ /
 Type "sshpass -e ssh ze-demo 'show health'"
 Enter
@@ -51,7 +48,7 @@ Enter
 Wait+Screen /(?m)^peer\s+127\.0\.0\.2/
 Wait+Screen /subcode\s+4/
 Sleep 2s
-Type "sshpass -e ssh ze-demo 'show errors source bgp'"
+Type "sshpass -e ssh ze-demo 'show errors | limit source bgp'"
 Enter
 Wait+Screen /notification-sent/
 Sleep 3s

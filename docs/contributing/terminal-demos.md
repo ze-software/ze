@@ -223,7 +223,9 @@ does not count as an assertion: include nonempty command lines starting at the
 left margin with `$ ` for the shell, `ze# ` for the configuration editor, or
 `ze> ` for operational mode. The renderer requires those prompt-and-command
 pairs in order in the captured terminal's painted rows. A prose-only transcript
-is refused after capture because it proves nothing.
+is refused after capture because it proves nothing. A plain SSH login opens at
+`ze> `, so a tape types `configure` before it edits, and its transcript quotes
+that `ze> configure` line before the first `ze# ` line of the login.
 
 Quote the visible section loads, comparison and commit, operational proof,
 failure diagnosis and recovery. Do not quote hidden setup or readiness commands,
@@ -232,3 +234,4 @@ first painted row. The continuous recording needs its own ordered assertions
 across the shared chapters; referring to the topic transcripts in prose does
 not include their checks.
 <!-- source: internal/le/site/terminaldemo/render.go -- transcriptCommands, checkTranscript, castVisibleText -->
+<!-- source: internal/component/ssh/login_mode.go -- ResolveLoginMode -->

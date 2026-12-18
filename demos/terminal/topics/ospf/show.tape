@@ -17,13 +17,16 @@ Sleep 2s
 Type "ze cli -c 'show ospf database | limit type router | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf route | no-more'"
+Type "ze cli -c 'show rib ospf | no-more'"
 Enter
 Sleep 2s
 Type "ze-demo card topic-ospf failure"
 Enter
 Sleep 3s
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Card topic-ospf mismatch
@@ -60,13 +63,16 @@ Sleep 2s
 Type "ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf route | no-more'"
+Type "ze cli -c 'show rib ospf | no-more'"
 Enter
 Sleep 2s
 Type "ze-demo card topic-ospf fix"
 Enter
 Sleep 3s
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Card topic-ospf recovery
@@ -100,7 +106,7 @@ Sleep 2s
 Type "ze cli -c 'show ospf database | limit type router | no-more'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show ospf route | no-more'"
+Type "ze cli -c 'show rib ospf | no-more'"
 Enter
 Sleep 2s
 Type "cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid"

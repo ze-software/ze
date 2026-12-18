@@ -20,13 +20,13 @@ Enter
 Show
 Type "sshpass -e ssh ze-demo"
 Enter
-Wait+Screen /ze#/
+Wait+Screen /ze> /
 Sleep 1500ms
-Type "run show traceroute 192.0.2.53"
+Type "show traceroute 192.0.2.53"
 Enter
 Wait+Screen /192\.0\.2\.53\s+\d+\.\d+/
 Sleep 3500ms
-Type "run monitor traceroute 192.0.2.53"
+Type "monitor traceroute 192.0.2.53"
 Enter
 Wait+Screen /Loss/
 Sleep 5s

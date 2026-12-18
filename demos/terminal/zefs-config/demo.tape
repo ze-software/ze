@@ -62,11 +62,14 @@ Hide
 Type "clear"
 Enter
 Show
-Type "sshpass -e ssh ze-demo show bgp"
+Type "sshpass -e ssh ze-demo 'show bgp | summary'"
 Enter
 Wait+Screen /router-id/
 Sleep 3500ms
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Sleep 1500ms
@@ -89,15 +92,18 @@ Enter
 Sleep 1500ms
 Type "clear"
 Enter
-Type "ze cli -c 'show bgp'"
+Type "ze cli -c 'show bgp | summary'"
 Enter
-Wait+Screen /router-id/
+# The summary of one peer is taller than the screen, so the wait reads a row
+# near its foot. Only the table draws a cell border before the field name.
+Wait+Screen /│ peers-established/
 Sleep 3500ms
-Type "ze cli -c 'show bgp | text'"
+Type "clear"
 Enter
-# The table above prints router-id inside a cell; only the text rendering
-# starts a line with it, so the table still on screen cannot satisfy this.
-Wait+Screen /(?m)^router-id\s+\S/
+Type "ze cli -c 'show bgp | summary | text'"
+Enter
+# Only the text rendering starts a line with the field name.
+Wait+Screen /(?m)^peers-established\s+\S/
 Sleep 3500ms
 Type "clear"
 Enter
@@ -109,14 +115,17 @@ Sleep 3500ms
 # fill brings the fields select did not name back, in field-name order.
 Type "ze cli -c 'show bgp | select router-id | fill alpha'"
 Enter
-Wait+Screen /peers-configured/
+# fill brings back the whole tree, taller than the screen: the speaker's
+# fields scroll above the peer list, so the wait reads the last field name.
+Wait+Screen /│ uptime/
 Sleep 3500ms
 Type "clear"
 Enter
 # The peers are their own subject, so show bgp peer answers their rows alone.
 Type "ze cli -c 'show bgp peer'"
 Enter
-Wait+Screen /address/
+# One peer's row is drawn as a tall field list, so the wait reads its foot.
+Wait+Screen /│ remote-port/
 Sleep 3500ms
 Type "clear"
 Enter
@@ -128,9 +137,9 @@ Wait+Screen /"/
 Sleep 4s
 Type "clear"
 Enter
-Type "ze cli -c 'show bgp | raw' | ze pipe text"
+Type "ze cli -c 'show bgp | summary | raw' | ze pipe text"
 Enter
-Wait+Screen /router-id/
+Wait+Screen /(?m)^peers-established\s+\S/
 Sleep 3500ms
 
 Hide

@@ -28,9 +28,9 @@ Show
 Type "ze cli -c 'request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42'"
 Enter
 Sleep 2s
-Type "ze cli -c 'show bgp rib | best | limit prefix 198.51.100.0/24 | no-more'"
+Type "ze cli -c 'show rib bgp | best | limit prefix 198.51.100.0/24 | no-more'"
 Enter
-Wait+Screen /best-peer/
+Wait+Screen /next-hop/
 Sleep 3s
 Type "ip -details route show exact 198.51.100.0/24"
 Enter

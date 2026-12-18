@@ -20,6 +20,9 @@ Enter
 Sleep 2s
 Type "sshpass -e ssh ze-demo"
 Enter
+Wait+Screen /ze> /
+Type "configure"
+Enter
 Wait+Screen /ze#/
 Card topic-bfd profile
 Type "load file absolute merge topics/bfd/1-profile.conf"

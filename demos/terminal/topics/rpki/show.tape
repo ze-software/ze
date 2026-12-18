@@ -10,7 +10,7 @@ Type "ze cli -c 'show bgp rpki | summary | yaml | no-more'"
 Enter
 Wait+Screen /validation-enabled: true/
 Sleep 1500ms
-Type "ze cli -c 'show bgp rib | adj-rib-in | yaml | no-more'"
+Type "ze cli -c 'show rib bgp | adj-rib-in | yaml | no-more'"
 Enter
 Wait+Screen /ineligible: true/
 Sleep 2500ms

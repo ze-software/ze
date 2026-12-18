@@ -4,10 +4,7 @@ Wait+Screen /====/
 Sleep 2500ms
 Type "sshpass -e ssh ze-demo"
 Enter
-Wait+Screen /ze#/
-Type "exit"
-Enter
-Wait+Screen /ze>/
+Wait+Screen /ze> /
 Type "monitor bgp"
 Enter
 Wait+Screen /Established/

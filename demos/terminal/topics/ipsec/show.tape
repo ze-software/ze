@@ -35,6 +35,9 @@ Wait+Screen /====/
 Sleep 2s
 Type "sshpass -e ssh ze-demo"
 Enter
+Wait+Screen /ze> /
+Type "configure"
+Enter
 Wait+Screen /ze#/
 Card topic-ipsec mismatch
 Type "load file absolute merge topics/ipsec/5-mismatch.conf"
@@ -81,6 +84,9 @@ Enter
 Wait+Screen /drift: \[\]/
 Sleep 1500ms
 Type "sshpass -e ssh ze-demo"
+Enter
+Wait+Screen /ze> /
+Type "configure"
 Enter
 Wait+Screen /ze#/
 Card topic-ipsec restore

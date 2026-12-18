@@ -26,6 +26,7 @@ func checkTopicCommitConfirmed() error {
 	// the session holds the confirm window open.
 	output, err := runPTYFixtureObserved(environ, awaitCommitConfirmedTrial,
 		flagDelay, "0.2", flagTimeout, "30",
+		flagCommand, cliConfigureCommand, flagCommand, ptyWait(configurationPrompt),
 		flagCommand, "show system",
 		flagCommand, "load file absolute merge topics/commit-confirmed/1-trial-host.conf",
 		flagCommand, ptyWait("merged from"),
