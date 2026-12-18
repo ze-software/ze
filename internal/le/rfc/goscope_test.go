@@ -20,10 +20,9 @@ import (
 // nobody chose (`funcTexts` refuses that, so the record would die on its first re-check).
 func TestUnitAtResolvesEveryInScopeTag(t *testing.T) {
 	root := checkoutRoot(t)
-	tags, err := ScanTree(root)
-	if err != nil {
-		t.Fatalf("ScanTree: %v", err)
-	}
+	collected := realCorpus(t)
+	// ScanTree's tags, which Collect parts in two (splitGapTags).
+	tags := slices.Concat(collected.Tags, collected.GapTags)
 	found, err := carriers(root)
 	if err != nil {
 		t.Fatalf("carriers: %v", err)

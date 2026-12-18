@@ -24,10 +24,7 @@ func TestRollupMovesNeitherSectionsNorGatedCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve checkout: %v", err)
 	}
-	collected, err := Collect(root)
-	if err != nil {
-		t.Fatalf("collect the corpus: %v", err)
-	}
+	collected := realCorpus(t)
 	// The corpus with every rollup line removed is the baseline both
 	// directions are held against.
 	var bare []Requirement
@@ -96,14 +93,7 @@ func TestRollupMovesNeitherSectionsNorGatedCount(t *testing.T) {
 // checkRollupTargets and evaluate, so the rows are held exactly as
 // `./le rfc check` holds them.
 func TestRollupRowsInThisCorpusDeriveAsStated(t *testing.T) {
-	root, err := lepath.Root()
-	if err != nil {
-		t.Fatalf("resolve checkout: %v", err)
-	}
-	collected, err := Collect(root)
-	if err != nil {
-		t.Fatalf("collect the corpus: %v", err)
-	}
+	collected := realCorpus(t)
 	if refused := checkRollupTargets(collected.Requirements, collected.Enrolled); len(refused) != 0 {
 		t.Fatalf("the corpus's rollup targets are refused: %v", refused)
 	}

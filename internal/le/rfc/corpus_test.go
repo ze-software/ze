@@ -13,8 +13,10 @@ import "testing"
 // aggregate, then runs `rfc tree profile route-server` and `rfc next` through
 // Answer, the entry point `./le` dispatches to. Each Answer loads the corpus
 // again, which is minutes under -race, so the refusal of an unknown profile
-// is held by the fixture test instead.
+// is held by the fixture test instead, and the test runs beside
+// TestRFCCheckRunsOverTheRealCheckout rather than before it.
 func TestRFCTreeOverRealCorpus(t *testing.T) {
+	t.Parallel()
 	corpus, err := realPriorityCorpus()
 	if err != nil {
 		t.Fatalf("load the corpus: %v", err)

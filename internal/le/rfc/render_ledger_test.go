@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-
-	"github.com/ze-software/ze/internal/le/rfc/graph"
 )
 
 // ledgerFixture answers the three generated files over this checkout. Callers
@@ -44,8 +42,10 @@ func ledgerFixtureAt(t *testing.T, root string) (map[string]string, map[string]M
 	return corpus.files, corpus.metas, corpus.root
 }
 
-// ledgerCorpus is one completed render. Only the six read-only ledger consumers
-// receive its maps; no caller may change a map or a Meta value's referenced data.
+// ledgerCorpus is one completed render. Its metas are the map realRenderInput
+// holds, which realPriorityCorpus reads too, so a write would reach tests that
+// never asked for a ledger. Nobody may write either map, a Meta value or the data
+// it refers to.
 type ledgerCorpus struct {
 	root  string
 	files map[string]string
@@ -57,37 +57,23 @@ type ledgerCorpus struct {
 // testing.T.Fatal inside it would leave later callers with an incomplete result.
 var realLedgerRender = sync.OnceValues(loadLedgerFixture)
 
-// loadLedgerFixture builds the same full-corpus input the ledger publishes.
+// loadLedgerFixture renders the ledger from the same full-corpus input it
+// publishes from. NewRenderInput refuses a corpus holding a Meta table that does
+// not parse, so this render never covers less than every summary.
 func loadLedgerFixture() (*ledgerCorpus, error) {
-	root, err := lepath.Root()
+	in, err := realRenderInput()
 	if err != nil {
-		return nil, fmt.Errorf("resolve checkout: %w", err)
+		return nil, err
 	}
-	collected, err := Collect(root)
-	if err != nil {
-		return nil, fmt.Errorf("collect the corpus: %w", err)
-	}
-	if len(collected.MetaProblems) > 0 {
-		return nil, fmt.Errorf("the corpus holds %d unparsable Meta table(s): %v",
-			len(collected.MetaProblems), collected.MetaProblems)
-	}
-	levels, err := graph.Load(root)
-	if err != nil {
-		return nil, fmt.Errorf("read the dependency graph: %w", err)
-	}
-	in, err := NewRenderInput(root, collected, nil, nil)
-	if err != nil {
-		return nil, fmt.Errorf("assemble the render input: %w", err)
-	}
-	figures, err := StemFiguresOf(&in)
+	figures, err := StemFiguresOf(in)
 	if err != nil {
 		return nil, fmt.Errorf("derive the figures: %w", err)
 	}
-	files, err := ledgerFiles(collected.Metas, collected.Profiles.Aggregates, levels, figures)
+	files, err := ledgerFiles(in.Metas, in.Profiles.Aggregates, in.Graph, figures)
 	if err != nil {
 		return nil, fmt.Errorf("render the ledger files: %w", err)
 	}
-	return &ledgerCorpus{root: root, files: files, metas: collected.Metas}, nil
+	return &ledgerCorpus{root: in.Tree, files: files, metas: in.Metas}, nil
 }
 
 // VALIDATES: AC-5 -- generation reproduces the enrolment the authored files
@@ -365,23 +351,19 @@ func bareCount(text string) string {
 // partition was published instead of a percentage -- a reader must be able to
 // see the whole population.
 func TestEveryWideRowPublishesItsOwnProofPartition(t *testing.T) {
-	files, metas, root := ledgerFixture(t)
-	collected, err := Collect(root)
+	files, metas, _ := ledgerFixture(t)
+	in, err := realRenderInput()
 	if err != nil {
-		t.Fatalf("collect the corpus: %v", err)
+		t.Fatal(err)
 	}
-	in, err := NewRenderInput(root, collected, nil, nil)
-	if err != nil {
-		t.Fatalf("assemble the render input: %v", err)
-	}
-	figures, err := StemFiguresOf(&in)
+	figures, err := StemFiguresOf(in)
 	if err != nil {
 		t.Fatalf("derive the figures: %v", err)
 	}
 
 	stemOf := map[string]string{}
 	for stem, meta := range metas {
-		if meta.HasRow() && collected.Profiles.Aggregates[meta.Aggregate].Shape == ShapeWide {
+		if meta.HasRow() && in.Profiles.Aggregates[meta.Aggregate].Shape == ShapeWide {
 			stemOf[publicRowName(stem, &meta)] = stem
 		}
 	}

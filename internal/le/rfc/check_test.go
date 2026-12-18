@@ -653,7 +653,11 @@ func TestRFCCheckReportsTheDrainFloorViolation(t *testing.T) {
 //
 // It asserts nothing about HOW MANY requirements are unproven, because that number is what
 // the rest of the repository is meant to change.
+//
+// It runs beside TestRFCTreeOverRealCorpus once every sequential test is done: each loads
+// the whole corpus through its own entry point, and neither writes.
 func TestRFCCheckRunsOverTheRealCheckout(t *testing.T) {
+	t.Parallel()
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatalf("resolve checkout: %v", err)

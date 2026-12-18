@@ -441,10 +441,9 @@ func TestTheFunctionSpansOfAFileNeverOverlap(t *testing.T) {
 	// justifies is the difference between crediting a tag to one function and
 	// crediting it to two.
 	root := checkoutRoot(t)
-	tags, err := ScanTree(root)
-	if err != nil {
-		t.Fatalf("ScanTree: %v", err)
-	}
+	collected := realCorpus(t)
+	// ScanTree's tags, which Collect parts in two (splitGapTags).
+	tags := slices.Concat(collected.Tags, collected.GapTags)
 	seen := map[string]bool{}
 	checked := 0
 	for _, tag := range tags {

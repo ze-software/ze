@@ -400,18 +400,17 @@ func corpusProofOf(root string, collected Collected) (walked, proven map[string]
 }
 
 // realPriorityCorpus is THIS checkout's corpus loaded once per test binary,
-// through loadPriorityCorpus, the entry point `./le rfc tree` uses. Loading
-// renders the corpus, which re-verifies every discrimination record against the
-// tree: minutes under -race. The checkout does not change during a run, so each
-// corpus test that rendered it on its own paid that again for the same answer,
-// and three such renders ran the package past its timeout. Nothing reads it
-// but to answer, so the tests that share it cannot reach one another.
+// from the render input the ledger tests read too (realRenderInput), by
+// priorityCorpusOf, the assembly loadPriorityCorpus ends in.
+// TestRFCTreeOverRealCorpus runs loadPriorityCorpus itself over this checkout,
+// through the two actions that call it. Nothing reads this value but to
+// answer, so the tests that share it cannot reach one another.
 var realPriorityCorpus = sync.OnceValues(func() (*priorityCorpus, error) {
-	root, err := lepath.Root()
+	in, err := realRenderInput()
 	if err != nil {
 		return nil, err
 	}
-	return loadPriorityCorpus(root)
+	return priorityCorpusOf(in)
 })
 
 // realCorpusProofSets answers, for this checkout, the walked stems and the
@@ -481,10 +480,7 @@ func TestNoPublishedNotOwedRowLacksItsEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve checkout: %v", err)
 	}
-	collected, err := Collect(root)
-	if err != nil {
-		t.Fatalf("collect the corpus: %v", err)
-	}
+	collected := realCorpus(t)
 	corpus, err := realPriorityCorpus()
 	if err != nil {
 		t.Fatalf("load the real corpus: %v", err)

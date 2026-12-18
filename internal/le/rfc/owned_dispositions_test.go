@@ -17,10 +17,7 @@ func TestOwnedDocumentDisposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	collected, err := Collect(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	collected := realCorpus(t)
 	retired, err := retiredIDs(root)
 	if err != nil {
 		t.Fatal(err)

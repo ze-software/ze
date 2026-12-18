@@ -21,10 +21,7 @@ func TestAnnotationsNeverInflateThePublishedSections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve checkout: %v", err)
 	}
-	collected, err := Collect(root)
-	if err != nil {
-		t.Fatalf("collect the corpus: %v", err)
-	}
+	collected := realCorpus(t)
 	walked, proven := realCorpusProofSets(t)
 
 	// No real requirement may acquire this annotation without owner approval.

@@ -4,7 +4,6 @@ package rfc
 // PREVENTS: a Meta link the header does not carry ordering the tree wrongly.
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -83,19 +82,12 @@ func TestCheckRefusesMetaLinkHeaderMismatch(t *testing.T) {
 // summary's lineage cells agree with standards/rfc/full/ and standards/rfc/drafts/. This is the
 // test the 24 corrections of 2026-10-25 turned green.
 func TestCorpusMetaLinksMatchHeaders(t *testing.T) {
-	tree, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	// The Metas Collect parses and the graph graph.Load reads, over this checkout.
+	in, err := realRenderInput()
 	if err != nil {
 		t.Fatal(err)
 	}
-	collected, err := Collect(tree)
-	if err != nil {
-		t.Fatalf("Collect: %v", err)
-	}
-	g, err := graph.Load(tree)
-	if err != nil {
-		t.Fatalf("graph.Load: %v", err)
-	}
-	for _, refusal := range checkHeaderLinks(collected.Metas, g) {
+	for _, refusal := range checkHeaderLinks(in.Metas, in.Graph) {
 		t.Error(refusal)
 	}
 }
