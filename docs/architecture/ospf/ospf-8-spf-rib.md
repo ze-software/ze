@@ -26,6 +26,19 @@
   the same scoped source. An address-only resolver is used only for OSPFv2.
   <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6RouterLinks, v6NextHop -->
   <!-- source: internal/plugins/ospf/neighbor/table.go -- NextHopOnLink -->
+- **On an OSPFv3 broadcast or NBMA network the next router need not be Full, nor a
+  neighbor.** The Designated Router's Network-LSA decides which routers are attached,
+  and two that are neither Designated Router nor Backup stay 2-Way. A neighbor in
+  2-Way or above therefore gives its Hello's source address. When there is no such
+  neighbor (two NBMA routers of priority 0 send each other no Hello, a restarting
+  router lists nobody), Ze reads the address from the router's Link-LSA, which it
+  finds by the Interface ID in that router's link to the same network (RFC 5340
+  Section 4.8.2). An IPv4 address family always reads the Link-LSA. With neither
+  there is no next hop, and no route through that router.
+  OSPFv2 takes the address from the Router-LSA and does not have this case.
+  <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6NextHop.TransitNextHop, notNeighbor, linkLSAAddress -->
+  <!-- source: internal/plugins/ospf/neighbor/table.go -- NextHopOnLink, InterfaceOnLink -->
+  <!-- test: internal/plugins/ospf/lan_nexthop_test.go TestLANRoutersReachEachOtherWithoutTheDR -->
 - **OSPFv2 gives each link to one neighbor the address at the far end of that
   same link** (RFC 2328 Section 16.1.1). The neighbor's Router-LSA lists one link
   back per parallel link, and nothing in it names the local link it belongs to.

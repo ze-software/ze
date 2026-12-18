@@ -5460,6 +5460,18 @@ its normal zebra forwarding and BIRD exports OSPF routes through its kernel prot
 <!-- source: test/interop/scenarios/ospf-virtual-link-frr/ -- OSPFv2 configurations -->
 <!-- source: test/interop/scenarios/ospfv3-vlink-frr/ -- OSPFv3 configurations -->
 
+`ospfv3-lan-dr-others-frr` puts four OSPFv3 routers on the lab bridge: Ze, and FRR as
+`frr`, `frr-sink` (host 15) and `frr-other` (`frr-other.conf`, host 14). `frr` and
+`frr-sink` have the priorities 100 and 50 and take the Designated Router and Backup
+roles. Ze and `frr-other` have priority 0, so they stay 2-Way. The checker first reads
+that state in `frr-other`'s `show ipv6 ospf6 neighbor`, then requires Ze's kernel to
+route `2001:db8:77::1`, which only `frr-other`'s loopback holds, through the link-local
+address of `frr-other` on `eth0` (RFC 5340 Section 4.8.2), then reads the state again.
+A Ze that takes a next hop from a Full adjacency alone fails assertion 2 with no kernel
+route.
+<!-- source: internal/le/interoplab/bgp/register_ospfv3_lan_dr_others.go -- init -->
+<!-- source: internal/le/interoplab/bgp/check_ospfv3_lan_dr_others.go -- checkOSPFv3LANDROthers -->
+
 `ospf-self-lsa-flush-frr` proves RFC 2328 Section 13.4 for an LSA Ze no
 longer wishes to originate. Two reloads leave FRR holding Ze's default
 AS-external-LSA at sequence 0x80000003 or later. FRR's `eth0` then goes down,

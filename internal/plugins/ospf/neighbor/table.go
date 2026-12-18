@@ -106,8 +106,8 @@ func (t *Table) SetLSDB(db LSDB) {
 	t.mu.Unlock()
 }
 
-// SetHelped installs the lookup of the neighbors this router helps restart. Without one,
-// only a Full adjacency has a next hop.
+// SetHelped installs the lookup of the neighbors this router helps restart. Without one, a
+// neighbor that is not Full has a next hop on a broadcast or NBMA link only (NextHopOnLink).
 func (t *Table) SetHelped(fn HelpedLookup) {
 	t.mu.Lock()
 	t.helped = fn
@@ -450,6 +450,14 @@ func (t *Table) helpedLocked(interfaceName string, id types.RouterID) (HelpedNei
 
 // NextHopOnLink resolves the adjacency (nextHopLocked) on the advertised local OSPFv3
 // interface. Link-local addresses and Router IDs can both repeat across links.
+//
+// On a broadcast or NBMA link a neighbor in 2-Way or above answers too. Two routers that are
+// neither Designated Router nor Backup stay 2-Way (RFC 2328 Section 10.4), and SPF reaches
+// one from the other through the Designated Router's Network-LSA, which lists them both. On
+// any other link type a 2-Way neighbor has no adjacency yet, and does not answer.
+//
+// RFC 5340 Section 4.8.2: "For other link types, the next-hop address may be determined via
+// the IPv6 source address in the neighbor's Hello packet."
 func (t *Table) NextHopOnLink(area types.AreaID, root types.RouterID, localID uint32, id types.RouterID) (netip.Addr, string, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -460,8 +468,28 @@ func (t *Table) NextHopOnLink(area types.AreaID, root types.RouterID, localID ui
 		if addr, ok := t.nextHopLocked(name, id); ok {
 			return addr.WithZone(""), name, true
 		}
+		if cfg.NetworkType != types.NetworkBroadcast && cfg.NetworkType != types.NetworkNBMA {
+			continue
+		}
+		n := t.neighbors[tableKey{iface: name, router: id}]
+		if n != nil && n.State >= stateTwoWay && n.Address.IsValid() {
+			return n.Address.WithZone(""), name, true
+		}
 	}
 	return netip.Addr{}, "", false
+}
+
+// InterfaceOnLink returns the name of the interface that advertises OSPFv3 Interface ID
+// localID in area, and false when none is configured. It needs no neighbor on the link.
+func (t *Table) InterfaceOnLink(area types.AreaID, root types.RouterID, localID uint32) (string, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	for name, cfg := range t.cfg {
+		if cfg.AreaID == area && cfg.RouterID == root && cfg.InterfaceID == localID {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // NextHopFromAddress resolves the adjacency (nextHopLocked) on the OSPFv2 interface whose

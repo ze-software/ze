@@ -437,8 +437,8 @@ func (s v6Strategy) OriginateSummaries(in ospfspf.SummaryInput) ospfspf.SummaryO
 	return s.eng.v6OriginateSummaries(in)
 }
 
-// NextHopSource resolves OSPFv3 next hops from the adjacency on the exact
-// local interface advertised in the root Router-LSA.
+// NextHopSource resolves OSPFv3 next hops on the exact local interface advertised in the
+// root Router-LSA: from the neighbor on it, or from a Link-LSA received on it.
 func (s v6Strategy) NextHopSource() ospfspf.NextHopSource {
 	if s.eng == nil {
 		return v6NextHop{}
@@ -446,9 +446,10 @@ func (s v6Strategy) NextHopSource() ospfspf.NextHopSource {
 	return v6NextHop{neighbors: s.eng.neighbors, lsdb: s.eng.lsdb, af: s.eng.af}
 }
 
-// v6NextHop resolves next hops from the adjacency table. An IPv4 address family
-// reads the next hop from the neighbor's Link-LSA instead (RFC 5838 Section 2.5),
-// so it also holds the LSDB and the family.
+// v6NextHop resolves next hops from the neighbor table. On a transit network the next
+// router need not be a neighbor, and its Link-LSA then holds the address (RFC 5340 Section
+// 4.8.2). An IPv4 address family always reads it there (RFC 5838 Section 2.5). So it also
+// holds the LSDB and the family.
 type v6NextHop struct {
 	neighbors *ospfneighbor.Table
 	lsdb      *ospflsdb.LSDB
@@ -460,11 +461,56 @@ func (n v6NextHop) P2PNextHop(g *ospfspf.Graph, neighbor, root types.RouterID, l
 }
 
 func (n v6NextHop) TransitNextHop(g *ospfspf.Graph, router, root types.RouterID, link packet.RouterLink) (ospfspf.NextHop, bool) {
-	return n.onLink(g, router, root, link)
+	if hop, ok := n.onLink(g, router, root, link); ok {
+		return hop, true
+	}
+	return n.notNeighbor(g, router, root, link)
+}
+
+// notNeighbor returns the next hop to a router on the transit network of link that the
+// neighbor table does not answer for. Two NBMA routers of priority 0 exchange no Hello, and a
+// router that restarts lists nobody in its first one, while the Designated Router's
+// Network-LSA names both ends. The address is in that router's Link-LSA for the network,
+// found by the Interface ID its Router-LSA gives for its link to the same network.
+//
+// RFC 5340 Section 4.8.2: "the calculating router assigns the next-hop IPv6 address to be
+// the link-local interface address contained in Router X's link-LSA (see Appendix A.4.9) for
+// the link.  This procedure is necessary for some link types, for example NBMA, where the
+// two routers need not be neighbors and might not be exchanging OSPF Hello packets."
+func (n v6NextHop) notNeighbor(g *ospfspf.Graph, router, root types.RouterID, link packet.RouterLink) (ospfspf.NextHop, bool) {
+	if n.neighbors == nil {
+		return ospfspf.NextHop{}, false
+	}
+	if g == nil {
+		return ospfspf.NextHop{}, false
+	}
+	far := g.Routers[router]
+	if far == nil {
+		return ospfspf.NextHop{}, false
+	}
+	iface, ok := n.neighbors.InterfaceOnLink(g.Area, root, v6LSIDToUint32(types.LinkStateID(link.LinkData)))
+	if !ok {
+		return ospfspf.NextHop{}, false
+	}
+	for _, l := range far.Links {
+		if l.Type != packet.RouterLinkTypeTransit {
+			continue
+		}
+		if l.LinkID != link.LinkID {
+			continue
+		}
+		if addr, ok := n.linkLSAAddress(iface, router, v6LSIDToUint32(types.LinkStateID(l.LinkData))); ok {
+			return ospfspf.NextHop{Addr: addr, Interface: iface, Router: router}, true
+		}
+	}
+	return ospfspf.NextHop{}, false
 }
 
 func (n v6NextHop) onLink(g *ospfspf.Graph, router, root types.RouterID, link packet.RouterLink) (ospfspf.NextHop, bool) {
-	if n.neighbors == nil || g == nil {
+	if n.neighbors == nil {
+		return ospfspf.NextHop{}, false
+	}
+	if g == nil {
 		return ospfspf.NextHop{}, false
 	}
 	localID := v6LSIDToUint32(types.LinkStateID(link.LinkData))
@@ -487,11 +533,18 @@ func (n v6NextHop) onLink(g *ospfspf.Graph, router, root types.RouterID, link pa
 // local address" field and is used for IPv4 next-hop calculations." Without that
 // Link-LSA there is no IPv4 next hop: the neighbor's IPv6 link-local is not one.
 func (n v6NextHop) ipv4NextHop(iface string, router types.RouterID) (netip.Addr, bool) {
-	if n.lsdb == nil {
-		return netip.Addr{}, false
-	}
 	ifaceID, ok := n.neighbors.NeighborInterfaceID(iface, router)
 	if !ok {
+		return netip.Addr{}, false
+	}
+	return n.linkLSAAddress(iface, router, ifaceID)
+}
+
+// linkLSAAddress returns the interface address in the Link-LSA that router originated on the
+// link of iface for its own Interface ID ifaceID: the IPv6 link-local address, or the IPv4
+// address of an IPv4 address family. A Link-LSA at MaxAge is being flushed and gives none.
+func (n v6NextHop) linkLSAAddress(iface string, router types.RouterID, ifaceID uint32) (netip.Addr, bool) {
+	if n.lsdb == nil {
 		return netip.Addr{}, false
 	}
 	lsa, ok := n.lsdb.LookupLinkLSA(iface, v6LinkKey(router, ifaceID))
