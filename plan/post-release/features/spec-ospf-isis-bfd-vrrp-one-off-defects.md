@@ -139,6 +139,11 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-23 | OSPF external LSAs after a graceful restart (added 2026-12-18) | RFC 3623 Section 2.3: "Any received self-originated LSAs that are no longer valid should be flushed." A Type 5 (OSPFv3 0x4005) that a neighbor returned during the restart, and that nothing redistributes any more, is flushed after the exit. No external, OSPFv3 Type 7 included, is flushed while its source can still announce it again. The design decides how the engine knows that a source has finished |
 | AC-24 | Adj-SID labels with both families on one SRLB (added 2026-12-18) | With an OSPFv2 and an OSPFv3 neighbor Full, the two Adj-SIDs carry different labels of the SRLB and both label entries are installed. An engine that stops frees its own labels alone |
 | AC-25 | OSPF forwarding entries after a graceful restart (added 2026-12-18) | RFC 3623 Section 2.3: "Any remnant entries in the system forwarding table that were installed before the restart, but that are no longer valid, should be removed." After a restart of the OSPF plugin alone, an IP route, one next hop of an ECMP route, and a Segment Routing label entry that the previous engine installed and no engine wants are gone once the restart ends. An entry another engine of the router still wants, or still keeps for its own restart, stays |
+| AC-26 | IS-IS parallel links (added 2026-12-18) | With two circuits to one neighbor, the next hop of a route is the adjacency on the circuit whose metric the shortest path used, and two circuits of equal metric give two next hops, for IPv4 and for IPv6 |
+| AC-27 | OSPFv3 reverse cost of parallel links (added 2026-12-18) | RFC 5286 Section 3.5: "a router MUST NOT use an alternate next-hop that is along a link whose cost or reverse cost is LSInfinity". With two OSPFv3 links to one neighbor, the one whose far end costs 0xffff carries no alternate, although the other link back is finite |
+| AC-28 | OSPF neighbor with two interfaces on one LAN (added 2026-12-18) | RFC 2328 Section 16.1.1: "For each link in the router-LSA that points back to the parent network, the link's Link Data field provides the IP address of a next hop router." Both addresses are next hops of the routes through that neighbor, for OSPFv2 and OSPFv3 |
+| AC-29 | OSPF graceful restart help over a change Ze does not receive (added 2026-12-18) | RFC 3623 Section 3.2 counts "the flushing of LSAs from the database" and any new LSA "router Y installs". The help ends when Ze originates a changed LSA of its own after losing another neighbor, and when another router's LSA ages out of Ze's database. The LSAs the helper entry itself causes do not end it |
+| AC-30 | TI-LFA over a costed-out link (added 2026-12-18) | RFC 5286 Section 3.5, as quoted in AC-27: when the only link to the P-node costs 0xffff, or its far end does, the route has no TI-LFA backup |
 
 ## 🧪 TDD Test Plan
 
@@ -146,7 +151,7 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 
 | Test | File | AC |
 |------|------|----|
-| one red-first unit per AC | package of the producer | AC-1 to AC-10 |
+| one red-first unit per AC | package of the producer | AC-1 to AC-10, AC-26 to AC-30 |
 
 ### Interop Tests (Scope: protocol)
 
@@ -171,6 +176,11 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `key-omits-a-fact-the-builder-uses` | 2026-12-18 | AC-26: IS-IS next hop ignores the circuit of the first hop |
+| `key-omits-a-fact-the-builder-uses` | 2026-12-18 | AC-27: OSPFv3 reverse cost of parallel links |
+| `key-omits-a-fact-the-builder-uses` | 2026-12-18 | AC-28: OSPF neighbor with two interfaces on one LAN |
+| `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-29: OSPF helper misses own and aged-out changes |
+| `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-30: TI-LFA repair over a costed-out link |
 | `session-never-establishes-with-the-peer` | 2026-10-27 | bgp-bfd-shared-session-widens |
 | `field-carries-two-meanings` | 2026-09-08 | `api.StateChange.State` |
 | `field-carries-two-meanings` | 2026-10-11 | `show bfd sessions` profile |
