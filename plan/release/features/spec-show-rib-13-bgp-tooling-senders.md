@@ -2,19 +2,19 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | evidence |
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (provider registry, `show rib <p>` sugar, the leftover-word refusal), `spec-show-rib-2-plugin-declaration` (provider dispatch, canonical-line authorization), `spec-show-rib-3-sysrib` (`show rib`, `show rib rpf`, the shared keys and views, envelope rules E-1..E-5). Lands in one implementation commit with `spec-show-rib-4-bgp-commands` (the `bgp` provider, the deletion of `show bgp rib`, `show bgp rib rpf` and `\| sent`), `spec-show-rib-5-bgp-rib` (the rows), `spec-show-rib-6-bmp` (the `bmp` provider), `spec-show-rib-11-bgp-received`, `spec-show-rib-12-bgp-product-senders` and `spec-show-rib-14-bgp-example-rename` (A-1). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 3 of 3 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -318,8 +318,8 @@ This is child 13 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Test plugin -> engine dispatcher | SDK `DispatchCommand`, judged by the bus send gate on the typed line and by the dispatcher on the line as read, both against the plugin's send grants | AC-6, AC-12 |
-| Interop checker -> Ze container CLI | `ze cli -c` | No |
+| Test plugin -> engine dispatcher | SDK `DispatchCommand`, judged by the bus send gate on the typed line and by the dispatcher on the line as read, both against the plugin's send grants | Yes (AC-6, AC-12: `redistExplicitSourceGrantServes`, `test/plugin/redistribute-explicit-attach-kept.ci`) |
+| Interop checker -> Ze container CLI | `ze cli -c` | Yes (Docker real-daemon interop on `claude` at `8ddfc7d5e3`: `bgp-srv6-resolvability-frr`, `bgp-ecmp-frr`, `bgp-cluster-list-length-bird`) |
 
 ### Changed-Wire Census
 
@@ -376,10 +376,10 @@ This is child 13 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Child 4 A-1; child 6 D-1; main session split of 2026-12-15 and its review (R2) | A sender is left on a deleted path | The shared commit | unvalidated |
-| A-2 | The `bgp` provider declares the views and keys these senders use (`received`, `advertised`, `sent-received`, `candidates`, `best`, `adj-rib-in`, `status`, `count`, `peer`, `community`, `exact`, `longest-match`, `prefix`, `family`), and `show rib rpf` keeps `family <f> address <a>` | Child 4 AC-2, AC-3; child 3 (takes over `rpfLookup`'s behavior) | A converted line is refused | AC-1, AC-3 | unvalidated |
-| A-3 | A plugin's line meets two checks built from its grants: the bus send gate on the typed line and the dispatcher's authorization of the line as read, which child 2 makes `show rib \| limit protocol <p> ...`; a plugin typing that canonical line under the grant `cli:show rib \| limit protocol <p>` passes both, and a line naming another protocol fails both | Code read 2026-12-15: `dispatchCommandPeerResponse` -> `checkEngineOpBusSend` matches the normalized typed line by `cliPrefixMatchesFold`; `dispatchLine` -> `isAuthorized` -> `authorizePluginIdentity` matches the tokens joined by `aaa.CanonicalCommand` (a lone `\|` unquoted) by `Entry.matches`, word prefix at a space boundary, against `compiledFilterToCommandProfile`'s prefixes, with no RBAC store too (`authorizeWithNilStore`); `events.SplitMessageName` (through `validMessagePartName`) admits `\|` in a `cli:` message name, as `CheckMessageSendDecls` requires; `aaa.NewCommandPrefixAuthorizer` matches the same way (word prefix at a space boundary) but no production path calls it. Child 2 for the canonical line as read | Every converted plugin line is refused, or a narrow grant admits another protocol's line | AC-6 `.ci` runs, AC-12 | unvalidated |
-| A-4 | Child 11 writes the RPKI observer's line (`helper.go`, its AC-14) in the canonical form `show rib \| limit protocol bgp \| adj-rib-in`, which the observer's grant of this child covers | D-1, D-5; child 4 D-3 (code senders send the canonical line) | The observer's line is refused by the bus send gate and the RPKI interop check reads nothing | The RPKI interop scenario rerun | unvalidated |
+| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Child 4 A-1; child 6 D-1; main session split of 2026-12-15 and its review (R2) | A sender is left on a deleted path | The shared commit | confirmed (`e78b5dc8b7` landed all seven children together) |
+| A-2 | The `bgp` provider declares the views and keys these senders use (`received`, `advertised`, `sent-received`, `candidates`, `best`, `adj-rib-in`, `status`, `count`, `peer`, `community`, `exact`, `longest-match`, `prefix`, `family`), and `show rib rpf` keeps `family <f> address <a>` | Child 4 AC-2, AC-3; child 3 (takes over `rpfLookup`'s behavior) | A converted line is refused | AC-1, AC-3 | confirmed (`show_rib_provider.go`, `ze-sysrib-cmd.yang`, and passing functional + interop suites) |
+| A-3 | A plugin's line meets two checks built from its grants: the bus send gate on the typed line and the dispatcher's authorization of the line as read, which child 2 makes `show rib \| limit protocol <p> ...`; a plugin typing that canonical line under the grant `cli:show rib \| limit protocol <p>` passes both, and a line naming another protocol fails both | Code read 2026-12-15: `dispatchCommandPeerResponse` -> `checkEngineOpBusSend` matches the normalized typed line by `cliPrefixMatchesFold`; `dispatchLine` -> `isAuthorized` -> `authorizePluginIdentity` matches the tokens joined by `aaa.CanonicalCommand` (a lone `\|` unquoted) by `Entry.matches`, word prefix at a space boundary, against `compiledFilterToCommandProfile`'s prefixes, with no RBAC store too (`authorizeWithNilStore`); `events.SplitMessageName` (through `validMessagePartName`) admits `\|` in a `cli:` message name, as `CheckMessageSendDecls` requires; `aaa.NewCommandPrefixAuthorizer` matches the same way (word prefix at a space boundary) but no production path calls it. Child 2 for the canonical line as read | Every converted plugin line is refused, or a narrow grant admits another protocol's line | AC-6 `.ci` runs, AC-12 | confirmed (`redistExplicitSourceGrantDriver`, `redistExplicitSourceGrantServes` in `internal/test/fixture/plugin_narrow_grant_corpus.go`, `test/plugin/redistribute-explicit-attach-kept.ci`) |
+| A-4 | Child 11 writes the RPKI observer's line (`helper.go`, its AC-14) in the canonical form `show rib \| limit protocol bgp \| adj-rib-in`, which the observer's grant of this child covers | D-1, D-5; child 4 D-3 (code senders send the canonical line) | The observer's line is refused by the bus send gate and the RPKI interop check reads nothing | The RPKI interop scenario rerun | confirmed (`internal/le/interoplab/bgp/helper.go`, `runRPKIObserver` declares `cli:show rib \| limit protocol bgp` and `observeRPKI` dispatches `show rib \| limit protocol bgp \| adj-rib-in`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -633,3 +633,179 @@ None.
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] **Commit:** the main session commits the set; this child's implementation commit is shared with children 4, 5, 6, 11, 12, 14
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed in shared commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`) alongside children 4, 5, 6, 11, 12, and 14 (with companion MCP wait-established array-decoding fix in `d0299bcd5d`).
+- **BGP interop checkers (`internal/le/interoplab/bgp`):** Converted `zeShowBGPRIB` (`names.go`) to `show rib bgp | sent-received`, `zeShowBGPRIBStatus` (`names.go`) to `show rib bgp | status`, `| sent` to `| advertised` (`checkRFC2545NeighborConditionFlip`, `check_rfc2545_neighbor_flip.go`), every `zeCommand(...)` literal to `show rib bgp ...` with `| limit` before views, and the RPKI observer grant (`runRPKIObserver`, `helper.go`) to `cli:show rib | limit protocol bgp` matching its canonical dispatch (`observeRPKI`, `helper.go`). Extended `projectGRRetentionPeerDetail` and `projectGRRetentionReceivedLine` (`check_gr_retention_bird_test.go`) to project both recorded `show bgp rib status` and `show bgp rib | received` argvs and rows onto the living `show rib bgp` argvs and Spec 5 row shape while leaving the lab recording byte-for-byte intact.
+- **Fixtures and plugin drivers (`internal/test/fixture`):** Converted all fixture plugin dispatches to canonical `show rib | limit protocol bgp ...` / `show rib | limit protocol bmp ...` / `show rib rpf ...` (with explicit scopes per D-2), converted BMP multi-stream and two-octet AS polling in `bmpIngestStreams04` and `bmpIngestTwoOctet04` (`plugin_fixture_04_bmp.go`), updated `plugin_fixture_command_catalog.go` (`catalogCommandRib`, `catalogCommandRibRPF`, `catalogCheckExactPathWins`) and shapes tables (`ui_fixture_show_bgp_declared_shapes.go`, `ui_fixture_show_bgp_plugin_shapes.go`), narrowed grants (`redistExplicitSourceGrantDriver` in `plugin_narrow_grant_corpus.go`, removed deleted `cli:show bgp rib` from `fixture06Registration` in `plugin_fixture_06.go` keeping pre-existing `cli:show rib`), and added the AC-12 positive/negative narrow-grant proof in `redistExplicitSourceGrantServes` (`plugin_narrow_grant_corpus.go`).
+- **Chaos, site, demos, dispatch selftest, and synthetic tests:** Converted `StateChecker.CheckLiveRIB` (`internal/chaos/inprocess/state_checker.go`), `homeTemplate` (`internal/le/site/homebody.go`), `TestHomepageRouterLabStartsOnClick` (`internal/le/site/browsertest/router_lab_test.go`), `validateRIBFIB` (`internal/le/site/terminaldemo/validate_runtime.go`), `requireRPKITransit` and `requireIRRState` (`scenarios_routing.go` via `showAdjRIBIn` in `validate_rpki.go`), `liveCommands` (`internal/le/cli/dispatch/selftest.go`), and synthetic literals/comments in `le/cli/catalog/render_test.go` (`TestRenderIncludesDeclaredFailuresAndHiddenSection`), `le/doc/yangcontract/command_surfaces_test.go` (`TestCommandSurfacesValidateDeclaredFailures`), `le/doc/yangcontract/usage.go` (`usageMarkers`), `le/site/catalogfields_test.go` (`TestCLIReferenceHiddenCommandFailuresSection`), `le/test/integration/stress.go` (`stressReach`), `test/runner/netns_child_test.go` (`TestANetnsHelperOfADroppedTestRunsAsTheTestUser`), and `test/mock/tacacs/acct_command_test.go` (`TestAcctRecordCarriesTheCommand`).
+
+### Bugs Found/Fixed
+- In `d0299bcd5d` (`internal/test/cli/cmd_mcp_calls.go`, `waitEstablished` / `waitPeers`): MCP wait helpers decoded `show bgp peer` only as an object; updated to decode the JSON array first with envelope fallback.
+- No bugs found in Spec 13 during inline closure review.
+
+### Documentation Updates
+- None owed by this spec: Spec 13 converts tooling/test senders only; user-facing CLI/guide/command-catalogue updates landed under `spec-show-rib-4-bgp-commands` in `e78b5dc8b7`, and the generated site home-page lab steps were updated in `internal/le/site/homebody.go` (AC-8).
+- `git grep -n 'show bgp rib' docs/` returns only the 7 historical `## Design decisions` rows in `docs/architecture/api/commands.md` and `docs/architecture/cli/command-completion.md` (explicit survivors per child 4 AC-10).
+- `./bin/le-show-rib/le doc check all`: passed YANG/handler contract (574 commands), command usage, help shape, source anchors (7012 paths, 992 packages), rules render/round-trip/gate-map/format/digest, discovery indexes (646 docs, 16675 paths), hierarchy, coverage, journal, and digest anchors (3189 anchors across 23 digests). (In the sandbox, `doc-drift` could not stat `../wiki/` and `../gh-pages/` outside the workspace.)
+
+### Deviations from Plan
+- `bgpRSFastpathReplay03` (`internal/test/fixture/plugin_fixture_03_fastpath_replay.go`) previously polled `show bgp rib rpf` only as a proxy to check that `10.20.30.0/24` reached `bgp-rib`'s Loc-RIB (without loading `sysrib`). It now polls `show rib | limit protocol bgp | best` and checks `routes-selected >= 1` and `prefix == bgpRSFastpathReplayPrefix03 && selected == true`, while actual RPF lookup assertions stay on `show rib rpf family <f> address <a>` in `plugin_fixture_14.go`.
+- `plugin/fib-recursive` (`fixture06Registration`, `internal/test/fixture/plugin_fixture_06.go`) already held `{Message: "cli:show rib"}` prior to `e78b5dc8b7` to cover `show rib | best`, `show rib | ecmp`, and `show rib nexthop`; deleting `{Message: "cli:show bgp rib"}` left its grant strictly no wider than before and covers `show rib | limit protocol bgp ...` as well.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Convert BGP interop checkers to `show rib bgp ...` with explicit scopes and `\| limit` before views | Done | `internal/le/interoplab/bgp/names.go` (`zeShowBGPRIB`, `zeShowBGPRIBStatus`), `checkers.go`, `check_*.go` | `zeShowBGPRIB = "show rib bgp \| sent-received"`, `zeShowBGPRIBStatus = "show rib bgp \| status"`, `\| sent` -> `\| advertised` |
+| Convert test fixtures to canonical `show rib \| limit protocol <p>` / `show rib rpf` and narrow Stage 1 grants | Done | `internal/test/fixture/constants.go` (`cmdShowBGPRIB*`), `plugin_narrow_grant_corpus.go` (`redistExplicitSourceGrantDriver`, `redistExplicitSourceGrantServes`), `plugin_fixture_*.go` | Zero sugar plugin dispatches; zero `cli:show bgp rib` grants |
+| Convert BMP fixture driver (`bmpIngestStreams04`, `bmpIngestTwoOctet04`) | Done | `internal/test/fixture/plugin_fixture_04_bmp.go` (`bmpIngestStreams04`, `bmpIngestTwoOctet04`) | Polls `show rib \| limit protocol bmp \| limit peer <key>` |
+| Convert chaos live-RIB check (`CheckLiveRIB`) | Done | `internal/chaos/inprocess/state_checker.go` (`StateChecker.CheckLiveRIB`) | Dispatches `show rib \| limit protocol bgp \| status` and names it in violation text |
+| Convert demo validators, site lab steps, and browser test | Done | `internal/le/site/homebody.go` (`homeTemplate`), `browsertest/router_lab_test.go` (`TestHomepageRouterLabStartsOnClick`), `terminaldemo/validate_runtime.go` (`validateRIBFIB`), `scenarios_routing.go` (`requireRPKITransit`, `requireIRRState`) | Operator sugar `show rib bgp ...` |
+| Convert `le` dispatch selftest, synthetic test literals, and comments | Done | `internal/le/cli/dispatch/selftest.go` (`liveCommands`), `le/cli/catalog/render_test.go`, `le/doc/yangcontract/command_surfaces_test.go`, `usage.go`, `le/site/catalogfields_test.go`, `le/test/integration/stress.go`, `test/runner/netns_child_test.go`, `test/mock/tacacs/acct_command_test.go` | All converted; zero remaining `show bgp rib` outside D-3 survivors |
+| Preserve history records (BIRD lab recording, 2fa8fa2ad capture, archived incident spec) | Done | `internal/le/interoplab/bgp/testdata/bgp-gr-retention-bird/*.jsonl`, `internal/le/site/testdata/published-*`, `internal/le/spec/design/testdata/incident-pipe-chain.md` | Unchanged byte for byte; replay projection extended in `projectGRRetentionPeerDetail` (`check_gr_retention_bird_test.go`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `names.go` (`zeShowBGPRIB`, `zeShowBGPRIBStatus`), `check_rfc2545_neighbor_flip.go` (`checkRFC2545NeighborConditionFlip`), `check_srv6_resolvability.go` (`checkSRv6ResolvabilityFRR`); Docker interop passed on `claude` at `8ddfc7d5e3` (`bgp-srv6-resolvability-frr`, `bgp-ecmp-frr`, `bgp-cluster-list-length-bird`) | All non-AC-14 checker lines use `show rib bgp ...` with `\| limit` before views and `\| advertised` for `\| sent` |
+| AC-2 | Done | `names.go` (`zeShowBGPRIB`), `plugin_fixture_13_rib.go`, `plugin_fixture_15_show.go`, `plugin_fixture_16_pipe_chain.go`, `ui_fixture_display_fill_filtered_command.go` | Whole-table reads name `\| sent-received`; bare `cmdShowBGPRIB` used solely in `plugin_fixture_13_rib.go` (`scope-default`) to assert default `received` |
+| AC-3 | Done | `internal/test/fixture/` (converted in `e78b5dc8b7`), `test/plugin/*.ci` (14 runnable Linux-only `.ci` + QEMU `rpki-revalidate-selected-route.ci` passed on `claude`; 10 new + updated BMP `.ci` passed 80/80 stress-repro on Mac) | Every plugin-dispatched fixture uses canonical `show rib \| limit protocol bgp ...` or `show rib rpf ...` |
+| AC-4 | Done | `internal/test/fixture/plugin_fixture_04_bmp.go` (`bmpIngestStreams04`, `bmpIngestTwoOctet04`); `test/plugin/bmp-lg-ingest.ci` | Polls `show rib \| limit protocol bmp \| limit peer <key>`; preserves `containsPrefix04`, `hasRoute04`, and AS path `65002`/`65003` checks |
+| AC-5 | Done | `internal/test/fixture/plugin_fixture_command_catalog.go` (`catalogCommandRib`, `catalogCommandRibRPF`, `catalogCheckExactPathWins`); `test/plugin/command-catalog-plugin-shape.ci` | Asserts shape (`tab`/`doc`), 14 core columns, RPF columns, address fields, `bgp` provider `received` operation, and RPF empty filter floor on both daemon and client surfaces |
+| AC-6 | Done | `internal/le/interoplab/bgp/helper.go` (`runRPKIObserver`), `internal/test/fixture/plugin_narrow_grant_corpus.go` (`redistExplicitSourceGrantDriver`), `internal/test/fixture/plugin_fixture_06.go` (`fixture06Registration`) | `git grep 'cli:show bgp rib'` empty; grants cover canonical lines and are no wider than before |
+| AC-7 | Done | `internal/chaos/inprocess/state_checker.go` (`StateChecker.CheckLiveRIB`) | Executes `show rib \| limit protocol bgp \| status` and names it in both violation messages |
+| AC-8 | Done | `internal/le/site/terminaldemo/validate_runtime.go` (`validateRIBFIB`), `scenarios_routing.go` (`requireRPKITransit`, `requireIRRState`), `validate_rpki.go` (`showAdjRIBIn`), `internal/le/site/homebody.go` (`homeTemplate`), `internal/le/site/browsertest/router_lab_test.go` (`TestHomepageRouterLabStartsOnClick`) | Operator sugar lines match AC-8 verbatim |
+| AC-9 | Done | `internal/le/interoplab/bgp/check_gr_retention_bird_test.go` (`projectGRRetentionPeerDetail`, `projectGRRetentionReceivedLine`) | Projects both `show bgp rib status` (3 queries) and `show bgp rib \| received` (3 queries + Spec 5 `attributes` layout + `limit protocol bgp` chain step); recording untouched |
+| AC-10 | Done | `selftest.go` (`liveCommands`), `render_test.go`, `command_surfaces_test.go`, `usage.go` (`usageMarkers`), `catalogfields_test.go`, `stress.go` (`stressReach`), `netns_child_test.go`, `acct_command_test.go` | All live spellings and comments updated |
+| AC-11 | Done | `git grep -l 'show bgp rib' internal/le internal/test internal/chaos` and `git grep -l 'show-bgp-rib' internal/le internal/test internal/chaos` | Returns ONLY the exact permitted survivors: `check_gr_retention_bird_test.go` (AC-9 literals), `testdata/bgp-gr-retention-bird/*.jsonl`, `internal/le/site/testdata/published-*`, `internal/le/spec/design/testdata/incident-pipe-chain.md` |
+| AC-12 | Done | `internal/test/fixture/plugin_narrow_grant_corpus.go` (`redistExplicitSourceGrantDriver`, `redistExplicitSourceGrantServes`); `test/plugin/redistribute-explicit-attach-kept.ci` | Dispatches accepted `show rib \| limit protocol bgp \| sent-received \| count` (asserts `done` + non-nil `count`) and refused `show rib \| limit protocol static \| count` via `busExpectCLIUndeclared` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Converted `internal/le/interoplab/bgp` checker tests | Done | `internal/le/interoplab/bgp/*_test.go` | Includes `bgp_test.go`, `check_*_test.go`, `ze_piped_rows_test.go` |
+| `TestGRRetentionBIRDReplaysTheLabRecording` | Done | `internal/le/interoplab/bgp/check_gr_retention_bird_test.go` | With `Weakening-approved:` trailer in `e78b5dc8b7` |
+| Converted `le/cli/catalog`, `le/doc/yangcontract`, `le/site`, `le/site/terminaldemo`, `test/runner`, `test/mock/tacacs` tests | Done | Same packages | All converted in `e78b5dc8b7` |
+| `internal/chaos/inprocess` tests | Done | `internal/chaos/inprocess/state_checker_test.go`, `runner_test.go` | Calls `StateChecker.CheckLiveRIB` via `runner.go` |
+| `.ci` tests running converted fixtures | Done | `test/plugin/`, `test/ui/`, `test/reload/` | Verified on `claude` + Mac 80/80 stress-repro |
+| `redistribute-explicit-attach-kept` | Done | `test/plugin/redistribute-explicit-attach-kept.ci` | Exercises AC-12 accepted + refused `show rib` lines |
+| `le` dispatch selftest | Done | `internal/le/cli/dispatch/selftest.go` (`./le cli dispatch check`) | Checks `show rib bgp` in `liveCommands` |
+| Router-lab browser test | Done | `internal/le/site/browsertest/router_lab_test.go` | Asserts `show rib bgp \| received` and `show rib bgp \| advertised` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 12 declared directories under `## Subsystems changed` | Done | `internal/le/interoplab/bgp`, `internal/test/fixture`, `internal/chaos/inprocess`, `internal/le/site/terminaldemo`, `internal/le/site`, `internal/le/site/browsertest`, `internal/le/cli/dispatch`, `internal/le/cli/catalog`, `internal/le/doc/yangcontract`, `internal/le/test/integration`, `internal/test/runner`, `internal/test/mock/tacacs` all converted in `e78b5dc8b7` |
+
+### Audit Summary
+- **Total items:** 27 (7 task requirements + 12 ACs + 8 TDD plan entries)
+- **Done:** 27
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (documented in Deviations from Plan: `bgpRSFastpathReplay03` and `plugin/fib-recursive` pre-existing `cli:show rib`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Convert BGP interop checkers to `show rib bgp ...` with explicit scopes and `\| limit` before views | Docker real-daemon interop + unit tests | Passed on `claude` at `8ddfc7d5e3`: `bgp-srv6-resolvability-frr` (2m4s), `bgp-ecmp-frr` (1m19s), `bgp-cluster-list-length-bird` (1m25s); `zeShowBGPRIB` / `zeShowBGPRIBStatus` (`names.go`), `checkRFC2545NeighborConditionFlip` (`check_rfc2545_neighbor_flip.go`), `projectGRRetentionPeerDetail` (`check_gr_retention_bird_test.go`) |
+| Convert test fixtures and BMP driver to canonical `show rib \| limit protocol <p>` / `show rib rpf` with narrow grants | Functional `.ci` tests (Linux + QEMU + stress) | 14 runnable Linux-only `test/plugin/*.ci` (17.3s) + QEMU `rpki-revalidate-selected-route.ci` (7.9s) passed on `claude`; 10 new + updated BMP `.ci` tests passed 80/80 `stress-repro` under 32 CPU burners on Mac; `bmpIngestStreams04` / `bmpIngestTwoOctet04` (`plugin_fixture_04_bmp.go`), `catalogCheckExactPathWins` (`plugin_fixture_command_catalog.go`) |
+| Prove narrow plugin grant `cli:show rib \| limit protocol bgp` admits BGP and refuses other protocols on both checks | Functional `.ci` negative + positive test | `redistExplicitSourceGrantDriver` / `redistExplicitSourceGrantServes` (`internal/test/fixture/plugin_narrow_grant_corpus.go`) driven by `test/plugin/redistribute-explicit-attach-kept.ci` |
+| Convert chaos check, terminal demo validators, site lab, dispatch selftest, synthetic test literals, and comments with zero unauthorized survivors | Static grep + unit/browser/selftest | `git grep -l 'show bgp rib'` and `git grep -l 'show-bgp-rib'` over `internal/le internal/test internal/chaos` return only the 3 D-3 history records + AC-9 projection literals; `StateChecker.CheckLiveRIB` (`state_checker.go`), `homeTemplate` (`homebody.go`), `TestHomepageRouterLabStartsOnClick` (`router_lab_test.go`), `validateRIBFIB` (`validate_runtime.go`), `liveCommands` (`selftest.go`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | Every in-scope item of `spec-show-rib-13-bgp-tooling-senders` is implemented in `e78b5dc8b7`. | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-13-bgp-tooling-senders-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | `review_gate: OK (0 code files, clean, hashes match tmp/review/show-rib-13-bgp-tooling-senders-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md)` |
+| Rounds | 2 (implementation review R1 + R2 CLEAN on `e78b5dc8b7`, plus inline closure `/ze-review` + `/ze-review-spec` pass CLEAN) |
+| Reviewer lenses used | Implementation R1/R2 independent reviewers (`5a7ef2ae`, `e5b26d3f`, `5f277cf0`, `880240eb`, `ca31f312`, `87468167`) + inline closure `/ze-review` (wiring, functional tests, doc drift, design-documents, logic, security/grants, style pass) + `/ze-review-spec` (AC-1..AC-12, TDD plan, changed-wire census, subsystems); `./bin/le-show-rib/le repo check` (0 Spec 13 issues); `./bin/le-show-rib/le test weakened check` (clean) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE, 0 NOTE on Spec 13 files in `e78b5dc8b7` and closure record | `internal/le/interoplab/bgp/`, `internal/test/fixture/`, `internal/chaos/inprocess/`, `internal/le/site/`, `internal/le/cli/`, `internal/le/doc/yangcontract/`, `internal/test/runner/`, `internal/test/mock/tacacs/` | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/interoplab/bgp/names.go` | Yes | `-rw-r--r--@ 1 thomas staff 50170 17 Dec 17:11 internal/le/interoplab/bgp/names.go` |
+| `internal/le/interoplab/bgp/helper.go` | Yes | `-rw-r--r--@ 1 thomas staff 28141 17 Dec 17:14 internal/le/interoplab/bgp/helper.go` |
+| `internal/le/interoplab/bgp/check_gr_retention_bird_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 24899 17 Dec 14:41 internal/le/interoplab/bgp/check_gr_retention_bird_test.go` |
+| `internal/le/interoplab/bgp/check_rfc2545_neighbor_flip.go` | Yes | `-rw-r--r--@ 1 thomas staff 22404 17 Dec 13:33 internal/le/interoplab/bgp/check_rfc2545_neighbor_flip.go` |
+| `internal/test/fixture/plugin_fixture_04_bmp.go` | Yes | `-rw-r--r--@ 1 thomas staff 34383 17 Dec 17:23 internal/test/fixture/plugin_fixture_04_bmp.go` |
+| `internal/test/fixture/plugin_fixture_16.go` | Yes | `-rw-r--r--@ 1 thomas staff 33573 17 Dec 18:45 internal/test/fixture/plugin_fixture_16.go` |
+| `internal/test/fixture/plugin_fixture_command_catalog.go` | Yes | `-rw-r--r--@ 1 thomas staff 23202 17 Dec 20:06 internal/test/fixture/plugin_fixture_command_catalog.go` |
+| `internal/test/fixture/plugin_narrow_grant_corpus.go` | Yes | `-rw-r--r--@ 1 thomas staff 5429 17 Dec 19:23 internal/test/fixture/plugin_narrow_grant_corpus.go` |
+| `internal/chaos/inprocess/state_checker.go` | Yes | `-rw-r--r--@ 1 thomas staff 9641 17 Dec 17:16 internal/chaos/inprocess/state_checker.go` |
+| `internal/chaos/inprocess/state_checker_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3763 27 Nov 15:50 internal/chaos/inprocess/state_checker_test.go` |
+| `internal/le/site/homebody.go` | Yes | `-rw-r--r--@ 1 thomas staff 61834 17 Dec 17:17 internal/le/site/homebody.go` |
+| `internal/le/site/browsertest/router_lab_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 48376 17 Dec 17:17 internal/le/site/browsertest/router_lab_test.go` |
+| `internal/le/site/terminaldemo/validate_runtime.go` | Yes | `-rw-r--r--@ 1 thomas staff 20609 18 Dec 01:37 internal/le/site/terminaldemo/validate_runtime.go` |
+| `internal/le/cli/dispatch/selftest.go` | Yes | `-rw-r--r--@ 1 thomas staff 7667 17 Dec 17:16 internal/le/cli/dispatch/selftest.go` |
+| `test/plugin/test-pipe-first-last.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4064 17 Dec 18:53 test/plugin/test-pipe-first-last.ci` |
+| `test/plugin/bmp-lg-ingest.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2552 9 Dec 18:12 test/plugin/bmp-lg-ingest.ci` |
+| `test/plugin/redistribute-explicit-attach-kept.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4084 17 Dec 18:53 test/plugin/redistribute-explicit-attach-kept.ci` |
+| `test/plugin/command-catalog-plugin-shape.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2928 17 Dec 19:06 test/plugin/command-catalog-plugin-shape.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | BGP interop checkers send `show rib bgp ...` with `\| limit` before views and `\| advertised` for `\| sent` | `names.go` (`zeShowBGPRIB = "show rib bgp \| sent-received"`, `zeShowBGPRIBStatus = "show rib bgp \| status"`), `check_rfc2545_neighbor_flip.go` (`checkRFC2545NeighborConditionFlip` sends `show rib bgp \| advertised`), `check_srv6_resolvability.go` (`checkSRv6ResolvabilityFRR`); `git grep -E '\| (received\|advertised\|sent-received\|best\|status) \| limit '` = 0 `show rib` hits; 3 Docker interop scenarios passed on `claude` at `8ddfc7d5e3` |
+| AC-2 | No-scope lines name explicit scope (`\| sent-received` / `\| candidates`) where default changed | `names.go` (`zeShowBGPRIB`), `check_extras.go`, `check_special.go`, `plugin_adj_rib_in_filtered.go`, `plugin_fixture_13_rib.go`, `plugin_fixture_15_show.go`; `git grep '"show rib \| limit protocol bgp"' internal/test/fixture/` matches only `constants.go` (`cmdShowBGPRIB`, used solely by `scope-default` test in `plugin_fixture_13_rib.go`) |
+| AC-3 | Fixture lines dispatch canonical `show rib \| limit protocol bgp ...` or `show rib rpf ...` | `git grep -n 'show rib \| limit protocol' internal/test/fixture/` confirms canonical plugin dispatches across all converted fixtures; `git grep -n 'show rib bgp' internal/test/fixture/` matches only CLI/SSH-invoked fixtures (`ze cli -c`) and completion/display tests; 14 Linux-only `test/plugin/*.ci` + QEMU `rpki-revalidate-selected-route.ci` + 80/80 stress-repro passed |
+| AC-4 | BMP fixture driver polls `show rib \| limit protocol bmp \| limit peer <key>` | `internal/test/fixture/plugin_fixture_04_bmp.go` (`bmpIngestStreams04`, `bmpIngestTwoOctet04`, and `bmpIngest04` keeping `show bmp \| rib`); `test/plugin/bmp-lg-ingest.ci` |
+| AC-5 | Catalog fixture asserts `show rib` and `show rib rpf` declarations on both daemon and client surfaces | `internal/test/fixture/plugin_fixture_command_catalog.go` (`catalogCommandRib`, `catalogCommandRibRPF`, `catalogCheckExactPathWins` checks `shapeTab`, 14 columns, `catalogAddressFieldsRib`, `bgp` provider `received` op, `shapeDoc`, `catalogRibRPFColumns`, `catalogAddressFieldsRibRPF`, empty RPF filter floor) |
+| AC-6 | Plugin grants cover canonical lines, name no deleted path or sugar, no wider than before | `git grep -n 'cli:show bgp rib' internal/le internal/test internal/chaos` = 0 hits; `git grep -n 'cli:show rib'` returns `helper.go` (`runRPKIObserver`: `cli:show rib \| limit protocol bgp`), `plugin_narrow_grant_corpus.go` (`redistExplicitSourceGrantDriver`: `cli:show rib \| limit protocol bgp`), `plugin_fixture_06.go` (`fixture06Registration`: `cli:show rib`, pre-existing) |
+| AC-7 | Chaos `CheckLiveRIB` runs `show rib \| limit protocol bgp \| status` and names it in violations | `internal/chaos/inprocess/state_checker.go` (`StateChecker.CheckLiveRIB` calls `r.ExecuteCommand("show rib \| limit protocol bgp \| status")` and names it in both violation messages); called by `runner.go` |
+| AC-8 | Demo validators, site lab steps, and browser test use `show rib bgp ...` | `validate_runtime.go` (`validateRIBFIB`: `show rib bgp \| best \| no-more`), `validate_rpki.go` (`showAdjRIBIn`) + `scenarios_routing.go` (`requireRPKITransit`, `requireIRRState`: `show rib bgp \| adj-rib-in \| json \| no-more`), `homebody.go` (`homeTemplate`: `show rib bgp \| received`, `\| advertised`), `router_lab_test.go` (`TestHomepageRouterLabStartsOnClick`) |
+| AC-9 | `TestGRRetentionBIRDReplaysTheLabRecording` projects both recorded argvs and Spec 5 rows | `internal/le/interoplab/bgp/check_gr_retention_bird_test.go` (`projectGRRetentionPeerDetail` asserts 3 peer, 3 rib-status, 3 received queries; `projectGRRetentionReceivedLine` moves non-core keys under `attributes` and prepends `limit protocol bgp`) |
+| AC-10 | `liveCommands`, synthetic test fixes/literals, and comments updated | `selftest.go` (`liveCommands`: `"show rib bgp"`), `render_test.go`, `command_surfaces_test.go`, `usage.go` (`usageMarkers`), `catalogfields_test.go`, `stress.go` (`stressReach`), `netns_child_test.go`, `acct_command_test.go` |
+| AC-11 | `git grep 'show bgp rib'` / `'show-bgp-rib'` returns only permitted D-3/AC-9 survivors | `git grep -l 'show bgp rib' internal/le internal/test internal/chaos` -> 8 files: `check_gr_retention_bird_test.go`, `bgp-gr-retention-bird-*.jsonl`, 5 `published-*` captures, `incident-pipe-chain.md`; `git grep -l 'show-bgp-rib'` -> 2 `published-*` captures |
+| AC-12 | Narrow-grant fixture proves BGP line accepted and static line refused | `internal/test/fixture/plugin_narrow_grant_corpus.go` (`redistExplicitSourceGrantDriver` declares `cli:show rib \| limit protocol bgp`; `redistExplicitSourceGrantServes` dispatches `show rib \| limit protocol bgp \| sent-received \| count` and asserts refusal of `show rib \| limit protocol static \| count` via `busExpectCLIUndeclared`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Fixture dispatching `show rib \| limit protocol bgp \| received \| count` (`plugin16PipeFirstLast`) | `test/plugin/test-pipe-first-last.ci` | Yes (read full file: starts `ze-peer` injecting 5 routes with `option=linger:value=true` and `le test fixture plugin/test-pipe-first-last`, exercises `first 3`, `last 2`, and `count`) |
+| BMP fixture driver polling `show rib \| limit protocol bmp \| limit peer <key>` (`bmpIngest04`, `bmpIngestStreams04`, `bmpIngestTwoOctet04`) | `test/plugin/bmp-lg-ingest.ci` | Yes (read full file: starts `ze --plugin ze.bgp-bmp` + `le test fixture plugin/bmp-lg-ingest $PORT2`, asserts all 3 PASS lines) |
+| Narrow-grant fixture proving `cli:show rib \| limit protocol bgp` admits BGP and refuses static (`redistExplicitSourceGrantDriver`) | `test/plugin/redistribute-explicit-attach-kept.ci` | Yes (read full file: starts `ze-peer` + `ze` with external `le test fixture plugin/redistribute-explicit-source-grant`, asserts `EXPLICIT-SOURCE-GRANT` and exit 0) |
+| Command catalog fixture checking `show rib` and `show rib rpf` declarations (`commandCatalogPluginShape`) | `test/plugin/command-catalog-plugin-shape.ci` | Yes (read full file: invokes `le test fixture plugin/command-catalog-plugin-shape $PORT`, asserts `OK` and exit 0) |
+| Chaos harness settle check (`StateChecker.CheckLiveRIB`) | `internal/chaos/inprocess/runner.go` (`state_checker_test.go`, `runner_test.go`) | Yes (read `StateChecker.CheckLiveRIB` in `state_checker.go` and verified `runner.go` calls `stateChecker.CheckLiveRIB(reactor)`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Shared commit `e78b5dc8b7` landed children 4, 5, 6, 11, 12, 13, and 14 together (`git show --stat e78b5dc8b7`) |
+| A-2 | confirmed | `bgp` provider declares all used views/keys (`internal/component/bgp/plugins/cmd/rib/show_rib_provider.go`) and `show rib rpf` keeps `family <f> address <a>` (`internal/component/sysrib/show_rib_rpf_grammar_test.go`); verified by functional and interop passes |
+| A-3 | confirmed | `redistExplicitSourceGrantDriver` holds `cli:show rib \| limit protocol bgp` (`plugin_narrow_grant_corpus.go`), `show rib \| limit protocol bgp \| sent-received \| count` succeeds, and `show rib \| limit protocol static \| count` is refused (`redistExplicitSourceGrantServes`) |
+| A-4 | confirmed | `runRPKIObserver` (`internal/le/interoplab/bgp/helper.go`) declares `{Message: "cli:show rib \| limit protocol bgp"}` and `observeRPKI` dispatches `"show rib \| limit protocol bgp \| adj-rib-in"` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1-5, 7-9, 11-15. Feature/config/CLI/API/plugin/wire/SDK/RFC/comparison/architecture/metadata/metrics/inventory (No) | Tooling, fixture, chaos, and test-only senders (`git show --name-only e78b5dc8b7 -- internal/le internal/test internal/chaos`); CLI/guide/catalogue docs belong to child 4 and landed in `e78b5dc8b7` | Yes |
+| 6. Site home page lab steps (`internal/le/site/homebody.go`) | Read `homeTemplate` (`homebody.go`) and `TestHomepageRouterLabStartsOnClick` (`router_lab_test.go`): updated to `show rib bgp \| received` and `show rib bgp \| advertised` | Yes |
+| 10. Test infrastructure (No harness behavior change) | `e78b5dc8b7` converted command literals, grants, and replay projection only; no runner/harness contract changed (`d0299bcd5d` fixed `cmd_mcp_calls.go` JSON array decoding under `show-rib-5-bgp-rib`) | Yes |
+| 16 & 17. Existing doc source anchors & examples (`./bin/le-show-rib/le doc check all`, `git grep 'show bgp rib' docs/`) | `doc check all` verified 7012 source anchors and 3189 digest anchors with 0 broken links; `git grep -n 'show bgp rib' docs/` returns only the 7 historical `## Design decisions` rows (child 4 AC-10 survivors) | Yes |
