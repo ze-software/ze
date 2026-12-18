@@ -481,6 +481,7 @@ func (a *reactorAPIAdapter) SoftClearPeer(sel *selector.Selector, sender plugin.
 			if err := target.session.sendRouteRefresh(data); err != nil {
 				lastErr = err
 			} else {
+				target.peer.incrRefreshSent()
 				familySet[f.String()] = true
 			}
 		}

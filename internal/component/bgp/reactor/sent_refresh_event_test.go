@@ -128,6 +128,31 @@ func TestEveryRouteRefreshWrittenIsPublishedOnce(t *testing.T) {
 	}
 }
 
+// VALIDATES: the soft clear counts each ROUTE-REFRESH it wrote in the peer's
+// sent counter, one for each negotiated family, and counts none whose write
+// failed.
+// PREVENTS: `show bgp peer` and ze_peer_messages_sent_total reading zero after a
+// soft clear that the peer received.
+func TestSoftClearCountsTheRefreshesItSent(t *testing.T) {
+	api, peer, conn, sel := newSendRefreshBoundFixture(t)
+	peer.negotiated.Load().families[family.IPv6Unicast] = true
+
+	_, err := api.SoftClearPeer(sel, plugin.OperatorSender())
+	require.NoError(t, err)
+	require.Len(t, splitWireMessages(t, conn.written()), 2)
+	require.Equal(t, uint32(2), peer.Stats().RefreshSent)
+
+	session := peer.currentSession()
+	refusing := &refusingConn{}
+	session.mu.Lock()
+	session.conn = refusing
+	session.bufWriter.Reset(refusing)
+	session.mu.Unlock()
+	_, err = api.SoftClearPeer(sel, plugin.OperatorSender())
+	require.ErrorIs(t, err, errRefusingConn)
+	require.Equal(t, uint32(2), peer.Stats().RefreshSent)
+}
+
 // VALIDATES: a BoRR and an EoRR bound to their destination session each publish
 // one sent event, and none when the write fails.
 // PREVENTS: the bound markers, published by the message writer, being lost or
