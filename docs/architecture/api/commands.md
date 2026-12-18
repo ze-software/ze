@@ -43,6 +43,7 @@
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
 <!-- source: internal/component/command/provider_merge.go -- lineOperations.familyRefusal -->
 <!-- source: internal/component/iface/cmd/register_value_kinds.go -- checkNeighborFamily -->
+<!-- source: internal/component/bgp/plugins/bmp/show_rib_provider.go -- bmpRIBProvider, forwardBMPRIBProviderQuery -->
 
 ## Facts
 

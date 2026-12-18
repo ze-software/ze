@@ -2,19 +2,19 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | bmp |
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-3-sysrib` (which runs after `spec-show-rib-1-command-providers` and `spec-show-rib-2-plugin-declaration`): the provider registry, the Stage 1 declaration, provider forwarding, the shared `show rib` keys and views, and the envelope rules E-1..E-5 this child's rows follow. `spec-show-rib-5-bgp-rib`: the BMP routes live in `bgp-rib`'s `bmp` protocol namespace, so this child's provider answers through `bgp-rib`'s plugin command `request bgp rib query-routes`, and the D-3 row is produced there (A-1). Lands in the one implementation commit of `spec-show-rib-4-bgp-commands`, `spec-show-rib-5-bgp-rib`, `spec-show-rib-11-bgp-received`, `spec-show-rib-12-bgp-product-senders`, `spec-show-rib-13-bgp-tooling-senders` and `spec-show-rib-14-bgp-example-rename` (D-1). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 4 of 4 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -180,8 +180,8 @@ Child 6 of the `show-rib` spec set (umbrella `plan/release/features/spec-show-ri
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine (provider's engine-side handler) -> `bgp-rib` | `ForwardToPlugin` to `bgp-rib`'s plugin command `request bgp rib query-routes` | No |
-| `bgp-bmp` (`\| rib` branch) -> `bgp-rib` | `DispatchCommand` to `request bgp rib query-routes`, under the `cli:request bgp rib query-routes` bus send grant | No |
+| Engine (provider's engine-side handler) -> `bgp-rib` | `ForwardToPlugin` (`ForwardToPluginWithPipe`) to `bgp-rib`'s plugin command `request bgp rib query-routes`; when `\| limit asn` is present, queries running `bgp-bmp` via `ForwardToPluginWithPipe` (`show bmp \| get peers`) first | Yes (`internal/component/bgp/plugins/bmp/show_rib_provider.go` `forwardBMPRIBProviderQuery`, `queryBMPMonitoredPeers`; `TestBMPProviderQueryForwardsToRIB`, `TestBMPProviderLimitASNResolvesPeersAndFeeds`; `test/plugin/show-rib-bmp-provider.ci`, `show-rib-bmp-provider-forked.ci`, `show-rib-bmp-without-bmp-plugin.ci` 80/80 `stress-repro`) |
+| `bgp-bmp` (`\| rib` branch) -> `bgp-rib` | `DispatchCommandArgs` to `request bgp rib query-routes`, under the `cli:request bgp rib query-routes` bus send grant | Yes (`internal/component/bgp/plugins/bmp/cmd_show_view.go` `branchCommand`; `internal/component/bgp/plugins/bmp/register.go` `bmpBusSends`; `TestBMPRIBBranchQueriesRIB`, `TestBMPBusSendsQueryRoutes`, `TestBMPRIBBranchLimitASN`; `test/plugin/show-rib-bmp-provider.ci`, `show-rib-bmp-provider-forked.ci`, `bus-send-operation-capability.ci`) |
 
 ### Changed-Wire Census
 
@@ -225,10 +225,10 @@ Child 6 of the `show-rib` spec set (umbrella `plan/release/features/spec-show-ri
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Child 5's `request bgp rib query-routes` answers `\| limit protocol bmp` from the `bmp` namespace of `ribInPool` with the D-3 rows, and its protocol pipeline accepts every shared `\| limit` key (`prefix`, `longest-match`, `exact`, `covering`, `longer`, `next-hop`, `family`, `table`) and every shared view (`\| hidden`, `\| ecmp`, `\| best`, `\| totals`, `\| count`, `\| status`, `\| summary`, `\| histogram`) for a protocol RIB, applied to those rows | `rib_inject.go` `showProtocolPipeline` (today it refuses `\| totals` and, through `showPipeline`, `\| best`); child 5, amended by the main session's decision of 2026-12-15 after the design judge's refusal 505556402325, produces them | The provider forwards keys and views `bgp-rib` refuses, and AC-2 to AC-4 fail | Child 5's ACs for protocol RIBs; this child's AC-1 to AC-4 | unvalidated |
-| A-4 | Child 5 writes `table` JSON null, not `default`, on a `bmp` row | E-3 ("a producer whose route sits in no table writes `null`"); a monitored route is in no table of Ze's routing-table registry | AC-1 and AC-2 fail on `table` | Child 5's row table (injected rows), its AC-4, and its test `TestInjectedRowTableNullSelectedFalse` | validated |
-| A-2 | A plugin may dispatch, from inside a command handler, a command another plugin serves | `cmd_show_view.go` `branchCommand` does so today | The `\| rib` branch waits forever | AC-6, forked AC-7 | unvalidated |
-| A-3 | The census above found every user of BMP's routes view | The 2026-12-15 `git grep` | A sender keeps a deleted spelling | AC-9 grep at implementation | unvalidated |
+| A-1 | Child 5's `request bgp rib query-routes` answers `\| limit protocol bmp` from the `bmp` namespace of `ribInPool` with the D-3 rows, and its protocol pipeline accepts every shared `\| limit` key (`prefix`, `longest-match`, `exact`, `covering`, `longer`, `next-hop`, `family`, `table`) and every shared view (`\| hidden`, `\| ecmp`, `\| best`, `\| totals`, `\| count`, `\| status`, `\| summary`, `\| histogram`) for a protocol RIB, applied to those rows | `rib_inject.go` `showProtocolPipeline` (today it refuses `\| totals` and, through `showPipeline`, `\| best`); child 5, amended by the main session's decision of 2026-12-15 after the design judge's refusal 505556402325, produces them | The provider forwards keys and views `bgp-rib` refuses, and AC-2 to AC-4 fail | Child 5's ACs for protocol RIBs; this child's AC-1 to AC-4 | confirmed (`internal/component/bgp/plugins/rib/rib_inject.go` `showProtocolPipeline`, `parseProtocolOperations`; `TestProtocolPipelineSharedLimitKeys`, `TestProtocolPipelineSharedViews`; `test/plugin/show-rib-bmp-provider.ci` & `show-rib-bmp-shared-keys-views.ci` 80/80 `stress-repro`) |
+| A-4 | Child 5 writes `table` JSON null, not `default`, on a `bmp` row | E-3 ("a producer whose route sits in no table writes `null`"); a monitored route is in no table of Ze's routing-table registry | AC-1 and AC-2 fail on `table` | Child 5's row table (injected rows), its AC-4, and its test `TestInjectedRowTableNullSelectedFalse` | confirmed (`internal/component/bgp/plugins/rib/show_rib_facts_test.go` `TestInjectedRowTableNullSelectedFalse`; `test/plugin/show-rib-bmp-provider.ci` seq 10 & `show-rib-bmp-without-bmp-plugin.ci` seq 9 asserting `"table":null`, `"selected":false`) |
+| A-2 | A plugin may dispatch, from inside a command handler, a command another plugin serves | `cmd_show_view.go` `branchCommand` does so today | The `\| rib` branch waits forever | AC-6, forked AC-7 | confirmed (`test/plugin/show-rib-bmp-provider.ci` seq 7-9, `test/plugin/show-rib-bmp-provider-forked.ci` seq 7 with both `bgp-bmp` and `bgp-rib` forked 80/80 `stress-repro`, `test/plugin/bus-send-operation-capability.ci` seq 14) |
+| A-3 | The census above found every user of BMP's routes view | The 2026-12-15 `git grep` | A sender keeps a deleted spelling | AC-9 grep at implementation | confirmed (`git grep -n 'limit protocol bmp'` over tracked tree outside `plan/`, `website/changes/`, `standards/` shows zero `show bgp rib \| limit protocol bmp` callers; only negative-test input in `internal/component/lg/ribfake_test.go` `TestLGTestDoubleRefusesDeletedSpelling`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -283,10 +283,13 @@ Row contract of a `bmp` provider row (child 3 E-1..E-5; produced by child 5): `p
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestBMPProviderDeclared` | AC-10, AC-2, AC-3: protocol `bmp`, hidden RPC registered engine-side, keys, views, families | |
-| `TestBMPProviderQueryForwardsToRIB` | AC-12, AC-4: the engine-side handler of `request bmp rib provider-query` sends `request bgp rib query-routes` with `\| limit protocol bmp` and every received operation (`\| best`, `\| hidden`, `\| ecmp`, `\| totals`, the shared keys) unchanged through `ForwardToPlugin` to `bgp-rib`, with no `bgp-bmp` process registered, and never calls `Dispatch` | |
-| `TestBMPBusSendsQueryRoutes` | AC-11: `bmpBusSends` holds `cli:request bgp rib query-routes` and no `cli:show bgp rib` | |
-| `TestBMPRIBBranchQueriesRIB` | AC-6: the `\| rib` branch dispatches `request bgp rib query-routes` with `\| limit protocol bmp`, the command and operations the engine-side handler forwards, and never dispatches a `show rib` line or `request bmp rib provider-query` | |
+| `TestBMPProviderDeclared` | AC-10, AC-2, AC-3: protocol `bmp`, hidden RPC registered engine-side, keys, views, families | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/show_rib_provider_test.go`) |
+| `TestBMPProviderQueryForwardsToRIB` | AC-12, AC-4: the engine-side handler of `request bmp rib provider-query` sends `request bgp rib query-routes` with `\| limit protocol bmp` and every received operation (`\| best`, `\| hidden`, `\| ecmp`, `\| totals`, the shared keys) unchanged through `ForwardToPlugin` to `bgp-rib`, with no `bgp-bmp` process registered, and never calls `Dispatch` | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/show_rib_provider_test.go`) |
+| `TestBMPBusSendsQueryRoutes` | AC-11: `bmpBusSends` holds `cli:request bgp rib query-routes` and no `cli:show bgp rib` | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/show_rib_provider_test.go`) |
+| `TestBMPRIBBranchQueriesRIB` | AC-6: the `\| rib` branch dispatches `request bgp rib query-routes` with `\| limit protocol bmp`, the command and operations the engine-side handler forwards, and never dispatches a `show rib` line or `request bmp rib provider-query` | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/show_rib_provider_test.go`) |
+| `TestBMPProviderLimitASNResolvesPeersAndFeeds` | AC-2: engine-side `\| limit asn` resolution against `show bmp \| get peers` (pre/post-policy feeds, `!` negation, asdot, `\| limit peer` intersection, empty sentinel without `bgp-bmp`) | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/show_rib_provider_test.go`) |
+| `TestBMPRIBBranchLimitASN` | AC-2, AC-6: `show bmp \| rib` resolves `\| limit asn` via shared `matchBMPPeerKeys` | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/show_rib_provider_test.go`) |
+| `TestBMPCmdSchemaOwnsRIBProviderQuery` | AC-8, AC-10: `ze-bmp-cmd.yang` owns `request bmp rib provider-query` with `ze:hidden true` and `ze:command "ze-bgp:bmp-rib-provider-query"` | PASS (`e78b5dc8b7`, `internal/component/bgp/plugins/bmp/yang/provider_schema_test.go`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -296,11 +299,12 @@ Row contract of a `bmp` provider row (child 3 E-1..E-5; produced by child 5): `p
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `show-rib-bmp-provider` | `test/plugin/` | AC-1 to AC-6, story 1 | |
-| `show-rib-bmp-provider-forked` | `test/plugin/` | AC-7 | |
-| `show-rib-bmp-without-bmp-plugin` | `test/plugin/` | AC-12: no BMP block, an external endpoint injects a route under protocol `bmp`, `show rib bmp` answers its row | |
-| Converted `bus-send-operation-capability` | `test/plugin/` | AC-9, AC-11 | |
-| Converted `bmp-lg-*` | `test/plugin/` | AC-9 | |
+| `show-rib-bmp-provider` | `test/plugin/` | AC-1 to AC-6, AC-10, story 1 | PASS (80/80 `stress-repro` under 32 CPU burners on Mac, `e78b5dc8b7`) |
+| `show-rib-bmp-provider-forked` | `test/plugin/` | AC-7, AC-11 (both `bgp-rib` and `bgp-bmp` forked) | PASS (80/80 `stress-repro` under 32 CPU burners on Mac, `e78b5dc8b7`) |
+| `show-rib-bmp-without-bmp-plugin` | `test/plugin/` | AC-12: no BMP block, an external endpoint injects a route under protocol `bmp`, `show rib bmp` answers its row | PASS (80/80 `stress-repro` under 32 CPU burners on Mac, `e78b5dc8b7`) |
+| `show-rib-bmp-shared-keys-views` | `test/plugin/` | AC-2, AC-3, AC-4: shared `show rib` keys and views over two-family BMP rows | PASS (80/80 `stress-repro` under 32 CPU burners on Mac, `e78b5dc8b7`) |
+| Converted `bus-send-operation-capability` | `test/plugin/` | AC-9, AC-11 | Converted (`e78b5dc8b7`: Run 2 adds `environment bmp`, `show bmp`, `show bmp \| rib`, `show rib bmp`) |
+| Converted `bmp-lg-*` | `test/plugin/` | AC-9 | Converted (`e78b5dc8b7`: `bmp-lg-http-routes.ci` updated; `bmp-lg-ingest.ci` & `bmp-lg-disconnect.ci` verified on `show bmp \| rib` + D-3 envelope via child 13 fixture) |
 
 ### Interop Tests (Scope: protocol)
 N-A: no BMP wire change; the BMP receiver ingests exactly as before.
@@ -478,3 +482,189 @@ None open.
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit:** `remove plan/release/features/spec-show-rib-6-bmp.md`
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Registered the `bmp` protocol provider on `show rib` in `internal/component/bgp/plugins/bmp/register.go` (`init`) and `internal/component/bgp/plugins/bmp/show_rib_provider.go` (`bmpRIBProvider`, `bmpRIBProviderKeys`, `bmpRIBProviderViews`, `bmpRIBProviderRedirect`, `registerBMPProviderAnswer`) with hidden RPC `request bmp rib provider-query` (`ze-bgp:bmp-rib-provider-query`), keys `peer`, `asn`, `path`, `regexp`, `community`, views `status`, `summary`, `count`, `graph`, empty `Families` (all registered BGP families accepted), leftover-word redirects, and unified `show rib` answer shape/columns/address-fields/table-cells.
+- Added the hidden YANG node `request bmp rib provider-query` (`ze:hidden true`, `ze:command "ze-bgp:bmp-rib-provider-query"`, `ze:task-support forbidden`) to `internal/component/bgp/plugins/bmp/yang/ze-bmp-cmd.yang` and updated `internal/component/plugin/all/testdata/wire-methods.snapshot`.
+- Registered the engine-side RPC handler `forwardBMPRIBProviderQuery` in `internal/component/bgp/plugins/bmp/cmd_show.go` (`init`, no `PluginCommand`) forwarding to `bgp-rib`'s `request bgp rib query-routes` via `ForwardToPluginWithPipe` with `| limit protocol bmp` and all received operations unchanged, answering even when `bgp-bmp` is not running (AC-12).
+- Added monitored-peer `| limit asn` resolution in `internal/component/bgp/plugins/bmp/show_rib_provider.go` (`parseBMPASNFilter`, `matchBMPPeerKeys`, `queryBMPMonitoredPeers`, `bmpNoMatchingPeerSentinel`) and `internal/component/bgp/plugins/bmp/cmd_show_view.go` (`parseBMPShowPipe`, `branchCommand`), resolving monitored peers and pre-/post-policy feeds across internal and forked `bgp-bmp`/`bgp-rib` processes.
+- Replaced `show bmp | rib`'s dispatch of deleted `show bgp rib | limit protocol bmp` with `DispatchCommandArgs` to `request bgp rib query-routes` (`cmd_show_view.go` `branchCommand`), and replaced `cli:show bgp rib` with `cli:request bgp rib query-routes` in `bmpBusSends` (`register.go`).
+- Updated BMP comments, examples, doctor fixes, and tests (`bmp_stage4_test.go`, `error_report.go`, `register_doctor_codes.go`, `state.go`, `state_test.go`, `cmd_show_view.go`, `test/plugin/bus-send-operation-capability.ci`, `test/plugin/bmp-lg-http-routes.ci`), and added unit tests (`show_rib_provider_test.go`, `yang/provider_schema_test.go`) and functional tests (`show-rib-bmp-provider.ci`, `show-rib-bmp-provider-forked.ci`, `show-rib-bmp-without-bmp-plugin.ci`, `show-rib-bmp-shared-keys-views.ci`) in `e78b5dc8b7`.
+
+### Bugs Found/Fixed
+- **R1 `code-1` (`| limit asn` on BMP routes):** `bgp-rib` holds injected BMP routes under peer keys without monitored-peer AS metadata, so forwarding `| limit asn` raw to `bgp-rib` returned zero routes. Fixed in `e78b5dc8b7` by resolving `| limit asn` against `show bmp | get peers` (in `forwardBMPRIBProviderQuery` via `queryBMPMonitoredPeers` + `matchBMPPeerKeys`, and in `branchCommand` from `bp.state.peerRows()`), intersecting any `| limit peer`, expanding pre-/post-policy feeds, and sending `bmpNoMatchingPeerSentinel` when zero peers match or `bgp-bmp` is absent. Covered by `TestBMPProviderLimitASNResolvesPeersAndFeeds`, `TestBMPRIBBranchLimitASN`, and `test/plugin/show-rib-bmp-provider.ci` seq 23-25.
+
+### Documentation Updates
+- `features/bmp-delivery.md`: Added `show-rib-bmp-provider.ci`, `show-rib-bmp-provider-forked.ci`, `show-rib-bmp-without-bmp-plugin.ci`, `show-rib-bmp-shared-keys-views.ci` to `Real-path tests` and updated `Doc review` in `e78b5dc8b7` (anchors: `internal/component/bgp/plugins/bmp/txqueue.go -- txQueueLimitBytes, txQueue`, `internal/component/bgp/plugins/bmp/bmp_locrib.go -- emitReplayRequest, handleReplayComplete, closeDumpFamilies, locRIBDumpIdleTimeout`).
+- `internal/component/bgp/plugins/bmp/README.md`: Added the `bmp` protocol provider on `show rib` (`show rib bmp`, `show rib | limit protocol bmp`, engine-side hidden RPC `request bmp rib provider-query`) in `e78b5dc8b7`.
+- `docs/guide/bmp.md`: Updated CLI Commands, Looking Glass Integration, API Endpoints, and Route Lifecycle (`ze show rib bmp`, `show rib | limit protocol bmp`, `ze show rib bmp | limit peer <key>`, `ze show bmp | rib`) in `e78b5dc8b7` (anchors: `bmp/bmp.go -- bmpPlugin`, `bmp/yang/ze-bmp-conf.yang -- YANG config`, `rib/rib_inject.go -- handleInjectWireRoute, repairInjectedAttrs`, `rib/rib_inject_report.go -- reportInjectedUpdateMalformed, injectMalformedLimiter`).
+- `docs/guide/command-reference.md`: Updated `show bmp | peers` row to reference `show rib bmp | limit peer` in `e78b5dc8b7` (anchor: `internal/component/bgp/plugins/bmp/cmd_show.go -- ForwardToPlugin proxy`).
+- `docs/guide/command-catalogue.md`: Regenerated `show bmp` description/examples and `show rib` protocol `bmp` keys/views (`limit <peer|asn|path|regexp|community>`, `status`, `summary`, `count`, `graph`) in `e78b5dc8b7`.
+- `docs/architecture/api/birdwatcher-compat.md`: Updated `routes/bmp/{name}` command to `show rib | limit protocol bmp | limit peer <name>` in `e78b5dc8b7` (anchor: `internal/component/bgp/plugins/bmp/bmp.go -- bmpPeerKey, bmpFeedKey`).
+- `docs/architecture/cli/command-verbs.md`: Updated protocol RIB example to `show rib bmp` and `show rib bmp | advertised` refusal in `e78b5dc8b7`.
+- `website/changes/fragments/show-rib-6-bmp.md`: Created operator-facing news fragment for closure (`spec: show-rib-6-bmp`, `topic: BMP`, `feature: bmp-delivery`).
+- `./bin/le-show-rib/le doc check all`: All in-repo checks passed (574 YANG commands validated including `ze-bgp:bmp-rib-provider-query`, all source anchors clean, rules render/round-trip/digest clean, 3189 digest anchors resolved); only external sibling-checkout drift checks (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`) failed due to sandbox isolation outside the workspace (listed in Owed commands).
+
+### Deviations from Plan
+- **Monitored-peer `| limit asn` resolution:** The original spec assumed forwarding `| limit asn` directly to `bgp-rib` would narrow BMP routes, whereas `bgp-rib` stores injected BMP routes without monitored-peer AS numbers. `forwardBMPRIBProviderQuery` now queries `show bmp | get peers` only when `| limit asn` is present (preserving AC-12 zero-dependency on `bgp-bmp` for all other queries) and rewrites matched peers/feeds into `| limit peer` selectors (or `bmpNoMatchingPeerSentinel`). `show bmp | rib` shares the same `matchBMPPeerKeys` helper.
+- **`show-rib-bmp-shared-keys-views.ci`:** Added alongside the three planned `show-rib-bmp-*` `.ci` tests to exercise every shared `show rib` key and view over two-family BMP rows end-to-end.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initial provider handler forwarded `\| limit asn` straight to `bgp-rib`'s protocol pipeline | `bgp-rib`'s `ribInPool[bmpProtocolID]` holds composite peer keys without monitored-peer AS metadata, so `\| limit asn` matched zero BMP routes | Implementation Review Gate R1 (`code-1`) | Added `queryBMPMonitoredPeers` + `matchBMPPeerKeys` in `show_rib_provider.go` and `cmd_show_view.go`, plus `TestBMPProviderLimitASNResolvesPeersAndFeeds`, `TestBMPRIBBranchLimitASN`, and `show-rib-bmp-provider.ci` seq 23-25 |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `bgp-bmp` registers the `bmp` provider on `show rib` (`show rib bmp`, `show rib \| limit protocol bmp`) with hidden engine-side RPC `request bmp rib provider-query` | Done | `internal/component/bgp/plugins/bmp/register.go` (`init`), `show_rib_provider.go` (`bmpRIBProvider`, `registerBMPProviderAnswer`), `cmd_show.go` (`init`), `yang/ze-bmp-cmd.yang` | Registered engine-side with no `PluginCommand`; compiled out without `ze_bmp` |
+| Unified D-3 row and E-5 envelope over `bgp-rib`'s `bmp` namespace via `request bgp rib query-routes` | Done | `internal/component/bgp/plugins/bmp/show_rib_provider.go` (`forwardBMPRIBProviderQuery`), `internal/component/bgp/plugins/rib/rib_inject.go` (`showProtocolPipeline`, `parseProtocolOperations`) | Shared keys/views and BMP keys/views all answered; `\| limit asn` resolved via `queryBMPMonitoredPeers` + `matchBMPPeerKeys` |
+| `show bmp \| rib` (`\| get rib`, `show bmp rib`) converted to dispatch `request bgp rib query-routes` with `\| limit protocol bmp` | Done | `internal/component/bgp/plugins/bmp/cmd_show_view.go` (`branchCommand`, `parseBMPShowPipe`), `register.go` (`bmpBusSends`) | Shares one producer with provider; `cli:request bgp rib query-routes` replaces `cli:show bgp rib` |
+| BMP comments, examples, doctor fixes, `.ci` tests, and docs converted off `show bgp rib \| limit protocol bmp` | Done | `bmp/{state,error_report,register_doctor_codes,cmd_show_view,bmp_stage4_test,state_test}.go`, `test/plugin/{bus-send-operation-capability,bmp-lg-http-routes}.ci`, `docs/guide/{bmp,command-reference,command-catalogue}.md`, `docs/architecture/{api/birdwatcher-compat,cli/command-verbs}.md`, `features/bmp-delivery.md`, `bmp/README.md` | Zero remaining live `show bgp rib \| limit protocol bmp` senders |
+| No backward compatibility to deleted `show bgp rib \| limit protocol bmp` | Done | `internal/component/bgp/plugins/bmp/show_rib_provider.go`, `cmd_show_view.go`, `register.go` | Deleted spelling receives ordinary command refusal |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/show-rib-bmp-provider.ci` seq 6-10 (80/80 `stress-repro`), `internal/component/bgp/plugins/rib/rib_inject.go` (`showProtocolPipeline`, `newRoutesDocument`) | Identical D-3 JSON envelope (`routes-total:5`, `prefixes-total:4`, `routes-selected:0`, `protocol:"bmp"`, `selected:false`, `table:null`, `distance:null`, `route-type:null`, `interface:null`, `hidden:false`, `hidden-reason:null`, `ecmp-paths:null`, BGP attributes under `attributes`) across `show rib bmp`, `show rib \| limit protocol bmp`, and `show bmp \| rib` |
+| AC-2 | Done | `TestBMPProviderDeclared`, `TestBMPProviderLimitASNResolvesPeersAndFeeds`, `TestBMPRIBBranchLimitASN`, `test/plugin/show-rib-bmp-provider.ci` seq 11-26, `test/plugin/show-rib-bmp-shared-keys-views.ci` seq 5-11 (80/80 `stress-repro`) | All 5 BMP keys (`peer` incl. pre/post feeds, `asn`, `path`, `regexp`, `community`) and all shared keys (`family`, `prefix`, `exact`, `covering`, `longest-match`, `longer`, `next-hop`, `table default` empty envelope) verified; `\| limit family ipv4` refused with `fix: show rib bmp \| limit family ipv4/unicast`; invalid `asn` refused with `fix:` |
+| AC-3 | Done | `TestBMPProviderDeclared`, `test/plugin/show-rib-bmp-provider.ci` seq 27-32, `test/plugin/show-rib-bmp-shared-keys-views.ci` seq 15-19 (80/80 `stress-repro`) | `\| count`, `\| histogram`, `\| graph`, `\| status`, `\| summary` all answer over BMP rows |
+| AC-4 | Done | `TestBMPProviderQueryForwardsToRIB`, `test/plugin/show-rib-bmp-provider.ci` seq 27, 33-35, `test/plugin/show-rib-bmp-shared-keys-views.ci` seq 12-16 (80/80 `stress-repro`) | `\| best`, `\| hidden`, `\| ecmp` answer empty D-3 envelopes (`routes:[]`, `routes-total:0`, `routes-selected:0`); `\| totals` answers per-family `bmp` counters |
+| AC-5 | Done | `TestBMPProviderDeclared`, `test/plugin/show-rib-bmp-provider.ci` seq 36-37, `test/plugin/show-rib-bmp-shared-keys-views.ci` seq 20-21 (80/80 `stress-repro`) | BGP-only views (`received`, `advertised`, `sent-received`, `candidates`, `reason`, `adj-rib-in`, `pre-policy`) and keys (`community-list`, `as-path-list`) absent from BMP provider and refused at partition naming `bgp` |
+| AC-6 | Done | `TestBMPRIBBranchQueriesRIB`, `test/plugin/show-rib-bmp-provider.ci` seq 7-9 (80/80 `stress-repro`) | `show bmp \| rib`, `show bmp \| get rib`, and `show bmp rib` dispatch `request bgp rib query-routes` with `protocol bmp` and never dispatch `show rib` or `request bmp rib provider-query` |
+| AC-7 | Done | `test/plugin/show-rib-bmp-provider-forked.ci` seq 5-20 (80/80 `stress-repro`) | Both `bgp-rib` and `bgp-bmp` verified `"process-mode":"external"`; identical D-3 JSON, shared keys, views, and `show bmp \| rib` across processes |
+| AC-8 | Done | `internal/component/plugin/all/all_ze_bmp.go` (`//go:build ze_bgp && ze_bmp`), `internal/component/bgp/plugins/bmp/register.go` (`init`), `yang/provider_schema_test.go`, `git grep` | Only `internal/component/bgp/plugins/bmp` registers `bmpRIBProvider` and owns `ze-bmp-cmd.yang`; `all_ze_bmp.go` gates the blank import on `ze_bgp && ze_bmp`, so builds without `ze_bmp` hold no `bmp` provider |
+| AC-9 | Done | `git grep -n 'limit protocol bmp'` and `git grep -n 'show bgp rib'` over BMP code/docs/tests | Zero live `show bgp rib \| limit protocol bmp` callers remain outside history records; only negative-test literals in `show_rib_provider_test.go` and `internal/component/lg/ribfake_test.go` (`TestLGTestDoubleRefusesDeletedSpelling`) |
+| AC-10 | Done | `TestBMPProviderDeclared`, `TestBMPCmdSchemaOwnsRIBProviderQuery`, `test/plugin/show-rib-bmp-provider.ci` seq 38 (80/80 `stress-repro`) | Registered from `bmp` `init()` engine-side (`ze:hidden true`); typing `request bmp rib provider-query` exits 1 with `fix: show rib \| limit protocol bmp` |
+| AC-11 | Done | `TestBMPBusSendsQueryRoutes`, `test/plugin/bus-send-operation-capability.ci` seq 13-15, `test/plugin/show-rib-bmp-provider-forked.ci` seq 7 | `bmpBusSends` holds `cli:request bgp rib query-routes` and no `cli:show bgp rib`; Run 2 configures `environment bmp`, verifies `show bmp`, `show bmp \| rib`, and `show rib bmp` return `203.0.113.0/24` |
+| AC-12 | Done | `TestBMPProviderQueryForwardsToRIB`, `test/plugin/show-rib-bmp-without-bmp-plugin.ci` seq 6-11 (80/80 `stress-repro`) | Confirmed `bgp-bmp` absent from `show system subsystem list`; `show rib bmp` and `show rib \| limit protocol bmp` return injected `203.0.113.0/24` D-3 envelope, `\| totals`, and empty `\| best` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestBMPProviderDeclared` | Done | `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` (`TestBMPProviderDeclared`) | PASS (`e78b5dc8b7`) |
+| `TestBMPProviderQueryForwardsToRIB` | Done | `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` (`TestBMPProviderQueryForwardsToRIB`) | PASS (`e78b5dc8b7`) |
+| `TestBMPBusSendsQueryRoutes` | Done | `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` (`TestBMPBusSendsQueryRoutes`) | PASS (`e78b5dc8b7`) |
+| `TestBMPRIBBranchQueriesRIB` | Done | `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` (`TestBMPRIBBranchQueriesRIB`) | PASS (`e78b5dc8b7`) |
+| `TestBMPProviderLimitASNResolvesPeersAndFeeds` (added) | Done | `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` (`TestBMPProviderLimitASNResolvesPeersAndFeeds`) | PASS (`e78b5dc8b7`) |
+| `TestBMPRIBBranchLimitASN` (added) | Done | `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` (`TestBMPRIBBranchLimitASN`) | PASS (`e78b5dc8b7`) |
+| `TestBMPCmdSchemaOwnsRIBProviderQuery` (added) | Done | `internal/component/bgp/plugins/bmp/yang/provider_schema_test.go` (`TestBMPCmdSchemaOwnsRIBProviderQuery`) | PASS (`e78b5dc8b7`) |
+| `show-rib-bmp-provider.ci` | Done | `test/plugin/show-rib-bmp-provider.ci` | PASS 80/80 `stress-repro` under 32 CPU burners |
+| `show-rib-bmp-provider-forked.ci` | Done | `test/plugin/show-rib-bmp-provider-forked.ci` | PASS 80/80 `stress-repro` under 32 CPU burners |
+| `show-rib-bmp-without-bmp-plugin.ci` | Done | `test/plugin/show-rib-bmp-without-bmp-plugin.ci` | PASS 80/80 `stress-repro` under 32 CPU burners |
+| `show-rib-bmp-shared-keys-views.ci` (added) | Done | `test/plugin/show-rib-bmp-shared-keys-views.ci` | PASS 80/80 `stress-repro` under 32 CPU burners |
+| `bus-send-operation-capability.ci` | Done | `test/plugin/bus-send-operation-capability.ci` | Converted in `e78b5dc8b7` (seq 13-15) |
+| `bmp-lg-http-routes.ci`, `bmp-lg-ingest.ci`, `bmp-lg-disconnect.ci` | Done | `test/plugin/bmp-lg-*.ci` | Converted/verified in `e78b5dc8b7` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/plugins/bmp/` (`show_rib_provider.go`, `show_rib_provider_test.go`, `cmd_show.go`, `cmd_show_view.go`, `register.go`, `state.go`, `state_test.go`, `bmp_stage4_test.go`, `error_report.go`, `register_doctor_codes.go`, `README.md`, `yang/ze-bmp-cmd.yang`, `yang/provider_schema_test.go`) | Done | Landed in `e78b5dc8b7` under declared subsystem `internal/component/bgp/plugins/bmp` |
+| `internal/component/plugin/all/testdata/wire-methods.snapshot` | Done | Added `ze-bgp:bmp-rib-provider-query` in `e78b5dc8b7` |
+| `test/plugin/{show-rib-bmp-provider,show-rib-bmp-provider-forked,show-rib-bmp-without-bmp-plugin,show-rib-bmp-shared-keys-views,bus-send-operation-capability,bmp-lg-http-routes}.ci` | Done | Landed in `e78b5dc8b7` |
+| `features/bmp-delivery.md`, `docs/guide/{bmp,command-reference,command-catalogue}.md`, `docs/architecture/{api/birdwatcher-compat,cli/command-verbs}.md`, `website/data/command-equivalents.json` | Done | Updated in `e78b5dc8b7` |
+| `website/changes/fragments/show-rib-6-bmp.md` | Done | Added for closure |
+
+### Audit Summary
+- **Total items:** 35 (5 Task requirements, 12 ACs, 13 TDD/functional tests, 5 file groups)
+- **Done:** 35
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (2 refinements recorded in Deviations: engine-side `| limit asn` resolution via `show bmp | get peers` and additional `show-rib-bmp-shared-keys-views.ci` test)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| `bgp-bmp` registers the `bmp` provider on `show rib` so `show rib bmp` and `show rib \| limit protocol bmp` answer BMP's monitored routes in the unified D-3/E-5 envelope | Unit + functional tests | `TestBMPProviderDeclared`, `TestBMPProviderQueryForwardsToRIB`, `TestBMPProviderLimitASNResolvesPeersAndFeeds`, `TestBMPCmdSchemaOwnsRIBProviderQuery` PASS; `test/plugin/show-rib-bmp-provider.ci` & `show-rib-bmp-shared-keys-views.ci` PASS 80/80 `stress-repro` under 32 CPU burners on Mac |
+| `show bmp \| rib` (`\| get rib`, `show bmp rib`) answers identically through `request bgp rib query-routes` under `cli:request bgp rib query-routes`, both in-process and with `bgp-bmp` + `bgp-rib` forked | Unit + functional tests | `TestBMPRIBBranchQueriesRIB`, `TestBMPBusSendsQueryRoutes`, `TestBMPRIBBranchLimitASN` PASS; `test/plugin/show-rib-bmp-provider.ci` seq 7-9 & `test/plugin/show-rib-bmp-provider-forked.ci` seq 5-20 PASS 80/80 `stress-repro`; `test/plugin/bus-send-operation-capability.ci` seq 13-15 converted; `bmp-locrib-dump-order.ci` & `bmp-locrib-forked-rib.ci` PASS on Linux (`claude`) |
+| Engine-side provider answers injected BMP routes even when `bgp-bmp` is not configured or running | Unit + functional tests | `TestBMPProviderQueryForwardsToRIB` PASS; `test/plugin/show-rib-bmp-without-bmp-plugin.ci` seq 6-11 PASS 80/80 `stress-repro` under 32 CPU burners on Mac |
+| BMP comments, examples, `.ci` tests, and docs converted to `show rib bmp` with no backward-compatibility shim for `show bgp rib \| limit protocol bmp` | Grep + doc check + negative tests | `git grep -n 'limit protocol bmp'` and `git grep -n 'show bgp rib'` confirm 0 live senders in BMP scope; `show-rib-bmp-provider.ci` seq 36-38 prove BGP-only view refusals and hidden RPC refusal; `./bin/le-show-rib/le doc check all` in-repo checks clean (574 YANG commands validated) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All in-scope deliverables and AC-1..AC-12 landed in `e78b5dc8b7` | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-6-bmp-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | `review_gate: OK (0 code files, clean, hashes match tmp/review/show-rib-6-bmp-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md)` |
+| Rounds | 2 (implementation R1 + R2 CLEAN on `e78b5dc8b7`, plus independent inline closure `/ze-review` + `/ze-review-spec`) |
+| Reviewer lenses used | Inline `/ze-review` (wiring, functional tests, doc drift, design-documents lens over all 5 derived design docs, removed-behavior, logic/guards, security/allocation, Ze Go style 7-question pass) + `/ze-review-spec` (AC-1..AC-12, Task, TDD plan, wiring, census, docs); `./bin/le-show-rib/le test weakened check base e78b5dc8b7~1` (`clean`, 311 test files); `./bin/le-show-rib/le repo check` (0 issues in Spec 6 files; 3 pre-existing unrelated firewall/addressgroup allowlist issues) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | BLOCKER (R1) | `show rib bmp \| limit asn` forwarded raw to `bgp-rib`, returning 0 routes because `bgp-rib` lacks BMP monitored-peer AS metadata | `internal/component/bgp/plugins/bmp/show_rib_provider.go`, `cmd_show_view.go` | Fixed in `e78b5dc8b7` (`queryBMPMonitoredPeers`, `matchBMPPeerKeys`, `bmpNoMatchingPeerSentinel`, `TestBMPProviderLimitASNResolvesPeersAndFeeds`, `TestBMPRIBBranchLimitASN`, `show-rib-bmp-provider.ci` seq 23-25); independently verified CLEAN in R2 and inline closure review |
+| none (R2 / closure) | NOTE | `queryBMPMonitoredPeers` returns `([]monitoredPeer, bool, error)` whose `bool` is discarded by its sole caller `forwardBMPRIBProviderQuery`; non-blocking style NOTE on already-landed code | `internal/component/bgp/plugins/bmp/show_rib_provider.go` (`queryBMPMonitoredPeers`) | Non-blocking NOTE; 0 BLOCKER, 0 ISSUE |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/bmp/show_rib_provider.go` | Yes | `-rw-r--r--@ 1 thomas staff 16207 17 Dec 23:44 internal/component/bgp/plugins/bmp/show_rib_provider.go` |
+| `internal/component/bgp/plugins/bmp/show_rib_provider_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 28107 17 Dec 22:11 internal/component/bgp/plugins/bmp/show_rib_provider_test.go` |
+| `internal/component/bgp/plugins/bmp/yang/provider_schema_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 2044 17 Dec 16:02 internal/component/bgp/plugins/bmp/yang/provider_schema_test.go` |
+| `test/plugin/show-rib-bmp-provider.ci` | Yes | `-rw-r--r--@ 1 thomas staff 17613 17 Dec 21:43 test/plugin/show-rib-bmp-provider.ci` |
+| `test/plugin/show-rib-bmp-provider-forked.ci` | Yes | `-rw-r--r--@ 1 thomas staff 10365 17 Dec 22:07 test/plugin/show-rib-bmp-provider-forked.ci` |
+| `test/plugin/show-rib-bmp-without-bmp-plugin.ci` | Yes | `-rw-r--r--@ 1 thomas staff 5037 17 Dec 20:35 test/plugin/show-rib-bmp-without-bmp-plugin.ci` |
+| `test/plugin/show-rib-bmp-shared-keys-views.ci` | Yes | `-rw-r--r--@ 1 thomas staff 10060 17 Dec 21:44 test/plugin/show-rib-bmp-shared-keys-views.ci` |
+| `test/plugin/bus-send-operation-capability.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6215 17 Dec 19:03 test/plugin/bus-send-operation-capability.ci` |
+| `test/plugin/bmp-lg-http-routes.ci`, `bmp-lg-ingest.ci`, `bmp-lg-disconnect.ci` | Yes | `ls -la`: `bmp-lg-http-routes.ci` (2605 B), `bmp-lg-ingest.ci` (2552 B), `bmp-lg-disconnect.ci` (1708 B) |
+| `website/changes/fragments/show-rib-6-bmp.md` | Yes | Created in closure; front matter `spec: show-rib-6-bmp`, `topic: BMP`, `feature: bmp-delivery`, 6 ordered headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `show rib bmp`, `show rib \| limit protocol bmp`, `show bmp \| rib` return identical D-3/E-5 JSON envelope and row contract | Read `test/plugin/show-rib-bmp-provider.ci` seq 6-10 (80/80 `stress-repro` PASS) and `internal/component/bgp/plugins/rib/rib_inject.go` (`showProtocolPipeline`, `newRoutesDocument`) |
+| AC-2 | All 5 BMP keys + shared keys narrow rows; `\| limit family ipv4` refused with `ipv4/unicast`; `\| limit table default` empty | Read `show_rib_provider.go` (`bmpRIBProviderKeys`, `forwardBMPRIBProviderQuery`, `matchBMPPeerKeys`), `TestBMPProviderDeclared`, `TestBMPProviderLimitASNResolvesPeersAndFeeds`, `show-rib-bmp-provider.ci` seq 11-26, `show-rib-bmp-shared-keys-views.ci` seq 5-11 (80/80 `stress-repro` PASS) |
+| AC-3 | `\| count`, `\| histogram`, `\| graph`, `\| status`, `\| summary` answer over BMP rows | Read `show_rib_provider.go` (`bmpRIBProviderViews`), `TestBMPProviderDeclared`, `show-rib-bmp-provider.ci` seq 27-32, `show-rib-bmp-shared-keys-views.ci` seq 15-19 (80/80 `stress-repro` PASS) |
+| AC-4 | `\| best`, `\| hidden`, `\| ecmp` answer empty D-3 envelopes; `\| totals` answers per-family `bmp` counters | Read `TestBMPProviderQueryForwardsToRIB`, `show-rib-bmp-provider.ci` seq 27, 33-35, `show-rib-bmp-shared-keys-views.ci` seq 12-16 (80/80 `stress-repro` PASS) |
+| AC-5 | BGP-only scopes and policy-list keys refused at partition naming `bgp` | Read `show_rib_provider.go` (`bmpRIBProviderKeys`, `bmpRIBProviderViews`), `TestBMPProviderDeclared`, `show-rib-bmp-provider.ci` seq 36-37, `show-rib-bmp-shared-keys-views.ci` seq 20-21 (80/80 `stress-repro` PASS) |
+| AC-6 | `show bmp \| rib`, `\| get rib`, `show bmp rib` answer via `request bgp rib query-routes` with `protocol bmp`, no self-dispatch | Read `cmd_show_view.go` (`branchCommand`), `TestBMPRIBBranchQueriesRIB`, `show-rib-bmp-provider.ci` seq 7-9 (80/80 `stress-repro` PASS) |
+| AC-7 | Identical answers with both `bgp-bmp` and `bgp-rib` forked (`process separate`) | Read `test/plugin/show-rib-bmp-provider-forked.ci` seq 5-20 (confirms both `"process-mode":"external"`, 80/80 `stress-repro` PASS) |
+| AC-8 | Build without `ze_bmp` holds no `bmp` provider | `git grep -n 'request bmp rib provider-query\|bmp-rib-provider-query\|bmpRIBProvider'` hits only `internal/component/bgp/plugins/bmp/` and `wire-methods.snapshot`; `internal/component/plugin/all/all_ze_bmp.go` has `//go:build ze_bgp && ze_bmp` |
+| AC-9 | Every owned census row converted; zero live `show bgp rib \| limit protocol bmp` | `git grep -n 'limit protocol bmp'` and `git grep -n 'show bgp rib'` over BMP code/docs/tests confirm 0 live senders (only negative-test assertions in `show_rib_provider_test.go` and `internal/component/lg/ribfake_test.go` `TestLGTestDoubleRefusesDeletedSpelling`) |
+| AC-10 | Provider registered from `bmp` `init()` engine-side; direct `request bmp rib provider-query` refused with `fix: show rib \| limit protocol bmp` | Read `register.go` (`init`), `cmd_show.go` (`init`), `yang/ze-bmp-cmd.yang` (`provider-query`), `TestBMPProviderDeclared`, `TestBMPCmdSchemaOwnsRIBProviderQuery`, `show-rib-bmp-provider.ci` seq 38 |
+| AC-11 | `bmpBusSends` declares `cli:request bgp rib query-routes` and no `cli:show bgp rib`; `bus-send-operation-capability.ci` Run 2 proves `show bmp`, `show bmp \| rib`, `show rib bmp` | Read `register.go` (`bmpBusSends`), `TestBMPBusSendsQueryRoutes`, `git show e78b5dc8b7 -- test/plugin/bus-send-operation-capability.ci` (seq 13-15), `show-rib-bmp-provider-forked.ci` seq 7 |
+| AC-12 | Engine-side provider answers injected BMP routes when `bgp-bmp` is not configured or running | Read `cmd_show.go` (`init`), `show_rib_provider.go` (`forwardBMPRIBProviderQuery`), `TestBMPProviderQueryForwardsToRIB`, `test/plugin/show-rib-bmp-without-bmp-plugin.ci` seq 6-11 (80/80 `stress-repro` PASS) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib bmp`, `show rib \| limit protocol bmp`, `show bmp \| rib` (in-process) | `test/plugin/show-rib-bmp-provider.ci` | Yes (read full file: real BMP TCP feeder -> `bgp-bmp` -> `bgp-rib`, SSH `ze cli` seq 4-38 covering AC-1..AC-6, AC-10, user story 1; 80/80 `stress-repro` PASS) |
+| `show rib bmp` with `bgp-bmp` not running | `test/plugin/show-rib-bmp-without-bmp-plugin.ci` | Yes (read full file: no BMP config block, confirms `bgp-bmp` absent at seq 6, external endpoint injects `203.0.113.0/24`, verifies `show rib bmp` & `show rib \| limit protocol bmp` seq 7-11; 80/80 `stress-repro` PASS) |
+| Same with `bgp-bmp` and `bgp-rib` forked (`process separate`) | `test/plugin/show-rib-bmp-provider-forked.ci` | Yes (read full file: confirms both `"process-mode":"external"` at seq 5, verifies `show rib bmp`, `show rib \| limit protocol bmp`, `show bmp \| rib`, shared keys/views, and refusal seq 6-20; 80/80 `stress-repro` PASS) |
+| Shared `show rib` keys and views on two-family BMP rows | `test/plugin/show-rib-bmp-shared-keys-views.ci` | Yes (read full file: real BMP TCP feeder with IPv4+IPv6 routes, verifies all shared keys/views and BGP-scope refusals seq 4-21; 80/80 `stress-repro` PASS) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Read `internal/component/bgp/plugins/rib/rib_inject.go` (`showProtocolPipeline`, `parseProtocolOperations`), `show_rib_protocol_pipeline_test.go` (`TestProtocolPipelineSharedLimitKeys`, `TestProtocolPipelineSharedViews`), and `show-rib-bmp-shared-keys-views.ci` (80/80 `stress-repro` PASS) |
+| A-2 | confirmed | `cmd_show_view.go` (`branchCommand`, `DispatchCommandArgs`) verified in `show-rib-bmp-provider.ci` seq 7-9 and `show-rib-bmp-provider-forked.ci` seq 7 (80/80 `stress-repro` PASS) |
+| A-3 | confirmed | `git grep -n 'limit protocol bmp'` and `git grep -n 'show bgp rib'` over tracked tree outside `plan/`, `website/changes/`, `standards/` confirm zero remaining live `show bgp rib \| limit protocol bmp` callers |
+| A-4 | confirmed | `TestInjectedRowTableNullSelectedFalse` (`internal/component/bgp/plugins/rib/show_rib_facts_test.go`) and `show-rib-bmp-provider.ci` seq 10 / `show-rib-bmp-without-bmp-plugin.ci` seq 9 confirm `"table":null` and `"selected":false` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1. Feature list (`features/bmp-delivery.md`) | Read `features/bmp-delivery.md`: `Real-path tests` lists all 4 new `show-rib-bmp-*.ci` files and `Doc review` records 2026-12-17 verification | Yes |
+| 3 & 15. CLI command & inventory (`docs/guide/command-reference.md`, `docs/guide/command-catalogue.md`) | Verified `e78b5dc8b7` hunks: `command-reference.md` (`show bmp \| peers` names `show rib bmp \| limit peer`), `command-catalogue.md` (`show bmp` and `show rib` protocol `bmp` keys/views); matches `show_rib_provider.go` and `cmd_show_view.go` | Yes |
+| 4. API/RPC (`docs/architecture/api/birdwatcher-compat.md`) | Verified `e78b5dc8b7` hunk: `routes/bmp/{name}` names `show rib \| limit protocol bmp \| limit peer <name>`, matching `internal/component/lg/handler_api.go` (`cmdRIBBMPPeer`) | Yes |
+| 5. Plugin README (`internal/component/bgp/plugins/bmp/README.md`) | Read `bmp/README.md`: overview and package list document the `bmp` provider on `show rib` and engine-side hidden RPC `request bmp rib provider-query` | Yes |
+| 6. User guide (`docs/guide/bmp.md`) | Read `docs/guide/bmp.md`: CLI Commands, Looking Glass Integration, API Endpoints, and Route Lifecycle document `ze show rib bmp`, `show rib \| limit protocol bmp`, and `ze show bmp \| rib` accurately against `show_rib_provider.go` and `cmd_show_view.go` | Yes |
+| 12. Internal architecture (`docs/architecture/cli/command-verbs.md`) | Verified protocol RIB section documents `show rib bmp` and `show rib bmp \| advertised` refusal | Yes |
+| 16 & 17. Source anchors & examples (`./bin/le-show-rib/le doc check all`, `./bin/le-show-rib/le spec citation anchors`) | `./bin/le-show-rib/le doc check all` validated 574 YANG commands (including `ze-bgp:bmp-rib-provider-query`), all source anchors clean, 3189 digest anchors resolved; `git grep -n 'show bgp rib'` over BMP docs returns 0 hits | Yes |
+| 2, 7, 8, 9, 10, 11, 13, 14. Non-applicable categories (No) | `git show --name-status e78b5dc8b7` over `internal/component/bgp/plugins/bmp/` confirms no config leaf change, no BMP wire codec change, no `pkg/plugin/` SDK change, no RFC requirement change, no new test runner/metric/route key | Yes |
