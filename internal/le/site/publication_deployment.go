@@ -61,7 +61,7 @@ func confirmPublication(ctx context.Context, paths Paths, receipt publicationRec
 	}
 	// Bind the end of confirmation too: another session may have replaced the
 	// artifact while the bounded network reads were in progress.
-	if _, err := checkPublication(ctx, paths); err != nil {
+	if _, err := checkDeployedPublication(paths); err != nil {
 		return publicationReport{}, err
 	}
 	if err := publicationCommit(ctx, paths, receipt, expected); err != nil {

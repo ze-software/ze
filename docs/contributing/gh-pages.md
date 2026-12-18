@@ -470,12 +470,17 @@ then refuses with "full-build provenance is unavailable" and the reason: the
 source HEAD moved, or the bytes under `website/` changed (the digest differs).
 When both happened, both are named. `./le site record` and
 `./le site check receipt` compare the same two facts again against the
-checkout, and refuse when either moved after the build. A partial producer
+checkout, and refuse when either moved after the build. `./le site check
+deployment` does not: once the artifact is committed, the receipt already
+names the source it came from, and the deployment proves only that the
+committed and served bytes are the recorded ones. The source checkout is shared,
+so its HEAD moves with every other session's commit, and a deployment check that
+required it to stand still refused nearly every confirmation. A partial producer
 render invalidates whole-build provenance before replacing any page. Missing,
 legacy, mixed or raced provenance requires a fresh full build instead of a
 guessed source.
 <!-- source: internal/le/site/publication.go -- publicationSourceScope, publicationBuildStart, publicationBuildFinish, publicationDirtyUnion, publicationPartial -->
-<!-- source: internal/le/site/publication_actions.go -- publicationCurrentSource -->
+<!-- source: internal/le/site/publication_actions.go -- publicationCurrentSource, checkPublication, checkDeployedPublication -->
 
 The final-byte snapshot opens each path component from its parent directory
 descriptor, with symbolic link following disabled. It checks the opened file's

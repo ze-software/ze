@@ -350,7 +350,7 @@ func TestSitePublicationPublicDotPathsAreProbed(t *testing.T) {
 // deployment action using fixed-origin API and live responses, then tests each
 // near-miss at that same entry point. No fixture contacts GitHub or the site.
 func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
-	for _, scenario := range []string{"success", "wrong-deployment", "pending", "unknown-status", "wrong-live-bytes", "deleted-still-live", "redirect", "dirty-commit", "tracked-ignored"} {
+	for _, scenario := range []string{"success", "source-moved", "wrong-deployment", "pending", "unknown-status", "wrong-live-bytes", "deleted-still-live", "redirect", "dirty-commit", "tracked-ignored"} {
 		t.Run(scenario, func(t *testing.T) {
 			paths, source := publicationFixture(t)
 			publicationRecordFixture(t, paths, source)
@@ -360,6 +360,18 @@ func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
 			if scenario != "dirty-commit" {
 				roadmapGit(t, paths.Output, "add", "-f", ".")
 				roadmapGit(t, paths.Output, "-c", "commit.gpgsign=false", "commit", "-qm", "Reviewed artifact")
+			}
+			if scenario == "source-moved" {
+				// Another session commits to the shared source checkout after
+				// the artifact is committed. The receipt check before a commit
+				// still refuses it; the deployment check must not, because the
+				// deployed bytes do not depend on where the source HEAD is now.
+				writeFixtureFile(t, filepath.Join(paths.Repository, "other-session", "after-publication.txt"), "landed\n")
+				roadmapGit(t, paths.Repository, "add", "other-session/after-publication.txt")
+				roadmapGit(t, paths.Repository, "-c", "commit.gpgsign=false", "commit", "-qm", "Landed after the build")
+				if _, err := checkPublication(t.Context(), paths); err == nil || !strings.Contains(err.Error(), "source HEAD moved") {
+					t.Fatalf("check receipt accepted a moved source HEAD: %v", err)
+				}
 			}
 			artifact := roadmapGit(t, paths.Output, "rev-parse", "HEAD")
 			previous := publicationTransport
@@ -417,7 +429,7 @@ func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
 				return publicationHTTPBytes(http.StatusOK, content), nil
 			})
 			payload, code := Answer([]string{"check", "deployment", artifact, "output", paths.Output})
-			if scenario != "success" {
+			if scenario != "success" && scenario != "source-moved" {
 				if code == 0 {
 					t.Fatalf("deployment accepted %s: %#v", scenario, payload)
 				}

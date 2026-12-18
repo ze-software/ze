@@ -121,7 +121,35 @@ func recordPublication(ctx context.Context, paths Paths, requested string) (publ
 	return receipt, nil
 }
 
+// checkPublication is `check receipt`, run before the reviewed artifact is
+// committed: the receipt, the source checkout it was built from (HEAD and the
+// website digest), and the artifact bytes must all still be what was recorded.
 func checkPublication(ctx context.Context, paths Paths) (publicationReceipt, error) {
+	receipt, err := readPublicationReceipt(paths)
+	if err != nil {
+		return receipt, err
+	}
+	if err := publicationCurrentSource(ctx, paths, receipt.Source); err != nil {
+		return receipt, err
+	}
+	return receipt, matchPublicationArtifact(paths, receipt)
+}
+
+// checkDeployedPublication is the receipt half of `check deployment`. It does
+// not compare the source checkout: the receipt already names the revision the
+// artifact was built from, and what a deployment must prove is that the
+// committed and served bytes are the recorded ones. The source checkout is
+// shared, so its HEAD moves with every other session's commit, and requiring
+// it to stand still refused every confirmation after one.
+func checkDeployedPublication(paths Paths) (publicationReceipt, error) {
+	receipt, err := readPublicationReceipt(paths)
+	if err != nil {
+		return receipt, err
+	}
+	return receipt, matchPublicationArtifact(paths, receipt)
+}
+
+func readPublicationReceipt(paths Paths) (publicationReceipt, error) {
 	var receipt publicationReceipt
 	if err := publicationRead(paths, publicationReceiptPath(paths), &receipt); err != nil {
 		return receipt, err
@@ -132,20 +160,21 @@ func checkPublication(ctx context.Context, paths Paths) (publicationReceipt, err
 	if receipt.Artifact != paths.Output {
 		return receipt, errors.New("the publication receipt names another artifact")
 	}
-	if err := publicationCurrentSource(ctx, paths, receipt.Source); err != nil {
-		return receipt, err
-	}
+	return receipt, nil
+}
+
+func matchPublicationArtifact(paths Paths, receipt publicationReceipt) error {
 	files, digest, err := publicationSnapshot(paths.Output)
 	if err != nil {
-		return receipt, err
+		return err
 	}
 	if digest != receipt.ArtifactDigest {
-		return receipt, errors.New("artifact bytes differ from the recorded review; obtain a fresh review and record")
+		return errors.New("artifact bytes differ from the recorded review; obtain a fresh review and record")
 	}
 	if !slices.Equal(files, receipt.Files) {
-		return receipt, errors.New("artifact file identities differ from the recorded review")
+		return errors.New("artifact file identities differ from the recorded review")
 	}
-	return receipt, nil
+	return nil
 }
 
 func publicationCurrentSource(ctx context.Context, paths Paths, source publicationSource) error {

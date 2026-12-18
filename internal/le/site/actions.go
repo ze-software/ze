@@ -278,7 +278,13 @@ func runCheck(arguments leaction.Arguments) (any, int) {
 		publicationRequested = true
 	}
 	if publicationRequested {
-		receipt, err := checkPublication(context.Background(), paths)
+		var receipt publicationReceipt
+		var err error
+		if arguments.Has(publicationDeploymentKeyword) {
+			receipt, err = checkDeployedPublication(paths)
+		} else {
+			receipt, err = checkPublication(context.Background(), paths)
+		}
 		if err != nil {
 			return publicationFailure(err)
 		}
