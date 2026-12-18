@@ -566,6 +566,41 @@ func TestReadForADeletedSetAppliesNothing(t *testing.T) {
 	}
 }
 
+// VALIDATES: a read that found an ASN's copy unchanged records nothing once
+// reloads dropped that copy, so the next read loads the list again.
+// METHOD: enforce AS-OLD, then reload to AS-NEW and back to AS-OLD while the
+// second read holds the AS-OLD pointer, and run the read the reloads ask for.
+// PREVENTS: a current pointer beside no list, which every later read takes for
+// an enforced copy, so the ASN rejects every prefix until the set changes.
+func TestUnchangedReadLeavesAListReloadsDroppedToTheNextRead(t *testing.T) {
+	state := newFakeConsumerState()
+	state.storeList(t, "AS-OLD", "10.0.0.0/24")
+	plug := storedPlugin(state, map[uint32]string{65001: "AS-OLD"})
+	readStored(plug)
+	if got := announceFor(plug, "65001", "10.0.0.0/24"); got != sdk.FilterAccept {
+		t.Fatalf("before the reloads: action = %v, want accept", got)
+	}
+	captured := plug.byASN[65001]
+	var once sync.Once
+	state.onGet = func(key string) {
+		if key != store.PointerKey("AS-OLD") {
+			return
+		}
+		once.Do(func() {
+			plug.configureOf(irrConfigFor("AS-NEW"))
+			plug.configureOf(irrConfigFor("AS-OLD"))
+		})
+	}
+	readStored(plug)
+	if plug.byASN[65001] == captured {
+		t.Fatal("the reloads did not run while the pointer was read, so the test cannot tell")
+	}
+	readStored(plug)
+	if got := announceFor(plug, "65001", "10.0.0.0/24"); got != sdk.FilterAccept {
+		t.Fatalf("after the read the reloads asked for: action = %v, want accept", got)
+	}
+}
+
 // VALIDATES: a reader pass and a configure share the plugin's state safely:
 // run under -race, a data race between the two fails the test. (Replaces
 // TestRefreshASNStoreFieldRace.)

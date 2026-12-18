@@ -410,8 +410,16 @@ func (plug *irrPlugin) apply(targets []readTarget, outcomes map[uint32]readOutco
 		if st == nil || st.configured != target.configured {
 			continue
 		}
-		st.attempts++
 		outcome := outcomes[target.asn]
+		// "Unchanged" speaks of the copy the target held when it was captured.
+		// Reloads that moved the ASN to another set and back since then dropped
+		// that copy, and recording its pointer would name a list the state no
+		// longer has: every later read would find the pointer current, and the
+		// ASN would reject every prefix until the set itself changed.
+		if outcome.unchanged && !target.heldBy(st) {
+			continue
+		}
+		st.attempts++
 		switch {
 		case outcome.err != nil:
 			// A stored value exists and cannot be used: keep what is enforced

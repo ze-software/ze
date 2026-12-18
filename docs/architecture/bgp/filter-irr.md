@@ -313,7 +313,12 @@ written under the same lock. The reader captures what it needs of each ASN
 under a read lock (`readTargets`), reads with no lock held, and `apply`
 re-reads `byASN[asn]` under the write lock: a state a reload replaced with
 another configured set is left alone, because the reload asked for its own
-read.
+read. So is an answer that the copy is unchanged when the state no longer holds
+the copy it was compared with: reloads to another set and back drop the list,
+and its pointer recorded alone would keep every later read from loading it.
+<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- apply -->
+<!-- source: internal/component/bgp/plugins/filter_irr/stored.go -- readTarget.heldBy -->
+<!-- test: internal/component/bgp/plugins/filter_irr/stored_test.go TestUnchangedReadLeavesAListReloadsDroppedToTheNextRead -->
 
 **The filter writes one key, its own.** It holds a read-only grant on the
 datasets, pointers, bindings and generation, and a write grant on

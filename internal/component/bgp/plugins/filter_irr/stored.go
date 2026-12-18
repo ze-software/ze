@@ -313,6 +313,11 @@ func (t readTarget) pointsTo(asSet string, pointer store.Pointer) bool {
 	return asSet == t.asSet && pointer.Server == t.pointer.Server && pointer.Digest == t.pointer.Digest
 }
 
+// heldBy reports whether st still enforces the copy captured in t.
+func (t readTarget) heldBy(st *asnState) bool {
+	return st.asSet == t.asSet && st.pointer == t.pointer
+}
+
 // writeInterest stores the sets and bare AS numbers the filter enforces, when
 // they changed, and tells the irr plugin. It reports false when the store or
 // the notice refused it.
