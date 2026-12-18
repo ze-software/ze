@@ -675,10 +675,21 @@ func plugin14ModifyLocalpref(ctx context.Context, plugin *sdk.Plugin) error {
 	return nil
 }
 
+// rpfNextHopCovers resolves the next hops of the two multicast routes
+// plugin14RPFMulticast injects. bgp-rib leaves a route whose next hop does not
+// resolve out of the Loc-RIB (RFC 4271 Section 9.1.2), where show rib rpf looks
+// it up, so without the covers the lookup answers found only on a host that has
+// an interface address covering 10.0.0.1 and 10.0.0.2.
+var rpfNextHopCovers = terminalCovers{label: "multicast RPF", device: deviceBestFixture,
+	instance: 4271, addresses: []string{addrPeerOne, addrPeerTwo}}
+
 func plugin14RPFMulticast(ctx context.Context, plugin *sdk.Plugin) error {
 	status, value, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer | limit peer peer1", plugin14EORSent)
 	if err != nil || !plugin14EORSent(status, value) {
 		return errors.New("peer1 never sent its initial-sync End-of-RIB")
+	}
+	if err := rpfNextHopCovers.install(ctx, plugin); err != nil {
+		return err
 	}
 	for _, command := range []string{
 		"request bgp rib inject 10.0.0.99 ipv4/multicast 224.0.0.0/4 nhop 10.0.0.1",

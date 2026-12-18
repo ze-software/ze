@@ -59,16 +59,23 @@ cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib" 10.
 expect=stdout:contains=OK:
 
 # 1. candidates is a word show rib does not take: the leftover-word refusal,
-#    whose fix is show rib's own pipe form, never a replacement spelling.
+#    never a replacement spelling. One word is read through the redirects of the
+#    protocol providers, and both bgp and bmp take any name as a peer. Several
+#    providers taking one word name no single fix, so the why names the line of
+#    each and the fix is the command's help (docs/architecture/api/commands.md,
+#    "Every route validates"). Two words are no key's value, so that fix is show
+#    rib's own pipe form.
 cmd=foreground:seq=4:exec=ze cli -c "show rib candidates":exit=1
 expect=stderr:contains="show rib candidates" holds the word candidates, which show rib does not take
-expect=stderr:contains=fix: show rib |
+expect=stderr:contains=show rib bgp | limit peer candidates, then show rib bmp | limit peer candidates
+expect=stderr:contains=fix: show command help "show rib"
 reject=stderr:contains=retired
 reject=stderr:contains=renamed
 reject=stdout:pattern="routes":
 
 cmd=foreground:seq=5:exec=ze cli -c "show rib candidates 10.255.0.0/24":exit=1
 expect=stderr:contains="show rib candidates 10.255.0.0/24" holds the words candidates 10.255.0.0/24, which show rib does not take
+expect=stderr:contains=fix: show rib |
 reject=stderr:contains=retired
 reject=stderr:contains=renamed
 reject=stdout:pattern="routes":

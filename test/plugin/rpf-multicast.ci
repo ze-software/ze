@@ -1,6 +1,13 @@
 # Test: RPF lookup against multicast Loc-RIB
-# VALIDATES: bgp rib rpf command performs LPM against multicast routes in Loc-RIB
+# VALIDATES: show rib rpf performs LPM against multicast routes in Loc-RIB
 # PREVENTS: RPF command not wired, LPM not working through sharded Loc-RIB
+#
+# show rib rpf is served by the system RIB, the plugin `rib`, so the
+# configuration runs it beside bgp-rib. The fixture first gives the two injected
+# next hops, 10.0.0.1 and 10.0.0.2, a route each (rpfNextHopCovers,
+# internal/test/fixture/plugin_fixture_14.go): bgp-rib keeps a route whose next
+# hop does not resolve out of the Loc-RIB (RFC 4271 Section 9.1.2), and the host
+# may have no address that covers them.
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER
@@ -41,6 +48,9 @@ stdin=ze-bgp:terminator=EOF_CONF
 bus {
 	endpoint bgp-rib {
 		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
 	}
 	endpoint rpf-multicast-test {
 		external {

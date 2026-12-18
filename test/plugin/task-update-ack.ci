@@ -18,10 +18,10 @@
 # taskId is the one thing this handler acts on.
 
 stdin=mcp:terminator=EOF_MCP
-wait-tool ze_show_bgp
+wait-tool ze_show_rib
 # Create a real task the caller owns. No `task` member in the request: the
 # server decides from the annotation (D-1).
-task-call ze_show_bgp {"action":"rib"}
+task-call ze_show_rib {"pipe":[{"name":"limit","args":["protocol","bgp"]}]}
 task-wait $LAST completed
 # Owned task, no inputResponses at all: acknowledged.
 task-update $LAST

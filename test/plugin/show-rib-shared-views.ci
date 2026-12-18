@@ -111,7 +111,25 @@ cmd=foreground:seq=9:exec=ze cli -c "show rib | histogram | json":exit=0
 expect=stdout:pattern="prefix-length": ?16
 expect=stdout:pattern="prefix-length": ?24
 reject=stdout:pattern="routes":
-# 7. | limit before a view narrows first: the selected static rows.
-cmd=foreground:seq=10:exec=ze cli -c "show rib | limit protocol static | best | json":exit=0
-expect=stdout:pattern="routes-total": ?4
-cmd=stop:seq=11:name=daemon:signal=term
+# 7. | limit before a view narrows first. The prefix text 19 keeps three rows,
+#    the hidden one among them, and | best then keeps the two selected ones:
+#    the limit alone would answer 3 rows and the view alone 4.
+cmd=foreground:seq=10:exec=ze cli -c "show rib | limit prefix 19 | best | json":exit=0
+expect=stdout:pattern="routes-total": ?2
+expect=stdout:pattern="prefixes-total": ?2
+expect=stdout:pattern="prefix": ?"198\.51\.0\.0/16"
+expect=stdout:pattern="prefix": ?"198\.51\.100\.0/24"
+reject=stdout:pattern="192\.0\.2\.0/24"
+reject=stdout:pattern="203\.0\.113\.0/24"
+# 8. | limit protocol static hands the line to the static plugin, which answers
+#    the same view over its own routes. There a row is selected when static
+#    installed it (docs/architecture/static-routes.md, "`show rib static` is
+#    answered by the static plugin"), so the route the rib import chain hid is
+#    one of the five: what the Loc-RIB made of it is bare show rib's answer.
+cmd=foreground:seq=11:exec=ze cli -c "show rib | limit protocol static | best | json":exit=0
+expect=stdout:pattern="routes-total": ?5
+expect=stdout:pattern="routes-selected": ?5
+expect=stdout:pattern="prefixes-total": ?4
+expect=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
+reject=stdout:pattern="selected": ?false
+cmd=stop:seq=12:name=daemon:signal=term

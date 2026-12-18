@@ -36,9 +36,9 @@ stdin=mcp1:terminator=EOF_MCP1
 # only dials the TCP port, and the MCP listener binds before the command
 # registry is populated. Handcrafted tools (ze_execute, ze_reference) come from
 # a static list and appear immediately, so waiting on one would not close that
-# window. ze_show_bgp is generated, and carries `ze:task-support required`.
-wait-tool ze_show_bgp
-task-call ze_show_bgp {"action":"rib"}
+# window. ze_show_rib is generated, and carries `ze:task-support required`.
+wait-tool ze_show_rib
+task-call ze_show_rib {"pipe":[{"name":"limit","args":["protocol","bgp"]}]}
 task-wait $LAST completed
 # Print the id so Bob's run can be checked against a real, live task.
 task-get $LAST
@@ -52,7 +52,7 @@ EOF_MCP1
 # refused the same way. Naming a never-minted id and asserting the refusal shape
 # is what the ordered assertions below turn into an isolation claim.
 stdin=mcp2:terminator=EOF_MCP2
-wait-tool ze_show_bgp
+wait-tool ze_show_rib
 probe tasks/get {"taskId":"never-minted"}
 EOF_MCP2
 
