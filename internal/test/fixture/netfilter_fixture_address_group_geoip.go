@@ -976,7 +976,7 @@ func parseNFTElementToken(tok string) (policygroup.AddrInterval, error) {
 
 func geoipNFTParseErr(kind, tok string, err error) error {
 	var tb textbuf.Buffer
-	tb.Str("parse nft ").Str(kind).Str(" element ").Quoted(tok).Str(": ").Err(err)
+	tb.Str("parse nftables ").Str(kind).Str(" element ").Quoted(tok).Str(": ").Err(err)
 	return errors.New(tb.String())
 }
 

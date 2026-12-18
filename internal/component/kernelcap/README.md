@@ -21,5 +21,5 @@ Owns Ze's kernel capability enrollment and probing registry: subsystems register
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Kernel capability registry (`Capability`, `MustRegister`, `Evaluate`, `Refuse`), throwaway network namespace probes (netlink, PPPoX, MPLS, SRv6, modules), AppArmor profile helpers, policy refusal rendering, and doctor checks |
+| `.` | Kernel capability registry (`Capability`, `MustRegister`, `Evaluate`, `Refuse`), throwaway network namespace probes (Linux netlink, PPPoX, MPLS, SRv6, modules), AppArmor profile helpers, policy refusal rendering, and doctor checks |
 | `loader` | Kernel module loader (`Load`) and local `ze kernel module load` command reading the configured kernel module requirements |

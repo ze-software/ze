@@ -1,6 +1,6 @@
 # Class of Service (internal/plugins/cos)
 
-Owns Ze's Class of Service (`cos`) plugin: named 802.1p VLAN QoS profile configuration (`ze-cos-conf` in `yang`), static profile installation into `internal/core/cos`, `show class-of-service` and session recovery commands, dynamic per-subscriber RADIUS/CoA VLAN QoS application (`ze_l2tp` builds), and subscriber show enrichers. Does not own low-level netlink VLAN QoS map programming (`internal/component/iface`, `internal/plugins/iface`) or the shared profile registry (`internal/core/cos`).
+Owns Ze's Class of Service (`cos`) plugin: named 802.1p VLAN QoS profile configuration (`ze-cos-conf` in `yang`), static profile installation into `internal/core/cos`, `show class-of-service` and session recovery commands, dynamic per-subscriber RADIUS/CoA VLAN QoS application (`ze_l2tp` builds), and subscriber show enrichers. Does not own low-level Linux netlink VLAN QoS map programming (`internal/component/iface`, `internal/plugins/iface`) or the shared profile registry (`internal/core/cos`).
 
 ## Primary design document (read first)
 

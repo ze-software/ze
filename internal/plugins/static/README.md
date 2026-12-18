@@ -1,6 +1,6 @@
 # Static Routes Plugin (`internal/plugins/static`)
 
-Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static routes, inserting main-table routes into the shared Loc-RIB (or via forked `routeinstall.Sink`), programming named-table routes through kernel netlink or `ze_vpp`-gated VPP backends, tracking BFD/link state, publishing redistribution events (`events`), answering `show rib static` as the `static` protocol provider of `show rib` (its `| skipped` view included), registering doctor checks, and providing YANG schemas. Does not own Loc-RIB selection (`internal/core/rib/locrib`), `sysrib` (`internal/component/sysrib`), or the named routing-table registry (`internal/plugins/routingtable`).
+Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static routes, inserting main-table routes into the shared Loc-RIB (or via forked `routeinstall.Sink`), programming named-table routes through the Linux kernel or `ze_vpp`-gated VPP backends, tracking BFD/link state, publishing redistribution events (`events`), answering `show rib static` as the `static` protocol provider of `show rib` (its `| skipped` view included), registering doctor checks, and providing YANG schemas. Does not own Loc-RIB selection (`internal/core/rib/locrib`), `sysrib` (`internal/component/sysrib`), or the named routing-table registry (`internal/plugins/routingtable`).
 
 ## Primary design document (read first)
 
@@ -19,7 +19,7 @@ Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static
 | `docs/guide/static-routes.md` | Operator static-route configuration, BFD tracking, and show output |
 | `ai/digests/fib-programming.md` | End-to-end route-to-FIB programming flow (note: `docs/architecture/static-routes.md` is authoritative for static routes) |
 | `ai/patterns/plugin.md` | Plugin registration and file layout pattern |
-| `ai/rules/platform-linux.md` | Linux-only netlink/VPP code and non-Linux stubs |
+| `ai/rules/platform-linux.md` | Linux-only rtnetlink and VPP code and non-Linux stubs |
 
 ## Packages here
 

@@ -1,6 +1,6 @@
 # Traffic Control (internal/component/traffic)
 
-Owns Ze's backend-agnostic traffic-control (QoS) data model, YANG schema, configuration parser, `Backend` and verifier registries, per-OS default backend selection, RADIUS `Filter-Id` rate parsing, 1-second qdisc/class metrics poller, and CLI/daemon `show traffic-control` commands. Does not implement Linux `tc`/netlink or VPP policer programming, which live under `internal/plugins/traffic`.
+Owns Ze's backend-agnostic traffic-control (QoS) data model, YANG schema, configuration parser, `Backend` and verifier registries, per-OS default backend selection, RADIUS `Filter-Id` rate parsing, 1-second qdisc/class metrics poller, and CLI/daemon `show traffic-control` commands. Does not implement Linux qdisc or VPP policer programming, which live under `internal/plugins/traffic`.
 
 ## Primary design document (read first)
 

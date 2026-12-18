@@ -12,7 +12,7 @@
 #           sourced group and silently weakening or holding back rules.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=address-group-nft
+option=exclusive:group=address-group-nftables
 option=timeout:value=60s
 
 cmd=foreground:seq=1:exec=le test fixture plugin/address-group-unfetched-refused $PORT2:timeout=55s

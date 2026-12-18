@@ -1,6 +1,6 @@
 # Host Hardware and Platform (`internal/component/host`)
 
-Owns read-only host hardware and runtime platform detection from sysfs, procfs, DMI, netlink, and ethtool (CPU, memory, PCI/NIC inventory, sensors, SMART status, platform classification, FD limits), cached inventory diffing, fleet inventory export, host tuning primitives, and the host trend monitor (`trend`). Does not own the host plugin lifecycle or CLI/RPC command providers (`internal/plugins/host/`, `internal/plugins/host-cmd/`) or low-level SMART device probing (`internal/core/smart/`).
+Owns read-only host hardware and runtime platform detection from sysfs, procfs, DMI, rtnetlink, and ethtool (CPU, memory, PCI/NIC inventory, sensors, SMART status, platform classification, FD limits), cached inventory diffing, fleet inventory export, host tuning primitives, and the host trend monitor (`trend`). Does not own the host plugin lifecycle or CLI/RPC command providers (`internal/plugins/host/`, `internal/plugins/host-cmd/`) or low-level SMART device probing (`internal/core/smart/`).
 
 ## Primary design document (read first)
 

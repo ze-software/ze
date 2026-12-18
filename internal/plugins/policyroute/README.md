@@ -12,12 +12,12 @@ Implements policy-based routing (`policy { route <name> }`) by lowering policies
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_policyroute`) contracts |
 | `docs/architecture/policyroute/policy-routing.md` | Detailed `ze_pr` table construction, `policy` group lowering, mark/table allocation, and `ip rule` diffing |
-| `docs/architecture/policyroute/netlink-int-field-truncation.md` | Netlink `int` field truncation boundary for `uint32` table/rule values |
+| `docs/architecture/policyroute/netlink-int-field-truncation.md` | Linux netlink `int` field truncation boundary for `uint32` table/rule values |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Multi-owner `ze_` table registration and shutdown flush rules |
 | `docs/architecture/doctor-and-health-checks.md` | Policy-routing doctor checks and diagnostic codes |
 | `docs/architecture/api/commands.md` | `show policy-route` command registration and answer shapes |
 | `docs/guide/policy-routing.md` | Operator configuration and CLI reference for policy routing |
-| `ai/rules/platform-linux.md` | Linux-only netlink rules and non-Linux stubs |
+| `ai/rules/platform-linux.md` | Linux-only rtnetlink rules and non-Linux stubs |
 
 ## Packages here
 

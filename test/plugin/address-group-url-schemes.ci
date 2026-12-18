@@ -13,7 +13,7 @@
 #           insecure downgrade to HTTP, or losing enforced prefixes on TLS errors.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=address-group-nft
+option=exclusive:group=address-group-nftables
 option=timeout:value=60s
 
 cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-schemes $PORT2:timeout=55s

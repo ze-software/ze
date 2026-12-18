@@ -112,7 +112,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `report` — Operational report bus where subsystems publish operator-visible warnings and errors.
 - `rescueauth` — Encodes and verifies installer rescue-shell credentials.
 - `resolve` — Selects the active storage backend and default configuration filename.
-- `routewatch` — Netlink kernel route-change subscriber and handler fanout.
+- `routewatch` — Linux netlink route-change subscriber and handler fanout.
 - `routingtable` — Maps routing-table names to kernel routing-table IDs.
 - `rtproto` — Linux `rtm_protocol` IDs marking Ze-owned kernel routes by producer.
 - `seedinit` — Admits the two session-seeding child invocations during init.

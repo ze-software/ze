@@ -1,6 +1,6 @@
 # Traffic Control Backends (`internal/plugins/traffic`)
 
-Implements the concrete dataplane backends for `internal/component/traffic`: Linux tc/netlink (`netlink`, registered as `"kernel"`) and `ze_vpp`-gated VPP policer/classify (`vpp`, registered as `"vpp"`). Owns qdisc/class/filter/policer lowering, original root-qdisc snapshot/restore, commit-time backend verification, kernel capability checks, and GoVPP timeout/undo handling; does not own the shared traffic-control model, YANG config schema, or `show traffic control` formatting (`internal/component/traffic/`).
+Implements the concrete dataplane backends for `internal/component/traffic`: Linux traffic control over rtnetlink (`internal/plugins/traffic/netlink`, registered as `"kernel"`) and `ze_vpp`-gated VPP policer/classify (`vpp`, registered as `"vpp"`). Owns qdisc/class/filter/policer lowering, original root-qdisc snapshot/restore, commit-time backend verification, kernel capability checks, and GoVPP timeout/undo handling; does not own the shared traffic-control model, YANG config schema, or `show traffic control` formatting (`internal/component/traffic/`).
 
 ## Primary design document (read first)
 
@@ -21,10 +21,10 @@ Implements the concrete dataplane backends for `internal/component/traffic`: Lin
 | `docs/guide/traffic-control.md` | Operator `traffic-control { }` configuration and show output reference |
 | `internal/component/traffic/README.md` | Companion component owning the backend-agnostic QoS model and `Backend` interface |
 | `ai/digests/vpp-dataplane.md` | VPP process supervision and GoVPP binary API lifecycle |
-| `ai/rules/platform-linux.md` | Linux-only netlink/VPP code, non-Linux stubs, and integration test markers |
+| `ai/rules/platform-linux.md` | Linux-only rtnetlink and VPP code, non-Linux stubs, and integration test markers |
 | `ai/rules/protocol.md` | Exact-or-reject backend rules |
 
 ## Packages here
 
-- `netlink` -- Linux tc/netlink `"kernel"` backend: qdisc/class/filter and ingress policer translation, original root-qdisc snapshot and restore, commit-time verifier, kernelcap checks, and non-Linux stub.
+- `internal/plugins/traffic/netlink` -- Linux `"kernel"` backend over rtnetlink: qdisc/class/filter and ingress policer translation, original root-qdisc snapshot and restore, commit-time verifier, kernelcap checks, and non-Linux stub.
 - `vpp` -- `ze_vpp`-gated VPP `"vpp"` backend (post-release): policer and classify-table lowering, commit-time verifier, GoVPP ops seam/timeouts, binapi blank-import anchor, and non-Linux stub.

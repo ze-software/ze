@@ -14,7 +14,7 @@
 #           shared RIR chunks needed by other country groups.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=address-group-nft
+option=exclusive:group=address-group-nftables
 option=timeout:value=90s
 
 cmd=foreground:seq=1:exec=le test fixture plugin/geoip-refresh $PORT2:timeout=85s

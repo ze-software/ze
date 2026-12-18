@@ -1056,7 +1056,7 @@ func makeBaseChainMap(chainType, hook, policy string, terms map[string]any, orde
 // writer-present enforcement, reserved _ze_dyn_ chain prefix refusal, allowed
 // and refused companion actions, and jump stack depth 16 accepted / 17 refused.
 // PREVENTS: invalid dynamic group configs, unsafe companion actions, or deep
-// helper chains reaching netlink Apply.
+// helper chains reaching the kernel Apply.
 func TestDynamicGroupValidation(t *testing.T) {
 	baseGroups := map[string]any{
 		"recent4":   dynamicGroupMap("ipv4", 60, 4096),

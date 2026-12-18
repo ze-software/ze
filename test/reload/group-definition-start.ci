@@ -19,7 +19,7 @@
 #           the root-cause diagnostic.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=policy-route-nft
+option=exclusive:group=policy-route-nftables
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.

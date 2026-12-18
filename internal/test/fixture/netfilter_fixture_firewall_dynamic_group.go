@@ -482,7 +482,7 @@ func verifyDynMultiChainLearning(ctx context.Context, l *dynUDPListeners) error 
 	return nil
 }
 
-// dynSetContainsIP reports whether nft `list set` output contains ip as an exact token,
+// dynSetContainsIP reports whether `nft list set` output contains ip as an exact token,
 // preventing prefix collisions such as "127.0.0.2" matching "127.0.0.20".
 func dynSetContainsIP(nftOut, ip string) bool {
 	tokens := strings.FieldsFunc(nftOut, func(r rune) bool {

@@ -1,4 +1,4 @@
-// Design: docs/architecture/iface/management.md -- interface tunnel restart and netlink ip helpers
+// Design: docs/architecture/iface/management.md -- interface tunnel restart and Linux ip helpers
 
 package fixture
 

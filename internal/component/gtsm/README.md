@@ -16,7 +16,7 @@ Owns the Linux kernel state required for RFC 5082 Generalized TTL Security Mecha
 | `docs/architecture/doctor-and-health-checks.md` | Post-config doctor check registration and diagnostic code metadata |
 | `ai/patterns/registration.md` | Doctor check and data-plane feature registration patterns |
 | `ai/rules/rfc-compliance.md` | RFC compliance, comment quoting, and discrimination rules |
-| `ai/rules/platform-linux.md` | Linux-only netlink code and integration test markers |
+| `ai/rules/platform-linux.md` | Linux-only code over netlink and integration test markers |
 
 ## Packages here
 

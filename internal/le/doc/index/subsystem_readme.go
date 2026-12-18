@@ -820,7 +820,7 @@ func pathExists(root, rel string) bool {
 }
 
 // listSubsystemGoSubpackages returns sorted sub-package paths relative to
-// subsystemDir (such as "nft" or "nft/sub") that hold at least one non-test
+// subsystemDir (such as "vpp" or "vpp/sub") that hold at least one non-test
 // .go file, skipping ignored directories and nested required subsystem roots.
 func listSubsystemGoSubpackages(root, subsystemDir string) ([]string, error) {
 	base := filepath.Join(root, filepath.FromSlash(subsystemDir))

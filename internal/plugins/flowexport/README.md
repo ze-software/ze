@@ -1,6 +1,6 @@
 # Flow Export Plugin (`internal/plugins/flowexport`)
 
-Owns Ze's flow and interface-counter export plugin (`flowexport`): collector configuration and UDP sending, Linux conntrack delta reading, `tc`/`psample` packet sampling, BGP prefix enrichment, the bounded recent-flow ring for DDoS characterization, wire encoders for IPFIX, NetFlow v9, and sFlow v5, `show flow` handlers, health/metrics/doctor checks, and config YANG. Does not own the `show flow` command YANG schema (`internal/plugins/flowexport-cmd/`) or the shared observation feed (`internal/core/observation/`).
+Owns Ze's flow and interface-counter export plugin (`flowexport`): collector configuration and UDP sending, Linux conntrack delta reading, Linux `psample` packet sampling, BGP prefix enrichment, the bounded recent-flow ring for DDoS characterization, wire encoders for IPFIX, NetFlow v9, and sFlow v5, `show flow` handlers, health/metrics/doctor checks, and config YANG. Does not own the `show flow` command YANG schema (`internal/plugins/flowexport-cmd/`) or the shared observation feed (`internal/core/observation/`).
 
 ## Primary design document (read first)
 
@@ -30,6 +30,6 @@ Owns Ze's flow and interface-counter export plugin (`flowexport`): collector con
 - `enrich` -- Radix-tree longest-prefix-match BGP enricher annotating flows with AS, next-hop, and local-pref metadata.
 - `ipfix` -- IPFIX (RFC 7011/7012) template, counter, and flow-record wire encoder and adapter registration.
 - `netflow9` -- NetFlow v9 template, counter, and flow-record wire encoder and adapter registration.
-- `sampling` -- Linux `tc` sample action and `psample` generic netlink packet sampler with kernelcap/doctor checks.
+- `sampling` -- Linux tc sample action and `psample` generic netlink packet sampler with kernelcap/doctor checks.
 - `sflow` -- sFlow v5 agent address resolution, interface counter and flow-sample wire encoder, and adapter registration.
 - `yang` -- Embedded compiled YANG configuration schema (`ze-flowexport-conf.yang`).

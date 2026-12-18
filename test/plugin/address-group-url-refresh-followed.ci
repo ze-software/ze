@@ -11,7 +11,7 @@
 #           works only in-process, or leaves replaced prefixes behind in nftables.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=address-group-nft
+option=exclusive:group=address-group-nftables
 option=timeout:value=90s
 
 cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-refresh-followed $PORT2:timeout=85s

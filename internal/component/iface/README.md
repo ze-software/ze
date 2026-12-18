@@ -1,6 +1,6 @@
 # Interfaces (`internal/component/iface`)
 
-Owns Ze's backend-agnostic interface management engine: YANG configuration parsing and validation, logical-to-kernel interface name resolution, plugin-owned address registry, neighbor and link state, netlink event streaming, offload and VLAN QoS map configuration, offline `ze iface` CLI commands, and daemon interface RPC handlers. Does not own the Linux netlink or VPP dataplane backend implementations (`internal/plugins/iface/`).
+Owns Ze's backend-agnostic interface management engine: YANG configuration parsing and validation, logical-to-kernel interface name resolution, plugin-owned address registry, neighbor and link state, rtnetlink event streaming, offload and VLAN QoS map configuration, offline `ze iface` CLI commands, and daemon interface RPC handlers. Does not own the Linux netlink or VPP dataplane backend implementations (`internal/plugins/iface/`).
 
 ## Primary design document (read first)
 

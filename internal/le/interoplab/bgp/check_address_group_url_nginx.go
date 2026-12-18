@@ -67,8 +67,8 @@ var (
 //     and kernel nft sets remain v1.
 //  3. Replacing drop.txt with drop-v2.txt (different size and bumped mtime) and
 //     running `update policy address-group drop-list` earns a 200 with new
-//     validators from nginx; `last-outcome` becomes `updated` and kernel nft
-//     sets transition to exact v2 prefixes with zero v1 prefixes remaining.
+//     validators from nginx; `last-outcome` becomes `updated` and the
+//     kernel nft sets transition to exact v2 prefixes with zero v1 prefixes remaining.
 func checkAddressGroupURLNginx(ctx context.Context, check *interoplab.CheckContext) error {
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, scenarioAddressGroupURLNginx, assertion, cause)

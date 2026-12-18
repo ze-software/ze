@@ -17,7 +17,7 @@
 #           sources at prerouting.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=policy-route-nft
+option=exclusive:group=policy-route-nftables
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
@@ -118,7 +118,7 @@ structure)
 		END { if (!ok) { print "FAIL: missing anonymous IPv4 set for mixed-noc-plus-host" > "/dev/stderr"; exit 1 } }
 	'
 	# mixed-noc-plus-host_v6: single IPv6 compare (no anonymous set braces).
-	# nft 1.1.1 may render a masked IPv6 prefix either cooked (`ip6 saddr 2001:db8:100::/48`)
+	# nftables 1.1.1 may render a masked IPv6 prefix either cooked (`ip6 saddr 2001:db8:100::/48`)
 	# or raw (`meta nfproto ipv6 @nh,64,128 & ... == 0x20010db80100...`).
 	printf '%s\n' "$out" | awk '
 		/iifname "eth0"/ && (/ip6 saddr 2001:db8:100::\/48/ || (/meta nfproto ipv6/ && /0x20010db80100/)) && !/ip6 saddr \{/ && /meta mark set/ { ok = 1 }

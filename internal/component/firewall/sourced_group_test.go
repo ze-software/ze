@@ -539,7 +539,7 @@ func TestFirewallFollowsNotice(t *testing.T) {
 	assert.NotEmpty(t, set6.Elements, "IPv6 set now holds 2001:db8:feed::/48")
 
 	// Backoff retry: inject one transient Apply failure; worker retries and succeeds without another notice!
-	backend.setFailNext(errors.New("transient netlink busy"))
+	backend.setFailNext(errors.New("transient kernel busy"))
 	store.putDataset(t, "feed1", id1, 4, []netip.Prefix{mustTestPrefix("203.0.113.0/24")}, nil)
 	reader.onNotice(encodeNotice(t, "feed1", 4))
 
@@ -920,7 +920,7 @@ func TestFirewallClearBarrier(t *testing.T) {
 	store.putRemoved(t, "clearme", id, 2)
 
 	// Failure path: ApplyAll fails -> clear-barrier MUST return error!
-	backend.setFailNext(errors.New("nft commit failed"))
+	backend.setFailNext(errors.New("nftables commit failed"))
 	status, _, err := handleFirewallPluginCommand(context.Background(), reader, cmdClearBarrier, []string{"group", "clearme", "generation", "2"})
 	require.Error(t, err)
 	assert.Equal(t, pluginCmdStatusError, status)

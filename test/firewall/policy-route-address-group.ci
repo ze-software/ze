@@ -15,10 +15,10 @@
 # with real IPv4 and IPv6 packets.
 # VALIDATES: spec-address-group-consumers-1-forwarding AC-10.
 # PREVENTS: missing group sets in `ze_pr`, dropped IPv6 twin terms or IPv6
-#           `ip rule` entries, or fwmarks that do not match between nft and ip rule.
+#           `ip rule` entries, or fwmarks that do not match between nftables and ip rule.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=policy-route-nft
+option=exclusive:group=policy-route-nftables
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.

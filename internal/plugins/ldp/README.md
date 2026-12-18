@@ -1,6 +1,6 @@
 # LDP Plugin (internal/plugins/ldp)
 
-Implements the Label Distribution Protocol (RFC 5036) in downstream unsolicited mode for MPLS label-switching routers. Owns UDP Hello discovery, TCP session FSM, Label Information Base (LIB), wire codec, remote FEC-to-label binding publication, MPLS transit label event emission, doctor checks, and `show ldp` handlers; does not program netlink or VPP MPLS tables directly (`fib-kernel` and `fib-vpp` consume `(mpls-fib, entry)` events).
+Implements the Label Distribution Protocol (RFC 5036) in downstream unsolicited mode for MPLS label-switching routers. Owns UDP Hello discovery, TCP session FSM, Label Information Base (LIB), wire codec, remote FEC-to-label binding publication, MPLS transit label event emission, doctor checks, and `show ldp` handlers; does not program kernel or VPP MPLS tables directly (`fib-kernel` and `fib-vpp` consume `(mpls-fib, entry)` events).
 
 ## Primary design document (read first)
 

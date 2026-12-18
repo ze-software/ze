@@ -1,6 +1,6 @@
 # BGP Healthcheck Plugin (`internal/component/bgp/plugins/healthcheck`)
 
-Owns the `bgp-healthcheck` plugin: shell-command probe execution, rise/fall health state machine, optional loopback IP setup via `iface`, lifecycle hooks, and BGP route control dispatched to `bgp-watchdog` with per-state MED overrides. Does not own watchdog route pool storage or BGP announcement dispatch (`internal/component/bgp/plugins/watchdog/`) or interface netlink programming (`internal/component/iface/`).
+Owns the `bgp-healthcheck` plugin: shell-command probe execution, rise/fall health state machine, optional loopback IP setup via `iface`, lifecycle hooks, and BGP route control dispatched to `bgp-watchdog` with per-state MED overrides. Does not own watchdog route pool storage or BGP announcement dispatch (`internal/component/bgp/plugins/watchdog/`) or interface address programming (`internal/component/iface/`).
 
 ## Primary design document (read first)
 

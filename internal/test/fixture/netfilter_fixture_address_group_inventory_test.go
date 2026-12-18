@@ -98,7 +98,7 @@ func TestAddressGroupTableInventoryRefusesUnknown(t *testing.T) {
 // becoming the successful table removal both observers wait for.
 //
 // VALIDATES: canceled context produces an error and false absence verdict.
-// PREVENTS: a failed nft invocation passing the kernel table removal barrier.
+// PREVENTS: a failed nft command passing the kernel table removal barrier.
 func TestAddressGroupTableAbsenceRefusesCanceledQuery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

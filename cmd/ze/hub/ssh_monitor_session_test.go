@@ -114,14 +114,14 @@ func TestInteractiveMonitorBGPRunsTheBGPMonitorHandler(t *testing.T) {
 }
 
 // TestInteractiveMonitorNetlinkRunsTheNetlinkHandler asks whether `monitor
-// system netlink`, typed in an interactive session, is judged by the netlink
+// system netlink`, typed in an interactive session, is judged by the kernel
 // monitor's own grammar and runs the netlink monitor's handler, rather than
 // starting the event-bus monitor.
 //
 // Method: the real interactive monitor factory with the netlink monitor
 // linked. A group word outside the declared choice is refused by the factory
 // before any session starts. A valid line starts a session that registers no
-// event-bus client; on a system without netlink, the netlink handler's own
+// event-bus client; on a system other than Linux, the kernel monitor handler's own
 // answer ends the session.
 //
 // Red before: the factory read no command at all, so the refused word started
@@ -132,10 +132,10 @@ func TestInteractiveMonitorNetlinkRunsTheNetlinkHandler(t *testing.T) {
 	factory := sshMonitorSessionFactory(server, server.Dispatcher())("alice", "192.0.2.25:1234", &lineRecordingPolicy{})
 
 	refusedSession, err := factory(t.Context(), "monitor system netlink bogus")
-	require.Error(t, err, "a group word outside the netlink choice started a session")
+	require.Error(t, err, "a group word outside the command choice started a session")
 	assert.Nil(t, refusedSession)
 	_, isOperator := errors.AsType[*opererr.Error](err)
-	assert.True(t, isOperator, "the refusal is not the netlink grammar's operator error: %v", err)
+	assert.True(t, isOperator, "the refusal is not the command grammar's operator error: %v", err)
 	assert.Zero(t, server.Monitors().Count(), "a refused line registered an event-bus client")
 
 	session, err := factory(t.Context(), "monitor system netlink link")
@@ -143,8 +143,8 @@ func TestInteractiveMonitorNetlinkRunsTheNetlinkHandler(t *testing.T) {
 	t.Cleanup(session.Cancel)
 	assert.Zero(t, server.Monitors().Count(), "`monitor system netlink` registered an event-bus client")
 
-	// On Linux the netlink handler subscribes and waits for kernel events,
-	// which this test cannot cause; elsewhere it answers that netlink is not
+	// On Linux the kernel monitor handler subscribes and waits for kernel events,
+	// which this test cannot cause; elsewhere it answers that the kernel monitor is not
 	// available, and that answer is the session's last line.
 	if runtime.GOOS == "linux" {
 		return
@@ -154,7 +154,7 @@ func TestInteractiveMonitorNetlinkRunsTheNetlinkHandler(t *testing.T) {
 		last = line
 	}
 	assert.Equal(t, "error: not available on this platform", last,
-		"the session did not end with the netlink handler's own answer")
+		"the session did not end with the kernel monitor handler's own answer")
 }
 
 // installMonitorProfiles installs a live AAA bundle over a local

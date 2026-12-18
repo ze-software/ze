@@ -105,7 +105,7 @@ printf '%s\n' "$out"
 
 case "$phase" in
 phase1)
-	# Single masked prefix 10.0.0.0/8 may render cooked or raw on nft 1.1.1.
+	# Single masked prefix 10.0.0.0/8 may render cooked or raw on nftables 1.1.1.
 	if ! printf '%s\n' "$out" | grep -Eq "10\.0\.0\.0/8|0xff000000 == 0x0a000000"; then
 		echo "FAIL phase1: missing 10.0.0.0/8 drop match" >&2
 		exit 1

@@ -11,7 +11,7 @@
 #           firewall lowering that fails to populate both IPv4 and IPv6 sets.
 
 option=needs-linux:caps=net-admin
-option=exclusive:group=address-group-nft
+option=exclusive:group=address-group-nftables
 option=timeout:value=45s
 
 cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-update $PORT2:timeout=40s

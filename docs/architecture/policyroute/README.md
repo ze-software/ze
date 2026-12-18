@@ -6,5 +6,5 @@ Design notes for policy-based routing with nftables marking, `ip rule` tables, a
 
 | Document | Summary |
 |----------|---------|
-| [netlink-int-field-truncation.md](netlink-int-field-truncation.md) | Vendored netlink `int` field truncation of `uint32` config on 32-bit builds |
+| [netlink-int-field-truncation.md](netlink-int-field-truncation.md) | Vendored Linux netlink `int` field truncation of `uint32` config on 32-bit builds |
 | [policy-routing.md](policy-routing.md) | Traffic steering with nftables packet marks and `ip rule` table selection |
