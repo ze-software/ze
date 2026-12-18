@@ -121,11 +121,7 @@ func publicationProbe(ctx context.Context, receipt publicationReceipt, expected 
 		if !served {
 			continue
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
-		if err != nil {
-			return probed, err
-		}
-		response, err := client.Do(request)
+		response, err := publicationGet(ctx, client, address)
 		if err != nil {
 			return probed, fmt.Errorf("check deleted live path %s: %w", name, err)
 		}
@@ -175,12 +171,7 @@ func publicationAddress(name, expected string) (address string, served bool, err
 }
 
 func publicationProbeFile(ctx context.Context, client *http.Client, address string, file publicationFile) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Accept-Encoding", "identity")
-	response, err := client.Do(request)
+	response, err := publicationGet(ctx, client, address)
 	if err != nil {
 		return fmt.Errorf("read live path %s: %w", file.Path, err)
 	}
@@ -200,4 +191,56 @@ func publicationProbeFile(ctx context.Context, client *http.Client, address stri
 		return fmt.Errorf("live path %s differs from the reviewed bytes", file.Path)
 	}
 	return nil
+}
+
+// publicationAttempts and publicationRetryDelay bound the retry of an answer a
+// busy Pages origin gives under the probe burst. Every probe carries the
+// ze-publication query, so none is served from the CDN cache, and a large
+// republish drew HTTP 503 on pages that answered 200 with the reviewed bytes a
+// moment later. A retried answer is never accepted: only the final one is
+// judged, by the same rules.
+const publicationAttempts = 4
+
+var publicationRetryDelay = time.Second
+
+// publicationGet sends one probe, retrying 429, 502, 503 and 504 with a
+// doubling delay inside the confirmation deadline.
+func publicationGet(ctx context.Context, client *http.Client, address string) (*http.Response, error) {
+	delay := publicationRetryDelay
+	for attempt := 1; ; attempt++ {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+		if err != nil {
+			return nil, err
+		}
+		request.Header.Set("Accept-Encoding", "identity")
+		response, err := client.Do(request)
+		if err != nil {
+			return nil, err
+		}
+		if !publicationTransient(response.StatusCode) {
+			return response, nil
+		}
+		if attempt == publicationAttempts {
+			return response, nil
+		}
+		if err := response.Body.Close(); err != nil {
+			return nil, err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		delay *= 2
+	}
+}
+
+func publicationTransient(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }

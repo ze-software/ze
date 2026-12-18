@@ -522,11 +522,14 @@ It requires the exact artifact SHA, `gh-pages` ref, successful status and
 `https://ze-software.net/` origin, then checks the homepage and changed public
 routes/assets against the reviewed file hashes. Deleted public files must
 answer 404 or 410. Probes use fixed origins, no redirects, byte limits and a
-deadline. A failed or incomplete probe is not confirmation. The commands do
+deadline. Every probe bypasses the CDN cache, so a large republish draws
+HTTP 503 from a busy Pages origin: a 429, 502, 503 or 504 answer is retried up to
+four times with a doubling delay from one second, and only the last answer is
+judged. A failed or incomplete probe is not confirmation. The commands do
 not generate the website in CI, start a review server, send messages or perform
 an automatic recovery. Recovery uses a new normal commit of an approved prior
 artifact.
-<!-- source: internal/le/site/publication_deployment.go -- confirmPublication, publicationProbe, publicationProbeFile -->
+<!-- source: internal/le/site/publication_deployment.go -- confirmPublication, publicationProbe, publicationProbeFile, publicationGet, publicationTransient -->
 
 Before it builds, `./le site build` warns on stderr, and lists under
 `stale-supported` in its report, every feature held at Supported whose recorded

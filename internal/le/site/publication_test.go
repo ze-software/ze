@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -350,7 +351,7 @@ func TestSitePublicationPublicDotPathsAreProbed(t *testing.T) {
 // deployment action using fixed-origin API and live responses, then tests each
 // near-miss at that same entry point. No fixture contacts GitHub or the site.
 func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
-	for _, scenario := range []string{"success", "source-moved", "wrong-deployment", "pending", "unknown-status", "wrong-live-bytes", "deleted-still-live", "redirect", "dirty-commit", "tracked-ignored"} {
+	for _, scenario := range []string{"success", "source-moved", "transient-503", "persistent-503", "wrong-deployment", "pending", "unknown-status", "wrong-live-bytes", "deleted-still-live", "redirect", "dirty-commit", "tracked-ignored"} {
 		t.Run(scenario, func(t *testing.T) {
 			paths, source := publicationFixture(t)
 			publicationRecordFixture(t, paths, source)
@@ -376,7 +377,11 @@ func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
 			artifact := roadmapGit(t, paths.Output, "rev-parse", "HEAD")
 			previous := publicationTransport
 			t.Cleanup(func() { publicationTransport = previous })
+			previousDelay := publicationRetryDelay
+			t.Cleanup(func() { publicationRetryDelay = previousDelay })
+			publicationRetryDelay = time.Millisecond
 			var live int
+			busy := map[string]bool{}
 			publicationTransport = publicationRoundTrip(func(request *http.Request) (*http.Response, error) {
 				if request.URL.Host == "api.github.com" {
 					switch request.URL.Path {
@@ -402,6 +407,12 @@ func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
 				}
 				if request.URL.Host != "ze-software.net" {
 					t.Fatalf("probe escaped fixed origins: %s", request.URL)
+				}
+				// A busy Pages origin answers 503 under the probe burst: once
+				// per path is retried to the real bytes, always is refused.
+				if scenario == "persistent-503" || (scenario == "transient-503" && !busy[request.URL.Path]) {
+					busy[request.URL.Path] = true
+					return publicationHTTPBytes(http.StatusServiceUnavailable, nil), nil
 				}
 				live++
 				if scenario == "redirect" {
@@ -429,7 +440,7 @@ func TestSitePublicationChecksReviewedBytesAndDeployment(t *testing.T) {
 				return publicationHTTPBytes(http.StatusOK, content), nil
 			})
 			payload, code := Answer([]string{"check", "deployment", artifact, "output", paths.Output})
-			if scenario != "success" && scenario != "source-moved" {
+			if scenario != "success" && scenario != "source-moved" && scenario != "transient-503" {
 				if code == 0 {
 					t.Fatalf("deployment accepted %s: %#v", scenario, payload)
 				}
