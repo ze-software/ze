@@ -74,6 +74,7 @@ func Of(protocol string) (uint8, bool) {
 // first Set. Each value is the YANG default of the leaf it stands in for, and
 // internal/component/sysrib/distance_bootstrap_test.go compares the two, so
 // this one copy cannot drift from the declaration in silence.
+// enumeration: exempt (these are the protocol leaves of rib distance, held to the model by internal/component/sysrib:TestBootstrapDistancesMatchTheDeclaration, not plugin names).
 var bootstrap = map[string]uint8{
 	"connected": 5,
 	"static":    10,

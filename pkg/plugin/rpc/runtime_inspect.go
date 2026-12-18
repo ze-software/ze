@@ -22,6 +22,8 @@ const (
 	RuntimeInspectRuntimeStats = "runtime-stats"
 )
 
+// enumeration: yang ze-cli-show-cmd/show/system/profile/type
+//
 // Profile types admitted when RuntimeInspectInput.Kind is RuntimeInspectProfile.
 const (
 	RuntimeInspectProfileCPU       = "cpu"

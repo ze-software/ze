@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -32,25 +33,25 @@ func formatMonitorLine(raw string) string {
 	}
 
 	switch ev.BGP.Message.Type {
-	case "update":
+	case bgpevents.EventUpdate:
 		return formatUpdate(dir, peer, asn, ev)
-	case "state":
+	case bgpevents.EventState:
 		return formatState(peer, asn, ev)
-	case "keepalive":
+	case bgpevents.EventKeepalive:
 		var tb textbuf.Buffer
 		return tb.Str(dir).Str(" KALIVE ").Str(peer).Byte(' ').Str(asn).String()
-	case "eor":
+	case bgpevents.EventEOR:
 		fam := ev.BGP.EOR.Family
 		var tb textbuf.Buffer
 		return tb.Str("---- EOR    ").Str(peer).Byte(' ').Str(asn).Byte(' ').Str(fam).String()
-	case "open":
+	case bgpevents.EventOpen:
 		return formatOpen(dir, peer, asn, ev)
-	case "notification":
+	case bgpevents.EventNotification:
 		return formatNotification(dir, peer, asn, ev)
-	case "refresh":
+	case bgpevents.EventRefresh:
 		var tb textbuf.Buffer
 		return tb.Str(dir).Str(" RFRSH  ").Str(peer).Byte(' ').Str(asn).String()
-	case "negotiated":
+	case bgpevents.EventNegotiated:
 		var tb textbuf.Buffer
 		return tb.Str("---- NEGOT  ").Str(peer).Byte(' ').Str(asn).String()
 	}

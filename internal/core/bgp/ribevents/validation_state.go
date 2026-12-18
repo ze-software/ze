@@ -34,6 +34,7 @@ const (
 )
 
 // Wire vocabulary words for EligibilityAnswer.States.
+// enumeration: gated by internal/component/bgp/config:TestRouteValidationWordsMatchTheYANGModel.
 const (
 	ValidationStateWordValid        = "valid"
 	ValidationStateWordInvalid      = "invalid"

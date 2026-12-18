@@ -14,6 +14,7 @@ import "fmt"
 // Shared wire-level string constants. Reused across enum String() methods
 // so a single token produces a single interned literal and a single source
 // of truth defines the on-wire spellings.
+// enumeration: exempt (these are spellings several RPC enums share; received and sent are message directions and both is a filter direction, so no one vocabulary holds all three).
 const (
 	wireAccept      = "accept"
 	wireReject      = "reject"
@@ -350,6 +351,7 @@ func (e *CapEncoding) UnmarshalText(data []byte) error {
 	return nil
 }
 
+// enumeration: exempt (these are the wire spellings of session states and event kinds; show bgp decode's type leaf lists the four message formats that command decodes).
 const (
 	wireUp                 = "up"
 	wireDown               = "down"

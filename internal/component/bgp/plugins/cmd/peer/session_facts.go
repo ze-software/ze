@@ -943,6 +943,7 @@ func addPathDirsMap(dirs []plugin.PeerAddPathDirections) map[string]any {
 }
 
 func sessionMessageDirMap(open, notification, keepalive, update, refresh uint64) map[string]any {
+	// enumeration: exempt (these are the JSON keys of the message counters, one per counted type plus the total; show bgp decode's type leaf lists what that command decodes)
 	return map[string]any{
 		"open":         open,
 		"notification": notification,

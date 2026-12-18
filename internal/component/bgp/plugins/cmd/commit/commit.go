@@ -124,6 +124,8 @@ func init() {
 	)
 }
 
+// enumeration: yang ze-cli-commit-cmd/request/commit/action
+//
 // Commit action constants.
 const (
 	actionEnd      = "end"

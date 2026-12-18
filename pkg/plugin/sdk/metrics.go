@@ -356,6 +356,7 @@ func metricsPublishChunks(in *rpc.MetricsPublishInput, chunks [][3]int) ([][3]in
 		}
 		sizes = append(sizes, len(encoded))
 	}
+	// enumeration: exempt (these are the JSON field names of MetricsPublishInput, measured to split one snapshot, not CLI verbs)
 	fields := [3]string{"declare", "delete", "update"}
 	var chunk [3]int
 	size, at := 2, 0 // The enclosing object.

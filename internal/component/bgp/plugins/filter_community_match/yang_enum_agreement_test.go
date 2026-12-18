@@ -103,3 +103,28 @@ func TestCommunityKindNamesMatchTheYANGModel(t *testing.T) {
 
 	require.Equal(t, declared, named)
 }
+
+// TestCommunityTypeParserMatchesTheYANGModel proves parseCommunityType takes
+// every value of the `community-match/entry/type` enumeration, gives each the
+// kind that spells it, reaches every kind, and refuses a word outside them.
+//
+// PREVENTS: a community type added to the model that the plugin refuses at
+// commit, or one read as another kind, so the list matches the wrong attribute.
+func TestCommunityTypeParserMatchesTheYANGModel(t *testing.T) {
+	declared := yangEnumValues(t, "ze-policy-conf", "policy", "community-match", "entry", "type")
+
+	reached := map[communityType]bool{}
+	for _, value := range declared {
+		kind, err := parseCommunityType("list", "65000:1", value)
+		require.NoError(t, err, "the model declares type %q and parseCommunityType refuses it", value)
+		require.Equal(t, value, kind.String())
+		reached[kind] = true
+	}
+
+	for _, kind := range []communityType{communityStandard, communityLarge, communityExtended} {
+		require.True(t, reached[kind], "no value the model declares reaches the %s kind", kind)
+	}
+
+	_, err := parseCommunityType("list", "65000:1", "undeclared")
+	require.Error(t, err)
+}

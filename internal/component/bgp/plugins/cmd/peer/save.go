@@ -42,6 +42,7 @@ const (
 // because ONE path is walked by four functions here, and a typo in one of them
 // is silent in both directions: SetValue CREATES the path it is given, so a
 // misspelled level writes a peer into a container the loader never reads.
+// enumeration: exempt (these are nodes of the bgp config tree, declared in ze-bgp-conf; bgp and rib are also plugin names by coincidence).
 const (
 	configRootBGP         = "bgp"
 	configListPeer        = "peer"

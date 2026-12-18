@@ -40,6 +40,7 @@ var (
 // ze-hub-conf.yang offers the same words, and internal/component/config holds
 // the two together in TestLogSyslogFacilityLeafMatchesSlogutil, because this
 // package sits under the model and cannot read it (ai/rules/principles.md).
+// enumeration: gated by internal/component/config:TestLogSyslogFacilityLeafMatchesSlogutil.
 var syslogFacilities = map[string]syslog.Priority{
 	"kern":     syslog.LOG_KERN,
 	"user":     syslog.LOG_USER,

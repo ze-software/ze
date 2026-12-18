@@ -28,6 +28,8 @@ var (
 	errMessageNameInvalid          = errors.New("message name must be namespace:name with no control characters")
 )
 
+// enumeration: yang ze-cli-subscribe-cmd/request/subscribe/direction
+//
 // Direction constants for event filtering.
 const (
 	DirectionReceived = "received"

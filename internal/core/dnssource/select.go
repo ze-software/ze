@@ -28,6 +28,9 @@ import (
 // own origin and its records appear inside ClassReceived.
 type Class string
 
+// enumeration: yang ze-system-conf/system/dns-source/source
+//
+// The classes an operator writes in a dns-source list.
 const (
 	// ClassReceived is every unexpired learned record, ordered by
 	// ReceivedAddresses.

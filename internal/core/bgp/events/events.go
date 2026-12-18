@@ -8,6 +8,7 @@ package events
 const Namespace = "bgp"
 
 // BGP event types.
+// enumeration: exempt (this block declares the BGP event names; show bgp decode's type leaf lists the four message formats that command decodes).
 const (
 	EventUpdate             = "update"
 	EventUpdateFiltered     = "update-filtered"       // RFC 7947 Section 2.1: route-server client UPDATE denied on ingress, retained in Adj-RIB-In

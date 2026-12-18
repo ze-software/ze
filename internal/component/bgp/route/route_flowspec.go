@@ -228,6 +228,7 @@ func ParseFlowSpecArgs(args []string) (bgptypes.FlowSpecRoute, error) {
 
 // parseProtocol parses a protocol name or number.
 func parseProtocol(s string) (uint8, error) {
+	// enumeration: exempt (these are the protocol names FlowSpec route text accepts, with their IANA numbers; the firewall trace leaf describes a synthetic packet)
 	switch strings.ToLower(s) {
 	case "icmp":
 		return 1, nil

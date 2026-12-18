@@ -71,6 +71,7 @@ func KeywordComponentType(keyword string) (FlowComponentType, bool) {
 // package. Three copies of this table used to exist and they had already
 // diverged, so a name one path accepted another path did not.
 // IANA Protocol Numbers: https://www.iana.org/assignments/protocol-numbers
+// enumeration: exempt (these are IANA protocol numbers for the FlowSpec IP Protocol component; the firewall trace leaf describes a synthetic packet).
 var ProtocolNameToNumber = map[string]uint8{
 	"icmp":   1,
 	"igmp":   2,

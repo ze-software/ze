@@ -42,6 +42,7 @@ const (
 
 // Core show rib row keys written beside routeKeyPrefix, routeKeyFamily, and
 // routeKeyNextHop (internal/core/rib/ribrows/row.go).
+// enumeration: exempt (these are the JSON keys and fixed values of a show rib row; interface is a row key and bgp the row's protocol, not plugin names).
 const (
 	rowKeyProtocol     = "protocol"
 	rowKeySelected     = "selected"

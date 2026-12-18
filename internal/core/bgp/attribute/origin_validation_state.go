@@ -39,6 +39,7 @@ const (
 
 // String returns the canonical text form of a valid origin validation state.
 func (s OriginValidationState) String() string {
+	// enumeration: gated by internal/component/bgp/config:TestOriginValidationStateNamesMatchTheYANGModel
 	switch s {
 	case OriginValidationValid:
 		return "valid"
@@ -352,6 +353,7 @@ func SanitizeOriginValidationStateAttr(attrValue []byte, isEBGP, acceptFromEBGP 
 }
 
 func parseOriginValidationState(value string) (ExtendedCommunity, error) {
+	// enumeration: gated by internal/component/bgp/config:TestOriginValidationStateNamesMatchTheYANGModel
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "valid", "0":
 		return NewOriginValidationStateExtCommunity(OriginValidationValid)

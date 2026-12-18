@@ -34,6 +34,7 @@ import (
 	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 )
 
 // testModules names the modules this file's model is built from: the closure of
@@ -136,4 +137,64 @@ func TestASNotationTokensMatchTheYANGModel(t *testing.T) {
 	slices.Sort(named)
 
 	require.Equal(t, declared, named)
+}
+
+// TestOriginValidationStateNamesMatchTheYANGModel proves the attribute
+// package's origin validation states spell the values of the
+// `rpki-validation-state` condition, and that the extended community keyword
+// reads each declared value as the state it names.
+//
+// The test lives here for the reason the origin test gives.
+//
+// PREVENTS: a state renamed on one side, so a community prints as a word a
+// policy condition refuses, or a community value is sent as another state.
+func TestOriginValidationStateNamesMatchTheYANGModel(t *testing.T) {
+	declared := yangEnumValues(t, "ze-policy-conf", "policy", "statement", "rule", "when", "rpki-validation-state")
+
+	named := []string{
+		attribute.OriginValidationValid.String(),
+		attribute.OriginValidationNotFound.String(),
+		attribute.OriginValidationInvalid.String(),
+	}
+	slices.Sort(named)
+	require.Equal(t, declared, named)
+
+	for _, value := range declared {
+		community, matched, err := attribute.ParseExtendedCommunityKeyword("origin-validation-state:" + value)
+		require.NoError(t, err, "the model declares state %q and the community keyword refuses it", value)
+		require.True(t, matched, "origin-validation-state is not a registered community keyword")
+
+		state, ok := attribute.DecodeOriginValidationStateExtCommunity(community)
+		require.True(t, ok, "the community built from %q carries no assigned state", value)
+		require.Equal(t, value, state.String())
+	}
+}
+
+// TestRouteValidationWordsMatchTheYANGModel proves the receive gate's wire
+// words for the three RFC 6811 states are the values of the
+// `rpki-validation-state` condition, and that the words Ze adds for a route
+// with no such state are not among them.
+//
+// The test lives here for the reason the origin test gives.
+//
+// PREVENTS: a state renamed on one side, so `limit rpki` takes another word
+// than the policy condition does.
+func TestRouteValidationWordsMatchTheYANGModel(t *testing.T) {
+	declared := yangEnumValues(t, "ze-policy-conf", "policy", "statement", "rule", "when", "rpki-validation-state")
+
+	named := []string{
+		ribevents.ValidationStateWordValid,
+		ribevents.ValidationStateWordInvalid,
+		ribevents.ValidationStateWordNotFound,
+	}
+	slices.Sort(named)
+	require.Equal(t, declared, named)
+
+	for _, word := range []string{
+		ribevents.ValidationStateWordNotValidated,
+		ribevents.ValidationStateWordPending,
+		ribevents.ValidationStateWordUnavailable,
+	} {
+		require.NotContains(t, declared, word, "%q says a route has no RFC 6811 state, so no policy condition offers it", word)
+	}
 }

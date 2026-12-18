@@ -38,6 +38,7 @@ const attachmentImportBGP = "bgp import"
 // The config path elements init spells its retired-leaf and misplaced-block
 // paths with: the bgp root, its group and peer lists, and the bus, rib and
 // session blocks a peer's config may hold.
+// enumeration: exempt (these are containers and lists of the bgp config tree, declared in ze-bgp-conf; bgp and rib are also plugin names by coincidence).
 const (
 	configRootBGP      = "bgp"
 	configListGroup    = "group"

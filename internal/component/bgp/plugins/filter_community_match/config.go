@@ -114,6 +114,7 @@ func parseCommunityType(listName, communityStr string, raw any) (communityType, 
 	if !ok {
 		return communityStandard, fmt.Errorf("community-match %q entry %q: type is not a string", listName, communityStr)
 	}
+	// enumeration: gated by TestCommunityTypeParserMatchesTheYANGModel
 	switch s {
 	case "standard":
 		return communityStandard, nil

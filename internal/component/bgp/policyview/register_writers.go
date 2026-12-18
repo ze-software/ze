@@ -12,6 +12,7 @@ import (
 // The plugins that register an attribute's event formatter outside the
 // engine. Their names appear in the Stage 1 refusal of a filter that declares
 // the field in a binary that does not link them (spec R-10).
+// enumeration: exempt (these name the provider a build left out, and a plugin that is not linked is absent from the registry, so no lookup can supply the name).
 const (
 	providerCommunity = "bgp-filter-community"
 	providerRR        = "bgp-rr"

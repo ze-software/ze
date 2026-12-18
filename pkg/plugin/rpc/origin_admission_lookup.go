@@ -191,6 +191,7 @@ func (input OriginAdmissionLookupInput) Validate(now time.Time) error {
 	// This callback serves the current IPv4 and IPv6 unicast and multicast
 	// prefix redistribution feeds. The public family set is open: other native
 	// families require their own carrier.
+	// enumeration: exempt (this callback serves only the IPv4 and IPv6 unicast and multicast prefix feeds and refuses every other registered family)
 	switch input.Family {
 	case "ipv4/unicast", "ipv4/multicast":
 		if !prefix.Addr().Is4() {

@@ -57,9 +57,12 @@ var KnownFields = map[string]bool{
 	"bgp": true, "rib": true,
 	// ze-bgp JSON nested keys (event data nested under event type).
 	"attributes": true, "nlri": true, "action": true, "attr": true,
-	// ze-bgp JSON event type keys (events nested under their type name).
-	"update": true, "notification": true, "open": true, "keepalive": true,
-	"refresh": true, "borr": true, "eorr": true, "negotiated": true,
+	// ze-bgp JSON event type keys (events nested under their type name). borr
+	// and eorr are the RFC 7313 route refresh markers, which bgpevents does not name.
+	bgpevents.EventUpdate: true, bgpevents.EventNotification: true,
+	bgpevents.EventOpen: true, bgpevents.EventKeepalive: true,
+	bgpevents.EventRefresh: true, "borr": true, "eorr": true,
+	bgpevents.EventNegotiated: true,
 }
 
 // ParseEvent parses a JSON event from ze.
