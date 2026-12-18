@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -96,6 +96,37 @@ Three smaller differences of the same kind:
 - A neighbor with no `local-address` (5.0 and 6.0 read it as `auto`; 4.2
   refuses the file) migrates to a peer with no local ip, which Ze refuses with
   "local ip is required". The migration writes `connection local ip auto`.
+
+**`next-hop self` from an API script on an IPv6 neighbor (added 2026-12-18).**
+An ExaBGP script that announces an IPv4 route with `next-hop self` to a
+neighbor on an IPv6 session is answered an error, and the route is not sent.
+ExaBGP sends the neighbor's `router-id` as the next hop. This was read in the
+code of both programs and not run.
+
+| Where | Function | What it does for an IPv4 route |
+|-------|----------|--------------------------------|
+| ExaBGP 4.2.25 and 5.0.15 | `Neighbor.ip_self`, `bgp/neighbor.py` | Answers `local-address` when it is IPv4, and the `router-id` otherwise |
+| ExaBGP 6.0 (its `main` branch) | `Session.ip_self`, `bgp/neighbor/session.py` | Answers `local-address` when it is written and IPv4, and the `router-id` when the peer address is IPv6 and a `router-id` is set |
+| Ze, the bridge | `familyNextHop`, `internal/exabgp/bridge/bridge_attribute.go` | Passes the word `self` on |
+| Ze, the engine | `Peer.resolveNextHopIntent`, `internal/component/bgp/reactor/peer.go` | Resolves `self` to the address of the session. An IPv6 one is refused, or sent as an IPv6 next hop when the peer negotiated Extended Next Hop |
+| Ze, the migration | `writeOutRouterIDNextHop`, `internal/exabgp/migration/migrate_next_hop_self.go` | Writes the `router-id` into each configured route, so only the API half is missing |
+
+To be designed: the bridge translates a line once for every neighbor it
+selects, while the session family and the `router-id` belong to each neighbor.
+A line that selects an IPv4 and an IPv6 neighbor needs two next hops and one
+answer to the script. The change stays in the bridge, so `self` keeps its
+meaning in Ze's own API. `docs/architecture/exabgp-bridge.md` sets two limits
+on splitting a line:
+
+- A translator with no peers sends to every peer (`send bgp *`), so the bridge
+  has no list of neighbors to split the line over ("A line that names no
+  neighbor goes to the peers that feed the script").
+- A script is owed one answer for each line it wrote, after the flush of every
+  selector the line reached ("A route is acked after its flush").
+
+Open: this part (AC-12) has no design yet. The design judge has not judged it
+and Thomas has not approved it, so this spec stays in `design`. Its wiring row,
+its interop evidence and its implementation step come with the design.
 
 ## Disposition
 
@@ -186,6 +217,8 @@ landed commit or other spec does this work.
 | The block reader | `internal/component/config/reader.go`, `newReader`; `internal/component/config/yang/validator.go`, `Validator.ValidateContainer` | A second route from config text to validated blocks, reached by no caller | Replaces by deletion: the live route is the parser and `ValidateCustomSections`. Wiring it would put two loaders side by side |
 | The lenient parses | `internal/component/config/setparser.go`, `SetPreMigration`; `parser.go`, `SkipUnknownRoots` | Skip an unknown field to name them all, to read a projection, or to show a draft | Does not change: their trees are never the operator's config |
 | The claim gate | `internal/le/config/claims/configclaims.go` | Fails when a writable config subtree is delivered to nobody | Does not change: only its comment, which names the deleted function, is corrected |
+| The bridge's next hop of the other address family | `internal/exabgp/bridge/bridge_attribute.go`, `familyNextHop` | Maps an IPv4 next hop of an IPv6 route into IPv6, and passes every other value on, `self` included | Extends: `self` on an IPv4 route to an IPv6 neighbor becomes the neighbor's `router-id`. How is to be designed (AC-12) |
+| The migration's `router-id` next hop | `internal/exabgp/migration/migrate_next_hop_self.go`, `writeOutRouterIDNextHop` | Writes the `router-id` as the next hop of a configured IPv4 route with `next-hop self` on an IPv6 neighbor | Does not change: the bridge gives an API route the same next hop |
 
 ## Design documents
 
@@ -214,7 +247,7 @@ Four rows say something about this change: the door's rule on messages, the door
 | `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "are BGP engine steps compiled into `policychain.Chain`" | agrees | The export chain's built-in steps are not touched. |
 | `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "use standard last-write-wins folding" | agrees | Next-hop folding is not touched. |
 | `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Next-hop address support is not touched. |
-| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | Route origination is not touched; a migrated ExaBGP route keeps the next hop its file wrote. |
+| `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | The bridge writes the `router-id` as an explicit next hop (AC-12), which the trailing `next-hop:auto` leaves alone, as it does a migrated route's. |
 | `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is published through one queryable implied-filter seam" | agrees | Implied members are shown beside what the operator wrote and never pass through a parser as written keys. |
 | `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "reaches the peers without the reactor lock `r.mu`" | agrees | The reactor is not touched. |
 | `docs/architecture/core-design.md` | Design decisions | derived for `internal/component/config` | "is reported for the affected peers" | agrees | Peer definition failures are not touched. |
@@ -271,7 +304,7 @@ Four rows say something about this change: the door's rule on messages, the door
 | `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "answers a route refresh the way ExaBGP does" | agrees | Route refresh is not touched. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "Use the 5.0 format for API 4 neighbor inspection" | agrees | Neighbor inspection is not touched. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No config root and no runner is added; the endpoints the migration writes are unchanged. |
-| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "The routes of a migrated ExaBGP script skip the RIB" | agrees | The `rib` lines the migration writes are unchanged: the text it produces for a config it accepts is the text it produces today. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "The routes of a migrated ExaBGP script skip the RIB" | agrees | The `rib` lines the migration writes are unchanged: the text it produces for a config it accepts is the text it produces today. AC-12 changes the next hop the bridge writes for `self`, not the rail the route takes. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | derived for `internal/exabgp/migration` | "request `base64` (`plugin.FormatBase64`) UPDATE delivery" | agrees | The wrapper's transport is not touched. |
 | `docs/architecture/update-building.md` | Design decisions | derived for `internal/exabgp/migration` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | The opt-in the migration writes is unchanged. |
 | `docs/architecture/update-building.md` | Design decisions | derived for `internal/exabgp/migration` | "is a same-session write that carries the stored sent receipt and no replay marker" | agrees | Rebuild and replay are not touched. |
@@ -338,6 +371,7 @@ Four rows say something about this change: the door's rule on messages, the door
 | AC-9 | A reader of `walkTree` and of the claim gate's package comment | Each comment names the parser as the place an unknown key is refused, and `walkTree`'s says why the walk skips a key its module does not declare. Neither names a function that no longer exists. |
 | AC-10 | `docs/architecture/config/syntax.md`, "Unknown keys"; `docs/exabgp/exabgp-migration.md`, "Config Migration"; `docs/architecture/config/yang-config-design.md` | The first states the rule for flex and inline-list nodes; the second states that an unknown field is refused at the parse and that parser warnings are printed; the third no longer points at a config reader. |
 | AC-11 | An ExaBGP 4.2, 5.0 or 6.0 config using a neighbor option from the table in the Task | An option with a Ze setting migrates to that setting, and `ze config validate` accepts the result. An option Ze cannot reproduce is refused by name, saying that ExaBGP has it and Ze does not, and what to do; it is never called an unknown field. A value that asks for nothing (`rate-limit 0`) is accepted. A neighbor with no `local-address` migrates with `connection local ip auto`. Permitted survivor: a name no ExaBGP release has is refused as unknown, with the closest key. |
+| AC-12 | An ExaBGP script announces an IPv4 route with `next-hop self`, to one IPv6 neighbor, and in a line that selects an IPv4 and an IPv6 neighbor | The IPv6 neighbor receives the route with the `router-id` as its next hop, whether or not it negotiated Extended Next Hop. The IPv4 neighbor receives it with the session's local address. The script is answered once, with success. Permitted survivors: an IPv6 route with `next-hop self` on an IPv4 session is still answered an error, because ExaBGP answers one; a `next-hop self` in Ze's own API still names the session address. |
 
 ## 🧪 TDD Test Plan
 
@@ -355,6 +389,7 @@ Four rows say something about this change: the door's rule on messages, the door
 | `TestMigrateNamedVPLSBlockKeepsEveryField` (`internal/exabgp/migration`) | The survivor of AC-1: each field of the named block of `test/exabgp-compat/etc/conf-l2vpn.conf` is in the migrated text | |
 | `TestMigrationConfigBytesPrintsParserWarnings` (`internal/plugins/exabgp`) | AC-7. Red today | |
 | `TestMigrateEveryNeighborOption` (`internal/exabgp/migration`) | AC-11, one row per option of the table in the Task: the migrated setting, or the refusal that names the option. Red today: each option the schema lacks is called an unknown field | |
+| `TestAnnounceSelfToIPv6NeighborSendsRouterID` (`internal/exabgp/bridge`) | AC-12, one row for each neighbor selection it names. Red today: the line reaches the engine with the word `self` | |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
@@ -365,6 +400,7 @@ Four rows say something about this change: the door's rule on messages, the door
 - `internal/component/config` - the named flex block and the one-line inline-list entry refuse an undeclared name; the flex and inline-list refusals carry the closest key; the block reader and its tests are removed.
 - `internal/component/config/yang` - the validator entry point only the block reader used is removed; the walk's comment names its guard.
 - `internal/exabgp/migration` - the parse answers the parser's warnings; the migration schema gains any node R-1 finds; the migration schema declares every neighbor option of ExaBGP 4.2, 5.0 and 6.0, and the translator converts it or refuses it by name; tests.
+- `internal/exabgp/bridge` - an API route with `next-hop self` is sent to an IPv6 neighbor with its `router-id`; tests.
 - `internal/plugins/exabgp` - the migration command prints the parser's warnings.
 - `internal/le/config/claims` - the package comment only.
 - `test/parse` - the functional test.
@@ -374,6 +410,7 @@ Four rows say something about this change: the door's rule on messages, the door
 
 ### Documentation Update Checklist
 - [ ] `docs/architecture/config/syntax.md`, "Unknown keys": add the flex and inline-list forms. `docs/exabgp/exabgp-migration.md`, "Config Migration": the parse refuses an unknown field, and parser warnings are printed. `docs/architecture/config/yang-config-design.md`: the opening note that points at a config reader. Each in the phase that changes the code. `./le spec citation anchors spec plan/release/fixes/spec-config-verify-rejects-unknown-keys.md` names the anchored claims, the removed reader's included.
+- [ ] `docs/exabgp/exabgp-migration.md`, "next-hop self for an IPv4 route on an IPv6 neighbor": drop the advice to edit the script. `docs/architecture/exabgp-bridge.md`, the next-hop table: add the IPv4 route with `self` on an IPv6 session.
 
 ## Design presentation
 
@@ -398,7 +435,7 @@ Four rows say something about this change: the door's rule on messages, the door
 none
 
 ### Choices for Thomas
-none
+none. AC-12 is open all the same: it is not designed, judged or approved (see the Task, "`next-hop self` from an API script on an IPv6 neighbor").
 
 ## Implementation Steps
 
@@ -409,6 +446,7 @@ none
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-18 | the ExaBGP bridge passes `next-hop self` on for an IPv4 route to an IPv6 neighbor; the migration writes the router-id |
 
 ## Review Gate
 
@@ -420,5 +458,5 @@ none
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/yang/`, `./le test unit pkg path ./internal/exabgp/migration/`, `./le test unit pkg path ./internal/plugins/exabgp/` and the changed-code lint of each
+- [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/yang/`, `./le test unit pkg path ./internal/exabgp/migration/`, `./le test unit pkg path ./internal/exabgp/bridge/`, `./le test unit pkg path ./internal/plugins/exabgp/` and the changed-code lint of each
 - [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
