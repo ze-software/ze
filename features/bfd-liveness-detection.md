@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | BFD Liveness Detection |
 | Kind | protocol |
+| Subsystem | bfd-vrrp |
 | Scope | partial |
 | Scope gaps | RFC 5880 and RFC 5881 obligations the ledger marks Partial |
 | Level | experimental |

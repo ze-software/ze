@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Packet Capture and Decode |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/pcap, internal/plugins/diag/cmd/pcap.go, internal/plugins/diag/cmd/capture_raw.go, internal/component/bgp/cli/decode_pcap.go |

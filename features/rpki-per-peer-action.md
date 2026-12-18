@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | RPKI Per-Peer Action |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | partial |
 | Scope gaps | RFC 8210 gap row in standards/rfc/short/rfc8210.md, invalid routes accepted under state policy (plan/release/fixes/spec-rpki-invalid-accepted-and-state-policy.md) |
 | Level | experimental |

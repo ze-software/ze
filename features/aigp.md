@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | AIGP (RFC 7311) |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | partial |
 | Scope gaps | next-hop-self source-cost propagation end to end, automatic origination |
 | Level | experimental |

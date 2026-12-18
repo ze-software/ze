@@ -7,6 +7,7 @@
 | Name | L2TPv2 BNG |
 | Page | docs/guide/l2tp.md |
 | Kind | protocol |
+| Subsystem | subscriber |
 | Scope | partial |
 | Scope gaps | RFC 2661 MUST gaps open in the ledger, BGP announce and withdraw for subscriber routes are proven only with a synthetic producer, subscriber IPv6 remains a post-release extension |
 | Level | experimental |

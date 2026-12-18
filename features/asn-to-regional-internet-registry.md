@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | ASN to Regional Internet Registry |
 | Kind | daemon |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/resolve/irr/rir.go, internal/component/resolve/irr/stored.go, internal/component/resolve/cmd/rir.go |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Resolution CLI and Pipes |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | cmd/ze/ze_core_pipe.go, internal/component/command/pipe.go, internal/component/command/answer_shape.go |

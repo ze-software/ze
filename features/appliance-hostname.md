@@ -7,6 +7,7 @@
 | Name | Appliance Host Name |
 | Page | docs/guide/configuration.md |
 | Kind | daemon |
+| Subsystem | appliance |
 | Scope | complete |
 | Level | experimental |
 | Components | cmd/ze/hub/main_system_hostname.go, cmd/ze/hub/main_system_appliance.go, internal/component/config/system/doctor_hostname.go |

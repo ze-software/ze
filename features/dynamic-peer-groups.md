@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Dynamic peer groups |
 | Kind | daemon |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/yang, internal/component/bgp/reactor |

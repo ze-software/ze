@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Graceful Listener Migration |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | cmd/ze/hub/listener_migrate.go |

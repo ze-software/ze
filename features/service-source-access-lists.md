@@ -7,6 +7,7 @@
 | Name | Service Source Access Lists |
 | Page | docs/guide/source-access-lists.md |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/sourceaccess, internal/component/policy/yang, internal/component/config, internal/component/ssh, internal/component/web, internal/component/api/rest, internal/component/api/grpc, internal/component/gnmi, internal/component/mcp, internal/component/lg, internal/component/telemetry/exporter, internal/component/plugin/ipc, internal/component/bgp/plugins/bmp, internal/component/l2tp, internal/component/l2tp/plugins/authradius, internal/component/firewall/plugins/wireguard, internal/plugins/dnsresolver, internal/plugins/as112, internal/plugins/geodns, internal/plugins/tftpserver, internal/plugins/imageserver |

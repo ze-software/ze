@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Interactive Launcher |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | cmd/ze/tui_menu.go |

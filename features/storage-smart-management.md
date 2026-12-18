@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Storage SMART Management |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/smart, internal/component/storage |

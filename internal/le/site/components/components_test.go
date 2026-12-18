@@ -27,6 +27,16 @@ func TestParseRefusesACatalogThatWouldMisplaceASpec(t *testing.T) {
 	if parsed.KindOf("bgp") != KindRelease || parsed.KindOf("vpp") != KindAfter || parsed.KindOf("bfd") != KindUnspecified {
 		t.Fatalf("KindOf answers bgp=%d vpp=%d bfd=%d", parsed.KindOf("bgp"), parsed.KindOf("vpp"), parsed.KindOf("bfd"))
 	}
+	if ids := parsed.AllIDs(); len(ids) != 2 || ids[0] != "bgp" || ids[1] != "vpp" {
+		t.Fatalf("AllIDs = %v, want [bgp vpp]", ids)
+	}
+	rich, err := Parse(name, []byte(`{"quarter":"2026-10-01","release":[{"id":"bgp","short":"BGP","title":"BGP","summary":"Speaker","capabilities":["eBGP","iBGP"],"limitations":"MRAI","specs":[]}],"after":[]}`))
+	if err != nil {
+		t.Fatalf("Parse refused component overlay fields: %v", err)
+	}
+	if rich.Release[0].Summary != "Speaker" || len(rich.Release[0].Capabilities) != 2 || rich.Release[0].Limitations != "MRAI" {
+		t.Fatalf("overlay fields = %+v", rich.Release[0])
+	}
 	for _, content := range []string{
 		`{"release": [{"id": "bgp"}], "owner": "x"}`,
 		`{"release": []}`,

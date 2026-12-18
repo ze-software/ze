@@ -7,6 +7,7 @@
 | Name | ExaBGP Compatibility |
 | Page | docs/features/exabgp-compatibility.md |
 | Kind | daemon |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/exabgp, internal/plugins/exabgp |

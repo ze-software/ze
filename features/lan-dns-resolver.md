@@ -7,6 +7,7 @@
 | Name | LAN DNS Resolver |
 | Page | docs/guide/dns-resolver.md |
 | Kind | protocol |
+| Subsystem | services |
 | Scope | partial |
 | Scope gaps | forwarding only: no recursion from the root (spec-dns-resolver-recursion), no DNSSEC validation (spec-dns-resolver-dnssec-validation), no DoT or DoH listener, no EDNS0 Client Subnet option (RFC 7871) sent or relayed upstream |
 | Level | experimental |

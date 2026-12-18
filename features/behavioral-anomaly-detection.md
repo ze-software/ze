@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Behavioral Anomaly Detection |
 | Kind | daemon |
+| Subsystem | services |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/anomaly/detect, internal/plugins/anomaly/observe |

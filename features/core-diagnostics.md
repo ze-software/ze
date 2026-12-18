@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Core Diagnostics |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/diag, internal/core/privilege, internal/component/iface/cmd/monitor_netlink_linux.go |

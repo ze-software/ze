@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Modular Deployment |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | BGP-off plugin functional coverage (plan/post-release/engineering/spec-fixit-bgp-off-plugin-functional.md), idempotent deferred reapply at startup (plan/release/fixes/spec-startup-deferred-reapply-idempotency.md) |
 | Level | experimental |

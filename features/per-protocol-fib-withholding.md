@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Per-protocol FIB withholding |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/sysrib |

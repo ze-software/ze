@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | RFC 7999 BLACKHOLE |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | partial |
 | Scope gaps | VPP backend proof, owed after the first release, which does not support VPP: a honored route becoming a VPP drop through the VPP backend (plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md, AC-11) |
 | Level | experimental |

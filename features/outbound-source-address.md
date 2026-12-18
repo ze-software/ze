@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Outbound source-address |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/network/network.go, internal/component/bgp/plugins/bmp/sender.go, internal/component/bgp/plugins/rpki/rtr_session.go, internal/plugins/flowexport/sender.go, internal/component/resolve/irr/client.go, internal/component/managed/client.go, internal/plugins/ldp/register.go |

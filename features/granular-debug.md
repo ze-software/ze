@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Granular Debug |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/debug, internal/component/debug, internal/core/slogutil |

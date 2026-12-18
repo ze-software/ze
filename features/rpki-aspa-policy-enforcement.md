@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | RPKI ASPA Policy Enforcement |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | stub-backed |
 | Components | internal/component/bgp/plugins/rpki |

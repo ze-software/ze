@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | FIB Dummy Backend |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/fib/dummy |

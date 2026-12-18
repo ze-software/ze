@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Egress attribute conformance (RFC 4271 Section 5) |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/reactor |

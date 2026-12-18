@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | System Readiness (`ze doctor`) |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/doctor, internal/component/kernelcap, internal/component/kernelcap/loader, internal/core/kernelrelease, internal/core/diagnostic |

@@ -7,6 +7,7 @@
 | Name | Performance Benchmarking |
 | Page | docs/features/benchmarking.md |
 | Kind | dev-tool |
+| Subsystem | evidence |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/le/perf |

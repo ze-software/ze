@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Development Activity |
 | Kind | dev-tool |
+| Subsystem | evidence |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/le/site/activity.go, internal/le/site/activitygrowth.go, internal/le/repo/rewrite/activitymeasure.go |

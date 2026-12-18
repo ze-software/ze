@@ -28,6 +28,7 @@ const (
 	fieldName          = "Name"
 	fieldPage          = "Page"
 	fieldKind          = "Kind"
+	fieldSubsystem     = "Subsystem"
 	fieldScope         = "Scope"
 	fieldScopeGaps     = "Scope gaps"
 	fieldLevel         = "Level"
@@ -46,7 +47,7 @@ const (
 // is refused by name, because a misspelled field is otherwise a silently
 // absent one.
 var knownFields = []string{
-	fieldName, fieldPage, fieldKind, fieldScope, fieldScopeGaps, fieldLevel,
+	fieldName, fieldPage, fieldKind, fieldSubsystem, fieldScope, fieldScopeGaps, fieldLevel,
 	fieldParts, fieldComponents, fieldRealPathTests, fieldInterop, fieldRFCs,
 	fieldDocs, fieldDocReview, fieldDefectReview, fieldStubEvidence, fieldExtraCriteria,
 }
@@ -62,25 +63,27 @@ const goTestSeparator = "::"
 // vocabulary and shape checks of Parse; whether the paths it names exist is
 // the check's question, answered against a tree.
 type Declaration struct {
-	ID            string
-	Source        string // repository-relative path of the declaration
-	Name          string
-	Page          string
-	Kind          Kind
-	Scope         Scope
-	ScopeGaps     []string
-	Level         Level
-	Parts         []string
-	Components    []string
-	RealPathTests []string
-	Interop       []string
-	RFCs          []string
-	Docs          []string
-	DocReview     Attestation
-	DefectReview  Attestation
-	StubEvidence  []string
-	Extra         []ExtraCriterion
-	Description   string
+	ID             string
+	Source         string // repository-relative path of the declaration
+	Name           string
+	Page           string
+	Kind           Kind
+	Subsystem      string
+	Scope          Scope
+	ScopeGaps      []string
+	Level          Level
+	Parts          []string
+	Components     []string
+	RealPathTests  []string
+	Interop        []string
+	RFCs           []string
+	Docs           []string
+	DocReview      Attestation
+	DefectReview   Attestation
+	StubEvidence   []string
+	Extra          []ExtraCriterion
+	Description    string
+	RawDescription string
 }
 
 // Attestation is a dated reader's judgement: the date it was made, and what was
@@ -147,11 +150,12 @@ func Parse(text, id, where string) (Declaration, error) {
 	if err := declaration.admit(cells, where); err != nil {
 		return Declaration{}, err
 	}
-	description, err := descriptionOf(text, where)
+	description, rawDescription, err := descriptionOf(text, where)
 	if err != nil {
 		return Declaration{}, err
 	}
 	declaration.Description = description
+	declaration.RawDescription = rawDescription
 	if err := declaration.requireFields(where); err != nil {
 		return Declaration{}, err
 	}
@@ -163,6 +167,7 @@ func (d *Declaration) admit(cells map[string]string, where string) error {
 	var err error
 	d.Name = cells[fieldName]
 	d.Page = cells[fieldPage]
+	d.Subsystem = cells[fieldSubsystem]
 	if d.Kind, err = vocabularyValue(kindNames, cells, fieldKind, where); err != nil {
 		return err
 	}
@@ -297,21 +302,22 @@ func tableRow(line string) (string, string, bool) {
 	return field, value, true
 }
 
-// descriptionOf answers the `## Description` prose: the public row text,
-// one paragraph, with no unescaped table pipe.
-func descriptionOf(text, where string) (string, error) {
+// descriptionOf answers the `## Description` prose both flattened (for
+// single-line Markdown table rows) and raw (preserving paragraphs and lists
+// for structured pages), refusing an empty section or unescaped table pipe.
+func descriptionOf(text, where string) (flat, raw string, err error) {
 	section, found := sectionBody(text, "## Description")
 	if !found {
-		return "", errors.New(where + ": no `## Description` section")
+		return "", "", errors.New(where + ": no `## Description` section")
 	}
 	description := strings.Join(strings.Fields(section), " ")
 	if description == "" {
-		return "", errors.New(where + ": the Description section is empty")
+		return "", "", errors.New(where + ": the Description section is empty")
 	}
 	if unescapedPipe(description) {
-		return "", errors.New(where + ": the Description holds an unescaped '|', which would split the rendered table row; write '\\|'")
+		return "", "", errors.New(where + ": the Description holds an unescaped '|', which would split the rendered table row; write '\\|'")
 	}
-	return description, nil
+	return description, strings.TrimSpace(section), nil
 }
 
 func unescapedPipe(text string) bool {
@@ -398,6 +404,30 @@ func list(cell string) []string {
 		}
 	}
 	return out
+}
+
+// stripSubsystemRow answers text with any Subsystem row removed from its
+// `## Meta` table and surrounding whitespace trimmed, so Doc review staleness
+// can compare working-tree bytes with git show output and tell whether an edit
+// changed anything beyond its homepage subsystem index.
+func stripSubsystemRow(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	out := make([]string, 0, len(lines))
+	inMeta := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## ") {
+			inMeta = trimmed == "## Meta"
+		}
+		if inMeta {
+			field, _, ok := tableRow(line)
+			if ok && field == fieldSubsystem {
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
 }
 
 func refusal(where, field, reason string) error {

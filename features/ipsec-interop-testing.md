@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IPsec Interop Testing |
 | Kind | test-infra |
+| Subsystem | ipsec |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/le/interoplab/ipsec, test/interop-ipsec |

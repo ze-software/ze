@@ -16,11 +16,21 @@ model and does not copy them.
 ## The declaration
 
 A declaration is a Markdown file with a `## Meta` table of `| Field | Value |`
-rows and a `## Description` section holding the public row prose. The file stem
+rows and a `## Description` section holding the public prose (`Parse` reads both
+a single-line flattened `Description` for `docs/features.md` and a formatting-preserving
+`RawDescription` for structured surfaces). The file stem
 is the feature id. Adding a feature is adding one file: the directory listing
 is the registration, and no Go changes. A list-valued cell separates its items
 with a comma and a space. A Go test item is `path/to/x_test.go::TestName`, the
-spelling a discrimination record uses.
+spelling a discrimination record uses. Each declaration also carries a
+`| Subsystem | <id> |` row naming one of the components declared in
+`website/data/release-components.json`; `./le feature check` refuses a missing
+or unknown id when that catalog is present, and an edit that touches only the
+`Subsystem` row does not invalidate an earlier `Doc review`.
+
+<!-- source: internal/le/feature/check.go -- loadSubsystems, checkSubsystem -->
+<!-- source: internal/le/feature/staleness.go -- declarationChangedAfter -->
+<!-- source: internal/le/feature/declaration.go -- stripSubsystemRow -->
 
 A feature has two separate facts:
 
@@ -245,27 +255,42 @@ names each part with that part's status. A part keeps its own row too. The page
 renders at session start, after an edit to a file directly under `features/`
 (a run record does not feed it), and in every site build through
 `derived.EnsureAll`. A declaration the parser refuses stops the render, so a
-feature never drops off the page in silence. The site publishes the page at
-`/reference/feature-status/`. A link to it from a tracked file goes to that
-URL, or names the path in code, because GitHub holds no copy of the file.
+feature never drops off the page in silence.
+
+On the public website, `/reference/feature-status/` is published by the
+dedicated `feature-status` producer (`internal/le/site/featurestatus.go`), which
+reads `features/*.md` directly and renders a `#terminology` definition block
+(anchored per scope and level term plus the six Supported gates), a search and
+filter bar, subsystem groups ordered by `website/data/release-components.json`,
+and collapsible rows with formatted descriptions, dedicated Scope gaps callouts,
+and RFC compliance links. A link to the status page from a tracked file goes to
+`/reference/feature-status/`, because GitHub holds no copy of `docs/features.md`.
 
 <!-- source: internal/le/feature/render.go -- RenderPage, feedsPage, rebuildPage -->
 <!-- source: internal/le/feature/register.go -- derived.Register -->
+<!-- source: internal/le/site/featurestatus.go -- renderFeatureStatus -->
 <!-- source: internal/le/site/docsmanifest.go -- docsDestinationExact -->
 
 A site feature card in `website/data/features.json` names, in `features`, the
-ids of the declarations it describes, and it holds no status. The card is solid
-and sits in the core section only when every feature it names is complete in
-scope and supported in level. Otherwise it is dashed, sits in the experimental
-section and carries the Experimental badge. The build refuses a card that names
-no feature, names an id no declaration holds, names only future or rejected
+ids of the declarations it describes, and it holds no status. `CardMaturity`
+derives one of four states from those declarations: `CardSupported` (every
+declaration is `complete` and `supported`), `CardStubBacked` (every declaration
+is `complete` and `supported` or `stub-backed`, accepted for the first release
+when no real external peer is available), `CardComplete` (every declaration is
+`complete` with at least one `experimental`), and `CardPartial` (any declaration
+is `partial` or unshipped alongside an implemented one). `core` holds
+`CardSupported` and `CardStubBacked` cards, `complete` holds `CardComplete`
+cards (solid borders), and `partial` holds `CardPartial` cards (dashed borders).
+Each card renders two linked bubbles matching the two axes in
+`/reference/feature-status/#terminology`. The build refuses a card that names no
+feature, names an id no declaration holds, names only future or rejected
 features, or still carries a `status` key. The published feature count is the
 number of cards the build keeps, so a level change moves a card between the
 sections but does not change the count. A section with no card is not
 published. The features page, the homepage, the site facts and `llms.txt` all
 read the cards through `loadFeatureData`.
 
-<!-- source: internal/le/feature/render.go -- CardShipped, CardLabel, CardClass -->
+<!-- source: internal/le/feature/render.go -- CardMaturity, CardShipped, CardState -->
 <!-- source: internal/le/site/datapages.go -- loadFeatureData, featureData.place -->
 <!-- source: internal/le/site/facts.go -- factsFromSiteData -->
 

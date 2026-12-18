@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | MPLS / LDP / RSVP-TE |
 | Kind | protocol |
+| Subsystem | mpls |
 | Scope | partial |
 | Scope gaps | RSVP message validation (plan/post-release/features/spec-rsvp-message-validation.md), RFC 4090 one-to-one backup (plan/post-release/features/spec-mpls-9-rsvp-te-one-to-one-backup.md), RFC 2205 gap rows in standards/rfc/short/rfc2205.md, interop with RSVP-TE implementations other than freeRouter |
 | Level | experimental |

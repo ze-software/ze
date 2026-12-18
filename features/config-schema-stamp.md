@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Config Schema Stamp |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/stamp.go |

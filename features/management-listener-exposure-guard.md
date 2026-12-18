@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Management Listener Exposure Guard |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | cmd/ze/hub/mgmt_guard.go |

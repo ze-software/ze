@@ -7,6 +7,7 @@
 | Name | BGP Protocol |
 | Page | docs/features/bgp-protocol.md |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | partial |
 | Scope gaps | RFC 4271 MinRouteAdvertisementIntervalTimer (gap rows RFC4271-9.2.1.1-2 and RFC4271-9.2.1.1-3), RFC 4271 rows RFC4271-5.1.6-1 RFC4271-6.2-3 RFC4271-9.2-2 and RFC4271-9.2-3 the ledger marks partial, RFC 8654 row RFC8654-5-4 the ledger marks partial |
 | Level | experimental |

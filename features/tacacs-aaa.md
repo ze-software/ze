@@ -7,6 +7,7 @@
 | Name | TACACS+ AAA |
 | Page | docs/guide/tacacs.md |
 | Kind | protocol |
+| Subsystem | mgmt-security |
 | Scope | partial |
 | Scope gaps | PAP is the only authentication type, no interop against a third-party TACACS+ server |
 | Level | experimental |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Plugin-Declared Pipe Aliases |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/command/alias.go, pkg/plugin/rpc/types.go |

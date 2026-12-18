@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | PATHS-LIMIT (draft-abraitis-idr-addpath-paths-limit-04) |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/reactor |

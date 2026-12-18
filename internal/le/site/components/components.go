@@ -39,10 +39,13 @@ const Path = "website/" + File
 
 // Component is one component of the countdown.
 type Component struct {
-	ID    string `json:"id"`
-	Short string `json:"short"`
-	Title string `json:"title"`
-	Note  string `json:"note,omitempty"`
+	ID           string   `json:"id"`
+	Short        string   `json:"short"`
+	Title        string   `json:"title"`
+	Summary      string   `json:"summary,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Limitations  string   `json:"limitations,omitempty"`
+	Note         string   `json:"note,omitempty"`
 	// Specs names the proposals that declare this component here rather than
 	// by a Subsystem row. A spec under plan/release/ or plan/post-release/
 	// declares it by its row alone.
@@ -341,11 +344,16 @@ func (c *Catalog) idsFor(placement Placement) string {
 	return c.allIDs()
 }
 
-// allIDs lists every component id, release first.
-func (c *Catalog) allIDs() string {
+// AllIDs answers every component id in the catalog, release first.
+func (c *Catalog) AllIDs() []string {
 	ids := c.ReleaseIDs()
 	for index := range c.After {
 		ids = append(ids, c.After[index].ID)
 	}
-	return strings.Join(ids, ", ")
+	return ids
+}
+
+// allIDs lists every component id, release first.
+func (c *Catalog) allIDs() string {
+	return strings.Join(c.AllIDs(), ", ")
 }

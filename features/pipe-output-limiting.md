@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Pipe Output Limiting |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/command/pipe.go |

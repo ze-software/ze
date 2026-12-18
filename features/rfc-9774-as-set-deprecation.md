@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | RFC 9774 AS_SET and AS_CONFED_SET deprecation |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/message, internal/component/bgp/reactor |

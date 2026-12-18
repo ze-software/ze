@@ -7,6 +7,7 @@
 | Name | Interfaces |
 | Page | docs/features/interfaces.md |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/iface, internal/plugins/iface, internal/plugins/cos, internal/core/rtproto/rtproto.go |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Route Installation |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | partial |
 | Scope gaps | VPP backend proof, owed after the first release, which does not support VPP: kernel and VPP backends programming the same route set for the same RIB (plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md, AC-10) |
 | Level | experimental |

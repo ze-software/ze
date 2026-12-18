@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | VPP Firewall Backend |
 | Kind | daemon |
+| Subsystem | vpp |
 | Scope | complete |
 | Level | stub-backed |
 | Components | internal/plugins/firewall/vpp |

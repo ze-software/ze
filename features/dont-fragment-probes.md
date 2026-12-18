@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Don't Fragment probes |
 | Kind | daemon |
+| Subsystem | services |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/probe, internal/component/ping, internal/component/traceroute |

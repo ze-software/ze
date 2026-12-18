@@ -7,6 +7,7 @@
 | Name | Looking Glass |
 | Page | docs/features/looking-glass.md |
 | Kind | daemon |
+| Subsystem | api-web |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/lg |

@@ -7,6 +7,7 @@
 | Name | Environment Variables |
 | Page | docs/guide/environment-variables.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/environment.go, internal/component/config/apply_env.go, cmd/ze/hub/pidfile.go |

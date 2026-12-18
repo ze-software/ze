@@ -7,6 +7,7 @@
 | Name | Configuration |
 | Page | docs/features/configuration.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | partial |
 | Scope gaps | live external plugin OnConfigVerify runs only inside daemon reload and commit transactions, full YANG conformance for bits, identityref, instance-identifier, leafref, deviation, if-feature and submodules remains tracked in plan/post-release/features/spec-config-yang-*.md |
 | Level | experimental |

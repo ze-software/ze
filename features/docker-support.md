@@ -7,6 +7,7 @@
 | Name | Docker Support |
 | Page | docs/guide/docker.md |
 | Kind | packaging |
+| Subsystem | appliance |
 | Scope | complete |
 | Level | experimental |
 | Components | deploy/docker |

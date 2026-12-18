@@ -7,6 +7,7 @@
 | Name | Firewall |
 | Page | docs/guide/firewall.md |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/firewall, internal/plugins/firewall |

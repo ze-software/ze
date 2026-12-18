@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Subscriber Session Model |
 | Kind | daemon |
+| Subsystem | subscriber |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/show, internal/component/plugin/server |

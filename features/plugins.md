@@ -7,6 +7,7 @@
 | Name | Plugins |
 | Page | docs/features/plugins.md |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | BMP Loc-RIB, redistribution claims scoped by readiness review |
 | Level | experimental |

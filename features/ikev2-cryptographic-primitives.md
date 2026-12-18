@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IKEv2 Cryptographic Primitives |
 | Kind | library |
+| Subsystem | ipsec |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/ike/crypto |

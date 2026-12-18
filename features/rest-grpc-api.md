@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | REST/gRPC API |
 | Kind | daemon |
+| Subsystem | api-web |
 | Scope | partial |
 | Scope gaps | API completion |
 | Level | experimental |

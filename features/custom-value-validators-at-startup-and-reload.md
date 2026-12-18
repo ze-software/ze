@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Custom Value Validators at Startup and Reload |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/validators_register.go, internal/component/config/yang/validator_registry.go |

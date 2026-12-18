@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Traffic Monitor |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/trafficstat, internal/core/portname |

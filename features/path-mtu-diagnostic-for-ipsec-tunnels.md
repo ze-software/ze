@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Path MTU diagnostic for IPsec tunnels |
 | Kind | daemon |
+| Subsystem | ipsec |
 | Scope | complete |
 | Level | supported |
 | Components | internal/component/mtu, internal/core/probe |

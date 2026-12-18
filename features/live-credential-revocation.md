@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Live Credential Revocation |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/aaa, internal/component/web/auth.go |

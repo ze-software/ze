@@ -7,6 +7,7 @@
 | Name | Local Audit Trail |
 | Page | docs/guide/audit.md |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/audit, cmd/ze/hub/audit.go |

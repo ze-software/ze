@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | VPP Traffic Control Backend |
 | Kind | daemon |
+| Subsystem | vpp |
 | Scope | complete |
 | Level | stub-backed |
 | Components | internal/plugins/traffic/vpp |

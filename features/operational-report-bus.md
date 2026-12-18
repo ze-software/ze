@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Operational Report Bus |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | functional coverage of most named sources, empty-bus shutdown observation (plan/release/validation/spec-finish-report-bus.md) |
 | Level | experimental |

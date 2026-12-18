@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Archive Pruning |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/archive |

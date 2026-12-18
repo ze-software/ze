@@ -7,6 +7,7 @@
 | Name | CLI Commands |
 | Page | docs/features/cli-commands.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | partial |
 | Scope gaps | declared commands without leaves (plan/release/fixes/spec-declared-commands-without-leaves.md) |
 | Level | experimental |

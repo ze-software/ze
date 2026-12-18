@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Daemon Drain Before Stop |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | RFC 8326 Section 4.1 receiver inbound LOCAL_PREF on received GRACEFUL_SHUTDOWN, RFC 8326 Section 4.3 per-neighbour maintenance drain and runtime undrain (plan/post-release/features/spec-runtime-drain-and-undrain.md), RFC 8326 Section 4 owner-approved deviation leaving Ze's own Loc-RIB LOCAL_PREF unchanged on stop drain, RSVP-TE RFC 5817 graceful shutdown (plan/post-release/features/spec-rsvp-te-graceful-shutdown-rfc5817.md) |
 | Level | experimental |

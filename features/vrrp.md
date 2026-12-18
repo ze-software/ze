@@ -7,6 +7,7 @@
 | Name | VRRP |
 | Page | docs/guide/vrrp.md |
 | Kind | protocol |
+| Subsystem | bfd-vrrp |
 | Scope | partial |
 | Scope gaps | owner ARP RFC defects (plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md), VPP backend (plan/post-release/features/spec-vrrp-7-vpp.md), RFC 9568 obligations the ledger marks Partial |
 | Level | experimental |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IS-IS |
 | Kind | protocol |
+| Subsystem | isis |
 | Scope | partial |
 | Scope gaps | non-congruent IPv4 and IPv6 topologies (RFC 5120 Multi-Topology), SPF and LSP timers (plan/post-release/features/spec-isis-spf-lsp-timers.md) |
 | Level | experimental |

@@ -7,6 +7,7 @@
 | Name | API Commands |
 | Page | docs/features/api-commands.md |
 | Kind | daemon |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/plugins/cmd |

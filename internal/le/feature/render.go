@@ -57,42 +57,132 @@ func ByID(declarations []Declaration) map[string]*Declaration {
 	return out
 }
 
-// CardShipped answers the D-9 rule for one site card naming ids: the card is
-// solid (shipped) exactly when every feature it names is complete in scope and
-// supported in level, and dashed (experimental) otherwise.
-//
-// A card naming no feature, an id no declaration holds, or only future and
-// rejected features is refused: each would publish a card no declaration backs.
-func CardShipped(byID map[string]*Declaration, ids []string) (bool, error) {
-	if len(ids) == 0 {
-		return false, errors.New("names no feature declaration")
+// CardState is the derived maturity bucket of one site feature card:
+//   - CardSupported:  every named declaration is complete in scope and supported in level.
+//   - CardStubBacked: every named declaration is complete in scope and either supported
+//     or stub-backed (with at least one stub-backed), which is in scope for the first
+//     release when no real external dependency is available to test against.
+//   - CardComplete:   every named declaration is complete in scope, with at least one
+//     still at the experimental level.
+//   - CardPartial:    at least one named declaration has partial (or future/rejected)
+//     scope alongside at least one implemented declaration.
+type CardState uint8
+
+const (
+	CardStateUnspecified CardState = iota
+	CardSupported
+	CardStubBacked
+	CardComplete
+	CardPartial
+)
+
+// String answers the filter key for state ("supported", "stub-backed", "complete", "partial").
+func (s CardState) String() string {
+	switch s {
+	case CardStateUnspecified:
+		return ""
+	case CardSupported:
+		return LevelSupported.String()
+	case CardStubBacked:
+		return LevelStubBacked.String()
+	case CardComplete:
+		return ScopeComplete.String()
+	case CardPartial:
+		return ScopePartial.String()
 	}
-	shipped := true
+	return ""
+}
+
+// Class answers the extra CSS class a feature card carries for state.
+// Supported, Stub-backed, and Complete cards carry solid borders; Partial cards
+// carry dashed borders to show named scope gaps remain.
+func (s CardState) Class() string {
+	switch s {
+	case CardStateUnspecified, CardSupported, CardStubBacked:
+		return ""
+	case CardComplete:
+		return ScopeComplete.String()
+	case CardPartial:
+		return ScopePartial.String()
+	}
+	return ""
+}
+
+// Label answers the public maturity badge shown on a feature card's Markdown
+// mirror. Non-Supported cards never claim Supported.
+func (s CardState) Label() string {
+	switch s {
+	case CardStateUnspecified:
+		return ""
+	case CardSupported:
+		return levelLabels[LevelSupported]
+	case CardStubBacked:
+		return "Complete · Stub-backed"
+	case CardComplete:
+		return "Complete · Experimental"
+	case CardPartial:
+		return "Partial · Experimental"
+	}
+	return ""
+}
+
+// CardMaturity derives a site card's CardState from the features/*.md
+// declarations it names. A card naming no feature, an unknown id, or only
+// future and rejected features is refused.
+func CardMaturity(byID map[string]*Declaration, ids []string) (CardState, error) {
+	if len(ids) == 0 {
+		return CardStateUnspecified, errors.New("names no feature declaration")
+	}
+	allComplete := true
+	allSupported := true
+	allReleaseLevel := true
 	implemented := false
 	for _, id := range ids {
 		declaration, known := byID[id]
 		if !known {
-			return false, fmt.Errorf("names feature %q, which no %s/%s.md declares", id, declarationDir, id)
+			return CardStateUnspecified, fmt.Errorf("names feature %q, which no %s/%s.md declares", id, declarationDir, id)
 		}
 		if declaration.Scope.Implemented() {
 			implemented = true
 		}
 		if declaration.Scope != ScopeComplete {
-			shipped = false
+			allComplete = false
+			allSupported = false
+			allReleaseLevel = false
 		}
 		if declaration.Level != LevelSupported {
-			shipped = false
+			allSupported = false
+		}
+		if declaration.Level != LevelSupported && declaration.Level != LevelStubBacked {
+			allReleaseLevel = false
 		}
 	}
 	if !implemented {
-		return false, errors.New("names only future or rejected features, so it describes nothing Ze ships")
+		return CardStateUnspecified, errors.New("names only future or rejected features, so it describes nothing Ze ships")
 	}
-	return shipped, nil
+	if allSupported {
+		return CardSupported, nil
+	}
+	if allComplete && allReleaseLevel {
+		return CardStubBacked, nil
+	}
+	if allComplete {
+		return CardComplete, nil
+	}
+	return CardPartial, nil
 }
 
-// CardLabel is the badge a site card carries: none when shipped, the
-// experimental level's label otherwise. The site has two states (D-9), so a
-// card that is not shipped reads as experimental whatever holds it back.
+// CardShipped answers whether one site card naming ids is fully Supported
+// (complete in scope and supported in level).
+func CardShipped(byID map[string]*Declaration, ids []string) (bool, error) {
+	state, err := CardMaturity(byID, ids)
+	if err != nil {
+		return false, err
+	}
+	return state == CardSupported, nil
+}
+
+// CardLabel is the badge a site card carries for the legacy two-state view.
 func CardLabel(shipped bool) string {
 	if shipped {
 		return ""
@@ -100,8 +190,7 @@ func CardLabel(shipped bool) string {
 	return levelLabels[LevelExperimental]
 }
 
-// CardClass is the style class of a card that is not shipped: the
-// experimental level's declared name.
+// CardClass is the style class of a card in the legacy two-state view.
 func CardClass() string { return LevelExperimental.String() }
 
 // RenderPage renders docs/features.md from the declarations.

@@ -7,6 +7,7 @@
 | Name | netlab device |
 | Page | docs/guide/netlab.md |
 | Kind | packaging |
+| Subsystem | appliance |
 | Scope | complete |
 | Level | experimental |
 | Components | deploy/netlab, internal/le/test/netlab |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | gNMI |
 | Kind | protocol |
+| Subsystem | api-web |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/gnmi |

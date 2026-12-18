@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Self-Update |
 | Kind | daemon |
+| Subsystem | appliance |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/system, internal/plugins/update-cmd, internal/plugins/update-cmd/cmd/serve.go |

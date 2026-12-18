@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Crash Capture |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/crashlog, internal/plugins/crashes, internal/appliance/kernelargs.go |

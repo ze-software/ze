@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Login-Service Authorization |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/loginservice, internal/component/aaa, internal/component/authz |

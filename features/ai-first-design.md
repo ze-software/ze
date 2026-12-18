@@ -7,13 +7,15 @@
 | Name | AI-First Design |
 | Page | docs/features/ai-first.md |
 | Kind | daemon |
-| Scope | complete |
+| Subsystem | api-web |
+| Scope | partial |
+| Scope gaps | RFC 9728 gaps (no jwks_uri, no resource response signing keys, no signed protected-resource metadata) |
 | Level | experimental |
 | Components | internal/component/mcp, internal/plugins/skills |
 | Real-path tests | test/plugin/mcp-discover-daemon.ci, test/plugin/mcp-tools-list-stateless.ci, test/plugin/mcp-tools-call-stateless.ci, test/ui/help-ai.ci, test/ui/help-ai-json.ci, test/ui/agent-skill-create-show.ci, test/ui/agent-skill-delete.ci, test/ui/agent-context.ci |
 | RFCs | rfc9728 |
 | Docs | docs/features/ai-first.md |
-| Doc review | 2026-11-28: `buildToolDef` derives MCP tools from command groups. `harnesses`, `stubText`, hook setup and `guideCommand` match the guide’s four skill readers and two session-start hooks. |
+| Doc review | 2026-12-17: Reclassified Scope from complete to partial to reflect the six RFC 9728 gaps (jwks_uri and signed metadata) recorded in standards/rfc/short/rfc9728.md; description matches producing code. Earlier, 2026-11-28: `buildToolDef` derives MCP tools from command groups. `harnesses`, `stubText`, hook setup and `guideCommand` match the guide’s four skill readers and two session-start hooks. |
 | Defect review | 2026-11-26: closed: spec-mcp-protected-resource-metadata-path (RFC 9728 metadata path, superseded by d8e084c3eb) |
 
 ## Description

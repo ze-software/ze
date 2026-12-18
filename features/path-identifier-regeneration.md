@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Path Identifier regeneration (RFC 7911) |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/reactor |

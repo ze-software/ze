@@ -7,6 +7,7 @@
 | Name | IRR BGP Import Filtering |
 | Page | docs/guide/irr-filtering.md |
 | Kind | daemon |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | stub-backed |
 | Components | internal/component/bgp/plugins/filter_irr, internal/plugins/irr, internal/component/resolve/irr |

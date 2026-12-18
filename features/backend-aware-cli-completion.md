@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Backend-Aware CLI Completion |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/cli/completer.go, internal/component/command/completer.go |

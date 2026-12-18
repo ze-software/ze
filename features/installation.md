@@ -7,6 +7,7 @@
 | Name | Installation |
 | Page | docs/guide/ze-install.md |
 | Kind | packaging |
+| Subsystem | appliance |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/installlayout, internal/core/paths, cmd/ze/install, cmd/ze/uninstall, internal/plugins/local, internal/plugins/systemd, internal/plugins/provision, cmd/ze-installer, internal/appliance |

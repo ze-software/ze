@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Chaos MRT Recording |
 | Kind | dev-tool |
+| Subsystem | evidence |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/chaos/report/mrtlog.go, internal/chaos/orchestrator/cli.go |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Named Service Listeners |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | parse-time conflict check over endpoints left at their YANG default |
 | Level | experimental |

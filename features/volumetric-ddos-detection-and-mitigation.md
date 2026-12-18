@@ -7,6 +7,7 @@
 | Name | Volumetric DDoS Detection and Mitigation |
 | Page | docs/guide/ddos-mitigation.md |
 | Kind | daemon |
+| Subsystem | services |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/ddos |

@@ -7,6 +7,7 @@
 | Name | Backup and restore |
 | Page | docs/guide/command-reference.md#ze-data |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/storage/cli, internal/component/config/storage/backup.go, internal/plugins/init, internal/component/web/backup_workspace.go, internal/component/config/storage/artifact_workspace.go |

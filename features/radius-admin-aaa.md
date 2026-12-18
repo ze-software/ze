@@ -7,6 +7,7 @@
 | Name | RADIUS admin AAA |
 | Page | docs/guide/radius.md |
 | Kind | protocol |
+| Subsystem | mgmt-security |
 | Scope | partial |
 | Scope gaps | admin-session accounting is not implemented, EAP-TLS is not offered, RFC 3579 MUSTs are not all proven |
 | Level | experimental |

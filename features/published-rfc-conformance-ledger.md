@@ -7,6 +7,7 @@
 | Name | Published RFC conformance ledger |
 | Page | docs/features/rfc-status.md |
 | Kind | dev-tool |
+| Subsystem | evidence |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/le/site, internal/le/rfc |

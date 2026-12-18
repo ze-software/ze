@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Config Dependency Graph |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/cli/cmd_graph.go |

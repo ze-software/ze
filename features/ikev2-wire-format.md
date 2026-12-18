@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IKEv2 Wire Format |
 | Kind | library |
+| Subsystem | ipsec |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/ike/wire |

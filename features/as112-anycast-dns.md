@@ -7,6 +7,7 @@
 | Name | AS112 Anycast DNS |
 | Page | docs/guide/as112.md |
 | Kind | protocol |
+| Subsystem | services |
 | Scope | partial |
 | Scope gaps | RFC 7858 and RFC 8484 MUST gaps for DoT and DoH, RFC 7535 is not proven, no DNS interop |
 | Level | experimental |

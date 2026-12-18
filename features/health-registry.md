@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Health Registry |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | l2tp health check does not probe the kernel data plane |
 | Level | experimental |

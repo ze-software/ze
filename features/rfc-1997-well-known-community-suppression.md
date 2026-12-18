@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | RFC 1997 well-known community suppression |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/reactor |

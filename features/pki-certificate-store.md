@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | PKI Certificate Store |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/pki, internal/component/plugin/leaf.go, internal/appliance/ca.go |

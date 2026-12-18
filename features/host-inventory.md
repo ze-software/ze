@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Host Inventory |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/host, internal/plugins/host-cmd, internal/plugins/host |

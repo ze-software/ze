@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Autonomous Anomaly Response |
 | Kind | daemon |
+| Subsystem | services |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/anomaly/shape |

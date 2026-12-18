@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Password Weakness Warning |
 | Kind | daemon |
+| Subsystem | mgmt-security |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/password_strength.go, internal/component/config/password_hash.go, internal/plugins/passwd |

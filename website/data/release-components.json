@@ -5,96 +5,249 @@
       "id": "ipsec",
       "short": "IPsec & IKE",
       "title": "IPsec and IKE",
+      "summary": "Native IKEv2 VPN control plane with Linux XFRM data plane.",
+      "capabilities": [
+        "IKEv2 initiator and responder (PSK, X.509, RFC 4739 multi-round auth, childless IKE SA, rekeying, DPD)",
+        "Crypto: DH groups 14/19/20, AES-CBC / AES-GCM / AES-CCM, SHA-256/384/512",
+        "Route-based XFRM interfaces and dynamic WAN address tracking",
+        "NAT Traversal (UDP 4500, keepalive, transport-mode NAT selector substitution)",
+        "Road warrior EAP-TLS (with OCSP/CRL checks), EAP-MSCHAPv2 and virtual IP pools",
+        "RFC 4555 MOBIKE (IPv4 tunnel mode) and tunnel Path MTU diagnostics (show mtu)"
+      ],
+      "limitations": "MOBIKE is IPv4 tunnel-mode only (requires Linux 7.2 XFRM_MSG_MIGRATE_STATE); EAP-TLS requires pre-configured intermediate certificates (no AIA fetch).",
       "specs": []
     },
     {
       "id": "mgmt-security",
       "short": "Access & security",
       "title": "Management access and security",
+      "summary": "AAA, certificates, access control, and audit across every management door.",
+      "capabilities": [
+        "Per-service login authorization and RBAC profiles across SSH, web, REST, gRPC, gNMI, and MCP",
+        "RADIUS (PAP, CHAP) and TACACS+ (PAP, ordered failover, priv-lvl mapping) admin AAA",
+        "PKI certificate store for CA and device certificates/keys (PEM and DER)",
+        "Live credential revocation on reload and password weakness warnings",
+        "Per-service allow-from and deny-from source access lists",
+        "Boot-time fail-closed exposure guard and structured local audit trail (show audit)"
+      ],
+      "limitations": "RADIUS admin-session accounting and EAP-TLS admin login are not implemented; TACACS+ supports PAP authentication only.",
       "specs": []
     },
     {
       "id": "config-cli",
       "short": "Config & CLI",
       "title": "Configuration and CLI",
+      "summary": "YANG-modeled configuration and interactive SSH network-OS CLI.",
+      "capabilities": [
+        "YANG-modeled configuration with schema validation, custom validators, and dependency graph",
+        "Interactive SSH CLI without OS shell accounts, backend-aware completion, and session transcripts",
+        "Candidate config, diff, commit, rollback, deactivate/activate (inactive:), and archive pruning",
+        "Live reload (SIGHUP) with atomic candidate promotion and commit-time backend checks",
+        "Universal output pipes (table, json, yaml, ndjson, match, count, first/last, resolve, origin)",
+        "Content-addressed persistent store with atomic backup and restore (ze data backup)"
+      ],
+      "limitations": "Live external plugin verification runs during reload/commit only; full YANG 1.1 conformance is partial.",
       "specs": []
     },
     {
       "id": "daemon",
       "short": "Daemon & plugins",
       "title": "Daemon, plugins and diagnostics",
+      "summary": "Plugin host, operational diagnostics, telemetry, and lifecycle management.",
+      "capabilities": [
+        "Config-driven plugin loading, internal message bus, hot listener migration, and pre-stop routing drain",
+        "System readiness (ze doctor), health registry (/health), and 20-module tech-support archive",
+        "Built-in diagnostics replacing ss, dig, ping, traceroute, mtr, and tcpdump on minimal appliances",
+        "Netdata-compatible OS Prometheus metrics, hardware inventory, and SMART disk health monitoring",
+        "BGP wire pcap capture, per-peer protocol event capture/replay, and crash harvest",
+        "Executable memory locking (mlock2) and cross-subsystem warnings/errors report bus"
+      ],
+      "limitations": "RFC 8326 inbound GRACEFUL_SHUTDOWN LOCAL_PREF lowering and some report-bus functional tests remain.",
       "specs": []
     },
     {
       "id": "bgp",
       "short": "BGP",
       "title": "BGP",
+      "summary": "Native Go BGP speaker for transit, route reflection, IXP route servers, and automation.",
+      "capabilities": [
+        "eBGP and iBGP (RFC 4271, 4-byte ASN, 64 KiB Extended Messages, RFC 8212 default-reject)",
+        "23 address families (IPv4/IPv6 unicast & multicast, VPNv4/v6, EVPN, FlowSpec, BGP-LS, SR Policy, LU)",
+        "Route Reflector and IXP Route Server with dynamic peer groups",
+        "Graceful Restart, LLGR, DelayOpen, and Update-Delay startup convergence",
+        "ADD-PATH (RFC 7911 + PATHS-LIMIT), AIGP (RFC 7311), and RFC 7999 BLACKHOLE",
+        "RPKI origin validation (ROV), ASPA policy enforcement, and IRR import prefix filtering",
+        "Route aggregation (RFC 9774, no AS_SET) and RFC 1997 well-known community suppression",
+        "RFC 6396 MRT dump (updates & periodic RIB snapshots) and ExaBGP config/API compatibility"
+      ],
+      "limitations": "MRAI timer (RFC 4271 §9.2.1.1) and a few partial RFC 4271/8654 conformance items remain.",
       "specs": []
     },
     {
       "id": "bmp",
       "short": "BMP",
       "title": "BGP Monitoring Protocol (BMP)",
+      "summary": "Non-blocking BMPv3/v4 monitoring exporter for external collectors.",
+      "capabilities": [
+        "Pre-policy and post-policy Adj-RIB-In route monitoring (RFC 7854)",
+        "Loc-RIB monitoring (RFC 9069) and Adj-RIB-Out monitoring (RFC 8671)",
+        "Peer Up / Peer Down notifications, Initiation / Termination, and Route Mirroring",
+        "Periodic Statistics Reports",
+        "Non-blocking 256 MiB per-collector transmit queue (slow collectors never stall BGP)"
+      ],
+      "limitations": "Some partial RFC 7854 conformance items remain.",
       "specs": []
     },
     {
       "id": "ospf",
       "short": "OSPF",
       "title": "OSPF (v2 and v3)",
+      "summary": "Unified native OSPF link-state engine for IPv4 and IPv6.",
+      "capabilities": [
+        "Single ospf config and engine for OSPFv2 (IPv4) and OSPFv3 (IPv6)",
+        "Multi-area SPF, ABR summaries, area ranges, ASBR redistribution, and ECMP",
+        "Stub, totally-stubby, and NSSA areas (RFC 3101 Type 7 to Type 5 translation)",
+        "Virtual links through transit areas (RFC 2328 / RFC 5340)",
+        "Opaque LSAs, Traffic Engineering (RFC 3630), and Router Information (RFC 7770)",
+        "Graceful Restart (restarter and helper, IPv4 and IPv6)",
+        "Segment Routing over MPLS (RFC 8665 / 8666) and LFA / TI-LFA calculation (RFC 5286)",
+        "Per-interface OSPFv2 authentication with key chains and replay protection"
+      ],
+      "limitations": "LFA/TI-LFA backup paths are computed in Loc-RIB but not yet installed in the kernel FIB; single-ABR NSSA default origination is post-release.",
       "specs": []
     },
     {
       "id": "isis",
       "short": "IS-IS",
       "title": "IS-IS",
+      "summary": "Native Layer 2 IS-IS link-state IGP for IPv4 and IPv6.",
+      "capabilities": [
+        "L1 and L2 link-state routing over Layer 2 (broadcast with DIS election, and point-to-point)",
+        "Dual-stack IPv4 and IPv6 single-topology routing (RFC 5308)",
+        "HMAC-MD5, HMAC-SHA, and cleartext authentication with hitless key rotation",
+        "Bidirectional redistribution with BGP, static, and connected routes",
+        "Dynamic hostname (RFC 5301) and LSDB origin ownership tracking"
+      ],
+      "limitations": "Single-topology IPv4/IPv6 only (no RFC 5120 Multi-Topology); configurable SPF and LSP timers are post-release.",
       "specs": []
     },
     {
       "id": "mpls",
       "short": "MPLS",
       "title": "MPLS (LDP and RSVP-TE)",
+      "summary": "MPLS control plane and Linux kernel label forwarding.",
+      "capabilities": [
+        "Kernel MPLS FIB programming (push, swap, pop; 20-bit labels, up to 16-deep label stack)",
+        "BGP Labeled-Unicast (RFC 8277) label installation into the Linux MPLS FIB",
+        "LDP (RFC 5036) UDP multicast discovery, TCP sessions, and label distribution",
+        "RSVP-TE (RFC 3209) PATH/RESV signaling, ERO routing, bandwidth admission, and make-before-break",
+        "RFC 4090 Fast Reroute (facility backup with link and node protection)"
+      ],
+      "limitations": "RFC 4090 one-to-one backup and full RSVP message validation are post-release.",
       "specs": []
     },
     {
       "id": "bfd-vrrp",
       "short": "BFD & VRRP",
       "title": "BFD and VRRP",
+      "summary": "Sub-second liveness detection and first-hop gateway redundancy.",
+      "capabilities": [
+        "BFD single-hop (UDP 3784) and multi-hop (UDP 4784) with GTSM TTL checks and TX jitter",
+        "BFD single-hop Echo mode with RTT measurement",
+        "BFD Simple Password and keyed SHA1/MD5 authentication",
+        "BGP BFD Strict Mode (capability 74) and RFC 9384 Cease subcode 10 teardown",
+        "VRRPv3 (IPv4 and IPv6) and VRRPv2 (IPv4) with per-group virtual-MAC macvlan",
+        "VRRP uplink interface tracking, preempt delay, and dataplane accept-mode filtering"
+      ],
+      "limitations": "Some partial RFC 5880/5881/9568 conformance items remain; VRRP targets the Linux kernel data plane only.",
       "specs": []
     },
     {
       "id": "forwarding",
       "short": "Kernel forwarding",
       "title": "Interfaces and forwarding (kernel)",
+      "summary": "Linux interface management, kernel routing, firewall, NAT, and QoS.",
+      "capabilities": [
+        "Interfaces: Ethernet, VLAN, bridge, bond, WireGuard, GRE/VXLAN/IPIP tunnels, VRF, DHCP & PPPoE client",
+        "Kernel FIB installation (IPv4 & IPv6, ECMP multipath, recursive next-hop resolution, static & connected)",
+        "Stateful nftables firewall (15 match types, 19 actions, SNAT/DNAT/masquerade, conntrack helpers)",
+        "BGP FlowSpec-to-firewall bridge and static, DNS, URL, country, and dynamic address groups",
+        "Policy-based routing (PBR), route policy chains, and Control-Plane Policing (CoPP)",
+        "IPv6 Router Advertisements (SLAAC, RDNSS, and RFC 7084 DHCPv6-PD CE role)",
+        "Reverse-path filtering (RPF), traffic shaping/QoS, and eBPF per-port/IP traffic accounting"
+      ],
+      "limitations": "First release targets the Linux kernel data plane only; FlowSpec has a few partial RFC 8955/8956 predicates.",
       "specs": []
     },
     {
       "id": "subscriber",
       "short": "Subscribers",
       "title": "Subscriber access (L2TP, PPPoE, RADIUS)",
+      "summary": "Broadband network gateway (BNG) subscriber termination.",
+      "capabilities": [
+        "L2TPv2 BNG (RFC 2661 LNS and LAC) with PPP/LCP/IPCP/IPv6CP and configurable MRU",
+        "PPPoE access concentrator (RFC 2516) with HMAC-SHA256 AC-Cookie DoS protection",
+        "PAP, CHAP-MD5, and MS-CHAPv2 authentication with RADIUS auth, accounting, and CoA",
+        "Shared subscriber session model with IP pools, per-session traffic shaping, and CQM monitoring"
+      ],
+      "limitations": "L2TPv2 BGP subscriber-route announce/withdraw is synthetic-tested only; PPPoE PADI rate-limiting has unit coverage only.",
       "specs": []
     },
     {
       "id": "services",
       "short": "System services",
       "title": "System services (DHCP, DNS, NTP, DDoS)",
+      "summary": "On-box network services, flow telemetry, and anomaly/DDoS protection.",
+      "capabilities": [
+        "DHCPv4 server with multiple named allocation ranges and shared-network multi-subnet segments",
+        "Cached system DNS resolver (static, DHCP/PPPoE/RA RDNSS) and forwarding LAN DNS resolver",
+        "Authoritative GeoDNS (EDNS0 client-subnet, DoT/DoH) and AS112 anycast DNS sink",
+        "Flow export: sFlow v5 (tc/psample), NetFlow v9, and IPFIX (conntrack, BGP next-hop enrichment)",
+        "Volumetric DDoS detection/mitigation and behavioral anomaly detection with surgical rate-limiting"
+      ],
+      "limitations": "LAN DNS resolver forwards only (no root recursion or DNSSEC validation yet); DHCP Option 82 relay sub-options are not parsed.",
       "specs": []
     },
     {
       "id": "api-web",
       "short": "APIs & web",
       "title": "APIs, web and looking glass",
+      "summary": "Browser workbench, looking glass, programmatic APIs, and AI tooling.",
+      "capabilities": [
+        "HTMX HTTPS web workbench with YANG-driven config editor, CLI bar, and live SSE updates",
+        "Read-only BGP Looking Glass (HTMX UI, Birdwatcher REST API, RFC 8522, topology graphs, BMP views)",
+        "gNMI server (Capabilities, Get, Set, Subscribe ONCE/STREAM with AAA and per-RPC RBAC)",
+        "REST (OpenAPI 3.1) and gRPC APIs with config sessions and multiple named listeners",
+        "Streamable HTTP MCP server and self-describing CLI-as-API for AI assistants"
+      ],
+      "limitations": "REST and gRPC endpoint coverage is still being completed.",
       "specs": []
     },
     {
       "id": "appliance",
       "short": "Appliance",
       "title": "Appliance and release delivery",
+      "summary": "Bare-metal appliance images, installer, updates, and lab packaging.",
+      "capabilities": [
+        "Immutable gokrazy appliance OS image with versioned layout and host name reconciliation",
+        "ISO and PXE bare-metal installer",
+        "Platform-aware A/B self-update backend",
+        "Scratch-based Docker deployment image (single static binary)",
+        "Containerlab and netlab daemon device integration"
+      ],
       "specs": []
     },
     {
       "id": "evidence",
       "short": "Release evidence",
       "title": "Release evidence (RFC conformance, audits, test tooling)",
+      "summary": "Public conformance ledgers, interop labs, and performance verification.",
+      "capabilities": [
+        "Published per-RFC requirement conformance ledger (/quality/rfc-compliance/)",
+        "Multi-vendor interop labs (FRR, BIRD, GoBGP, strongSwan, keepalived, freeRtr, pmacct)",
+        "UPDATE throughput and cross-implementation latency benchmarking (le perf)",
+        "Chaos testing with MCP inspection, watchdog anomaly detection, and MRT recording"
+      ],
       "specs": []
     }
   ],

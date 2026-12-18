@@ -7,6 +7,7 @@
 | Name | MRT Dump |
 | Page | docs/guide/mrt-analysis.md |
 | Kind | daemon |
+| Subsystem | bgp |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/mrt, internal/mrt, internal/analyze |

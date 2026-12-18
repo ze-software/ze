@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | DHCP Server Shared Segment |
 | Kind | protocol |
+| Subsystem | services |
 | Scope | partial |
 | Scope gaps | option 82 relay agent information, its link-selection sub-option (RFC 3527) and the server identifier override (RFC 5107) are not read, so a relayed request selects its segment by giaddr alone |
 | Level | experimental |

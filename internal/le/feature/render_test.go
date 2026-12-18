@@ -213,3 +213,41 @@ func TestASiteCardIsShippedOnlyWhenEveryFeatureItNamesIs(t *testing.T) {
 		t.Errorf("a dashed card's badge is %q", CardLabel(false))
 	}
 }
+
+// VALIDATES: CardMaturity distinguishes all four derived site card states
+// (Supported, Stub-backed, Complete pre-release, Partial) and Parse preserves
+// multi-paragraph RawDescription alongside flattened Description.
+func TestCardMaturityDerivesAllFourStates(t *testing.T) {
+	fixtures := map[string]string{
+		"supported":    declarationText("Sup", "", "daemon", "complete", "supported", "| Components | internal/a |\n", "Para one.\n\n- Bullet one\n- Bullet two"),
+		"stub":         declarationText("Stub", "", "daemon", "complete", "stub-backed", "| Components | internal/b |\n", "Stubbed."),
+		"experimental": declarationText("Exp", "", "daemon", "complete", "experimental", "| Components | internal/c |\n", "Complete."),
+		"partial":      declarationText("Part", "", "daemon", "partial", "experimental", "| Components | internal/d |\n| Scope gaps | one gap |\n", "Partial."),
+		"later":        declarationText("Later", "", "daemon", "future", "", "", "Planned."),
+	}
+	byID := ByID(parsedFixture(t, fixtures))
+	if !strings.Contains(byID["supported"].RawDescription, "\n\n- Bullet one") {
+		t.Errorf("RawDescription flattened formatting: %q", byID["supported"].RawDescription)
+	}
+	for _, tc := range []struct {
+		ids  []string
+		want CardState
+	}{
+		{[]string{"supported"}, CardSupported},
+		{[]string{"stub"}, CardStubBacked},
+		{[]string{"supported", "stub"}, CardStubBacked},
+		{[]string{"experimental"}, CardComplete},
+		{[]string{"supported", "experimental"}, CardComplete},
+		{[]string{"partial"}, CardPartial},
+		{[]string{"supported", "partial"}, CardPartial},
+		{[]string{"supported", "later"}, CardPartial},
+	} {
+		got, err := CardMaturity(byID, tc.ids)
+		if err != nil {
+			t.Fatalf("%v: %v", tc.ids, err)
+		}
+		if got != tc.want {
+			t.Errorf("CardMaturity(%v) = %v, want %v", tc.ids, got, tc.want)
+		}
+	}
+}

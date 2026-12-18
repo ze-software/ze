@@ -7,6 +7,7 @@
 | Name | Netdata-compatible OS Telemetry |
 | Page | docs/guide/monitoring.md#os-metrics-netdata-compatible |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/telemetry/collector, internal/component/telemetry/exporter |

@@ -7,6 +7,7 @@
 | Name | Deactivate / Activate |
 | Page | docs/guide/config-deactivate.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/parser.go, internal/component/config/prune.go, internal/component/config/cli/cmd_deactivate.go |

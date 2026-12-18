@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Runtime Diagnostics |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/l2tp/cmd, internal/plugins/traffic-cmd, internal/component/bgp/plugins/rib/poolcmd/yang/ze-rib-poolstats-cmd.yang |

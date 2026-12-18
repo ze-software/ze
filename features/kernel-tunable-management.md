@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Kernel Tunable Management |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/sysctl, internal/core/sysctl |

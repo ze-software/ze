@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Host Resource Trends |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | partial |
 | Scope gaps | file descriptor, conntrack and disk rules, the kernel slab cache names, the fill pattern, history kept across a daemon restart, the host-trend health row, ze_host_trend metrics |
 | Level | experimental |

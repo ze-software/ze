@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Memory Lock |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/memlock, internal/plugins/systemd/unit.go |

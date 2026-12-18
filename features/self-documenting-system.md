@@ -7,6 +7,7 @@
 | Name | Self-Documenting System |
 | Page | docs/features/introspection.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/yang, internal/component/command/node.go, internal/component/cli/model_keys.go, pkg/plugin/rpc/types.go |

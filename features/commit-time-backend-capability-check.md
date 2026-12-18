@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Commit-Time Backend Capability Check |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/backend_gate.go, internal/component/l2tp/pppoe/backend_gate.go |

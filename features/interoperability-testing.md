@@ -7,6 +7,7 @@
 | Name | Interoperability Testing |
 | Page | docs/features/interoperability-testing.md |
 | Kind | test-infra |
+| Subsystem | evidence |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/le/interoplab, test/interop |

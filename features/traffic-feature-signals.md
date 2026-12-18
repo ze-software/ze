@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Traffic Feature Signals |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/trafficfeature |

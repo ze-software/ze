@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Third-Party Credits |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/thanks, internal/core/credits |

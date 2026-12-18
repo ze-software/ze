@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/derived"
 	"github.com/ze-software/ze/internal/le/rfc"
+	"github.com/ze-software/ze/internal/le/site/components"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	journal "github.com/ze-software/ze/internal/le/spec/journal"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
@@ -67,6 +68,10 @@ type evidence struct {
 	catalogErrors map[string]string
 	// held caches, per declaration id, whether HEAD holds it at Supported.
 	held map[string]bool
+	// subsystems is website/data/release-components.json when the tree holds
+	// it; nil in synthetic unit fixtures without a website directory.
+	subsystems    *components.Catalog
+	subsystemsErr error
 }
 
 // Check judges every declaration of the tree. The error is for a tree that
@@ -100,9 +105,11 @@ func checkOn(tree string, today time.Time) ([]Verdict, []error, error) {
 		return nil, nil, err
 	}
 	figures, figuresErr := stemFigures(tree, collected)
+	subsystems, subsystemsErr := loadSubsystems(tree)
 	in := &evidence{tree: tree, rfc: collected, figures: figures, figuresErr: figuresErr,
 		fixes: fixes, journal: rows, dates: dates,
-		scenarios: map[string]map[string]string{}, catalogErrors: map[string]string{}, held: map[string]bool{}}
+		scenarios: map[string]map[string]string{}, catalogErrors: map[string]string{}, held: map[string]bool{},
+		subsystems: subsystems, subsystemsErr: subsystemsErr}
 	byID := make(map[string]*Declaration, len(declarations))
 	for i := range declarations {
 		byID[declarations[i].ID] = &declarations[i]
@@ -131,6 +138,7 @@ func checkOn(tree string, today time.Time) ([]Verdict, []error, error) {
 func (in *evidence) judge(d *Declaration) Verdict {
 	verdict := Verdict{Declaration: *d, Unmet: map[Level][]string{}}
 	in.checkPaths(d, &verdict)
+	in.checkSubsystem(d, &verdict)
 	in.staleDocReview(d, &verdict)
 	if !d.Scope.Implemented() {
 		return verdict
@@ -167,6 +175,45 @@ func refuseAboveCeiling(verdict *Verdict) {
 	tb.Str("Level ").Str(declared.String()).Str(" is above the evidence ceiling ").
 		Str(verdict.Ceiling.String()).Str(": ").Str(strings.Join(verdict.Unmet[declared], "; "))
 	verdict.Refusals = append(verdict.Refusals, tb.String())
+}
+
+// loadSubsystems parses website/data/release-components.json when the tree
+// holds it, returning os.ErrNotExist when that file is absent (synthetic unit
+// fixtures without a website tree).
+func loadSubsystems(tree string) (*components.Catalog, error) {
+	content, err := os.ReadFile(filepath.Join(tree, filepath.FromSlash(components.Path))) //nolint:gosec // tree is the repository under check
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := components.Parse(components.Path, content)
+	if err != nil {
+		return nil, err
+	}
+	return &catalog, nil
+}
+
+// checkSubsystem refuses a declaration with a missing or unknown Subsystem id
+// when the tree declares homepage components in website/data/release-components.json.
+func (in *evidence) checkSubsystem(d *Declaration, verdict *Verdict) {
+	if errors.Is(in.subsystemsErr, os.ErrNotExist) {
+		return
+	}
+	if in.subsystemsErr != nil {
+		verdict.Refusals = append(verdict.Refusals, fieldSubsystem+" cannot be checked: "+in.subsystemsErr.Error())
+		return
+	}
+	if in.subsystems == nil {
+		return
+	}
+	if d.Subsystem == "" {
+		verdict.Refusals = append(verdict.Refusals, fieldSubsystem+" is required: add | Subsystem | <id> | with one of: "+
+			strings.Join(in.subsystems.AllIDs(), ", "))
+		return
+	}
+	if in.subsystems.KindOf(d.Subsystem) == components.KindUnspecified {
+		verdict.Refusals = append(verdict.Refusals, fieldSubsystem+" '"+d.Subsystem+"' is not a component of "+components.Path+
+			"; valid ids: "+strings.Join(in.subsystems.AllIDs(), ", "))
+	}
 }
 
 // checkPaths refuses a declared path that escapes the tree or does not exist

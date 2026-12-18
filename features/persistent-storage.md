@@ -7,6 +7,7 @@
 | Name | Persistent storage |
 | Page | docs/architecture/storage-backends.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/storage, cmd/ze/hub/config_source.go |

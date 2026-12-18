@@ -7,6 +7,7 @@
 | Name | Fleet Management |
 | Page | docs/features/fleet-management.md |
 | Kind | daemon |
+| Subsystem | fleet |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/managed |

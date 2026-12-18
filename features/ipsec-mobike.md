@@ -7,6 +7,7 @@
 | Name | IPsec MOBIKE |
 | Page | docs/guide/ipsec.md#mobike-endpoint-movement |
 | Kind | protocol |
+| Subsystem | ipsec |
 | Scope | partial |
 | Scope gaps | IPv6 and transport-mode peers do not advertise MOBIKE, kernels without XFRM_MSG_MIGRATE_STATE and CONFIG_XFRM_MIGRATE do not advertise it, the RFC 4555 ledger entry is Partial |
 | Level | experimental |

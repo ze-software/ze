@@ -7,6 +7,7 @@
 | Name | Chaos MCP |
 | Page | docs/guide/mcp/chaos.md |
 | Kind | dev-tool |
+| Subsystem | evidence |
 | Scope | complete |
 | Level | supported |
 | Components | internal/chaos/mcp, internal/chaos/watchdog |

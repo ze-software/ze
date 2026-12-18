@@ -7,6 +7,7 @@
 | Name | Web Interface |
 | Page | docs/features/web-interface.md |
 | Kind | daemon |
+| Subsystem | api-web |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/web, cmd/ze/hub/service_web.go, internal/core/selfcert/selfcert.go |

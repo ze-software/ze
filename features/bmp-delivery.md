@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | BMP Delivery (RFC 7854) |
 | Kind | protocol |
+| Subsystem | bmp |
 | Scope | partial |
 | Scope gaps | RFC 7854 obligations the ledger marks Partial |
 | Level | experimental |

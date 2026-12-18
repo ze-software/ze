@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | DHCP Server Named Ranges |
 | Kind | protocol |
+| Subsystem | services |
 | Scope | partial |
 | Scope gaps | several ranges per subnet are proven by unit tests only, no interop against a real DHCP client |
 | Level | experimental |

@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Protocol Event Capture and Replay |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/bgp/reactor/capture_replay.go, internal/core/capture, internal/test/cli/cmd_replay.go |

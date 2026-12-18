@@ -7,6 +7,7 @@
 | Name | PPPoE Access |
 | Page | docs/guide/pppoe.md |
 | Kind | protocol |
+| Subsystem | subscriber |
 | Scope | partial |
 | Scope gaps | PADI rate limiting and Service-Name filtering have unit coverage only, subscribers on the VPP provider are not rate limited: traffic-vpp refuses the shaper's upload policer and a CoA rate change is answered with a CoA-NAK |
 | Level | experimental |

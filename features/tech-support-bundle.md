@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Tech-Support Bundle (`ze request support archive`) |
 | Kind | daemon |
+| Subsystem | daemon |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/support, internal/plugins/support |

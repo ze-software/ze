@@ -7,6 +7,7 @@
 | Name | DNS Resolver |
 | Page | docs/features/dns-resolver.md |
 | Kind | protocol |
+| Subsystem | services |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/resolve/dns |

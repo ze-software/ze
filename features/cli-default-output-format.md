@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | CLI Default Output Format |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/command/pipe.go, internal/component/cli/client/main.go, internal/component/cli/model_keys.go |

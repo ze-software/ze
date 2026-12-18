@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | CLI Session Transcript |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/cli/transcript.go |

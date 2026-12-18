@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IPsec NAT Traversal |
 | Kind | protocol |
+| Subsystem | ipsec |
 | Scope | partial |
 | Scope gaps | RFC 3948 Section 5.1 ESP port behind NAT is an open defect, NAT transport mode is not proven on the appliance kernel |
 | Level | experimental |

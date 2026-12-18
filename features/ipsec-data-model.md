@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IPsec Data Model |
 | Kind | daemon |
+| Subsystem | ipsec |
 | Scope | partial |
 | Scope gaps | close-action and dead-peer-detection action values all produce the same behavior, key-exchange ikev1 still negotiates IKEv2 |
 | Level | experimental |

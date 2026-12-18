@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IXP Route Server Dynamic Peers |
 | Kind | protocol |
+| Subsystem | bgp |
 | Scope | partial |
 | Scope gaps | Dynamic-peer journal rows of 2026-08-12 and 2026-08-13 remain open |
 | Level | experimental |

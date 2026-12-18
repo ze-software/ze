@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Connection Tracking Management |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/config/system/conntrack.go, internal/component/config/system/conntrack_helpers.go, internal/component/firewall/conntrack_helpers.go, internal/core/sysctl/known.go |

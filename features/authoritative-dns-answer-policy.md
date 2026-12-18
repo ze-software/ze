@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Authoritative DNS Answer Policy |
 | Kind | protocol |
+| Subsystem | services |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/core/dnsserver |

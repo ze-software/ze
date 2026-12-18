@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | IPsec CLI and Diagnostics |
 | Kind | daemon |
+| Subsystem | ipsec |
 | Scope | partial |
 | Scope gaps | monitor vpn ipsec, the web page and the Prometheus gauges have no real-path test |
 | Level | experimental |

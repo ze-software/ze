@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Control-Plane Policing (CoPP) |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/copp |

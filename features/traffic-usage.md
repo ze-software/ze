@@ -7,6 +7,7 @@
 | Name | Traffic Usage |
 | Page | docs/guide/traffic-usage.md |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/trafficusage |

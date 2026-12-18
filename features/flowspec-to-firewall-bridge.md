@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | FlowSpec-to-Firewall Bridge |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | partial |
 | Scope gaps | RFC 8955 and RFC 8956 predicates the ledger marks Partial |
 | Level | experimental |

@@ -7,6 +7,7 @@
 | Name | IPv6 Router Advertisements |
 | Page | docs/features/interfaces.md#ipv6-router-advertisements |
 | Kind | protocol |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/iface/ra, internal/component/iface/config_ra.go, internal/core/ndp |

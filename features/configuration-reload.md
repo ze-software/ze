@@ -7,6 +7,7 @@
 | Name | Configuration Reload |
 | Page | docs/features/config-reload.md |
 | Kind | daemon |
+| Subsystem | config-cli |
 | Scope | partial |
 | Scope gaps | reload safety that depends on component-specific journals, privileged dataplane rollback evidence |
 | Level | experimental |

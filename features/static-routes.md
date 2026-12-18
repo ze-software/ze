@@ -7,6 +7,7 @@
 | Name | Static Routes |
 | Page | docs/guide/static-routes.md |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/static |

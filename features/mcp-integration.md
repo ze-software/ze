@@ -7,6 +7,7 @@
 | Name | MCP Integration |
 | Page | docs/features/mcp-integration.md |
 | Kind | protocol |
+| Subsystem | api-web |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/mcp |

@@ -7,6 +7,7 @@
 | Name | OSPF |
 | Page | docs/guide/ospf.md |
 | Kind | protocol |
+| Subsystem | ospf |
 | Scope | partial |
 | Scope gaps | RFC 3101 NSSA single ABR default producer and its interop scenarios (plan/post-release/features/spec-ospf-nssa-single-abr-producer.md), RFC 2328 and RFC 5340 obligations the ledger marks Partial |
 | Level | experimental |

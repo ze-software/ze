@@ -92,23 +92,118 @@ func gitOutput(tree string, args ...string) (string, error) {
 }
 
 // staleDocReview is D-8(b): a refusal at any level, naming the newer change.
+// An edit to a declaration file that changes only its Subsystem row does not
+// touch prose or evidence, so it leaves an earlier Doc review current.
 func (in *evidence) staleDocReview(d *Declaration, verdict *Verdict) {
 	if !d.DocReview.Present() {
 		return
 	}
 	reviewed := d.DocReview.Date.Format(attestationLayout)
-	paths := append([]string{declarationDir + "/" + d.ID + ".md"}, d.Docs...)
+	declRel := declarationDir + "/" + d.ID + ".md"
+	paths := append([]string{declRel}, d.Docs...)
 	for _, rel := range paths {
 		changed, err := in.dates.of(rel)
 		if err != nil {
 			verdict.Refusals = append(verdict.Refusals, "Doc review staleness of "+rel+" cannot be judged: "+err.Error())
 			continue
 		}
-		if changed > reviewed {
-			verdict.Refusals = append(verdict.Refusals, "Doc review "+reviewed+" is older than the change to "+
-				rel+" on "+changed+": fix the prose or redo the review before this lands")
+		if changed <= reviewed {
+			continue
+		}
+		if rel == declRel {
+			substantive, err := in.dates.declarationChangedAfter(rel, reviewed)
+			if err != nil {
+				verdict.Refusals = append(verdict.Refusals, "Doc review staleness of "+rel+" cannot be judged: "+err.Error())
+				continue
+			}
+			if substantive == "" {
+				continue
+			}
+			changed = substantive
+		}
+		verdict.Refusals = append(verdict.Refusals, "Doc review "+reviewed+" is older than the change to "+
+			rel+" on "+changed+": fix the prose or redo the review before this lands")
+	}
+}
+
+// gitBlobAt answers the file contents of spec (e.g. "HEAD:features/x.md") and
+// whether that object exists in git. Only a missing path/revision answers
+// found=false; any other git failure is returned as an error.
+func gitBlobAt(tree, spec string) (content string, found bool, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "git", "-C", tree, "cat-file", "-e", spec) //nolint:gosec // spec is a fixed revision and features/<id>.md path
+	cmd.Env = gitenv.ReadOnly(os.Environ())
+	if existsErr := cmd.Run(); existsErr != nil {
+		if _, ok := errors.AsType[*exec.ExitError](existsErr); ok {
+			return "", false, nil
+		}
+		return "", false, errors.New("git cat-file: " + existsErr.Error())
+	}
+	text, err := gitOutput(tree, "show", spec)
+	if err != nil {
+		return "", false, err
+	}
+	return text, true, nil
+}
+
+// blobMatchesOutsideSubsystem answers whether git holds spec and its text
+// matches text once any Subsystem row is removed.
+func blobMatchesOutsideSubsystem(tree, spec, text string) (bool, error) {
+	other, exists, err := gitBlobAt(tree, spec)
+	if err != nil {
+		return false, err
+	}
+	return exists && stripSubsystemRow(text) == stripSubsystemRow(other), nil
+}
+
+// declarationChangedAfter answers the newest change date after reviewed on
+// which rel changed outside its Subsystem row, or "" when every change after
+// reviewed touched only that row.
+func (c *changeDates) declarationChangedAfter(rel, reviewed string) (string, error) {
+	dirty, err := gitOutput(c.tree, "status", "--porcelain", "--", rel)
+	if err != nil {
+		return "", err
+	}
+	if dirty != "" {
+		workBytes, err := os.ReadFile(filepath.Join(c.tree, filepath.FromSlash(rel))) //nolint:gosec // rel is features/<id>.md under c.tree
+		if err != nil {
+			return "", err
+		}
+		sameAsHead, err := blobMatchesOutsideSubsystem(c.tree, "HEAD:"+rel, string(workBytes))
+		if err != nil {
+			return "", err
+		}
+		if !sameAsHead {
+			return c.today.Format(attestationLayout), nil
 		}
 	}
+	logOut, err := gitOutput(c.tree, "log", "--format=%H %cs", "--", rel)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(logOut, "\n") {
+		sha, date, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		if date <= reviewed {
+			return "", nil
+		}
+		curr, err := gitOutput(c.tree, "show", sha+":"+rel)
+		if err != nil {
+			return "", err
+		}
+		sameAsParent, err := blobMatchesOutsideSubsystem(c.tree, sha+"^:"+rel, curr)
+		if err != nil {
+			return "", err
+		}
+		if !sameAsParent {
+			return date, nil
+		}
+	}
+	return "", nil
 }
 
 // staleDefectReview is AC-8: a journal row newer than the Defect review that

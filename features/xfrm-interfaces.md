@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | XFRM Interfaces |
 | Kind | daemon |
+| Subsystem | ipsec |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/iface/netlink/xfrm_linux.go |

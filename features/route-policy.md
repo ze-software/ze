@@ -7,6 +7,7 @@
 | Name | Route Policy |
 | Page | docs/guide/route-policy.md |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/policy, internal/core/rib/locrib, internal/component/sysrib, internal/plugins/redistribute |

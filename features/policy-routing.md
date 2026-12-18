@@ -7,6 +7,7 @@
 | Name | Policy Routing |
 | Page | docs/guide/policy-routing.md |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/policyroute |

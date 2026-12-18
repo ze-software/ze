@@ -6,6 +6,7 @@
 |-------|-------|
 | Name | Kernel Routes |
 | Kind | daemon |
+| Subsystem | forwarding |
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/kernel, internal/core/routewatch, internal/core/rtproto |

@@ -551,6 +551,48 @@ func TestCheckRefusesStaleDocReview(t *testing.T) {
 	requireRefused(t, &verdict, "Doc review 2026-10-07 is older than the change to docs/widget.md on 2026-10-09")
 }
 
+// TestCheckSubsystemAndSubsystemOnlyDocReview validates that checkSubsystem
+// requires a valid Subsystem id when website/data/release-components.json
+// exists, and that adding only a Subsystem row does not trip staleDocReview
+// while any prose change still does.
+func TestCheckSubsystemAndSubsystemOnlyDocReview(t *testing.T) {
+	tree := fixtureTree(t, func(text string) string {
+		return strings.Replace(text, "| Level | supported |", "| Level | experimental |", 1)
+	})
+	writeFile(t, tree, "website/data/release-components.json",
+		`{"quarter":"2026-10-01","release":[{"id":"bgp","short":"BGP","title":"BGP","specs":[]}],"after":[]}`)
+
+	// Missing Subsystem row is refused when the catalog exists.
+	verdict := judgeOne(t, tree)
+	requireRefused(t, &verdict, "Subsystem is required")
+
+	// Adding only a valid Subsystem row (committed after Doc review) clears the
+	// check without tripping Doc review staleness.
+	declPath := filepath.Join(tree, "features", "widget.md")
+	raw, err := os.ReadFile(declPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withSub := strings.Replace(string(raw), "| Kind | daemon |", "| Kind | daemon |\n| Subsystem | bgp |", 1)
+	writeFile(t, tree, "features/widget.md", withSub)
+	commitFixture(t, tree, "2026-10-09T12:00:00Z", "add subsystem row only")
+	verdict = judgeOne(t, tree)
+	if len(verdict.Refusals) > 0 {
+		t.Fatalf("Subsystem-only edit was refused: %v", verdict.Refusals)
+	}
+
+	// Unknown Subsystem id is refused.
+	writeFile(t, tree, "features/widget.md", strings.Replace(withSub, "| Subsystem | bgp |", "| Subsystem | nope |", 1))
+	verdict = judgeOne(t, tree)
+	requireRefused(t, &verdict, "Subsystem 'nope' is not a component")
+
+	// A substantive prose edit after Doc review still trips Doc review.
+	writeFile(t, tree, "features/widget.md", withSub+"\nExtra unchecked claim.\n")
+	commitFixture(t, tree, "2026-10-10T12:00:00Z", "prose change")
+	verdict = judgeOne(t, tree)
+	requireRefused(t, &verdict, "Doc review 2026-10-07 is older than the change to features/widget.md on 2026-10-10")
+}
+
 // TestCheckRefusesUnmetExtraCriterion is AC-11: an extra criterion gating the
 // declared level whose pointer does not resolve refuses the level; an
 // attested or resolving one does not.
