@@ -20,8 +20,14 @@ case.
 | `./le test smoke selftest` | Run the `zetest`-only `fakecrash` plugin through every failure class and clean mode |
 
 `pluginCandidates` derives shell completion values for `plugin <name>` from
-`registry.All()` sorted by plugin name. `register.go` registers the area as an
-admitted job (`leroot.RegisterAdmitted`) in `leroot.GroupSuite`.
+`registry.All()` sorted by plugin name. `register.go` registers the area in
+`leroot.GroupSuite`.
+
+`run`, `all` and `selftest` each compile a race-enabled `ze` and start plugins,
+so each declares itself heavy (`leaction.Action.Heavy`) and the dispatcher takes
+one job slot before it runs. A smoke run started by `./le test functional
+gating` runs inside the slot that run holds. `check` reads fixture files only
+and takes no slot.
 <!-- source: internal/le/test/smoke/actions.go -- actions, Actions, Answer, pluginCandidates -->
 <!-- source: internal/le/test/smoke/register.go -- init -->
 

@@ -12,9 +12,6 @@ import (
 )
 
 func init() {
-	// Smoke runs compile a race-enabled daemon and start plugins under the
-	// functional runner, so the tool claims a job slot like stress-repro.
-	leroot.RegisterAdmitted(area)
 	leroot.Register(area, leroot.GroupSuite, Answer, registry.Meta{
 		Description: "Run plugin smoke tests by starting each registered plugin from its own smoke.ci fixture, holding it while background workers run, verifying it stays running via the daemon dispatcher, and failing on any crash, race, startup refusal, or unclean stop.",
 		ShortHelp:   "run plugin smoke tests and check smoke fixtures",

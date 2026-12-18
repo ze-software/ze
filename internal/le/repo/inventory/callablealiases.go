@@ -124,7 +124,7 @@ func (r *registrations) callableSource(call *ast.CallExpr, scope initializationS
 func registrationAPI(directory, name string) bool {
 	switch directory {
 	case registrationPackage:
-		return name == registrationFunction
+		return name == registrationFunction || name == configNeedFunction
 	case moduleRegistrationPackage:
 		return name == moduleRegistrationFunction || name == compiledModuleRegistrationFunction
 	}

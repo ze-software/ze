@@ -25,6 +25,12 @@ import (
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 	verifyengine "github.com/ze-software/ze/internal/le/verify/engine"
+
+	// verifyengine links the "yang glue" area, and Dispatch refuses an area
+	// whose namespace registered no summary. The real le links this package
+	// from internal/le/register.go. It imports the root registry alone, so it
+	// makes no import cycle here.
+	_ "github.com/ze-software/ze/internal/le/yang"
 )
 
 const probeRoot = "verify-dispatch-probe"

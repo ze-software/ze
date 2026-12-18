@@ -14,9 +14,9 @@ ai/rules/platform-linux.md :: Thomas's release check, `./le verify worktree`, ru
 ai/rules/points/completion/directives/a-symbol-with-only-test-callers-is-dead-code.md :: **`./le doc wiring` is a structural stage of Thomas's release check, `./le verify worktree`, and its failure MUST be diagnosed and reported.**
 ai/rules/points/platform-linux/linux-only-functional-ci-tests-run-via-qemu-never-natively/know-that-a-caps-test-moves-to-the-nightly-run.md :: Thomas's release check, `./le verify worktree`, runs unprivileged, so a `caps=net-admin` test does not run in the merge gate.
 ai/rules/points/testing/iteration-workflow-blocking/rebuild-before-trusting-a-no-build-verdict.md :: - **A flake MUST NOT be hunted by looping `./le test functional gating` or `./le verify worktree`** (which an agent never runs): use `./le test stress-repro` against the suspected suite.
-ai/rules/points/writing/documentation/the-rules-for-a-source-anchor.md :: It is not part of Thomas's release check, `./le verify current`, so you MUST run it on demand.
+ai/rules/points/writing/documentation/the-rules-for-a-source-anchor.md :: `./le doc check all` is also a stage of `./le verify current` (`fullStages` and `fastStages`), which agents never run directly.
 ai/rules/testing.md :: - **A flake MUST NOT be hunted by looping `./le test functional gating` or `./le verify worktree`** (which an agent never runs): use `./le test stress-repro` against the suspected suite.
-ai/rules/writing.md :: It is not part of Thomas's release check, `./le verify current`, so you MUST run it on demand.
+ai/rules/writing.md :: `./le doc check all` is also a stage of `./le verify current` (`fullStages` and `fastStages`), which agents never run directly.
 docs/contributing/documentation-testing.md :: `./le doc wiring` selects the checks needed for the current diff and is a stage of Thomas's release check, `./le verify current`.
 docs/contributing/documentation-testing.md :: Thomas's release check, `./le verify current`, runs `./le doc wiring`, which invokes the relevant doc, command, inventory, and wiring checks for changed files.
 docs/contributing/documentation-testing.md :: The base reads refs only, so the detached worktree that Thomas's release check, `./le verify worktree`, makes judges the same range.

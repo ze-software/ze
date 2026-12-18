@@ -67,8 +67,9 @@ var assets = []asset{
 // would never be seeded.
 //
 // TestEveryAssetDirectoryIsDecided is what keeps the policy honest: a new
-// assets/ directory that neither table names fails that test rather than being
-// silently unsynced here and, being empty, silently unchecked by driftCheck.
+// assets/ directory that neither table names, and that the test does not declare
+// as holding only its package's own files, fails that test rather than being
+// silently unsynced here and, holding no copy, silently unchecked by driftCheck.
 var consumers = []string{
 	"internal/chaos/web/assets",
 	"internal/component/lg/assets",

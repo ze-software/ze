@@ -69,7 +69,12 @@ func TestInstallerPlansPreserveBothArchitectureBuilds(t *testing.T) {
 }
 
 func TestHostPlanUsesExactTagsVersionFlagsAndRootOutput(t *testing.T) {
-	root := filepath.Join(string(filepath.Separator), "checkout")
+	// execute prepares the built-in YANG cache under root before a daemon
+	// build, so root is a directory the test can write.
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	toolchain := parityToolchain(root)
 	output := filepath.Join(root, "bin", "ze-host")
 	want := []string{

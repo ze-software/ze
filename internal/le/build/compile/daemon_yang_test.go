@@ -167,15 +167,32 @@ func TestDaemonBuildRefusesStaleCompiledYANG(t *testing.T) {
 		require.NoError(t, os.Remove(filepath.Join(root, includedYANG)))
 		_, refusal := yangglue.CheckDaemonYANGInputs(root)
 		require.ErrorContains(t, refusal, daemonYANG)
+		retired := map[string]string{}
+		for _, output := range []string{obsoleteValue, obsoleteReg} {
+			contents, err := os.ReadFile(filepath.Join(root, output))
+			require.NoError(t, err)
+			retired[output] = string(contents)
+		}
+
+		// The generator removes the retired package's files itself.
 		_, err := yangglue.WriteCompiled(root)
 		require.NoError(t, err)
+		for output := range retired {
+			require.NoFileExists(t, filepath.Join(root, output))
+		}
 
+		// The same files come back beside a current manifest, as a copy from
+		// an older checkout would leave them. They still register the module
+		// whose source is gone, so every check names them.
+		for output, contents := range retired {
+			writeDaemonYANGFile(t, root, output, contents)
+		}
 		report, err := yangglue.CheckCompiled(root)
 		require.NoError(t, err)
 		require.Equal(t, []string{obsoleteValue, obsoleteReg}, report.Stale)
-		_, err = yangglue.CheckDaemonYANGInputs(root)
-		require.ErrorContains(t, err, obsoleteValue)
-		require.ErrorContains(t, err, obsoleteReg)
+		_, refusal = yangglue.CheckDaemonYANGInputs(root)
+		require.ErrorContains(t, refusal, obsoleteValue)
+		require.ErrorContains(t, refusal, obsoleteReg)
 		build(t, 0)
 		require.NoFileExists(t, filepath.Join(root, obsoleteValue))
 		require.NoFileExists(t, filepath.Join(root, obsoleteReg))

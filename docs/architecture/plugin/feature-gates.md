@@ -96,6 +96,14 @@ An expression the reader cannot resolve, an ambiguous schema source or changed
 registration metadata refuses the inventory instead of publishing a smaller
 host-dependent list. Source reads do not export or compile a checkout.
 
+An edge package may add a config need to a plugin another package registers
+(`registry.AddConfigNeed`, as `address-group` does to `policy`). The walk reads
+that call too: each provider it names becomes an optional dependency of the
+owner, once, after the whole walk, so the order of the packages does not matter.
+A need under a condition, with no readable provider, or for an owner that no
+reachable registration declares refuses the inventory.
+<!-- source: internal/le/repo/inventory/registrations.go -- registrations.configNeed, registrations.applyConfigNeeds -->
+
 The snapshot builds lexical declaration identities from its retained syntax,
 with parser object resolution disabled. Package declarations are visible across
 selected files; imports and local declarations keep their Go scopes and exact

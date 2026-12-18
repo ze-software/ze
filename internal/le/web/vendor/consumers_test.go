@@ -3,6 +3,8 @@
 package webvendor
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,8 +33,16 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// VALIDATES: every assets/ directory the tree holds is named by the sync's
-// policy, either in consumers or as the destination of a targeted asset.
+// ownAssetDirs names the assets/ directories that hold only files of their own
+// package, each with the reason it takes no vendored copy. The sync MUST NOT
+// write to one, so it belongs in neither table of sync.go.
+var ownAssetDirs = map[string]string{
+	"internal/component/web/fleetui/assets": "the fleet pages load htmx and uPlot from /assets/, which the web package serves from its own copies",
+}
+
+// VALIDATES: every assets/ directory the tree holds is decided: named by the
+// sync's policy (in consumers, or as the destination of a targeted asset), or
+// declared in ownAssetDirs, whose entries exist and hold no vendored file.
 // PREVENTS: a new consumer being invisible to BOTH halves of this program --
 // unsynced by Sync, which iterates a list that does not name it, and unchecked
 // by driftCheck, which compares only the packages a consumer already subscribes
@@ -61,7 +71,31 @@ func TestEveryAssetDirectoryIsDecided(t *testing.T) {
 		if slices.Contains(consumers, rel) || targeted[rel] {
 			continue
 		}
+		if _, own := ownAssetDirs[rel]; own {
+			continue
+		}
 		t.Errorf("%s holds embedded assets and neither consumers nor targetedAssets names it, "+
 			"so Sync never writes to it and driftCheck never compares it", rel)
+	}
+
+	pkgs, _, err := vendorPackages(root)
+	if err != nil {
+		t.Fatalf("vendorPackages: %v", err)
+	}
+	for rel, why := range ownAssetDirs {
+		if !slices.ContainsFunc(found, func(dir string) bool { return filepath.ToSlash(dir) == rel }) {
+			t.Errorf("ownAssetDirs names %s, which the tree does not hold", rel)
+		}
+		if slices.Contains(consumers, rel) || targeted[rel] {
+			t.Errorf("%s is declared to hold only its own assets, and the sync writes to it", rel)
+		}
+		for _, pkg := range pkgs {
+			for _, name := range pkg.files {
+				if _, statErr := os.Stat(filepath.Join(root, rel, name)); !errors.Is(statErr, fs.ErrNotExist) {
+					t.Errorf("%s is declared to hold only its own assets (%s), and it holds the vendored %s/%s (stat: %v)",
+						rel, why, pkg.dir, name, statErr)
+				}
+			}
+		}
 	}
 }

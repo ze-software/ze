@@ -34,9 +34,14 @@ const (
 	pluginKeyword = "plugin"
 )
 
+// run, all and selftest each compile a race-enabled daemon and start plugins, so
+// each declares Heavy and the dispatcher takes one job slot before its body
+// runs. A run inside the functional gating run holds that run's slot already.
+// check reads fixture files and compiles nothing, so it is light.
 var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    verbRun,
+		Heavy:   true,
 		Summary: "run smoke tests for changed or named plugins",
 		Why:     "start each selected registered plugin from its own smoke.ci fixture, hold it for a few seconds so background workers run, verify it stays running through the daemon dispatcher, stop it cleanly, and fail on any crash, race, startup refusal, or unclean exit",
 		Parameters: []leaction.Parameter{
@@ -54,6 +59,7 @@ var actions = leaction.New(area,
 	},
 	leaction.Action{
 		Verb:    verbAll,
+		Heavy:   true,
 		Summary: "run smoke tests for all shipped plugins and combined case",
 		Why:     "start every registered shipped plugin individually in every applicable process mode and run one combined case merging all combinable fixtures (release and CI full population)",
 		Answer:  answerAll,
@@ -66,6 +72,7 @@ var actions = leaction.New(area,
 	},
 	leaction.Action{
 		Verb:    verbSelftest,
+		Heavy:   true,
 		Summary: "prove smoke harness catches every fakecrash fault mode",
 		Why:     "run the zetest-only fakecrash plugin through every failure class (goroutine panic, recovered panic, never started, data race, config refusal, unclean stop, mid-hold exit) and clean mode in both in-daemon and separate-process modes",
 		Answer:  answerSelftest,

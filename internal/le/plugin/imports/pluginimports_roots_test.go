@@ -265,6 +265,32 @@ var notACommandRegistrar = map[string]string{
 	"MustRegisterTextRenderer":         "records the text rendering of an answer keyed by its envelope key, not a command path",
 	"RegisterEnvelopeTextRenderer":     "records the text renderer for an answer with an exact set of envelope keys",
 	"MustRegisterEnvelopeTextRenderer": "records the text renderer for an answer with an exact set of envelope keys",
+	// A plugin's own command declarations reach the command package from init()
+	// or at Stage 1. Each registrar below stores what those declarations say
+	// about a command (its shape, its pipes, its default selector, its
+	// leftover-word redirect) and no handler, so nothing becomes dispatchable.
+	"RegisterDeclaredShapes":              "records the answer shapes a compiled-in plugin's own command declarations name",
+	"RegisterDeclaredPipes":               "records the pipe operations a compiled-in plugin's own command declarations name",
+	"RegisterDeclaredCommandDeclarations": "records the default selectors and redirects a compiled-in plugin's own command declarations name",
+	"RegisterPluginCommandDeclarations":   "records the paths, default selectors and redirects of commands an outside plugin declared and serves itself",
+	"RegisterDefaultSelector":             "records the default selector of a command another registrar declared",
+	"RegisterLeftoverRedirect":            "records the leftover-word redirect of a command another registrar declared",
+	// RegisterCommandPath holds a path and no handler. The dispatcher calls it
+	// for each command it already registered, and le for each child it answers
+	// under a local route, so that a typed line reads the child's word as part
+	// of the command.
+	"RegisterCommandPath":         "records a path the dispatcher or a local route already serves, for the reading of a typed line",
+	"RegisterInternalOnlyCommand": "marks a command another registrar declared as refused to an operator, with the command to type instead",
+	// The provider registrars open an existing command to protocol providers,
+	// add a provider to it, and complete a provider's answer. The command's
+	// owner declares the command through another registrar.
+	"RegisterProviderCommand":         "opens a command another registrar declared to protocol providers",
+	"RegisterProtocolProvider":        "adds a compiled-in plugin's provider to a command its owner opened",
+	"RegisterPluginProtocolProviders": "adds an outside plugin's providers to commands their owners opened",
+	"RegisterProviderAnswerFinisher":  "installs the finisher of provider answers on a command its owner opened",
+	// The tail judgment reads these two for every command.
+	"RegisterModifierClaimSource": "installs the source the tail judgment reads modifier groups from, for every command",
+	"RegisterValueKind":           "records a kind of argument value and its check, which names no command path",
 }
 
 // VALIDATES: commandRegistrars names every exported registrar of each

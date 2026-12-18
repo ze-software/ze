@@ -13,8 +13,12 @@ import (
 const registrationPackage = "internal/component/plugin/registry"
 const moduleRegistrationPackage = "internal/component/config/yang"
 const registrationFunction = "Register"
+const configNeedFunction = "AddConfigNeed"
 const moduleRegistrationFunction = "RegisterModule"
 const compiledModuleRegistrationFunction = "RegisterCompiledModule"
+
+// configNeedProviders is the field of a registry.ConfigNeed the walk reads.
+const configNeedProviders = "Providers"
 
 // registeredPlugin retains report-only metadata that Plugin's published shape
 // does not carry, without dropping the family support fields of Inventory.
@@ -26,11 +30,20 @@ type registeredPlugin struct {
 	configBuilder bool
 }
 
+// declaredNeed is one registry.AddConfigNeed call the walk reached: the plugin
+// it is added to, the providers it names, and the call, for a refusal.
+type declaredNeed struct {
+	owner     string
+	providers []string
+	call      sourceExpr
+}
+
 type registrations struct {
 	eval             *expression
 	active           map[*ast.FuncDecl]bool
 	visited          map[*ast.FuncDecl]bool
 	plugins          map[string]registeredPlugin
+	needs            []declaredNeed
 	modules          map[string]string
 	moduleIdentities map[string]bool
 }
@@ -121,7 +134,31 @@ func (s *Snapshot) walkRegistrations() (*registrations, error) {
 			}
 		}
 	}
+	if err := reader.applyConfigNeeds(); err != nil {
+		return nil, err
+	}
 	return reader, nil
+}
+
+// applyConfigNeeds adds each provider a reached registry.AddConfigNeed names to
+// its owner's optional dependencies, once, as the registry does. It runs after
+// the whole walk, because the walk visits packages by directory and can reach a
+// need before the registration it is added to. An owner with no reached
+// registration is refused: the registry refuses that call at init.
+func (r *registrations) applyConfigNeeds() error {
+	for _, need := range r.needs {
+		registration, registered := r.plugins[need.owner]
+		if !registered {
+			return r.eval.problem(need.call, "config need is added to plugin "+need.owner+", which no reachable registration declares")
+		}
+		for _, provider := range need.providers {
+			if !slices.Contains(registration.plugin.OptionalDependencies, provider) {
+				registration.plugin.OptionalDependencies = append(registration.plugin.OptionalDependencies, provider)
+			}
+		}
+		r.plugins[need.owner] = registration
+	}
+	return nil
 }
 
 // function follows the finite init call graph, never a callback merely passed
@@ -231,9 +268,12 @@ func (r *registrations) node(node ast.Node, function initializationScope, condit
 			}
 			return r.registerModule(current, function)
 		}
-		if declared && r.registryCall(callee) {
+		if registryFunction := r.registryCall(callee); declared && registryFunction != "" {
 			if conditional {
 				return r.eval.problem(sourceExpr{value: current, file: function.file, pkg: function.pkg}, "plugin registration depends on an unresolved condition or iteration")
+			}
+			if registryFunction == configNeedFunction {
+				return r.configNeed(current, function)
 			}
 			return r.register(current, function)
 		}
@@ -275,25 +315,18 @@ func (r *registrations) children(node ast.Node, function initializationScope, co
 	return result
 }
 
-func (r *registrations) registryCall(callee sourceExpr) bool {
-	if name, unqualified := callee.value.(*ast.Ident); unqualified {
-		return callee.pkg.dir == registrationPackage && name.Name == registrationFunction
-	}
-	selector, ok := callee.value.(*ast.SelectorExpr)
-	if !ok {
-		return false
-	}
-	if selector.Sel.Name != registrationFunction {
-		return false
-	}
-	directory, imported := r.eval.callableImport(callee, selector)
-	if !imported {
-		return false
-	}
-	return directory == registrationPackage
+// registryCall answers which function of the plugin registry callee names, when
+// the walk reads that function's arguments, and "" for every other callee.
+func (r *registrations) registryCall(callee sourceExpr) string {
+	return r.registrationCall(callee, registrationPackage)
 }
 
+// moduleCall is registryCall for the YANG module registry.
 func (r *registrations) moduleCall(callee sourceExpr) string {
+	return r.registrationCall(callee, moduleRegistrationPackage)
+}
+
+func (r *registrations) registrationCall(callee sourceExpr, registry string) string {
 	var name, directory string
 	switch node := callee.value.(type) {
 	case *ast.Ident:
@@ -302,14 +335,13 @@ func (r *registrations) moduleCall(callee sourceExpr) string {
 		name = node.Sel.Name
 		directory, _ = r.eval.callableImport(callee, node)
 	}
-	if directory != moduleRegistrationPackage {
+	if directory != registry {
 		return ""
 	}
-	switch name {
-	case moduleRegistrationFunction, compiledModuleRegistrationFunction:
-		return name
+	if !registrationAPI(directory, name) {
+		return ""
 	}
-	return ""
+	return name
 }
 
 func (r *registrations) registerModule(call *ast.CallExpr, function initializationScope) error {
@@ -374,6 +406,50 @@ func (r *registrations) register(call *ast.CallExpr, function initializationScop
 	return nil
 }
 
+// configNeed reads the owner and the providers of a registry.AddConfigNeed call.
+// The path and the value of the need are not inventory, so they are not read.
+func (r *registrations) configNeed(call *ast.CallExpr, function initializationScope) error {
+	source := sourceExpr{value: call, file: function.file, pkg: function.pkg}
+	if len(call.Args) != 2 {
+		return r.eval.problem(source, "registry.AddConfigNeed requires an owner and a config need")
+	}
+	owner, err := r.eval.text(sourceExpr{value: call.Args[0], file: function.file, pkg: function.pkg})
+	if err != nil {
+		return err
+	}
+	need, err := r.literal(sourceExpr{value: call.Args[1], file: function.file, pkg: function.pkg}, function)
+	if err != nil {
+		return err
+	}
+	literal, ok := need.value.(*ast.CompositeLit)
+	if !ok {
+		return r.eval.problem(need, "config need is not a literal")
+	}
+	var providers []string
+	for _, element := range literal.Elts {
+		pair, keyed := element.(*ast.KeyValueExpr)
+		if !keyed {
+			return r.eval.problem(need, "config need uses positional metadata")
+		}
+		key, named := pair.Key.(*ast.Ident)
+		if !named {
+			return r.eval.problem(need, "config need field is not named")
+		}
+		if key.Name != configNeedProviders {
+			continue
+		}
+		providers, err = r.eval.texts(sourceExpr{value: pair.Value, file: need.file, pkg: need.pkg})
+		if err != nil {
+			return err
+		}
+	}
+	if len(providers) == 0 {
+		return r.eval.problem(need, "config need names no provider")
+	}
+	r.needs = append(r.needs, declaredNeed{owner: owner, providers: providers, call: source})
+	return nil
+}
+
 func (r *registrations) literal(source sourceExpr, function initializationScope) (sourceExpr, error) {
 	for range 64 {
 		if _, ok := source.value.(*ast.CompositeLit); ok {
@@ -428,8 +504,13 @@ func (r *registrations) refuseMutation(name *ast.Ident, function initializationS
 	return r.eval.writes(reference, registrationFieldWrites)
 }
 
+// metadataField reports whether name is a field the walk reads from a
+// registration or a config need, so a write to it after the declaration refuses
+// the declaration.
 func metadataField(name string) bool {
 	switch name {
+	case configNeedProviders:
+		return true
 	case "Name", "Description", "Families", "CapabilityCodes", "Dependencies", "OptionalDependencies", "StartAfter", "ConfigRoots", "RFCs", "Features", "DataPlane", "YANG", "RunEngine", "InProcessNLRIDecoder", "InProcessNLRIEncoder", "InProcessRouteEncoder", "InProcessConfigNLRIBuilder":
 		return true
 	}

@@ -46,6 +46,7 @@ var heavyCensus = []censusArea{
 	{area: "test integration", every: true},
 	{area: "test qemu", every: true},
 	{area: "test deployment", every: true},
+	{area: "test smoke", heavy: []string{"run", "all", "selftest"}},
 	{area: "test fuzz", heavy: []string{"run"}},
 	{area: "test attribution", heavy: []string{"report"}},
 	{area: "test redwalk", heavy: []string{"check"}},

@@ -599,7 +599,7 @@ func discoverNamespaces(root, module string) ([]string, error) {
 // commandRegistrars names, for each package below the module that declares
 // command registrars, the calls that put a CLI command into the command
 // registry: a root command (command/registry), a local command path, a local
-// data command, or an offline fallback (command).
+// data command, a local answer, or an offline fallback (command).
 //
 // A call is matched by RESOLUTION rather than by its text: the callee's
 // package qualifier has to name an import of one of these packages, under
@@ -614,10 +614,13 @@ func discoverNamespaces(root, module string) ([]string, error) {
 var commandRegistrars = map[string][]string{
 	"internal/component/command": {
 		"MustRegisterLocal",
+		"MustRegisterLocalAnswer",
+		"MustRegisterLocalAnswerMeta",
 		"MustRegisterLocalData",
 		"MustRegisterLocalMeta",
 		"MustRegisterOfflineDataFallback",
 		"RegisterLocal",
+		"RegisterLocalAnswer",
 		"RegisterLocalData",
 		"RegisterLocalMeta",
 		"RegisterOfflineDataFallback",

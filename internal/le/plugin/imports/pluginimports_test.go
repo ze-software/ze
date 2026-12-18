@@ -550,6 +550,32 @@ func TestCommandOwnerIsFoundByResolution(t *testing.T) {
 	}
 }
 
+// VALIDATES: a package whose one registrar call is a local answer registrar is
+// a command owner, for each of the three spellings.
+// PREVENTS: an owner that registers its command only through
+// RegisterLocalAnswer, MustRegisterLocalAnswer or MustRegisterLocalAnswerMeta
+// being left out of the composition root, where `ze <command>` then answers
+// unknown command and nothing else goes red.
+func TestALocalAnswerRegistrarMakesACommandOwner(t *testing.T) {
+	for _, registrar := range []string{"RegisterLocalAnswer", "MustRegisterLocalAnswer", "MustRegisterLocalAnswerMeta"} {
+		t.Run(registrar, func(t *testing.T) {
+			root := fixture(t)
+			write(t, root, "internal/component/widget/cli/register.go",
+				"package cli\n\nimport \""+commandImport+"\"\n\n"+
+					"func init() {\n\tcommand."+registrar+"(\"show widget\", show, render)\n}\n")
+
+			found, err := derive(root)
+			if err != nil {
+				t.Fatalf("derive: %v", err)
+			}
+			want := []string{module + "/internal/component/widget/cli"}
+			if !slices.Equal(found.RootHandlers, want) {
+				t.Errorf("the cli commands are %v, want the one owner %v", found.RootHandlers, want)
+			}
+		})
+	}
+}
+
 // VALIDATES: a command owner that reaches the composition root, and one marked
 // codegen:skip, are both left out of the generated imports.
 // PREVENTS: two ways of breaking the product. all.go naming a package that

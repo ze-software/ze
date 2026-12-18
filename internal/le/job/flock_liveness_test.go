@@ -19,8 +19,10 @@ import (
 // the slot as free even when its recorded PID collides with a live process.
 // PREVENTS: stale sandbox-PID entries (e.g. PID 35/38/39 colliding with host
 // kernel threads) permanently consuming shared machine slots.
+//
+// Not parallel: detach changes the process environment.
 func TestFlockBackedEntryLivenessSurvivesPIDMismatchAndDropsImmediately(t *testing.T) {
-	t.Parallel()
+	detach(t)
 
 	root := t.TempDir()
 	adm := &Admission{Root: root, Slots: 1, Poll: time.Millisecond, Banner: time.Hour, Stall: StallDefault, ResultWait: ResultWaitDefault, Unshared: true}
