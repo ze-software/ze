@@ -1250,11 +1250,14 @@ func TestNewPropagatesControlSeed(t *testing.T) {
 	}
 }
 
-// TestRenderPeerRowPreservesDetailTarget verifies SSE outerHTML row updates
-// preserve the row's hx-get peer detail link and pin click stopPropagation.
+// TestRenderPeerRowPreservesDetailTarget verifies SSE row updates morph the row
+// and preserve its hx-get peer detail link and pin click stopPropagation.
 //
-// VALIDATES: Clicking a peer row in Table view still opens #peer-detail after SSE updates.
-// PREVENTS: Regression where SSE renderPeerRow strips hx-get="/peer/<idx>" from <tr id="peer-<idx>">.
+// VALIDATES: Clicking a peer row in Table view still opens #peer-detail after
+// SSE updates, and an update that lands during the click keeps the row it is on.
+// PREVENTS: Regression where SSE renderPeerRow strips hx-get="/peer/<idx>" from <tr id="peer-<idx>">,
+// and an outerHTML update that replaces the row between press and release, so
+// the browser sends the row no click.
 func TestRenderPeerRowPreservesDetailTarget(t *testing.T) {
 	t.Parallel()
 
@@ -1264,7 +1267,7 @@ func TestRenderPeerRowPreservesDetailTarget(t *testing.T) {
 	row := d.renderPeerRow(1)
 	for _, want := range []string{
 		`id="peer-1"`,
-		`hx-swap-oob="outerHTML"`,
+		`hx-swap-oob="outerMorph"`,
 		`hx-get="/peer/1"`,
 		`hx-target="#peer-detail"`,
 		`hx-swap="outerHTML"`,

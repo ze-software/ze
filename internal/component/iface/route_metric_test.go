@@ -748,6 +748,11 @@ func TestRoutePriorityYANGDefaultMatchesTheConstant(t *testing.T) {
 func TestCoalescedUpRestoresBaseMetric(t *testing.T) {
 	// blockedRun replays transitions into a queue whose worker is stuck behind
 	// the lock a config apply holds, then releases it and drains.
+	//
+	// An event of another interface, which holds no route, takes the worker to
+	// that lock first. The worker drains the queue before it asks for the lock,
+	// so a worker still idle when the replay starts could take the first
+	// transition alone, and the rest would then not coalesce with it.
 	blockedRun := func(t *testing.T, active map[dhcpUnitKey]dhcpEntry, transitions []bool) {
 		t.Helper()
 		var dhcpMu sync.Mutex
@@ -755,12 +760,17 @@ func TestCoalescedUpRestoresBaseMetric(t *testing.T) {
 
 		routers := map[routerKey]routerEntry{}
 		priorities := map[string]int{}
+		atLock := make(chan struct{})
+		var reached sync.Once
 		q := newLinkEventQueue(slog.Default())
 		q.start(func(k linkEventKey, v linkEventValue) {
+			reached.Do(func() { close(atLock) })
 			dhcpMu.Lock()
 			defer dhcpMu.Unlock()
 			applyLinkEvent(k, v, active, routers, priorities, slog.Default())
 		})
+		q.pushCarrier("eth1", false)
+		<-atLock
 		for _, up := range transitions {
 			q.pushCarrier("eth0", up)
 		}

@@ -103,8 +103,14 @@ Periodic polls use HTMX's native `outerMorph` for self-refreshing fragments and
 nodes and unchanged text and attributes instead of destroying and recreating
 the same view. Changed values still update, while retained form controls keep
 their focus, selection, and local input state. Initial and returned markup use
-the same polling swap mode. Click/navigation swaps and SSE insertion and
-replacement modes are unchanged.
+the same polling swap mode.
+
+A peer table row is morphed too, when the stream updates it and when the Add
+control answers with the whole table body. The row is a click target, and a
+browser sends a click only to an element that was there for both the press and
+the release. A busy peer's row is updated every broadcast, so replacing it
+could lose the click that opens the peer's detail. Navigation swaps, the sort
+headers, and the stream's other panels still replace what they name.
 <!-- source: internal/chaos/web/render.go -- writeLayout, writeActiveSetInfo, writePeerGridFiltered -->
 <!-- source: internal/chaos/web/dashboard.go -- statsAt, recentEventsAt -->
 <!-- source: internal/chaos/web/handlers.go -- handleActiveSetMaxVisible, handleSidebarActiveSet, handleSidebarEvents -->
@@ -482,7 +488,7 @@ skips the main swap when a response carries an out-of-band element.
 | recent events | `recentEventsAt(streamPanel, now)` | per dirty batch, sharing its clock sample | replaces `#events` |
 | convergence histogram | `renderConvergence` | every 2s | replaces `#viz-convergence` |
 | convergence trend | `renderConvergenceTrend` | every 2s | replaces `#viz-convergence-trend` |
-| peer row | `renderPeerRow` | per dirty peer in the active set | replaces `#peer-{idx}` |
+| peer row | `renderPeerRow` | per dirty peer in the active set | morphs `#peer-{idx}` (`outerMorph`) |
 | peer row insert | `renderPeerRowInsert` | per promoted peer | appended to `#peer-tbody` |
 | peer removal | `renderPeerRemoval` | per decayed peer | deletes `#peer-{idx}` |
 

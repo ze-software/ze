@@ -75,11 +75,12 @@ func (h *htmlWriter) writef(format string, args ...any) {
 //
 // The refusal is retargeted here, and it must be. htmx 4 swaps a 4xx like any
 // other answer, into the target the control named, and both outcomes were
-// measured in a browser on 2026-08-15. The Add control targets #peer-tbody with
-// outerHTML, so a refusal REPLACES the peer table's body and leaves the table
-// with its header alone. With the table off screen that target resolves to
-// nothing, htmx falls back to the element that issued the request, and the
-// refusal replaces the Add control itself. Retargeting leaves both alone.
+// measured in a browser on 2026-08-15, with the Add control on outerHTML. The
+// Add control targets #peer-tbody whole, so a refusal took the place of the
+// peer table's body and left the table with its header alone. With the table
+// off screen that target resolves to nothing, htmx falls back to the element
+// that issued the request, and the refusal replaces the Add control itself.
+// Retargeting leaves both alone.
 //
 // htmx:error is htmx 4's one error event, and htmx 2's sendError is gone. It fires
 // for a failed fetch, a timeout and a swap that threw, so "the dashboard lost
@@ -378,7 +379,7 @@ func writeTrackPeerControl(h *htmlWriter, s *DashboardState) {
 	h.writef(`<label class="stat-label" for="promote-id">Track </label>`+
 		`<input type="number" id="promote-id" name="id" min="0" max="%d" placeholder="peer #" class="control-input"`+
 		` title="Add a peer to the table by number — tracked peers appear in Table view" onkeydown="if(event.key==='Enter'){event.preventDefault();this.nextElementSibling.click()}">`+
-		`<span class="badge" hx-post="/peers/promote" hx-target="#peer-tbody" hx-swap="outerHTML"`+
+		`<span class="badge" hx-post="/peers/promote" hx-target="#peer-tbody" hx-swap="outerMorph"`+
 		` hx-include="#promote-id" title="Start tracking this peer in the table">Add</span>`, s.PeerCount-1)
 }
 

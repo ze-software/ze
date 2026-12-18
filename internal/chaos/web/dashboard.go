@@ -729,14 +729,20 @@ func (d *Dashboard) recentEventsAt(oob string, now time.Time) string {
 	return b.String()
 }
 
-// renderPeerRow returns a table row HTML fragment for a single peer.
+// renderPeerRow returns a table row HTML fragment that updates a peer's row in
+// place.
+//
+// The row is a click target and a busy peer sends one every broadcast, so it is
+// morphed, never replaced: a browser sends a click only to an element that was
+// there for both the press and the release, so a row replaced between the two
+// lost the click that opens the peer's detail.
 func (d *Dashboard) renderPeerRow(idx int) string {
-	return d.buildPeerRow(idx, "outerHTML")
+	return d.buildPeerRow(idx, "outerMorph")
 }
 
 // renderPeerRowInsert returns a table row HTML fragment for inserting a new peer
 // into the table body via hx-swap-oob="beforeend". Unlike renderPeerRow (which
-// uses outerHTML to update an existing row), this appends a new row to #peer-tbody.
+// morphs an existing row), this appends a new row to #peer-tbody.
 func (d *Dashboard) renderPeerRowInsert(idx int) string {
 	return d.buildPeerRow(idx, "beforeend:#peer-tbody")
 }
