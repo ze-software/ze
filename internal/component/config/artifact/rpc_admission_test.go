@@ -2,11 +2,13 @@
 package artifact_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestArtifactRPCRefusesUnclaimedTokensBeforeAdmission drives the actual
@@ -17,10 +19,11 @@ func TestArtifactRPCRefusesUnclaimedTokensBeforeAdmission(t *testing.T) {
 	caller := plugin.CallerIdentity{Username: "bob"}
 	const begin = "request config artifact upload begin name private.zefs total 1"
 	for _, tail := range []string{"account alice", "unclaimed value", "unused"} {
-		response, err := fixture.dispatch(t.Context(), caller, begin+" "+tail)
-		require.NoError(t, err)
-		require.NotNil(t, response)
-		require.Equal(t, plugin.StatusError, response.Status)
+		_, err := fixture.dispatch(t.Context(), caller, begin+" "+tail)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "refusal is not an operator error: %v", err)
+		require.Contains(t, refusal.Problem(), tail+", which request config artifact upload begin does not take")
+		require.Equal(t, begin, refusal.Fix(), "the fix must be the line without the refused words")
 		state := fixture.owner.FixtureState()
 		require.Empty(t, state.Workspaces)
 		require.Zero(t, state.Bytes)

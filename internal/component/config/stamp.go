@@ -130,7 +130,7 @@ func RecoverConfig(store storage.Storage, configPath string, currentData []byte,
 			}
 		}
 
-		if backupErr := store.WriteVersion(configPath, currentData, time.Now()); backupErr != nil {
+		if backupErr := storage.RecordVersion(store, configPath, currentData, time.Now()); backupErr != nil {
 			return nil, fmt.Errorf("back up current config before recovery: %w", backupErr)
 		}
 		schema, schemaErr := YANGSchema()

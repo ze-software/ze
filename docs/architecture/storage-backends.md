@@ -987,6 +987,7 @@ the hash proves they are the content the entry promised.
 | Operation | Behavior |
 |-----------|----------|
 | `WriteVersion` | Hash the bytes, write the object when absent, then the entry. An existing object is reused only when its stored bytes hash to its name, else `ErrHistoryObject` names the key and both hashes and no entry is written. Object before entry, so a crash leaves an orphan object, never a dangling entry |
+| `RecordVersion`, `RecordVersionLocked` | `WriteVersion` for a writer that takes its stamp from the clock: the config editor's backups and the backup a config recovery takes. `WriteVersion` replaces the entry its stamp names, and a stamp has millisecond resolution, so these write at the first free millisecond from the stamp on, found under the same config lock. Two sessions that back up in one millisecond keep both versions |
 | `ReadVersion(name, stamp)` | Entry, then object, then the hash verified over the bytes. A missing entry or object keeps `fs.ErrNotExist`; a malformed entry value or a wrong-hash object is `ErrHistoryObject`. `ReadActiveConfig` names `meta/config/<name>/active` and the stamp, and never falls back to the mirror while the pointer exists |
 | Removal | Under the caller's guard: a stamp a pointer names is retained, entry and object. Otherwise the entry is deleted, then every dated entry of every name is read through `guard.ListKeys("file/")` and `guard.ReadKey`, and the object is deleted only when none names it. Mutable `file/active` values never retain an object |
 | `ReadFile`, `ReadKey` | Stay raw: an entry reads as `sha256:<hex>`, so `ze data cat`, backup, import and check see what is stored |
@@ -1011,7 +1012,7 @@ reserved frame name `.ze-storage-.<random>`, which no sweep matches; a crash
 leftover of it stays until an operator removes it.
 Bare stored-config startup reads
 the active pointer, falling back to the active mirror only when no pointer exists.
-<!-- source: internal/component/config/storage/pointer.go -- PromoteCandidate, ClearCandidate, ReadActiveConfig, pointerPath, removeVersionLocked -->
+<!-- source: internal/component/config/storage/pointer.go -- PromoteCandidate, ClearCandidate, ReadActiveConfig, RecordVersion, RecordVersionLocked, pointerPath, removeVersionLocked -->
 <!-- source: internal/component/config/storage/history.go -- writeVersionObject, readVersionEntry, sweepObject, objectsFirst, ReadVersionEntry -->
 <!-- source: internal/component/config/storage/history_check.go -- CheckHistory, RepairHistory, inspectHistory -->
 <!-- source: internal/component/config/storage/open.go -- WriteConfigFile -->

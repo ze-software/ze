@@ -185,16 +185,39 @@ func stageCandidateLocked(store Storage, guard WriteGuard, configPath string, da
 	return stampStr, nil
 }
 
+// RecordVersion adds data to the history of configPath at stamp, or at the
+// first free millisecond after it. WriteVersion replaces the entry its stamp
+// names, so a writer that takes its stamp from the clock calls RecordVersion:
+// two sessions writing in one millisecond then keep both versions. It takes the
+// config lock, so a caller that holds it MUST call RecordVersionLocked instead.
+// Safe for concurrent use.
+func RecordVersion(store Storage, configPath string, data []byte, stamp time.Time) (err error) {
+	guard, err := store.AcquireLock(configPath)
+	if err != nil {
+		return err
+	}
+	defer func() { err = releaseGuard(guard, err) }()
+	return RecordVersionLocked(store, guard, configPath, data, stamp)
+}
+
+// RecordVersionLocked is RecordVersion for a caller that holds guard, the
+// config lock of configPath, and MUST keep it until this returns.
+func RecordVersionLocked(store Storage, guard WriteGuard, configPath string, data []byte, stamp time.Time) error {
+	_, err := writeNewVersionLocked(store, guard, configPath, data, stamp)
+	return err
+}
+
 // writeNewVersionLocked shares collision handling and content-addressed writes
-// between candidate staging and artifact-only publication. The caller MUST
-// hold guard until it publishes the version or withdraws it on failure.
+// between candidate staging, artifact-only publication and backups
+// (RecordVersionLocked). The caller MUST hold guard until it publishes the
+// version or withdraws it on failure.
 func writeNewVersionLocked(store Storage, guard WriteGuard, configPath string, data []byte, stamp time.Time) (stampStr string, err error) {
 	stamp, err = freeVersionTimeLocked(store, guard, configPath, stamp, time.Millisecond)
 	if err != nil {
 		return "", err
 	}
 	if err := guard.WriteVersion(configPath, data, stamp); err != nil {
-		return "", fmt.Errorf("write candidate version: %w", err)
+		return "", fmt.Errorf("add %s to the history: %w", configPath, err)
 	}
 	return FormatVersionStamp(stamp), nil
 }

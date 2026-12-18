@@ -50,3 +50,43 @@ func TestCreateBackupInSameMillisecondKeepsBoth(t *testing.T) {
 	require.Lenf(t, backups, want,
 		"got %d backups from %d createBackup calls; a same-millisecond backup overwrote an earlier one", len(backups), want)
 }
+
+// TestCreateBackupOfTwoEditorsInSameMillisecondKeepsBoth proves two sessions of
+// one config do not share a rollback point.
+//
+// VALIDATES: two editors over one store, whose clocks read the same instant,
+// each leave a version, the second one written under a held config lock as a
+// commit writes it, and each version holds its own editor's content.
+// PREVENTS: a backup replacing the one another session took in the same
+// millisecond, which an editor that remembers only its own last stamp allows.
+func TestCreateBackupOfTwoEditorsInSameMillisecondKeepsBoth(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "test.conf")
+	require.NoError(t, os.WriteFile(configPath, []byte(testValidBGPConfig), 0o600))
+	store := newTestTreeStore(t, configPath)
+	fixed := time.Date(2026, 7, 26, 1, 2, 3, 456_000_000, time.Local)
+	open := func() *Editor {
+		ed, err := NewLooseFileEditor(store, configPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { ed.Close() }) //nolint:errcheck,gosec // test cleanup
+		ed.now = func() time.Time { return fixed }
+		return ed
+	}
+	first, second := open(), open()
+
+	require.NoError(t, first.createBackup("first session\n", nil))
+	guard, err := store.AcquireLock(configPath)
+	require.NoError(t, err)
+	backupErr := second.createBackup("second session\n", guard)
+	require.NoError(t, guard.Release())
+	require.NoError(t, backupErr)
+
+	backups, err := first.ListBackups()
+	require.NoError(t, err)
+	require.Len(t, backups, 2, "the second session's backup replaced the first session's")
+	newest, err := first.readBackupContent(backups[0].Path)
+	require.NoError(t, err)
+	require.Equal(t, "second session\n", string(newest))
+	oldest, err := first.readBackupContent(backups[1].Path)
+	require.NoError(t, err)
+	require.Equal(t, "first session\n", string(oldest))
+}

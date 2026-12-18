@@ -422,14 +422,15 @@ func TestSchemaWantsConfigPopulated(t *testing.T) {
 		t.Errorf("ze-hostname WantsConfig should be [bgp], got %v", hostnameSchema.WantsConfig)
 	}
 
-	// BGP consumes its owned root and the BFD profiles its peers reference.
+	// BGP consumes its owned root, the BFD profiles its peers reference and
+	// the policy definitions its filters and address lists name.
 	bgpSchema, err := registry.GetByModule("ze-bgp-conf")
 	if err != nil {
 		t.Fatalf("failed to get ze-bgp-conf schema: %v", err)
 	}
 
-	if !slices.Equal(bgpSchema.WantsConfig, []string{"bgp", "bfd"}) {
-		t.Errorf("ze-bgp WantsConfig should be [bgp bfd], got %v", bgpSchema.WantsConfig)
+	if !slices.Equal(bgpSchema.WantsConfig, []string{"bgp", "bfd", "policy"}) {
+		t.Errorf("ze-bgp WantsConfig should be [bgp bfd policy], got %v", bgpSchema.WantsConfig)
 	}
 }
 
@@ -702,9 +703,10 @@ func TestBuildSchemaRegistryRPCs(t *testing.T) {
 		"ze-cmd:bgp-subscribe", "ze-cmd:bgp-unsubscribe", "ze-bgp:commit",
 		"ze-plugin:system-help", "ze-plugin:system-version-software", "ze-plugin:system-daemon-status",
 		"ze-plugin:help", "ze-plugin:session-ping", "ze-plugin:session-bye",
-		// The RIB show rpc is published under the method of the node that
-		// points at it, `show rib routes`; no node declares ze-rib:show.
-		"ze-bgp:rib-routes",
+		// The RIB query-routes rpc is published under the method of the node
+		// that points at it, `request bgp rib query-routes`; no node declares
+		// ze-rib:query-routes.
+		"ze-bgp:rib-query-routes",
 	}
 	for _, method := range expected {
 		if !wireSet[method] {
@@ -713,6 +715,9 @@ func TestBuildSchemaRegistryRPCs(t *testing.T) {
 	}
 	if wireSet["ze-bgp:peer-list"] {
 		t.Error("registry still advertises the retired peer-list RPC")
+	}
+	if wireSet["ze-bgp:rib-routes"] {
+		t.Error("registry still advertises the retired rib-routes RPC")
 	}
 }
 
