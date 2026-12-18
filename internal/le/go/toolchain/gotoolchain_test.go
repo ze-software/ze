@@ -392,32 +392,40 @@ func TestProcsIsAtLeastOne(t *testing.T) {
 	}
 }
 
-// TestLintJobsTakeTheNamedCountOrTheShare pins golangci-lint's -j.
-// VALIDATES: an unset ZE_LINT_JOBS gives one job's core share, a positive
-// count is taken as named, and anything else is refused.
+// TestLintJobsTakeTheNamedCountOrTheShare pins golangci-lint's -j, and the
+// count of a vet over many packages, which reads its variable the same way.
+// VALIDATES: an unset variable gives one job's core share, a positive count is
+// taken as named, and anything else is refused in words that name the variable.
 // PREVENTS: a verify shard linting at the shared-machine share of a runner it
 // has to itself (one core of four, 80 minutes per pass in verify run
 // 47314763648), and a mistyped count silently falling back to that share.
 func TestLintJobsTakeTheNamedCountOrTheShare(t *testing.T) {
-	for _, unset := range []string{"", "  "} {
-		jobs, err := lintJobsFrom(unset)
+	for _, variable := range []string{lintJobsVariable, vetJobsVariable} {
+		for _, unset := range []string{"", "  "} {
+			jobs, err := jobsFrom(variable, unset)
+			if err != nil {
+				t.Fatalf("jobsFrom(%s, %q): %v", variable, unset, err)
+			}
+			if jobs != testProcs() {
+				t.Errorf("jobsFrom(%s, %q) = %d, want the core share %d", variable, unset, jobs, testProcs())
+			}
+		}
+		jobs, err := jobsFrom(variable, "4")
 		if err != nil {
-			t.Fatalf("lintJobsFrom(%q): %v", unset, err)
+			t.Fatal(err)
 		}
-		if jobs != testProcs() {
-			t.Errorf("lintJobsFrom(%q) = %d, want the core share %d", unset, jobs, testProcs())
+		if jobs != 4 {
+			t.Errorf("jobsFrom(%s, \"4\") = %d, want 4", variable, jobs)
 		}
-	}
-	jobs, err := lintJobsFrom("4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if jobs != 4 {
-		t.Errorf("lintJobsFrom(\"4\") = %d, want 4", jobs)
-	}
-	for _, bad := range []string{"0", "-2", "four", "4.5"} {
-		if jobs, err := lintJobsFrom(bad); err == nil {
-			t.Errorf("lintJobsFrom(%q) = %d, want a refusal", bad, jobs)
+		for _, bad := range []string{"0", "-2", "four", "4.5"} {
+			jobs, err := jobsFrom(variable, bad)
+			if err == nil {
+				t.Errorf("jobsFrom(%s, %q) = %d, want a refusal", variable, bad, jobs)
+				continue
+			}
+			if !strings.Contains(err.Error(), variable) {
+				t.Errorf("jobsFrom(%s, %q) refused with %q, which does not name the variable", variable, bad, err)
+			}
 		}
 	}
 }

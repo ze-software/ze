@@ -339,7 +339,7 @@ left and the five largest processes. A shard that never runs short prints none.
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyStageLoopNamesTheStagesItHadNoTimeFor -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyStageLoopStopsBeforeItsStep -->
 
-#### Lint uses the whole runner
+#### Lint and the RFC vet use the whole runner
 
 golangci-lint sets its `GOMAXPROCS` to its `-j`, which le derives as one job's
 share of a machine several sessions use: a quarter of the cores
@@ -350,8 +350,21 @@ shard runs its stages one after another and shares the runner with nothing, so
 the stage loop exports `ZE_LINT_JOBS` as the runner's cores and
 `ZE_LINT_MEMLIMIT` as three quarters of its memory (`gotoolchain.LintJobs`,
 `LintMemLimit`). A development machine leaves both unset.
+
+`./le rfc check` type-checks every package that holds an RFC tag with one
+`go vet`, which first compiles what those packages import. It had the same
+quarter share, and shard 2 reaches it before its Staticcheck piece, so from a
+cold cache it was the first compile of the shard, on one core: run 50361754971
+stopped it at its 15-minute bound. The stage loop exports `ZE_VET_JOBS` as the
+runner's cores for that vet alone (`VetEnvironment`). Both stages build through
+le's Go cache with the same settings, so the Staticcheck piece reuses what the
+vet compiled. No functional test child gets the variable (`droppedFromChild`),
+because tests that run `rfc check` overlap on one runner.
 <!-- source: .github/workflows/verify.yml -- Run this shard's native verify actions -->
-<!-- source: internal/le/go/toolchain/gotoolchain.go -- lintJobsFrom, lintJobsEntry -->
+<!-- source: internal/le/go/toolchain/gotoolchain.go -- jobsFrom, lintJobsEntry -->
+<!-- source: internal/le/go/toolchain/vetjobs.go -- VetEnvironment, vetJobsEntry -->
+<!-- source: internal/le/rfc/check_compile.go -- checkCompileCommand, vetTimeout -->
+<!-- source: internal/test/runner/harness_exec.go -- droppedFromChild -->
 
 ### What a lab and a nightly report
 

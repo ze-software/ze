@@ -21,6 +21,12 @@ import (
 )
 
 const quotedCompilerMessages = 5
+
+// vetTimeout bounds the vet of every tagged package. Vet compiles what those
+// packages import before it type-checks them, so an empty build cache makes it
+// a compile of much of the module. One core of a 4-core runner did not finish
+// that in this time (verify run 50361754971), so the verify workflow gives the
+// vet every core (gotoolchain.VetJobsKey).
 const vetTimeout = 15 * time.Minute
 
 // checkCompileCommand derives both the tags and child environment from tree.
@@ -38,7 +44,10 @@ func checkCompileCommand(ctx context.Context, tree string, packages []string) (*
 	args = append(args, packages...)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // toolchain argv and checkout-derived package paths
 	cmd.Dir = tree
-	cmd.Env = toolchain.Environment(gotoolchain.EnvOptions{Test: true, Procs: true})
+	cmd.Env, err = toolchain.VetEnvironment()
+	if err != nil {
+		return nil, baselineParseError("derive the vet's core count: " + err.Error())
+	}
 	return cmd, nil
 }
 
@@ -177,7 +186,7 @@ func checkTagPackagesCompile(tree string, tags []Tag, carriers []Carrier) ([]str
 	}
 	if ctx.Err() != nil {
 		var tb textbuf.Buffer
-		return nil, baselineParseError(tb.Str("cannot run `go vet` over the ").Int(int64(len(packages))).Str(" package(s) that hold RFC requirement tags, so whether those tests compile is unknown: ").Err(ctx.Err()).Str(". A tag is evidence only when the test can run, and an unmeasured answer is the one thing this gate must never report as clean. Install a Go toolchain, or run this from the repository root").String())
+		return nil, baselineParseError(tb.Str("`go vet` over the ").Int(int64(len(packages))).Str(" package(s) that hold RFC requirement tags did not finish in ").Str(vetTimeout.String()).Str(", so whether those tests compile is unknown: ").Err(ctx.Err()).Str(". A tag is evidence only when the test can run, and an unmeasured answer is the one thing this gate must never report as clean. From an empty build cache the vet first compiles what those packages import. Fix: run `./le rfc check` again, which reuses what this run compiled; on a machine that runs nothing else, set ZE_VET_JOBS to its core count").String())
 	}
 	module, err := modulePath(tree)
 	if err != nil {

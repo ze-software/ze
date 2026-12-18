@@ -1171,6 +1171,10 @@ No child environment carries `ZE_LE_BUILD_NAME`: a child reached through the
 `le` link is not the named build file, and `refuseWrongBuildName` would refuse
 every one of them under `./le --name x`.
 
+No child environment carries `ZE_VET_JOBS`, under any spelling. A verify shard
+sets it to every core of its runner, for the one vet a stage runs, and tests
+that run `le rfc check` overlap.
+
 No child environment inherits the developer's `ze.config.dir`, under any
 spelling, so no child seeds, starts or edits the operator's store. A DUT, and
 every process of an orchestrated test, gets its test's root from `dutEnv`

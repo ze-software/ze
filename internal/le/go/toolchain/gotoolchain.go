@@ -39,7 +39,8 @@
 //     1.26.6). The tree is built from the pinned toolchain, and local runs it.
 //
 //   - GOMAXPROCS limits each Go process or test run to a QUARTER of the cores.
-//     No process or test run gets more.
+//     Only a lint run and a vet over many packages can get more, where
+//     ZE_LINT_JOBS or ZE_VET_JOBS names a count (the verify workflow does).
 //
 //   - GOTMPDIR, on every Go command le starts, is <cache home>/zt (TestTempDir),
 //     where the cache home is $XDG_CACHE_HOME, else <home>/.cache: the root the
@@ -248,7 +249,7 @@ func New(root string) (Toolchain, error) {
 		return Toolchain{}, err
 	}
 
-	lintJobs, err := lintJobsFrom(env.Get(lintJobsEntry.Aliases[0]))
+	lintJobs, err := jobsFrom(lintJobsVariable, env.Get(lintJobsEntry.Aliases[0]))
 	if err != nil {
 		return Toolchain{}, err
 	}
@@ -275,32 +276,32 @@ func New(root string) (Toolchain, error) {
 	}, nil
 }
 
-// lintJobsFrom answers the -j a golangci-lint run gets: the value
-// ZE_LINT_JOBS named, or one job's core share when it named none. A value
-// that is not a positive whole number is refused rather than replaced by the
-// share, because the caller asked for a count and would not learn it was
-// ignored.
-func lintJobsFrom(named string) (int, error) {
+// jobsFrom answers a worker count: the value the variable holds, or one job's
+// core share when it holds none. A value that is not a positive whole number is
+// refused rather than replaced by the share, because the caller asked for a
+// count and would not learn it was ignored.
+func jobsFrom(variable, named string) (int, error) {
 	trimmed := strings.TrimSpace(named)
 	if trimmed == "" {
 		return testProcs(), nil
 	}
 	jobs, err := strconv.Atoi(trimmed)
 	if err != nil {
-		return 0, lintJobsRefused(named)
+		return 0, jobsRefused(variable, named)
 	}
 	if jobs < 1 {
-		return 0, lintJobsRefused(named)
+		return 0, jobsRefused(variable, named)
 	}
 	return jobs, nil
 }
 
-func lintJobsRefused(named string) error {
-	var tb textbuf.Buffer
+func jobsRefused(variable, named string) error {
+	var what, fix textbuf.Buffer
 	return opererr.New(
-		tb.Str("ZE_LINT_JOBS is ").Quoted(named).Str(", which is not a worker count").String(),
-		"golangci-lint takes -j as a positive whole number of workers",
-		"unset ZE_LINT_JOBS to use one job's core share, or set it to a number such as ZE_LINT_JOBS=4")
+		what.Str(variable).Str(" is ").Quoted(named).Str(", which is not a worker count").String(),
+		"a worker count is a positive whole number",
+		fix.Str("unset ").Str(variable).Str(" to use one job's core share, or set it to a number such as ").
+			Str(variable).Str("=4").String())
 }
 
 // NewRelease returns a Toolchain configured for a reproducible release build

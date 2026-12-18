@@ -50,7 +50,11 @@ the two actions run in parallel with each other.
 
 The public check still type-checks every package carrying a Go requirement tag.
 Its `go vet` child uses the checked tree's feature tags, Go version pin and cache
-with the shared toolchain's process cap and isolated test environment. Module
+in the shared toolchain's isolated test environment. It gets one job's share of
+the cores, or the count `ZE_VET_JOBS` names, which the verify workflow sets to
+every core of its runner (`docs/architecture/testing/ci-workflows.md`, "Lint and
+the RFC vet use the whole runner"). It has 15 minutes, and a vet that does not
+finish leaves the question open, so the check refuses with exit 3. Module
 fixtures link their cache storage to the checkout's content-addressed Go cache,
 so each temporary root does not rebuild the same dependencies. Check verdicts
 are never cached: a fixture changes gated source from compilable to a type error

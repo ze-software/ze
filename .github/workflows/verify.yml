@@ -415,12 +415,17 @@ jobs:
         # 47314763648 linted single-threaded for 80 minutes and ended in
         # "Timeout exceeded". This runner runs one stage at a time and nothing
         # else, so lint gets every core and three quarters of the memory
-        # (ZE_LINT_JOBS and ZE_LINT_MEMLIMIT, internal/le/go/toolchain).
+        # (ZE_LINT_JOBS and ZE_LINT_MEMLIMIT, internal/le/go/toolchain). The vet
+        # of `rfc check` gets every core for the same reason (ZE_VET_JOBS): it
+        # runs before the Staticcheck piece of its shard, so from a cold cache
+        # it compiles packages that piece then reuses, and on one core it did
+        # not finish in its 15 minutes (verify run 50361754971).
         run: |
           set -uo pipefail
           ZE_LINT_JOBS="$(nproc)"
+          ZE_VET_JOBS="$(nproc)"
           ZE_LINT_MEMLIMIT="$(( $(awk '$1 == "MemTotal:" {print $2}' "$MEMINFO") * 3 / 4 / 1048576 ))GiB"
-          export ZE_LINT_JOBS ZE_LINT_MEMLIMIT
+          export ZE_LINT_JOBS ZE_VET_JOBS ZE_LINT_MEMLIMIT
           echo "golangci-lint runs with -j $ZE_LINT_JOBS and a $ZE_LINT_MEMLIMIT soft heap ceiling"
           ./le verify list full | tee "$STAGE_LIST" || exit $?
           test -s "$STAGE_LIST" || exit 1

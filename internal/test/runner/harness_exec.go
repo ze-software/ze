@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
@@ -112,9 +113,16 @@ const storeTrimOffEntry = storeTrimVariable + "=off"
 // The developer's own config root (dutConfigRootKey) is dropped too: a child
 // reading it would seed, start or edit the operator's store. A DUT gets its
 // test's root from dutEnv, and any other child gets none.
+//
+// The vet core count (gotoolchain.VetJobsKey) is dropped because a verify shard
+// sets it to every core of its runner, and tests that run `le rfc check`
+// overlap there.
 func droppedFromChild(name string) bool {
 	normalized := strings.ReplaceAll(name, ".", "_")
 	if strings.EqualFold(normalized, leBuildNameVariable) {
+		return true
+	}
+	if strings.EqualFold(normalized, strings.ReplaceAll(gotoolchain.VetJobsKey, ".", "_")) {
 		return true
 	}
 	return strings.EqualFold(normalized, strings.ReplaceAll(dutConfigRootKey, ".", "_"))

@@ -764,7 +764,9 @@ func TestVerifyStageLoopEndsInsideTheJobAndLintsOnEveryCore(t *testing.T) {
 	if stepMinutes >= jobMinutes {
 		t.Errorf("the stage loop's bound (%d minutes) must end inside the job's (%d) so the cache steps after it run", stepMinutes, jobMinutes)
 	}
-	for _, required := range []string{`ZE_LINT_JOBS="$(nproc)"`, "ZE_LINT_MEMLIMIT=", "export ZE_LINT_JOBS ZE_LINT_MEMLIMIT"} {
+	// `rfc check` compiles from a cold cache too, so its vet gets every core
+	// (ZE_VET_JOBS): one core did not finish in run 50361754971.
+	for _, required := range []string{`ZE_LINT_JOBS="$(nproc)"`, `ZE_VET_JOBS="$(nproc)"`, "ZE_LINT_MEMLIMIT=", "export ZE_LINT_JOBS ZE_VET_JOBS ZE_LINT_MEMLIMIT"} {
 		if !strings.Contains(loop, required) {
 			t.Errorf("the stage loop lacks %q", required)
 		}
