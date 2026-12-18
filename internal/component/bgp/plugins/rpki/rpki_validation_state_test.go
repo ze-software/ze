@@ -42,7 +42,7 @@ func TestValidationStateIsMeasuredNotAsserted(t *testing.T) {
 
 	t.Run("a configured cache server that refuses the connection", func(t *testing.T) {
 		rp := newStatePlugin(t)
-		rp.startSessions(oneCache(refusedPort(t), 100))
+		rp.startSessions(oneCache(refusedPort(t)))
 
 		status := commandJSON(t, rp, sdk.PipeOperation{Name: pipeOpStatus})
 		assert.Equal(t, true, status["running"],
@@ -60,7 +60,7 @@ func TestValidationStateIsMeasuredNotAsserted(t *testing.T) {
 	t.Run("a cache server that delivered an empty set", func(t *testing.T) {
 		rp := newStatePlugin(t)
 		port, accepts := serveRTR(t, replyEmptySync(t))
-		rp.startSessions(oneCache(port, 100))
+		rp.startSessions(oneCache(port))
 
 		waitAccept(t, accepts, "the group never opened a connection to the configured cache server")
 		requireSynced(t, rp, 1)
@@ -121,10 +121,11 @@ func commandJSON(t *testing.T, rp *rPKIPlugin, pipes ...sdk.PipeOperation) map[s
 	return parseJSON(t, data)
 }
 
-// oneCache is the parsed config of a single cache server on the loopback.
-func oneCache(port uint16, preference uint8) *rpkiConfig {
+// oneCache is the parsed config of a single cache server on the loopback, at
+// preference 100.
+func oneCache(port uint16) *rpkiConfig {
 	return &rpkiConfig{
-		CacheServers: []cacheServerConfig{{Address: "127.0.0.1", Port: port, Preference: preference}},
+		CacheServers: []cacheServerConfig{{Address: "127.0.0.1", Port: port, Preference: 100}},
 	}
 }
 

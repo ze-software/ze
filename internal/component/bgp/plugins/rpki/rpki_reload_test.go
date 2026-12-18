@@ -703,7 +703,7 @@ func TestRPKIUpdatePublicationReachesDecorator(t *testing.T) {
 			origin, aspa := "valid", "valid"
 			switch boundary {
 			case "startup-snapshot":
-				config := oneCache(refusedPort(t), 100)
+				config := oneCache(refusedPort(t))
 				config.ASPAValidation = true
 				config.PeerActions = *rp.perPeerActions.Load()
 				t.Cleanup(func() {

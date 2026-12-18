@@ -48,7 +48,7 @@ func (h *zoneNetlinkHandle) LinkByName(name string) (netlink.Link, error) {
 	if name != h.kernelName {
 		return nil, errors.New("link not found")
 	}
-	return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: name, Index: h.kernelIndex}}, nil
+	return &netlink.Dummy{Name: name, Index: h.kernelIndex}, nil
 }
 
 func (h *zoneNetlinkHandle) RouteGetWithOptions(_ net.IP, options *netlink.RouteGetOptions) ([]netlink.Route, error) {

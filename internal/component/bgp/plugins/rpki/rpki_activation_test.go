@@ -115,7 +115,7 @@ func TestRPKIActivationJudgesUpdateInFlight(t *testing.T) {
 					rp.dataLease.stop()
 				}
 			})
-			if err := rp.replaceConfig(nil, oneCache(refusedPort(t), 100)); err != nil {
+			if err := rp.replaceConfig(nil, oneCache(refusedPort(t))); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -208,7 +208,7 @@ func TestRPKIActivationBoundsItsWaitForTheStore(t *testing.T) {
 			rp.handleStructuredUpdate(update)
 
 			start := time.Now()
-			if err := rp.replaceConfig(nil, oneCache(refusedPort(t), 100)); err != nil {
+			if err := rp.replaceConfig(nil, oneCache(refusedPort(t))); err != nil {
 				t.Fatalf("validation did not start: %v", err)
 			}
 			if elapsed := time.Since(start); elapsed > 5*time.Second {
@@ -234,7 +234,7 @@ func TestRPKIActivationDoesNotPollAnAbsentStore(t *testing.T) {
 	defer cancel()
 	rp, _, bridge, forward := activationHarness(t, ctx)
 	bridge.SetDispatchCommandArgs(forward)
-	accept := oneCache(refusedPort(t), 100)
+	accept := oneCache(refusedPort(t))
 	accept.OriginInvalidAction = ASPAPolicyAccept
 	if err := rp.replaceConfig(nil, accept); err != nil {
 		t.Fatal(err)
@@ -298,7 +298,7 @@ func TestRPKIActivationHoldsNoPeerWhileTheStoreIsBusy(t *testing.T) {
 		return forward(ctx, command, args, peer)
 	})
 	activated := make(chan error, 1)
-	next := oneCache(refusedPort(t), 100)
+	next := oneCache(refusedPort(t))
 	go func() { activated <- rp.replaceConfig(nil, next) }()
 	<-busy
 

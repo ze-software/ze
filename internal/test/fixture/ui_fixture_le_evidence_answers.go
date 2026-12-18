@@ -373,7 +373,8 @@ func runLEEvidenceAnswers(ctx context.Context) error {
 	// The container is created and then started, so its labels exist before it
 	// runs. The three execs install the peer, start the daemon and start the
 	// peer.
-	wantCalls := []string{"image inspect ", "create ", "start ", "exec ", "exec ", "exec ", "rm -f "}
+	const execCall = "exec "
+	wantCalls := []string{"image inspect ", "create ", "start ", execCall, execCall, execCall, "rm -f "}
 	if len(calls) != len(wantCalls) {
 		return fmt.Errorf("the proof made %d docker calls, want %d:\n%s", len(calls), len(wantCalls), strings.Join(calls, "\n"))
 	}

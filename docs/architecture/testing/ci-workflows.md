@@ -198,7 +198,7 @@ the population"), and those stages open the list the shards are dealt from:
 
 | Shard | Heavy stage | Measured, 17 and 18 December 2026 |
 |-------|-------------|-----------------------------------|
-| 1 | `go lint run` | 68 min |
+| 1 | `go lint run` | 68 and 89 min |
 | 2 to 7 | Staticcheck pieces 1 to 6 | 43 to 67 min with a verdict; one killed at its bound after 84 |
 | 8, 9 | the cached unit pass, pieces 1 and 2 | undivided: cut off after 45 and 47 min, unfinished |
 | 10 to 12 | the race unit pass, pieces 1 to 3 | 97 and 33 min; the third cut off after 67 |
@@ -251,12 +251,12 @@ piece, and on shard 1 of run 41295105997 a 79-minute `go lint run` that ended
 in a cancellation at the 120-minute bound. The job bound is now 180 minutes, so
 the first run after a key change, which starts cold, can finish and save.
 
-Every shard restores. Only a push to the default branch saves, and only what
-its stages earn:
+Every shard restores the build cache. Only a push to the default branch saves,
+and only what its stages earn:
 
 | Shard | Saves | Why |
 |-------|-------|-----|
-| 1 | a build cache | Its lint results are in no other entry |
+| 1 | its lint cache | Its lint results are in no other entry. Its Go cache is not saved: the two together compressed to 5669 MiB, past the limit, so in run 50361754971 the shard saved neither. It starts from shard 2's Go cache |
 | 2 | a build cache and its Staticcheck matrix cache | Its Staticcheck piece compiles every package and test variant under the full tag set, so the other shards start from this entry |
 | 3 to 7 | its Staticcheck matrix cache | Each judges a piece of its own |
 | 8 to 13 | nothing | The build caches of the unit, race and gating stages compressed to 1.4 to 5.6 GB in the runs of 17 and 18 December 2026 |
@@ -266,11 +266,11 @@ the shard ran, not from a list of shards.
 
 | Step | What it does |
 |------|--------------|
-| Restore | Both directories, keyed `ze-go-build-<os>-go<version>-<hash of go.sum and both patch sets>-shard<n>of<count>-<commit>`, falling back to the shard's latest entry, then to shard 2's, then to any entry of the same toolchain. Both caches are content-addressed, so an entry from an older tree is reused or ignored, never wrong. The Staticcheck matrix cache, `~/.cache/ze/staticcheck-matrix`, is restored under a key of its own that names the shard first and falls back to that shard's entries alone |
+| Restore | The build cache, keyed `ze-go-build-<os>-go<version>-<hash of go.sum and both patch sets>-shard<n>of<count>-<commit>`, falling back to the shard's latest entry, then to shard 2's, then to any entry of the same toolchain. Its path list names the lint directory too, which shard 2 never fills: GitHub matches an entry by its path list as well as its key, so a shorter list would discard the saved entry. The lint cache, `~/.cache/ze/golangci-lint-cache`, is restored under a key of its own, `ze-lint-<os>-shard<n>of<count>-go<version>-<the same hash>-<commit>`, which falls back to that shard's entries alone, so a shard that runs no lint downloads nothing. Both caches are content-addressed, so an entry from an older tree is reused or ignored, never wrong. The Staticcheck matrix cache, `~/.cache/ze/staticcheck-matrix`, is restored under a key of its own that names the shard first and falls back to that shard's entries alone |
 | Mark unused | Every restored entry is set two hours back, then a stamp is taken. Go and golangci-lint refresh an entry's mtime when they use one an hour old or more, so at the end an entry newer than the stamp is one the run wrote or used |
-| Decide | After the stage loop, a push to the default branch reads the list of stages the shard ran and answers which of the two kinds it keeps, as in the table above. An entry restored under this very commit (a rerun) is already this run's, so it is not saved again |
-| Drop unused | On a shard that keeps a build cache, every entry no newer than the stamp is deleted, so the entry saved holds what this shard's stages used and nothing older |
-| Measure | On the same shard, the two directories are compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (2048). A shard past it saves no build cache and says so |
+| Decide | After the stage loop, a push to the default branch reads the list of stages the shard ran and answers which of the three kinds it keeps, as in the table above. An entry restored under this very commit (a rerun) is already this run's, so it is not saved again |
+| Drop unused | On a shard that keeps a build cache or a lint cache, every entry no newer than the stamp is deleted, so the entry saved holds what this shard's stages used and nothing older |
+| Measure | On the same shard, what it is about to save, and nothing else, is compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (2048). A shard past it does not save that cache and says so. In run 50361754971 shard 2's build cache compressed to 1015 MiB, and shard 1's lint cache was 1.3 GiB before compression |
 | Replace | For each kind it is about to save, the shard deletes every earlier entry it saved of that kind on this branch, whatever toolchain or `go.sum` it was saved under, then saves the new one. An entry the API answers 404 for is already gone, which is the end the delete exists to reach, so the save goes ahead; any other refusal fails the step and nothing is saved |
 
 Two runs of one shard overlap when pushes land close together. Both can list
@@ -284,14 +284,15 @@ The repository may hold 10 GB, and the caches are sized to stay inside it:
 | Cache | At most |
 |-------|---------|
 | Six Staticcheck matrix entries, 595 MB each, the largest measured | 3.6 GB |
-| Two build cache entries at the 2048 MiB limit | 4.3 GB |
+| The build cache entry and the lint cache entry, each at the 2048 MiB limit | 4.3 GB |
 | The nightly kernel, CodeQL and setup-go caches | about 0.9 GB |
 | Total | 8.8 GB |
 
 The trim is shell in the workflow, not `./le scratch clean`: verify.yml runs no
 native action but `verify list` (`TestVerifyWorkflowIsTheFastMergeGate`).
-<!-- source: .github/workflows/verify.yml -- Restore the Staticcheck matrix cache, Restore le's Go build and lint caches, Decide which caches this shard keeps, Measure the build caches against the save limit, Remove this shard's previous cache entries -->
+<!-- source: .github/workflows/verify.yml -- Restore the Staticcheck matrix cache, Restore le's Go build cache, Restore the golangci-lint cache, Decide which caches this shard keeps, Measure the build caches against the save limit, Remove this shard's previous cache entries -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyKeepsCachesOfTheShardsThatEarnThem -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyMeasuresWhatTheShardSaves -->
 <!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyReplacesTheShardsOwnCacheEntries -->
 
 ### The stage loop stops inside the job bound
@@ -350,6 +351,13 @@ shard runs its stages one after another and shares the runner with nothing, so
 the stage loop exports `ZE_LINT_JOBS` as the runner's cores and
 `ZE_LINT_MEMLIMIT` as three quarters of its memory (`gotoolchain.LintJobs`,
 `LintMemLimit`). A development machine leaves both unset.
+
+One golangci-lint pass may take 60 minutes (`run.timeout` in `.golangci.yml`),
+inside the 150 the loop gives all the stages. A pass that outlives its bound
+ends with the exit code of a timeout even when it has printed every finding, so
+the stage is red whatever the code says. The host pass of run 50361754971 did
+that: it took 37m11s from an empty cache, and the bound was 30 minutes.
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestLintPassEndsInsideTheStageLoop -->
 
 `./le rfc check` type-checks every package that holds an RFC tag with one
 `go vet`, which first compiles what those packages import. It had the same

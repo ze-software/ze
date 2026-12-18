@@ -636,9 +636,9 @@ const (
 // cold: shard 1 of verify run 41295105997 spent 79 minutes in `go lint run`
 // and was canceled at the 120-minute job bound.
 //
-// VALIDATES: the shard restores both directories under a key naming the
-// toolchain, go.sum and both patch sets, per shard; backdates what it
-// restored before the first stage, so an entry the run uses gets a fresh
+// VALIDATES: the shard restores a build cache and a lint cache, two entries,
+// each under a key naming the toolchain, go.sum and both patch sets, per
+// shard; backdates what it restored before the first stage, so an entry the run uses gets a fresh
 // mtime (Go and golangci-lint refresh an entry older than an hour when they
 // use it); after the stage loop deletes every entry no newer than the stamp
 // taken after that backdating, so what is saved is what the run used, with no
@@ -656,6 +656,8 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 		"ze-go-build-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-" +
 			"${{ hashFiles('go.sum', 'internal/le/go/stdpatch/patches/**', 'internal/le/vendorpatch/patches/**') }}-" +
 			"shard${{ matrix.shard }}of${{ strategy.job-total }}-",
+		"ze-lint-${{ runner.os }}-shard${{ matrix.shard }}of${{ strategy.job-total }}-go${{ steps.setup-go.outputs.go-version }}-" +
+			"${{ hashFiles('go.sum', 'internal/le/go/stdpatch/patches/**', 'internal/le/vendorpatch/patches/**') }}-",
 		"GO_CACHE_SAVE_LIMIT_MIB:",
 		"actions: write",
 	} {
@@ -664,7 +666,8 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 		}
 	}
 	order := []string{
-		"name: Restore le's Go build and lint caches",
+		"name: Restore le's Go build cache",
+		"name: Restore the golangci-lint cache",
 		"name: Mark the restored build cache entries unused",
 		`exit "$status"`,
 		"name: Decide which caches this shard keeps",
@@ -672,7 +675,8 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 		"name: Measure the build caches against the save limit",
 		"name: Remove this shard's previous cache entries",
 		"name: Save the Staticcheck matrix cache",
-		"name: Save le's Go build and lint caches",
+		"name: Save le's Go build cache",
+		"name: Save the golangci-lint cache",
 	}
 	last := -1
 	for _, marker := range order {
@@ -689,9 +693,10 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 	defaultBranch := "github.ref_name == github.event.repository.default_branch"
 	guards := map[string][]string{
 		"name: Decide which caches this shard keeps":       nil,
-		"name: Remove this shard's previous cache entries": {"steps.keeps.outputs.staticcheck == 'yes'", "steps.go-cache-size.outputs.fits == 'yes'"},
+		"name: Remove this shard's previous cache entries": {"steps.keeps.outputs.staticcheck == 'yes'", "steps.go-cache-size.outputs.fits == 'yes'", "steps.go-cache-size.outputs.lint-fits == 'yes'"},
 		"name: Save the Staticcheck matrix cache":          {"steps.keeps.outputs.staticcheck == 'yes'", "steps.cache-prune.outcome == 'success'"},
-		"name: Save le's Go build and lint caches":         {"steps.go-cache-size.outputs.fits == 'yes'", "steps.cache-prune.outcome == 'success'"},
+		"name: Save le's Go build cache":                   {"steps.go-cache-size.outputs.fits == 'yes'", "steps.cache-prune.outcome == 'success'"},
+		"name: Save the golangci-lint cache":               {"steps.go-cache-size.outputs.lint-fits == 'yes'", "steps.cache-prune.outcome == 'success'"},
 	}
 	for step, own := range guards {
 		block := verifyStepBlock(t, source, step)

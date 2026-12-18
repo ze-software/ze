@@ -490,6 +490,7 @@ func TestBatchAnswerConfirmsOnlyACleanDeclaration(t *testing.T) {
 		{"declared after a worker ended", "0", true},
 	} {
 		t.Run(want.name, func(t *testing.T) {
+			t.Parallel()
 			// Every probe wrote the same declaration, so the status alone
 			// decides between them.
 			output, err := os.ReadFile(batchOutput(batch, index))
@@ -533,6 +534,7 @@ func TestBatchAnswerConfirmsOnlyACleanDeclaration(t *testing.T) {
 		{"ran with other arguments", declaration.String(), "0", other, false},
 	} {
 		t.Run(answer.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			if err := os.WriteFile(batchOutput(dir, 0), []byte(answer.output), 0o600); err != nil {
 				t.Fatal(err)
@@ -554,7 +556,7 @@ func TestBatchAnswerConfirmsOnlyACleanDeclaration(t *testing.T) {
 // answers its directory.
 func writeReplayShim(t *testing.T, output string, argv []string) string {
 	t.Helper()
-	words := append(strings.Fields(fixturedecl.Command)[1:], argv...)
+	words := slices.Concat(strings.Fields(fixturedecl.Command)[1:], argv)
 	var script textbuf.Buffer
 	script.Str("#!/bin/sh\n[ $# -eq ").Int(int64(len(words))).Str(" ] || exit 2\n")
 	for position, word := range words {

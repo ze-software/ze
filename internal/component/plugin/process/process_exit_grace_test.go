@@ -101,7 +101,7 @@ func TestStopKeepsTheLineAPluginWroteJustBeforeIt(t *testing.T) {
 	if state := proc.Cmd().ProcessState; state == nil || !state.Exited() || state.ExitCode() != 0 {
 		t.Fatalf("the plugin did not exit on its own when its connection closed: %v", state)
 	}
-	if processAlive(t, pid, processStopBudget) {
+	if processAlive(t, pid) {
 		t.Fatalf("the plugin at pid %d is still running after the stop", pid)
 	}
 }
@@ -122,7 +122,7 @@ func TestStopKillsAPluginThatIgnoresTheClosedConnection(t *testing.T) {
 	proc.Stop()
 	waitStopped(t, proc)
 
-	if processAlive(t, pid, processStopBudget) {
+	if processAlive(t, pid) {
 		t.Fatalf("the plugin at pid %d ignored its closed connection and is still running after the exit grace", pid)
 	}
 	if state := proc.Cmd().ProcessState; state == nil || state.Exited() {
@@ -157,7 +157,7 @@ func TestStopReachesWhatAPluginThatExitedOnItsOwnLeftBehind(t *testing.T) {
 	if state := proc.Cmd().ProcessState; state == nil || !state.Exited() || state.ExitCode() != 0 {
 		t.Fatalf("the plugin did not exit on its own when its connection closed: %v", state)
 	}
-	if processAlive(t, descendant, processStopBudget) {
+	if processAlive(t, descendant) {
 		t.Fatalf("the process the plugin started, pid %d, is still running after the stop", descendant)
 	}
 }

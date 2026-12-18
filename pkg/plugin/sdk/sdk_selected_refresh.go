@@ -27,5 +27,6 @@ func (p *Plugin) SelectRefresh(ctx context.Context, input rpc.SelectRefreshInput
 	if err := output.Validate(input); err != nil {
 		return nil, err
 	}
-	return output, output.Err()
+	resultErr := output.Err()
+	return output, resultErr
 }

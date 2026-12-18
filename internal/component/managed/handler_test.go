@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -51,7 +52,7 @@ func TestConfigRefusedWarningRaisesAndClears(t *testing.T) {
 
 	refused := []byte("refused configuration")
 	h := &Handler{Validate: func(data []byte) error {
-		if string(data) == string(refused) {
+		if bytes.Equal(data, refused) {
 			return errors.New("unknown keyword near " + refusedSecret)
 		}
 		return nil

@@ -321,7 +321,8 @@ func TestCheckHierarchyCoversNonDocsIndexTrees(t *testing.T) {
 // VALIDATES: resolveDocLink prefers a readmeDir-relative target over a
 // repo-root-relative `docs/...` fallback when a nested `docs/` directory exists.
 // PREVENTS: a link inside `docs/guide/README.md` to `docs/local.md` silently <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
-// resolving to `docs/local.md` instead of `docs/guide/docs/local.md`. <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
+// resolving to `docs/local.md` instead of `docs/guide/docs/local.md`, the <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
+// file under the README's own directory.
 func TestCheckHierarchyPrefersReadmeDirRelativeOverDocsRootFallback(t *testing.T) {
 	files := cleanHierarchyFiles()
 	files["docs/local.md"] = "# Root Local\n"

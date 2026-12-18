@@ -151,10 +151,10 @@ func stubNeighborTable(t *testing.T, entries ...network.Neighbor) {
 	t.Cleanup(func() { readNeighborTable = saved })
 }
 
-// offLinkNeighbor is a resolved entry that binds address on device and pairs with
-// no global address.
-func offLinkNeighbor(address, device string) network.Neighbor {
-	return network.Neighbor{Address: netip.MustParseAddr(address), LinkAddress: "02:00:00:00:00:09", Device: device, Binding: network.NeighborBindingValid}
+// offLinkNeighbor is a resolved entry that binds offLinkNH on device and pairs
+// with no global address.
+func offLinkNeighbor(device string) network.Neighbor {
+	return network.Neighbor{Address: netip.MustParseAddr(offLinkNH), LinkAddress: "02:00:00:00:00:09", Device: device, Binding: network.NeighborBindingValid}
 }
 
 // offLinkRig is one live session of the sender 10.255.0.3 whose UPDATEs travel
@@ -901,7 +901,7 @@ func TestSessionRereadsTheInterfaceTableOnceConnected(t *testing.T) {
 // PREVENTS: the routes of an attached unnumbered peer refused, and those of a
 // sender behind another router used with an address that names no host on the link.
 func TestLinkLocalGatewayIsComparedWithTheNextHop(t *testing.T) {
-	unresolved := offLinkNeighbor(offLinkNH, offLinkDevice)
+	unresolved := offLinkNeighbor(offLinkDevice)
 	unresolved.Binding = network.NeighborBindingInvalid
 	for _, tc := range []struct {
 		name      string
@@ -912,8 +912,8 @@ func TestLinkLocalGatewayIsComparedWithTheNextHop(t *testing.T) {
 		{"the next hop is the gateway", []string{offLinkNH}, nil, true},
 		{"the next hop is the second gateway", []string{otherRouter, offLinkNH}, nil, true},
 		{"another router is the gateway", []string{otherRouter}, nil, false},
-		{"third router on the link", []string{otherRouter}, []network.Neighbor{offLinkNeighbor(offLinkNH, offLinkDevice)}, true},
-		{"the address is bound on another link", []string{otherRouter}, []network.Neighbor{offLinkNeighbor(offLinkNH, "eth1")}, false},
+		{"third router on the link", []string{otherRouter}, []network.Neighbor{offLinkNeighbor(offLinkDevice)}, true},
+		{"the address is bound on another link", []string{otherRouter}, []network.Neighbor{offLinkNeighbor("eth1")}, false},
 		{"the neighbor entry is not resolved", []string{otherRouter}, []network.Neighbor{unresolved}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -957,7 +957,7 @@ func TestResolvedNeighborBringsRefusedRoutesBack(t *testing.T) {
 	rig.startWorker(t)
 
 	stubAddressTable(t, unnumberedTable)
-	stubNeighborTable(t, offLinkNeighbor(offLinkNH, offLinkDevice))
+	stubNeighborTable(t, offLinkNeighbor(offLinkDevice))
 	rig.reactor.refreshPeerLinkScopes()
 
 	rig.requireRouteRefresh(t)

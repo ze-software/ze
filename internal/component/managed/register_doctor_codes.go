@@ -63,7 +63,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The running hub client completed TLS with its hub, and the hub refused its authentication (unknown client name, wrong secret, or name already connected). " +
 			"The device holds no hub session, receives no configuration change and keeps retrying while it keeps running the configuration it has.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-hub-auth-rejected"},
-		RelatedCodes: []string{CodeDoctorHubCertificateUnverified, CodeDoctorHubHandshakeFailed, "doctor-managed-client-rejected"},
+		RelatedCodes: []string{CodeDoctorHubCertificateUnverified, CodeDoctorHubHandshakeFailed, pluginserver.CodeDoctorManagedClientRejected},
 	},
 	{
 		Code:  codeDoctorHubClientMissing,
@@ -81,7 +81,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"and `request fleet divergence name <client> revert version <hash> hub-version <hash>` makes the client take the hub's, both hashes as the show answers them. " +
 			"A copy for a client no hub server block declares is orphaned: the client cannot connect, so declare it again or remove the copy with the hub stopped.",
 		Examples:     []string{exampleShowDoctor, "ze show fleet divergence list", "ze show diagnostic doctor-managed-client-diverged"},
-		RelatedCodes: []string{CodeDoctorManagedDiverged, "doctor-managed-client-rejected"},
+		RelatedCodes: []string{CodeDoctorManagedDiverged, pluginserver.CodeDoctorManagedClientRejected},
 	},
 	{
 		Code:  CodeDoctorManagedDiverged,
@@ -110,7 +110,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Correct this device's configuration on the hub and commit it there. " +
 			"The warning clears when a configuration from the hub next passes validation, or when the hub answers that this device already runs the configuration it holds.",
 		Examples:     []string{exampleShowDoctor, configRefusedFix, "ze show diagnostic doctor-managed-config-refused"},
-		RelatedCodes: []string{pluginserver.CodeDoctorManagedChainDrift, "doctor-managed-client-rejected"},
+		RelatedCodes: []string{pluginserver.CodeDoctorManagedChainDrift, pluginserver.CodeDoctorManagedClientRejected},
 	},
 	{
 		Code:  CodeDoctorManagedAuditReceiptGap,

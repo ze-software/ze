@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -135,7 +136,7 @@ func TestScopedServerTakesBackEveryDeclaration(t *testing.T) {
 		commands[0].Failures = []rpc.CommandFailureDecl{{Message: "the widget is not known", Fix: "show widget"}}
 		commands[0].Examples = []rpc.CommandExampleDecl{{Command: "show widget", Summary: "List the widgets."}}
 		input.Commands = append(input.Commands, commands...)
-		input.Pipes = append(pipes, rpc.PipeDecl{Command: path, Name: "brief", Expansion: "select id"})
+		input.Pipes = slices.Concat(pipes, []rpc.PipeDecl{{Command: path, Name: "brief", Expansion: "select id"}})
 		return input
 	}
 	kinds := []struct {

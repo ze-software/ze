@@ -39,5 +39,6 @@ func (p *Plugin) SelectRoutes(ctx context.Context, input rpc.SelectRoutesInput) 
 	if err := output.Validate(input); err != nil {
 		return nil, err
 	}
-	return output, output.Err()
+	resultErr := output.Err()
+	return output, resultErr
 }

@@ -22,12 +22,13 @@ import (
 // test's event can match.
 func framedRouteLimitIssues(subscriberID string) []report.Issue {
 	var found []report.Issue
-	for _, issue := range report.Errors(0) {
-		if issue.Code != "doctor-pppoe-framed-route-limit" {
+	retained := report.Errors(0)
+	for i := range retained {
+		if retained[i].Code != "doctor-pppoe-framed-route-limit" {
 			continue
 		}
-		if issue.Subject == subscriberID {
-			found = append(found, issue)
+		if retained[i].Subject == subscriberID {
+			found = append(found, retained[i])
 		}
 	}
 	return found

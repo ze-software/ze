@@ -17,12 +17,15 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	verifyengine "github.com/ze-software/ze/internal/le/verify/engine"
 )
 
 const (
 	stageLoopStep = "Run this shard's native verify actions"
 	keepsStep     = "Decide which caches this shard keeps"
+	measureStep   = "Measure the build caches against the save limit"
 	pruneStep     = "Remove this shard's previous cache entries"
 )
 
@@ -238,20 +241,56 @@ func TestVerifyStageLoopStopsBeforeItsStep(t *testing.T) {
 	}
 }
 
+// TestLintPassEndsInsideTheStageLoop compares the bound of one golangci-lint
+// pass with the time a shard gives its stages.
+// VALIDATES: .golangci.yml bounds a pass, and below STAGE_MINUTES. PREVENTS: a
+// lint bound raised past the loop's, which would stop the stage without the
+// message golangci-lint prints, and a bound of zero, which is none.
+func TestLintPassEndsInsideTheStageLoop(t *testing.T) {
+	var lint struct {
+		Run struct {
+			Timeout string `yaml:"timeout"`
+		} `yaml:"run"`
+	}
+	if err := yaml.Unmarshal([]byte(readFile(t, filepath.Join(repoRoot(t), ".golangci.yml"))), &lint); err != nil {
+		t.Fatal(err)
+	}
+	pass, err := time.ParseDuration(lint.Run.Timeout)
+	if err != nil {
+		t.Fatalf("read run.timeout of .golangci.yml: %v", err)
+	}
+	if pass <= 0 {
+		t.Errorf("a golangci-lint pass has the bound %s, which is none", pass)
+	}
+	block := verifyStepBlock(t, stripComments(workflowSource(t, "verify.yml")), "name: "+stageLoopStep)
+	match := regexp.MustCompile(`STAGE_MINUTES: "(\d+)"`).FindStringSubmatch(block)
+	if match == nil {
+		t.Fatal("the stage loop's step holds no STAGE_MINUTES")
+	}
+	minutes, err := strconv.Atoi(match[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stages := time.Duration(minutes) * time.Minute; pass >= stages {
+		t.Errorf("a golangci-lint pass may take %s inside a loop of %s; it must end first", pass, stages)
+	}
+}
+
 // TestVerifyKeepsCachesOfTheShardsThatEarnThem runs the keep decision for every
 // shard over the real stage list.
 // VALIDATES: each shard with a Staticcheck piece keeps its matrix cache and no
-// other does; the lint shard and the shard of the first Staticcheck piece keep
-// their build caches and no other does, which is the count
+// other does; the shard of the first Staticcheck piece keeps its build cache
+// and the lint shard its lint cache, and no other does, which is the count
 // GO_CACHE_SAVE_LIMIT_MIB is sized for; the build cache every shard falls back
 // to is the first piece's; and a rerun that restored its own entry keeps none.
-// PREVENTS: thirteen shards filling the repository's 10 GB, and a fallback that
-// names a shard that saves nothing.
+// PREVENTS: thirteen shards filling the repository's 10 GB, a fallback that
+// names a shard that saves nothing, and a lint shard that saves its Go cache
+// with its lint results, which is too large, so that it saves neither.
 func TestVerifyKeepsCachesOfTheShardsThatEarnThem(t *testing.T) {
 	source := workflowSource(t, "verify.yml")
 	shards := len(shardIndices(t, source))
 	stages := verifyengine.StagesForMode(verifyengine.Mode)
-	keeps := func(shard int, hit string) (staticcheck, build bool) {
+	keeps := func(shard int, hit string) (staticcheck, build, lint bool) {
 		dir := t.TempDir()
 		var share []string
 		for index, stage := range stages {
@@ -264,16 +303,16 @@ func TestVerifyKeepsCachesOfTheShardsThatEarnThem(t *testing.T) {
 			t.Fatal(err)
 		}
 		output, code := runStep(t, keepsStep, dir, dir,
-			"SHARD_LIST="+list, "GITHUB_OUTPUT="+answer, "STATICCHECK_HIT="+hit, "BUILD_HIT="+hit)
+			"SHARD_LIST="+list, "GITHUB_OUTPUT="+answer, "STATICCHECK_HIT="+hit, "BUILD_HIT="+hit, "LINT_HIT="+hit)
 		if code != 0 {
 			t.Fatalf("shard %d's keep decision answered %d:\n%s", shard, code, output)
 		}
 		written := strings.Split(readFile(t, answer), "\n")
-		return slices.Contains(written, "staticcheck=yes"), slices.Contains(written, "build=yes")
+		return slices.Contains(written, "staticcheck=yes"), slices.Contains(written, "build=yes"), slices.Contains(written, "lint=yes")
 	}
-	var building []int
+	var building, linting []int
 	for shard := 1; shard <= shards; shard++ {
-		judgesPiece, wantBuild, firstPiece := false, false, false
+		judgesPiece, wantLint, firstPiece := false, false, false
 		for index, stage := range stages {
 			if shardOf(index+1, shards) != shard {
 				continue
@@ -283,32 +322,86 @@ func TestVerifyKeepsCachesOfTheShardsThatEarnThem(t *testing.T) {
 				firstPiece = stage.Identity.Args[2] == "1"
 			}
 			if stage.Identity.Name == "go lint/run" {
-				wantBuild = true
+				wantLint = true
 			}
 		}
 		if firstPiece {
-			wantBuild = true
 			fallback := "-shard" + strconv.Itoa(shard) + "of${{ strategy.job-total }}-\n"
 			if strings.Count(source, fallback) != 1 {
 				t.Errorf("verify.yml names the first Staticcheck piece's shard %d in %d build cache fallbacks, want 1 (%q)", shard, strings.Count(source, fallback), fallback)
 			}
 		}
-		staticcheck, build := keeps(shard, "false")
+		staticcheck, build, lint := keeps(shard, "false")
 		if staticcheck != judgesPiece {
 			t.Errorf("shard %d keeps its Staticcheck cache: %t, want %t", shard, staticcheck, judgesPiece)
 		}
-		if build != wantBuild {
-			t.Errorf("shard %d keeps its build cache: %t, want %t", shard, build, wantBuild)
+		if build != firstPiece {
+			t.Errorf("shard %d keeps its build cache: %t, want %t", shard, build, firstPiece)
+		}
+		if lint != wantLint {
+			t.Errorf("shard %d keeps its lint cache: %t, want %t", shard, lint, wantLint)
 		}
 		if build {
 			building = append(building, shard)
 		}
-		if rerunStaticcheck, rerunBuild := keeps(shard, "true"); rerunStaticcheck || rerunBuild {
+		if lint {
+			linting = append(linting, shard)
+		}
+		if rerunStaticcheck, rerunBuild, rerunLint := keeps(shard, "true"); rerunStaticcheck || rerunBuild || rerunLint {
 			t.Errorf("shard %d saves again what it restored under this commit", shard)
 		}
 	}
-	if len(building) != 2 {
-		t.Errorf("shards %v keep a build cache, want the 2 the save limit is sized for", building)
+	if len(building) != 1 {
+		t.Errorf("shards %v keep a build cache, want the 1 the save limit is sized for", building)
+	}
+	if len(linting) != 1 {
+		t.Errorf("shards %v keep a lint cache, want the 1 the save limit is sized for", linting)
+	}
+}
+
+// TestVerifyMeasuresWhatTheShardSaves runs the measuring step over a fixture
+// cache directory holding 4 MiB of Go cache and 1 MiB of lint cache, with a zstd
+// that does not compress.
+// VALIDATES: the lint shard is judged on its lint cache alone and the build
+// shard on its build cache, each against the limit, and a shard that left
+// nothing saves nothing. PREVENTS: the Go cache of the lint shard, which is past
+// the limit, keeping its lint results from being saved (verify run 50361754971).
+func TestVerifyMeasuresWhatTheShardSaves(t *testing.T) {
+	for _, test := range []struct {
+		name, build, lint, limit string
+		empty                    bool
+		want                     string
+	}{
+		{name: "lint under a limit the Go cache passes", build: "no", lint: "yes", limit: "2", want: "lint-fits=yes"},
+		{name: "lint past the limit", build: "no", lint: "yes", limit: "0", want: "lint-fits=no"},
+		{name: "build under the limit", build: "yes", lint: "no", limit: "8", want: "fits=yes"},
+		{name: "build past the limit", build: "yes", lint: "no", limit: "2", want: "fits=no"},
+		{name: "nothing left to save", build: "no", lint: "yes", limit: "2", empty: true, want: "lint-fits=no"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			home, bin := t.TempDir(), t.TempDir()
+			writeProgram(t, filepath.Join(bin, "zstd"), "exec cat\n")
+			if !test.empty {
+				for directory, mebibytes := range map[string]int{"go-cache": 4, "golangci-lint-cache": 1} {
+					entries := filepath.Join(home, ".cache", "ze", directory, "ab")
+					if err := os.MkdirAll(entries, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(entries, "entry"), make([]byte, mebibytes<<20), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			answer := filepath.Join(home, "output")
+			output, code := runStep(t, measureStep, home, bin, "HOME="+home, "GITHUB_OUTPUT="+answer,
+				"GO_CACHE_SAVE_LIMIT_MIB="+test.limit, "BUILD="+test.build, "LINT="+test.lint)
+			if code != 0 {
+				t.Fatalf("the step answered %d:\n%s", code, output)
+			}
+			if got := strings.TrimSpace(readFile(t, answer)); got != test.want {
+				t.Errorf("the step answered %q, want %q:\n%s", got, test.want, output)
+			}
+		})
 	}
 }
 
@@ -320,13 +413,15 @@ func TestVerifyKeepsCachesOfTheShardsThatEarnThem(t *testing.T) {
 // which grew the repository past 10 GB by one Staticcheck set a push.
 func TestVerifyReplacesTheShardsOwnCacheEntries(t *testing.T) {
 	for _, test := range []struct {
-		name               string
-		staticcheck, build string
-		list, remove       string
-		code               int
-		deleted            []string
-		kinds              []string
+		name                     string
+		staticcheck, build, lint string
+		list, remove             string
+		code                     int
+		deleted                  []string
+		kinds                    []string
 	}{
+		{name: "lint alone", lint: "yes", list: "echo '11 one'", remove: "exit 0",
+			deleted: []string{"11"}, kinds: []string{"ze-lint-"}},
 		{name: "both kinds", staticcheck: "yes", build: "yes", list: "echo '11 one'; echo '12 two'", remove: "exit 0",
 			deleted: []string{"11", "12", "11", "12"}, kinds: []string{"staticcheck-matrix-", "ze-go-build-"}},
 		{name: "staticcheck alone", staticcheck: "yes", list: "echo '11 one'", remove: "exit 0",
@@ -348,7 +443,7 @@ case "$*" in
 esac
 `)
 			output, code := runStep(t, pruneStep, dir, dir, "SHARD_INDEX=3", "SHARD_TOTAL=13",
-				"STATICCHECK="+test.staticcheck, "BUILD="+test.build,
+				"STATICCHECK="+test.staticcheck, "BUILD="+test.build, "LINT="+test.lint,
 				"GITHUB_REPOSITORY=ze-software/ze", "GITHUB_REF=refs/heads/main")
 			if code != test.code {
 				t.Errorf("the step answered %d, want %d:\n%s", code, test.code, output)

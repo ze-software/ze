@@ -95,8 +95,8 @@ func TestForwardedWordTheCommandDoesNotTakeIsRefused(t *testing.T) {
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	select {
-	case <-done:
-		t.Fatal("the plugin process was asked")
+	case served := <-done:
+		t.Fatalf("the plugin process was asked, and its serving ended with %v", served)
 	default:
 	}
 	assert.False(t, asked)

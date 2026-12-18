@@ -102,12 +102,12 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     env:
-      # The largest compressed size a saved Go build and lint cache entry may
-      # have. Two shards save one ("Decide which caches this shard keeps"), so
-      # two entries at this limit are 4.3 GB; the six Staticcheck entries are at
-      # most 3.6 GB (595 MB each, the largest measured); the nightly kernel,
-      # CodeQL and setup-go caches are about 0.9 GB. That is 8.8 GB of the 10 GB
-      # the repository may hold.
+      # The largest compressed size the saved Go build cache entry and the saved
+      # lint cache entry may each have. One shard saves each ("Decide which
+      # caches this shard keeps"), so the two at this limit are 4.3 GB; the six
+      # Staticcheck entries are at most 3.6 GB (595 MB each, the largest
+      # measured); the nightly kernel, CodeQL and setup-go caches are about 0.9
+      # GB. That is 8.8 GB of the 10 GB the repository may hold.
       GO_CACHE_SAVE_LIMIT_MIB: "2048"
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_TOTAL: ${{ strategy.job-total }}
@@ -318,14 +318,17 @@ jobs:
       # older tree is either reused or ignored, never wrong; the key names what
       # makes most of it useless (the toolchain, go.sum, the standard-library
       # and vendor patches) and the shard, whose stages decide what it holds.
-      # Two shards save an entry: shard 1, whose lint results nothing else
-      # holds, and shard 2, whose first Staticcheck piece compiles every package
-      # and test variant under the full tag set. Every other shard starts from
-      # shard 2's, which a push replaces, so none compiles from an entry of an
-      # old commit: shard 4 of verify run 50208795881 did, and its piece
-      # compiled for 25 minutes before Staticcheck started. What a run does not
-      # use is dropped before the save.
-      - name: Restore le's Go build and lint caches
+      # One shard saves this entry: shard 2, whose first Staticcheck piece
+      # compiles every package and test variant under the full tag set. Every
+      # other shard, the lint shard included, starts from shard 2's, which a
+      # push replaces, so none compiles from an entry of an old commit: shard 4
+      # of verify run 50208795881 did, and its piece compiled for 25 minutes
+      # before Staticcheck started. What a run does not use is dropped before
+      # the save. The lint directory is in the path list although shard 2 runs
+      # no lint and never fills it: GitHub matches an entry by its path list as
+      # well as its key, so a shorter list would discard the saved entry and
+      # start every shard cold.
+      - name: Restore le's Go build cache
         id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -337,6 +340,22 @@ jobs:
             ze-go-build-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/le/go/stdpatch/patches/**', 'internal/le/vendorpatch/patches/**') }}-shard${{ matrix.shard }}of${{ strategy.job-total }}-
             ze-go-build-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/le/go/stdpatch/patches/**', 'internal/le/vendorpatch/patches/**') }}-shard2of${{ strategy.job-total }}-
             ze-go-build-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-
+
+      # The lint results are an entry of their own, saved by the shard that runs
+      # `go lint run`. With the Go cache of that shard they compressed to 5669
+      # MiB, past GO_CACHE_SAVE_LIMIT_MIB, so nothing was saved and every run
+      # linted from nothing (verify run 50361754971); alone they are 1.3 GiB
+      # before compression. The key names the shard first and no fallback
+      # crosses to another, so a shard that does not lint downloads nothing.
+      - name: Restore the golangci-lint cache
+        id: lint-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ze/golangci-lint-cache
+          key: ze-lint-${{ runner.os }}-shard${{ matrix.shard }}of${{ strategy.job-total }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/le/go/stdpatch/patches/**', 'internal/le/vendorpatch/patches/**') }}-${{ github.sha }}
+          restore-keys: |
+            ze-lint-${{ runner.os }}-shard${{ matrix.shard }}of${{ strategy.job-total }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/le/go/stdpatch/patches/**', 'internal/le/vendorpatch/patches/**') }}-
+            ze-lint-${{ runner.os }}-shard${{ matrix.shard }}of${{ strategy.job-total }}-go${{ steps.setup-go.outputs.go-version }}-
 
       # Go and golangci-lint refresh an entry's mtime when they use it, but only
       # when it is an hour old or more (cache.(*DiskCache).used), and a restore
@@ -515,9 +534,10 @@ jobs:
       # on success.
       #
       # What a shard keeps follows from the stages it ran. Each Staticcheck
-      # piece keeps its matrix cache. The build cache is kept by the lint shard
-      # and by the shard of the first Staticcheck piece, the one the other shards
-      # start from. The unit, race and gating shards keep none: their build
+      # piece keeps its matrix cache. The lint shard keeps its lint cache, and not
+      # the Go cache beside it, which is too large to save. The shard of the first
+      # Staticcheck piece keeps its build cache, the one the other shards start
+      # from. The unit, race and gating shards keep none: their build
       # caches compressed to 1.4 to 5.6 GB each in the runs of 17 and 18 December
       # 2026. An entry restored under this very commit (a rerun) is already
       # this run's.
@@ -528,22 +548,28 @@ jobs:
           SHARD_LIST: ${{ runner.temp }}/verify-shard-stages.txt
           STATICCHECK_HIT: ${{ steps.staticcheck-cache.outputs.cache-hit }}
           BUILD_HIT: ${{ steps.go-cache.outputs.cache-hit }}
+          LINT_HIT: ${{ steps.lint-cache.outputs.cache-hit }}
         run: |
           set -uo pipefail
           staticcheck=no
           build=no
+          lint=no
           if [ "$STATICCHECK_HIT" != true ] && grep -qE '^go staticcheck/check/part/' "$SHARD_LIST"; then
             staticcheck=yes
           fi
-          if [ "$BUILD_HIT" != true ] && grep -qE '^(go lint/run|go staticcheck/check/part/1/of/[0-9]+)$' "$SHARD_LIST"; then
+          if [ "$BUILD_HIT" != true ] && grep -qE '^go staticcheck/check/part/1/of/[0-9]+$' "$SHARD_LIST"; then
             build=yes
           fi
-          echo "this shard keeps its Staticcheck matrix cache: $staticcheck; its build cache: $build"
+          if [ "$LINT_HIT" != true ] && grep -qE '^go lint/run$' "$SHARD_LIST"; then
+            lint=yes
+          fi
+          echo "this shard keeps its Staticcheck matrix cache: $staticcheck; its build cache: $build; its lint cache: $lint"
           echo "staticcheck=$staticcheck" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "lint=$lint" >> "$GITHUB_OUTPUT"
 
       - name: Drop the build cache entries this run did not use
-        if: ${{ !cancelled() && steps.keeps.outputs.build == 'yes' }}
+        if: ${{ !cancelled() && (steps.keeps.outputs.build == 'yes' || steps.keeps.outputs.lint == 'yes') }}
         env:
           STAMP: ${{ runner.temp }}/go-cache-run-start
         run: |
@@ -557,31 +583,46 @@ jobs:
           done
 
       # actions/cache compresses with zstd; the same compression measured here
-      # is what the entry will hold.
+      # is what the entry will hold. Only what the shard is about to save is
+      # measured: `fits` answers for the build cache, `lint-fits` for the lint
+      # cache.
       - name: Measure the build caches against the save limit
         id: go-cache-size
-        if: ${{ !cancelled() && steps.keeps.outputs.build == 'yes' }}
+        if: ${{ !cancelled() && (steps.keeps.outputs.build == 'yes' || steps.keeps.outputs.lint == 'yes') }}
+        env:
+          BUILD: ${{ steps.keeps.outputs.build }}
+          LINT: ${{ steps.keeps.outputs.lint }}
         run: |
           set -uo pipefail
-          dirs=()
-          for dir in go-cache golangci-lint-cache; do
-            if [ -d "$HOME/.cache/ze/$dir" ]; then
-              dirs+=("$dir")
+          measure() {
+            answer="$1"
+            shift
+            dirs=()
+            for dir in "$@"; do
+              if [ -d "$HOME/.cache/ze/$dir" ]; then
+                dirs+=("$dir")
+              fi
+            done
+            if [ "${#dirs[@]}" -eq 0 ]; then
+              echo "$answer=no" >> "$GITHUB_OUTPUT"
+              echo "::warning::this shard left none of $* in ~/.cache/ze, so there is nothing of it to save."
+              return 0
             fi
-          done
-          if [ "${#dirs[@]}" -eq 0 ]; then
-            echo "fits=no" >> "$GITHUB_OUTPUT"
-            echo "::warning::this shard built nothing into ~/.cache/ze, so there is no build cache to save."
-            exit 0
+            bytes="$(tar -C "$HOME/.cache/ze" -cf - "${dirs[@]}" | zstd -T0 -q -c | wc -c)"
+            mib=$((bytes / 1048576))
+            echo "${dirs[*]} compressed: ${mib} MiB; the save limit is ${GO_CACHE_SAVE_LIMIT_MIB} MiB"
+            if [ "$mib" -le "$GO_CACHE_SAVE_LIMIT_MIB" ]; then
+              echo "$answer=yes" >> "$GITHUB_OUTPUT"
+            else
+              echo "$answer=no" >> "$GITHUB_OUTPUT"
+              echo "::warning::${dirs[*]} compressed is ${mib} MiB, past the ${GO_CACHE_SAVE_LIMIT_MIB} MiB save limit, so this shard does not save it and its next run starts from the previous entry. Fix: raise GO_CACHE_SAVE_LIMIT_MIB in .github/workflows/verify.yml only if two entries of that size still fit the repository's 10 GB of Actions cache beside the kernel and Staticcheck entries."
+            fi
+          }
+          if [ "$BUILD" = yes ]; then
+            measure fits go-cache golangci-lint-cache
           fi
-          bytes="$(tar -C "$HOME/.cache/ze" -cf - "${dirs[@]}" | zstd -T0 -q -c | wc -c)"
-          mib=$((bytes / 1048576))
-          echo "le's build caches (${dirs[*]}) compress to ${mib} MiB; the save limit is ${GO_CACHE_SAVE_LIMIT_MIB} MiB"
-          if [ "$mib" -le "$GO_CACHE_SAVE_LIMIT_MIB" ]; then
-            echo "fits=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "fits=no" >> "$GITHUB_OUTPUT"
-            echo "::warning::le's build caches compress to ${mib} MiB, past the ${GO_CACHE_SAVE_LIMIT_MIB} MiB save limit, so this shard saves none and its next run starts from the previous entry. Fix: raise GO_CACHE_SAVE_LIMIT_MIB in .github/workflows/verify.yml only if two entries of that size still fit the repository's 10 GB of Actions cache beside the kernel and Staticcheck entries."
+          if [ "$LINT" = yes ]; then
+            measure lint-fits golangci-lint-cache
           fi
 
       # A new entry replaces every earlier one of the same kind this shard
@@ -595,11 +636,12 @@ jobs:
       # the step and this shard saves nothing.
       - name: Remove this shard's previous cache entries
         id: cache-prune
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && (steps.keeps.outputs.staticcheck == 'yes' || steps.go-cache-size.outputs.fits == 'yes') }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && (steps.keeps.outputs.staticcheck == 'yes' || steps.go-cache-size.outputs.fits == 'yes' || steps.go-cache-size.outputs.lint-fits == 'yes') }}
         env:
           GH_TOKEN: ${{ github.token }}
           STATICCHECK: ${{ steps.keeps.outputs.staticcheck }}
           BUILD: ${{ steps.go-cache-size.outputs.fits }}
+          LINT: ${{ steps.go-cache-size.outputs.lint-fits }}
         run: |
           set -uo pipefail
           kinds=""
@@ -608,6 +650,9 @@ jobs:
           fi
           if [ "$BUILD" = yes ]; then
             kinds="$kinds ze-go-build"
+          fi
+          if [ "$LINT" = yes ]; then
+            kinds="$kinds ze-lint"
           fi
           for kind in $kinds; do
             if ! entries="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=$kind-&ref=$GITHUB_REF&per_page=100" \
@@ -644,7 +689,7 @@ jobs:
           path: ~/.cache/ze/staticcheck-matrix
           key: ${{ steps.staticcheck-cache.outputs.cache-primary-key }}
 
-      - name: Save le's Go build and lint caches
+      - name: Save le's Go build cache
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && steps.go-cache-size.outputs.fits == 'yes' && steps.cache-prune.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -652,3 +697,10 @@ jobs:
             ~/.cache/ze/go-cache
             ~/.cache/ze/golangci-lint-cache
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+      - name: Save the golangci-lint cache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && steps.go-cache-size.outputs.lint-fits == 'yes' && steps.cache-prune.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ze/golangci-lint-cache
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}

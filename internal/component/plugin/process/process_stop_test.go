@@ -104,7 +104,7 @@ func TestStopReachesThePluginTheShellStarted(t *testing.T) {
 	if proc.Cmd().ProcessState == nil {
 		t.Error("the daemon did not reap the shell it started")
 	}
-	if processAlive(t, pid, processStopBudget) {
+	if processAlive(t, pid) {
 		t.Fatalf("the plugin at pid %d is still running after the stop: the stop reached the shell and not the plugin", pid)
 	}
 }
@@ -131,14 +131,14 @@ func waitForPluginPid(t *testing.T, path string) int {
 	}
 }
 
-// processAlive answers whether pid can still run, waiting up to budget for it to
-// stop. A zombie has stopped: a plugin whose shell died first is reaped by the
-// host's init, not by ze. The reaping of the daemon's direct child is asserted
-// through Cmd().ProcessState, which only the daemon's own Wait sets.
-func processAlive(t *testing.T, pid int, budget time.Duration) bool {
+// processAlive answers whether pid can still run, waiting up to processStopBudget
+// for it to stop. A zombie has stopped: a plugin whose shell died first is reaped
+// by the host's init, not by ze. The reaping of the daemon's direct child is
+// asserted through Cmd().ProcessState, which only the daemon's own Wait sets.
+func processAlive(t *testing.T, pid int) bool {
 	t.Helper()
 
-	deadline := time.Now().Add(budget)
+	deadline := time.Now().Add(processStopBudget)
 	for {
 		exited, err := testcond.ProcessExited(pid)
 		if err != nil {
