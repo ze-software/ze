@@ -338,7 +338,7 @@ func ospfSRAnycastPopVerdict(output string, nextHop netip.Addr) error {
 	if len(route) < 4 {
 		return fmt.Errorf("in-label %s route names no next hop: %s", inLabel, strings.Join(route, " "))
 	}
-	if route[1] != "via" {
+	if route[1] != kernelViaKeyword {
 		return fmt.Errorf("in-label %s route names no next hop: %s", inLabel, strings.Join(route, " "))
 	}
 	if route[2] != "inet" {

@@ -517,7 +517,7 @@ var scenarioExtras = map[string][]operation{
 		// Ze's own no-PHP Prefix-SID. FRR 10.7.1 keeps the label: sr_prefix_out_label
 		// (ospfd/ospf_sr.c) answers Ze's SRGB plus the index when the NP-Flag is set and
 		// the E-Flag is clear, ospf_zebra_update_prefix_sid puts it on the RIB route, and
-		// zebra/zebra_vty.c prints it there as ", label 16201". The capture holds labelled
+		// zebra/zebra_vty.c prints it there as ", label 16201". The capture holds labeled
 		// packets alone (prepareOSPFSR), and the ping needs Ze to pop and answer.
 		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-f", ipFamilyMPLS, ipObjectRoute, ipActionShow, ospfSROwnLabel}, contains: []string{ospfSROwnLabel + " dev lo"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ip route " + ospfSROwnPrefix}, contains: []string{"label " + ospfSROwnLabel}, timeout: 60 * time.Second},

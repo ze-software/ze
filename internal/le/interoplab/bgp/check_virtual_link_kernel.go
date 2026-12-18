@@ -35,7 +35,10 @@ func virtualLinkTransitGateway(ctx context.Context, lab interoplab.CheckerLab, v
 			var gateway netip.Addr
 			for _, iface := range interfaces {
 				for _, address := range iface.Addresses {
-					if address.Family != "inet6" || address.Scope != ipScopeLink {
+					if address.Family != ipFamilyInet6 {
+						continue
+					}
+					if address.Scope != ipScopeLink {
 						continue
 					}
 					parsed, err := netip.ParseAddr(address.Local)

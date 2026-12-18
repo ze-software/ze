@@ -87,7 +87,7 @@ func checkLinkLocalOnlyMultihopReceive(ctx context.Context, check *interoplab.Ch
 
 	// Assertion 1. Ze reaches the injector's loopback through its lab address, and
 	// FRR's session is up. Ze redials the injector until the route is there.
-	route := operation{kind: opExec, peer: "ze", command: []string{"ip", ipObjectRoute, ipActionReplace, injectMultihopLoopback + "/32", "via", networkHostAddress(check.Network, 9)}}
+	route := operation{kind: opExec, peer: "ze", command: []string{"ip", ipObjectRoute, ipActionReplace, injectMultihopLoopback + "/32", kernelViaKeyword, networkHostAddress(check.Network, 9)}}
 	if err := runOperation(ctx, check.Network, check.Lab, &route); err != nil {
 		return fail(1, err)
 	}

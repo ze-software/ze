@@ -86,7 +86,7 @@ func checkLDPKeepaliveExpiry(ctx context.Context, check *interoplab.CheckContext
 	for _, argv := range [][]string{
 		{cmdNft, nftActionAdd, nftObjectTable, nftFamilyInet, ldpLabTable},
 		{cmdNft, nftActionAdd, nftObjectChain, nftFamilyInet, ldpLabTable, ldpLabChain, ldpLabChainSpec},
-		{cmdNft, nftActionAdd, nftObjectRule, nftFamilyInet, ldpLabTable, ldpLabChain, "ip", "daddr", frrAddress, ldpLabZeroWindow},
+		{cmdNft, nftActionAdd, nftObjectRule, nftFamilyInet, ldpLabTable, ldpLabChain, "ip", nftFieldDaddr, frrAddress, ldpLabZeroWindow},
 	} {
 		if _, err := check.Lab.Exec(ctx, "ze", argv, nil); err != nil {
 			return fmt.Errorf("close ze's LDP receive window: %w", err)

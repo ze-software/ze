@@ -608,7 +608,7 @@ func checkHoldtimeDeadPeer(ctx context.Context, check *interoplab.CheckContext) 
 	for _, argv := range [][]string{
 		{cmdNft, nftActionAdd, nftObjectTable, nftFamilyInet, deadPeerLabTable},
 		{cmdNft, nftActionAdd, nftObjectChain, nftFamilyInet, deadPeerLabTable, deadPeerLabChain, deadPeerChainSpec},
-		{cmdNft, nftActionAdd, nftObjectRule, nftFamilyInet, deadPeerLabTable, deadPeerLabChain, "ip", "daddr", networkHostAddress(check.Network, frrHostNumber), deadPeerZeroWindow},
+		{cmdNft, nftActionAdd, nftObjectRule, nftFamilyInet, deadPeerLabTable, deadPeerLabChain, "ip", nftFieldDaddr, networkHostAddress(check.Network, frrHostNumber), deadPeerZeroWindow},
 	} {
 		if _, err := check.Lab.Exec(ctx, "ze", argv, nil); err != nil {
 			return fmt.Errorf("silence FRR toward ze: %w", err)

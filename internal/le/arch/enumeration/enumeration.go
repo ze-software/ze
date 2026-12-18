@@ -746,7 +746,10 @@ func stringConstants(nodes ...ast.Node) []string {
 	for _, node := range nodes {
 		ast.Inspect(node, func(inner ast.Node) bool {
 			lit, ok := inner.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
+			if !ok {
+				return true
+			}
+			if lit.Kind != token.STRING {
 				return true
 			}
 			value, err := strconv.Unquote(lit.Value)

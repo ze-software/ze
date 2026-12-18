@@ -104,7 +104,7 @@ func checkGTSMRelatedICMPTTL(ctx context.Context, check *interoplab.CheckContext
 		{cmdNft, nftActionAdd, nftObjectTable, nftFamilyInet, labTable},
 		{cmdNft, nftActionAdd, nftObjectChain, nftFamilyInet, labTable, labChain, "{ type filter hook input priority -300; policy accept; }"},
 		{cmdNft, nftActionAdd, nftObjectRule, nftFamilyInet, labTable, labChain,
-			"ip6", "saddr", frrAddress, "ip6", "daddr", zeAddress,
+			"ip6", "saddr", frrAddress, "ip6", nftFieldDaddr, zeAddress,
 			"tcp", "sport", textbuf.StringUint16(ports.local), "tcp", "dport", textbuf.StringUint16(ports.foreign),
 			"limit", "rate", "1/hour", "burst", "1", "packets", "counter",
 			"reject", "with", "icmpv6", "type", "admin-prohibited"},

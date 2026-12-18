@@ -57,7 +57,7 @@ func checkLinkLocalOnlyMultihopWithdraw(ctx context.Context, check *interoplab.C
 	// No transit router is present. The host route adds no connected subnet,
 	// so the link scope classifies the session address as off-link. Replace is
 	// idempotent if the host route is already present.
-	route := operation{kind: opExec, peer: "ze", command: []string{"ip", ipObjectRoute, ipActionReplace, frrMultihopLoopback + "/32", "via", networkHostAddress(check.Network, 3)}}
+	route := operation{kind: opExec, peer: "ze", command: []string{"ip", ipObjectRoute, ipActionReplace, frrMultihopLoopback + "/32", kernelViaKeyword, networkHostAddress(check.Network, 3)}}
 	if err := runOperation(ctx, check.Network, check.Lab, &route); err != nil {
 		return fail(1, err)
 	}

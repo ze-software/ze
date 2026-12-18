@@ -1,4 +1,4 @@
-// Design: docs/architecture/testing/interop.md -- labelled traffic to Ze's own Prefix-SID.
+// Design: docs/architecture/testing/interop.md -- labeled traffic to Ze's own Prefix-SID.
 // Related: register_ospf_sr.go -- the ospf-sr-frr registration.
 // Related: check_ospfv3_sr_freertr.go -- the OSPFv3 scenario that reads the capture.
 // Related: check_extras.go -- the ospf-sr-frr operations that read it.
@@ -28,7 +28,7 @@ const (
 	srOwnSIDCapture = "/tmp/ze-sr-own-sid.txt"
 )
 
-// srOwnSIDSetup is what Ze's container needs before a peer can send it a labelled packet.
+// srOwnSIDSetup is what Ze's container needs before a peer can send it a labeled packet.
 type srOwnSIDSetup struct {
 	// address is the `ip` command line that puts the Prefix-SID's prefix on lo.
 	address string
@@ -36,8 +36,8 @@ type srOwnSIDSetup struct {
 	filter string
 }
 
-// prepareZeOwnSID puts the Prefix-SID's prefix on Ze's loopback, lets eth0 take labelled
-// packets, and captures them. The kernel drops every labelled packet on an interface whose
+// prepareZeOwnSID puts the Prefix-SID's prefix on Ze's loopback, lets eth0 take labeled
+// packets, and captures them. The kernel drops every labeled packet on an interface whose
 // net.mpls.conf.<interface>.input is unset. An operator sets it with the interface's `mpls`
 // block, and these scenarios leave eth0 to Docker. eth0 does not exist when Docker applies
 // `--sysctl`, so the container writes the value itself and takes the lab's sysctl grant.
@@ -57,7 +57,7 @@ func prepareZeOwnSID(peers []interoplab.PeerConfig, scenario string, setup srOwn
 	return peers, nil
 }
 
-// prepareOSPFSR prepares ospf-sr-frr. The capture holds labelled packets alone, so any
+// prepareOSPFSR prepares ospf-sr-frr. The capture holds labeled packets alone, so any
 // echo request in it arrived with a label.
 func prepareOSPFSR(peers []interoplab.PeerConfig, _ string) ([]interoplab.PeerConfig, error) {
 	return prepareZeOwnSID(peers, ospfSRScenario, srOwnSIDSetup{
