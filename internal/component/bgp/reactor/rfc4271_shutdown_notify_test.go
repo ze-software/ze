@@ -781,12 +781,12 @@ func TestReactorStopStartsNoListenerForAnAddressAddedWhileItNotifies(t *testing.
 //
 // Peer.StartWithContext used to clear Peer.stopping, which is the mark
 // Reactor.stop had just set on every peer, and it holds no lock that could order
-// that clear against the stop. Reactor.StartPeers reaches it from
-// coord.OnPostStartup (internal/component/bgp/plugin/register.go) with r.mu
-// released, so a SIGTERM landing during plugin startup re-opened the outbound
-// rail on a peer the stop had already marked and notified: run()'s loop top then
-// read false, dialed, reached OpenSent, and died on the cancel in silence
-// (RFC 4271 Section 8.2.2, ManualStop).
+// that clear against the stop. Reactor.StartPeers reaches it from the bgp
+// plugin's OnRoutingActivate callback (internal/component/bgp/plugin/register.go)
+// with r.mu released, so a SIGTERM landing during plugin startup re-opened the
+// outbound rail on a peer the stop had already marked and notified: run()'s loop
+// top then read false, dialed, reached OpenSent, and died on the cancel in
+// silence (RFC 4271 Section 8.2.2, ManualStop).
 //
 // Lifting the seal is now one act, in Reactor.StartWithContext, under the same
 // r.mu that sets it. The observable is the dial count: a peer that never dials
