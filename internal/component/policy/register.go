@@ -106,7 +106,11 @@ func init() {
 		ConfigRoots: []string{RootName},
 		// A data-plane mismatch must never remove a child of policy.
 		// Definition blocks handle invalid groups separately.
-		HoldsBoot:  true,
+		HoldsBoot: true,
+		// installRIBImports publishes the import chains to the gate of the daemon's
+		// own Loc-RIB (locrib.PublishPolicy). A forked copy gates nothing.
+		RunsInProcessOnly: true,
+
 		RunEngine:  runPolicy,
 		CLIHandler: func(_ []string) int { return 0 },
 		// The policy plugin publishes the Loc-RIB import chains, so it owns

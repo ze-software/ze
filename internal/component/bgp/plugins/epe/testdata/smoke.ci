@@ -1,8 +1,12 @@
-# smoke-no-combine: configures fib { dummy { } } to satisfy NeedsDataPlane without programming kernel routes over netlink, which conflicts with fib-kernel in the combined daemon
+# smoke-no-combine: its labels need the kernel's MPLS modules, which no other plugin of the combined daemon needs
 # Smoke fixture for the bgp-epe plugin (RFC 9086, RunsInProcessOnly).
 # Wakes bgp-epe's OnConfigure, issuequeue worker, link-state and MPLS FIB
 # replay subscribers, OnAllPluginsReady replay, and doctor check handler.
+# EPE starts only over a label writer that acknowledges its labels. fib dummy
+# refuses every label by contract (internal/plugins/fib/dummy/labels.go), so
+# the kernel writer is the one this fixture needs, with its capability.
 
+option=needs-linux:caps=net-admin
 option=timeout:value=30s
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
@@ -27,7 +31,7 @@ environment {
 	}
 }
 fib {
-	dummy { }
+	kernel { }
 }
 bgp {
 	epe {

@@ -199,6 +199,9 @@ func init() {
 			bgpMu.Unlock()
 			server.SetCommitManager(transaction.NewCommitManager())
 		},
+		// The engine is the reactor and the plugin server of the daemon itself
+		// (ConfigurePluginServer above).
+		RunsInProcessOnly: true,
 		CLIHandler: func(_ []string) int {
 			return 1
 		},

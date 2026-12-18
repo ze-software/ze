@@ -133,8 +133,9 @@ doctor` lists it under the same code.
 
 A plugin whose registration declares `RunsInProcessOnly` cannot run with
 `process separate;` or as an `external` endpoint: a forked process does not hold
-the daemon state it reaches, so it would start and do nothing. `ze doctor`
-reports such a block under `doctor-plugin-external-unsupported`, with the
+the daemon state it reaches, so it would start and do nothing. The commit refuses
+`process separate;` for it. `ze doctor` reports an `external` block that runs it
+under `doctor-plugin-external-unsupported`, with the
 in-daemon `internal` endpoint that runs it instead.
 <!-- source: internal/component/plugin/doctor/check_external.go -- checkExternalInProcess, inProcessOnlyRegistration -->
 

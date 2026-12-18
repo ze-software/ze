@@ -75,8 +75,10 @@ registrations. Missing the plugin registry entry means `--nlri decode` and
       Features:             "nlri"
       Families:             []string{"ipv4/<name>", "ipv6/<name>"}
       InProcessNLRIDecoder: DecodeNLRIHex
-      RunEngine:            func(net.Conn) int { return 0 }  // codec-only plugin
-      CLIHandler:           func([]string) int { return 0 }   // codec-only plugin
+      RunEngine:            the SDK handshake, declaring the families (srpolicy/engine.go).
+                            The daemon starts it for a configured family, so a stub fails startup
+[ ] reg.CLIHandler calls cli.RunPlugin (srpolicy/register.go): `process separate;` runs it,
+      so a stub that returns at once fails the separate-process smoke case
 [ ] Run ./le repo update (updates internal/component/plugin/all/all.go)
 ```
 

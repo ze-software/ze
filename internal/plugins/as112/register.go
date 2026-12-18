@@ -140,6 +140,9 @@ func init() {
 		InProcessConfigVerifier: verifyAS112Config,
 		Sends:                   as112Sends(),
 		RunEngine:               runAS112Plugin,
+		// runAS112Plugin owns the anycast addresses through
+		// iface.RegisterOwnedAddresses, a registry the daemon holds.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {

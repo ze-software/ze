@@ -37,6 +37,9 @@ func init() {
 		Description:  "Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861)",
 		Dependencies: []string{"interface"},
 		RunEngine:    runRAPlugin,
+		// The senders run in the interface plugin, which starts them through the
+		// factory set above. A forked copy holds no sender.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {

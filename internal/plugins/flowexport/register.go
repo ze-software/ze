@@ -168,6 +168,9 @@ func init() {
 			Codes:        []string{codeDoctorFlowexportConntrackUnavailable},
 			Check:        checkConntrackTracking,
 		}, bootClockDoctorCheck},
+		// The exporter runs off iface.SubscribeCollectNotify, a subscriber list
+		// the daemon holds.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int {
 		return 1

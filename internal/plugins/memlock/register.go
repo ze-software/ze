@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 
+	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -42,8 +43,8 @@ func init() { //nolint:gochecknoinits // plugin registration
 			Check:        checkMemlockLimit,
 		}},
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
+	reg.CLIHandler = func(args []string) int {
+		return cli.RunPlugin(cli.BaseConfig(&reg), args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: memlock: registration failed: " + err.Error())

@@ -58,6 +58,9 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			eventBusPtr.Store(&eb)
 		},
+		// The responder registers its drop rule in the daemon's firewall table
+		// registry (firewall.RegisterTables, firewall.ApplyAll).
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {

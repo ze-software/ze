@@ -3,6 +3,7 @@
 // Related: types.go -- Parse, SRPolicy struct
 // Related: split.go -- the same NLRI framing for the receive path
 // Related: register.go -- plugin registration
+// Related: cli.go -- the same decode for `ze plugin bgp-nlri-srpolicy --nlri`
 
 package srpolicy
 
@@ -27,6 +28,16 @@ var errSRPolicyEmptySection = errors.New("sr-policy: no NLRI in an empty section
 // addPath states whether each NLRI carries a 4-octet Path Identifier ahead of it
 // (RFC 7911 Section 3). The hex alone cannot say, so the flag travels with it.
 func DecodeNLRIHex(familyStr, hexStr string, addPath, _ bool) (any, error) {
+	entries, err := decodeHexSection(familyStr, hexStr, addPath)
+	if err != nil {
+		return nil, err
+	}
+	return sectionJSON(entries, addPath), nil
+}
+
+// decodeHexSection decodes the hex of one NLRI section of the named family into
+// the policies it holds, in wire order.
+func decodeHexSection(familyStr, hexStr string, addPath bool) ([]decodedSRPolicy, error) {
 	afi, err := familyToAFI(familyStr)
 	if err != nil {
 		return nil, err
@@ -41,7 +52,12 @@ func DecodeNLRIHex(familyStr, hexStr string, addPath, _ bool) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", familyStr, err)
 	}
+	return entries, nil
+}
 
+// sectionJSON answers the JSON-friendly value of a decoded section: one object
+// for one NLRI, a list for several.
+func sectionJSON(entries []decodedSRPolicy, addPath bool) any {
 	objects := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
 		object := map[string]any{
@@ -58,9 +74,9 @@ func DecodeNLRIHex(familyStr, hexStr string, addPath, _ bool) (any, error) {
 		objects = append(objects, object)
 	}
 	if len(objects) == 1 {
-		return objects[0], nil
+		return objects[0]
 	}
-	return objects, nil
+	return objects
 }
 
 // decodedSRPolicy is one NLRI of a decoded section, with the Path Identifier

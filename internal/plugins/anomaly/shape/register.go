@@ -72,6 +72,10 @@ func init() {
 			Codes:        []string{codeDoctorAnomalyShapeArmedNoFirewall},
 			Check:        checkFirewall,
 		}},
+		// The responder registers its tables in the daemon's firewall table registry
+		// (firewall.RegisterTables, firewall.ApplyAll), and the daemon answers the
+		// show command from this package's globalResponder.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 

@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -38,7 +39,14 @@ func init() {
 			eventBusPtr.Store(&eb)
 		},
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
+	reg.CLIHandler = func(args []string) int {
+		cfg := cli.BaseConfig(&reg)
+		cfg.GetYANG = reg.YANG.SourceText
+		cfg.ConfigLogger = func(level string) {
+			setLogger(slogutil.PluginLogger(reg.Name, level))
+		}
+		return cli.RunPlugin(cfg, args)
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: ddos-flowtriq: registration failed: " + err.Error())
 	}

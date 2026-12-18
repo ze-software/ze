@@ -128,6 +128,9 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			setEventBus(eb)
 		},
+		// The BGP reactor calls MessageBridge and PeerBridge, set below, and they
+		// reach activeComp of the daemon's process.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {

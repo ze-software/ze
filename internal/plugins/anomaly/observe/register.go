@@ -59,6 +59,9 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			eventBusPtr.Store(&eb)
 		},
+		// The daemon answers `show anomaly observe` from this package's
+		// activeStore, which a forked copy would fill in its own process.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {

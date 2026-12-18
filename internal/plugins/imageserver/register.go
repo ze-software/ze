@@ -58,6 +58,9 @@ func init() {
 		InProcessConfigVerifier: verifyImageConfig,
 		RunEngine:               runImageServerPlugin,
 		ConfigureMetrics:        setMetricsRegistry,
+		// The listeners bind the address iface.Addresses answers, from the
+		// selector table and backend the interface plugin holds in the daemon.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {

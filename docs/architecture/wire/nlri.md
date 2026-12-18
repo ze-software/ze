@@ -682,9 +682,11 @@ the section is decoded, as one object for one NLRI or a list for several. A
 Length other than 96 for AFI 1 or 192 for AFI 2, an NLRI cut short, or an empty
 section is refused with an error naming the offset. `--nlri` therefore takes
 the hex with its Length octet (`60...` for IPv4, `C0...` for IPv6), not the
-body alone.
+body alone. `ze plugin bgp-nlri-srpolicy --nlri <hex> [--family <family>]
+[--text]` prints the same decode, without Path Identifiers.
 
-<!-- source: internal/component/bgp/plugins/nlri/srpolicy/decode.go -- DecodeNLRIHex, decodeSRPolicySection -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/decode.go -- DecodeNLRIHex, decodeHexSection, decodeSRPolicySection -->
+<!-- source: internal/component/bgp/plugins/nlri/srpolicy/cli.go -- RunCLIDecode -->
 
 ### SR-Policy Tunnel Encapsulation in `ze bgp decode`
 

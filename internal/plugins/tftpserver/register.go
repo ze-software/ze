@@ -46,6 +46,9 @@ func init() {
 		StartAfter:              []string{"interface"},
 		InProcessConfigVerifier: verifyTFTPConfig,
 		RunEngine:               runTFTPServerPlugin,
+		// The listeners bind the device iface.Resolve answers, from the selector
+		// table and backend the interface plugin holds in the daemon.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {

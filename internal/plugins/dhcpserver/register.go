@@ -84,6 +84,9 @@ func init() {
 		Sends:                   dhcpServerSends(),
 		Receives:                dhcpServerReceives(),
 		RunEngine:               runDHCPServerPlugin,
+		// The listeners bind the device iface.ResolveDevice answers, from a
+		// selector table the interface plugin fills inside the daemon.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {

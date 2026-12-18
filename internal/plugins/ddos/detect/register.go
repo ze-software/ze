@@ -109,6 +109,9 @@ func init() {
 			Codes:        []string{codeDoctorDDoSDetectNoFlowSource},
 			Check:        checkFlowSource,
 		}},
+		// The detector subscribes to the trafficstat service, which samples the
+		// interfaces inside the daemon. A forked copy samples none.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 
@@ -136,13 +139,14 @@ func verifyDetectConfig(sections []sdk.ConfigSection) error {
 // memory with it. An external ddos-detect never receives a rate signal: its
 // own process's trafficstat service ticks over an empty interface list.
 //
-// Unlike traffic-usage/flow-export (which refuse to start entirely when
-// external, since their whole purpose depends on the same-process call
-// succeeding), ddos-detect warns rather than refuses, and the
-// ddos-detect-rate-feed doctor check (blind.go) reports the cause for as
-// long as the detector stays armed. Today an external ddos-detect never
-// arms: loadBus refuses OnConfigure with "ddos-detect: event bus not
-// configured", because only the in-process spawn calls ConfigureEventBus
+// The registration declares RunsInProcessOnly, so config validation refuses
+// `process separate;` and `ze doctor` reports an `external` block that runs
+// `ze plugin ddos-detect`. Neither stops an `external` program that runs this
+// engine, so the start warns here, and the ddos-detect-rate-feed doctor check
+// (blind.go) reports the cause for as long as the detector stays armed. Today
+// an external ddos-detect never arms: loadBus refuses OnConfigure with
+// "ddos-detect: event bus not configured", because only the in-process spawn
+// calls ConfigureEventBus
 // (plan/release/fixes/spec-plugin-event-bus-across-the-process-boundary.md).
 func warnIfExternal(isInternal bool) {
 	if isInternal {

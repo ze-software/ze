@@ -3,11 +3,17 @@
 // Related: types.go -- SRPolicy NLRI type
 // Related: split.go -- NLRI splitter and receive syntax rule
 // Related: engine.go -- plugin engine the daemon starts for SR-Policy families
+// Related: cli.go -- the NLRI decode `ze plugin bgp-nlri-srpolicy` answers
 // Related: attr_json.go -- Tunnel Encapsulation rendering for the offline decoder
 
 package srpolicy
 
 import (
+	"flag"
+	"io"
+	"strings"
+
+	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisyntax"
@@ -59,10 +65,23 @@ func init() {
 		// parseConfigRoute, the parser config uses.
 		NLRISectionCarriesAttributes: true,
 		RunEngine:                    runSRPolicyPlugin,
-		CLIHandler:                   func([]string) int { return 0 },
 		ConfigureEngineLogger: func(loggerName string) {
 			SetLogger(slogutil.Logger(loggerName))
 		},
+	}
+	reg.CLIHandler = func(args []string) int {
+		var familyName *string
+		cfg := cli.BaseConfig(&reg)
+		cfg.ConfigLogger = func(level string) {
+			SetLogger(slogutil.PluginLogger(reg.Name, level))
+		}
+		cfg.ExtraFlags = func(fs *flag.FlagSet) {
+			familyName = fs.String("family", IPv4SRPolicy.String(), "Address family ("+strings.Join(reg.Families, " or ")+")")
+		}
+		cfg.RunCLIWithCtx = func(hex string, text bool, out, errOut io.Writer, _ *flag.FlagSet) int {
+			return RunCLIDecode(hex, *familyName, text, out, errOut)
+		}
+		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: srpolicy: registration failed: " + err.Error())

@@ -131,6 +131,9 @@ func init() {
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
+		// The engine loads the traffic backend every other component of the daemon
+		// reads through GetBackend.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int {
 		return 1

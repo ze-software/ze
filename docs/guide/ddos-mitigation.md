@@ -836,7 +836,7 @@ when traffic returns. The warning names which case it saw:
 
 | Case | What to check |
 |------|---------------|
-| ddos-detect runs as an external endpoint | Remove the `bus { endpoint ddos-detect { external { ... } } }` block (or `process separate;`). The feed is a same-process subscription, so an out-of-process ddos-detect never receives it. Today an external ddos-detect never arms: it fails startup with `ddos-detect: event bus not configured` in the log, because a forked plugin is handed no event bus. Once that is fixed, this case is reported as soon as the detector is armed, with no window |
+| ddos-detect runs as an external endpoint | Remove the `bus { endpoint ddos-detect { external { ... } } }` block. (`process separate;` never gets this far: the commit refuses it for ddos-detect.) The feed is a same-process subscription, so an out-of-process ddos-detect never receives it. Today an external ddos-detect never arms: it fails startup with `ddos-detect: event bus not configured` in the log, because a forked plugin is handed no event bus. Once that is fixed, this case is reported as soon as the detector is armed, with no window |
 | No sample from the feed for a whole window | `ze show interface rate` |
 | The feed reports no interface | `ze show interface` |
 | Zero received packets and bytes on every interface | `ze show interface rate`. An idle lab or standby router shows this legitimately |

@@ -33,6 +33,9 @@ func init() {
 		ConfigureMetrics: func(reg metrics.Registry) {
 			BindMetrics(reg)
 		},
+		// The poller runs off iface.SubscribeCollectNotify, a subscriber list the
+		// daemon holds.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int {
 		return 1

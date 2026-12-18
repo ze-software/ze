@@ -104,6 +104,9 @@ func init() {
 			Codes:        []string{codeDoctorAnomalyDetectNoFeatureSource},
 			Check:        checkFeatureSource,
 		}},
+		// The detector reads the trafficfeature service, which the flow source
+		// feeds inside the daemon. A forked copy holds an empty one.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {

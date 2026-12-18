@@ -66,11 +66,16 @@ authenticate with a token (`ZE_PLUGIN_HUB_TOKEN`).
 
 A plugin that reaches daemon state a forked process does not hold declares
 `RunsInProcessOnly` in its `Registration`. It then works only in internal
-mode: an `external` block that runs it starts a process that does nothing,
-and `ze doctor` reports that block under `doctor-plugin-external-unsupported`
-by reading the field, never a list of plugin names. No shipped plugin sets the
-field yet.
+mode. Config validation refuses `process separate;` for it, and `ze doctor`
+reports an `external` block that runs it under
+`doctor-plugin-external-unsupported`. Both read the field, never a list of
+plugin names. The shipped plugins that set it are the owners of a daemon
+registry or backend (`bgp`, `interface`, `firewall`, `traffic`, `policy`) and
+the plugins that call one directly, such as `dhcpserver`, `mrt` and
+`ddos-local`. A plugin that needs only the event bus does not set it, because
+the bus is a boundary that a forked plugin is meant to cross.
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.RunsInProcessOnly -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig -->
 <!-- source: internal/component/plugin/doctor/check_external.go -- checkExternalInProcess -->
 <!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge implementation -->
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn concurrent RPC multiplexer -->

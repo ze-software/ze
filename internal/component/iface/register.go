@@ -234,6 +234,9 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			SetEventBus(eb)
 		},
+		// The engine loads the interface backend, the name resolver and the
+		// address registries every other component of the daemon calls.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int {
 		return 1

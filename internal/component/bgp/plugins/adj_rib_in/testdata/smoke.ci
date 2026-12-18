@@ -1,6 +1,9 @@
 # Smoke fixture for the bgp-adj-rib-in plugin.
-# Wakes pre-policy-rib configuration handling, Adj-RIB-In storage/replay
-# handlers, validation-gate subscriptions, and CLI RPC command handlers.
+# Wakes Adj-RIB-In storage/replay handlers, validation-gate subscriptions, and
+# CLI RPC command handlers. The config holds no `bgp pre-policy-rib`: the
+# plugin refuses that block outside the daemon process by contract, and the
+# smoke run starts this one config in both process modes. The pre-policy store
+# is proven by test/plugin/bgp-pre-policy-received-routes.ci.
 
 option=timeout:value=30s
 option=env:var=ze.ssh.username:value=admin
@@ -26,11 +29,6 @@ environment {
 	}
 }
 bgp {
-	pre-policy-rib {
-		peer smoke-adj-rib-in {
-			family [ ipv4/unicast ];
-		}
-	}
 	peer smoke-adj-rib-in {
 		filter {
 			import { final accept; }

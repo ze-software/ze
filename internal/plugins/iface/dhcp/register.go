@@ -48,6 +48,9 @@ func init() {
 		ApplyStage:   registry.ApplyStageInterface,
 		Sends:        ifaceDHCPSends(),
 		RunEngine:    runDHCPPlugin,
+		// The clients run in the interface plugin, which starts them through the
+		// factory set above. A forked copy holds no client.
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {

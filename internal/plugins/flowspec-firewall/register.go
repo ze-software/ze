@@ -56,6 +56,9 @@ func init() { //nolint:gochecknoinits // plugin registration
 			setEventBusRef(eb)
 		},
 		ConfigureMetrics: bindMetrics,
+		// The rules go to the daemon's firewall table registry
+		// (firewall.RegisterTables, firewall.ApplyAll).
+		RunsInProcessOnly: true,
 	}
 	reg.CLIHandler = func(_ []string) int {
 		return 1
