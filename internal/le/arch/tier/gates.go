@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	"github.com/ze-software/ze/internal/le/textrepr"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // The files the gate reads and writes, all tree-relative.
@@ -575,7 +576,9 @@ func baselineProblem(name string, line int, detail string) string {
 }
 
 // coreDirectionGate compares the upward imports against the shrink-only
-// baseline: a new pair and a stale row both fail.
+// baseline: a new pair and a stale row both fail. A row naming generated YANG
+// Go this tree does not hold (splitUngenerated) fails too, because its import
+// cannot be read, and the diagnosis names the command that generates the file.
 func coreDirectionGate(tree, module string, edges Edges) (CheckResult, error) {
 	current := coreDirectionViolations(module, edges)
 	baseline, problems, err := readPairBaseline(tree, CoreImportBaseline)
@@ -596,7 +599,10 @@ func coreDirectionGate(tree, module string, edges Edges) (CheckResult, error) {
 	}
 
 	arrived := pairsNotIn(current, baseline)
-	stale := pairsNotIn(baseline, current)
+	stale, ungenerated, err := splitUngenerated(tree, pairsNotIn(baseline, current))
+	if err != nil {
+		return CheckResult{}, err
+	}
 	if len(arrived) > 0 {
 		tb.Str("FAIL: new upward import(s) from internal/core -- wrong direction:\n")
 		for _, pair := range arrived {
@@ -613,7 +619,14 @@ func coreDirectionGate(tree, module string, edges Edges) (CheckResult, error) {
 			tb.Str("  ").Str(pair.File).Str(" imports ").Str(pair.Package).Byte('\n')
 		}
 	}
-	if len(arrived) > 0 || len(stale) > 0 {
+	if len(ungenerated) > 0 {
+		tb.Str("CANNOT JUDGE: core-import baseline row(s) name generated YANG Go that this checkout does not hold, so their imports cannot be read:\n")
+		for _, pair := range ungenerated {
+			tb.Str("  ").Str(pair.File).Str(" imports ").Str(pair.Package).Byte('\n')
+		}
+		tb.Str("  Keep the rows. Generate the files with `./le yang glue update`, then run the check again.\n")
+	}
+	if refused := len(arrived) + len(stale) + len(ungenerated); refused > 0 {
 		result.Diagnosis = tb.String()
 		result.Code = 2
 		return result, nil
@@ -631,6 +644,43 @@ func coreDirectionGate(tree, module string, edges Edges) (CheckResult, error) {
 	}
 	result.Page = tb.String()
 	return result, nil
+}
+
+// splitUngenerated parts baseline rows whose import was not found into stale
+// ones and ones this tree cannot judge. A row cannot be judged when the file it
+// names is absent and is one the YANG generator writes from sources the tree
+// holds: nobody has generated it here, which says nothing about its imports. A
+// row stays stale when its file is present without the import, when its schema
+// package holds no YANG source any more, and when its file is hand-written.
+func splitUngenerated(tree string, rows []corePair) (stale, ungenerated []corePair, err error) {
+	var absent []corePair
+	for _, row := range rows {
+		_, statErr := os.Stat(filepath.Join(tree, filepath.FromSlash(row.File)))
+		if statErr == nil {
+			stale = append(stale, row)
+			continue
+		}
+		if !errors.Is(statErr, fs.ErrNotExist) {
+			return nil, nil, statErr
+		}
+		absent = append(absent, row)
+	}
+	if len(absent) == 0 {
+		return stale, nil, nil
+	}
+	generated, err := yangglue.DaemonGeneratedFiles(tree)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range absent {
+		if slices.Contains(generated, row.File) {
+			ungenerated = append(ungenerated, row)
+			continue
+		}
+		stale = append(stale, row)
+	}
+	sortPairs(stale)
+	return stale, ungenerated, nil
 }
 
 // pairsNotIn answers the pairs of left that right does not hold.

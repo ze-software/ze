@@ -15,6 +15,7 @@ import (
 
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // area is the name this command is typed as, and the prefix leaction removes
@@ -101,6 +102,13 @@ func runCheck(args leaction.Arguments) (any, int) {
 		// nothing of its own, and every row it might have held is judged by a
 		// sibling piece of the same run.
 		return Verdict{Part: index, Parts: count, Passed: true}, 0
+	}
+	// Git ignores the Go generated from YANG. A tree that does not hold it, or
+	// holds it from other sources, cannot be judged: the type check would blame
+	// the packages that import it and name no fix.
+	if _, refusal := yangglue.CheckDaemonYANGInputs(tree); refusal != nil {
+		reportFailure(refusal)
+		return nil, 2
 	}
 
 	scope, err := ScopeOf(tree, rows)

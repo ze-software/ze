@@ -486,6 +486,72 @@ func TestTheAreaDispatchesItsActions(t *testing.T) {
 	}
 }
 
+// VALIDATES: `check` over a checkout whose Go was never generated from YANG
+// answers 2 with no verdict, and names the command that generates it.
+// PREVENTS: the matrix judging that tree, which blames every package that
+// imports a generated one and names no fix.
+//
+// Method: a checkout that holds the two markers and no compiled YANG manifest.
+// It is no git checkout, so without the refusal the run answers 2 as well, from
+// ScopeOf: the text of the refusal is what tells the two apart.
+func TestCheckRefusesATreeWhoseYANGGoWasNeverGenerated(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"go.mod":        "module example.com/ungenerated\n\ngo 1.26\n",
+		featureManifest: "ze_web  web\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			t.Fatalf("write the fixture file %s: %v", name, err)
+		}
+	}
+	previous := env.Get(lepath.RootKey)
+	if err := env.Set(lepath.RootKey, root); err != nil {
+		t.Fatalf("name the fixture checkout: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := env.Set(lepath.RootKey, previous); err != nil {
+			t.Errorf("restore the checkout: %v", err)
+		}
+	})
+
+	payload, code, said := checkSaying(t)
+	if code != 2 {
+		t.Errorf("the ungenerated tree answers %d, want 2", code)
+	}
+	if payload != nil {
+		t.Errorf("the ungenerated tree answers a verdict: %v", payload)
+	}
+	for _, want := range []string{"compiled YANG source manifest", "fix: ./le yang glue update"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the refusal does not say %q:\n%s", want, said)
+		}
+	}
+}
+
+// checkSaying runs `check` and answers its payload, its code and what it wrote
+// to stderr.
+func checkSaying(t *testing.T) (payload any, code int, said string) {
+	t.Helper()
+	capture, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatalf("create the stderr capture: %v", err)
+	}
+	stderr := os.Stderr
+	os.Stderr = capture
+	defer func() {
+		os.Stderr = stderr
+		if err := capture.Close(); err != nil {
+			t.Errorf("close the stderr capture: %v", err)
+		}
+	}()
+	payload, code = Answer([]string{"check"})
+	written, err := os.ReadFile(capture.Name())
+	if err != nil {
+		t.Fatalf("read the stderr capture: %v", err)
+	}
+	return payload, code, string(written)
+}
+
 // VALIDATES: Derive reads the feature-tag answer the verify run published, so
 // the boundary between the run and this gate is exercised rather than assumed.
 // PREVENTS: a run that publishes an answer no gate acts on. Every other test

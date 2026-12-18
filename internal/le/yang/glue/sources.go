@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,6 +56,23 @@ func DaemonSchemaPackages(root string) ([]string, error) {
 	}
 	slices.Sort(packages)
 	return packages, nil
+}
+
+// DaemonGeneratedFiles returns the sorted checkout-relative Go files Write
+// produces in the packages DaemonSchemaPackages names, whether or not they are
+// on disk. Git ignores them, so a checkout where nothing has generated them yet
+// holds the YANG sources and none of these files.
+func DaemonGeneratedFiles(root string) ([]string, error) {
+	packages, err := DaemonSchemaPackages(root)
+	if err != nil {
+		return nil, err
+	}
+	files := make([]string, 0, 2*len(packages))
+	for _, pkg := range packages {
+		files = append(files, path.Join(pkg, compiledFileName), path.Join(pkg, registerFileName))
+	}
+	slices.Sort(files)
+	return files, nil
 }
 
 func discoverSourceInventory(root string) (sourceInventory, error) {

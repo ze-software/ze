@@ -99,13 +99,20 @@ import direction, disable-ability, build-tag drift, plugin import ownership,
 test-only helper imports, and the docker route.
 Grandfathered core import pairs are non-code data in
 `internal/le/arch/tier/testdata/core_import_baseline.txt`; a new pair and a stale
-row both fail. Grandfathered plugin ownership edges use the same mechanism and
+row both fail. A row can name Go that is generated from YANG and that git
+ignores (`compiled.go` and `register.go` of a schema package). In a checkout
+where nothing has generated those files, the check refuses with code 2 and names
+the command that generates them. It does not call the row stale, because an
+absent file does not show that its import is gone. CI generates them before the
+check runs. Grandfathered plugin ownership edges use the same mechanism and
 format in `internal/le/arch/tier/testdata/plugin_ownership_baseline.txt`, which
 holds no rows, so every ownership edge is refused ("Plugin import ownership").
 
 `internal/le/arch/tier/testdata/tier_migration_baseline.txt` lists engines scheduled
 to move. The gate fails on a new violation and on a stale entry, so the file
 can only shrink. An empty baseline means zero exceptions.
+<!-- source: internal/le/arch/tier/gates.go -- coreDirectionGate, splitUngenerated -->
+<!-- source: internal/le/yang/glue/sources.go -- DaemonGeneratedFiles -->
 
 The **placement** check excludes nested sub-plugin namespaces, which it reads
 from `PluginSearchRoots` in `internal/le/plugin/imports/pluginimports.go`.

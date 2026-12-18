@@ -516,6 +516,81 @@ func TestTheCoreDirectionGateReadsTestFiles(t *testing.T) {
 	}
 }
 
+// VALIDATES: a baseline row naming a generated YANG file that is absent, beside
+// the .yang source it is generated from, refuses the check, names the file and
+// the command that generates it, and is not called stale. The same row is stale
+// once the file is there without the import, and once the .yang source is gone,
+// and a hand-written file's row is stale when the file is absent.
+// PREVENTS: a checkout nobody generated the YANG Go in being told to delete
+// rows whose imports exist, or passing with those rows unjudged, and a row
+// outliving its import because its file is absent.
+func TestAnAbsentGeneratedFileIsNotAStaleCoreImport(t *testing.T) {
+	const (
+		schema    = "internal/core/wire/yang/ze-wire.yang"
+		generated = "internal/core/wire/yang/register.go"
+		written   = "internal/core/wire/wire_table.go"
+		row       = "\tinternal/component/thing\tgenerator-fixable: fixture\n"
+		source    = "module ze-wire { namespace \"urn:ze:wire\"; prefix wire; }\n"
+	)
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		stale string
+	}{
+		{"generated file absent", map[string]string{schema: source, CoreImportBaseline: generated + row}, ""},
+		{
+			"generated file present without the import",
+			map[string]string{schema: source, generated: "package yang\n", CoreImportBaseline: generated + row}, generated,
+		},
+		{
+			"YANG source gone",
+			map[string]string{"internal/core/wire/yang/doc.go": "package yang\n", CoreImportBaseline: generated + row}, generated,
+		},
+		{"hand-written file absent", map[string]string{schema: source, CoreImportBaseline: written + row}, written},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := fixtureTree(t, tc.files)
+			edges, err := collectEdges(root, fixtureModule)
+			if err != nil {
+				t.Fatalf("collecting edges: %v", err)
+			}
+			result, err := coreDirectionGate(root, fixtureModule, edges)
+			if err != nil {
+				t.Fatalf("judging the core imports: %v", err)
+			}
+			if tc.stale == "" {
+				if result.Code != 2 {
+					t.Fatalf("an absent generated file answered %d, want 2:\n%s", result.Code, result.Page)
+				}
+				for _, want := range []string{"CANNOT JUDGE", generated, "./le yang glue update"} {
+					if !strings.Contains(result.Diagnosis, want) {
+						t.Errorf("the diagnosis does not say %q:\n%s", want, result.Diagnosis)
+					}
+				}
+				if strings.Contains(result.Diagnosis, "stale") {
+					t.Errorf("a row this checkout cannot judge was called stale:\n%s", result.Diagnosis)
+				}
+				if result.Page != "" {
+					t.Errorf("a refused check also printed a verdict:\n%s", result.Page)
+				}
+				return
+			}
+			if result.Code != 2 {
+				t.Fatalf("the stale row of %s answered %d, want 2:\n%s", tc.stale, result.Code, result.Page)
+			}
+			if !strings.Contains(result.Diagnosis, "FAIL: stale core-import baseline row(s)") {
+				t.Errorf("the diagnosis does not call the row stale:\n%s", result.Diagnosis)
+			}
+			if !strings.Contains(result.Diagnosis, tc.stale) {
+				t.Errorf("the diagnosis does not name %s:\n%s", tc.stale, result.Diagnosis)
+			}
+			if strings.Contains(result.Diagnosis, "CANNOT JUDGE") {
+				t.Errorf("a stale row was also reported as one the check cannot judge:\n%s", result.Diagnosis)
+			}
+		})
+	}
+}
+
 // VALIDATES: the check's verdicts go to the page and its failures to the
 // diagnosis, never both to one stream.
 // PREVENTS: a merged capture, whose interleaving no runner can order and no

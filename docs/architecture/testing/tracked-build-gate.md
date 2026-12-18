@@ -25,6 +25,14 @@ Those N+2 rows are what the target judges when it is typed on its own. Inside a
 verify run it judges only the rows the change set can move, keeping the distro
 all-on and bare-core rows always: `docs/architecture/testing/verify-freshness-scope.md`.
 
+Git ignores the Go that is generated from YANG, and the rows compile packages
+that import it. In a working tree that does not hold it, or holds it from other
+sources, the gate refuses with code 2 and names the command that generates it
+(`./le yang glue update`), before it compiles or judges a row. CI generates it
+before its first stage.
+<!-- source: internal/le/go/staticcheck/actions.go -- runCheck -->
+<!-- source: internal/le/yang/glue/compiled_manifest.go -- CheckDaemonYANGInputs -->
+
 ### One matrix, six pieces
 
 A verify run does not judge those rows in one stage. `check part <index> of
