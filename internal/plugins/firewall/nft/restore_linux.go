@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // The leading underscore keeps the backend receipt outside the ze_ namespace
@@ -123,9 +124,16 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 			}
 		}
 		key := tableKey{name: table.Name, family: table.Family}
-		if candTbl, ok := candidateByKey[key]; ok && hasDesiredDynamicSet(candTbl) {
-			snap, hasSurviving, snapErr := snapshotInPlaceTable(conn, table, candTbl)
+		if candTbl, ok := candidateByKey[key]; ok && hasDesiredStatefulSet(candTbl) {
+			var prevSets []firewall.Set
+			if prevTbl, hasPrev := previousByKey[key]; hasPrev {
+				prevSets = prevTbl.Sets
+			}
+			snap, hasSurviving, snapErr := snapshotInPlaceTable(conn, table, candTbl, prevSets)
 			if snapErr != nil {
+				if _, isOp := errors.AsType[*opererr.Error](snapErr); isOp {
+					return nil, snapErr
+				}
 				return nil, fmt.Errorf("firewallnft: snapshot restore table %q: %w", table.Name, asKernelTimeout(snapErr))
 			}
 			if hasSurviving {
@@ -151,7 +159,7 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 			return nil, err
 		}
 		key := tableKey{name: candidate[i].Name, family: family}
-		if prevTbl, ok := previousByKey[key]; ok && hasDesiredDynamicSet(prevTbl) {
+		if prevTbl, ok := previousByKey[key]; ok && hasDesiredStatefulSet(prevTbl) {
 			snap, hasSurviving, snapErr := snapshotFromModelTable(&candidate[i], prevTbl)
 			if snapErr != nil {
 				return nil, fmt.Errorf("firewallnft: snapshot rollback table %q: %w", candidate[i].Name, snapErr)
@@ -177,8 +185,10 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 		accept: func(selected bool) {
 			if selected {
 				b.applied = candidateNames
+				b.appliedSets = indexTableSetsByKey(candidate)
 			} else {
 				b.applied = previousNames
+				b.appliedSets = indexTableSetsByKey(previous)
 			}
 		},
 	}, nil

@@ -327,7 +327,7 @@ type Action interface {
 	actionMarker()
 }
 
-// --- Match types (25) ---
+// --- Match types (27) ---
 
 // MatchSourceAddress matches a packet whose source address falls inside any
 // of Prefixes, one per member of the source-address leaf-list. Prefixes
@@ -401,6 +401,14 @@ func PrefixesContain(prefixes []netip.Prefix, addr netip.Addr) bool {
 // complete predicate. A destination translation that carries it captures only
 // traffic addressed to the router, never transit traffic to the same port.
 type MatchDestinationLocal struct{}
+
+// MatchSocketTransparent matches a packet belonging to an existing local
+// transparent socket (IP_TRANSPARENT), lowered by the kernel backend to
+// nftables `socket transparent 1`. Its zero value is the complete predicate.
+// Valid in ip, ip6, and inet tables on prerouting, input, and output hooks;
+// refused in arp, bridge, and netdev tables and on forward, postrouting,
+// ingress, and egress hooks.
+type MatchSocketTransparent struct{}
 
 // PortRange is a single port (Lo==Hi) or contiguous range (Lo<Hi).
 type PortRange struct {
@@ -492,6 +500,7 @@ const (
 	SetFieldDestPort
 	SetFieldInputIface
 	SetFieldOutputIface
+	SetFieldSrcDstAddr
 )
 
 // MatchInSet matches packets against a named set.
@@ -503,10 +512,15 @@ const (
 // operator cannot write it. Zero means the set MUST be declared by the table
 // itself, so a mistyped `source-address "@name"` is still refused at verify
 // (validate.go, validateMatch).
+//
+// Invert negates the kernel set lookup (NFT_LOOKUP_F_INV) for non-empty
+// static address-pair-groups configured with invert yes. Never allowed on
+// dynamic or external sets.
 type MatchInSet struct {
 	SetName      string
 	MatchField   SetFieldType
 	ProvidedType SetType
+	Invert       bool
 }
 
 // MatchHopLimit matches an IPv6 packet whose Hop Limit byte equals Value,
@@ -671,6 +685,7 @@ type MatchTCPFlags struct {
 func (MatchSourceAddress) matchMarker()      {}
 func (MatchDestinationAddress) matchMarker() {}
 func (MatchDestinationLocal) matchMarker()   {}
+func (MatchSocketTransparent) matchMarker()  {}
 func (MatchSourcePort) matchMarker()         {}
 func (MatchDestinationPort) matchMarker()    {}
 func (MatchProtocol) matchMarker()           {}
@@ -698,7 +713,7 @@ func (MatchARPOperation) matchMarker()     {}
 func (MatchARPSenderAddress) matchMarker() {}
 func (MatchNDTargetAddress) matchMarker()  {}
 
-// --- Action types (13) ---
+// --- Action types (14) ---
 
 // Accept terminates evaluation and accepts the packet.
 type Accept struct{}
@@ -760,6 +775,15 @@ type Redirect struct {
 	Flags uint32
 }
 
+// TProxy delivers a matched TCP or UDP packet to a local IP_TRANSPARENT socket
+// without rewriting packet headers (Linux nf_tables tproxy expression).
+// Port is required (1..65535); Address is optional (a zero netip.Addr selects
+// the incoming interface address).
+type TProxy struct {
+	Address netip.Addr
+	Port    uint16
+}
+
 // Notrack disables connection tracking for the packet.
 type Notrack struct{}
 
@@ -772,7 +796,7 @@ type FlowOffload struct{ FlowtableName string }
 // the only way a helper ever sees a connection.
 type SetCtHelper struct{ Name string }
 
-// --- Modifier types (8, also implement Action) ---
+// --- Modifier types (9, also implement Action) ---
 
 // SetMark sets the packet mark.
 type SetMark struct {
@@ -874,6 +898,7 @@ func (SNAT) actionMarker()              {}
 func (DNAT) actionMarker()              {}
 func (Masquerade) actionMarker()        {}
 func (Redirect) actionMarker()          {}
+func (TProxy) actionMarker()            {}
 func (Notrack) actionMarker()           {}
 func (FlowOffload) actionMarker()       {}
 func (SetCtHelper) actionMarker()       {}
@@ -899,6 +924,8 @@ const (
 	SetTypeInetService                    // inet_service (port)
 	SetTypeMark                           // mark
 	SetTypeIfname                         // ifname
+	SetTypeIPv4Pair                       // ipv4_addr . ipv4_addr
+	SetTypeIPv6Pair                       // ipv6_addr . ipv6_addr
 )
 
 // String returns the nftables-native name for the set type (ipv4_addr,
@@ -918,6 +945,10 @@ func (s SetType) String() string {
 		return "mark"
 	case SetTypeIfname:
 		return "ifname"
+	case SetTypeIPv4Pair:
+		return "ipv4_addr . ipv4_addr"
+	case SetTypeIPv6Pair:
+		return "ipv6_addr . ipv6_addr"
 	default:
 		// Validation can report nonzero unknown set types; keep them diagnostic.
 		return textbuf.StrIntStr("unknown(", int64(s), ")")
@@ -932,6 +963,7 @@ const (
 	SetFlagTimeout                       // per-element timeout
 	SetFlagConstant                      // immutable after creation
 	SetFlagDynamic                       // dynamically populated
+	SetFlagExternal                      // externally populated via netlink
 )
 
 // SetElement is a single element in a named set.
@@ -940,6 +972,13 @@ type SetElement struct {
 	Timeout     uint32        // per-element timeout in seconds (0 = no timeout)
 	Expires     time.Duration // remaining kernel expiry from live readback (0 = unset)
 	IntervalEnd bool          // marks the exclusive upper bound of an interval range
+}
+
+// SetElementPair is a single correlated (source, destination) CIDR prefix
+// tuple in a concatenated address-pair set (SetTypeIPv4Pair or SetTypeIPv6Pair).
+type SetElementPair struct {
+	Src netip.Prefix
+	Dst netip.Prefix
 }
 
 // --- Composite types ---
@@ -1070,6 +1109,7 @@ type Set struct {
 	RawIntervals bool
 	GroupName    string
 	Elements     []SetElement
+	PairElements []SetElementPair
 }
 
 // IntervalOverlap records two elements of a flags-interval address set whose
@@ -1118,6 +1158,13 @@ func (s Set) validateFlags() error {
 				tb.Reset().Str("remove flags-constant; or flags-dynamic; from set ").Str(s.Name).String(),
 			)
 		}
+		if s.Flags&SetFlagExternal != 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-constant and flags-external").String(),
+				"An external set is populated out-of-band after creation, so it cannot carry flags-constant.",
+				tb.Reset().Str("remove flags-constant; from external set ").Str(s.Name).String(),
+			)
+		}
 		if s.Flags&SetFlagTimeout != 0 {
 			return opererr.New(
 				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-constant and flags-timeout").String(),
@@ -1125,13 +1172,38 @@ func (s Set) validateFlags() error {
 				tb.Reset().Str("remove flags-constant; or flags-timeout; from set ").Str(s.Name).String(),
 			)
 		}
+		if s.Type == SetTypeIPv4Pair {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" cannot carry flags-constant").String(),
+				"Concatenated interval (PIPAPO) sets must not set SetFlagConstant.",
+				tb.Reset().Str("remove flags-constant; from concatenated set ").Str(s.Name).String(),
+			)
+		}
+		if s.Type == SetTypeIPv6Pair {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" cannot carry flags-constant").String(),
+				"Concatenated interval (PIPAPO) sets must not set SetFlagConstant.",
+				tb.Reset().Str("remove flags-constant; from concatenated set ").Str(s.Name).String(),
+			)
+		}
 	}
-	if s.Size > DynamicSizeMax {
-		return opererr.New(
-			tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" size ").Uint(uint64(s.Size)).Str(" exceeds maximum ").Uint(uint64(DynamicSizeMax)).String(),
-			"A dynamic firewall set holds between 1 and 65536 entries.",
-			tb.Reset().Str("set size between 1 and ").Uint(uint64(DynamicSizeMax)).Str(" for set ").Str(s.Name).String(),
-		)
+	if s.Flags&SetFlagDynamic != 0 {
+		if s.Flags&SetFlagExternal != 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-dynamic and flags-external").String(),
+				"A set is either packet-learned (dynamic) or externally populated (external), never both.",
+				tb.Reset().Str("choose either dynamic or external for set ").Str(s.Name).String(),
+			)
+		}
+	}
+	if s.Flags&SetFlagExternal == 0 {
+		if s.Size > DynamicSizeMax {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" size ").Uint(uint64(s.Size)).Str(" exceeds maximum ").Uint(uint64(DynamicSizeMax)).String(),
+				"A dynamic firewall set holds between 1 and 65536 entries.",
+				tb.Reset().Str("set size between 1 and ").Uint(uint64(DynamicSizeMax)).Str(" for set ").Str(s.Name).String(),
+			)
+		}
 	}
 	if s.Timeout > 0 {
 		if s.Flags&SetFlagTimeout == 0 {
@@ -1141,12 +1213,14 @@ func (s Set) validateFlags() error {
 				tb.Reset().Str("enable flags-timeout on set ").Str(s.Name).String(),
 			)
 		}
-		if s.Timeout > DynamicTimeoutMax {
-			return opererr.New(
-				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" timeout ").Uint(uint64(s.Timeout)).Str("s exceeds maximum ").Uint(uint64(DynamicTimeoutMax)).Str("s").String(),
-				"A dynamic firewall set timeout must be between 1 and 86400 seconds.",
-				tb.Reset().Str("set timeout between 1 and ").Uint(uint64(DynamicTimeoutMax)).Str(" for set ").Str(s.Name).String(),
-			)
+		if s.Flags&SetFlagExternal == 0 {
+			if s.Timeout > DynamicTimeoutMax {
+				return opererr.New(
+					tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" timeout ").Uint(uint64(s.Timeout)).Str("s exceeds maximum ").Uint(uint64(DynamicTimeoutMax)).Str("s").String(),
+					"A dynamic firewall set timeout must be between 1 and 86400 seconds.",
+					tb.Reset().Str("set timeout between 1 and ").Uint(uint64(DynamicTimeoutMax)).Str(" for set ").Str(s.Name).String(),
+				)
+			}
 		}
 	}
 	if s.Flags&SetFlagDynamic != 0 && s.GroupName != "" {
@@ -1170,6 +1244,20 @@ func (s Set) validateFlags() error {
 
 func (s Set) validateElements() error {
 	var tb textbuf.Buffer
+	isPairType := s.Type == SetTypeIPv4Pair || s.Type == SetTypeIPv6Pair
+	if !isPairType {
+		if len(s.PairElements) > 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" carries pair elements with non-pair type ").Str(s.Type.String()).String(),
+				"PairElements are valid only on ipv4_addr . ipv4_addr or ipv6_addr . ipv6_addr sets.",
+				tb.Reset().Str("use SetTypeIPv4Pair or SetTypeIPv6Pair for set ").Str(s.Name).String(),
+			)
+		}
+	}
+	if isPairType {
+		return s.validatePairElements()
+	}
+
 	for _, elem := range s.Elements {
 		if elem.Timeout > 0 {
 			if s.Flags&SetFlagTimeout == 0 {
@@ -1208,6 +1296,125 @@ func (s Set) validateElements() error {
 		return s.validatePreExpandedAddressElements()
 	}
 	return s.validateAddressElements()
+}
+
+func (s Set) validatePairElements() error {
+	var tb textbuf.Buffer
+	if len(s.Elements) > 0 {
+		return opererr.New(
+			tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" carries unary Elements").String(),
+			"Address-pair sets must store correlated (source, destination) tuples in PairElements.",
+			tb.Reset().Str("populate PairElements on set ").Str(s.Name).String(),
+		)
+	}
+	wantV4 := s.Type == SetTypeIPv4Pair
+	for i, pair := range s.PairElements {
+		if !pair.Src.IsValid() {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" element #").Int(int64(i)).Str(" has an invalid source prefix").String(),
+				"Every pair element requires valid source and destination CIDR prefixes.",
+				tb.Reset().Str("provide a valid source prefix in set ").Str(s.Name).String(),
+			)
+		}
+		if !pair.Dst.IsValid() {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" element #").Int(int64(i)).Str(" has an invalid destination prefix").String(),
+				"Every pair element requires valid source and destination CIDR prefixes.",
+				tb.Reset().Str("provide a valid destination prefix in set ").Str(s.Name).String(),
+			)
+		}
+		if pair.Src.Addr().Is4In6() {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" element #").Int(int64(i)).Str(" uses an IPv4-mapped IPv6 source address").String(),
+				"Pair elements must use native IPv4 or IPv6 prefixes.",
+				tb.Reset().Str("replace IPv4-mapped IPv6 addresses in set ").Str(s.Name).String(),
+			)
+		}
+		if pair.Dst.Addr().Is4In6() {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" element #").Int(int64(i)).Str(" uses an IPv4-mapped IPv6 destination address").String(),
+				"Pair elements must use native IPv4 or IPv6 prefixes.",
+				tb.Reset().Str("replace IPv4-mapped IPv6 addresses in set ").Str(s.Name).String(),
+			)
+		}
+		if pair.Src.Addr().Is4() != pair.Dst.Addr().Is4() {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" element #").Int(int64(i)).Str(" mixes IPv4 and IPv6").String(),
+				"Both source and destination in one pair must share the same IP family.",
+				tb.Reset().Str("align source and destination families in set ").Str(s.Name).String(),
+			)
+		}
+		if pair.Src.Addr().Is4() != wantV4 {
+			return opererr.New(
+				tb.Reset().Str("concatenated pair set ").Quoted(s.Name).Str(" element #").Int(int64(i)).
+					Str(" does not match set type ").Str(s.Type.String()).String(),
+				"Every pair element must match the set's IP address family.",
+				tb.Reset().Str("separate IPv4 and IPv6 pairs into matching sets for ").Str(s.Name).String(),
+			)
+		}
+	}
+	return s.validateNoNestedPairElements()
+}
+
+// validateNoNestedPairElements refuses duplicate or nested (source, destination)
+// CIDR pairs in one concatenated set. Linux nft_pipapo_insert rejects a pair
+// that duplicates or sits inside another pair (EEXIST / ENOTEMPTY).
+func (s Set) validateNoNestedPairElements() error {
+	if len(s.PairElements) < 2 {
+		return nil
+	}
+	sorted := make([]SetElementPair, len(s.PairElements))
+	for i, p := range s.PairElements {
+		sorted[i] = SetElementPair{
+			Src: p.Src.Masked(),
+			Dst: p.Dst.Masked(),
+		}
+	}
+	slices.SortFunc(sorted, compareSetElementPair)
+	for i := range sorted {
+		outer := sorted[i]
+		for j := i + 1; j < len(sorted); j++ {
+			inner := sorted[j]
+			if !prefixContains(outer.Src, inner.Src) {
+				break
+			}
+			if prefixContains(outer.Dst, inner.Dst) {
+				return s.nestedPairElementError(outer, inner)
+			}
+		}
+	}
+	return nil
+}
+
+func (s Set) nestedPairElementError(outer, inner SetElementPair) error {
+	var tb textbuf.Buffer
+	relation := " sits inside ("
+	if outer.Src == inner.Src {
+		if outer.Dst == inner.Dst {
+			relation = " duplicates ("
+		}
+	}
+	problem := tb.Str("concatenated pair set ").Quoted(s.Name).Str(" pair (").
+		Prefix(inner.Src).Str(" -> ").Prefix(inner.Dst).Byte(')').
+		Str(relation).
+		Prefix(outer.Src).Str(" -> ").Prefix(outer.Dst).Byte(')').String()
+	why := "Linux kernel concatenated interval sets reject a pair that duplicates or sits inside another pair in the same set."
+	var fix string
+	if s.GroupName == "" {
+		fix = tb.Reset().Str("remove the nested pair (").Prefix(inner.Src).Str(" -> ").Prefix(inner.Dst).
+			Str(") from set ").Str(s.Name).String()
+	} else {
+		fix = tb.Reset().Str("remove the nested pair (").Prefix(inner.Src).Str(" -> ").Prefix(inner.Dst).
+			Str(") from policy address-pair-group ").Str(s.GroupName).String()
+	}
+	return opererr.New(problem, why, fix)
+}
+
+func prefixContains(outer, inner netip.Prefix) bool {
+	if outer.Bits() > inner.Bits() {
+		return false
+	}
+	return outer.Overlaps(inner)
 }
 
 func (s Set) validateIfnameElements() error {
@@ -1459,7 +1666,7 @@ func detectOverlappingIntervals(intervals []setAddrInterval) []IntervalOverlap {
 				})
 				continue
 			}
-			repl := decomposeRangeToCIDRs(active.first, curr.last)
+			repl := DecomposeRangeToCIDRs(active.first, curr.last)
 			replStrs := make([]string, len(repl))
 			for i, p := range repl {
 				replStrs[i] = p.String()
@@ -1478,9 +1685,9 @@ func detectOverlappingIntervals(intervals []setAddrInterval) []IntervalOverlap {
 	return overlaps
 }
 
-// decomposeRangeToCIDRs decomposes an inclusive [lo, hi] IPv4 or IPv6 address
+// DecomposeRangeToCIDRs decomposes an inclusive [lo, hi] IPv4 or IPv6 address
 // range into the minimal sorted list of canonical non-overlapping CIDR prefixes.
-func decomposeRangeToCIDRs(lo, hi netip.Addr) []netip.Prefix {
+func DecomposeRangeToCIDRs(lo, hi netip.Addr) []netip.Prefix {
 	if !lo.IsValid() {
 		return nil
 	}

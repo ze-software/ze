@@ -14,12 +14,16 @@ import (
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
-// Mark is an IPv4 fwmark rule: `fwmark <Mark>/<Mask> lookup <Table>` at Priority.
+// Mark is a kernel fwmark rule: `fwmark <Mark>/<Mask> [iif <IifName>] lookup <Table>`
+// at Priority. Family is unix.AF_INET or unix.AF_INET6; zero defaults to IPv4 so
+// existing callers that omit Family retain IPv4 behavior.
 type Mark struct {
 	Priority int
 	Mark     uint32
 	Mask     uint32
 	Table    uint32
+	Family   int
+	IifName  string
 }
 
 // Source is a source-prefix rule: `from <From> lookup <Table>` at Priority. The
@@ -86,6 +90,15 @@ func Reserved(table uint32) (TableRange, bool) {
 // policy routing plugin places its fwmark rules from priority 100 upward, one per
 // rule, so a guard rule never shares a priority with one of them.
 const IPsecSourceGuardPriority = 30000
+
+// PolicyRouteMarkFirst and PolicyRouteMarkLast bound the 32-bit fwmark range
+// reserved for the policy-routes plugin (`policy route`). Standalone routing
+// rules refuse marks inside this range so they cannot collide with
+// policy-routing packet marks.
+const (
+	PolicyRouteMarkFirst uint32 = 0x50000
+	PolicyRouteMarkLast  uint32 = 0x5FFFF
+)
 
 // Route is one route in a table a Ze producer owns: a device route to Dst through
 // the link at LinkIndex, or, with Unreachable, an unreachable route that answers a

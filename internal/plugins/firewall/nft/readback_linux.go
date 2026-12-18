@@ -7,14 +7,17 @@
 package firewallnft
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"math"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/nftables"
+	"github.com/google/nftables/expr"
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
@@ -118,7 +121,10 @@ func (b *backend) fillChains(kt *nftables.Table, t *firewall.Table) error {
 // ListTables stays aligned 1:1 with LastApplied for AuditTables and drift
 // checks (AC-15). When an operator jump rule omits UserData because its term
 // lowered through _ze_dyn_ helper chains, the operator term name is recovered
-// from the target action helper rule.
+// from the target action helper rule. Consecutive rules sharing the same
+// non-empty UserData term name (such as IPv4/IPv6 rules split from a single
+// family inet TProxy or SetDSCP term) collapse back into one raised Term while
+// unnamed foreign rules ("") and non-consecutive names stay separate.
 func raiseTableChains(family nftables.TableFamily, chains []*nftables.Chain, rulesByChain map[string][]*nftables.Rule) []firewall.Chain {
 	out := make([]firewall.Chain, 0, len(chains))
 	for _, kc := range chains {
@@ -149,11 +155,134 @@ func raiseTableChains(family nftables.TableFamily, chains []*nftables.Chain, rul
 					}
 				}
 			}
-			c.Terms = append(c.Terms, firewall.Term{Name: name})
+			if isConsecutiveSplitTerm(c.Terms, name) {
+				if pairMatches := raisePairLookupMatches(r.Exprs); len(pairMatches) > 0 {
+					c.Terms[len(c.Terms)-1].Matches = append(c.Terms[len(c.Terms)-1].Matches, pairMatches...)
+				}
+				continue
+			}
+			c.Terms = append(c.Terms, raiseRule(r, name))
 		}
 		out = append(out, c)
 	}
 	return out
+}
+
+// raiseRule converts a single kernel nftables.Rule and its resolved term name
+// into a firewall.Term, decoding concatenated (source, destination) pair lookup
+// sequences back into MatchInSet{MatchField: SetFieldSrcDstAddr} predicates.
+func raiseRule(r *nftables.Rule, name string) firewall.Term {
+	if r == nil {
+		return firewall.Term{Name: name}
+	}
+	return firewall.Term{
+		Name:    name,
+		Matches: raisePairLookupMatches(r.Exprs),
+	}
+}
+
+// raisePairLookupMatches decodes IPv4 (NFT_REG32_00 + NFT_REG32_01 + Lookup)
+// and IPv6 (NFT_REG_1 + NFT_REG_2 + Lookup) concatenated pair lookup sequences
+// back into firewall.MatchInSet predicates.
+func raisePairLookupMatches(exprs []expr.Any) []firewall.Match {
+	var matches []firewall.Match
+	for i := 0; i+2 < len(exprs); i++ {
+		p1, ok := exprs[i].(*expr.Payload)
+		if !ok {
+			continue
+		}
+		p2, ok := exprs[i+1].(*expr.Payload)
+		if !ok {
+			continue
+		}
+		lk, ok := exprs[i+2].(*expr.Lookup)
+		if !ok {
+			continue
+		}
+		if lk.SetName == "" {
+			continue
+		}
+		if isIPv4PairLookupExprs(p1, p2, lk) || isIPv6PairLookupExprs(p1, p2, lk) {
+			matches = append(matches, firewall.MatchInSet{
+				SetName:    lk.SetName,
+				MatchField: firewall.SetFieldSrcDstAddr,
+				Invert:     lk.Invert,
+			})
+			i += 2
+		}
+	}
+	return matches
+}
+
+func isIPv4PairLookupExprs(p1, p2 *expr.Payload, lk *expr.Lookup) bool {
+	if p1.Base != expr.PayloadBaseNetworkHeader {
+		return false
+	}
+	if p2.Base != expr.PayloadBaseNetworkHeader {
+		return false
+	}
+	// Linux nft_dump_register canonicalizes NFT_REG32_00 (8) to NFT_REG_1 (1)
+	// on netlink dump while keeping NFT_REG32_01 (9) unchanged.
+	if p1.DestRegister != unix.NFT_REG32_00 && p1.DestRegister != unix.NFT_REG_1 {
+		return false
+	}
+	if p1.Offset != 12 {
+		return false
+	}
+	if p1.Len != 4 {
+		return false
+	}
+	if p2.DestRegister != unix.NFT_REG32_01 {
+		return false
+	}
+	if p2.Offset != 16 {
+		return false
+	}
+	if p2.Len != 4 {
+		return false
+	}
+	if lk.SourceRegister == unix.NFT_REG32_00 {
+		return true
+	}
+	return lk.SourceRegister == unix.NFT_REG_1
+}
+
+func isIPv6PairLookupExprs(p1, p2 *expr.Payload, lk *expr.Lookup) bool {
+	if p1.Base != expr.PayloadBaseNetworkHeader {
+		return false
+	}
+	if p2.Base != expr.PayloadBaseNetworkHeader {
+		return false
+	}
+	if p1.DestRegister != unix.NFT_REG_1 {
+		return false
+	}
+	if p1.Offset != 8 {
+		return false
+	}
+	if p1.Len != 16 {
+		return false
+	}
+	if p2.DestRegister != unix.NFT_REG_2 {
+		return false
+	}
+	if p2.Offset != 24 {
+		return false
+	}
+	if p2.Len != 16 {
+		return false
+	}
+	return lk.SourceRegister == unix.NFT_REG_1
+}
+
+func isConsecutiveSplitTerm(terms []firewall.Term, name string) bool {
+	if name == "" {
+		return false
+	}
+	if len(terms) == 0 {
+		return false
+	}
+	return terms[len(terms)-1].Name == name
 }
 
 func (b *backend) fillSets(kt *nftables.Table, t *firewall.Table) error {
@@ -192,17 +321,61 @@ func (b *backend) ReadDynamicSetElements(tableName string, family firewall.Table
 	if err != nil {
 		return nil, fmt.Errorf("firewallnft: get elements for set %q in table %q: %w", setName, tableName, asKernelTimeout(err))
 	}
-	raised := raiseKernelSet(ks, elems).Elements
+	raised := raiseKernelSetWithExpires(ks, elems, true).Elements
 	slices.SortFunc(raised, func(a, b firewall.SetElement) int {
 		return strings.Compare(a.Value, b.Value)
 	})
 	return raised, nil
 }
 
+// readLiveSetFromKernel reads one named kernel set (with decoded unary or concatenated
+// pair elements and remaining Expires durations) for live `show firewall group`
+// and `show firewall ruleset` inspection of SetFlagExternal and SetFlagDynamic
+// sets. Unary interval address sets are decoded from raw half-open kernel
+// bounds into clean CIDR/host elements.
+func (b *backend) readLiveSetFromKernel(tableName string, family firewall.TableFamily, setName string) (firewall.Set, error) {
+	nftFam, err := lowerFamily(family)
+	if err != nil {
+		return firewall.Set{}, err
+	}
+	kt := &nftables.Table{Name: tableName, Family: nftFam}
+	ks, err := b.conn.GetSetByName(kt, setName)
+	if err != nil {
+		return firewall.Set{}, fmt.Errorf("firewallnft: get set %q in table %q: %w", setName, tableName, asKernelTimeout(err))
+	}
+	elems, err := b.conn.GetSetElements(ks)
+	if err != nil {
+		return firewall.Set{}, fmt.Errorf("firewallnft: get elements for set %q in table %q: %w", setName, tableName, asKernelTimeout(err))
+	}
+	raised := raiseKernelSetWithExpires(ks, elems, true)
+	if ks.Interval {
+		if raised.Type == firewall.SetTypeIPv4 {
+			raised.Elements = raiseAddressIntervalElements(raised.Type, elems)
+			return raised, nil
+		}
+		if raised.Type == firewall.SetTypeIPv6 {
+			raised.Elements = raiseAddressIntervalElements(raised.Type, elems)
+			return raised, nil
+		}
+	}
+	if len(raised.Elements) > 1 {
+		slices.SortFunc(raised.Elements, func(a, b firewall.SetElement) int {
+			return strings.Compare(a.Value, b.Value)
+		})
+	}
+	return raised, nil
+}
+
 // raiseKernelSet converts a kernel *nftables.Set and its raw elements into a
 // firewall.Set, preserving flags, Size, set-level Timeout, and per-element
-// Timeout and remaining Expires durations.
+// Timeout (plus remaining Expires durations for dynamic sets). Concatenated
+// pair sets decode their inclusive PIPAPO [Key, KeyEnd] elements into
+// PairElements.
 func raiseKernelSet(ks *nftables.Set, elems []nftables.SetElement) firewall.Set {
+	return raiseKernelSetWithExpires(ks, elems, false)
+}
+
+func raiseKernelSetWithExpires(ks *nftables.Set, elems []nftables.SetElement, includeTimeoutExpires bool) firewall.Set {
 	s := firewall.Set{
 		Name:    ks.Name,
 		Size:    ks.Size,
@@ -223,6 +396,10 @@ func raiseKernelSet(ks *nftables.Set, elems []nftables.SetElement) firewall.Set 
 	if ks.Dynamic {
 		s.Flags |= firewall.SetFlagDynamic
 	}
+	if isPairSetType(s.Type) {
+		s.PairElements = raisePairIntervalElements(s.Type, elems)
+		return s
+	}
 	if s.Type == firewall.SetTypeInetService && ks.Interval {
 		s.Elements = raisePortIntervalElements(elems)
 		return s
@@ -231,6 +408,8 @@ func raiseKernelSet(ks *nftables.Set, elems []nftables.SetElement) firewall.Set 
 		el := &elems[i]
 		var expires time.Duration
 		if ks.Dynamic {
+			expires = el.Expires
+		} else if includeTimeoutExpires && ks.HasTimeout {
 			expires = el.Expires
 		}
 		s.Elements = append(s.Elements, firewall.SetElement{
@@ -241,6 +420,162 @@ func raiseKernelSet(ks *nftables.Set, elems []nftables.SetElement) firewall.Set 
 		})
 	}
 	return s
+}
+
+// raisePairIntervalElements decodes PIPAPO inclusive [Key, KeyEnd] elements
+// (and single-host elements omitting KeyEnd) into canonically sorted
+// firewall.SetElementPair CIDR tuples.
+func raisePairIntervalElements(st firewall.SetType, elems []nftables.SetElement) []firewall.SetElementPair {
+	half := 4
+	if st == firewall.SetTypeIPv6Pair {
+		half = 16
+	}
+	full := half * 2
+	var out []firewall.SetElementPair
+	for i := range elems {
+		el := &elems[i]
+		if el.IntervalEnd {
+			continue
+		}
+		if len(el.Key) != full {
+			continue
+		}
+		endKey := el.KeyEnd
+		if len(endKey) == 0 {
+			endKey = el.Key
+		}
+		if len(endKey) != full {
+			continue
+		}
+		srcFirst, ok := netip.AddrFromSlice(el.Key[:half])
+		if !ok {
+			continue
+		}
+		dstFirst, ok := netip.AddrFromSlice(el.Key[half:])
+		if !ok {
+			continue
+		}
+		srcLast, ok := netip.AddrFromSlice(endKey[:half])
+		if !ok {
+			continue
+		}
+		dstLast, ok := netip.AddrFromSlice(endKey[half:])
+		if !ok {
+			continue
+		}
+		srcPrefixes := firewall.DecomposeRangeToCIDRs(srcFirst, srcLast)
+		dstPrefixes := firewall.DecomposeRangeToCIDRs(dstFirst, dstLast)
+		for _, sp := range srcPrefixes {
+			for _, dp := range dstPrefixes {
+				out = append(out, firewall.SetElementPair{Src: sp, Dst: dp})
+			}
+		}
+	}
+	slices.SortFunc(out, compareRaisedPairElement)
+	return slices.Compact(out)
+}
+
+func compareRaisedPairElement(a, b firewall.SetElementPair) int {
+	if c := a.Src.Addr().Compare(b.Src.Addr()); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.Src.Bits(), b.Src.Bits()); c != 0 {
+		return c
+	}
+	if c := a.Dst.Addr().Compare(b.Dst.Addr()); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Dst.Bits(), b.Dst.Bits())
+}
+
+// raiseAddressIntervalElements reconstructs inclusive CIDR prefix / host
+// strings from raw half-open [start, exclusiveEnd) kernel interval elements of
+// an IPv4 or IPv6 set, skipping leading zero IntervalEnd sentinels emitted by
+// nft_rbtree and closing unclosed trailing starts at the top of the address
+// space.
+func raiseAddressIntervalElements(st firewall.SetType, elems []nftables.SetElement) []firewall.SetElement {
+	wantLen := 4
+	maxAddr := netip.AddrFrom4([4]byte{0xff, 0xff, 0xff, 0xff})
+	if st == firewall.SetTypeIPv6 {
+		wantLen = 16
+		maxAddr = netip.AddrFrom16([16]byte{
+			0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+			0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+		})
+	}
+	type addrBound struct {
+		addr    netip.Addr
+		end     bool
+		timeout uint32
+		expires time.Duration
+	}
+	bounds := make([]addrBound, 0, len(elems))
+	for i := range elems {
+		el := &elems[i]
+		if len(el.Key) != wantLen {
+			continue
+		}
+		addr, ok := netip.AddrFromSlice(el.Key)
+		if !ok {
+			continue
+		}
+		bounds = append(bounds, addrBound{
+			addr:    addr,
+			end:     el.IntervalEnd,
+			timeout: clampDurationSeconds(el.Timeout),
+			expires: el.Expires,
+		})
+	}
+	if len(bounds) == 0 {
+		return nil
+	}
+	slices.SortFunc(bounds, func(a, b addrBound) int {
+		if c := a.addr.Compare(b.addr); c != 0 {
+			return c
+		}
+		if a.end == b.end {
+			return 0
+		}
+		if a.end {
+			return -1
+		}
+		return 1
+	})
+	var out []firewall.SetElement
+	inRange := false
+	var start netip.Addr
+	var startTimeout uint32
+	var startExpires time.Duration
+	appendRange := func(lo, hi netip.Addr, timeout uint32, expires time.Duration) {
+		for _, p := range firewall.DecomposeRangeToCIDRs(lo, hi) {
+			val := p.String()
+			if p.IsSingleIP() {
+				val = p.Addr().String()
+			}
+			out = append(out, firewall.SetElement{
+				Value:   val,
+				Timeout: timeout,
+				Expires: expires,
+			})
+		}
+	}
+	for _, b := range bounds {
+		if b.end {
+			if inRange && b.addr.Compare(start) > 0 {
+				appendRange(start, b.addr.Prev(), startTimeout, startExpires)
+			}
+			inRange = false
+			continue
+		}
+		start = b.addr
+		startTimeout = b.timeout
+		startExpires = b.expires
+		inRange = true
+	}
+	if inRange {
+		appendRange(start, maxAddr, startTimeout, startExpires)
+	}
+	return out
 }
 
 func clampDurationSeconds(d time.Duration) uint32 {
@@ -460,6 +795,10 @@ func raiseSetType(sd nftables.SetDatatype) (firewall.SetType, bool) {
 		return firewall.SetTypeMark, true
 	case nftables.TypeIFName.Name:
 		return firewall.SetTypeIfname, true
+	case concatTypeNameIPv4Pair:
+		return firewall.SetTypeIPv4Pair, true
+	case concatTypeNameIPv6Pair:
+		return firewall.SetTypeIPv6Pair, true
 	}
 	return 0, false
 }

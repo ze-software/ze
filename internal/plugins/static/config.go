@@ -13,7 +13,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/routingtable"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
@@ -41,19 +44,21 @@ func validateRouteMetric(metric uint32, maxEncodable uint64) error {
 	return nil
 }
 
-// parseStaticConfig parses the static config JSON (map format from Tree.ToMap).
-// The tree shape is:
+// parseStaticConfig parses the top-level `static` config JSON (map format from
+// Tree.ToPluginMap). The tree shape is:
 //
-//	{"static": {"table": {"<name>": {"route": {"<prefix>": {...}}}}}}
+//	{"static": {"table": {"default": {"route": {"<prefix>": {...}}}}}}
 //
-// Lists are keyed maps (list key = map key), not arrays.
-func parseStaticConfig(jsonData string, reg *routingtable.Registry) ([]staticRoute, error) {
+// Only the built-in "default" table (table 0) is accepted under top-level
+// static; named-table static routes live inside `routing-table <name> { static { ... } }`
+// and are parsed by parseRoutingTableStaticRoutes.
+func parseStaticConfig(jsonData string) ([]staticRoute, error) {
 	var data map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &data); err != nil {
 		return nil, fmt.Errorf("unmarshal static config: %w", err)
 	}
 
-	staticTree, ok := data["static"].(map[string]any)
+	staticTree, ok := data[pluginName].(map[string]any)
 	if !ok {
 		return nil, nil
 	}
@@ -64,44 +69,110 @@ func parseStaticConfig(jsonData string, reg *routingtable.Registry) ([]staticRou
 	}
 
 	var routes []staticRoute
-	for tableName, tableValue := range tableMap {
-		tableTree, ok := tableValue.(map[string]any)
+	for _, tableName := range slices.Sorted(maps.Keys(tableMap)) {
+		if tableName != "" {
+			if tableName != routingtable.MainTableName {
+				return nil, nonDefaultStaticTableError(tableName)
+			}
+		}
+
+		tableTree, ok := tableMap[tableName].(map[string]any)
 		if !ok {
 			continue
 		}
 
 		routeMap, ok := tableTree["route"].(map[string]any)
-		tableID, err := reg.Resolve(tableName)
-		if err != nil {
-			return nil, unknownStaticTable(tableName, routeMap, err)
-		}
-
 		if !ok {
 			continue
 		}
 
-		for prefixStr, routeValue := range routeMap {
-			routeTree, ok := routeValue.(map[string]any)
-			if !ok {
-				continue
-			}
-
-			r, err := parseRoute(prefixStr, routeTree)
-			if err != nil {
-				return nil, err
-			}
-			r.Table = tableID
-			if tableID != 0 {
-				r.TableName = tableName
-			}
-			routes = append(routes, r)
+		parsed, err := parseRouteMap(routeMap, 0, "")
+		if err != nil {
+			return nil, err
 		}
+		routes = append(routes, parsed...)
 	}
 
 	return routes, nil
 }
 
-func parseRoute(prefixStr string, entry map[string]any) (staticRoute, error) {
+// parseRoutingTableStaticRoutes parses static routes nested inside top-level
+// `routing-table <name> { static { route ... } }` entries from the delivered
+// `routing-table` config section. The tree shape is:
+//
+//	{"routing-table": {"<name>": {"id": <number>, "static": {"route": {"<prefix>": {...}}}}}}
+//
+// Table names are resolved against reg (built from the same candidate
+// routing-table section). Routing tables without a nested `static` container
+// are skipped cleanly.
+func parseRoutingTableStaticRoutes(jsonData string, reg *routingtable.Registry) ([]staticRoute, error) {
+	var data map[string]any
+	if err := json.Unmarshal([]byte(jsonData), &data); err != nil {
+		return nil, fmt.Errorf("unmarshal routing-table static routes: %w", err)
+	}
+
+	raw, exists := data[routingtable.ConfigRoot]
+	// refuse-by-default: guards verifyStaticSections -- an empty {} section is how a deleted routing-table root arrives, holding zero routes.
+	if !exists {
+		return nil, nil
+	}
+	rtTree, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("routing-table section has unexpected type %T, want object", raw)
+	}
+
+	var routes []staticRoute
+	for _, entry := range configvalue.ListEntries(rtTree) {
+		staticMap, hasStatic := entry.Fields[pluginName].(map[string]any)
+		if !hasStatic {
+			continue
+		}
+
+		routeMap, hasRoutes := staticMap["route"].(map[string]any)
+		if !hasRoutes {
+			continue
+		}
+
+		tableID, err := reg.Resolve(entry.Key)
+		if err != nil {
+			return nil, fmt.Errorf("routing-table %q static routes: %w", entry.Key, err)
+		}
+
+		tableName := ""
+		if tableID != 0 {
+			tableName = entry.Key
+		}
+
+		parsed, err := parseRouteMap(routeMap, tableID, tableName)
+		if err != nil {
+			return nil, err
+		}
+		routes = append(routes, parsed...)
+	}
+
+	return routes, nil
+}
+
+func parseRouteMap(routeMap map[string]any, tableID uint32, tableName string) ([]staticRoute, error) {
+	routes := make([]staticRoute, 0, len(routeMap))
+	for _, prefixStr := range slices.Sorted(maps.Keys(routeMap)) {
+		routeTree, ok := routeMap[prefixStr].(map[string]any)
+		if !ok {
+			continue
+		}
+
+		r, err := parseRoute(prefixStr, routeTree, tableID)
+		if err != nil {
+			return nil, err
+		}
+		r.Table = tableID
+		r.TableName = tableName
+		routes = append(routes, r)
+	}
+	return routes, nil
+}
+
+func parseRoute(prefixStr string, entry map[string]any, tableID uint32) (staticRoute, error) {
 	var r staticRoute
 
 	if prefixStr == "" {
@@ -150,10 +221,30 @@ func parseRoute(prefixStr string, entry map[string]any) (staticRoute, error) {
 		r.Action = actionReject
 		return r, nil
 	}
+	if localVal, ok := entry["local"]; ok {
+		if tableID == 0 {
+			return r, localInMainTableError(prefixStr)
+		}
+		localMap, ok := localVal.(map[string]any)
+		if !ok {
+			return r, fmt.Errorf("route %s: local must be a container with interface", prefixStr)
+		}
+		ifName, _ := localMap["interface"].(string)
+		ifName = strings.TrimSpace(ifName)
+		if ifName == "" {
+			return r, fmt.Errorf("route %s: local action requires non-empty interface", prefixStr)
+		}
+		r.Action = actionLocal
+		r.LocalInterface = ifName
+		return r, nil
+	}
 
 	nextMap, _ := entry["next"].(map[string]any)
 	if len(nextMap) == 0 {
-		return r, fmt.Errorf("route %s: must have next, blackhole, or reject", prefixStr)
+		if tableID == 0 {
+			return r, fmt.Errorf("route %s: must have next, blackhole, or reject", prefixStr)
+		}
+		return r, fmt.Errorf("route %s: must have next, blackhole, reject, or local", prefixStr)
 	}
 
 	r.Action = actionForward
@@ -278,14 +369,18 @@ func parseRouteDistance(entry map[string]any, r *staticRoute) error {
 
 func mapUint32(m map[string]any, key string) (uint32, error) {
 	v, ok := m[key]
+	// refuse-by-default: guards parseRoute -- an omitted optional uint32 leaf (metric, tag, weight) carries zero until set.
 	if !ok {
 		return 0, nil
 	}
 	n, ok := cfgFloat(v)
 	if !ok {
-		return 0, nil
+		return 0, fmt.Errorf("%s: value %v is not a number", key, v)
 	}
-	if n < 0 || n > math.MaxUint32 {
+	if n < 0 {
+		return 0, fmt.Errorf("%s: value %v out of uint32 range", key, n)
+	}
+	if n > math.MaxUint32 {
 		return 0, fmt.Errorf("%s: value %v out of uint32 range", key, n)
 	}
 	return uint32(n), nil
@@ -310,12 +405,30 @@ func cfgFloat(v any) (float64, bool) {
 	}
 }
 
-// unknownStaticTable is the error for static routes placed in a routing table
-// the config does not define. It names the routes and the two ways to fix it.
-func unknownStaticTable(tableName string, routeMap map[string]any, err error) error {
-	routes := slices.Sorted(maps.Keys(routeMap))
-	return fmt.Errorf("static route %s in table %q: %w. "+
-		"The route cannot be installed in a table ze does not define.\n"+
-		"Fix: remove the route from static table %q, or keep routing-table %q in the config",
-		strings.Join(routes, ", "), tableName, err, tableName, tableName)
+// nonDefaultStaticTableError is the operator error for a named routing table
+// placed under top-level `static { table <name> }` instead of inside
+// `routing-table <name> { static { ... } }`.
+func nonDefaultStaticTableError(tableName string) error {
+	var what textbuf.Buffer
+	what.Str("static table ").Quoted(tableName).Str(" is not allowed under top-level static")
+	var why textbuf.Buffer
+	why.Str("top-level static { table ... } only accepts the main table \"default\"; named-table static routes belong inside routing-table ").
+		Str(tableName).Str(" { static { ... } }")
+	var fix textbuf.Buffer
+	fix.Str("delete static table ").Str(tableName).Str(" and add routes under routing-table ").Str(tableName).Str(" { static { ... } }")
+	return opererr.New(what.String(), why.String(), fix.String())
+}
+
+// localInMainTableError is the defense-in-depth operator error refusing a local
+// route action in table 0 (main table) beside the YANG choice restriction.
+func localInMainTableError(prefixStr string) error {
+	var what textbuf.Buffer
+	what.Str("static route ").Str(prefixStr).Str(": local action is not allowed in the main table")
+	var fix textbuf.Buffer
+	fix.Str("move the route into routing-table <name> { static { route ").Str(prefixStr).Str(" { local { interface ...; } } } }")
+	return opererr.New(
+		what.String(),
+		"local routes (RTN_LOCAL) are supported only inside named routing tables and are never installed in the main table or shared Loc-RIB",
+		fix.String(),
+	)
 }

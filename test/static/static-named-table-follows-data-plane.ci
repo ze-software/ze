@@ -39,20 +39,18 @@ interface {
 	backend vpp;
 }
 
-routing-table {
-	table blue {
-		id 171
+routing-table blue {
+	id 171
+	static {
+		route 198.18.71.0/24 {
+			next { hop 192.0.2.1 { } }
+		}
 	}
 }
 
 static {
 	table default {
 		route 198.18.72.0/24 {
-			next { hop 192.0.2.1 { } }
-		}
-	}
-	table blue {
-		route 198.18.71.0/24 {
 			next { hop 192.0.2.1 { } }
 		}
 	}

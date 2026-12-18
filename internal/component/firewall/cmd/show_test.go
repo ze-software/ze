@@ -74,6 +74,8 @@ func TestFormatMatchTypes(t *testing.T) {
 		{"set ref dst port", firewall.MatchInSet{SetName: "web", MatchField: firewall.SetFieldDestPort}, "destination port @web"},
 		{"set ref in iface", firewall.MatchInSet{SetName: "lan-ifs", MatchField: firewall.SetFieldInputIface}, "input interface @lan-ifs"},
 		{"set ref out iface", firewall.MatchInSet{SetName: "wan-ifs", MatchField: firewall.SetFieldOutputIface}, "output interface @wan-ifs"},
+		{"set ref src-dst pair", firewall.MatchInSet{SetName: "pg2v4_pairs", MatchField: firewall.SetFieldSrcDstAddr}, "source-destination address @pg2v4_pairs"},
+		{"set ref src-dst pair inv", firewall.MatchInSet{SetName: "pg2v4_pairs", MatchField: firewall.SetFieldSrcDstAddr, Invert: true}, "source-destination address != @pg2v4_pairs"},
 		{"hop limit", firewall.MatchHopLimit{Value: 255}, "hop limit 255"},
 		{"icmp type", firewall.MatchICMPType{Type: 8}, "icmp type 8"},
 		{"icmpv6 type", firewall.MatchICMPv6Type{Type: 128}, "icmpv6 type 128"},
@@ -202,5 +204,100 @@ func TestStripPrefix(t *testing.T) {
 	}
 	if got := StripPrefix("other"); got != "other" {
 		t.Errorf("StripPrefix = %q, want %q", got, "other")
+	}
+}
+
+// VALIDATES: AC-1 -- formatMatch, matchTypeName, formatAction, and FormatTables
+// render MatchSocketTransparent and TProxy (port-only, IPv4, and bracketed IPv6).
+// PREVENTS: show firewall printing <firewall.Match> or <unknown action> for
+// socket-transparent and tproxy rules.
+func TestFormatTProxyAndSocketTransparent(t *testing.T) {
+	const wantSocketTransparent = "socket-transparent"
+	if got := formatMatch(firewall.MatchSocketTransparent{}); got != wantSocketTransparent {
+		t.Errorf("formatMatch(MatchSocketTransparent) = %q, want %q", got, wantSocketTransparent)
+	}
+	const wantSocketTransparentType = "firewall.MatchSocketTransparent"
+	if got := matchTypeName(firewall.MatchSocketTransparent{}); got != wantSocketTransparentType {
+		t.Errorf("matchTypeName(MatchSocketTransparent) = %q, want %q", got, wantSocketTransparentType)
+	}
+
+	actionCases := []struct {
+		name   string
+		action firewall.TProxy
+		want   string
+	}{
+		{
+			name:   "port only",
+			action: firewall.TProxy{Port: 12345},
+			want:   "tproxy to :12345",
+		},
+		{
+			name:   "ipv4 address and port",
+			action: firewall.TProxy{Address: netip.MustParseAddr("127.0.0.1"), Port: 12345},
+			want:   "tproxy to 127.0.0.1:12345",
+		},
+		{
+			name:   "ipv6 address and port",
+			action: firewall.TProxy{Address: netip.MustParseAddr("::1"), Port: 12345},
+			want:   "tproxy to [::1]:12345",
+		},
+	}
+	for _, tc := range actionCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatAction(tc.action); got != tc.want {
+				t.Errorf("formatAction(%+v) = %q, want %q", tc.action, got, tc.want)
+			}
+		})
+	}
+
+	tables := []firewall.Table{{
+		Name:   "ze_intercept",
+		Family: firewall.FamilyInet,
+		Chains: []firewall.Chain{{
+			Name:     "prerouting",
+			IsBase:   true,
+			Type:     firewall.ChainFilter,
+			Hook:     firewall.HookPrerouting,
+			Priority: -150,
+			Policy:   firewall.PolicyAccept,
+			Terms: []firewall.Term{
+				{
+					Name:    "existing",
+					Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "tcp"}, firewall.MatchSocketTransparent{}},
+					Actions: []firewall.Action{firewall.SetMark{Value: 0x1, Mask: 0xFFFFFFFF}, firewall.Accept{}},
+				},
+				{
+					Name:    "redirect-to-proxy",
+					Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "tcp"}, firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}}},
+					Actions: []firewall.Action{firewall.TProxy{Port: 12345}, firewall.SetMark{Value: 0x1, Mask: 0xFFFFFFFF}, firewall.Accept{}},
+				},
+			},
+		}},
+	}}
+	out := FormatTables(tables)
+	if !strings.Contains(out, "socket-transparent;") {
+		t.Errorf("FormatTables missing socket-transparent:\n%s", out)
+	}
+	if !strings.Contains(out, "tproxy to :12345;") {
+		t.Errorf("FormatTables missing tproxy to :12345:\n%s", out)
+	}
+}
+
+// VALIDATES: spec-tproxy-intercept-3 -- formatSet renders correlated
+// PairElements as `element <src> . <dst>;`.
+// PREVENTS: static pair sets rendering empty in `ze firewall show`.
+func TestFormatSetPairElements(t *testing.T) {
+	set := &firewall.Set{
+		Name: "pg2v4_pairs",
+		Type: firewall.SetTypeIPv4Pair,
+		PairElements: []firewall.SetElementPair{
+			{Src: netip.MustParsePrefix("192.0.2.0/24"), Dst: netip.MustParsePrefix("198.51.100.0/24")},
+		},
+	}
+	var b textbuf.Buffer
+	formatSet(&b, set)
+	out := b.String()
+	if !strings.Contains(out, "element 192.0.2.0/24 . 198.51.100.0/24;") {
+		t.Errorf("formatSet missing pair element in:\n%s", out)
 	}
 }

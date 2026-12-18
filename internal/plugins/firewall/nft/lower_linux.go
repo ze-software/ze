@@ -7,11 +7,13 @@
 //
 //   r1: scratch -- every match (payload/meta + cmp) writes and reads r1
 //       in the same expression block; the value does not outlive the
-//       block. Also used by set-mark/NAT action blocks to carry the
-//       address or mark value to the Meta / NAT / Masq expression that
-//       follows.
-//   r2: NAT port scratch -- written by an Immediate immediately before
-//       the consuming NAT expression, so it never outlives the action
+//       block. Also used by set-mark/NAT/TProxy action blocks to carry the
+//       address or mark value to the Meta / NAT / Masq / TProxy expression
+//       that follows. IPv4 concatenated pair lookups pack src+dst (4+4 bytes)
+//       into 4-byte subregisters NFT_REG32_00 and NFT_REG32_01; IPv6 pair
+//       lookups pack src+dst (16+16 bytes) into NFT_REG_1 and NFT_REG_2.
+//   r2: NAT/TProxy port scratch -- written by an Immediate immediately before
+//       the consuming NAT/TProxy expression, so it never outlives the action
 //       block. Set-mark / set-conn-mark masked paths fold the value
 //       into the single Bitwise step and do not need r2.
 //   r3: NAT port-range upper bound -- written by an Immediate in the
@@ -28,6 +30,7 @@
 package firewallnft
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -66,6 +69,12 @@ var (
 	errArpOperationNamesNoOpcode                    = errors.New("arp-operation names no opcode")
 	errArpSenderAddressNamesNoIPv4Address           = errors.New("arp-sender-address names no IPv4 address")
 	errNdTargetAddressNamesNoIPv6Address            = errors.New("nd-target-address names no IPv6 address")
+	errTProxyPortMustBeNonZero                      = errors.New("tproxy: to-port must be 1-65535, got 0")
+)
+
+const (
+	concatTypeNameIPv4Pair = "ipv4_addr . ipv4_addr"
+	concatTypeNameIPv6Pair = "ipv6_addr . ipv6_addr"
 )
 
 // lowerFamily converts a ze TableFamily to nftables.TableFamily.
@@ -143,6 +152,17 @@ func lowerDestinationLocalMatch() []expr.Any {
 	return []expr.Any{
 		&expr.Fib{Register: 1, FlagDADDR: true, ResultADDRTYPE: true},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(unix.RTN_LOCAL)},
+	}
+}
+
+// lowerSocketTransparentMatch lowers firewall.MatchSocketTransparent to
+// nftables `socket transparent 1`. Linux nft_socket_eval stores one byte
+// (1 when an IP_TRANSPARENT socket matches the packet) into the destination
+// register via nft_reg_store8.
+func lowerSocketTransparentMatch() []expr.Any {
+	return []expr.Any{
+		&expr.Socket{Key: expr.SocketKeyTransparent, Register: 1},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}},
 	}
 }
 
@@ -243,6 +263,10 @@ func lowerSetType(st firewall.SetType) (nftables.SetDatatype, error) {
 		return nftables.TypeMark, nil
 	case firewall.SetTypeIfname:
 		return nftables.TypeIFName, nil
+	case firewall.SetTypeIPv4Pair:
+		return nftables.MustConcatSetType(nftables.TypeIPAddr, nftables.TypeIPAddr), nil
+	case firewall.SetTypeIPv6Pair:
+		return nftables.MustConcatSetType(nftables.TypeIP6Addr, nftables.TypeIP6Addr), nil
 	default:
 		// Apply accepts unvalidated owner sets; reject unknown types.
 		return nftables.SetDatatype{}, fmt.Errorf("unknown set type %d", st)
@@ -284,28 +308,52 @@ func lowerSet(t *nftables.Table, s *firewall.Set) (*nftables.Set, []nftables.Set
 	if err != nil {
 		return nil, nil, err
 	}
+	isPair := s.Type == firewall.SetTypeIPv4Pair || s.Type == firewall.SetTypeIPv6Pair
+	isExternal := s.Flags&firewall.SetFlagExternal != 0
+	if err := validateLowerSetFlags(s, isPair, isExternal); err != nil {
+		return nil, nil, err
+	}
 	var keyByteOrder binaryutil.ByteOrder
 	switch s.Type {
 	case firewall.SetTypeIfname, firewall.SetTypeMark:
 		keyByteOrder = binaryutil.NativeEndian
-	case firewall.SetTypeIPv4, firewall.SetTypeIPv6, firewall.SetTypeEther, firewall.SetTypeInetService:
+	case firewall.SetTypeIPv4Pair, firewall.SetTypeIPv6Pair:
+		keyByteOrder = binaryutil.BigEndian
+	case firewall.SetTypeIPv4, firewall.SetTypeIPv6:
+		if isExternal && s.Flags&firewall.SetFlagInterval == 0 {
+			keyByteOrder = binaryutil.BigEndian
+		}
+	case firewall.SetTypeEther, firewall.SetTypeInetService:
 		// Network byte order (zero value / BigEndian default).
 	}
+	// Never set Constant on concatenated or external sets: vendored
+	// google/nftables Conn.AddSet emits a duplicate NFTA_SET_DESC when
+	// Constant is true alongside Concatenation or Size > 0, and external sets
+	// are populated out-of-band via netlink (not packet-path dynset, so
+	// Dynamic also stays false).
 	nftSet := &nftables.Set{
-		Name:         s.Name,
-		Table:        t,
-		KeyType:      keyType,
-		KeyByteOrder: keyByteOrder,
-		Interval:     s.Flags&firewall.SetFlagInterval != 0,
-		HasTimeout:   s.Flags&firewall.SetFlagTimeout != 0,
-		Constant:     s.Flags&firewall.SetFlagConstant != 0,
-		Dynamic:      s.Flags&firewall.SetFlagDynamic != 0,
+		Name:          s.Name,
+		Table:         t,
+		KeyType:       keyType,
+		KeyByteOrder:  keyByteOrder,
+		Concatenation: isPair,
+		Interval:      s.Flags&firewall.SetFlagInterval != 0,
+		HasTimeout:    s.Flags&firewall.SetFlagTimeout != 0,
+		Constant:      s.Flags&firewall.SetFlagConstant != 0,
+		Dynamic:       s.Flags&firewall.SetFlagDynamic != 0,
 	}
 	if s.Size > 0 {
 		nftSet.Size = s.Size
 	}
 	if s.Timeout > 0 {
 		nftSet.Timeout = time.Duration(s.Timeout) * time.Second
+	}
+	if isPair {
+		elements, err := lowerPairSetElements(s)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nftSet, elements, nil
 	}
 	if shouldExpandAddressIntervals(s) {
 		elements, err := lowerAddressIntervalElements(s.Type, s.Elements)
@@ -336,6 +384,112 @@ func lowerSet(t *nftables.Table, s *firewall.Set) (*nftables.Set, []nftables.Set
 		elements = append(elements, el)
 	}
 	return nftSet, elements, nil
+}
+
+func validateLowerSetFlags(s *firewall.Set, isPair, isExternal bool) error {
+	if isPair && s.Flags&firewall.SetFlagConstant != 0 {
+		return fmt.Errorf("concatenated pair set %q cannot carry SetFlagConstant", s.Name)
+	}
+	if isExternal && s.Flags&firewall.SetFlagConstant != 0 {
+		return fmt.Errorf("external set %q cannot carry SetFlagConstant", s.Name)
+	}
+	if isExternal && s.Flags&firewall.SetFlagDynamic != 0 {
+		return fmt.Errorf("external set %q cannot carry SetFlagDynamic", s.Name)
+	}
+	if isPair && len(s.Elements) > 0 {
+		return fmt.Errorf("concatenated pair set %q does not accept unary Elements", s.Name)
+	}
+	if !isPair && len(s.PairElements) > 0 {
+		return fmt.Errorf("non-pair set %q does not accept PairElements", s.Name)
+	}
+	return nil
+}
+
+// lowerPairSetElements encodes correlated (source, destination) CIDR tuples
+// for a concatenated pair set. Interval pair sets (PIPAPO) use inclusive
+// [Key, KeyEnd] framing with IntervalEnd: false rather than half-open
+// [start, end+1) boundary markers.
+func lowerPairSetElements(s *firewall.Set) ([]nftables.SetElement, error) {
+	if len(s.PairElements) == 0 {
+		return nil, nil
+	}
+	wantV4 := s.Type == firewall.SetTypeIPv4Pair
+	isInterval := s.Flags&firewall.SetFlagInterval != 0
+	out := make([]nftables.SetElement, 0, len(s.PairElements))
+	for i, pair := range s.PairElements {
+		if err := validatePairElementForLower(pair, wantV4, i); err != nil {
+			return nil, err
+		}
+		srcNet := pair.Src.Masked()
+		dstNet := pair.Dst.Masked()
+		srcFirst := srcNet.Addr()
+		dstFirst := dstNet.Addr()
+		if !isInterval {
+			if !srcNet.IsSingleIP() {
+				return nil, fmt.Errorf("pair element #%d (%s . %s) requires flags-interval for non-host prefix", i, srcNet, dstNet)
+			}
+			if !dstNet.IsSingleIP() {
+				return nil, fmt.Errorf("pair element #%d (%s . %s) requires flags-interval for non-host prefix", i, srcNet, dstNet)
+			}
+			out = append(out, nftables.SetElement{
+				Key: concatAddrBytes(srcFirst, dstFirst),
+			})
+			continue
+		}
+		srcLast := lastPrefixAddr(srcNet)
+		dstLast := lastPrefixAddr(dstNet)
+		out = append(out, nftables.SetElement{
+			Key:         concatAddrBytes(srcFirst, dstFirst),
+			KeyEnd:      concatAddrBytes(srcLast, dstLast),
+			IntervalEnd: false,
+		})
+	}
+	return out, nil
+}
+
+func validatePairElementForLower(pair firewall.SetElementPair, wantV4 bool, idx int) error {
+	if !pair.Src.IsValid() {
+		return fmt.Errorf("pair element #%d: invalid source prefix", idx)
+	}
+	if !pair.Dst.IsValid() {
+		return fmt.Errorf("pair element #%d: invalid destination prefix", idx)
+	}
+	if pair.Src.Addr().Zone() != "" {
+		return fmt.Errorf("pair element #%d: IPv6 zone identifier is not supported", idx)
+	}
+	if pair.Dst.Addr().Zone() != "" {
+		return fmt.Errorf("pair element #%d: IPv6 zone identifier is not supported", idx)
+	}
+	if pair.Src.Addr().Is4In6() {
+		return fmt.Errorf("pair element #%d: IPv4-mapped IPv6 address is not supported", idx)
+	}
+	if pair.Dst.Addr().Is4In6() {
+		return fmt.Errorf("pair element #%d: IPv4-mapped IPv6 address is not supported", idx)
+	}
+	if pair.Src.Addr().Is4() != wantV4 {
+		return fmt.Errorf("pair element #%d (%s . %s): address family mismatch", idx, pair.Src, pair.Dst)
+	}
+	if pair.Dst.Addr().Is4() != wantV4 {
+		return fmt.Errorf("pair element #%d (%s . %s): address family mismatch", idx, pair.Src, pair.Dst)
+	}
+	return nil
+}
+
+func concatAddrBytes(src, dst netip.Addr) []byte {
+	if src.Is4() {
+		a := src.As4()
+		b := dst.As4()
+		out := make([]byte, 8)
+		copy(out[:4], a[:])
+		copy(out[4:], b[:])
+		return out
+	}
+	a := src.As16()
+	b := dst.As16()
+	out := make([]byte, 32)
+	copy(out[:16], a[:])
+	copy(out[16:], b[:])
+	return out
 }
 
 // shouldExpandPortIntervals reports whether lowerSet must expand inclusive
@@ -645,9 +799,7 @@ func nfprotoGuard(family nftables.TableFamily, nfproto byte) []expr.Any {
 // token bucket per address family rather than one for the term. nftables has
 // no branch inside a rule, so no single-rule form of this exists.
 func lowerTerm(ctx *lowerCtx, term *firewall.Term) ([]loweredRule, error) {
-	family := ctx.tableFamily()
-
-	if familySplitNeeded(family, term) {
+	if familySplitNeeded(ctx, term) {
 		v4, err := lowerTermForNFProto(ctx, term, unix.NFPROTO_IPV4)
 		if err != nil {
 			return nil, err
@@ -659,7 +811,7 @@ func lowerTerm(ctx *lowerCtx, term *firewall.Term) ([]loweredRule, error) {
 		return []loweredRule{v4, v6}, nil
 	}
 
-	rule, err := lowerTermForNFProto(ctx, term, termRuleNFProto(family, term))
+	rule, err := lowerTermForNFProto(ctx, term, termRuleNFProto(ctx, term))
 	if err != nil {
 		return nil, err
 	}
@@ -700,10 +852,14 @@ func (r loweredRule) withCounter() []expr.Any {
 
 // familySplitNeeded reports whether a term must be programmed as one rule per
 // address family. Only an inet table sees both families, so only an inet table
-// can need the split. A term whose NFProto already pins it to IPv4 or IPv6
-// stays one rule rather than splitting into both families.
-func familySplitNeeded(family nftables.TableFamily, term *firewall.Term) bool {
-	if family != nftables.TableFamilyINet {
+// can need the split. A term whose NFProto or single-family matches already
+// pin it to IPv4 or IPv6 stays one rule rather than splitting into both
+// families. A term carrying TProxy with an unspecified Address splits into
+// IPv4 and IPv6 rules because Linux nft_tproxy_init requires an explicit
+// AF_INET or AF_INET6 family on inet tables; a TProxy with an explicit Address
+// pins the rule to that family.
+func familySplitNeeded(ctx *lowerCtx, term *firewall.Term) bool {
+	if ctx.tableFamily() != nftables.TableFamilyINet {
 		return false
 	}
 	if term.NFProto == firewall.FamilyIP {
@@ -712,14 +868,146 @@ func familySplitNeeded(family nftables.TableFamily, term *firewall.Term) bool {
 	if term.NFProto == firewall.FamilyIP6 {
 		return false
 	}
+	if termMatchNFProto(ctx, term) != unix.NFPROTO_UNSPEC {
+		return false
+	}
+	hasTProxy, pinnedNFProto := termTProxyAddressFamily(term)
+	if hasTProxy {
+		return pinnedNFProto == unix.NFPROTO_UNSPEC
+	}
 	return termWritesNetworkHeader(term)
 }
 
+// termMatchNFProto derives the single IP address family pinned by term's
+// matches when term.NFProto is unset. Returns unix.NFPROTO_IPV4 or
+// unix.NFPROTO_IPV6 when every family-specific match pins the same family, or
+// unix.NFPROTO_UNSPEC when matches are family-neutral or conflict.
+func termMatchNFProto(ctx *lowerCtx, term *firewall.Term) byte {
+	var pinned byte
+	for _, m := range term.Matches {
+		nf := matchNFProto(ctx, m)
+		if nf == unix.NFPROTO_UNSPEC {
+			continue
+		}
+		if pinned == unix.NFPROTO_UNSPEC {
+			pinned = nf
+			continue
+		}
+		if pinned != nf {
+			return unix.NFPROTO_UNSPEC
+		}
+	}
+	return pinned
+}
+
+func matchNFProto(ctx *lowerCtx, m firewall.Match) byte {
+	switch v := m.(type) {
+	case firewall.MatchSourceAddress:
+		return prefixListNFProto(v.Prefixes)
+	case firewall.MatchDestinationAddress:
+		return prefixListNFProto(v.Prefixes)
+	case firewall.MatchInSet:
+		return matchInSetNFProto(ctx, v)
+	case firewall.MatchICMPType, firewall.MatchDSCP,
+		firewall.MatchIPv4TTLBelow, firewall.MatchICMPErrorQuotedTCPPort,
+		firewall.MatchICMPErrorQuotedDestination:
+		return unix.NFPROTO_IPV4
+	case firewall.MatchICMPv6Type, firewall.MatchHopLimit,
+		firewall.MatchIPv6HopLimitBelow, firewall.MatchNDTargetAddress:
+		return unix.NFPROTO_IPV6
+	}
+	return unix.NFPROTO_UNSPEC
+}
+
+func prefixListNFProto(prefixes []netip.Prefix) byte {
+	if len(prefixes) == 0 {
+		return unix.NFPROTO_UNSPEC
+	}
+	st, err := firewall.PrefixListSetType(prefixes)
+	if err != nil {
+		return unix.NFPROTO_UNSPEC
+	}
+	if st == firewall.SetTypeIPv4 {
+		return unix.NFPROTO_IPV4
+	}
+	return unix.NFPROTO_IPV6
+}
+
+func matchInSetNFProto(ctx *lowerCtx, m firewall.MatchInSet) byte {
+	// Only address and address-pair set fields pin a network-header family.
+	//exhaustive:ignore
+	switch m.MatchField {
+	case firewall.SetFieldSourceAddr, firewall.SetFieldDestAddr, firewall.SetFieldSrcDstAddr:
+	default:
+		return unix.NFPROTO_UNSPEC
+	}
+	if ctx != nil && ctx.sets != nil {
+		if set, ok := ctx.sets[m.SetName]; ok {
+			switch set.KeyType.Name {
+			case nftables.TypeIPAddr.Name, concatTypeNameIPv4Pair:
+				return unix.NFPROTO_IPV4
+			case nftables.TypeIP6Addr.Name, concatTypeNameIPv6Pair:
+				return unix.NFPROTO_IPV6
+			}
+		}
+	}
+	// Only IPv4 and IPv6 address/pair sets pin a network-header family.
+	//exhaustive:ignore
+	switch m.ProvidedType {
+	case firewall.SetTypeIPv4, firewall.SetTypeIPv4Pair:
+		return unix.NFPROTO_IPV4
+	case firewall.SetTypeIPv6, firewall.SetTypeIPv6Pair:
+		return unix.NFPROTO_IPV6
+	}
+	return unix.NFPROTO_UNSPEC
+}
+
+// termTProxyAddressFamily reports whether term carries a TProxy action and,
+// when TProxy specifies a native IPv4 or IPv6 address, returns the
+// corresponding NFPROTO.
+func termTProxyAddressFamily(term *firewall.Term) (hasTProxy bool, pinnedNFProto byte) {
+	for _, a := range term.Actions {
+		tp, ok := a.(firewall.TProxy)
+		if !ok {
+			continue
+		}
+		hasTProxy = true
+		if !tp.Address.IsValid() {
+			continue
+		}
+		if tp.Address.Is4() {
+			pinnedNFProto = unix.NFPROTO_IPV4
+			continue
+		}
+		if !tp.Address.Is4In6() {
+			pinnedNFProto = unix.NFPROTO_IPV6
+		}
+	}
+	return hasTProxy, pinnedNFProto
+}
+
+// termHasSocketTransparent reports whether term carries a MatchSocketTransparent
+// predicate.
+func termHasSocketTransparent(term *firewall.Term) bool {
+	for _, m := range term.Matches {
+		if _, ok := m.(firewall.MatchSocketTransparent); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // termRuleNFProto returns the single-family NFPROTO constraint for term in
-// family. When term.NFProto pins an inet term to FamilyIP or FamilyIP6, that
-// constraint takes precedence so nfprotoGuard restricts the rule even when it
-// carries no IP match expression (for example a dynamic action helper rule).
-func termRuleNFProto(family nftables.TableFamily, term *firewall.Term) byte {
+// ctx.tableFamily(). When term.NFProto pins an inet term to FamilyIP or
+// FamilyIP6, that constraint takes precedence so nfprotoGuard restricts the
+// rule even when it carries no IP match expression (for example a dynamic
+// action helper rule). An inet term carrying TProxy or a network-header write
+// likewise resolves its pinned family from an explicit TProxy address or from
+// single-family matches so Go-constructed terms with NFProto == 0 never emit
+// contradictory split rules. Terms without family-requiring actions leave
+// match-level nfproto guards in their match order so leading MatchProtocol
+// predicates (such as GTSM and CoPP) keep ESP fast-path exclusion intact.
+func termRuleNFProto(ctx *lowerCtx, term *firewall.Term) byte {
 	// Only IPv4 and IPv6 pin an inet rule to one network-header family.
 	//exhaustive:ignore
 	switch term.NFProto {
@@ -727,6 +1015,18 @@ func termRuleNFProto(family nftables.TableFamily, term *firewall.Term) byte {
 		return unix.NFPROTO_IPV4
 	case firewall.FamilyIP6:
 		return unix.NFPROTO_IPV6
+	}
+	family := ctx.tableFamily()
+	if family == nftables.TableFamilyINet {
+		hasTProxy, pinned := termTProxyAddressFamily(term)
+		if pinned != unix.NFPROTO_UNSPEC {
+			return pinned
+		}
+		if hasTProxy || termWritesNetworkHeader(term) {
+			if matchNF := termMatchNFProto(ctx, term); matchNF != unix.NFPROTO_UNSPEC {
+				return matchNF
+			}
+		}
 	}
 	return tableNFProto(family)
 }
@@ -763,15 +1063,55 @@ func tableNFProto(family nftables.TableFamily) byte {
 
 // lowerTermForNFProto lowers every match and action of a term into one rule,
 // restricted to one address family. nfproto is NFPROTO_IPV4 or NFPROTO_IPV6
-// when the rule is one half of a family split, and NFPROTO_UNSPEC otherwise;
-// nfprotoGuard emits the leading guard only where the table needs one.
+// when the rule is one half of a family split or family-pinned, and
+// NFPROTO_UNSPEC otherwise; nfprotoGuard emits the leading guard only where
+// the table needs one.
+//
+// Two ordering invariants apply to TPROXY and transparent-socket terms:
+//  1. When a term carries TProxy or MatchSocketTransparent, its L4 protocol
+//     match (`meta l4proto == tcp|udp`) is hoisted to exprs[0..1] BEFORE
+//     nfprotoGuard so the IPsec ESP fast-path analyzer (espFormExcludesESP)
+//     sees immediate ESP exclusion without emitting a duplicate protocol match
+//     later.
+//  2. When a term carries TProxy, actions emit in canonical order
+//     (Counter/Log/Limit -> TProxy -> SetMark/SetConnMark/SetDSCP/... ->
+//     terminal verdict) so NFT_BREAK when no IP_TRANSPARENT socket is
+//     listening short-circuits before packet marking.
 func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (loweredRule, error) {
-	exprs := nfprotoGuard(ctx.tableFamily(), nfproto)
+	hasTProxy, _ := termTProxyAddressFamily(term)
+	hoistProto := hasTProxy || termHasSocketTransparent(term)
 
-	for _, m := range term.Matches {
+	var exprs []expr.Any
+	hoistedProtoIdx := -1
+	if hoistProto {
+		for i, m := range term.Matches {
+			pm, ok := m.(firewall.MatchProtocol)
+			if !ok {
+				continue
+			}
+			pe, err := lowerProtoMatch(pm.Protocol)
+			if err != nil {
+				return loweredRule{}, err
+			}
+			exprs = append(exprs, pe...)
+			hoistedProtoIdx = i
+			break
+		}
+	}
+
+	guard := nfprotoGuard(ctx.tableFamily(), nfproto)
+	exprs = append(exprs, guard...)
+
+	for i, m := range term.Matches {
+		if i == hoistedProtoIdx {
+			continue
+		}
 		me, err := lowerMatch(ctx, m)
 		if err != nil {
 			return loweredRule{}, err
+		}
+		if len(guard) > 0 {
+			me = stripLeadingNFProtoGuard(me, nfproto)
 		}
 		exprs = append(exprs, me...)
 	}
@@ -781,7 +1121,11 @@ func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (lowe
 	// belongs (loweredRule).
 	actionsAt := len(exprs)
 
-	for _, a := range term.Actions {
+	actions := term.Actions
+	if hasTProxy {
+		actions = orderTProxyActions(actions)
+	}
+	for _, a := range actions {
 		ae, err := lowerAction(ctx, a, nfproto)
 		if err != nil {
 			return loweredRule{}, err
@@ -792,6 +1136,82 @@ func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (lowe
 	return loweredRule{exprs: exprs, actionsAt: actionsAt}, nil
 }
 
+// stripLeadingNFProtoGuard removes a redundant leading `meta nfproto == nfproto`
+// guard pair from exprs when lowerTermForNFProto already emitted the exact
+// same guard ahead of the rule's matches. A guard naming a different nfproto
+// is preserved unchanged so contradictory rules remain observable.
+func stripLeadingNFProtoGuard(exprs []expr.Any, nfproto byte) []expr.Any {
+	if nfproto == unix.NFPROTO_UNSPEC {
+		return exprs
+	}
+	if len(exprs) < 2 {
+		return exprs
+	}
+	meta, ok := exprs[0].(*expr.Meta)
+	if !ok {
+		return exprs
+	}
+	if meta.SourceRegister {
+		return exprs
+	}
+	if meta.Key != expr.MetaKeyNFPROTO {
+		return exprs
+	}
+	cmpExpr, ok := exprs[1].(*expr.Cmp)
+	if !ok {
+		return exprs
+	}
+	if cmpExpr.Op != expr.CmpOpEq {
+		return exprs
+	}
+	if cmpExpr.Register != meta.Register {
+		return exprs
+	}
+	if len(cmpExpr.Data) != 1 {
+		return exprs
+	}
+	if cmpExpr.Data[0] != nfproto {
+		return exprs
+	}
+	return exprs[2:]
+}
+
+// tproxyActionRank assigns the canonical evaluation phase for actions in a
+// term carrying TProxy:
+//
+//	0: non-mutating observability and rate actions (Counter, Log, Limit)
+//	1: TProxy (NFT_BREAK on missing IP_TRANSPARENT listener stops the rule)
+//	2: packet and conntrack mutations (SetMark, SetConnMark, SetDSCP, ...)
+//	3: terminal verdicts (Accept, Drop, Reject, Jump, Goto, Return)
+func tproxyActionRank(a firewall.Action) int {
+	switch a.(type) {
+	case firewall.Counter, firewall.Log, firewall.Limit:
+		return 0
+	case firewall.TProxy:
+		return 1
+	case firewall.SetMark, firewall.SetConnMark, firewall.SetDSCP,
+		firewall.SetTCPMSS, firewall.ClampTCPMSSToPMTU,
+		firewall.Notrack, firewall.FlowOffload, firewall.SetCtHelper,
+		firewall.AddToGroup, firewall.SNAT, firewall.DNAT,
+		firewall.Masquerade, firewall.Redirect:
+		return 2
+	case firewall.Accept, firewall.Drop, firewall.Reject,
+		firewall.Jump, firewall.Goto, firewall.Return:
+		return 3
+	}
+	return 2
+}
+
+// orderTProxyActions returns a new slice with actions stably sorted into
+// canonical TProxy evaluation order without mutating the caller's slice.
+func orderTProxyActions(actions []firewall.Action) []firewall.Action {
+	ordered := slices.Clone(actions)
+	slices.SortStableFunc(ordered, func(a, b firewall.Action) int {
+		return cmp.Compare(tproxyActionRank(a), tproxyActionRank(b))
+	})
+	return ordered
+}
+
 func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
 	switch v := m.(type) {
 	case firewall.MatchSourceAddress:
@@ -800,6 +1220,8 @@ func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
 		return lowerAddrListMatch(ctx, v.Prefixes, false)
 	case firewall.MatchDestinationLocal:
 		return lowerDestinationLocalMatch(), nil
+	case firewall.MatchSocketTransparent:
+		return lowerSocketTransparentMatch(), nil
 	case firewall.MatchSourcePort:
 		return lowerPortMatch(ctx, v.Ranges, 0) // src port offset in transport header
 	case firewall.MatchDestinationPort:
@@ -889,11 +1311,13 @@ func lowerMatchInSet(ctx *lowerCtx, m firewall.MatchInSet) ([]expr.Any, error) {
 	if !ok {
 		return nil, fmt.Errorf("match-in-set: unknown set %q (not registered on table)", m.SetName)
 	}
-	// Interface set lookups use meta iifname/oifname rather than packet payload offsets.
+	// Interface and correlated address-pair lookups use specialized register layouts.
 	//exhaustive:ignore
 	switch m.MatchField {
 	case firewall.SetFieldInputIface, firewall.SetFieldOutputIface:
 		return lowerIfaceSetLookup(m, set)
+	case firewall.SetFieldSrcDstAddr:
+		return lowerPairSetLookup(ctx, m, set)
 	}
 	layout, err := matchInSetPayloadLayout(m, set)
 	if err != nil {
@@ -901,8 +1325,37 @@ func lowerMatchInSet(ctx *lowerCtx, m firewall.MatchInSet) ([]expr.Any, error) {
 	}
 	return append(nfprotoGuard(ctx.tableFamily(), layout.nfproto),
 		&expr.Payload{DestRegister: 1, Base: layout.base, Offset: layout.offset, Len: layout.length},
-		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name, Invert: m.Invert},
 	), nil
+}
+
+// lowerPairSetLookup emits nfproto guard + two network-header Payload loads +
+// Lookup for a correlated (source, destination) pair set.
+//
+// IPv4 pairs (8 bytes) pack ip saddr (offset 12, len 4) and ip daddr
+// (offset 16, len 4) into adjacent 4-byte subregisters NFT_REG32_00 and
+// NFT_REG32_01 (not 16-byte NFT_REG_1/NFT_REG_2, which would leave 12 zero
+// bytes between the addresses). IPv6 pairs (32 bytes) pack ip6 saddr
+// (offset 8, len 16) and ip6 daddr (offset 24, len 16) into NFT_REG_1 and
+// NFT_REG_2.
+func lowerPairSetLookup(ctx *lowerCtx, m firewall.MatchInSet, set *nftables.Set) ([]expr.Any, error) {
+	switch set.KeyType.Name {
+	case concatTypeNameIPv4Pair:
+		return append(nfprotoGuard(ctx.tableFamily(), unix.NFPROTO_IPV4),
+			&expr.Payload{DestRegister: unix.NFT_REG32_00, Base: expr.PayloadBaseNetworkHeader, Offset: 12, Len: 4},
+			&expr.Payload{DestRegister: unix.NFT_REG32_01, Base: expr.PayloadBaseNetworkHeader, Offset: 16, Len: 4},
+			&expr.Lookup{SourceRegister: unix.NFT_REG32_00, SetID: set.ID, SetName: set.Name, Invert: m.Invert},
+		), nil
+	case concatTypeNameIPv6Pair:
+		return append(nfprotoGuard(ctx.tableFamily(), unix.NFPROTO_IPV6),
+			&expr.Payload{DestRegister: unix.NFT_REG_1, Base: expr.PayloadBaseNetworkHeader, Offset: 8, Len: 16},
+			&expr.Payload{DestRegister: unix.NFT_REG_2, Base: expr.PayloadBaseNetworkHeader, Offset: 24, Len: 16},
+			&expr.Lookup{SourceRegister: unix.NFT_REG_1, SetID: set.ID, SetName: set.Name, Invert: m.Invert},
+		), nil
+	default:
+		return nil, fmt.Errorf("match-in-set %q: source-destination-address requires %s or %s set type, got %q",
+			m.SetName, concatTypeNameIPv4Pair, concatTypeNameIPv6Pair, set.KeyType.Name)
+	}
 }
 
 // lowerIfaceSetLookup emits Meta(IIFNAME|OIFNAME) + Lookup for an ifname set.
@@ -917,7 +1370,7 @@ func lowerIfaceSetLookup(m firewall.MatchInSet, set *nftables.Set) ([]expr.Any, 
 	}
 	return []expr.Any{
 		&expr.Meta{Key: key, Register: 1},
-		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name, Invert: m.Invert},
 	}, nil
 }
 
@@ -1013,6 +1466,8 @@ func lowerAction(ctx *lowerCtx, a firewall.Action, nfproto byte) ([]expr.Any, er
 		return lowerDNAT(v)
 	case firewall.Redirect:
 		return lowerRedirect(v)
+	case firewall.TProxy:
+		return lowerTProxy(ctx.tableFamily(), v, nfproto)
 	case firewall.AddToGroup:
 		return lowerAddToGroup(ctx, v, nfproto)
 	}
@@ -2110,6 +2565,101 @@ func lowerRedirect(r firewall.Redirect) ([]expr.Any, error) {
 	}, nil
 }
 
+// lowerTProxy emits the nftables `tproxy` expression and its register loads.
+// Register layout: r1 = optional target address (4 bytes IPv4 or 16 bytes
+// IPv6) when Address is specified, r2 = mandatory big-endian 2-byte port.
+//
+// Linux nft_tproxy_init requires NFTA_TPROXY_FAMILY == AF_INET for IPv4 rules
+// (in ip or inet tables) and AF_INET6 for IPv6 rules (in ip6 or inet tables).
+func lowerTProxy(tableFamily nftables.TableFamily, tp firewall.TProxy, nfproto byte) ([]expr.Any, error) {
+	if tp.Port == 0 {
+		return nil, errTProxyPortMustBeNonZero
+	}
+	if tp.Address.IsValid() {
+		if tp.Address.Zone() != "" {
+			return nil, fmt.Errorf("tproxy address %q must not include a zone identifier", tp.Address)
+		}
+		if tp.Address.Is4In6() {
+			return nil, fmt.Errorf("tproxy address %q must not be IPv4-mapped IPv6", tp.Address)
+		}
+	}
+
+	tproxyFamily, expectV4, err := resolveTProxyFamily(tableFamily, tp.Address, nfproto)
+	if err != nil {
+		return nil, err
+	}
+
+	var exprs []expr.Any
+	var regAddr uint32
+	if tp.Address.IsValid() {
+		if expectV4 {
+			if !tp.Address.Is4() {
+				return nil, fmt.Errorf("tproxy address %s does not match IPv4 rule family", tp.Address)
+			}
+		} else {
+			if !tp.Address.Is6() {
+				return nil, fmt.Errorf("tproxy address %s does not match IPv6 rule family", tp.Address)
+			}
+		}
+		exprs = append(exprs, &expr.Immediate{Register: 1, Data: addrKeyBytes(tp.Address)})
+		regAddr = 1
+	}
+
+	portBytes := make([]byte, 2)
+	binary.BigEndian.PutUint16(portBytes, tp.Port)
+	exprs = append(exprs,
+		&expr.Immediate{Register: 2, Data: portBytes},
+		&expr.TProxy{
+			Family:      tproxyFamily,
+			TableFamily: byte(tableFamily),
+			RegAddr:     regAddr,
+			RegPort:     2,
+		},
+	)
+	return exprs, nil
+}
+
+// resolveTProxyFamily returns the NFTA_TPROXY_FAMILY byte and whether the rule
+// targets IPv4 (true) or IPv6 (false). Linux nft_tproxy_init requires AF_INET
+// on ip (and IPv4 inet) rules and AF_INET6 on ip6 (and IPv6 inet) rules.
+func resolveTProxyFamily(tableFamily nftables.TableFamily, addr netip.Addr, nfproto byte) (tproxyFamily byte, expectV4 bool, err error) {
+	// Only ip, ip6, and inet tables support tproxy.
+	//exhaustive:ignore
+	switch tableFamily {
+	case nftables.TableFamilyIPv4:
+		if nfproto == unix.NFPROTO_IPV6 {
+			return 0, false, fmt.Errorf("tproxy in family ip cannot use IPv6 nfproto")
+		}
+		return unix.AF_INET, true, nil
+	case nftables.TableFamilyIPv6:
+		if nfproto == unix.NFPROTO_IPV4 {
+			return 0, false, fmt.Errorf("tproxy in family ip6 cannot use IPv4 nfproto")
+		}
+		return unix.AF_INET6, false, nil
+	case nftables.TableFamilyINet:
+		resolved := nfproto
+		if resolved == unix.NFPROTO_UNSPEC {
+			if addr.IsValid() {
+				if addr.Is4() {
+					resolved = unix.NFPROTO_IPV4
+				} else {
+					resolved = unix.NFPROTO_IPV6
+				}
+			}
+		}
+		switch resolved {
+		case unix.NFPROTO_IPV4:
+			return unix.AF_INET, true, nil
+		case unix.NFPROTO_IPV6:
+			return unix.AF_INET6, false, nil
+		default:
+			return 0, false, fmt.Errorf("tproxy in family inet requires IPv4 or IPv6 nfproto, got %d", resolved)
+		}
+	default:
+		return 0, false, fmt.Errorf("tproxy is not supported in table family %d", tableFamily)
+	}
+}
+
 // lowerSetMark applies a mark value with a mask. Full-mask (0xFFFFFFFF) is a
 // direct immediate + meta write. A partial mask uses the nftables idiom
 // `(mark & ~mask) ^ (value & mask)` via a single Bitwise: reading into r1
@@ -2384,6 +2934,8 @@ func encodeSetElementKey(st firewall.SetType, value string) ([]byte, error) {
 		return parseMAC(value)
 	case firewall.SetTypeIfname:
 		return ifnameBytes(value), nil
+	case firewall.SetTypeIPv4Pair, firewall.SetTypeIPv6Pair:
+		return nil, fmt.Errorf("pair set type %s does not use scalar element key encoding", st)
 	default:
 		panic("BUG: unknown validated firewall set type")
 	}
@@ -2429,6 +2981,8 @@ func decodeSetElementKey(st firewall.SetType, key []byte) string {
 			i++
 		}
 		return string(key[:i])
+	case firewall.SetTypeIPv4Pair, firewall.SetTypeIPv6Pair:
+		// Concatenated pair keys are decoded by pair readback; retain hex fallback here.
 	default:
 		// Kernel set types are open; unknown types retain the hex fallback.
 	}

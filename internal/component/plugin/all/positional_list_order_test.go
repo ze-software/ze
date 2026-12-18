@@ -139,15 +139,27 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"characters",
 	},
 	"policy/address-group": {
-		slots: "cidr invert country dns dynamic refresh-interval retry-interval ttl-floor last:url -> " +
-			"cidr invert country dns refresh-interval retry-interval ttl-floor url last:dynamic",
-		reason: "The firewall augment appends the presence container dynamic after the " +
+		slots: "cidr invert country dns dynamic external refresh-interval retry-interval ttl-floor last:url -> " +
+			"cidr invert country dns refresh-interval retry-interval ttl-floor url dynamic last:external",
+		reason: "The firewall augment appends the presence containers dynamic and external after the " +
 			"address-group augment leaves (country, dns, refresh-interval, " +
-			"retry-interval, ttl-floor, url), where name order placed dynamic between " +
+			"retry-interval, ttl-floor, url), where name order placed dynamic and external between " +
 			"dns and refresh-interval. Refused: an address-group accepts at most one " +
-			"source (cidr, country, dns, url, or dynamic), so any positional line " +
+			"source (cidr, country, dns, url, dynamic, or external), so any positional line " +
 			"populating multiple source slots is refused at verify; no repository " +
 			"config writes a positional one-line policy address-group",
+	},
+	"routing-table/static/route": {
+		slots: "description metric distance tag blackhole last:reject -> description metric distance tag",
+		reason: "augment \"/rt:routing-table\" uses static-routes and appends case local " +
+			"(a non-presence container) to choice action after reject. Under the old " +
+			"name-sorted rule blackhole took the fifth value, next ended the slots, " +
+			"and reject stood last; under definition order next comes fifth and ends " +
+			"the slots after tag, while local replaces reject as the last child " +
+			"without taking a scalar value. Refused: an old line's fifth value or " +
+			"bracketed last value now lands on next or local, neither of which holds " +
+			"a scalar value; a line of four values or fewer reads the same, and no " +
+			"repository config writes a positional one-line routing-table static route",
 	},
 	"static/table/route": {
 		slots: "description metric distance tag blackhole last:reject -> description metric distance tag last:reject",

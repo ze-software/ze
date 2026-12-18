@@ -25,7 +25,7 @@ func init() {
 	if err != nil {
 		panic("BUG: policy: fixture source registration failed: " + err.Error())
 	}
-	err = policygroup.RegisterPacketSetSource("fixture-dyn", func(name string, group map[string]any) (policygroup.PacketSetSpec, error) {
+	err = policygroup.RegisterPacketSetSource("fixture-dyn", func(_, name string, group map[string]any) (policygroup.PacketSetSpec, error) {
 		cfg, ok := group["fixture-dyn"].(map[string]any)
 		if !ok {
 			return policygroup.PacketSetSpec{}, errors.New("fixture-dyn requires map")

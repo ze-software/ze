@@ -15,20 +15,24 @@ import (
 
 const packetSetTag = "packet-set"
 
-// PacketSetSpec describes a kernel-resident packet-learned address group
-// (such as a dynamic address group).
+// PacketSetSpec describes a kernel-resident address-group or address-pair-group
+// source (such as a packet-learned dynamic set or an externally populated set).
 type PacketSetSpec struct {
-	Name    string
-	Source  string
-	Family  string // "ipv4" or "ipv6"
-	Size    uint32
-	Timeout uint32 // seconds
+	Name     string
+	Source   string
+	Family   string // "ipv4" or "ipv6"
+	Size     uint32
+	Timeout  uint32 // seconds (0 = unset)
+	Interval bool   // true when set uses interval matching (external default true)
+	External bool   // true for externally managed sets (not packet-learned via add-to-group)
 }
 
 // PacketSetParser validates and parses a registered packet-set source node
-// inside a policy address-group definition into a PacketSetSpec. It MUST be
-// safe for concurrent use and leave group unchanged.
-type PacketSetParser func(name string, group map[string]any) (PacketSetSpec, error)
+// inside a policy address-group or address-pair-group definition into a
+// PacketSetSpec. kind is KindAddress or KindAddressPair so diagnostics name
+// the exact policy group kind. It MUST be safe for concurrent use and leave
+// group unchanged.
+type PacketSetParser func(kind, name string, group map[string]any) (PacketSetSpec, error)
 
 // PacketSetResolution holds the typed resolution of an address list for
 // consumers capable of matching kernel packet-learned sets alongside ordinary
@@ -212,11 +216,12 @@ func DynamicInvertError(name, sourceNode string) error {
 }
 
 // PacketSetUnsupportedError builds the operator refusal when a prefixes-only
-// reader encounters a packet-set (dynamic) address group.
+// reader encounters a packet-set (dynamic or external) address group.
 func PacketSetUnsupportedError(leaf, name, sourceNode string) error {
 	var tb textbuf.Buffer
 	problem := tb.Str(leaf).Str(" names @").Str(name).Str(" with packet-set source ").Str(sourceNode).String()
-	why := tb.Reset().Str("Address group ").Str(name).Str(" learns addresses dynamically in the firewall packet path and has no static or stored prefix list for ").Str(leaf).Byte('.').String()
+	why := tb.Reset().Str("Address group ").Str(name).Str(" lives only in a kernel firewall set (").Str(sourceNode).
+		Str(") and has no static or stored prefix list for ").Str(leaf).Byte('.').String()
 	fix := tb.Reset().Str("use a literal prefix or a cidr, dns, url, or country address group, or delete ").Str(leaf).Str(" @").Str(name).String()
 	return opererr.New(problem, why, fix)
 }

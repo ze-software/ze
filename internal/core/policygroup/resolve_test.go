@@ -160,7 +160,7 @@ func init() {
 	}
 }
 
-func fixturePacketSetParser(name string, group map[string]any) (PacketSetSpec, error) {
+func fixturePacketSetParser(_, name string, group map[string]any) (PacketSetSpec, error) {
 	cfg, ok := group["fixture-dyn"].(map[string]any)
 	if !ok {
 		return PacketSetSpec{}, errors.New("fixture-dyn requires a config map")

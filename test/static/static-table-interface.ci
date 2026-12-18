@@ -33,9 +33,12 @@ interface {
     backend kernel
 }
 
-routing-table {
-    table lns {
-        id 100
+routing-table lns {
+    id 100
+    static {
+        route 0.0.0.0/0 {
+            next { interface tun100 { } }
+        }
     }
 }
 
@@ -46,11 +49,6 @@ static {
         }
         route 0.0.0.0/0 {
             next { hop 10.0.0.1 { } }
-        }
-    }
-    table lns {
-        route 0.0.0.0/0 {
-            next { interface tun100 { } }
         }
     }
 }

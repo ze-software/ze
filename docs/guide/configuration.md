@@ -282,7 +282,7 @@ policy {
 ```
 
 Each populated group carries at most one source (`cidr`, `url`, `dns`,
-`country`, or `dynamic`). To combine sources, name multiple groups in the
+`country`, `dynamic`, or `external`). To combine sources, name multiple groups in the
 consumer leaf. `country` accepts only assigned uppercase ISO 3166-1 alpha-2
 country codes (for example `NL`, `BE`, `US`, and `GB`) and refuses `EU`, `AP`,
 and `UK`. It matches RIR registration records rather than physical device
@@ -291,10 +291,10 @@ without a commit (see
 [Sourced Address Groups](firewall.md#sourced-address-groups-url-dns-and-country)).
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
 
-Consumers that read members only from the commit refuse sourced and `dynamic`
-groups at commit and in `ze config validate`, naming the group, leaf, reason,
-and fix. Those consumers include policy routes, service source access lists,
-WireGuard `allowed-ips`, BGP prefix lists, and route policy.
+Consumers that read members only from the commit refuse sourced, `dynamic`, and
+`external` groups at commit and in `ze config validate`, naming the group, leaf,
+reason, and fix. Those consumers include policy routes, service source access
+lists, WireGuard `allowed-ips`, BGP prefix lists, and route policy.
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
 An address group can also declare a packet-learned `dynamic` source for
@@ -356,6 +356,59 @@ and does not persist across reboot or daemon shutdown (see
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
 <!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, validateDynamicSingleTable -->
 <!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet -->
+
+On the Linux `kernel` firewall backend, `address-group` and
+`address-pair-group` also accept an `external` container for kernel sets
+populated out-of-band over netlink, and `policy address-pair-group` defines
+correlated `(source, destination)` host or CIDR prefix pairs referenced from
+firewall `when { source-destination-address @<name>; }` terms:
+
+```text
+policy {
+    address-group bypass-targets {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+        }
+    }
+    address-pair-group intercept-pairs {
+        pair p1 {
+            source 192.0.2.0/24;
+            destination 198.51.100.0/24;
+        }
+        pair p2 {
+            source 2001:db8:1::/48;
+            destination 2001:db8:2::/48;
+        }
+    }
+    address-pair-group ext-pairs {
+        external {
+            family ipv4;
+            interval true;
+            size 65536;
+            timeout 300;
+        }
+    }
+}
+```
+
+In `address-pair-group`, each `pair` entry takes mandatory `source` and
+`destination` addresses or CIDR prefixes of the same IP family (bare hosts
+normalize to `/32` or `/128`; mixed IPv4 and IPv6 in one pair is refused).
+Nested or duplicate pairs — where one pair's `source` and `destination` are both
+contained within another pair in the same `address-pair-group` — are refused at
+verify because Linux kernel concatenated interval sets reject nested pairs.
+Non-empty static pair groups support `invert yes`; empty static pair groups and
+all `external` groups refuse `invert yes`. An `external` container requires
+`family` (`ipv4` or `ipv6`), defaults `interval` to `true`, accepts optional
+`size` and `timeout` (seconds), may be referenced by at most one firewall
+table, and preserves its elements populated over netlink across unrelated reloads
+and rollbacks (see
+[Correlated Address-Pair Groups and External Sets](firewall.md#correlated-address-pair-groups-and-external-sets)).
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-pair-group, typedef address-pair-member -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container external, grouping external-set-leaves, leaf-list source-destination-address -->
+<!-- source: internal/core/policygroup/pair.go -- ParsePairGroup -->
 
 ### Typed policy groups
 
@@ -5983,8 +6036,8 @@ static {
 }
 ```
 
-Named tables require a `routing-table` section mapping names to kernel
-table IDs. Interface-only next-hops (no gateway) are supported for
+Named tables are defined as top-level `routing-table <name> { id <n>; static { ... } }`
+blocks mapping names to kernel table IDs and holding their static routes. Interface-only next-hops (no gateway) are supported for
 point-to-point links. Multiple next-hops create an ECMP multipath route.
 Weight controls traffic distribution (higher = more). BFD failover
 removes a next-hop from the ECMP group on session DOWN and re-adds on UP.

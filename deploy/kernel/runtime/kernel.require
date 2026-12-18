@@ -47,6 +47,12 @@ CONFIG_NFT_REJECT
 CONFIG_NF_FLOW_TABLE
 CONFIG_NF_FLOW_TABLE_INET
 CONFIG_NFT_FLOW_OFFLOAD
+CONFIG_NF_TPROXY_IPV4
+CONFIG_NF_TPROXY_IPV6
+CONFIG_NFT_TPROXY
+CONFIG_NF_SOCKET_IPV4
+CONFIG_NF_SOCKET_IPV6
+CONFIG_NFT_SOCKET
 CONFIG_NF_CONNTRACK_FTP
 CONFIG_NF_CONNTRACK_H323
 CONFIG_NF_CONNTRACK_PPTP
@@ -68,11 +74,12 @@ CONFIG_NF_NAT_SNMP_BASIC
 
 # The list above is derived, not chosen: it is every nft expression the backend
 # emits that still has a Kconfig symbol of its own in 7.x. `expr.Ct`, `expr.NAT`,
-# `expr.Masq`, `expr.Redir`, `expr.Limit`, `expr.Log`, `expr.Reject` and
-# `expr.FlowOffload` all appear in internal/plugins/firewall/nft, and every one of
-# those symbols is tristate, so every one can silently answer =m. The backend
-# also creates flowtable objects (applyFlowtable), which NF_FLOW_TABLE and
-# NF_FLOW_TABLE_INET provide; both are tristate too.
+# `expr.Masq`, `expr.Redir`, `expr.Limit`, `expr.Log`, `expr.Reject`,
+# `expr.FlowOffload`, `expr.TProxy`, and `expr.Socket` all appear in
+# internal/plugins/firewall/nft, and every one of those symbols is tristate, so
+# every one can silently answer =m. The backend also creates flowtable objects
+# (applyFlowtable), which NF_FLOW_TABLE and NF_FLOW_TABLE_INET provide; both are
+# tristate too.
 # It also creates ct helper objects (lowerCtHelper), which NFT_CT provides, and
 # each one names a kernel helper that must be built in, with its NAT companion,
 # or the kernel refuses the object and with it the whole batch.

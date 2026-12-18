@@ -25,14 +25,10 @@ import (
 )
 
 const (
-	testRoutingTableLNS  = `{"routing-table":{"table":{"lns":{"id":"100"}}}}`
-	testStaticNamedOnly  = `{"static":{"table":{"lns":{"route":{"10.10.0.0/24":{"next":{"hop":{"192.0.2.1":{}}}}}}}}}`
-	testStaticMainOnly   = `{"static":{"table":{"default":{"route":{"10.20.0.0/24":{"next":{"hop":{"192.0.2.2":{}}}}}}}}}`
-	testStaticBothTables = `{"static":{"table":{` +
-		`"default":{"route":{"10.20.0.0/24":{"next":{"hop":{"192.0.2.2":{}}}}}},` +
-		`"lns":{"route":{"10.10.0.0/24":{"next":{"hop":{"192.0.2.1":{}}}}}}}}}`
-	testIfaceKernel = `{"interface":{"backend":"kernel"}}`
-	testIfaceVPP    = `{"interface":{"backend":"vpp"}}`
+	testRoutingTableLNS = `{"routing-table":{"lns":{"id":"100","static":{"route":{"10.10.0.0/24":{"next":{"hop":{"192.0.2.1":{}}}}}}}}}`
+	testStaticMainOnly  = `{"static":{"table":{"default":{"route":{"10.20.0.0/24":{"next":{"hop":{"192.0.2.2":{}}}}}}}}}`
+	testIfaceKernel     = `{"interface":{"backend":"kernel"}}`
+	testIfaceVPP        = `{"interface":{"backend":"vpp"}}`
 )
 
 // recordingPlaneBackend captures named-table route writes and closes for one
@@ -72,7 +68,6 @@ func TestStaticBackendFollowsConfiguredDataPlane(t *testing.T) {
 			{
 				name: "explicit kernel",
 				sections: []sdk.ConfigSection{
-					{Root: pluginName, Data: testStaticNamedOnly},
 					{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 					{Root: iface.ConfigRoot, Data: testIfaceKernel},
 				},
@@ -80,7 +75,6 @@ func TestStaticBackendFollowsConfiguredDataPlane(t *testing.T) {
 			{
 				name: "omitted interface uses schema default kernel",
 				sections: []sdk.ConfigSection{
-					{Root: pluginName, Data: testStaticNamedOnly},
 					{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 				},
 			},
@@ -131,7 +125,7 @@ func TestStaticBackendFollowsConfiguredDataPlane(t *testing.T) {
 
 	t.Run("vpp selects vpp backend and failed channel refuses kernel fallback", func(t *testing.T) {
 		sections := []sdk.ConfigSection{
-			{Root: pluginName, Data: testStaticBothTables},
+			{Root: pluginName, Data: testStaticMainOnly},
 			{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 			{Root: iface.ConfigRoot, Data: testIfaceVPP},
 		}
@@ -290,7 +284,7 @@ func TestStaticBackendFollowsConfiguredDataPlane(t *testing.T) {
 
 		// Commit 1: kernel plane with main + named-table route.
 		routes1, plane1, _, err := verifyCandidateStaticWithDataPlane([]sdk.ConfigSection{
-			{Root: pluginName, Data: testStaticBothTables},
+			{Root: pluginName, Data: testStaticMainOnly},
 			{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 			{Root: iface.ConfigRoot, Data: testIfaceKernel},
 		})
@@ -307,7 +301,7 @@ func TestStaticBackendFollowsConfiguredDataPlane(t *testing.T) {
 
 		// Commit 2: switch to vpp plane, then roll back.
 		routes2, plane2, _, err := verifyCandidateStaticWithDataPlane([]sdk.ConfigSection{
-			{Root: pluginName, Data: testStaticBothTables},
+			{Root: pluginName, Data: testStaticMainOnly},
 			{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 			{Root: iface.ConfigRoot, Data: testIfaceVPP},
 		})

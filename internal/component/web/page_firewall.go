@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 
@@ -331,6 +332,8 @@ func matchSummary(matches []firewall.Match) string {
 			parts = append(parts, "daddr "+firewall.DisplayPrefixList(v.Prefixes))
 		case firewall.MatchDestinationLocal:
 			parts = append(parts, "fib daddr type local")
+		case firewall.MatchSocketTransparent:
+			parts = append(parts, "socket-transparent")
 		case firewall.MatchSourcePort:
 			parts = append(parts, "sport "+formatPortRanges(v.Ranges))
 		case firewall.MatchDestinationPort:
@@ -364,7 +367,15 @@ func matchSummary(matches []firewall.Match) string {
 			parts = append(parts, bIcmp6.Reset().Str("icmpv6 type ").Int(int64(v.Type)).String())
 		case firewall.MatchInSet:
 			var bSet textbuf.Buffer
-			parts = append(parts, bSet.Str("in set ").Str(v.SetName).String())
+			if v.MatchField == firewall.SetFieldSrcDstAddr {
+				bSet.Str("src-dst ")
+			}
+			if v.Invert {
+				bSet.Str("not in set ")
+			} else {
+				bSet.Str("in set ")
+			}
+			parts = append(parts, bSet.Str(v.SetName).String())
 		case firewall.MatchTCPFlags:
 			parts = append(parts, fmt.Sprintf("tcp flags 0x%x/0x%x", v.Flags, v.Mask))
 		case firewall.MatchHopLimit:
@@ -447,6 +458,14 @@ func actionSummary(actions []firewall.Action) string {
 		case firewall.Redirect:
 			var bRedir textbuf.Buffer
 			parts = append(parts, bRedir.Reset().Str("redirect :").Int(int64(v.Port)).String())
+		case firewall.TProxy:
+			var bTProxy textbuf.Buffer
+			bTProxy.Str("tproxy to ")
+			if v.Address.IsValid() {
+				parts = append(parts, bTProxy.Str(netip.AddrPortFrom(v.Address, v.Port).String()).String())
+			} else {
+				parts = append(parts, bTProxy.Byte(':').Uint16(v.Port).String())
+			}
 		case firewall.Notrack:
 			parts = append(parts, "notrack")
 		case firewall.FlowOffload:
@@ -612,7 +631,7 @@ func collectSets(filterTable string) []setEntry {
 				Name:         s.Name,
 				Type:         s.Type.String(),
 				Flags:        setFlagsStr(s.Flags),
-				ElementCount: len(s.Elements),
+				ElementCount: len(s.Elements) + len(s.PairElements),
 			})
 		}
 	}
@@ -633,6 +652,9 @@ func setFlagsStr(f firewall.SetFlags) string {
 	}
 	if f&firewall.SetFlagDynamic != 0 {
 		parts = append(parts, "dynamic")
+	}
+	if f&firewall.SetFlagExternal != 0 {
+		parts = append(parts, "external")
 	}
 	if len(parts) == 0 {
 		return "-"

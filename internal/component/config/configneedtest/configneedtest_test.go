@@ -76,4 +76,14 @@ func TestPathFaultRefusesEveryPathANeedCannotHoldOn(t *testing.T) {
 			}
 		})
 	}
+
+	// AnyValue needs (allowContainer=true) accept a present container at the
+	// end of the path (such as routing-table * static) while still rejecting a
+	// list or a literal-value need targeting a container.
+	if fault := pathFault(schema, []string{"traffic", "control", "interface", registry.AnyEntry, "queue"}, true); fault != nil {
+		t.Errorf("AnyValue container path was refused: %v", fault)
+	}
+	if fault := pathFault(schema, []string{"traffic", "control", "interface"}, true); fault == nil {
+		t.Error("AnyValue path ending at a list was accepted, want refusal")
+	}
 }

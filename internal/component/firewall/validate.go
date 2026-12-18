@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // ifaceNameMaxLen mirrors the kernel's IFNAMSIZ-1 byte cap on interface
@@ -28,6 +31,9 @@ func ValidateTables(tables []Table) error {
 
 func validateTables(tables []Table, nftNATPlacement bool) error {
 	if err := validateDynamicSingleTable(tables); err != nil {
+		return err
+	}
+	if err := validateExternalSingleTable(tables); err != nil {
 		return err
 	}
 	for i := range tables {
@@ -134,7 +140,7 @@ func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, set
 			tbl.OperatorName(), ch.Name, term.Name)
 	}
 	for _, m := range term.Matches {
-		if err := validateMatch(tbl, ch, term, m, sets); err != nil {
+		if err := validateMatch(tbl, ch, term, m, sets, setDefs); err != nil {
 			return err
 		}
 	}
@@ -146,7 +152,7 @@ func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, set
 	return nil
 }
 
-func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]SetType) error {
+func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]SetType, setDefs map[string]Set) error {
 	// An arp table hands a rule the ARP header where the other families hand
 	// it the IP header, and the nftables lowering of these matches reads fixed IP
 	// offsets (lowerAddrMatch, internal/plugins/firewall/nft/lower_linux.go).
@@ -173,6 +179,26 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 					tbl.OperatorName(), ch.Name, term.Name, v.SetName)
 			}
 			setType = v.ProvidedType
+		} else if v.Invert {
+			setDef := setDefs[v.SetName]
+			if setDef.Flags&SetFlagExternal != 0 {
+				var tb textbuf.Buffer
+				return opererr.New(
+					tb.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+						Str(": cannot invert match against external set ").Quoted(v.SetName).String(),
+					"An external set starts empty in the kernel; Linux NFT_LOOKUP_F_INV matches every packet when a set is empty.",
+					tb.Reset().Str("remove invert from the group backing set ").Str(v.SetName).String(),
+				)
+			}
+			if setDef.Flags&SetFlagDynamic != 0 {
+				var tb textbuf.Buffer
+				return opererr.New(
+					tb.Str("table ").Quoted(tbl.OperatorName()).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).
+						Str(": cannot invert match against dynamic set ").Quoted(v.SetName).String(),
+					"A dynamic set starts empty in the kernel; Linux NFT_LOOKUP_F_INV matches every packet when a set is empty.",
+					tb.Reset().Str("remove invert from the group backing set ").Str(v.SetName).String(),
+				)
+			}
 		}
 		if err := validateSetFieldMatch(tbl, ch, term, v, setType); err != nil {
 			return err
@@ -199,6 +225,10 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 		if tbl.Family != FamilyIP && tbl.Family != FamilyIP6 {
 			return fmt.Errorf("table %q chain %q term %q: destination-local is valid only in family ip or ip6, got %s",
 				tbl.OperatorName(), ch.Name, term.Name, tbl.Family)
+		}
+	case MatchSocketTransparent:
+		if err := validateSocketTransparent(tbl, ch, term); err != nil {
+			return err
 		}
 	case MatchICMPType:
 		// ICMPv4 type numbers only apply to IPv4. An `inet` table is
@@ -405,6 +435,8 @@ func setMatchLeaf(m MatchInSet) string {
 		return "input-interface set"
 	case SetFieldOutputIface:
 		return "output-interface set"
+	case SetFieldSrcDstAddr:
+		return "source-destination-address set"
 	}
 	return "set"
 }
@@ -423,6 +455,12 @@ func validateSetFieldMatch(tbl *Table, ch *Chain, term *Term, m MatchInSet, setT
 	case SetFieldSourceAddr, SetFieldDestAddr:
 		if setType != SetTypeIPv4 && setType != SetTypeIPv6 {
 			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ipv4/ipv6 set, set type is %s",
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
+		}
+		return validateSetFamilyCompat(tbl, ch, term, m, setType)
+	case SetFieldSrcDstAddr:
+		if setType != SetTypeIPv4Pair && setType != SetTypeIPv6Pair {
+			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ipv4/ipv6 address-pair set, set type is %s",
 				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return validateSetFamilyCompat(tbl, ch, term, m, setType)
@@ -464,14 +502,22 @@ func validateSetFamilyCompat(tbl *Table, ch *Chain, term *Term, m MatchInSet, se
 		return nil
 	case FamilyIP:
 		if setType == SetTypeIPv6 {
-			return fmt.Errorf("table %q chain %q term %q: match against %q (ipv6_addr set) is invalid in family ip (use family ip6 or inet)",
-				tbl.OperatorName(), ch.Name, term.Name, m.SetName)
+			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip (use family ip6 or inet)",
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
+		}
+		if setType == SetTypeIPv6Pair {
+			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip (use family ip6 or inet)",
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return nil
 	case FamilyIP6:
 		if setType == SetTypeIPv4 {
-			return fmt.Errorf("table %q chain %q term %q: match against %q (ipv4_addr set) is invalid in family ip6 (use family ip or inet)",
-				tbl.OperatorName(), ch.Name, term.Name, m.SetName)
+			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip6 (use family ip or inet)",
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
+		}
+		if setType == SetTypeIPv4Pair {
+			return fmt.Errorf("table %q chain %q term %q: match against %q (%s set) is invalid in family ip6 (use family ip or inet)",
+				tbl.OperatorName(), ch.Name, term.Name, m.SetName, setType)
 		}
 		return nil
 	case familyUnknown, FamilyARP, FamilyBridge, FamilyNetdev:
@@ -528,6 +574,8 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 		if nftNATPlacement {
 			return validateNftNATAction(tbl, ch, term, a)
 		}
+	case TProxy:
+		return validateTProxy(tbl, ch, term, v)
 	case Jump:
 		if !chains[v.Target] {
 			return fmt.Errorf("table %q chain %q term %q: jump target chain %q not defined in table",
@@ -577,6 +625,250 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[stri
 		return validateClampTCPMSSToPMTU(tbl, ch, term)
 	case AddToGroup:
 		return validateAddToGroupAction(tbl, ch, term, v, setDefs)
+	}
+	return nil
+}
+
+// isIPTableFamily reports whether f carries IP packets (ip, ip6, or inet).
+func isIPTableFamily(f TableFamily) bool {
+	switch f {
+	case FamilyIP, FamilyIP6, FamilyInet:
+		return true
+	case familyUnknown, FamilyARP, FamilyBridge, FamilyNetdev:
+		return false
+	}
+	return false
+}
+
+// validateSocketTransparent enforces Linux nf_tables nft_socket_init and
+// nft_socket_validate constraints at verify time: IP/IPv6/inet table family
+// and placement only on prerouting, input, or output hooks (including regular
+// chains reachable from base chains via jump or goto).
+func validateSocketTransparent(tbl *Table, ch *Chain, term *Term) error {
+	var tb textbuf.Buffer
+	table := tbl.OperatorName()
+	problem := tb.Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).Str(" cannot use socket-transparent").String()
+
+	if !isIPTableFamily(tbl.Family) {
+		return opererr.New(
+			problem,
+			tb.Reset().Str("socket-transparent is valid only in family ip, ip6, or inet, got ").Str(tbl.Family.String()).Byte('.').String(),
+			tb.Reset().Str("move term ").Str(term.Name).Str(" to a table of family ip, ip6, or inet").String(),
+		)
+	}
+	if base := socketTransparentIncompatibleBase(tbl, ch); base != nil {
+		editTerm := tb.Reset().Str("edit firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).String()
+		if ch.IsBase {
+			return opererr.New(
+				problem,
+				tb.Reset().Str("Hook ").Str(base.Hook.String()).
+					Str(" does not support socket-transparent; Linux nf_tables allows socket-transparent only on prerouting, input, or output hooks.").String(),
+				editTerm,
+			)
+		}
+		return opererr.New(
+			problem,
+			tb.Reset().Str("Base chain ").Quoted(base.Name).Str(" at hook ").Str(base.Hook.String()).
+				Str(" reaches chain ").Quoted(ch.Name).
+				Str(" through jump or goto; Linux nf_tables allows socket-transparent only on prerouting, input, or output hooks.").String(),
+			editTerm,
+		)
+	}
+	return nil
+}
+
+// socketTransparentHookAllowed reports whether Linux nft_socket_validate
+// accepts socket expressions at hook h (prerouting, input, or output).
+func socketTransparentHookAllowed(h ChainHook) bool {
+	switch h {
+	case HookPrerouting, HookInput, HookOutput:
+		return true
+	case chainHookUnknown, HookForward, HookPostrouting, HookIngress, HookEgress:
+		return false
+	}
+	return false
+}
+
+// socketTransparentIncompatibleBase returns a base chain reaching ch (or ch
+// itself when ch is a base chain) whose hook Linux nft_socket_validate rejects.
+// A regular chain reached by no base chain is never evaluated and returns nil.
+func socketTransparentIncompatibleBase(tbl *Table, ch *Chain) *Chain {
+	if ch.IsBase {
+		if !socketTransparentHookAllowed(ch.Hook) {
+			return ch
+		}
+		return nil
+	}
+	byName := make(map[string]*Chain, len(tbl.Chains))
+	for i := range tbl.Chains {
+		byName[tbl.Chains[i].Name] = &tbl.Chains[i]
+	}
+	for i := range tbl.Chains {
+		base := &tbl.Chains[i]
+		if !base.IsBase {
+			continue
+		}
+		if socketTransparentHookAllowed(base.Hook) {
+			continue
+		}
+		if chainReaches(byName, base, ch.Name) {
+			return base
+		}
+	}
+	return nil
+}
+
+// validateTProxy enforces every Linux nf_tables tproxy constraint at verify
+// time so invalid placements never fail opaquely at kernel apply:
+// IP/IPv6/inet table family, non-zero port, target address family match,
+// explicit tcp or udp protocol match, no NAT conflict, and prerouting filter
+// chain reachability.
+func validateTProxy(tbl *Table, ch *Chain, term *Term, tp TProxy) error {
+	var tb textbuf.Buffer
+	table := tbl.OperatorName()
+	problem := tb.Str("Firewall table ").Quoted(table).Str(" chain ").Quoted(ch.Name).Str(" term ").Quoted(term.Name).Str(" cannot use tproxy").String()
+	editTerm := tb.Reset().Str("edit firewall table ").Str(table).Str(" chain ").Str(ch.Name).Str(" term ").Str(term.Name).String()
+
+	if !isIPTableFamily(tbl.Family) {
+		return opererr.New(
+			problem,
+			tb.Reset().Str("tproxy is valid only in family ip, ip6, or inet, got ").Str(tbl.Family.String()).Byte('.').String(),
+			editTerm,
+		)
+	}
+	if tp.Port == 0 {
+		return opererr.New(
+			problem,
+			"tproxy requires to-port between 1 and 65535, got 0.",
+			editTerm,
+		)
+	}
+	if tp.Address.IsValid() {
+		if tp.Address.Zone() != "" {
+			return opererr.New(
+				problem,
+				"tproxy to-address cannot include an IPv6 zone identifier.",
+				editTerm,
+			)
+		}
+		if tp.Address.Is4In6() {
+			return opererr.New(
+				problem,
+				"tproxy to-address must be a native IPv4 or IPv6 address, not IPv4-mapped IPv6.",
+				editTerm,
+			)
+		}
+		if tbl.Family == FamilyIP {
+			if !tp.Address.Is4() {
+				return opererr.New(
+					problem,
+					tb.Reset().Str("tproxy to-address ").Addr(tp.Address).Str(" is IPv6, which does not match table family ip.").String(),
+					editTerm,
+				)
+			}
+		}
+		if tbl.Family == FamilyIP6 {
+			if !tp.Address.Is6() {
+				return opererr.New(
+					problem,
+					tb.Reset().Str("tproxy to-address ").Addr(tp.Address).Str(" is IPv4, which does not match table family ip6.").String(),
+					editTerm,
+				)
+			}
+		}
+	}
+
+	hasProto := false
+	for _, m := range term.Matches {
+		mp, ok := m.(MatchProtocol)
+		if !ok {
+			continue
+		}
+		if mp.Protocol != traceProtoTCP {
+			if mp.Protocol != traceProtoUDP {
+				return opererr.New(
+					problem,
+					tb.Reset().Str("tproxy requires protocol tcp or udp, got ").Str(mp.Protocol).Byte('.').String(),
+					editTerm,
+				)
+			}
+		}
+		hasProto = true
+	}
+	if !hasProto {
+		return opererr.New(
+			problem,
+			"tproxy requires an explicit protocol match (tcp or udp) in the same term.",
+			editTerm,
+		)
+	}
+
+	for _, other := range term.Actions {
+		if natName := tproxyConflictingNATName(other); natName != "" {
+			return opererr.New(
+				problem,
+				tb.Reset().Str("tproxy cannot be combined with ").Str(natName).Str(" in the same term.").String(),
+				editTerm,
+			)
+		}
+	}
+
+	if base := tproxyIncompatibleBase(tbl, ch); base != nil {
+		return opererr.New(
+			problem,
+			tb.Reset().Str("Base chain ").Quoted(base.Name).Str(" has type ").Str(base.Type.String()).
+				Str(" at hook ").Str(base.Hook.String()).
+				Str(". Place tproxy where every reaching base chain has type filter and hook prerouting.").String(),
+			editTerm,
+		)
+	}
+	return nil
+}
+
+func tproxyConflictingNATName(a Action) string {
+	switch a.(type) {
+	case DNAT:
+		return "dnat"
+	case SNAT:
+		return "snat"
+	case Masquerade:
+		return "masquerade"
+	case Redirect:
+		return "redirect"
+	}
+	return ""
+}
+
+// tproxyIncompatibleBase returns a base chain reaching ch (or ch itself when
+// ch is a base chain) that does not have type filter and hook prerouting.
+// Linux nft_tproxy_validate restricts tproxy to prerouting filter chains.
+func tproxyIncompatibleBase(tbl *Table, ch *Chain) *Chain {
+	if ch.IsBase {
+		if ch.Type != ChainFilter {
+			return ch
+		}
+		if ch.Hook != HookPrerouting {
+			return ch
+		}
+		return nil
+	}
+	byName := make(map[string]*Chain, len(tbl.Chains))
+	for i := range tbl.Chains {
+		byName[tbl.Chains[i].Name] = &tbl.Chains[i]
+	}
+	for i := range tbl.Chains {
+		base := &tbl.Chains[i]
+		if !base.IsBase {
+			continue
+		}
+		if base.Type == ChainFilter {
+			if base.Hook == HookPrerouting {
+				continue
+			}
+		}
+		if chainReaches(byName, base, ch.Name) {
+			return base
+		}
 	}
 	return nil
 }

@@ -17,7 +17,7 @@ func wrap(routeKey, routeJSON string) string {
 
 func TestParseStaticConfig(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"192.168.1.1":{}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestParseStaticConfig(t *testing.T) {
 
 func TestParseStaticConfigMultiNextHop(t *testing.T) {
 	input := wrap("0.0.0.0/0", `{"next":{"hop":{"10.0.0.1":{"weight":3},"10.0.0.2":{"weight":1}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestParseStaticConfigMultiNextHop(t *testing.T) {
 
 func TestParseStaticConfigWeight(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"10.0.0.1":{"weight":100}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestParseStaticConfigWeight(t *testing.T) {
 
 func TestParseStaticConfigBlackhole(t *testing.T) {
 	input := wrap("192.0.2.0/24", `{"blackhole":{}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestParseStaticConfigBlackhole(t *testing.T) {
 
 func TestParseStaticConfigReject(t *testing.T) {
 	input := wrap("198.51.100.0/24", `{"reject":{}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestParseStaticConfigReject(t *testing.T) {
 
 func TestParseStaticConfigIPv6(t *testing.T) {
 	input := wrap("2001:db8::/32", `{"next":{"hop":{"2001:db8::1":{}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestParseStaticConfigIPv6(t *testing.T) {
 
 func TestParseStaticConfigTag(t *testing.T) {
 	input := wrap("172.16.0.0/12", `{"next":{"hop":{"10.0.0.1":{}}},"tag":100}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestParseStaticConfigTag(t *testing.T) {
 
 func TestParseStaticConfigDescription(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"10.0.0.1":{}}},"description":"test route"}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestParseStaticConfigDescription(t *testing.T) {
 
 func TestParseStaticConfigEmpty(t *testing.T) {
 	input := `{"static":{}}`
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestParseStaticConfigEmpty(t *testing.T) {
 
 func TestParseStaticConfigInvalidPrefix(t *testing.T) {
 	input := wrap("not-a-prefix", `{"next":{"hop":{"10.0.0.1":{}}}}`)
-	_, err := parseStaticConfig(input, defReg())
+	_, err := parseStaticConfig(input)
 	if err == nil {
 		t.Fatal("expected error for invalid prefix")
 	}
@@ -153,7 +153,7 @@ func TestParseStaticConfigInvalidPrefix(t *testing.T) {
 
 func TestParseStaticConfigBFDProfile(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"10.0.0.1":{"bfd-profile":"wan-fast"}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestParseStaticConfigBFDProfile(t *testing.T) {
 
 func TestParseStaticConfigInterface(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"fe80::1":{"interface":"eth0"}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestParseStaticConfigInterface(t *testing.T) {
 
 func TestParseStaticConfigMetric(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"10.0.0.1":{}}},"metric":200}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestParseStaticConfigMetric(t *testing.T) {
 // and weight silently fell back to zero.
 func TestParseConfig_StringValuedDelivery(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{"next":{"hop":{"10.0.0.1":{"weight":"100"}}},"metric":"200","tag":"300"}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,14 +215,14 @@ func TestParseConfig_StringValuedDelivery(t *testing.T) {
 
 func TestParseStaticConfigNoAction(t *testing.T) {
 	input := wrap("10.0.0.0/8", `{}`)
-	_, err := parseStaticConfig(input, defReg())
+	_, err := parseStaticConfig(input)
 	if err == nil {
 		t.Fatal("expected error for route with no action")
 	}
 }
 
 func TestParseStaticConfigMalformedJSON(t *testing.T) {
-	_, err := parseStaticConfig("{broken", defReg())
+	_, err := parseStaticConfig("{broken")
 	if err == nil {
 		t.Fatal("expected error for malformed JSON")
 	}
@@ -230,7 +230,7 @@ func TestParseStaticConfigMalformedJSON(t *testing.T) {
 
 func TestParseStaticConfigPrefixCanonicalized(t *testing.T) {
 	input := wrap("10.1.2.3/8", `{"next":{"hop":{"10.0.0.1":{}}}}`)
-	routes, err := parseStaticConfig(input, defReg())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestValidateRouteMetricRejectsUnencodable(t *testing.T) {
 func TestParseRouteMetricBoundMatchesBuild(t *testing.T) {
 	for _, metric := range []uint64{200, math.MaxInt32, math.MaxInt32 + 1, math.MaxUint32} {
 		input := wrap("10.0.0.0/8", `{"next":{"hop":{"10.0.0.1":{}}},"metric":`+strconv.FormatUint(metric, 10)+`}`)
-		_, err := parseStaticConfig(input, defReg())
+		_, err := parseStaticConfig(input)
 		fits := metric <= uint64(math.MaxInt)
 		if fits != (err == nil) {
 			t.Errorf("metric %d: fits in int = %v, accepted = %v (err=%v)", metric, fits, err == nil, err)

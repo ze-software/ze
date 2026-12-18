@@ -96,3 +96,19 @@ func TestSortedNextHopsInterfaceTiebreak(t *testing.T) {
 		t.Errorf("sorted[1].Interface = %q, want pppoe1", sorted[1].Interface)
 	}
 }
+
+// VALIDATES: routesEqual compares LocalInterface for actionLocal routes so
+// editing `local { interface ... }` triggers reconciliation on reload.
+// PREVENTS: a reload changing a local route's interface being short-circuited
+// as unchanged.
+func TestRoutesEqualLocalInterfaceChange(t *testing.T) {
+	a := staticRoute{Prefix: pfx("0.0.0.0/0"), Table: 100, Action: actionLocal, LocalInterface: "lo"}
+	b := staticRoute{Prefix: pfx("0.0.0.0/0"), Table: 100, Action: actionLocal, LocalInterface: "lo"}
+	if !routesEqual(a, b) {
+		t.Error("identical local routes should be equal")
+	}
+	b.LocalInterface = "dum0"
+	if routesEqual(a, b) {
+		t.Error("local routes with different LocalInterface must not be equal")
+	}
+}

@@ -90,6 +90,8 @@
 # The clear-barrier command reads the generation counter of a cleared address group, not an AS number.
 1 internal/component/firewall/applied_destinations.go
 6 internal/component/firewall/config.go
+# parseExternalOptionalUint32 reads external set size and timeout seconds, not AS numbers.
+1 internal/component/firewall/pair_external_group.go
 7 internal/component/iface/config.go
 2 internal/component/iface/config_ra.go
 1 internal/component/ike/cmd/show_dataplane.go
@@ -156,6 +158,8 @@
 1 internal/plugins/irr/config.go
 1 internal/plugins/ospf/config.go
 2 internal/plugins/policyroute/config.go
+# parseUint32Literal reads 32-bit fwmark and mark-mask literals for routing-rule, not AS numbers.
+1 internal/plugins/routingtable/rule.go
 # resolveUserUID parses the Unix numeric UID from user.Lookup for chown, not an AS number.
 1 internal/plugins/systemd/main.go
 1 internal/plugins/trafficusage/config.go

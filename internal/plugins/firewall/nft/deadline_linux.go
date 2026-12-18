@@ -142,9 +142,10 @@ func batchBufferSpecFor(extraOps int, desired []firewall.Table) batchBufferSpec 
 		ops++ // AddTable
 		ops += len(tbl.Sets) + len(tbl.Flowtables) + len(tbl.CtHelpers) + len(tbl.Chains)
 		for j := range tbl.Sets {
-			if len(tbl.Sets[j].Elements) > 0 {
+			count := len(tbl.Sets[j].Elements) + len(tbl.Sets[j].PairElements)
+			if count > 0 {
 				ops++ // AddSet NEWSETELEM message
-				elems += len(tbl.Sets[j].Elements)
+				elems += count
 			}
 		}
 		for j := range tbl.Chains {

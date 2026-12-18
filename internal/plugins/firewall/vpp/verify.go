@@ -56,7 +56,24 @@ func Verify(desired []firewall.Table) error {
 
 func verifyTable(tbl *firewall.Table) error {
 	var errs []error
-	if len(tbl.Sets) > 0 {
+	hasPlainSet := false
+	for i := range tbl.Sets {
+		s := &tbl.Sets[i]
+		if s.Flags&firewall.SetFlagExternal != 0 {
+			errs = append(errs, fmt.Errorf("table %q: external set %q not supported by backend vpp (VPP ACL has no sets populated over netlink); use firewall backend kernel", tbl.OperatorName(), s.Name))
+			continue
+		}
+		if s.Type == firewall.SetTypeIPv4Pair {
+			errs = append(errs, fmt.Errorf("table %q: address-pair set %q (%s) not supported by backend vpp (VPP ACL has no concatenated pair sets); use firewall backend kernel", tbl.OperatorName(), s.Name, s.Type))
+			continue
+		}
+		if s.Type == firewall.SetTypeIPv6Pair {
+			errs = append(errs, fmt.Errorf("table %q: address-pair set %q (%s) not supported by backend vpp (VPP ACL has no concatenated pair sets); use firewall backend kernel", tbl.OperatorName(), s.Name, s.Type))
+			continue
+		}
+		hasPlainSet = true
+	}
+	if hasPlainSet {
 		errs = append(errs, fmt.Errorf("table %q: named sets not supported by backend vpp (VPP ACL plugin has no set equivalent)", tbl.OperatorName()))
 	}
 	if len(tbl.Flowtables) > 0 {
@@ -356,6 +373,8 @@ func verifyMatch(prefix string, m firewall.Match) error {
 		return fmt.Errorf("%s: link-layer unicast match not supported by backend vpp (VPP ACL has no host packet-type metadata); use backend kernel", prefix)
 	case firewall.MatchDestinationLocal:
 		return fmt.Errorf("%s: destination-local match not supported by backend vpp (VPP ACL matches a fixed prefix and has no lookup of the router's own addresses); use backend kernel, or name the router's addresses with destination-address", prefix)
+	case firewall.MatchSocketTransparent:
+		return fmt.Errorf("%s: socket-transparent match not supported by backend vpp (VPP ACL has no Linux IP_TRANSPARENT socket lookup); use backend kernel", prefix)
 	case firewall.MatchIPsecTransform:
 		return fmt.Errorf("%s: IPsec transform match not supported by backend vpp (VPP ACL has no route or XFRM metadata); use backend kernel", prefix)
 	case firewall.MatchOutputInterface:
@@ -369,6 +388,9 @@ func verifyMatch(prefix string, m firewall.Match) error {
 	case firewall.MatchHopLimit:
 		return fmt.Errorf("%s: hop-limit match not supported by backend vpp (VPP ACL has no IPv6 hop-limit match); use backend kernel", prefix)
 	case firewall.MatchInSet:
+		if v.MatchField == firewall.SetFieldSrcDstAddr {
+			return fmt.Errorf("%s: source-destination-address set match %q not supported by backend vpp (VPP ACL has no concatenated pair set equivalent); use backend kernel", prefix, v.SetName)
+		}
 		return fmt.Errorf("%s: set match %q not supported by backend vpp (VPP ACL has no set equivalent)", prefix, v.SetName)
 	}
 	return fmt.Errorf("%s: match type %T not recognized by backend vpp", prefix, m)
@@ -396,6 +418,8 @@ func verifyAction(prefix string, a firewall.Action) error {
 		return fmt.Errorf("%s: masquerade action requires a NAT chain (type nat), not a filter chain", prefix)
 	case firewall.Redirect:
 		return fmt.Errorf("%s: redirect action not supported by backend vpp", prefix)
+	case firewall.TProxy:
+		return fmt.Errorf("%s: tproxy action not supported by backend vpp (VPP ACL has no Linux IP_TRANSPARENT socket delivery); use backend kernel", prefix)
 	case firewall.Notrack:
 		return fmt.Errorf("%s: notrack action not supported by backend vpp", prefix)
 	case firewall.SetCtHelper:

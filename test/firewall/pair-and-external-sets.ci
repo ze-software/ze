@@ -1,0 +1,421 @@
+# Test: End-to-end YANG validation, live daemon commit and kernel nftables
+#       programming, `show firewall group`, `show firewall ruleset`, zero-drift
+#       `show system drift`, live unrelated config reload, doctor code lookup,
+#       and offline `ze config validate` refusals for `policy address-pair-group`,
+#       `when { source-destination-address ... }`, and `external` policy groups.
+# Question: Across the live `ze` binary, YANG schema, config validator, kernel
+#           nftables backend, and SSH CLI:
+#           1. Does `ze config validate` refuse `external` with `invert yes`,
+#              empty static `address-pair-group` with `invert yes`, `external`
+#              referenced by two firewall tables, mixed IPv4/IPv6 inside one
+#              `pair`, nested or duplicate pairs in one `address-pair-group`,
+#              `external` referenced by a service ACL (`allow-from`), and
+#              `source-destination-address` / `external` under `backend vpp`?
+#           2. Does a live `ze` daemon start and program an `inet` filter table
+#              carrying a dual-stack `address-pair-group`, an `external` unary
+#              `address-group`, and an `external` `address-pair-group`, exposing
+#              `pg2v4_`, `pg2v6_`, and `pg4_` kernel set names via
+#              `show firewall group` and clean zero drift via `show system drift`?
+#           3. Does an unrelated live firewall commit/reload succeed cleanly and
+#              keep `show system drift` clean?
+# Why a unit test cannot decide it: unit tests exercise parser, validator, and
+# lowering functions in isolation, whereas only the live `ze` binary and daemon
+# prove YANG augment registration, `ze:backend "kernel"` gating, real Linux
+# PIPAPO and external set programming over netlink, SSH CLI `show firewall group` /
+# `show system drift` RPC dispatch, live session-editor reload, and doctor code
+# registration work together end to end.
+# VALIDATES: spec-tproxy-intercept-3-composite-and-external-sets AC-1, AC-2,
+#            AC-3, AC-4, AC-5.
+# PREVENTS: YANG schema/parser drift, invalid external or pair configs escaping
+#           `ze config validate`, VPP accepting kernel-only pair/external nodes,
+#           `pg2v4_`/`pg2v6_` naming regressions, false drift on PIPAPO or
+#           external sets, or reload failures on tables holding external sets.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+
+stdin=ext-addr-invert:refused=config-plugin-verify:terminator=EOF_EXT_ADDR_INV
+policy {
+	address-group bad-ext-inv {
+		invert yes;
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+}
+EOF_EXT_ADDR_INV
+
+stdin=ext-pair-invert:refused=config-plugin-verify:terminator=EOF_EXT_PAIR_INV
+policy {
+	address-pair-group bad-ext-pair-inv {
+		invert yes;
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+}
+EOF_EXT_PAIR_INV
+
+stdin=empty-pair-invert:refused=config-plugin-verify:terminator=EOF_EMPTY_PAIR_INV
+policy {
+	address-pair-group empty-inv {
+		invert yes;
+	}
+}
+EOF_EMPTY_PAIR_INV
+
+stdin=ext-two-tables:refused=config-plugin-verify:terminator=EOF_EXT_TWO_TABLES
+policy {
+	address-group ext-shared {
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table t1 {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term r1 {
+				when { source-address @ext-shared; }
+				then { accept; }
+			}
+		}
+	}
+	table t2 {
+		family inet;
+		chain forward {
+			type filter;
+			hook forward;
+			priority 0;
+			policy accept;
+			term r2 {
+				when { source-address @ext-shared; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_EXT_TWO_TABLES
+
+stdin=mixed-pair:refused=config-plugin-verify:terminator=EOF_MIXED_PAIR
+policy {
+	address-pair-group bad-mix {
+		pair p1 {
+			source 192.0.2.0/24;
+			destination 2001:db8::/32;
+		}
+	}
+}
+EOF_MIXED_PAIR
+
+stdin=nested-pair:refused=config-plugin-verify:terminator=EOF_NESTED
+policy {
+	address-pair-group bad-nested {
+		pair p-wide {
+			source 10.0.0.0/8;
+			destination 198.51.100.0/24;
+		}
+		pair p-inner {
+			source 10.1.0.0/16;
+			destination 198.51.100.0/24;
+		}
+	}
+}
+EOF_NESTED
+
+stdin=ext-service-acl:refused=config-yang-reference:terminator=EOF_EXT_ACL
+policy {
+	address-group ext-targets {
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+}
+environment {
+	ssh {
+		allow-from [ @ext-targets ];
+	}
+}
+EOF_EXT_ACL
+
+stdin=vpp-pair:refused=config-plugin-verify:terminator=EOF_VPP_PAIR
+interface {
+	backend vpp;
+}
+policy {
+	address-pair-group vpp-pairs {
+		pair p1 {
+			source 192.0.2.0/24;
+			destination 198.51.100.0/24;
+		}
+	}
+}
+firewall {
+	backend vpp;
+	table intercept {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term match-pairs {
+				when {
+					source-destination-address @vpp-pairs;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_PAIR
+
+stdin=vpp-external:refused=config-plugin-verify:terminator=EOF_VPP_EXT
+interface {
+	backend vpp;
+}
+policy {
+	address-group vpp-ext {
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+}
+firewall {
+	backend vpp;
+	table intercept {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term match-ext {
+				when {
+					source-address @vpp-ext;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_EXT
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=pairs.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+policy {
+	address-pair-group intercept-pairs {
+		pair p1 {
+			source 192.0.2.0/24;
+			destination 198.51.100.7;
+		}
+		pair p2 {
+			source 2001:db8:1::/48;
+			destination 2001:db8:2::/48;
+		}
+	}
+	address-group ext-bypass {
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+	address-pair-group ext-pairs {
+		external {
+			family ipv4;
+			interval true;
+			size 1024;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table intercept {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term match-pairs {
+				when {
+					source-destination-address @intercept-pairs;
+				}
+				then {
+					accept;
+				}
+			}
+			term match-ext-addr {
+				when {
+					source-address @ext-bypass;
+				}
+				then {
+					accept;
+				}
+			}
+			term match-ext-pairs {
+				when {
+					source-destination-address @ext-pairs;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=reload-term.script:terminator=EOF_RELOAD
+send set firewall table intercept chain input term extra-note then accept
+send commit now
+wait Session committed:
+kill
+EOF_RELOAD
+
+# Offline refusal checks.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=ext-addr-invert:exit=1
+expect=stdout:contains=NFT_LOOKUP_F_INV
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=ext-pair-invert:exit=1
+expect=stdout:contains=NFT_LOOKUP_F_INV
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=empty-pair-invert:exit=1
+expect=stdout:contains=cannot invert an empty address-pair-group
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=ext-two-tables:exit=1
+expect=stdout:contains=ext-shared
+expect=stdout:contains=t1
+expect=stdout:contains=t2
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=mixed-pair:exit=1
+expect=stdout:contains=mixes IPv4 and IPv6
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=ext-service-acl:exit=1
+expect=stdout:contains=packet-set source external
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=vpp-pair:exit=1
+expect=stdout:contains=source-destination-address
+expect=stdout:contains=not supported by backend vpp
+expect=stdout:contains=use firewall backend kernel
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=vpp-external:exit=1
+expect=stdout:contains=external
+expect=stdout:contains=ze:backend "kernel"
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=nested-pair:exit=1
+expect=stdout:contains=p-wide
+expect=stdout:contains=p-inner
+expect=stdout:contains=delete policy address-pair-group
+
+# Doctor diagnostic codes registered for behavioral firewall-concat-interval.
+cmd=foreground:seq=10:exec=ze show diagnostic doctor-firewall-concat-interval-unavailable:exit=0
+expect=stdout:contains=doctor-firewall-concat-interval-unavailable
+expect=stdout:contains=CONFIG_NF_TABLES
+
+cmd=foreground:seq=11:exec=ze show diagnostic doctor-firewall-concat-interval-unknown:exit=0
+expect=stdout:contains=doctor-firewall-concat-interval-unknown
+
+# Valid config validates offline and boots cleanly.
+cmd=foreground:seq=12:exec=ze config validate pairs.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=13:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=14:name=daemon:exec=ze start pairs.conf:ready=Ze running.
+expect=stderr:contains=firewall config applied
+reject=stderr:pattern=panic
+
+# Inspect groups and kernel set names via show firewall group.
+cmd=foreground:seq=15:exec=ze cli -c "show firewall group | json":exit=0
+expect=stdout:contains=intercept-pairs
+expect=stdout:contains=ext-bypass
+expect=stdout:contains=ext-pairs
+expect=stdout:contains=pg4_ext-bypass
+expect=stdout:contains=pg2v4_ext-pairs
+
+cmd=foreground:seq=16:exec=ze cli -c "show firewall group | limit name intercept-pairs | json":exit=0
+expect=stdout:contains=pg2v4_intercept-pairs
+expect=stdout:contains=pg2v6_intercept-pairs
+expect=stdout:contains=192.0.2.0/24
+expect=stdout:contains=198.51.100.7/32
+expect=stdout:contains=2001:db8:1::/48
+
+cmd=foreground:seq=17:exec=ze cli -c "show firewall group | limit name ext-bypass | json":exit=0
+expect=stdout:contains=pg4_ext-bypass
+expect=stdout:pattern="external":\s*true
+
+cmd=foreground:seq=18:exec=ze cli -c "show firewall group | limit name ext-pairs | json":exit=0
+expect=stdout:contains=pg2v4_ext-pairs
+expect=stdout:pattern="external":\s*true
+
+# Drift is clean before reload.
+cmd=foreground:seq=19:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+# Unrelated live commit/reload succeeds and keeps drift clean.
+cmd=foreground:seq=20:exec=le test fixture plugin/session-editor $PORT3 pairs.conf reload-term.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=21:exec=ze cli -c "show firewall ruleset | limit name intercept | json":exit=0
+expect=stdout:contains=extra-note
+expect=stdout:contains=pg2v4_intercept-pairs
+expect=stdout:contains=pg2v6_intercept-pairs
+expect=stdout:contains=pg4_ext-bypass
+expect=stdout:contains=pg2v4_ext-pairs
+
+cmd=foreground:seq=22:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+cmd=stop:seq=23:name=daemon:signal=term

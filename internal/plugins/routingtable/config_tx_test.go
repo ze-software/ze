@@ -23,10 +23,10 @@ func tableSection(data string) []sdk.ConfigSection {
 func TestConfigTxAppliesReloadedTables(t *testing.T) {
 	t.Cleanup(func() { SetRegistry(nil) })
 	tx := newRoutingTableConfigTx()
-	if err := tx.Configure(tableSection(`{"routing-table":{"table":{"red":{"id":"100"}}}}`)); err != nil {
+	if err := tx.Configure(tableSection(`{"routing-table":{"red":{"id":"100"}}}`)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
-	if err := tx.Verify(tableSection(`{"routing-table":{"table":{"red":{"id":"100"},"blue":{"id":"200"}}}}`)); err != nil {
+	if err := tx.Verify(tableSection(`{"routing-table":{"red":{"id":"100"},"blue":{"id":"200"}}}`)); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	if _, err := GetRegistry().Resolve("blue"); err == nil {
@@ -57,11 +57,11 @@ func TestConfigTxAppliesReloadedTables(t *testing.T) {
 func TestConfigTxRefusedTablesInstallNothing(t *testing.T) {
 	t.Cleanup(func() { SetRegistry(nil) })
 	tx := newRoutingTableConfigTx()
-	if err := tx.Configure(tableSection(`{"routing-table":{"table":{"red":{"id":"100"}}}}`)); err != nil {
+	if err := tx.Configure(tableSection(`{"routing-table":{"red":{"id":"100"}}}`)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
 	installed := GetRegistry()
-	if err := tx.Verify(tableSection(`{"routing-table":{"table":{"red":{"id":"254"}}}}`)); err == nil {
+	if err := tx.Verify(tableSection(`{"routing-table":{"red":{"id":"254"}}}`)); err == nil {
 		t.Fatal("verify accepted the reserved table ID 254")
 	}
 	if err := tx.Apply(); err == nil {

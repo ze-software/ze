@@ -12,7 +12,7 @@
 | Scope gaps | Live sourced-group consumption outside firewall terms is tracked in sibling post-release specs |
 | Level | experimental |
 | Components | internal/core/policygroup, internal/component/policy, internal/plugins/addressgroup, internal/component/resolve/irr, internal/component/config, internal/component/config/yang, internal/component/bgp/blackholecfg, internal/component/bgp/config, internal/component/bgp/plugin, internal/component/bgp/policychain, internal/component/bgp/reactor, internal/component/bgp/plugins/cmd/announce, internal/component/bgp/plugins/filter_community, internal/component/bgp/plugins/filter_prefix, internal/component/bgp/plugins/rib, internal/component/bgp/plugins/rpki, internal/component/firewall, internal/plugins/firewall/nft, internal/component/lg, internal/plugins/copp, internal/plugins/mrt, internal/plugins/policyroute, internal/plugins/container/network, internal/component/iface, internal/plugins/anomaly/shape, internal/plugins/ddos/detect, internal/plugins/geodns, internal/plugins/rsvpte, internal/component/ike/ipsec, internal/component/ike/engine, internal/component/ike/wire |
-| Real-path tests | test/parse/address-group-bare-host.ci, test/parse/address-group-host-bits.ci, test/parse/address-group-nested-refused.ci, test/parse/address-group-none-and-empty.ci, test/parse/address-group-source-not-a-reader.ci, test/parse/address-group-two-sources.ci, test/parse/address-group-url-scheme-refused.ci, test/parse/address-group-zone-refused.ci, test/parse/bgp-address-group-siblings.ci, test/parse/bgp-address-group-startup.ci, test/parse/bgp-host-bits-refused.ci, test/parse/firewall-domain-group-removed.ci, test/parse/firewall-dynamic-group.ci, test/parse/firewall-vpp-sourced-address-group-term-refused-at-commit.ci, test/parse/geoip-invalid.ci, test/parse/lg-next-hop-range-address-group.ci, test/parse/ipsec-certificate-url-allow-group.ci, test/parse/ipsec-selector-empty-group.ci, test/parse/service-host-bits-refused.ci, test/parse/selector-group-limits.ci, test/ui/address-group-source-completion.ci, test/ui/start-leaves-out-bad-address-group.ci, test/plugin/external-address-group-projection.ci, test/plugin/external-address-group-start.ci, test/plugin/external-address-group-commit.ci, test/plugin/external-address-group-query.ci, test/plugin/external-address-group-restore.ci, test/plugin/bgp-dynamic-range-address-group.ci, test/plugin/blackhole-prefixes-address-group.ci, test/plugin/lg-next-hop-range-address-group.ci, test/plugin/mrt-peer-filter-address-group.ci, test/plugin/policy-statement-address-group.ci, test/plugin/prefix-list-address-group.ci, test/plugin/anomaly-allowlist-address-group.ci, test/plugin/ddos-policy-address-group.ci, test/plugin/geodns-source-address-group.ci, test/plugin/rsvpte-reservation-policy-address-group.ci, test/plugin/address-group-clear.ci, test/plugin/address-group-consumer-start.ci, test/plugin/address-group-consumer-reload.ci, test/plugin/address-group-container-destination-view.ci, test/plugin/address-group-dns-update.ci, test/plugin/address-group-restart-keeps-answers.ci, test/plugin/address-group-restart-keeps-members.ci, test/plugin/address-group-show.ci, test/plugin/address-group-unfetched-refused.ci, test/plugin/address-group-url-not-modified.ci, test/plugin/address-group-url-refresh-followed.ci, test/plugin/address-group-url-schemes.ci, test/plugin/address-group-url-update.ci, test/plugin/geoip-refresh.ci, test/reload/bgp-address-group-recovery.ci, test/reload/prefix-list-address-group-edit.ci, test/firewall/copp-trusted-source-address-group.ci, test/firewall/firewall-cli-address-group-show.ci, test/firewall/firewall-dynamic-group.ci, test/firewall/geoip-invert.ci, test/firewall/geoip-source-destination.ci, test/ipsec/certificate-url-group-fetch.ci, test/ipsec/spd-address-group.ci |
+| Real-path tests | test/parse/address-group-bare-host.ci, test/parse/address-group-host-bits.ci, test/parse/address-group-nested-refused.ci, test/parse/address-group-none-and-empty.ci, test/parse/address-group-source-not-a-reader.ci, test/parse/address-group-two-sources.ci, test/parse/address-group-url-scheme-refused.ci, test/parse/address-group-zone-refused.ci, test/parse/bgp-address-group-siblings.ci, test/parse/bgp-address-group-startup.ci, test/parse/bgp-host-bits-refused.ci, test/parse/firewall-domain-group-removed.ci, test/parse/firewall-dynamic-group.ci, test/parse/firewall-vpp-sourced-address-group-term-refused-at-commit.ci, test/parse/geoip-invalid.ci, test/parse/lg-next-hop-range-address-group.ci, test/parse/ipsec-certificate-url-allow-group.ci, test/parse/ipsec-selector-empty-group.ci, test/parse/service-host-bits-refused.ci, test/parse/selector-group-limits.ci, test/ui/address-group-source-completion.ci, test/ui/start-leaves-out-bad-address-group.ci, test/plugin/external-address-group-projection.ci, test/plugin/external-address-group-start.ci, test/plugin/external-address-group-commit.ci, test/plugin/external-address-group-query.ci, test/plugin/external-address-group-restore.ci, test/plugin/bgp-dynamic-range-address-group.ci, test/plugin/blackhole-prefixes-address-group.ci, test/plugin/lg-next-hop-range-address-group.ci, test/plugin/mrt-peer-filter-address-group.ci, test/plugin/policy-statement-address-group.ci, test/plugin/prefix-list-address-group.ci, test/plugin/anomaly-allowlist-address-group.ci, test/plugin/ddos-policy-address-group.ci, test/plugin/geodns-source-address-group.ci, test/plugin/rsvpte-reservation-policy-address-group.ci, test/plugin/address-group-clear.ci, test/plugin/address-group-consumer-start.ci, test/plugin/address-group-consumer-reload.ci, test/plugin/address-group-container-destination-view.ci, test/plugin/address-group-dns-update.ci, test/plugin/address-group-restart-keeps-answers.ci, test/plugin/address-group-restart-keeps-members.ci, test/plugin/address-group-show.ci, test/plugin/address-group-unfetched-refused.ci, test/plugin/address-group-url-not-modified.ci, test/plugin/address-group-url-refresh-followed.ci, test/plugin/address-group-url-schemes.ci, test/plugin/address-group-url-update.ci, test/plugin/geoip-refresh.ci, test/reload/bgp-address-group-recovery.ci, test/reload/prefix-list-address-group-edit.ci, test/firewall/copp-trusted-source-address-group.ci, test/firewall/firewall-cli-address-group-show.ci, test/firewall/firewall-dynamic-group.ci, test/firewall/geoip-invert.ci, test/firewall/geoip-source-destination.ci, test/firewall/pair-and-external-sets.ci, test/ipsec/certificate-url-group-fetch.ci, test/ipsec/spd-address-group.ci |
 | Interop | bgp/address-group-url-nginx, ipsec/responder-address-group-subnets, ipsec/initiator-address-group-subnets |
 | Docs | docs/guide/configuration.md, docs/guide/bgp-policy.md, docs/guide/route-policy.md, docs/guide/firewall.md, docs/guide/command-reference.md, docs/guide/mrt-analysis.md, docs/guide/looking-glass.md, docs/guide/policy-routing.md, docs/guide/anomaly.md, docs/guide/ddos-mitigation.md, docs/guide/rsvp-te.md, docs/guide/ipsec.md, docs/architecture/address-group-owner.md, docs/architecture/config/yang-config-design.md, docs/architecture/core-design.md, docs/architecture/firewall/README.md, docs/architecture/firewall/table-ownership-and-shutdown-flush.md, docs/architecture/web-interface.md, docs/architecture/dns/geodns.md, docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md, docs/architecture/testing/interop.md, docs/plugin-development/schema.md |
 
@@ -21,16 +21,24 @@
 Define named reusable lists once under `policy` and reference them as `@<name>`
 from any leaf or list key carrying the matching typed typedef:
 
-- `policy address-group <name> { cidr [ ... ]; url <http-or-https-url>; dns [ ... ]; country [ ... ]; dynamic { family ipv4\|ipv6; timeout 1..86400; size 1..65536; }; invert yes; }` (`policy:address-member`)
+- `policy address-group <name> { cidr [ ... ]; url <http-or-https-url>; dns [ ... ]; country [ ... ]; dynamic { family ipv4\|ipv6; timeout 1..86400; size 1..65536; }; external { family ipv4\|ipv6; interval true\|false; size <n>; timeout <sec>; }; invert yes; }` (`policy:address-member`)
   defines IPv4 and IPv6 addresses and prefixes. Each populated group carries at
-  most one source (`cidr`, `url`, `dns`, `country`, or `dynamic`). Bare hosts
-  normalize to `/32` or `/128`, explicit `none` matches nobody, and empty groups
-  act as placeholders. `invert yes` complements each family on `cidr`, `url`,
-  `dns`, and `country` groups, and Ze refuses `invert yes` on `dynamic` groups.
+  most one source (`cidr`, `url`, `dns`, `country`, `dynamic`, or `external`).
+  Bare hosts normalize to `/32` or `/128`, explicit `none` matches nobody, and
+  empty groups act as placeholders. `invert yes` complements each family on
+  `cidr`, `url`, `dns`, and `country` groups, and Ze refuses `invert yes` on
+  `dynamic` and `external` groups.
   The `address-group` plugin owns live `url`, `dns`, and `country` sources
   with `system address-group` defaults, `system rir delegation-source` options,
   and chunked `statestore` persistence. It also provides
   `show`/`update`/`clear policy address-group` and Prometheus metrics.
+- `policy address-pair-group <name> { pair <id> { source <addr>; destination <addr>; }; external { family ipv4\|ipv6; interval true\|false; size <n>; timeout <sec>; }; invert yes; }` (`policy:address-pair-member`)
+  defines correlated `(source, destination)` host address or CIDR prefix pairs
+  for firewall `when { source-destination-address @<name>; }` terms on the
+  Linux `kernel` backend, lowered to per-family PIPAPO concatenated interval
+  sets (`pg2v4_<name>` and `pg2v6_<name>`). Mixed IPv4/IPv6 within a single
+  pair is refused, non-empty static pair groups support `invert yes`, and empty
+  static or `external` pair groups refuse `invert yes`.
 - `policy port-group <name> { port [ ... ]; }` (`policy:port-member`) for
   decimal ports and inclusive ranges (`1-65535`).
 - `policy interface-group <name> { interface [ ... ]; }` (`policy:interface-member`)
@@ -55,6 +63,17 @@ membership does not persist across reboot or daemon shutdown, and
 `show firewall group` and `show firewall ruleset` report live occupancy
 (`count`) and remaining `expires`.
 
+Externally populated `external` groups (augmented onto `policy address-group`
+and `policy address-pair-group` by `ze-firewall-conf.yang` with
+`ze:backend "kernel"`) create empty table-scoped kernel sets (`pg4_`, `pg6_`,
+`pg2v4_`, `pg2v6_`) populated out-of-band over netlink. Like `dynamic` groups,
+each `external` group belongs to at most one firewall table, refuses `invert
+yes`, is refused by non-firewall consumers and VPP, survives unrelated firewall
+reloads and restore rollbacks in place (refusing incompatible pre-existing
+out-of-band kernel sets rather than silently wiping them), and exposes live
+elements via `show firewall group` and `show firewall ruleset` without
+triggering drift.
+
 Forwarding consumers — firewall terms (`source-address`, `destination-address`,
 `source-port`, `destination-port`, `input-interface`, `output-interface`),
 policy routes (`source-address`, `destination-address`, `source-port`,
@@ -69,10 +88,10 @@ destination groups. Policy routes, WireGuard `allowed-ips`, service lists,
 BGP, and protocol consumers without `ze:sourced-address-group-reader` refuse
 sourced groups at commit and in `ze config validate`. The firewall and
 policy-routing backends build table-local kernel sets automatically using the
-reserved prefixes `pg4_` (IPv4), `pg6_` (IPv6), `pgp_` (ports), `pgi_`
-(interfaces), and `pgh_` (SHA-256 fallback when the generated name would exceed
-255 bytes), plus `pg4__empty`/`pg6__empty` for address leaves resolving to
-nobody.
+reserved prefixes `pg4_` (IPv4), `pg6_` (IPv6), `pg2v4_` (IPv4 pairs), `pg2v6_`
+(IPv6 pairs), `pgp_` (ports), `pgi_` (interfaces), and `pgh_` (SHA-256 fallback
+when the generated name would exceed 255 bytes), plus `pg4__empty`/`pg6__empty`
+for address leaves resolving to nobody.
 
 BGP, route-policy, MRT, CoPP, and looking-glass consumers read static CIDR
 address groups through the same `policy:address-member` type and commit-only

@@ -97,6 +97,7 @@ func checkFirewallDrift() rpc.DriftCheckOutput {
 			})
 		}
 		compareChainTerms(bare, desiredOpChains, actualOpChains, record)
+		compareTableSets(bare, dt.Sets, at.Sets, record)
 	}
 
 	for _, name := range actualNames {
@@ -168,6 +169,52 @@ func compareChainTerms(tableName string, desiredChains, actualChains []Chain, re
 			})
 		}
 	}
+}
+
+func compareTableSets(tableName string, desiredSets, actualSets []Set, record func(rpc.DriftFinding)) {
+	if len(actualSets) == 0 {
+		return
+	}
+	actualByName := make(map[string]Set, len(actualSets))
+	for i := range actualSets {
+		actualByName[actualSets[i].Name] = actualSets[i]
+	}
+	sortedDesired := slices.Clone(desiredSets)
+	slices.SortFunc(sortedDesired, func(a, b Set) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	for i := range sortedDesired {
+		ds := &sortedDesired[i]
+		as, exists := actualByName[ds.Name]
+		if !exists {
+			continue
+		}
+		if !auditSetMatches(ds, &as) {
+			record(rpc.DriftFinding{
+				Subject:  tableName + "/set/" + ds.Name,
+				Kind:     string(drift.KindMismatch),
+				Expected: formatSetDriftSummary(ds),
+				Actual:   formatSetDriftSummary(&as),
+			})
+		}
+	}
+}
+
+func formatSetDriftSummary(s *Set) string {
+	var tb textbuf.Buffer
+	tb.Str(s.Type.String())
+	if s.Size > 0 {
+		tb.Str(" size ").Uint(uint64(s.Size))
+	}
+	if s.Timeout > 0 {
+		tb.Str(" timeout ").Uint(uint64(s.Timeout)).Byte('s')
+	}
+	if s.Flags&SetFlagExternal == 0 && s.Flags&SetFlagDynamic == 0 {
+		if s.Type == SetTypeIPv4Pair || s.Type == SetTypeIPv6Pair {
+			tb.Str(" pairs ").Int(int64(len(s.PairElements)))
+		}
+	}
+	return tb.String()
 }
 
 func formatDriftCount(n int, noun string) string {

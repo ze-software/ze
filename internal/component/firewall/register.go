@@ -74,6 +74,9 @@ func init() { //nolint:gochecknoinits // plugin registration
 	if err := policygroup.RegisterPacketSetSource(dynamicSourceNode, parseDynamicPacketSet); err != nil {
 		panic("BUG: firewall: register dynamic address-group source failed: " + err.Error())
 	}
+	if err := policygroup.RegisterPacketSetSource(externalSourceNode, parseExternalPacketSet); err != nil {
+		panic("BUG: firewall: register external address-group source failed: " + err.Error())
+	}
 
 	// Read-only grant over sourced policy address-group datasets, pointers, and
 	// the monotonic generation counter. Writes remain exclusive to address-group.

@@ -180,6 +180,112 @@ func TestVerifyRejectsSets(t *testing.T) {
 	}
 }
 
+// VALIDATES: spec-tproxy-intercept-3-composite-and-external-sets AC-3 -- VPP
+// verifier refuses concatenated address-pair sets, external sets, and
+// source-destination-address matches with clear kernel-backend diagnostics
+// naming the bare configured table name.
+// PREVENTS: VPP silently accepting kernel-only pair or external set configs or
+// leaking the internal ze_ table prefix in operator refusals.
+func TestVerifyRejectsPairAndExternalSets(t *testing.T) {
+	cases := []struct {
+		name      string
+		tables    []firewall.Table
+		want      string
+		wantTable string
+	}{
+		{
+			name: "ipv4 pair set",
+			tables: []firewall.Table{{
+				Name:   "ze_edge",
+				Family: firewall.FamilyInet,
+				Sets: []firewall.Set{{
+					Name:  "pg2v4_intercept",
+					Type:  firewall.SetTypeIPv4Pair,
+					Flags: firewall.SetFlagInterval,
+				}},
+			}},
+			want:      "address-pair set",
+			wantTable: `table "edge"`,
+		},
+		{
+			name: "ipv6 pair set",
+			tables: []firewall.Table{{
+				Name:   "ze_edge",
+				Family: firewall.FamilyInet,
+				Sets: []firewall.Set{{
+					Name:  "pg2v6_intercept",
+					Type:  firewall.SetTypeIPv6Pair,
+					Flags: firewall.SetFlagInterval,
+				}},
+			}},
+			want:      "address-pair set",
+			wantTable: `table "edge"`,
+		},
+		{
+			name: "external address set",
+			tables: []firewall.Table{{
+				Name:   "ze_edge",
+				Family: firewall.FamilyInet,
+				Sets: []firewall.Set{{
+					Name:  "pg4_bypass",
+					Type:  firewall.SetTypeIPv4,
+					Flags: firewall.SetFlagExternal | firewall.SetFlagInterval,
+				}},
+			}},
+			want:      "external set",
+			wantTable: `table "edge"`,
+		},
+		{
+			name: "external pair set",
+			tables: []firewall.Table{{
+				Name:   "ze_edge",
+				Family: firewall.FamilyInet,
+				Sets: []firewall.Set{{
+					Name:  "pg2v4_bypass",
+					Type:  firewall.SetTypeIPv4Pair,
+					Flags: firewall.SetFlagExternal | firewall.SetFlagInterval,
+				}},
+			}},
+			want:      "external set",
+			wantTable: `table "edge"`,
+		},
+		{
+			name: "source-destination-address match",
+			tables: simpleTable(baseChain(firewall.Term{
+				Name: "pair-match",
+				Matches: []firewall.Match{firewall.MatchInSet{
+					SetName:    "pg2v4_intercept",
+					MatchField: firewall.SetFieldSrcDstAddr,
+				}},
+				Actions: []firewall.Action{firewall.Accept{}},
+			})),
+			want:      "source-destination-address",
+			wantTable: `table "wan"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Verify(tc.tables)
+			if err == nil {
+				t.Fatalf("%s should be rejected by VPP verifier", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.wantTable) {
+				t.Errorf("err = %v, want bare table prefix %q", err, tc.wantTable)
+			}
+			if strings.Contains(err.Error(), "ze_edge") {
+				t.Errorf("err = %v, must not leak internal ze_ prefix", err)
+			}
+			if !strings.Contains(err.Error(), "backend kernel") {
+				t.Errorf("err = %v, want fix naming backend kernel", err)
+			}
+		})
+	}
+}
+
 func TestVerifyRejectsFlowtables(t *testing.T) {
 	tables := []firewall.Table{{
 		Name:       "wan",
@@ -722,4 +828,52 @@ func TestVPPRefusesClampToPMTU(t *testing.T) {
 			t.Errorf("want %q in message, got %v", want, err)
 		}
 	}
+}
+
+// VALIDATES: AC-6 of spec-tproxy-intercept-1: the VPP verifier refuses both
+// socket-transparent and tproxy with explicit messages naming the primitive,
+// backend vpp, and backend kernel.
+// PREVENTS: socket-transparent or tproxy falling through to a generic default
+// error or silently succeeding on VPP.
+func TestVPPVerifyRejectsTProxyAndSocketTransparent(t *testing.T) {
+	t.Run("socket-transparent", func(t *testing.T) {
+		tables := simpleTable(baseChain(firewall.Term{
+			Name:    "sock",
+			Matches: []firewall.Match{firewall.MatchSocketTransparent{}},
+			Actions: []firewall.Action{firewall.Accept{}},
+		}))
+		err := Verify(tables)
+		if err == nil {
+			t.Fatal("socket-transparent must be refused by backend vpp")
+		}
+		for _, want := range []string{"socket-transparent", "backend vpp", "use backend kernel"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("want %q in message, got %v", want, err)
+			}
+		}
+	})
+
+	t.Run("tproxy", func(t *testing.T) {
+		tables := simpleTable(firewall.Chain{
+			Name:   "prerouting",
+			IsBase: true,
+			Type:   firewall.ChainFilter,
+			Hook:   firewall.HookPrerouting,
+			Policy: firewall.PolicyAccept,
+			Terms: []firewall.Term{{
+				Name:    "intercept",
+				Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "tcp"}},
+				Actions: []firewall.Action{firewall.TProxy{Port: 12345}, firewall.Accept{}},
+			}},
+		})
+		err := Verify(tables)
+		if err == nil {
+			t.Fatal("tproxy must be refused by backend vpp")
+		}
+		for _, want := range []string{"tproxy", "backend vpp", "use backend kernel"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("want %q in message, got %v", want, err)
+			}
+		}
+	})
 }

@@ -6,7 +6,8 @@ it against every other protocol offering the same prefix and the FIB plugin
 programs the winner. A route in a NAMED table goes straight to the data plane, on
 Linux through netlink and on VPP through GoVPP. Both support ECMP with weighted
 next hops, BFD-tracked failover, blackhole and reject routes, interface-only next
-hops, and redistribution into BGP.
+hops, and redistribution into BGP; named tables on the Linux kernel data plane
+also support `local` routes (`RTN_LOCAL`, `rtproto.Static`).
 
 <!-- source: internal/plugins/static/model.go -- route data model -->
 <!-- source: internal/plugins/static/backend.go -- backend abstraction -->
@@ -197,17 +198,30 @@ partition is now true by construction rather than by convention.
 
 ## Table selection and interface-only next hops
 
-Config is `static { table <name> { route ... } }`. The table name to table ID
-mapping lives in a separate `routingtable` plugin, not inside static, because
-policy routing needs the same mapping and a later VRF feature will absorb it.
+Main-table routes live under `static { table default { route ... } }` (table 0),
+while named-table static routes live inside top-level
+`routing-table <name> { id <n>; static { route ... } }` (augmented onto
+`ze-routing-table-conf` by `ze-static-conf.yang`). Any non-`default` table name
+placed under top-level `static { table <name> }` is refused with an operator
+error pointing to `routing-table <name> { static { ... } }`. The table name to
+table ID mapping lives in the `routingtable` plugin, not inside static, because
+policy routing, routing rules, and a later VRF feature share the same registry.
 
 <!-- source: internal/plugins/routingtable/registry.go -- table name to ID registry -->
-<!-- source: internal/core/routingtable/config.go -- routing-table config parsing -->
+<!-- source: internal/plugins/routingtable/reference.go -- ze:reference "routing-table" source -->
+<!-- source: internal/core/routingtable/config.go -- top-level routing-table config parsing -->
 <!-- source: internal/plugins/routingtable/register.go -- plugin registration -->
-<!-- source: internal/plugins/static/register.go -- candidateTables -->
+<!-- source: internal/plugins/static/register.go -- candidateTables, verifyStaticSections -->
+<!-- source: internal/plugins/static/config.go -- parseStaticConfig, parseRoutingTableStaticRoutes -->
 <!-- source: internal/plugins/static/register.go -- candidateDeclaredNames, classifyDeclared -->
 <!-- source: internal/component/iface/declared_dynamic.go -- DeclaredDynamicNames, dynamicKinds -->
 <!-- source: internal/plugins/static/inject.go -- newNHState, nhState.refresh, programRouteLocked -->
+<!-- source: test/static/static-named-table-unchanged.ci -- named-table direct kernel write -->
+<!-- source: test/static/static-named-table-follows-data-plane.ci -- named-table backend follows configured data plane -->
+<!-- source: test/static/static-table-interface.ci -- named-table interface-only next-hop -->
+<!-- source: test/reload/static-route-in-new-table-reload.ci -- single-commit table and nested static reload -->
+<!-- source: test/reload/routing-table-reload.ci -- live routing-table reload -->
+<!-- source: test/plugin/show-rib-static-connected.ci -- show rib static across default and named tables -->
 
 The registry is a package-level `atomic.Pointer[Registry]`. A plugin registers
 itself in `init()`, which rules out constructor injection, and `bfdapi.GetService()`
@@ -234,6 +248,30 @@ the schema level.
 Routes in a non-default table are not redistributed into BGP: the emit path
 returns early when the table is not 0. The same test decides where the route is
 installed, so a named table is out of both the Loc-RIB and the redistribute bus.
+
+Named routing tables also admit the `local { interface <name>; }` route action
+(`actionLocal`), grafted onto `choice action` solely inside
+`augment "/rt:routing-table"` in `ze-static-conf.yang` (so YANG rejects `local`
+under top-level `static { table default }`, and `parseRoute` plus `staticPath`
+refuse it in table 0 as defense in depth). On Linux, `buildRoute` installs a
+`local` route as `RTN_LOCAL` with `Protocol: rtproto.Static` (251), `LinkIndex`
+resolved via `iface.ResolveIndex`, and `Scope: SCOPE_HOST` for IPv4
+(`SCOPE_UNIVERSE` for IPv6); `removeLocalRoute` deletes it directly while the
+interface resolves, or scans `RouteListFiltered` in `Table` for matching
+`RTN_LOCAL` / `rtproto.Static` entries when the interface is already deleted.
+The `local` container carries `ze:backend "kernel"`, so VPP refuses it through
+the unified data-plane verdict and `toVPPRoute` returns an explicit error rather
+than panicking. `routesEqual` compares `LocalInterface` so changing the target
+interface reconciles the route on reload.
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment /rt:routing-table, case local -->
+<!-- source: internal/plugins/static/model.go -- actionLocal, staticRoute.LocalInterface -->
+<!-- source: internal/plugins/static/config.go -- parseRoute, localInMainTableError -->
+<!-- source: internal/plugins/static/diff.go -- routesEqual -->
+<!-- source: internal/plugins/static/backend_linux.go -- buildRoute, buildLocalNetlinkRoute, removeLocalRoute -->
+<!-- source: internal/plugins/static/backend_vpp_linux.go -- toVPPRoute -->
+<!-- source: internal/plugins/static/locrib.go -- staticPath -->
+<!-- source: internal/plugins/static/inject.go -- emitRouteChangeID -->
+<!-- test: internal/plugins/static/local_route_integration_linux_test.go TestStaticLocalRouteNetNS -->
 
 An interface next hop is resolved TWICE for a main-table route, and the two
 resolutions answer different questions. The static plugin resolves the name at
@@ -383,10 +421,12 @@ programmed main-table route, every named-table route and every skipped route,
 as rows of the `show rib` routes envelope (`docs/architecture/rib/unified-locrib.md`).
 The plugin registers no other show command.
 
-A route answers one row per next hop, and a blackhole or reject route one row
-with a null `next-hop`. A row is `selected` when static installed it: a member
-of the set last programmed (`routeState.programmed`), or a programmed blackhole
-or reject route. A member that BFD or its absent device keeps out of the group,
+A route answers one row per next hop, and a blackhole, reject, or local route
+one row with a null `next-hop` (for a `local` route, top-level `interface` holds
+`LocalInterface` and `attributes.forwarding-action` is `"local"`). A row is
+`selected` when static installed it: a member of the set last programmed
+(`routeState.programmed`), or a programmed blackhole, reject, or local route. A
+member that BFD or its absent device keeps out of the group,
 every row of a route with nothing installed and every row of a skipped route
 are not selected; which protocol the system RIB chose is bare `show rib`'s
 answer. An installed member of a group of two or more carries the group's size
@@ -412,13 +452,28 @@ is reached through the dispatcher's provider forwarding alone.
 
 ## Startup ordering and emit rules
 
-The plugin loads when the config carries a `static { }` root. It declares
-`OptionalDependencies: ["interface"]`, so static is ordered into a later
-startup tier than the iface component and its next hops resolve against a
-loaded backend. The edge declares no config need, so the resolver pulls the
-interface plugin whenever static loads, with or without an `interface` stanza;
-it is optional only in that a build without the interface plugin still runs
-static.
+The plugin loads when the config carries a top-level `static { }` root, OR
+automatically when any `routing-table <name> { static { ... } }` block is
+present without a top-level `static { }` root. That auto-load is declared on
+`routing-table`'s own `Registration` via `OptionalDependencies: ["static"]` and
+`ConfigNeeds` targeting `["routing-table", "*", "static"]` (`registry.AnyEntry`,
+`registry.AnyValue`), which also surfaces `static` in `show config running | implied`.
+`static` does NOT list `"routing-table"` in `Dependencies` (keeping the edge
+cycle-free); it reads the candidate `routing-table` section through
+`ConfigReads: ["routing-table"]` and parses both `static` and `routing-table`
+sections in `verifyStaticSections`. `static` declares `HoldsBoot: true` and
+`BootHoldRoots: ["routing-table"]` so a data-plane mismatch under either
+`static` or `routing-table <name> { static { ... } }` (such as a kernel-only
+`local` route on VPP) refuses boot cleanly rather than pruning a mandatory
+action. It also declares `OptionalDependencies: ["interface"]`, so static is
+ordered into a later startup tier than the iface component and its next hops
+resolve against a loaded backend. That edge declares no config need, so the
+resolver pulls the interface plugin whenever static loads, with or without an
+`interface` stanza; it is optional only in that a build without the interface
+plugin still runs static.
+<!-- source: internal/plugins/routingtable/register.go -- init, OptionalDependencies, ConfigNeeds -->
+<!-- source: internal/plugins/static/register.go -- init, HoldsBoot, BootHoldRoots, ConfigReads, verifyStaticSections -->
+<!-- test: internal/plugins/static/config_table_test.go TestStaticNestedTableAutoLoadAndLocal -->
 
 Startup configuration validates and retains the initial route set without
 installing it. `OnStarted` binds the available BFD service; `OnAllPluginsReady`

@@ -14,14 +14,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/routingtable"
 )
 
-// treeWithInterfaceNexthop builds a config tree with one static route that
-// forwards over an interface-only next-hop. When backend != "" it also adds an
-// `interface { backend <backend> }` stanza.
+// treeWithInterfaceNexthop builds a config tree with one static route inside a
+// named routing-table block that forwards over an interface-only next-hop. When
+// backend != "" it also adds an `interface { backend <backend> }` stanza.
 func treeWithInterfaceNexthop(backend string) *config.Tree {
 	tree := config.NewTree()
-	static := tree.GetOrCreateContainer("static")
 
 	route := config.NewTree()
 	next := route.GetOrCreateContainer("next")
@@ -29,9 +29,11 @@ func treeWithInterfaceNexthop(backend string) *config.Tree {
 	ifEntry.Set("name", "tun100")
 	next.AddListEntry("interface", "tun100", ifEntry)
 
-	table := config.NewTree()
-	table.AddListEntry("route", "0.0.0.0/0", route)
-	static.AddListEntry("table", "lns", table)
+	rtEntry := config.NewTree()
+	rtEntry.Set("id", "100")
+	nestedStatic := rtEntry.GetOrCreateContainer(pluginName)
+	nestedStatic.AddListEntry("route", "0.0.0.0/0", route)
+	tree.AddListEntry(routingtable.ConfigRoot, "lns", rtEntry)
 
 	if backend != "" {
 		iface := tree.GetOrCreateContainer("interface")

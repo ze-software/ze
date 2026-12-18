@@ -55,9 +55,9 @@ const deactivatedUnknownStaticTable = `static {
 }
 `
 
-// unknownTableRefusal is the text the static verifier refuses an active route
-// in table nosuch with (internal/plugins/static/config.go unknownStaticTable).
-const unknownTableRefusal = `static route 203.0.113.0/24 in table "nosuch"`
+// unknownTableRefusal is the text the static verifier refuses an active non-default
+// table under top-level static with (internal/plugins/static/config.go nonDefaultStaticTableError).
+const unknownTableRefusal = `static table "nosuch" is not allowed under top-level static`
 
 // TestEditorValidateVerifiesActiveConfiguration proves the editor's Validate
 // hands the plugin verifiers the configuration the daemon loads: the

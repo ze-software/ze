@@ -302,3 +302,37 @@ func TestShowStaticUnknownCommand(t *testing.T) {
 		assert.Equal(t, line, canonical, "%q was rewritten as a known command's line", line)
 	}
 }
+
+// VALIDATES: AC-1 -- `show rib static` renders a named-table actionLocal route
+// with attributes.forwarding-action == "local", top-level interface ==
+// route.LocalInterface, table == route.TableName, attributes.table-id ==
+// route.Table, selected == true when programmed, and a null next-hop.
+// PREVENTS: local routes appearing with a blank interface or wrong forwarding
+// action in `show rib static`.
+func TestStaticProviderLocalRoute(t *testing.T) {
+	rm := newRouteManager(nil)
+	route := staticRoute{
+		Prefix:         netip.MustParsePrefix("0.0.0.0/0"),
+		Table:          100,
+		TableName:      "tproxy",
+		Action:         actionLocal,
+		LocalInterface: "lo",
+	}
+	installed := route
+	rm.routes[routeKey{table: route.Table, prefix: route.Prefix}] = &routeState{
+		route:      route,
+		programmed: &installed,
+	}
+
+	got := providerRoutes(t, rm, limit(ribrows.KeyTable, "tproxy"))
+	require.Len(t, got.Routes, 1)
+	row := got.Routes[0]
+	assert.Equal(t, netip.MustParsePrefix("0.0.0.0/0"), row.Prefix)
+	assert.Equal(t, ribrows.Text("tproxy"), row.Table)
+	require.NotNil(t, row.Attributes.TableID)
+	assert.Equal(t, uint32(100), *row.Attributes.TableID)
+	assert.Equal(t, "local", row.Attributes.ForwardingAction)
+	assert.Equal(t, ribrows.Text("lo"), row.Interface)
+	assert.True(t, row.Selected)
+	assert.False(t, netip.Addr(row.NextHop).IsValid(), "local route carries no gateway next-hop")
+}

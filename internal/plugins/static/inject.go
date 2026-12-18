@@ -712,6 +712,9 @@ func (rm *routeManager) emitRouteChangeID(action redistevents.RouteAction, r sta
 	if r.Table != 0 {
 		return
 	}
+	if r.Action == actionLocal {
+		return
+	}
 	bus := getEventBus()
 	if bus == nil {
 		return

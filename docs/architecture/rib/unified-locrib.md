@@ -883,3 +883,6 @@ BGP winner in each authorized Peer scope; it does not insert those origins into
 the system table or apply the system import/FIB gate to ordinary output.
 <!-- source: internal/core/rib/locrib/preference.go -- PreferenceFor, Preference.Before -->
 <!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- electOriginLocked -->
+<!-- source: test/ospf/show-rib-ospf-provider.ci -- show rib ospf provider and | limit table -->
+<!-- source: test/plugin/show-rib-bgp-adj-rib-in-fixes.ci -- show rib bgp adj-rib-in provider and | limit table -->
+<!-- source: test/plugin/show-rib-bgp-adj-rib-in-fixes-forked.ci -- forked show rib bgp adj-rib-in provider and | limit table -->

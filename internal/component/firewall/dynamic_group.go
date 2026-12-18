@@ -32,8 +32,15 @@ const (
 // parseDynamicPacketSet validates and parses a policy address-group's dynamic
 // presence container into a policygroup.PacketSetSpec. Registered with
 // policygroup.RegisterPacketSetSource from register.go init().
-func parseDynamicPacketSet(name string, group map[string]any) (policygroup.PacketSetSpec, error) {
+func parseDynamicPacketSet(kind, name string, group map[string]any) (policygroup.PacketSetSpec, error) {
 	var tb textbuf.Buffer
+	if kind == policygroup.KindAddressPair {
+		return policygroup.PacketSetSpec{}, opererr.New(
+			tb.Str(policyPairGroupPath).Str(name).Str(" cannot use source ").Str(dynamicSourceNode).String(),
+			"An address-pair-group supports static pair entries or an external set source, not packet-learned dynamic sets.",
+			tb.Reset().Str("delete ").Str(policyPairGroupPath).Str(name).Byte(' ').Str(dynamicSourceNode).String(),
+		)
+	}
 	raw, ok := group[dynamicSourceNode]
 	if !ok {
 		return policygroup.PacketSetSpec{}, opererr.New(
@@ -235,15 +242,10 @@ func parseAddToGroupAction(raw any, tableName string, tableFamily TableFamily, g
 	}
 	if !isPacketSet {
 		srcNode, _ := policygroup.Source(groupName, groupNode)
-		kindDesc := "an empty placeholder"
-		if srcNode != "" {
-			kindDesc = "source " + srcNode
-		}
-		return AddToGroup{}, opererr.New(
-			tb.Reset().Str("add-to-group targets @").Str(groupName).Str(", which uses ").Str(kindDesc).Str(" instead of dynamic").String(),
-			"Packet insertion can only populate a policy address-group configured with dynamic.",
-			tb.Reset().Str("configure a dynamic policy address-group (set policy address-group <name> dynamic { family ipv4; timeout 60; size 4096; }) and set add-to-group group @<name>").String(),
-		)
+		return AddToGroup{}, addToGroupNonDynamicError(groupName, srcNode)
+	}
+	if spec.External {
+		return AddToGroup{}, addToGroupNonDynamicError(groupName, spec.Source)
 	}
 
 	addFamily := FamilyIP
@@ -266,6 +268,19 @@ func parseAddToGroupAction(raw any, tableName string, tableFamily TableFamily, g
 		Field:   field,
 		Timeout: spec.Timeout,
 	}, nil
+}
+
+func addToGroupNonDynamicError(groupName, srcNode string) error {
+	var tb textbuf.Buffer
+	kindDesc := "an empty placeholder"
+	if srcNode != "" {
+		kindDesc = "source " + srcNode
+	}
+	return opererr.New(
+		tb.Reset().Str("add-to-group targets @").Str(groupName).Str(", which uses ").Str(kindDesc).Str(" instead of dynamic").String(),
+		"Packet insertion can only populate a policy address-group configured with dynamic.",
+		tb.Reset().Str("configure a dynamic policy address-group (set policy address-group <name> dynamic { family ipv4; timeout 60; size 4096; }) and set add-to-group group @<name>").String(),
+	)
 }
 
 func checkDynamicTableFamily(tableName string, tableFamily TableFamily, groupName string, dynFamily TableFamily) error {
@@ -483,12 +498,12 @@ func lowerAddressLeafAlternatives(tableName, chainName, termName string, leaf *R
 		alts = append(alts, m)
 	}
 
-	// 2. Dynamic set alternatives for this family, deduplicated in written order.
+	// 2. Packet-set (dynamic or external) alternatives for this family, deduplicated in written order.
 	for _, spec := range leaf.DynamicGroups {
 		if spec.Family != wantFamily {
 			continue
 		}
-		set := BuildDynamicAddressGroupSet(spec)
+		set := buildPacketSetAddressGroupSet(spec)
 		if err := sets.Add(set, dynamicSetOrigin(spec)); err != nil {
 			return nil, err
 		}
@@ -518,6 +533,7 @@ func buildTermWithDynamicHelpers(
 	termName string,
 	srcLeaf *ResolvedAddressLeaf,
 	dstLeaf *ResolvedAddressLeaf,
+	pairLeaf *resolvedPairLeaf,
 	nonAddrMatches []Match,
 	actions []Action,
 	isV6 bool,
@@ -529,6 +545,10 @@ func buildTermWithDynamicHelpers(
 		return Term{}, err
 	}
 	dstAlts, err := lowerAddressLeafAlternatives(tableName, chainName, baseTermName, dstLeaf, false, isV6, tableSets)
+	if err != nil {
+		return Term{}, err
+	}
+	pairAlts, err := lowerPairLeafAlternatives(pairLeaf, isV6, tableSets)
 	if err != nil {
 		return Term{}, err
 	}
@@ -544,21 +564,7 @@ func buildTermWithDynamicHelpers(
 	}
 
 	hasAdd, addAction, restActions := splitAddToGroupActions(actions)
-	needsDispatch := len(srcAlts) > 1 || len(dstAlts) > 1
-
-	if !hasAdd && !needsDispatch {
-		matches := make([]Match, 0, len(srcAlts)+len(dstAlts)+len(baseNonAddr))
-		matches = append(matches, srcAlts...)
-		matches = append(matches, dstAlts...)
-		matches = append(matches, baseNonAddr...)
-		return Term{Name: termName, Matches: matches, Actions: actions}, nil
-	}
-
-	if !hasAdd && needsDispatch {
-		if err := validateDynamicDispatchActions(tableName, chainName, termName, actions); err != nil {
-			return Term{}, err
-		}
-	}
+	needsDispatch := len(srcAlts) > 1 || len(dstAlts) > 1 || len(pairAlts) > 1
 
 	var termNFProto TableFamily
 	if tableFamily == FamilyInet {
@@ -566,6 +572,21 @@ func buildTermWithDynamicHelpers(
 			termNFProto = FamilyIP6
 		} else {
 			termNFProto = FamilyIP
+		}
+	}
+
+	if !hasAdd && !needsDispatch {
+		matches := make([]Match, 0, len(srcAlts)+len(dstAlts)+len(pairAlts)+len(baseNonAddr))
+		matches = append(matches, srcAlts...)
+		matches = append(matches, dstAlts...)
+		matches = append(matches, pairAlts...)
+		matches = append(matches, baseNonAddr...)
+		return Term{Name: termName, Matches: matches, Actions: actions, NFProto: termNFProto}, nil
+	}
+
+	if !hasAdd && needsDispatch {
+		if err := validateDynamicDispatchActions(tableName, chainName, termName, actions); err != nil {
+			return Term{}, err
 		}
 	}
 
@@ -613,9 +634,30 @@ func buildTermWithDynamicHelpers(
 		Terms:  actTerms,
 	})
 
-	// Build optional destination and source goto dispatch helper chains.
+	// Build optional pair, destination, and source goto dispatch helper chains.
 	jumpTargetChain := actChainName
-	opMatches := make([]Match, 0, len(baseNonAddr)+2)
+	opMatches := make([]Match, 0, len(baseNonAddr)+3)
+
+	if len(pairAlts) > 1 {
+		pairChainName := helpers.allocate(tableName, chainName, termName, "pair")
+		pairTerms := make([]Term, len(pairAlts))
+		var tb textbuf.Buffer
+		for i, alt := range pairAlts {
+			pairTerms[i] = Term{
+				Name:            tb.Reset().Str("_p").Int(int64(i)).String(),
+				Matches:         []Match{alt},
+				Actions:         []Action{Goto{Target: jumpTargetChain}},
+				SuppressCounter: true,
+				NFProto:         termNFProto,
+			}
+		}
+		helpers.add(Chain{
+			Name:   pairChainName,
+			IsBase: false,
+			Terms:  pairTerms,
+		})
+		jumpTargetChain = pairChainName
+	}
 
 	if len(dstAlts) > 1 {
 		dstChainName := helpers.allocate(tableName, chainName, termName, "dst")
@@ -625,7 +667,7 @@ func buildTermWithDynamicHelpers(
 			dstTerms[i] = Term{
 				Name:            tb.Reset().Str("_d").Int(int64(i)).String(),
 				Matches:         []Match{alt},
-				Actions:         []Action{Goto{Target: actChainName}},
+				Actions:         []Action{Goto{Target: jumpTargetChain}},
 				SuppressCounter: true,
 				NFProto:         termNFProto,
 			}
@@ -664,6 +706,9 @@ func buildTermWithDynamicHelpers(
 	}
 	if len(dstAlts) == 1 {
 		opMatches = append(opMatches, dstAlts[0])
+	}
+	if len(pairAlts) == 1 {
+		opMatches = append(opMatches, pairAlts[0])
 	}
 	opMatches = append(opMatches, baseNonAddr...)
 

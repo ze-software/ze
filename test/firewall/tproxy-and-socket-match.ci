@@ -1,0 +1,270 @@
+# Test: End-to-end YANG validation, live daemon commit and kernel nftables
+#       programming, `show firewall ruleset`, `show firewall trace`, VPP
+#       backend refusal, and invalid placement/protocol refusals for
+#       `socket-transparent` and `tproxy`.
+# Question: Across the live `ze` binary, YANG schema, config validator, kernel
+#           nftables backend, and SSH CLI:
+#           1. Does `ze config validate` refuse `tproxy` on a non-prerouting
+#              hook, refuse `tproxy` without `protocol tcp|udp`, and refuse
+#              both `tproxy` and `socket-transparent` under `backend vpp`?
+#           2. Does a live `ze` daemon commit and program an `inet` prerouting
+#              filter table carrying `socket-transparent`, address-less
+#              `tproxy`, and IPv4 address-pinned `tproxy` beside a dual-family
+#              `@dual` address group (narrowing it to IPv4 `pg4_dual` only)?
+#           3. Do `show firewall ruleset`, `show firewall trace`,
+#              `show system drift | limit subsystem firewall | json`, and
+#              `ze show diagnostic` expose the programmed table, unevaluated
+#              `socket-transparent` trace step, `tproxy to :12345` action,
+#              clean zero-drift status despite the split `family inet`
+#              address-less `tproxy` rule, and enrolled doctor codes?
+# Why a unit test cannot decide it: unit tests exercise parser, validator,
+# lowering, and trace functions in isolation, whereas only the live `ze` binary
+# and daemon prove YANG schema loading, `ze:backend "kernel"` gating, kernel
+# apply over netlink, SSH CLI show/trace RPC dispatch, and doctor code registration
+# work together end to end.
+# VALIDATES: spec-tproxy-intercept-1-tproxy-and-socket-match AC-1, AC-4, AC-5,
+#            AC-6, AC-7.
+# PREVENTS: YANG schema/parser drift, invalid tproxy placement escaping
+#           `ze config validate`, VPP accepting kernel-only tproxy/socket nodes,
+#           dual-family `@address-group` failing to narrow under address-pinned
+#           `tproxy`, or CLI show/trace failing to render applied tproxy rules.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+
+stdin=invalid-hook:refused=config-plugin-verify:terminator=EOF_INVALID_HOOK
+firewall {
+	backend kernel;
+	table bad_hook {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term bad {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					tproxy { to-port 12345; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_INVALID_HOOK
+
+stdin=invalid-no-proto:refused=config-plugin-verify:terminator=EOF_INVALID_NOPROTO
+firewall {
+	backend kernel;
+	table bad_proto {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term bad {
+				when {
+					destination-port 80;
+				}
+				then {
+					tproxy { to-port 12345; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_INVALID_NOPROTO
+
+stdin=vpp-tproxy:refused=config-plugin-verify:terminator=EOF_VPP_TPROXY
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table intercept {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term redirect-tcp {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					tproxy { to-port 12345; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_TPROXY
+
+stdin=vpp-socket:refused=config-plugin-verify:terminator=EOF_VPP_SOCKET
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table intercept {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term existing {
+				when {
+					protocol tcp;
+					socket-transparent;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_SOCKET
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=tproxy.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+policy {
+	address-group dual {
+		cidr [ 192.0.2.0/24 2001:db8:250::/48 ];
+	}
+}
+firewall {
+	backend kernel;
+	table intercept {
+		family inet;
+		chain prerouting {
+			type filter;
+			hook prerouting;
+			priority -150;
+			policy accept;
+			term existing {
+				when {
+					protocol tcp;
+					socket-transparent;
+				}
+				then {
+					mark-set { value 0x1; }
+					accept;
+				}
+			}
+			term redirect-tcp {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					tproxy { to-port 12345; }
+					mark-set { value 0x1; }
+					accept;
+				}
+			}
+			term redirect-v4-group {
+				when {
+					protocol tcp;
+					source-address @dual;
+					destination-port 443;
+				}
+				then {
+					tproxy {
+						to-address 127.0.0.1;
+						to-port 12345;
+					}
+					mark-set { value 0x1; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=invalid-hook:exit=1
+expect=stdout:contains=cannot use tproxy
+expect=stdout:contains=type filter and hook prerouting
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=invalid-no-proto:exit=1
+expect=stdout:contains=cannot use tproxy
+expect=stdout:contains=tproxy requires an explicit protocol match (tcp or udp)
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-tproxy:exit=1
+expect=stdout:contains=tproxy
+expect=stdout:contains=ze:backend "kernel"
+expect=stdout:contains=set firewall backend kernel
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=vpp-socket:exit=1
+expect=stdout:contains=socket-transparent
+expect=stdout:contains=ze:backend "kernel"
+expect=stdout:contains=set firewall backend kernel
+
+cmd=foreground:seq=5:exec=ze show diagnostic doctor-firewall-tproxy-unavailable:exit=0
+expect=stdout:contains=doctor-firewall-tproxy-unavailable
+expect=stdout:contains=CONFIG_NFT_TPROXY
+
+cmd=foreground:seq=6:exec=ze show diagnostic doctor-firewall-socket-unavailable:exit=0
+expect=stdout:contains=doctor-firewall-socket-unavailable
+expect=stdout:contains=CONFIG_NFT_SOCKET
+
+cmd=foreground:seq=7:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=8:name=daemon:exec=ze start tproxy.conf:ready=Ze running.
+expect=stderr:contains=firewall config applied
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name intercept | json":exit=0
+expect=stdout:contains=intercept
+expect=stdout:contains=existing
+expect=stdout:contains=redirect-tcp
+expect=stdout:contains=redirect-v4-group
+expect=stdout:contains=pg4_dual
+reject=stdout:contains=pg6_dual
+
+cmd=foreground:seq=10:exec=ze cli -c "show firewall trace table intercept protocol tcp source-address 192.0.2.2 destination-address 198.51.100.10 destination-port 80 | json":exit=0
+expect=stdout:contains=unevaluated predicate: socket-transparent
+expect=stdout:contains=redirect-tcp
+expect=stdout:contains=tproxy to :12345
+
+cmd=foreground:seq=11:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="subsystem":\s*"firewall"
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+reject=stdout:pattern="status":\s*"drifted"
+reject=stdout:pattern="status":\s*"error"
+
+cmd=stop:seq=12:name=daemon:signal=term

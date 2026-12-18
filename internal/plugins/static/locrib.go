@@ -170,6 +170,8 @@ func staticPath(r staticRoute) (locrib.Path, error) {
 	case actionReject:
 		path.RouteType = routetype.Unreachable
 		return path, nil
+	case actionLocal:
+		return locrib.Path{}, fmt.Errorf("route %s: local routes are supported only in named routing tables and never enter the Loc-RIB", r.Prefix)
 	case actionForward:
 		// Handled below.
 	default:

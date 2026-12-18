@@ -57,7 +57,6 @@ func TestStaticVPPBackendFollowsConfiguredDataPlaneWithLiveConnector(t *testing.
 		}
 
 		routes, plane, found, err := verifyCandidateStaticWithDataPlane([]sdk.ConfigSection{
-			{Root: pluginName, Data: testStaticNamedOnly},
 			{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 			{Root: iface.ConfigRoot, Data: testIfaceVPP},
 		})
@@ -117,7 +116,7 @@ func TestStaticVPPBackendFollowsConfiguredDataPlaneWithLiveConnector(t *testing.
 		// Loc-RIB, named-table route is skipped with doctor-static-vpp-channel,
 		// and no kernel backend is ever constructed.
 		routes, plane, _, err := verifyCandidateStaticWithDataPlane([]sdk.ConfigSection{
-			{Root: pluginName, Data: testStaticBothTables},
+			{Root: pluginName, Data: testStaticMainOnly},
 			{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
 			{Root: iface.ConfigRoot, Data: testIfaceVPP},
 		})

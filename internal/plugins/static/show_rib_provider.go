@@ -177,11 +177,11 @@ func compareRIBRoutes(a, b ribRoute) int {
 }
 
 // appendRows appends the route's rows the query keeps: one per next hop, or
-// one with no next hop for a route that names none (a blackhole or reject
-// route).
+// one with no next hop for a route that names none (a blackhole, reject, or
+// local route).
 //
 // A row is selected when static installed its path: a member of the set last
-// programmed, or the one row of a programmed blackhole or reject route. An
+// programmed, or the one row of a programmed blackhole, reject, or local route. An
 // inactive member (BFD down, or waiting for its device), every row of a route
 // with nothing installed and every row of a skipped route is not selected;
 // which protocol's path the system RIB chose is bare show rib's answer. A
@@ -217,6 +217,9 @@ func (r *ribRoute) appendRows(rows []ribRow, query *ribrows.Query) []ribRow {
 	if route.HasTag {
 		tag := route.Tag
 		row.Attributes.Tag = &tag
+	}
+	if route.Action == actionLocal {
+		row.Interface = ribrows.Text(route.LocalInterface)
 	}
 	if len(route.NextHops) == 0 {
 		row.Selected = r.programmed != nil

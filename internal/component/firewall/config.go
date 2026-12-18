@@ -281,7 +281,7 @@ func parseTermForTableWithDatasets(
 			return []Term{{Name: name, Actions: actions}}, nil, nil, nil
 		}
 		isV6 := addAction.Family == FamilyIP6
-		term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, actions, isV6, tableSets, helpers)
+		term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, nil, actions, isV6, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -301,6 +301,13 @@ func parseTermForTableWithDatasets(
 			return nil, nil, nil, fmt.Errorf("when: destination address: %w", err)
 		}
 	}
+	var pairLeaf resolvedPairLeaf
+	if v, ok := when[leafSrcDstAddr]; ok {
+		pairLeaf, err = resolvePairLeaf(leafSrcDstAddr, configvalue.LeafList(v), groups)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("when: source-destination address: %w", err)
+		}
+	}
 
 	termSourced := make([]string, 0, len(srcLeaf.SourcedGroups)+len(dstLeaf.SourcedGroups))
 	termSourced = append(termSourced, srcLeaf.SourcedGroups...)
@@ -311,7 +318,7 @@ func parseTermForTableWithDatasets(
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
 
-	if !srcLeaf.Present && !dstLeaf.Present {
+	if !srcLeaf.Present && !dstLeaf.Present && !pairLeaf.Present {
 		if hasAdd {
 			base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
 			if !base.AllowV4 && !base.AllowV6 {
@@ -324,7 +331,7 @@ func parseTermForTableWithDatasets(
 				return nil, nil, nil, opererr.New(problem, why, fix)
 			}
 			isV6 := addAction.Family == FamilyIP6
-			term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nonAddrMatches, actions, isV6, tableSets, helpers)
+			term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, nonAddrMatches, actions, isV6, tableSets, helpers)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -344,7 +351,7 @@ func parseTermForTableWithDatasets(
 	}
 
 	base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
-	surviveV4, surviveV6, err := ResolveTermAddressFamilies(base, &srcLeaf, &dstLeaf)
+	surviveV4, surviveV6, err := resolveTermAddressAndPairFamilies(base, &srcLeaf, &dstLeaf, &pairLeaf)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
@@ -373,13 +380,13 @@ func parseTermForTableWithDatasets(
 	}
 
 	if surviveV4 && surviveV6 {
-		v4Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, false, tableSets, helpers)
+		v4Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, &pairLeaf, nonAddrMatches, actions, false, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
 		var tb textbuf.Buffer
 		v6Name := tb.Str(name).Str("_v6").String()
-		v6Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, v6Name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, true, tableSets, helpers)
+		v6Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, v6Name, &srcLeaf, &dstLeaf, &pairLeaf, nonAddrMatches, actions, true, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
@@ -387,7 +394,7 @@ func parseTermForTableWithDatasets(
 	}
 
 	isV6 := surviveV6 && !surviveV4
-	term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, isV6, tableSets, helpers)
+	term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, &pairLeaf, nonAddrMatches, actions, isV6, tableSets, helpers)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
@@ -520,6 +527,12 @@ func parseNonAddressWhenBlock(m map[string]any, groups policygroup.Lookup, table
 
 	if v, ok := m["protocol"].(string); ok {
 		matches = append(matches, MatchProtocol{Protocol: v})
+	}
+
+	// Parsed after protocol so canonical `protocol tcp; socket-transparent;`
+	// terms keep MatchProtocol ahead of MatchSocketTransparent in Matches.
+	if _, ok := m["socket-transparent"]; ok {
+		matches = append(matches, MatchSocketTransparent{})
 	}
 
 	if v, ok := m["input-interface"].(string); ok {
@@ -766,6 +779,14 @@ func parseThenBlockForTable(m map[string]any, tableName string, tableFamily Tabl
 		actions = append(actions, Redirect{Port: uint16(port)})
 	}
 
+	if tpRaw, ok := m["tproxy"]; ok {
+		tp, err := parseTProxyAction(tpRaw)
+		if err != nil {
+			return nil, fmt.Errorf("tproxy: %w", err)
+		}
+		actions = append(actions, tp)
+	}
+
 	if v, ok := m["jump"].(string); ok {
 		actions = append(actions, Jump{Target: v})
 	}
@@ -814,6 +835,87 @@ func parseThenBlockForTable(m map[string]any, tableName string, tableFamily Tabl
 	}
 
 	return actions, nil
+}
+
+const (
+	fixSetTProxyToPort    = "set tproxy to-port 12345"
+	fixSetTProxyToAddress = "set tproxy to-address 127.0.0.1"
+)
+
+func parseTProxyAction(raw any) (TProxy, error) {
+	tpMap, ok := raw.(map[string]any)
+	if !ok {
+		return TProxy{}, opererr.New(
+			"tproxy requires a block with to-port",
+			"tproxy must name a local listening port (1-65535) and optional local IP address.",
+			fixSetTProxyToPort,
+		)
+	}
+	toPortRaw, hasPort := tpMap["to-port"]
+	if !hasPort {
+		return TProxy{}, opererr.New(
+			"tproxy is missing required leaf to-port",
+			"Linux nf_tables tproxy requires a local IP_TRANSPARENT listener port (1-65535).",
+			fixSetTProxyToPort,
+		)
+	}
+	portText, ok := toPortRaw.(string)
+	if !ok {
+		return TProxy{}, opererr.New(
+			"tproxy to-port must be a port number string (1-65535)",
+			"YANG delivers port numbers as decimal strings between 1 and 65535.",
+			fixSetTProxyToPort,
+		)
+	}
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
+		var tb textbuf.Buffer
+		return TProxy{}, opererr.Wrap(
+			err,
+			tb.Str("tproxy to-port ").Quoted(portText).Str(" is not a valid port number").String(),
+			"tproxy to-port must be an integer between 1 and 65535.",
+			fixSetTProxyToPort,
+		)
+	}
+	if port == 0 {
+		return TProxy{}, opererr.New(
+			"tproxy to-port must be 1-65535, got 0",
+			"Port 0 is not a valid listening port for an IP_TRANSPARENT socket.",
+			fixSetTProxyToPort,
+		)
+	}
+
+	tp := TProxy{Port: uint16(port)}
+	if toAddrRaw, hasAddr := tpMap["to-address"]; hasAddr {
+		addrText, ok := toAddrRaw.(string)
+		if !ok {
+			return TProxy{}, opererr.New(
+				"tproxy to-address must be an IPv4 or IPv6 address string",
+				"tproxy to-address accepts a single local IPv4 or IPv6 address.",
+				fixSetTProxyToAddress,
+			)
+		}
+		addr, err := netip.ParseAddr(addrText)
+		if err != nil {
+			var tb textbuf.Buffer
+			return TProxy{}, opererr.Wrap(
+				err,
+				tb.Str("tproxy to-address ").Quoted(addrText).Str(" is not a valid IP address").String(),
+				"tproxy to-address must be a valid IPv4 or IPv6 address.",
+				fixSetTProxyToAddress,
+			)
+		}
+		if addr.Zone() != "" {
+			var tb textbuf.Buffer
+			return TProxy{}, opererr.New(
+				tb.Str("tproxy to-address ").Quoted(addrText).Str(" includes an IPv6 zone identifier").String(),
+				"nftables tproxy loads a raw IPv4 or IPv6 address register and cannot match scoped zone identifiers.",
+				"remove the %zone suffix from tproxy to-address",
+			)
+		}
+		tp.Address = addr.Unmap()
+	}
+	return tp, nil
 }
 
 func parseLogAction(m map[string]any) (Log, error) {
@@ -1571,14 +1673,24 @@ func ExtractGlobalOptions(data string) (map[string]string, error) {
 		return nil, fmt.Errorf("firewall global-options: unmarshal: %w", err)
 	}
 
-	fwMap, ok := root["firewall"].(map[string]any)
-	if !ok {
+	rawFW, present := root["firewall"]
+	// refuse-by-default: guards emitGlobalOptionsSysctlDefaults -- an absent firewall section carries no global-options sysctl defaults
+	if !present {
 		return map[string]string{}, nil
 	}
-
-	goMap, ok := fwMap["global-options"].(map[string]any)
+	fwMap, ok := rawFW.(map[string]any)
 	if !ok {
+		return nil, fmt.Errorf("firewall global-options: firewall: expected object, got %T", rawFW)
+	}
+
+	rawGO, present := fwMap["global-options"]
+	// refuse-by-default: guards emitGlobalOptionsSysctlDefaults -- an absent global-options container carries no sysctl defaults
+	if !present {
 		return map[string]string{}, nil
+	}
+	goMap, ok := rawGO.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("firewall global-options: global-options: expected object, got %T", rawGO)
 	}
 
 	result := make(map[string]string, len(goMap))

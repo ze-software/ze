@@ -368,7 +368,7 @@ func TestOverlapDeduplicatedAcrossTables(t *testing.T) {
 // marks Contained=false and proposes the minimal canonical replacement CIDR
 // prefixes covering the union instead of a destructive delete command.
 //
-// VALIDATES: detectOverlappingIntervals, decomposeRangeToCIDRs, formatIntervalOverlapDiagnostic.
+// VALIDATES: detectOverlappingIntervals, DecomposeRangeToCIDRs, formatIntervalOverlapDiagnostic.
 // PREVENTS: doctor advising deletion of an element on a partial overlap (which would drop addresses).
 func TestPartialOverlapProposesReplacementCIDRs(t *testing.T) {
 	// Partial IPv4 overlap that collapses to a single /30: [10.0.0.0..2] + [10.0.0.1..3].
@@ -418,11 +418,11 @@ func TestPartialOverlapProposesReplacementCIDRs(t *testing.T) {
 	}
 
 	// Full address-space boundaries must not overflow.
-	fullV4 := decomposeRangeToCIDRs(netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("255.255.255.255"))
+	fullV4 := DecomposeRangeToCIDRs(netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("255.255.255.255"))
 	if len(fullV4) != 1 || fullV4[0].String() != "0.0.0.0/0" {
 		t.Errorf("full IPv4 decomposition = %v, want [0.0.0.0/0]", fullV4)
 	}
-	fullV6 := decomposeRangeToCIDRs(netip.MustParseAddr("::"), netip.MustParseAddr("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"))
+	fullV6 := DecomposeRangeToCIDRs(netip.MustParseAddr("::"), netip.MustParseAddr("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"))
 	if len(fullV6) != 1 || fullV6[0].String() != "::/0" {
 		t.Errorf("full IPv6 decomposition = %v, want [::/0]", fullV6)
 	}

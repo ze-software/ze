@@ -6,24 +6,27 @@ package routingtable
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
-	"strconv"
-	"strings"
+	"slices"
+
+	"github.com/ze-software/ze/internal/core/configvalue"
 )
 
 // ConfigRoot is the config root that defines the named routing tables.
 const ConfigRoot = "routing-table"
 
-// ParseConfig parses the routing-table config JSON (map format from Tree.ToMap).
-// The tree shape is:
+// ParseConfig parses the top-level `list routing-table` config JSON
+// (map format from Tree.ToPluginMap). The tree shape is:
 //
-//	{"routing-table": {"table": {"<name>": {"id": <number>}}}}
+//	{"routing-table": {"<name>": {"id": <number>, "description": "...", "static": {...}}}}
 //
-// Lists are keyed maps (list key = map key), not arrays. The parser lives
-// here rather than in the routing-table plugin because static resolves a
-// route's table against the candidate routing-table section of the same
-// commit, so a table and a route in it can be added in one transaction.
-// It changes no state.
+// Lists are keyed maps (list key = map key), not arrays. Augmented sibling
+// blocks inside each table entry (such as `static`) and optional leaves (such
+// as `description`) are tolerated. The parser lives here rather than in the
+// routing-table plugin because static resolves a route's table against the
+// candidate routing-table section of the same commit, so a table and a route
+// in it can be added in one transaction. It changes no state.
 func ParseConfig(jsonData string) (map[string]uint32, error) {
 	var tree map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &tree); err != nil {
@@ -35,13 +38,9 @@ func ParseConfig(jsonData string) (map[string]uint32, error) {
 		return map[string]uint32{}, nil
 	}
 
-	tableMap, ok := rtTree["table"].(map[string]any)
-	if !ok {
-		return map[string]uint32{}, nil
-	}
-
-	tables := make(map[string]uint32, len(tableMap))
-	for name, value := range tableMap {
+	tables := make(map[string]uint32, len(rtTree))
+	for _, name := range slices.Sorted(maps.Keys(rtTree)) {
+		value := rtTree[name]
 		if name == "" {
 			return nil, fmt.Errorf("routing-table entry missing name")
 		}
@@ -54,14 +53,17 @@ func ParseConfig(jsonData string) (map[string]uint32, error) {
 			return nil, fmt.Errorf("routing-table %q: invalid entry", name)
 		}
 
-		idFloat, ok := cfgFloat(entry["id"])
+		tableID, ok := configvalue.Int(entry["id"])
 		if !ok {
 			return nil, fmt.Errorf("routing-table %q: missing or invalid id", name)
 		}
-		if idFloat < 0 || idFloat > math.MaxUint32 {
-			return nil, fmt.Errorf("routing-table %q: id %v out of uint32 range", name, idFloat)
+		if tableID < 0 {
+			return nil, fmt.Errorf("routing-table %q: id %d out of uint32 range", name, tableID)
 		}
-		id := uint32(idFloat)
+		if tableID > math.MaxUint32 {
+			return nil, fmt.Errorf("routing-table %q: id %d out of uint32 range", name, tableID)
+		}
+		id := uint32(tableID)
 
 		if _, err := ValidateTableID(id); err != nil {
 			return nil, fmt.Errorf("routing-table %q: %w", name, err)
@@ -71,23 +73,4 @@ func ParseConfig(jsonData string) (map[string]uint32, error) {
 	}
 
 	return tables, nil
-}
-
-// cfgFloat coerces a config value to float64. The plugin config framework
-// delivers YANG leaf values as JSON strings (e.g. "50"), so the string form is
-// accepted alongside the native JSON number. Without it a string-valued id
-// leaf would be rejected as "missing or invalid".
-func cfgFloat(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
-		if err != nil {
-			return 0, false
-		}
-		return f, true
-	default:
-		return 0, false
-	}
 }

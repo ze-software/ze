@@ -1,0 +1,290 @@
+# Test: top-level routing-table nested local routes and standalone routing-rule
+#       auto-load, CLI visibility, live reload, and offline validation refusals.
+#
+# QUESTION: When a live Ze daemon starts with ONLY a named routing-table holding
+# IPv4+IPv6 `local { interface lo; }` routes and standalone `routing-rule` entries
+# (and NO top-level `static {}` block), does `static` auto-load and appear in
+# `show config running | implied`, do `show rib static` and `show routing-rule`
+# report the installed kernel routes and fwmark rules in kebab-case JSON, does a
+# live reload reconcile both added local routes and updated routing rules cleanly,
+# and does `ze config validate` enforce the main-table, priority/mark, and VPP
+# data-plane boundaries?
+# WHY NOT A UNIT TEST: Unit tests verify parsing, validation, and rtnetlink helpers
+# in isolation; only a live daemon with real CLI, ConfigNeed auto-load, SIGHUP
+# reload, and `ze config validate` exercises the full operator path end-to-end.
+#
+# VALIDATES: spec-tproxy-intercept-2 AC-1, AC-2, AC-3, AC-4, AC-5, AC-6.
+# PREVENTS: `static` failing to auto-load from `routing-table <name> { static }`,
+#           main-table `local` or VPP mismatches passing validation, broken
+#           single-root or multi-root live reload, or non-kebab-case CLI output.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.static:value=info
+option=env:var=ze.log.routing.table:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+# AC-3: `local` route under top-level `static { table default }` must be refused by YANG.
+tmpfs=bad-main-local.conf:refused=config-parse:terminator=EOF_BAD_MAIN_LOCAL
+static {
+	table default {
+		route 0.0.0.0/0 {
+			local {
+				interface lo;
+			}
+		}
+	}
+}
+EOF_BAD_MAIN_LOCAL
+
+# AC-5: priority 30000 (IPsec source guard) must be refused.
+tmpfs=bad-rule-prio.conf:refused=config-plugin-verify:terminator=EOF_BAD_RULE_PRIO
+routing-table tproxy {
+	id 100;
+}
+routing-rule bad-prio {
+	priority 30000;
+	family ipv4;
+	mark 0x1;
+	table tproxy;
+}
+EOF_BAD_RULE_PRIO
+
+# AC-5: mark 0x50001 overlapping policyroute reserved range must be refused.
+tmpfs=bad-rule-mark.conf:refused=config-plugin-verify:terminator=EOF_BAD_RULE_MARK
+routing-table tproxy {
+	id 100;
+}
+routing-rule bad-mark {
+	priority 100;
+	family ipv4;
+	mark 0x50001;
+	table tproxy;
+}
+EOF_BAD_RULE_MARK
+
+# AC-6: `local` route under VPP data plane must be refused.
+tmpfs=bad-vpp-local.conf:refused=config-plugin-verify:terminator=EOF_BAD_VPP_LOCAL
+interface {
+	backend vpp;
+}
+routing-table tproxy {
+	id 100;
+	static {
+		route 0.0.0.0/0 {
+			local {
+				interface lo;
+			}
+		}
+	}
+}
+EOF_BAD_VPP_LOCAL
+
+# AC-6: `routing-rule` under VPP data plane must be refused.
+tmpfs=bad-vpp-rule.conf:refused=config-plugin-verify:terminator=EOF_BAD_VPP_RULE
+interface {
+	backend vpp;
+}
+routing-table tproxy {
+	id 100;
+}
+routing-rule vpp-rule {
+	priority 100;
+	family ipv4;
+	mark 0x1;
+	table tproxy;
+}
+EOF_BAD_VPP_RULE
+
+# AC-6: `routing-table`-only config under VPP must validate cleanly.
+tmpfs=ok-vpp-table.conf:terminator=EOF_OK_VPP_TABLE
+interface {
+	backend vpp;
+}
+routing-table vpp-only {
+	id 100;
+}
+EOF_OK_VPP_TABLE
+
+# Initial live config: NO top-level `static {}` block!
+tmpfs=running.conf:terminator=EOF_CONF1
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+routing-table tproxy {
+	id 100;
+	static {
+		route 0.0.0.0/0 {
+			local {
+				interface lo;
+			}
+		}
+		route ::/0 {
+			local {
+				interface lo;
+			}
+		}
+	}
+}
+routing-rule tproxy-v4 {
+	priority 100;
+	family ipv4;
+	mark 0x1;
+	mark-mask 0x1;
+	table tproxy;
+}
+routing-rule tproxy-v6 {
+	priority 100;
+	family ipv6;
+	mark 0x1;
+	mark-mask 0x1;
+	table tproxy;
+}
+EOF_CONF1
+
+# Reload config: add a second IPv4 local route and update routing-rule tproxy-v4.
+tmpfs=reloaded.conf:terminator=EOF_CONF2
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+routing-table tproxy {
+	id 100;
+	static {
+		route 0.0.0.0/0 {
+			local {
+				interface lo;
+			}
+		}
+		route 10.200.0.0/24 {
+			local {
+				interface lo;
+			}
+		}
+		route ::/0 {
+			local {
+				interface lo;
+			}
+		}
+	}
+}
+routing-rule tproxy-v4 {
+	priority 110;
+	family ipv4;
+	mark 0x2;
+	mark-mask 0x2;
+	input-interface lo;
+	table tproxy;
+}
+routing-rule tproxy-v6 {
+	priority 100;
+	family ipv6;
+	mark 0x1;
+	mark-mask 0x1;
+	table tproxy;
+}
+EOF_CONF2
+
+# Offline `ze config validate` checks (AC-3, AC-5, AC-6).
+cmd=foreground:seq=1:exec=ze config validate bad-main-local.conf:exit=1
+cmd=foreground:seq=2:exec=ze config validate bad-rule-prio.conf:exit=1
+expect=stdout:contains=30000
+cmd=foreground:seq=3:exec=ze config validate bad-rule-mark.conf:exit=1
+expect=stdout:contains=0x50000-0x5ffff
+cmd=foreground:seq=4:exec=ze config validate bad-vpp-local.conf:exit=1
+cmd=foreground:seq=5:exec=ze config validate bad-vpp-rule.conf:exit=1
+cmd=foreground:seq=6:exec=ze config validate ok-vpp-table.conf:exit=0
+
+# Live daemon test (AC-1, AC-2, AC-4).
+cmd=foreground:seq=7:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=8:exec=ze start running.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Deterministic readiness barriers: wait for static routes and routing rules to appear.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show rib static | json compact" "0.0.0.0/0" "::/0":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show routing-rule | json compact" "tproxy-v4" "tproxy-v6":exit=0
+expect=stdout:contains=OK:
+
+# AC-1: `show config running | implied` lists `static` even with no top-level `static {}`.
+cmd=foreground:seq=11:exec=ze cli -c "show config running | implied":exit=0
+expect=stdout:contains=static
+
+# AC-1: `show rib static | json` shows both IPv4 and IPv6 local routes on lo in table tproxy.
+cmd=foreground:seq=12:exec=ze cli -c "show rib static | json compact":exit=0
+expect=stdout:contains="prefix":"0.0.0.0/0"
+expect=stdout:contains="prefix":"::/0"
+expect=stdout:contains="forwarding-action":"local"
+expect=stdout:contains="interface":"lo"
+expect=stdout:contains="table":"tproxy"
+expect=stdout:contains="table-id":100
+
+# AC-4: `show routing-rule | json` shows both rules with kebab-case keys.
+cmd=foreground:seq=13:exec=ze cli -c "show routing-rule | json compact":exit=0
+expect=stdout:contains="name":"tproxy-v4"
+expect=stdout:contains="name":"tproxy-v6"
+expect=stdout:contains="priority":100
+expect=stdout:contains="family":"ipv4"
+expect=stdout:contains="family":"ipv6"
+expect=stdout:contains="mark":"0x1"
+expect=stdout:contains="mark-mask":"0x1"
+expect=stdout:contains="input-interface":""
+expect=stdout:contains="table":"tproxy"
+expect=stdout:contains="table-id":100
+
+# AC-4: `| limit family ipv6` narrows to IPv6 rules only.
+cmd=foreground:seq=14:exec=ze cli -c "show routing-rule | limit family ipv6 | json compact":exit=0
+expect=stdout:contains="name":"tproxy-v6"
+reject=stdout:contains="name":"tproxy-v4"
+
+# AC-2 & AC-4: live reload adds a second local route and updates routing-rule tproxy-v4.
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-sighup-reload reloaded.conf running.conf reload1.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload reloaded.conf applied
+
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show rib static | json compact" "10.200.0.0/24" "0.0.0.0/0" "::/0":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=17:exec=ze cli -c "show routing-rule | json compact":exit=0
+expect=stdout:contains="name":"tproxy-v4"
+expect=stdout:contains="priority":110
+expect=stdout:contains="mark":"0x2"
+expect=stdout:contains="mark-mask":"0x2"
+expect=stdout:contains="input-interface":"lo"
+expect=stdout:contains="name":"tproxy-v6"
+
+cmd=stop:seq=18:name=daemon:signal=term

@@ -210,5 +210,47 @@ work.
 
 ## Related
 
+### Standalone mark-based routing rules (`routing-rule`)
+
+When an operator marks packets in firewall rules (such as transparent proxy
+interception) and wants a kernel `ip rule` targeting a named `routing-table`
+without configuring `policy route` or pulling in the `policy-routes` plugin,
+the `routing-table` plugin owns top-level `routing-rule <name>` entries and
+the `show routing-rule` command.
+
+Each rule declares `priority` (`1..32765`, refusing `iprule.IPsecSourceGuardPriority`
+`30000` and duplicates within the same address family), `family` (`ipv4` or
+`ipv6`), non-zero `mark` (refusing overlap with `policyroute`'s reserved
+`0x50000..0x5FFFF` range), optional `mark-mask` (defaulting to `0xffffffff`,
+refusing explicit `0` and disjoint `(mark & mark-mask) == 0` which would match
+unmarked packets under Linux `fib_rule_match`), optional `input-interface`
+(`1..15` chars), and `table` (`ze:reference "routing-table"`, verified against
+the candidate `routing-table` map so deleting a referenced table is refused).
+
+Because `routing-table` entries remain valid on VPP for named-table static
+routes while `routing-rule` programs Linux kernel `ip rule` entries only,
+`routing-table` registers a predicate `DataPlaneFeature` (`ConfigPath:
+"routing-rule"`, `Planes: ["kernel"]`, `DisablePaths: ["routing-rule"]`) whose
+predicate returns `InUse: true` only when at least one `routing-rule` entry is
+configured. On start and reload, the reconciler diffs desired vs owned
+`iprule.Mark` entries, adds new rules before deleting removed ones (rolling
+back newly added rules on add error), retains any mark whose deletion fails in
+`pendingDeletes` so subsequent reconciles and shutdown retry deletion and keep
+the `routing-rule-delete` runtime doctor warning active until every leaked rule
+deletes cleanly, and deletes only its own rules on shutdown without touching
+kernel default rules, `policyroute` rules, or IPsec priority `30000` rules.
+
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-conf.yang -- list routing-rule -->
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-cmd.yang -- show routing-rule command schema -->
+<!-- source: internal/plugins/routingtable/register.go -- routing-rule root, DataPlaneFeature, transaction wiring -->
+<!-- source: internal/plugins/routingtable/register_doctor_codes.go -- doctor-routing-rule-delete-failed code and runtime check -->
+<!-- source: internal/plugins/routingtable/rule.go -- routingRule, parseRoutingRules -->
+<!-- source: internal/plugins/routingtable/rule_reconcile.go -- reconciler transaction logic and runtime doctor findings -->
+<!-- source: internal/plugins/routingtable/rule_reconcile_linux.go -- Linux iprule.Mark reconciler -->
+<!-- source: internal/plugins/routingtable/rule_reconcile_other.go -- non-Linux iprule.Mark reconciler -->
+<!-- source: internal/plugins/routingtable/cmd_show.go -- show routing-rule handler and | limit keys -->
+<!-- test: internal/plugins/routingtable/rule_test.go TestRoutingRuleValidationAndCollisions -->
+<!-- test: internal/plugins/routingtable/routing_rule_integration_linux_test.go TestRoutingRuleNetNS -->
+
 Table IDs and route metrics reaching the netlink library go through the bound described in
 [netlink library int field truncation](netlink-int-field-truncation.md).

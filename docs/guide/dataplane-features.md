@@ -88,6 +88,7 @@ act only on packets punted to Linux, not on packets forwarded by VPP.
 | `ike` | `vpn ipsec` | `kernel` | no | config root present | IPsec programs kernel XFRM only, and VPP forwards the packets, so the tunnels would carry no traffic |
 | `l2tp` | `environment l2tp server` | `kernel` | no | predicate matches config | L2TP programs Linux PPP interfaces in the kernel only |
 | `policy-routes` | `policy route` | `kernel` | no | config root present | policy routing programs Linux kernel ip rule entries and nftables marks |
+| `routing-table` | `routing-rule` | `kernel` | no | predicate matches config | standalone routing rules program Linux kernel ip rule entries |
 | `sysctl` | `sysctl` | `kernel` | yes | config root present | sysctl sets the Linux kernel's own tunables |
 
 ## YANG `ze:backend` Feature Gates
@@ -104,8 +105,10 @@ annotation are not restricted by this walk.
 | `/firewall/table/chain/term/then/connection-mark-set` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/notrack` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/tcp-mss-clamp-to-pmtu` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/then/tproxy` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/when/connection-mark` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/when/hop-limit` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/socket-transparent` | `firewall backend` | `kernel` |
 | `/firewall/table/flowtable` | `firewall backend` | `kernel` |
 | `/interface/bridge` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv4/dhcp` | `interface backend` | `kernel` |
@@ -195,6 +198,9 @@ annotation are not restricted by this walk.
 | `/interface/xfrm/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/mirror` | `interface backend` | `kernel`, `vpp` |
+| `/policy/address-group/external` | `interface backend` | `kernel` |
+| `/policy/address-pair-group/external` | `interface backend` | `kernel` |
+| `/routing-table/static/route/local` | `interface backend` | `kernel` |
 | `/traffic/control/interface/qdisc/rate` | `traffic control backend` | `kernel` |
 
 ## Backend Verifier Limits

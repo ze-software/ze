@@ -109,6 +109,8 @@ func toVPPRoute(r staticRoute) (staticvpp.Route, error) {
 	case actionReject:
 		out.Action = staticvpp.ActionReject
 		return out, nil
+	case actionLocal:
+		return staticvpp.Route{}, errors.New("static local routes are not supported on backend vpp; use backend kernel")
 	default:
 		panic("BUG: static: invalid route action")
 	}

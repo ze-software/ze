@@ -2,10 +2,11 @@
 //
 // A few kernel tests need an option that Ze's own kernel builds in and a
 // distribution kernel builds as a module, or not at all: the nftables
-// flowtable, and the tc police and gact actions. Without the option the kernel
-// answers ENOENT or EOPNOTSUPP, which names nothing. This package says which
-// option is missing and how to get it, in the failure message of a test that
-// needs one. Such a test runs on Ze's kernel, which carries every option here.
+// flowtable, tproxy, and socket-transparent expressions, and the tc police and
+// gact actions. Without the option the kernel answers ENOENT or EOPNOTSUPP,
+// which names nothing. This package says which option is missing and how to get
+// it, in the failure message of a test that needs one. Such a test runs on Ze's
+// kernel, which carries every option here.
 
 package kernelfeature
 
@@ -33,17 +34,27 @@ type Feature struct {
 	Tests string
 }
 
-// flowtableTests names the tests the three flowtable options serve.
-const flowtableTests = "the nftables flowtable test"
+// Feature test group labels shared across related kernel options.
+const (
+	flowtableTests = "the nftables flowtable test"
+	tproxyTests    = "the nftables tproxy test"
+	socketTests    = "the nftables socket-transparent test"
+)
 
 // Features is every option the tests need from a host kernel. Each is =y in
 // Ze's kernel fragments (deploy/kernel/runtime), which TestZesKernelBuildsEveryFeatureIn
-// checks. The order is load order: nf_flow_table before the two modules that
-// depend on it.
+// checks. The order is load order: base helpers precede the nft expression
+// modules that depend on them.
 var Features = []Feature{
 	{Symbol: "CONFIG_NF_FLOW_TABLE", Module: "nf_flow_table", Tests: flowtableTests},
 	{Symbol: "CONFIG_NF_FLOW_TABLE_INET", Module: "nf_flow_table_inet", Tests: flowtableTests},
 	{Symbol: "CONFIG_NFT_FLOW_OFFLOAD", Module: "nft_flow_offload", Tests: flowtableTests},
+	{Symbol: "CONFIG_NF_TPROXY_IPV4", Module: "nf_tproxy_ipv4", Tests: tproxyTests},
+	{Symbol: "CONFIG_NF_TPROXY_IPV6", Module: "nf_tproxy_ipv6", Tests: tproxyTests},
+	{Symbol: "CONFIG_NFT_TPROXY", Module: "nft_tproxy", Tests: tproxyTests},
+	{Symbol: "CONFIG_NF_SOCKET_IPV4", Module: "nf_socket_ipv4", Tests: socketTests},
+	{Symbol: "CONFIG_NF_SOCKET_IPV6", Module: "nf_socket_ipv6", Tests: socketTests},
+	{Symbol: "CONFIG_NFT_SOCKET", Module: "nft_socket", Tests: socketTests},
 	{Symbol: "CONFIG_NET_ACT_POLICE", Module: "act_police", Tests: "the tc ingress policer tests"},
 	{Symbol: "CONFIG_NET_ACT_GACT", Module: "act_gact", Tests: "the tc ingress policer coexistence test"},
 }

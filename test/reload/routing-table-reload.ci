@@ -20,22 +20,18 @@
 option=env:var=ze.log.routing.table:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
-routing-table {
-	table red {
-		id 100
-	}
+routing-table red {
+	id 100
 }
 EOF_CONF
 
 # Rewritten config: table blue is added, red is unchanged.
 tmpfs=config2.conf:terminator=EOF_CONF2
-routing-table {
-	table red {
-		id 100
-	}
-	table blue {
-		id 171
-	}
+routing-table red {
+	id 100
+}
+routing-table blue {
+	id 171
 }
 EOF_CONF2
 

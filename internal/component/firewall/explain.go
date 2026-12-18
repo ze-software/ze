@@ -32,16 +32,18 @@ const (
 	actionLogKeyword     = "log"
 	actionNotrackKeyword = "notrack"
 
-	reasonSourceAddrMissing = "source-address not provided"
-	reasonDestAddrMissing   = "destination-address not provided"
-	reasonSourcePortMissing = "source-port not provided"
-	reasonDestPortMissing   = "destination-port not provided"
-	reasonInIfaceMissing    = "input-interface not provided"
-	reasonOutIfaceMissing   = "output-interface not provided"
-	reasonProtocolMissing   = "protocol not provided"
-	reasonConnStateMissing  = "connection-state not provided"
-	reasonDSCPMissing       = "dscp not provided"
-	reasonMarkMissing       = "mark not provided"
+	reasonSourceAddrMissing      = "source-address not provided"
+	reasonDestAddrMissing        = "destination-address not provided"
+	reasonSourcePortMissing      = "source-port not provided"
+	reasonDestPortMissing        = "destination-port not provided"
+	reasonInIfaceMissing         = "input-interface not provided"
+	reasonOutIfaceMissing        = "output-interface not provided"
+	reasonProtocolMissing        = "protocol not provided"
+	reasonConnStateMissing       = "connection-state not provided"
+	reasonDSCPMissing            = "dscp not provided"
+	reasonMarkMissing            = "mark not provided"
+	reasonIPv4PairFamilyMismatch = "address family mismatch for ipv4 pair set"
+	reasonIPv6PairFamilyMismatch = "address family mismatch for ipv6 pair set"
 
 	whyTraceRequiresAppliedTable = "Packet tracing evaluates only tables currently applied by the firewall component."
 	whyTraceRequiresChain        = "Packet tracing starts from a named chain or the lowest-priority base chain in the target table."
@@ -484,6 +486,8 @@ func evalTermActions(state *traceState, chain *Chain, term *Term, step *TraceSte
 			step.Actions = append(step.Actions, tb.Reset().Str("set-ct-helper ").Str(a.Name).String())
 		case AddToGroup:
 			step.Actions = append(step.Actions, tb.Reset().Str("add-to-group @").Str(a.Group).Str(" field ").Str(a.Field).String())
+		case TProxy:
+			step.Actions = append(step.Actions, formatTraceTProxy(a))
 		}
 	}
 
@@ -602,6 +606,8 @@ func evalMatch(m Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, 
 		return evalMatchInSet(v, query, sets)
 	case MatchDestinationLocal:
 		return matchUnevaluated, "unevaluated predicate: destination-local"
+	case MatchSocketTransparent:
+		return matchUnevaluated, "unevaluated predicate: socket-transparent"
 	case MatchUnicast:
 		return matchUnevaluated, "unevaluated predicate: unicast"
 	case MatchIPsecTransform:
@@ -644,10 +650,19 @@ func evalMatchInSet(m MatchInSet, query *TraceQuery, sets map[string]*Set) (matc
 	if set.Flags&SetFlagDynamic != 0 && len(set.Elements) == 0 {
 		return matchUnevaluated, tb.Reset().Str("dynamic set ").Quoted(set.Name).Str(" is populated at runtime by packets").String()
 	}
+	if set.Flags&SetFlagExternal != 0 {
+		if len(set.Elements) == 0 {
+			if len(set.PairElements) == 0 {
+				return matchUnevaluated, tb.Reset().Str("external set ").Quoted(set.Name).Str(" is populated out-of-band in the kernel").String()
+			}
+		}
+	}
 
 	switch set.Type {
 	case SetTypeIPv4, SetTypeIPv6:
 		return evalIPSetMatch(m, set, query)
+	case SetTypeIPv4Pair, SetTypeIPv6Pair:
+		return evalPairSetMatch(m, set, query)
 	case SetTypeInetService:
 		return evalPortSetMatch(m, set, query)
 	case SetTypeIfname:
@@ -660,6 +675,55 @@ func evalMatchInSet(m MatchInSet, query *TraceQuery, sets map[string]*Set) (matc
 	}
 }
 
+func evalPairSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, string) {
+	if m.MatchField != SetFieldSrcDstAddr {
+		return matchUnevaluated, "unevaluated set field for address-pair set"
+	}
+	if !query.SourceIP.IsValid() {
+		return matchMiss, reasonSourceAddrMissing
+	}
+	if !query.DestinationIP.IsValid() {
+		return matchMiss, reasonDestAddrMissing
+	}
+	if set.Type == SetTypeIPv4Pair {
+		if !query.SourceIP.Is4() {
+			return matchMiss, reasonIPv4PairFamilyMismatch
+		}
+		if !query.DestinationIP.Is4() {
+			return matchMiss, reasonIPv4PairFamilyMismatch
+		}
+	}
+	if set.Type == SetTypeIPv6Pair {
+		if !query.SourceIP.Is6() {
+			return matchMiss, reasonIPv6PairFamilyMismatch
+		}
+		if query.SourceIP.Is4In6() {
+			return matchMiss, reasonIPv6PairFamilyMismatch
+		}
+		if !query.DestinationIP.Is6() {
+			return matchMiss, reasonIPv6PairFamilyMismatch
+		}
+		if query.DestinationIP.Is4In6() {
+			return matchMiss, reasonIPv6PairFamilyMismatch
+		}
+	}
+	matched := false
+	for _, pair := range set.PairElements {
+		if pair.Src.Contains(query.SourceIP) && pair.Dst.Contains(query.DestinationIP) {
+			matched = true
+			break
+		}
+	}
+	if m.Invert {
+		matched = !matched
+	}
+	if matched {
+		return matchHit, ""
+	}
+	var tb textbuf.Buffer
+	return matchMiss, tb.Str("pair (").Addr(query.SourceIP).Str(", ").Addr(query.DestinationIP).Str(")").Str(msgNotInSet).Quoted(set.Name).String()
+}
+
 func evalIPSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, string) {
 	var ip netip.Addr
 	var missingReason string
@@ -670,7 +734,7 @@ func evalIPSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, st
 	case SetFieldDestAddr:
 		ip = query.DestinationIP
 		missingReason = reasonDestAddrMissing
-	case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface:
+	case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface, SetFieldSrcDstAddr:
 		return matchUnevaluated, "unevaluated set field for address set"
 	default:
 		// Open SetFieldType; unknown fields cannot be evaluated offline.
@@ -772,7 +836,7 @@ func evalPortSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, 
 	case SetFieldDestPort:
 		port = query.DestinationPort
 		missingReason = reasonDestPortMissing
-	case SetFieldSourceAddr, SetFieldDestAddr, SetFieldInputIface, SetFieldOutputIface:
+	case SetFieldSourceAddr, SetFieldDestAddr, SetFieldInputIface, SetFieldOutputIface, SetFieldSrcDstAddr:
 		return matchUnevaluated, "unevaluated set field for port set"
 	default:
 		// Open SetFieldType; unknown fields cannot be evaluated offline.
@@ -847,6 +911,8 @@ func evalIfnameSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome
 	case SetFieldOutputIface, SetFieldDestAddr, SetFieldDestPort:
 		iface = query.OutInterface
 		missingReason = reasonOutIfaceMissing
+	case SetFieldSrcDstAddr:
+		return matchUnevaluated, "unevaluated set field for interface set"
 	default:
 		// Open SetFieldType; unknown fields cannot be evaluated offline.
 		return matchUnevaluated, "unevaluated set field for interface set"
@@ -906,6 +972,15 @@ func formatTraceRedirect(a Redirect) string {
 		return verdictRedirect
 	}
 	return textbuf.StrUint("redirect to ", uint64(a.Port))
+}
+
+func formatTraceTProxy(a TProxy) string {
+	var tb textbuf.Buffer
+	tb.Str("tproxy to ")
+	if a.Address.IsValid() {
+		return tb.Str(netip.AddrPortFrom(a.Address, a.Port).String()).String()
+	}
+	return tb.Byte(':').Uint16(a.Port).String()
 }
 
 func formatTraceNAT(verb string, addr, addrEnd netip.Addr, port, portEnd uint16) string {

@@ -5226,19 +5226,37 @@ Batch operations: `send bgp <selector> cached <id1>,<id2>`.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show rib static` | read-only | Every configured static route, main table, named tables and skipped routes, as `show rib` rows: one row per next hop and one for a blackhole or reject route, `selected` on each member static installed, `table` `default` or the routing-table name, and the static fields (`forwarding-action`, `weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes` |
+| `show rib static` | read-only | Every configured static route, main table, named tables and skipped routes, as `show rib` rows: one row per next hop and one for a blackhole, reject, or `local` route (a `local` route sets top-level `interface` and `attributes.forwarding-action` `"local"`), `selected` on each member static installed, `table` `default` or the routing-table name, and the static fields (`forwarding-action`, `weight`, `bfd-profile`, `active`, `tag`, `description`, `table-id`, `skip-reason`) under `attributes` |
 | `show rib static \| skipped` | read-only | Only the routes static could not program, each with its `skip-reason` |
 | `show rib static \| limit table <name>` | read-only | The static routes of one routing table (`default` for the main table) |
 
-A main-table static route reaches the FIB through the Loc-RIB, and a named-table route is programmed directly to the kernel (netlink route multipath) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare `show rib` does not list them: `show rib static` answers them from the static plugin. The plugin auto-loads when the config contains a `static { }` section. See [Static Routes Guide](static-routes.md).
+A main-table static route reaches the FIB through the Loc-RIB, and a named-table route (configured inside `routing-table <name> { static { ... } }`) is programmed directly to the kernel (netlink route multipath, or `RTN_LOCAL` for `local { interface <name>; }`) or VPP. Skipped and named-table routes are not in the Loc-RIB, so bare `show rib` does not list them: `show rib static` answers them from the static plugin. The plugin auto-loads when the config contains a top-level `static { }` section or any `routing-table <name> { static { ... } }` block. See [Static Routes Guide](static-routes.md).
 
 ```
 ze show rib static                          # every static route, one row per next hop
 ze show rib static | skipped                # the routes static could not program, with their reason
 ze show rib static | limit table lns        # the routes of routing table lns
 ```
-<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider -->
+<!-- source: internal/plugins/static/show_rib_provider.go -- ribProvider, routeManager.showRIBProvider, ribRoute.appendRows -->
 <!-- source: internal/plugins/static/cmd_show.go -- forwardShowRIBProvider -->
+
+### Routing Rules
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show routing-rule` | read-only | List active standalone kernel fwmark routing rules (`name`, `priority`, `family`, `mark`, `mark-mask`, `input-interface`, `table`, `table-id`), sorted by address family, priority, and name |
+| `show routing-rule \| limit name <name>` | read-only | Show a single standalone routing rule by name (default selector: `show routing-rule <name>`) |
+| `show routing-rule \| limit family <ipv4\|ipv6>` | read-only | Show IPv4 or IPv6 standalone routing rules only |
+| `show routing-rule \| limit table <name>` | read-only | Show standalone routing rules targeting a named routing table |
+
+```
+ze show routing-rule                        # all active standalone fwmark routing rules
+ze show routing-rule tproxy-v4              # default selector (same as | limit name tproxy-v4)
+ze show routing-rule | limit family ipv6    # IPv6 routing rules only
+ze show routing-rule | limit table tproxy   # rules targeting routing-table tproxy
+```
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-cmd.yang -- show routing-rule command schema -->
+<!-- source: internal/plugins/routingtable/cmd_show.go -- commandDecls, pipeDecls, handleCommand -->
 
 ### Connected Routes
 

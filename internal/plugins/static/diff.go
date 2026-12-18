@@ -14,6 +14,9 @@ func routesEqual(a, b staticRoute) bool {
 	if a.Action != b.Action {
 		return false
 	}
+	if a.LocalInterface != b.LocalInterface {
+		return false
+	}
 	if a.Metric != b.Metric {
 		return false
 	}

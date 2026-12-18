@@ -176,7 +176,17 @@ func init() {
 		// no `rib { }` block gets the declared defaults rather than nothing.
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.
-		Dependencies: []string{"routing-table", "rib", policy.PluginName},
+		// routing-table is NOT a dependency: static reads the candidate
+		// routing-table section via ConfigReads and never calls
+		// routingtable.GetRegistry(), keeping routing-table's ConfigNeeds edge
+		// to static cycle-free.
+		Dependencies: []string{"rib", policy.PluginName},
+		// Static routes are an essential service that holds boot on a data-plane
+		// mismatch. BootHoldRoots also protects nested static blocks under
+		// routing-table (such as kernel-only local routes) so VPP boot refuses
+		// rather than pruning local out of a mandatory choice action.
+		HoldsBoot:     true,
+		BootHoldRoots: []string{routingtable.ConfigRoot},
 		// A main-table static route is a Loc-RIB path, so the system RIB
 		// selects it and a FIB plugin writes it. With no writer the route
 		// reaches arbitration and stops there. The engine resolves the writer
@@ -366,23 +376,38 @@ func candidateTables(sections []sdk.ConfigSection) (*routingtable.Registry, erro
 	return routingtable.New(nil), nil
 }
 
-// verifyStaticSections parses the candidate static section and answers the
-// routes it holds, and whether the commit carried a static section at all.
+// verifyStaticSections parses static routes from both the top-level `static`
+// section (main table 0) and any `routing-table <name> { static { ... } }`
+// entries in the `routing-table` section, and reports whether either section
+// was delivered.
 func verifyStaticSections(sections []sdk.ConfigSection, tables *routingtable.Registry) ([]staticRoute, bool, error) {
+	var routes []staticRoute
+	found := false
 	for _, section := range sections {
-		if section.Root != pluginName {
-			continue
+		switch section.Root {
+		case pluginName:
+			found = true
+			mainRoutes, err := parseStaticConfig(section.Data)
+			if err != nil {
+				return nil, true, err
+			}
+			routes = append(routes, mainRoutes...)
+		case routingtable.ConfigRoot:
+			found = true
+			tableRoutes, err := parseRoutingTableStaticRoutes(section.Data, tables)
+			if err != nil {
+				return nil, true, err
+			}
+			routes = append(routes, tableRoutes...)
 		}
-		routes, err := parseStaticConfig(section.Data, tables)
-		if err != nil {
-			return nil, true, err
-		}
-		if err := checkBFDProfiles(routes, sections); err != nil {
-			return nil, true, err
-		}
-		return routes, true, nil
 	}
-	return nil, false, nil
+	if !found {
+		return nil, false, nil
+	}
+	if err := checkBFDProfiles(routes, sections); err != nil {
+		return nil, true, err
+	}
+	return routes, true, nil
 }
 
 // checkBFDProfiles refuses a next-hop naming a bfd-profile while the candidate

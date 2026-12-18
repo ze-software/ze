@@ -27,10 +27,8 @@ option=env:var=ze.log.static:value=info
 option=env:var=ze.log.routing.table:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
-routing-table {
-	table red {
-		id 100
-	}
+routing-table red {
+	id 100
 }
 static {
 	table default {
@@ -42,22 +40,20 @@ static {
 EOF_CONF
 
 tmpfs=config2.conf:terminator=EOF_CONF2
-routing-table {
-	table red {
-		id 100
-	}
-	table lns {
-		id 200
+routing-table red {
+	id 100
+}
+routing-table lns {
+	id 200
+	static {
+		route 198.51.100.0/24 {
+			blackhole { }
+		}
 	}
 }
 static {
 	table default {
 		route 192.0.2.0/24 {
-			blackhole { }
-		}
-	}
-	table lns {
-		route 198.51.100.0/24 {
 			blackhole { }
 		}
 	}

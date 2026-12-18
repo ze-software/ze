@@ -460,6 +460,10 @@ var integrationPackages = []string{
 	// holds wireguard, which it skips without: this guest's kernel has it built
 	// in (CONFIG_WIREGUARD=y, deploy/kernel/runtime/runtime.config).
 	"./internal/component/firewall/plugins/wireguard",
+	// Added 2026-12-18 with routing_rule_integration_linux_test.go, which proves
+	// standalone fwmark routing-rule reconcile, reload, and clean shutdown against
+	// real Linux kernel FIB rules in an isolated network namespace.
+	"./internal/plugins/routingtable",
 }
 
 // excludedIntegrationPackages names a package that holds integration tests and

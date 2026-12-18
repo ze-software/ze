@@ -1939,3 +1939,169 @@ func TestESPFormFastPathStopDuringJudgment(t *testing.T) {
 		t.Fatalf("the ruleset was judged %d times, want 1: the worker judged again after stop closed done", n)
 	}
 }
+
+// VALIDATES: AC-2 -- espFormExcludesESP returns true and espFormFirewallBlocks
+// keeps the IPsec ESP fast path open for an inet prerouting TPROXY rule whose
+// first two expressions are `meta l4proto == tcp|udp` ahead of `meta nfproto`,
+// while rejecting the inverted order where `meta nfproto ipv4` precedes l4proto.
+// PREVENTS: a regression in either espFormExcludesESP or TProxy expression
+// ordering silently disabling the IPsec ESP fast path when TPROXY is active.
+func TestESPFormExcludesTProxyWithLeadingL4Proto(t *testing.T) {
+	portBytes := []byte{0x30, 0x39}
+	markBytes := []byte{0x01, 0x00, 0x00, 0x00}
+	tproxyTail := []expr.Any{
+		&expr.Counter{},
+		&expr.Immediate{Register: 2, Data: portBytes},
+		&expr.TProxy{Family: unix.AF_INET, TableFamily: byte(nftables.TableFamilyINet), RegPort: 2},
+		&expr.Immediate{Register: 1, Data: markBytes},
+		&expr.Meta{Key: expr.MetaKeyMARK, SourceRegister: true, Register: 1},
+		&expr.Verdict{Kind: expr.VerdictAccept},
+	}
+
+	for _, proto := range []struct {
+		name  string
+		value byte
+	}{
+		{name: "tcp", value: unix.IPPROTO_TCP},
+		{name: "udp", value: unix.IPPROTO_UDP},
+	} {
+		t.Run("l4proto first excludes ESP ("+proto.name+")", func(t *testing.T) {
+			exprs := append([]expr.Any{
+				&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+				&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{proto.value}},
+				&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+				&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.NFPROTO_IPV4}},
+			}, tproxyTail...)
+
+			if !espFormExcludesESP(nftables.TableFamilyINet, exprs) {
+				t.Fatalf("espFormExcludesESP(%s TProxy with leading l4proto) = false, want true", proto.name)
+			}
+
+			rs := newESPFWRuleset()
+			tbl := rs.table(nftables.TableFamilyINet, "ze_intercept")
+			ch := rs.base(tbl, "prerouting", unix.NF_INET_PRE_ROUTING, nftables.ChainPolicyAccept)
+			rs.rule(ch, 1, "redirect-to-proxy", exprs)
+
+			blocked, site, err := espFormFirewallBlocks(rs)
+			if err != nil {
+				t.Fatalf("espFormFirewallBlocks: %v", err)
+			}
+			if blocked {
+				t.Fatalf("espFormFirewallBlocks blocked on %s TProxy rule: %s", proto.name, site)
+			}
+		})
+	}
+
+	t.Run("nfproto ipv4 first does not exclude ESP and blocks with tproxy", func(t *testing.T) {
+		inverted := append([]expr.Any{
+			&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.NFPROTO_IPV4}},
+			&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.IPPROTO_TCP}},
+		}, tproxyTail...)
+
+		if espFormExcludesESP(nftables.TableFamilyINet, inverted) {
+			t.Fatal("espFormExcludesESP(nfproto ipv4 first) = true, want false")
+		}
+
+		rs := newESPFWRuleset()
+		tbl := rs.table(nftables.TableFamilyINet, "ze_intercept")
+		ch := rs.base(tbl, "prerouting", unix.NF_INET_PRE_ROUTING, nftables.ChainPolicyAccept)
+		rs.rule(ch, 2, "redirect-to-proxy", inverted)
+
+		blocked, site, err := espFormFirewallBlocks(rs)
+		if err != nil {
+			t.Fatalf("espFormFirewallBlocks: %v", err)
+		}
+		if !blocked {
+			t.Fatal("espFormFirewallBlocks = false for nfproto-first TProxy rule, want true")
+		}
+		if site.Reason != espFormReasonTProxy {
+			t.Errorf("site.Reason = %q, want %q", site.Reason, espFormReasonTProxy)
+		}
+	})
+}
+
+// VALIDATES: code-2 / AC-2 -- espFormExcludesESP returns true and
+// espFormFirewallBlocks keeps the IPsec ESP fast path open for the canonical
+// `existing` transparent-socket rule (`protocol tcp|udp; socket-transparent;
+// mark-set; accept`) when `meta l4proto == tcp|udp` sits at exprs[0..1],
+// whereas placing `socket transparent 1` ahead of `meta l4proto` fails ESP
+// exclusion and blocks on `meta mark set` (espFormReasonStateSet).
+// PREVENTS: canonical `existing` prerouting TPROXY rules silently disabling
+// the IPsec ESP fast path because `expr.Socket` preceded `meta l4proto`.
+func TestESPFormExcludesSocketTransparentWithLeadingL4Proto(t *testing.T) {
+	markBytes := []byte{0x01, 0x00, 0x00, 0x00}
+	sockExprs := []expr.Any{
+		&expr.Socket{Key: expr.SocketKeyTransparent, Register: 1},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}},
+	}
+	markAcceptTail := []expr.Any{
+		&expr.Counter{},
+		&expr.Immediate{Register: 1, Data: markBytes},
+		&expr.Meta{Key: expr.MetaKeyMARK, SourceRegister: true, Register: 1},
+		&expr.Verdict{Kind: expr.VerdictAccept},
+	}
+
+	for _, proto := range []struct {
+		name  string
+		value byte
+	}{
+		{name: "tcp", value: unix.IPPROTO_TCP},
+		{name: "udp", value: unix.IPPROTO_UDP},
+	} {
+		t.Run("l4proto before socket-transparent excludes ESP ("+proto.name+")", func(t *testing.T) {
+			exprs := append([]expr.Any{
+				&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+				&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{proto.value}},
+			}, sockExprs...)
+			exprs = append(exprs, markAcceptTail...)
+
+			if !espFormExcludesESP(nftables.TableFamilyINet, exprs) {
+				t.Fatalf("espFormExcludesESP(%s existing with leading l4proto) = false, want true", proto.name)
+			}
+
+			rs := newESPFWRuleset()
+			tbl := rs.table(nftables.TableFamilyINet, "ze_intercept")
+			ch := rs.base(tbl, "prerouting", unix.NF_INET_PRE_ROUTING, nftables.ChainPolicyAccept)
+			rs.rule(ch, 1, "existing", exprs)
+
+			blocked, site, err := espFormFirewallBlocks(rs)
+			if err != nil {
+				t.Fatalf("espFormFirewallBlocks: %v", err)
+			}
+			if blocked {
+				t.Fatalf("espFormFirewallBlocks blocked on %s existing socket-transparent rule: %s", proto.name, site)
+			}
+		})
+	}
+
+	t.Run("socket-transparent before l4proto does not exclude ESP and blocks with state set", func(t *testing.T) {
+		inverted := append([]expr.Any{}, sockExprs...)
+		inverted = append(inverted,
+			&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.IPPROTO_TCP}},
+		)
+		inverted = append(inverted, markAcceptTail...)
+
+		if espFormExcludesESP(nftables.TableFamilyINet, inverted) {
+			t.Fatal("espFormExcludesESP(socket-transparent before l4proto) = true, want false")
+		}
+
+		rs := newESPFWRuleset()
+		tbl := rs.table(nftables.TableFamilyINet, "ze_intercept")
+		ch := rs.base(tbl, "prerouting", unix.NF_INET_PRE_ROUTING, nftables.ChainPolicyAccept)
+		rs.rule(ch, 2, "existing", inverted)
+
+		blocked, site, err := espFormFirewallBlocks(rs)
+		if err != nil {
+			t.Fatalf("espFormFirewallBlocks: %v", err)
+		}
+		if !blocked {
+			t.Fatal("espFormFirewallBlocks = false for socket-first mark-set rule, want true")
+		}
+		if site.Reason != espFormReasonStateSet {
+			t.Errorf("site.Reason = %q, want %q", site.Reason, espFormReasonStateSet)
+		}
+	})
+}

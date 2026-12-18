@@ -121,8 +121,8 @@ default page, rather than one flat switch in the workbench handler.
   the kernel `ze_` prefix.
 - Counters are joined at collect time from `GetBackend().GetCounters()`, keyed
   by term name, and show "-" when no backend is loaded.
-- `matchSummary` and `actionSummary` are exhaustive type switches over 15 match
-  types and 19 action types, with a `%T` fallback. A new match or action type
+- `matchSummary` and `actionSummary` are exhaustive type switches over 18 match
+  types and 23 action types, with a `%T` fallback. A new match or action type
   then shows its type name instead of vanishing from the rule display.
 - Empty states differ by context: "no rules in chain X" against "no rules
   configured", depending on whether a filter is active.

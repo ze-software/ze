@@ -150,19 +150,14 @@ policy {
 }
 ```
 
-Table 100 must be populated separately via static routes. Static routes
-reference tables by name, so define a named routing table mapping to kernel
-table ID 100 and add the route under it:
+Table 100 must be populated separately via static routes. Define a named
+routing table mapping to kernel table ID 100 and add the route inside its
+nested `static` block:
 
 ```
-routing-table {
-    table pbr {
-        id 100
-    }
-}
-
-static {
-    table pbr {
+routing-table pbr {
+    id 100
+    static {
         route 0.0.0.0/0 {
             next { interface tun100 { } }
         }
@@ -318,9 +313,12 @@ Ze reserves these ranges to prevent collisions:
 | Tables 253-255 | kernel | default (253), main (254), local (255) |
 | Tables 1000-1999 | ze VRF | Auto-allocated VRF tables |
 | Tables 2000-2999 | ze policy-routing | Auto-allocated next-hop tables |
-| Tables 3000 and above | user | Explicit table IDs in config |
+| Tables 3000-3999 | ze IPsec | IPv6 tunnel-source guard tables |
+| Tables 4000 and above | user | Explicit table IDs in config |
+| Priority 30000 | ze IPsec | IPsec source-guard `ip rule` (`IPsecSourceGuardPriority`) |
 | fwmarks 0x50000-0x5FFFF | ze policy-routing | Packet marks for table steering |
 
+<!-- source: internal/core/iprule/iprule.go -- ZeTableRanges, IPsecSourceGuardPriority, PolicyRouteMarkFirst, PolicyRouteMarkLast -->
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang — leaf table range "1..999|3000..max" -->
 <!-- source: internal/plugins/policyroute/marks.go — autoTableBase/autoTableMax 2000-2999 -->
 
@@ -335,6 +333,83 @@ are 64-bit, where the whole range is available.
 
 <!-- source: internal/plugins/policyroute/config.go — validateActionTable, maxEncodableTable -->
 <!-- source: internal/core/routingtable/registry.go — validateTableID, maxEncodableTableID -->
+
+## Standalone routing rules (`routing-rule`)
+
+When packets are already marked by firewall rules (for example, transparent
+proxy interception with `tproxy`) and you only need kernel `ip rule` entries
+steering those marks into a named `routing-table`, configure top-level
+`routing-rule` entries directly. Standalone routing rules are owned by the
+`routing-table` plugin and require neither `policy route` nor `firewall`:
+
+```
+routing-table tproxy {
+    id 100
+    static {
+        route 0.0.0.0/0 {
+            local { interface lo }
+        }
+        route ::/0 {
+            local { interface lo }
+        }
+    }
+}
+
+routing-rule tproxy-v4 {
+    priority 100
+    family ipv4
+    mark 0x1
+    mark-mask 0x1
+    table tproxy
+}
+
+routing-rule tproxy-v6 {
+    priority 100
+    family ipv6
+    mark 0x1
+    mark-mask 0x1
+    table tproxy
+}
+```
+
+- `priority`: integer `1..32765` (after kernel local table `0` and before kernel
+  main table `32766`). Priority `30000` is reserved for the IPsec source-guard
+  rule and refused. Priorities must be unique within the same address family
+  (the same priority may be used once in `ipv4` and once in `ipv6`).
+- `family`: `ipv4` or `ipv6`.
+- `mark`: non-zero 32-bit packet mark in hexadecimal (`0x1`) or decimal (`1`).
+  Marks overlapping the `policy route` reserved range `0x50000..0x5FFFF` are
+  refused.
+- `mark-mask`: optional non-zero 32-bit bitmask (hex or decimal); defaults to
+  `0xffffffff` when omitted. `mark` and `mark-mask` must share at least one set
+  bit (`(mark & mark-mask) != 0`), because Linux `fib_rule_match` evaluates
+  `(mark ^ flowi_mark) & mark_mask == 0` and disjoint bits would match unmarked
+  packets (`0x0`).
+- `input-interface`: optional Linux ingress device name (`iif`, 1 to 15
+  characters, no whitespace or slashes).
+- `table`: name of a configured top-level `routing-table` entry. Deleting a
+  `routing-table` still referenced by a `routing-rule` is refused.
+- Data plane: `routing-rule` programs Linux kernel `ip rule` entries only and is
+  refused under `interface { backend vpp; }` (while `routing-table`-only VPP
+  configs remain accepted).
+
+Inspect active standalone rules with `show routing-rule`:
+
+```
+ze> show routing-rule
+ze> show routing-rule | limit family ipv6
+ze> show routing-rule | limit table tproxy
+ze> show routing-rule tproxy-v4
+```
+
+Output columns use lowercase kebab-case keys: `name`, `priority`, `family`,
+`mark`, `mark-mask`, `input-interface`, `table`, and `table-id`.
+
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-conf.yang -- list routing-rule -->
+<!-- source: internal/plugins/routingtable/yang/ze-routing-table-cmd.yang -- show routing-rule -->
+<!-- source: internal/plugins/routingtable/rule.go -- parseRoutingRules -->
+<!-- source: internal/plugins/routingtable/rule_reconcile.go -- routingRuleReconciler -->
+<!-- source: internal/plugins/routingtable/cmd_show.go -- commandDecls, pipeDecls, handleCommand -->
 
 ## CLI
 

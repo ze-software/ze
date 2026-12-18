@@ -114,6 +114,8 @@ func formatMatch(m firewall.Match) string {
 		return tb.Str("destination address ").Str(firewall.DisplayPrefixList(v.Prefixes)).String()
 	case firewall.MatchDestinationLocal:
 		return "destination local"
+	case firewall.MatchSocketTransparent:
+		return "socket-transparent"
 	case firewall.MatchSourcePort:
 		return formatPort("source port", v.Ranges)
 	case firewall.MatchDestinationPort:
@@ -214,6 +216,8 @@ func formatAction(a firewall.Action) string {
 			return textbuf.StrInt("redirect to ", int64(v.Port))
 		}
 		return "redirect"
+	case firewall.TProxy:
+		return formatTProxy(v)
 	case firewall.Masquerade:
 		return formatMasquerade(v)
 	case firewall.Notrack:
@@ -230,6 +234,15 @@ func formatAction(a firewall.Action) string {
 		return tb.Str("add-to-group @").Str(v.Group).Str(" field ").Str(v.Field).String()
 	}
 	return "<unknown action>"
+}
+
+func formatTProxy(tp firewall.TProxy) string {
+	var tb textbuf.Buffer
+	tb.Str("tproxy to ")
+	if tp.Address.IsValid() {
+		return tb.Str(netip.AddrPortFrom(tp.Address, tp.Port).String()).String()
+	}
+	return tb.Byte(':').Uint16(tp.Port).String()
 }
 
 func formatMasquerade(m firewall.Masquerade) string {
@@ -325,6 +338,11 @@ func formatInSet(m firewall.MatchInSet) string {
 		return tb.Str("input interface @").Str(m.SetName).String()
 	case firewall.SetFieldOutputIface:
 		return tb.Str("output interface @").Str(m.SetName).String()
+	case firewall.SetFieldSrcDstAddr:
+		if m.Invert {
+			return tb.Str("source-destination address != @").Str(m.SetName).String()
+		}
+		return tb.Str("source-destination address @").Str(m.SetName).String()
 	default:
 		// Backend readback is not revalidated; retain the set reference.
 		return tb.Byte('@').Str(m.SetName).String()
@@ -399,6 +417,9 @@ func formatSet(b *textbuf.Buffer, s *firewall.Set) {
 		}
 		b.Str("    element ").Str(e.Value).Str(" { timeout ").Int(int64(e.Timeout)).Str("; }\n")
 	}
+	for _, p := range s.PairElements {
+		b.Str("    element ").Prefix(p.Src).Str(" . ").Prefix(p.Dst).Str(";\n")
+	}
 	b.Str("  }\n")
 }
 
@@ -451,6 +472,8 @@ func matchTypeName(m firewall.Match) string {
 		return "firewall.MatchDestinationAddress"
 	case firewall.MatchDestinationLocal:
 		return "firewall.MatchDestinationLocal"
+	case firewall.MatchSocketTransparent:
+		return "firewall.MatchSocketTransparent"
 	case firewall.MatchSourcePort:
 		return "firewall.MatchSourcePort"
 	case firewall.MatchDestinationPort:

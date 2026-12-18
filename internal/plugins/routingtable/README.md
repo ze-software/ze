@@ -1,6 +1,6 @@
 # Routing Table Registry Plugin (`internal/plugins/routingtable`)
 
-Owns the `routing-table` system plugin registration, YANG configuration schema (`ze-routing-table-conf`), and live config verification/application mapping operator-named routing tables to Linux kernel table IDs, while re-exporting `internal/core/routingtable` registry helpers. Does not own the core routing-table store (`internal/core/routingtable`) or static/policy route installation (`internal/plugins/static`, `internal/plugins/policyroute`).
+Owns the `routing-table` system plugin registration, YANG configuration and command schemas (`ze-routing-table-conf`, `ze-routing-table-cmd`), live config verification/application mapping operator-named routing tables to Linux kernel table IDs, standalone kernel fwmark `routing-rule` reconciliation, and the `show routing-rule` command, while re-exporting `internal/core/routingtable` registry helpers. Does not own the core routing-table store (`internal/core/routingtable`) or static/policy route installation (`internal/plugins/static`, `internal/plugins/policyroute`).
 
 ## Primary design document (read first)
 
@@ -19,5 +19,5 @@ Owns the `routing-table` system plugin registration, YANG configuration schema (
 
 ## Packages here
 
-- `.` -- `routing-table` plugin registration, logger wiring, config verification/application, and `internal/core/routingtable` re-exports.
-- `yang` -- Embeds and registers the compiled `ze-routing-table-conf` YANG configuration schema module.
+- `.` -- `routing-table` plugin registration, logger wiring, config verification/application, standalone `routing-rule` validation/reconciliation, `show routing-rule` handler, and `internal/core/routingtable` re-exports.
+- `yang` -- Embeds and registers the compiled `ze-routing-table-conf` and `ze-routing-table-cmd` YANG schema modules.

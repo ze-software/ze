@@ -10,7 +10,9 @@ package firewallnft
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/expr"
@@ -30,6 +32,7 @@ type backend struct {
 	conn         *nftables.Conn
 	newBatchConn func(spec *batchBufferSpec) (*nftables.Conn, error)
 	applied      map[string]struct{}
+	appliedSets  map[tableKey][]firewall.Set
 }
 
 // tableKey uniquely identifies a kernel table by its name and nftables family.
@@ -39,15 +42,15 @@ type tableKey struct {
 }
 
 // inPlaceTableSnapshot holds the pre-apply kernel state of an existing ze_*
-// table that carries at least one surviving dynamic set and therefore must be
-// updated in place instead of deleted whole (Decision 15).
+// table that carries at least one surviving stateful (dynamic or external) set
+// and therefore must be updated in place instead of deleted whole (Decision 15).
 type inPlaceTableSnapshot struct {
-	table                *nftables.Table
-	chains               []*nftables.Chain
-	sets                 []*nftables.Set
-	flowtables           []*nftables.Flowtable
-	objs                 []nftables.Obj
-	survivingDynamicSets map[string]*nftables.Set
+	table                 *nftables.Table
+	chains                []*nftables.Chain
+	sets                  []*nftables.Set
+	flowtables            []*nftables.Flowtable
+	objs                  []nftables.Obj
+	survivingStatefulSets map[string]*nftables.Set
 }
 
 // nftBatch buffers one reconciliation. Nothing may reuse its connection: a
@@ -66,7 +69,12 @@ func newBackend() (firewall.Backend, error) {
 	newBatchConn := func(spec *batchBufferSpec) (*nftables.Conn, error) {
 		return nftables.New(withNetlinkDeadline(netlinkTimeout()), nftables.WithSockOptions(netlinkBatchBuffers(spec)))
 	}
-	return &backend{conn: conn, newBatchConn: newBatchConn, applied: make(map[string]struct{})}, nil
+	return &backend{
+		conn:         conn,
+		newBatchConn: newBatchConn,
+		applied:      make(map[string]struct{}),
+		appliedSets:  make(map[tableKey][]firewall.Set),
+	}, nil
 }
 
 // Apply receives the full desired state and reconciles against the kernel.
@@ -107,9 +115,9 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	// to another Ze producer or process and must not be swept by prefix alone.
 	//
 	// Tables that already exist in the kernel and hold at least one surviving
-	// dynamic set (same name, flags, key type, and size) are NOT deleted whole:
-	// they are updated in place inside the same atomic batch so runtime-learned
-	// entries and remaining timeouts survive unrelated reloads (Decision 15).
+	// stateful (dynamic or external) set are NOT deleted whole: they are
+	// updated in place inside the same atomic batch so runtime-learned or
+	// externally populated entries survive unrelated reloads (Decision 15).
 	//
 	// This loop is also where a withdrawn route stops being enforced. RFC 8955
 	// Section 4 carries a flow specification in MP_REACH_NLRI and
@@ -135,9 +143,12 @@ func (b *backend) Apply(desired []firewall.Table) error {
 			continue
 		}
 		key := tableKey{name: ct.Name, family: ct.Family}
-		if dt, ok := desiredByKey[key]; ok && hasDesiredDynamicSet(dt) {
-			snap, hasSurviving, snapErr := snapshotInPlaceTable(b.conn, ct, dt)
+		if dt, ok := desiredByKey[key]; ok && hasDesiredStatefulSet(dt) {
+			snap, hasSurviving, snapErr := snapshotInPlaceTable(b.conn, ct, dt, b.appliedSets[key])
 			if snapErr != nil {
+				if _, isOp := errors.AsType[*opererr.Error](snapErr); isOp {
+					return snapErr
+				}
 				return fmt.Errorf("firewallnft: snapshot table %q: %w", ct.Name, asKernelTimeout(snapErr))
 			}
 			if hasSurviving {
@@ -191,6 +202,7 @@ func (b *backend) Apply(desired []firewall.Table) error {
 		return nftApplyBatchError(err, &spec)
 	}
 	b.applied = desiredNames
+	b.appliedSets = indexTableSetsByKey(desired)
 	return nil
 }
 
@@ -304,21 +316,48 @@ func indexDesiredTablesByKey(tables []firewall.Table) (map[tableKey]*firewall.Ta
 	return byKey, nil
 }
 
-func hasDesiredDynamicSet(tbl *firewall.Table) bool {
+func indexTableSetsByKey(tables []firewall.Table) map[tableKey][]firewall.Set {
+	byKey := make(map[tableKey][]firewall.Set, len(tables))
+	for i := range tables {
+		family, err := lowerFamily(tables[i].Family)
+		if err != nil {
+			continue
+		}
+		byKey[tableKey{name: tables[i].Name, family: family}] = slices.Clone(tables[i].Sets)
+	}
+	return byKey
+}
+
+func isStatefulSet(s *firewall.Set) bool {
+	return s.Flags&(firewall.SetFlagDynamic|firewall.SetFlagExternal) != 0
+}
+
+func hasDesiredStatefulSet(tbl *firewall.Table) bool {
 	for i := range tbl.Sets {
-		if tbl.Sets[i].Flags&firewall.SetFlagDynamic != 0 {
+		if isStatefulSet(&tbl.Sets[i]) {
 			return true
 		}
 	}
 	return false
 }
 
-// findSurvivingDynamicSets returns every dynamic set in desired that already
-// exists in kernelSets with matching name, flags, key type, and size.
-// Set-level timeout is intentionally not required to match so timeout-only
-// edits keep the live set untouched while per-rule expr.Dynset.Timeout carries
-// the updated timeout for subsequent insertions and refreshes (Decision 15).
-func findSurvivingDynamicSets(desired *firewall.Table, kernelSets []*nftables.Set) (map[string]*nftables.Set, error) {
+// findSurvivingStatefulSets returns every dynamic or external set in desired
+// that already exists in kernelSets with compatible attributes (Decision 15).
+//
+// For SetFlagDynamic sets, set-level timeout is intentionally not required to
+// match so timeout-only edits keep the live set untouched while per-rule
+// expr.Dynset.Timeout carries the updated timeout.
+//
+// For SetFlagExternal sets, key type, concatenation, interval, dynamic,
+// constant, timeout flag, timeout value, and size must all match. If an
+// existing kernel set with the same name is incompatible:
+//   - when prevSets carried a Ze-managed external set matching the kernel set,
+//     the operator explicitly changed the group's own attributes, so the set is
+//     recreated cleanly;
+//   - otherwise (an unexpected/out-of-band pre-existing kernel set), Apply is
+//     refused with an operator diagnostic rather than silently wiping
+//     externally managed elements.
+func findSurvivingStatefulSets(desired *firewall.Table, prevSets []firewall.Set, kernelSets []*nftables.Set) (map[string]*nftables.Set, error) {
 	byName := make(map[string]*nftables.Set, len(kernelSets))
 	for _, ks := range kernelSets {
 		if ks.Anonymous {
@@ -326,64 +365,114 @@ func findSurvivingDynamicSets(desired *firewall.Table, kernelSets []*nftables.Se
 		}
 		byName[ks.Name] = ks
 	}
+	prevByName := make(map[string]*firewall.Set, len(prevSets))
+	for i := range prevSets {
+		prevByName[prevSets[i].Name] = &prevSets[i]
+	}
 	var surviving map[string]*nftables.Set
 	for i := range desired.Sets {
 		ds := &desired.Sets[i]
-		if ds.Flags&firewall.SetFlagDynamic == 0 {
+		if !isStatefulSet(ds) {
 			continue
 		}
 		ks, ok := byName[ds.Name]
 		if !ok {
 			continue
 		}
-		compat, err := dynamicSetCompatible(ds, ks)
+		compat, reason, err := statefulSetCompatible(ds, ks)
 		if err != nil {
 			return nil, fmt.Errorf("set %q: %w", ds.Name, err)
 		}
-		if !compat {
+		if compat {
+			if surviving == nil {
+				surviving = make(map[string]*nftables.Set)
+			}
+			surviving[ds.Name] = ks
 			continue
 		}
-		if surviving == nil {
-			surviving = make(map[string]*nftables.Set)
+		if ds.Flags&firewall.SetFlagExternal != 0 {
+			if prevSet, hadPrev := prevByName[ds.Name]; hadPrev && prevSet.Flags&firewall.SetFlagExternal != 0 {
+				prevCompat, _, prevErr := statefulSetCompatible(prevSet, ks)
+				if prevErr == nil && prevCompat {
+					// Operator explicitly changed this Ze-managed external set's
+					// attributes in config: recreate it cleanly.
+					continue
+				}
+			}
+			return nil, incompatibleExternalSetError(desired.Name, ds, reason)
 		}
-		surviving[ds.Name] = ks
 	}
 	return surviving, nil
 }
 
-func dynamicSetCompatible(ds *firewall.Set, ks *nftables.Set) (bool, error) {
-	if !ks.Dynamic {
-		return false, nil
-	}
-	if ks.HasTimeout != (ds.Flags&firewall.SetFlagTimeout != 0) {
-		return false, nil
-	}
-	if ks.Interval != (ds.Flags&firewall.SetFlagInterval != 0) {
-		return false, nil
-	}
-	if ks.Constant != (ds.Flags&firewall.SetFlagConstant != 0) {
-		return false, nil
-	}
+func statefulSetCompatible(ds *firewall.Set, ks *nftables.Set) (bool, string, error) {
 	wantKeyType, err := lowerSetType(ds.Type)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if ks.KeyType.Name != wantKeyType.Name {
-		return false, nil
+		var tb textbuf.Buffer
+		return false, tb.Str("key type (kernel has ").Str(ks.KeyType.Name).Str(", config expects ").Str(wantKeyType.Name).Byte(')').String(), nil
 	}
-	return ks.Size == ds.Size, nil
+	wantConcat := ds.Type == firewall.SetTypeIPv4Pair || ds.Type == firewall.SetTypeIPv6Pair
+	if ks.Concatenation != wantConcat {
+		return false, "concatenation flag", nil
+	}
+	wantDynamic := ds.Flags&firewall.SetFlagDynamic != 0
+	if ks.Dynamic != wantDynamic {
+		return false, "dynamic flag", nil
+	}
+	wantConstant := ds.Flags&firewall.SetFlagConstant != 0
+	if ks.Constant != wantConstant {
+		return false, "constant flag", nil
+	}
+	wantInterval := ds.Flags&firewall.SetFlagInterval != 0
+	if ks.Interval != wantInterval {
+		return false, "interval flag", nil
+	}
+	wantHasTimeout := ds.Flags&firewall.SetFlagTimeout != 0
+	if ks.HasTimeout != wantHasTimeout {
+		return false, "timeout flag", nil
+	}
+	if ks.Size != ds.Size {
+		var tb textbuf.Buffer
+		return false, tb.Str("size (kernel has ").Uint(uint64(ks.Size)).Str(", config expects ").Uint(uint64(ds.Size)).Byte(')').String(), nil
+	}
+	if ds.Flags&firewall.SetFlagExternal != 0 {
+		wantTimeout := time.Duration(ds.Timeout) * time.Second
+		if ks.Timeout != wantTimeout {
+			var tb textbuf.Buffer
+			return false, tb.Str("timeout (kernel has ").Str(ks.Timeout.String()).Str(", config expects ").Str(wantTimeout.String()).Byte(')').String(), nil
+		}
+	}
+	return true, "", nil
+}
+
+func incompatibleExternalSetError(tableName string, ds *firewall.Set, reason string) *opererr.Error {
+	bareTable := firewall.StripZeTablePrefix(tableName)
+	target := ds.Name
+	if ds.GroupName != "" {
+		target = ds.GroupName
+	}
+	var tb textbuf.Buffer
+	what := tb.Str("external firewall set ").Quoted(ds.Name).Str(" in table ").Quoted(bareTable).
+		Str(" already exists in the kernel with incompatible ").Str(reason).String()
+	why := "Ze refuses to silently wipe an externally managed kernel set whose attributes disagree with the configured external policy group."
+	fix := tb.Reset().Str("align the external settings of policy group ").Quoted(target).
+		Str(" with the existing kernel set, or delete set ").Str(ds.Name).Str(" in nft table ").Str(tableName).Str(" before reapplying").String()
+	return opererr.New(what, why, fix)
 }
 
 // snapshotInPlaceTable inspects an existing kernel table and returns a
-// snapshot with ok=true when at least one dynamic set in desired survives
-// unchanged; returns ok=false when no dynamic set survives so the caller falls
-// back to ordinary table delete and recreate.
-func snapshotInPlaceTable(conn *nftables.Conn, ct *nftables.Table, desired *firewall.Table) (*inPlaceTableSnapshot, bool, error) {
+// snapshot with ok=true when at least one stateful (dynamic or external) set in
+// desired survives unchanged; returns ok=false when no stateful set survives so
+// the caller falls back to ordinary table delete and recreate.
+func snapshotInPlaceTable(conn *nftables.Conn, ct *nftables.Table, desired *firewall.Table, prevSets []firewall.Set) (*inPlaceTableSnapshot, bool, error) {
 	sets, err := conn.GetSets(ct)
 	if err != nil {
 		return nil, false, fmt.Errorf("get sets: %w", err)
 	}
-	surviving, err := findSurvivingDynamicSets(desired, sets)
+	surviving, err := findSurvivingStatefulSets(desired, prevSets, sets)
 	if err != nil {
 		return nil, false, err
 	}
@@ -413,19 +502,20 @@ func snapshotInPlaceTable(conn *nftables.Conn, ct *nftables.Table, desired *fire
 		return nil, false, fmt.Errorf("get objects: %w", err)
 	}
 	return &inPlaceTableSnapshot{
-		table:                ct,
-		chains:               tableChains,
-		sets:                 sets,
-		flowtables:           flowtables,
-		objs:                 objs,
-		survivingDynamicSets: surviving,
+		table:                 ct,
+		chains:                tableChains,
+		sets:                  sets,
+		flowtables:            flowtables,
+		objs:                  objs,
+		survivingStatefulSets: surviving,
 	}, true, nil
 }
 
 // snapshotFromModelTable builds a synthetic inPlaceTableSnapshot representing
 // the kernel state that applying current will produce, for pre-building an
 // in-place compensation rollback batch back to desired (restore_linux.go).
-// Returns ok=false when no dynamic set survives between current and desired.
+// Returns ok=false when no stateful (dynamic or external) set survives between
+// current and desired.
 func snapshotFromModelTable(current, desired *firewall.Table) (*inPlaceTableSnapshot, bool, error) {
 	if current.Name != desired.Name {
 		return nil, false, nil
@@ -446,7 +536,7 @@ func snapshotFromModelTable(current, desired *firewall.Table) (*inPlaceTableSnap
 		}
 		sets = append(sets, ns)
 	}
-	surviving, err := findSurvivingDynamicSets(desired, sets)
+	surviving, err := findSurvivingStatefulSets(desired, current.Sets, sets)
 	if err != nil {
 		return nil, false, err
 	}
@@ -474,12 +564,12 @@ func snapshotFromModelTable(current, desired *firewall.Table) (*inPlaceTableSnap
 		objs = append(objs, obj)
 	}
 	return &inPlaceTableSnapshot{
-		table:                kt,
-		chains:               chains,
-		sets:                 sets,
-		flowtables:           flowtables,
-		objs:                 objs,
-		survivingDynamicSets: surviving,
+		table:                 kt,
+		chains:                chains,
+		sets:                  sets,
+		flowtables:            flowtables,
+		objs:                  objs,
+		survivingStatefulSets: surviving,
 	}, true, nil
 }
 
@@ -571,13 +661,13 @@ func (b nftBatch) applyTableInPlace(tbl *firewall.Table, snap *inPlaceTableSnaps
 		keptChains[kc.Name] = kc
 	}
 
-	// 3. Delete sets other than surviving dynamic sets. Anonymous sets are
+	// 3. Delete sets other than surviving stateful sets. Anonymous sets are
 	// already freed by FlushChain above and must not be deleted explicitly.
 	for _, ks := range snap.sets {
 		if ks.Anonymous {
 			continue
 		}
-		if _, keep := snap.survivingDynamicSets[ks.Name]; keep {
+		if _, keep := snap.survivingStatefulSets[ks.Name]; keep {
 			continue
 		}
 		b.conn.DelSet(ks)
@@ -591,11 +681,11 @@ func (b nftBatch) applyTableInPlace(tbl *firewall.Table, snap *inPlaceTableSnaps
 		b.conn.DeleteObject(kobj)
 	}
 
-	// 5. Register surviving dynamic sets into sets map and add all other sets.
+	// 5. Register surviving stateful sets into sets map and add all other sets.
 	sets := make(map[string]*nftables.Set, len(tbl.Sets))
 	for i := range tbl.Sets {
 		ds := &tbl.Sets[i]
-		if ks, keep := snap.survivingDynamicSets[ds.Name]; keep {
+		if ks, keep := snap.survivingStatefulSets[ds.Name]; keep {
 			sets[ds.Name] = ks
 			continue
 		}

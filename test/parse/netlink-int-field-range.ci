@@ -17,10 +17,8 @@
 # TestValidateRouteMetricRejectsUnencodable.
 
 stdin=config:terminator=EOF_CONF
-routing-table {
-    table upstream {
-        id 4294967295;
-    }
+routing-table upstream {
+    id 4294967295;
 }
 policy {
     route wan-steer {

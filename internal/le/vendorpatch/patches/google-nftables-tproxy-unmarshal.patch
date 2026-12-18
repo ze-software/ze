@@ -1,0 +1,49 @@
+Ze-Reviewed-Against: github.com/google/nftables v0.3.0
+
+No upstream pull request is opened yet.
+
+Two google/nftables readback defects prevent nftables rule readback for
+rules carrying socket or tproxy expressions:
+
+1. exprFromName in expr/expr.go omits both "socket" and "tproxy", so
+   Conn.GetRules silently drops *expr.Socket and *expr.TProxy expressions
+   when decoding netlink rule replies.
+2. Linux nf_tables encodes NFTA_TPROXY_FAMILY as a 4-byte big-endian u32
+   (nla_put_be32 in net/netfilter/nft_tproxy.c), and expr.TProxy.marshalData
+   already marshals it as 4-byte big-endian uint32, while
+   expr.TProxy.unmarshal decoded NFTA_TPROXY_FAMILY with ad.Uint8(), failing
+   on the 4-byte netlink attribute.
+
+Register "socket" and "tproxy" in exprFromName and decode NFTA_TPROXY_FAMILY
+with byte(ad.Uint32()) so marshal, kernel apply, and GetRules readback
+round-trip cleanly.
+
+Design: docs/contributing/patching-the-standard-library.md, "Patching a vendored
+module".
+
+diff --git a/vendor/github.com/google/nftables/expr/expr.go b/vendor/github.com/google/nftables/expr/expr.go
+--- a/vendor/github.com/google/nftables/expr/expr.go
++++ b/vendor/github.com/google/nftables/expr/expr.go
+@@ -211,6 +211,10 @@ func exprFromName(name string) Any {
+ 		e = &Fib{}
+ 	case "numgen":
+ 		e = &Numgen{}
++	case "socket":
++		e = &Socket{}
++	case "tproxy":
++		e = &TProxy{}
+ 	}
+ 	return e
+ }
+diff --git a/vendor/github.com/google/nftables/expr/tproxy.go b/vendor/github.com/google/nftables/expr/tproxy.go
+--- a/vendor/github.com/google/nftables/expr/tproxy.go
++++ b/vendor/github.com/google/nftables/expr/tproxy.go
+@@ -75,7 +75,7 @@ func (e *TProxy) unmarshal(fam byte, data []byte) error {
+ 	for ad.Next() {
+ 		switch ad.Type() {
+ 		case NFTA_TPROXY_FAMILY:
+-			e.Family = ad.Uint8()
++			e.Family = byte(ad.Uint32())
+ 		case NFTA_TPROXY_REG_PORT:
+ 			e.RegPort = ad.Uint32()
+ 		case NFTA_TPROXY_REG_ADDR:

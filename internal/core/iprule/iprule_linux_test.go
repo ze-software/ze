@@ -71,3 +71,90 @@ func TestMarkRuleEncoding(t *testing.T) {
 		t.Errorf("mark rule %+v", rule)
 	}
 }
+
+// VALIDATES: Mark.Rule() defaults zero Family to unix.AF_INET, preserves
+// explicit AF_INET and AF_INET6 families, encodes IifName, Mark, Mask,
+// Priority, and Table cleanly starting from netlink.NewRule(), and refuses
+// unsupported address families.
+// PREVENTS: IPv6 fwmark rules silently encoded as IPv4, missing IifName on
+// ingress-scoped rules, or breaking zero-Family policyroute callers.
+func TestIPRuleMarkFamilyAndIif(t *testing.T) {
+	seed := netlink.NewRule()
+	cases := []struct {
+		name       string
+		mark       Mark
+		wantFamily int
+		wantIif    string
+	}{
+		{
+			name: "zero family defaults to IPv4",
+			mark: Mark{
+				Priority: 100,
+				Mark:     0x1,
+				Mask:     0x1,
+				Table:    100,
+			},
+			wantFamily: unix.AF_INET,
+		},
+		{
+			name: "explicit IPv4 with iif",
+			mark: Mark{
+				Priority: 110,
+				Mark:     0x2,
+				Mask:     math.MaxUint32,
+				Table:    101,
+				Family:   unix.AF_INET,
+				IifName:  "eth0",
+			},
+			wantFamily: unix.AF_INET,
+			wantIif:    "eth0",
+		},
+		{
+			name: "explicit IPv6 with iif",
+			mark: Mark{
+				Priority: 120,
+				Mark:     0x3,
+				Mask:     0xff,
+				Table:    102,
+				Family:   unix.AF_INET6,
+				IifName:  "lo",
+			},
+			wantFamily: unix.AF_INET6,
+			wantIif:    "lo",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rule, err := tc.mark.Rule()
+			if err != nil {
+				t.Fatalf("Rule() error = %v", err)
+			}
+			if rule.Family != tc.wantFamily {
+				t.Errorf("Family = %d, want %d", rule.Family, tc.wantFamily)
+			}
+			if rule.IifName != tc.wantIif {
+				t.Errorf("IifName = %q, want %q", rule.IifName, tc.wantIif)
+			}
+			if rule.Priority != tc.mark.Priority {
+				t.Errorf("Priority = %d, want %d", rule.Priority, tc.mark.Priority)
+			}
+			if rule.Mark != tc.mark.Mark {
+				t.Errorf("Mark = 0x%x, want 0x%x", rule.Mark, tc.mark.Mark)
+			}
+			if rule.Mask == nil || *rule.Mask != tc.mark.Mask {
+				t.Errorf("Mask = %v, want 0x%x", rule.Mask, tc.mark.Mask)
+			}
+			if rule.Table != int(tc.mark.Table) {
+				t.Errorf("Table = %d, want %d", rule.Table, tc.mark.Table)
+			}
+			if rule.Goto != seed.Goto || rule.Flow != seed.Flow || rule.SuppressIfgroup != seed.SuppressIfgroup || rule.SuppressPrefixlen != seed.SuppressPrefixlen {
+				t.Errorf("rule did not preserve netlink.NewRule defaults: %+v", rule)
+			}
+		})
+	}
+
+	if _, err := (Mark{Priority: 100, Mark: 0x1, Mask: 0x1, Table: 100, Family: unix.AF_BRIDGE}).Rule(); err == nil {
+		t.Error("unsupported address family AF_BRIDGE was accepted, want error")
+	}
+}

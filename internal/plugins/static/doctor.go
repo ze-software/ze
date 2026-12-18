@@ -8,6 +8,7 @@ package static
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -123,21 +124,36 @@ func checkInterfaceNexthopBackend(ctx registry.DoctorCheckContext) []rpc.DoctorC
 
 // hasInterfaceOnlyNextHop reports whether any static route declares a next-hop
 // under `next > interface` (the address-less, interface-only form). It walks
-// static > table > route > next > interface.
+// both `static > table > route > next > interface` and
+// `routing-table > static > route > next > interface`.
 func hasInterfaceOnlyNextHop(tree *config.Tree) bool {
-	static := tree.GetContainer("static")
-	if static == nil {
-		return false
-	}
-	for _, table := range static.GetListOrdered("table") {
-		for _, route := range table.Value.GetListOrdered("route") {
-			next := route.Value.GetContainer("next")
-			if next == nil {
-				continue
-			}
-			if len(next.GetListOrdered("interface")) > 0 {
+	if static := tree.GetContainer(pluginName); static != nil {
+		for _, table := range static.GetListOrdered("table") {
+			if routeListHasInterfaceOnlyNextHop(table.Value) {
 				return true
 			}
+		}
+	}
+	for _, rt := range tree.GetListOrdered(routingtable.ConfigRoot) {
+		nested := rt.Value.GetContainer(pluginName)
+		if nested == nil {
+			continue
+		}
+		if routeListHasInterfaceOnlyNextHop(nested) {
+			return true
+		}
+	}
+	return false
+}
+
+func routeListHasInterfaceOnlyNextHop(parent *config.Tree) bool {
+	for _, route := range parent.GetListOrdered("route") {
+		next := route.Value.GetContainer("next")
+		if next == nil {
+			continue
+		}
+		if len(next.GetListOrdered("interface")) > 0 {
+			return true
 		}
 	}
 	return false

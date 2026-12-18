@@ -66,9 +66,9 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 			if !policygroup.ValidName(entry.Key) {
 				continue
 			}
-			_, isPacketSet, isStored := inspectGroupCapability(entry.Key, entry.Fields)
+			_, isPacketSet, isPacketSetTarget, isStored := inspectGroupCapability(entry.Key, entry.Fields)
 			if ctx.PacketSetTargetOnly {
-				if !isPacketSet {
+				if !isPacketSetTarget {
 					continue
 				}
 				answer.Names = append(answer.Names, "@"+entry.Key)
@@ -119,7 +119,7 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 		if !found {
 			return policygroup.UnknownGroupError(leaf, name)
 		}
-		sourceNode, isPacketSet, isStored := inspectGroupCapability(name, group)
+		sourceNode, isPacketSet, _, isStored := inspectGroupCapability(name, group)
 		if isPacketSet && !ctx.ReadsPacketSetAddressGroups {
 			return packetSetGroupError(leaf, name, sourceNode)
 		}
@@ -198,30 +198,41 @@ func emptyGroupNames(values []string, lookup policygroup.Lookup) []string {
 }
 
 // inspectGroupCapability classifies group into a packet-set source (such as
-// dynamic) or a stored-feed source (such as url, dns, or country). Static cidr
-// groups, placeholders, and invalid definitions (which validateAddressGroup
-// reports) return ("", false, false).
-func inspectGroupCapability(name string, group map[string]any) (sourceNode string, isPacketSet, isStored bool) {
+// dynamic or external) or a stored-feed source (such as url, dns, or country).
+// isPacketSetTarget is true only for packet-learned (non-external) packet-set
+// sources that add-to-group may write into. Static cidr groups, placeholders,
+// and invalid definitions (which validateAddressGroup reports) return
+// ("", false, false, false).
+func inspectGroupCapability(name string, group map[string]any) (sourceNode string, isPacketSet, isPacketSetTarget, isStored bool) {
 	node, err := policygroup.Source(name, group)
 	// refuse-by-default: guards validateAddressGroup -- the definition reports its own source error before startup checks its users again.
 	if err != nil {
-		return "", false, false
+		return "", false, false, false
 	}
 	if node == "" {
-		return "", false, false
+		return "", false, false, false
 	}
 	if node == cidrSourceNode {
-		return "", false, false
+		return "", false, false, false
 	}
 	if policygroup.IsPacketSetSource(node) {
-		return node, true, false
+		spec, ok, parseErr := policygroup.ParsePacketSet(name, group)
+		// refuse-by-default: guards validateAddressGroup -- a malformed packet-set definition reports its own error at validation time and is excluded from add-to-group targets.
+		if parseErr != nil {
+			return node, true, false, false
+		}
+		// refuse-by-default: guards validateAddressGroup -- an unparsed packet-set source is excluded from add-to-group targets until its definition validates.
+		if !ok {
+			return node, true, false, false
+		}
+		return node, true, !spec.External, false
 	}
-	return node, false, true
+	return node, false, false, true
 }
 
 // checkPacketSetTarget validates a leaf carrying ze:packet-set-address-group-target
 // (such as firewall add-to-group group). It requires an @<name> reference to a
-// defined, valid packet-set (dynamic) policy address-group.
+// defined, valid packet-learned (non-external) dynamic policy address-group.
 func checkPacketSetTarget(leaf, value string, lookup policygroup.Lookup, leftOut func([]string) error) error {
 	if value == nobody {
 		return packetSetTargetNonRefError(leaf, value)
@@ -242,12 +253,16 @@ func checkPacketSetTarget(leaf, value string, lookup policygroup.Lookup, leftOut
 	if !found {
 		return packetSetUnknownTargetError(leaf, name)
 	}
-	sourceNode, err := policygroup.Source(name, group)
+	spec, isPacketSet, err := policygroup.ParsePacketSet(name, group)
 	if err != nil {
 		return err
 	}
-	if !policygroup.IsPacketSetSource(sourceNode) {
+	if !isPacketSet {
+		sourceNode, _ := policygroup.Source(name, group)
 		return packetSetNonDynamicTargetError(leaf, name, sourceNode)
+	}
+	if spec.External {
+		return packetSetNonDynamicTargetError(leaf, name, spec.Source)
 	}
 	return nil
 }

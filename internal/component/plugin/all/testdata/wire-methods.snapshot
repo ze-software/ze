@@ -455,6 +455,7 @@ ze-resolve:show-dns-cache-record
 ze-resolve:show-dns-lookup
 ze-resolve:show-rir
 ze-resolve:update-rir
+ze-routingtable:show-routing-rule
 ze-rsvpte:show-rsvp-te-fast-reroute
 ze-rsvpte:show-rsvp-te-interface
 ze-rsvpte:show-rsvp-te-lsp

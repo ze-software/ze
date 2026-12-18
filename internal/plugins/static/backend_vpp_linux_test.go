@@ -11,6 +11,7 @@ package static
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +124,26 @@ func TestToVPPRouteInterfaceNexthopRejectedNoBackend(t *testing.T) {
 	}
 	if _, err := toVPPRoute(r); err == nil {
 		t.Fatal("interface-only next-hop must be rejected when no vpp iface backend is loaded")
+	}
+}
+
+// TestToVPPRouteRefusesActionLocal checks that actionLocal returns an explicit
+// operational error on VPP rather than panicking or silently dropping the route.
+// VALIDATES: AC-6 defense-in-depth in toVPPRoute.
+// PREVENTS: a panic or silent misprogramming if actionLocal reaches the VPP
+// translator.
+func TestToVPPRouteRefusesActionLocal(t *testing.T) {
+	_, err := toVPPRoute(staticRoute{
+		Prefix:         netip.MustParsePrefix("0.0.0.0/0"),
+		Table:          100,
+		Action:         actionLocal,
+		LocalInterface: "lo",
+	})
+	if err == nil {
+		t.Fatal("toVPPRoute accepted actionLocal, want explicit refusal error")
+	}
+	if !strings.Contains(err.Error(), "static local routes are not supported on backend vpp; use backend kernel") {
+		t.Errorf("error = %q, want explicit VPP refusal message", err.Error())
 	}
 }
 

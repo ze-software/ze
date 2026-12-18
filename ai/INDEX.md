@@ -673,7 +673,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | interface address replay, late address subscriber | [Signal](../internal/core/iface/events/register.go), [Bus topics](../docs/features/interfaces.md#bus-topics) |
 | LAN DNS resolver, caching forwarder, dns-resolver, recursive DNS for LAN clients, ze_dns_resolver | `internal/plugins/dnsresolver/` (plugin), `internal/core/dnsserver/recursive.go` (recursive wrapper), `ze-dns-resolver-conf.yang`, `docs/architecture/dns/lan-resolver.md`, `docs/guide/dns-resolver.md`, `ai/digests/dns-services.md` |
 | sysctl, kernel tuning, profile | `internal/component/sysctl/` (plugin), `ze-sysctl-conf.yang` |
-| firewall, nftables, NAT, masquerade | `internal/component/firewall/` (component), `ze-firewall-conf.yang` |
+| firewall, nftables, NAT, masquerade, tproxy, socket-transparent, address-pair-group, source-destination-address, external set, PIPAPO | `internal/component/firewall/` (component), `ze-firewall-conf.yang` |
 | PPPoE, pppoe-client, access concentrator | `internal/component/l2tp/pppoe/` (AC), `internal/component/iface/` (client), `ze-pppoe-conf.yang` |
 | L2TP interop, kl2tpd, many sessions per tunnel, ff 03, ACFC | `docs/labs/l2tp-interop.md`, `internal/le/interoplab/l2tp/scale.go`, `internal/le/interoplab/l2tp/scale_window.go`, `internal/le/interoplab/l2tp/ppp_framing.go` |
 | L2TP guarded disconnect, expected-id, immutable Birth, original listener name, retained cleanup retry | `docs/guide/l2tp.md` (Destructive commands; Disconnect), `docs/architecture/l2tp/subscriber-session-model.md`, `internal/component/l2tp/cmd/session_teardown.go`, `internal/component/l2tp/session_capture_audit.go`, `internal/component/l2tp/listener_inventory.go` |
@@ -770,6 +770,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | mutation testing, gomu, mutation score, mutant | `docs/contributing/testing.md` (Mutation tests), `./le test mutation`, `internal/le/test/mutation/` |
 | test health, testing dashboard, proof density, assert-nothing, tests that cannot fail, tag-orphan, test KPI, is our testing correct | `docs/features/test-health.md`, `docs/architecture/testing/test-health.md` (architecture), `test/health/README.md`, `internal/le/test/health.Answer`, `internal/le/test/sensitivity.Answer`, `ai/rules/testing.md` (Test Sensitivity Ratchets) |
 | find bugs, hunt bugs, bug classes, latent bugs, recurring traps, taxonomy sweep, silent fall-through, unwired feature | `ai/skills/ze-hunt.md`, `plan/learned/RECURRING-PATTERNS.md` |
+| routing-table, routing-rule, show routing-rule, standalone fwmark ip rule, named-table static local route, RTN_LOCAL, doctor-routing-rule-delete-failed | `docs/architecture/static-routes.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/guide/policy-routing.md`, `internal/plugins/routingtable/`, `internal/plugins/static/`, `test/static/routing-table-local-and-rule.ci` |
 
 All document paths above are repository-relative.
 

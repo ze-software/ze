@@ -25,12 +25,12 @@ func (rejectTagChain) Evaluate(r ribpolicy.Route) ribpolicy.Verdict { //nolint:g
 // carrying no tag (not tag 0) and is selected. A tag 0 leaf is carried as a
 // real tag, and a tag the reader cannot parse is refused at load.
 func TestStaticTagReachesGate(t *testing.T) {
-	// A route lives only under `static table <name> route` (ze-static-conf.yang).
+	// Main-table routes live under `static table default route` (ze-static-conf.yang).
 	input := `{"static":{"table":{"default":{"route":{` +
 		`"10.42.0.0/24":{"tag":"4242","next":{"hop":{"192.0.2.1":{}}}},` +
 		`"10.43.0.0/24":{"next":{"hop":{"192.0.2.1":{}}}},` +
 		`"10.44.0.0/24":{"tag":"0","next":{"hop":{"192.0.2.1":{}}}}}}}}}`
-	routes, err := parseStaticConfig(input, defaultOnlyRegistry())
+	routes, err := parseStaticConfig(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestStaticTagReachesGate(t *testing.T) {
 	}
 
 	bad := `{"static":{"table":{"default":{"route":{"10.45.0.0/24":{"tag":"many","next":{"hop":{"192.0.2.1":{}}}}}}}}}`
-	if _, err := parseStaticConfig(bad, defaultOnlyRegistry()); err == nil {
+	if _, err := parseStaticConfig(bad); err == nil {
 		t.Error("a tag that is not a number was accepted")
 	}
 }

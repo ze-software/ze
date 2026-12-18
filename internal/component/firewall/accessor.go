@@ -104,6 +104,10 @@ func deepCopyTables(src []Table) []Table {
 					ns.Elements = make([]SetElement, len(s.Elements))
 					copy(ns.Elements, s.Elements)
 				}
+				if len(s.PairElements) > 0 {
+					ns.PairElements = make([]SetElementPair, len(s.PairElements))
+					copy(ns.PairElements, s.PairElements)
+				}
 				dst[i].Sets[j] = ns
 			}
 		}

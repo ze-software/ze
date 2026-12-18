@@ -1493,6 +1493,25 @@ func TestExtractGlobalOptionsNoFirewall(t *testing.T) {
 	}
 }
 
+// VALIDATES: ExtractGlobalOptions rejects non-object firewall and global-options values instead of returning an empty map.
+// PREVENTS: malformed firewall or global-options containers silently collapsing into zero sysctl defaults.
+func TestExtractGlobalOptionsNonObjectRejects(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+	}{
+		{name: "firewall is string", data: `{"firewall":"not-an-object"}`},
+		{name: "global-options is string", data: `{"firewall":{"global-options":"not-an-object"}}`},
+		{name: "global-options is array", data: `{"firewall":{"global-options":[]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ExtractGlobalOptions(tc.data); err == nil {
+				t.Fatalf("ExtractGlobalOptions(%s) succeeded, want error", tc.data)
+			}
+		})
+	}
+}
+
 // VALIDATES: AC-4 source-asn emits v4 MatchInSet + v6 expanded term.
 // PREVENTS: set name mismatch between config parser and IRR plugin.
 func TestParseFromSourceASN(t *testing.T) {
@@ -1918,7 +1937,7 @@ func assertTermSetMatches(t *testing.T, term Term, wantSrcSet, wantDstSet string
 			gotSrc = inSet.SetName
 		case SetFieldDestAddr:
 			gotDst = inSet.SetName
-		case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface:
+		case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface, SetFieldSrcDstAddr:
 		}
 	}
 	if gotSrc != wantSrcSet {

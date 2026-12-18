@@ -120,6 +120,7 @@ func TestRaiseEnumsRoundTrip(t *testing.T) {
 	setTypes := []firewall.SetType{
 		firewall.SetTypeIPv4, firewall.SetTypeIPv6, firewall.SetTypeEther,
 		firewall.SetTypeInetService, firewall.SetTypeMark, firewall.SetTypeIfname,
+		firewall.SetTypeIPv4Pair, firewall.SetTypeIPv6Pair,
 	}
 	for _, st := range setTypes {
 		raw, err := lowerSetType(st)
@@ -434,5 +435,59 @@ func TestDynamicAuditSyntheticHelperChainsClean(t *testing.T) {
 	}
 	if raisedSet.Elements[0].Value != "192.0.2.10" || raisedSet.Elements[0].Expires != 42*time.Second {
 		t.Fatalf("elem[0] = %+v, want {Value:192.0.2.10 Expires:42s}", raisedSet.Elements[0])
+	}
+}
+
+// VALIDATES: code-3 -- raiseTableChains collapses consecutive kernel rules
+// sharing a non-empty UserData term name (such as IPv4/IPv6 rules lowered from
+// one address-less family inet TProxy or SetDSCP term) into one raised
+// firewall.Term so ListTables stays aligned 1:1 with LastApplied for
+// AuditTables and checkFirewallDrift, while keeping unnamed foreign rules ("")
+// and distinct or non-consecutive names separate.
+// PREVENTS: false doctor-dataplane-drift / `show system drift` alarms on a
+// healthy family inet table carrying address-less tproxy rules, or hiding
+// out-of-band unnamed kernel rules.
+func TestRaiseTableChainsCollapsesSplitTProxyRules(t *testing.T) {
+	kt := &nftables.Table{Name: "ze_intercept", Family: nftables.TableFamilyINet}
+	pol := nftables.ChainPolicyAccept
+	prio := nftables.ChainPriority(-150)
+	ch := &nftables.Chain{
+		Name:     "prerouting",
+		Table:    kt,
+		Hooknum:  nftables.ChainHookPrerouting,
+		Priority: &prio,
+		Type:     nftables.ChainTypeFilter,
+		Policy:   &pol,
+	}
+	rulesByChain := map[string][]*nftables.Rule{
+		"prerouting": {
+			{Table: kt, Chain: ch, UserData: []byte("existing")},
+			{Table: kt, Chain: ch, UserData: []byte("redirect-to-proxy")},
+			{Table: kt, Chain: ch, UserData: []byte("redirect-to-proxy")},
+			{Table: kt, Chain: ch, UserData: nil},
+			{Table: kt, Chain: ch, UserData: nil},
+			{Table: kt, Chain: ch, UserData: []byte("redirect-v4-group")},
+			{Table: kt, Chain: ch, UserData: []byte("redirect-to-proxy")},
+		},
+	}
+
+	raised := raiseTableChains(nftables.TableFamilyINet, []*nftables.Chain{ch}, rulesByChain)
+	if len(raised) != 1 {
+		t.Fatalf("len(raised) = %d, want 1", len(raised))
+	}
+	gotNames := make([]string, len(raised[0].Terms))
+	for i, term := range raised[0].Terms {
+		gotNames[i] = term.Name
+	}
+	wantNames := []string{
+		"existing",
+		"redirect-to-proxy",
+		"",
+		"",
+		"redirect-v4-group",
+		"redirect-to-proxy",
+	}
+	if !slices.Equal(gotNames, wantNames) {
+		t.Fatalf("raised term names = %q, want %q", gotNames, wantNames)
 	}
 }

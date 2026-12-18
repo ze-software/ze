@@ -2,6 +2,7 @@
 // Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: reference_source.go -- filterReference, the source registered here
 // Related: address_group.go -- address group reference source and validator
+// Related: pair_group.go -- address pair group reference source and validator
 // Related: typed_group.go -- port, interface, mark, and MAC group sources and validators
 
 package policy
@@ -22,6 +23,14 @@ func init() {
 	}
 	if err := config.RegisterDefinitionBlock(addressGroupPath, "address group"); err != nil {
 		panic("BUG: policy: address group definition registration failed: " + err.Error())
+	}
+
+	yang.RegisterContextReferenceSource(policygroup.SourceAddressPair, pairGroupReference)
+	if err := config.RegisterEntryTreeValidator(policygroup.SourceAddressPair, pairGroupPath, validatePairGroup); err != nil {
+		panic("BUG: policy: address pair group validator registration failed: " + err.Error())
+	}
+	if err := config.RegisterDefinitionBlock(pairGroupPath, "address pair group"); err != nil {
+		panic("BUG: policy: address pair group definition registration failed: " + err.Error())
 	}
 
 	yang.RegisterContextReferenceSource(policygroup.SourcePort, portGroupReference)

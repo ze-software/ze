@@ -10,6 +10,7 @@ const (
 	actionForward   actionType = 1
 	actionBlackhole actionType = 2
 	actionReject    actionType = 3
+	actionLocal     actionType = 4
 )
 
 func (a actionType) String() string {
@@ -20,6 +21,8 @@ func (a actionType) String() string {
 		return "blackhole"
 	case actionReject:
 		return "reject"
+	case actionLocal:
+		return "local"
 	default:
 		panic("BUG: static: invalid route action")
 	}
@@ -62,5 +65,8 @@ type staticRoute struct {
 	Distance    uint8
 	HasDistance bool
 	Action      actionType
-	NextHops    []nextHop
+	// LocalInterface is the target interface name when Action is actionLocal
+	// (installed as a kernel RTN_LOCAL route inside a named routing table).
+	LocalInterface string
+	NextHops       []nextHop
 }

@@ -11,6 +11,10 @@ module ze-firewall-conf {
                  priority, policy, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
 
+    revision 2026-12-18 {
+        description "Add socket-transparent match, tproxy action, source-destination-address pair match, and external set augments on policy address-group and address-pair-group.";
+    }
+
     revision 2026-12-15 {
         description "Add dynamic policy address-group augment and firewall add-to-group action.";
     }
@@ -183,6 +187,18 @@ module ze-firewall-conf {
                 table carries an nfproto guard in front of the match, so an IPv4 rule never reads IPv6 bytes.";
             ze:help "Destination prefixes, hosts, @address-group references, or none.";
         }
+        leaf-list source-destination-address {
+            type policy:address-pair-member;
+            ordered-by user;
+            ze:backend "kernel";
+            description "Match correlated (source, destination) address or prefix pairs declared in a
+                policy address-pair-group (@name). Unlike combining source-address and destination-address
+                (which matches their Cartesian product), each pair matches only its own source and
+                destination prefixes together. Lowers on Linux to a per-family concatenated interval
+                (PIPAPO) set (pg2v4_<name> and pg2v6_<name>). Valid in ip, ip6, and inet tables;
+                refused in arp, bridge, and netdev tables and on VPP.";
+            ze:help "Match correlated (source, destination) pairs from @address-pair-group.";
+        }
         leaf destination-local {
             type empty;
             description "The term matches a packet whose destination address is one this router holds on any
@@ -194,6 +210,15 @@ module ze-firewall-conf {
                 It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet,
                 arp, bridge or netdev, and the vpp backend refuses it.";
             ze:help "Match a destination address this router holds";
+        }
+        leaf socket-transparent {
+            type empty;
+            ze:backend "kernel";
+            description "Match a packet belonging to an existing local transparent socket (IP_TRANSPARENT).
+                The kernel backend lowers this to a socket transparent lookup comparing against 1.
+                Valid in ip, ip6, and inet tables; verify refuses it in arp, bridge, and netdev tables,
+                and the vpp backend refuses it.";
+            ze:help "Match packets belonging to a local transparent socket (IP_TRANSPARENT).";
         }
         leaf source-port {
             type policy:port-member;
@@ -441,6 +466,33 @@ module ze-firewall-conf {
                     address becomes an address of this router. A term that names no port cannot be
                     written, because the leaf is mandatory.";
                 ze:help "Local port number";
+            }
+        }
+        container tproxy {
+            presence "Transparently redirect packet to local IP_TRANSPARENT socket";
+            ze:backend "kernel";
+            description "Deliver a matched TCP or UDP packet to a local IP_TRANSPARENT socket without
+                rewriting its destination IP address or port. Valid only in ip, ip6, or inet tables on
+                prerouting filter chains (or regular chains reachable only from prerouting filter chains)
+                and requires an explicit tcp or udp protocol match. Cannot be combined with dnat, snat,
+                masquerade, or redirect in the same term. If no matching transparent socket exists,
+                nftables stops evaluating the rule before any trailing mark-set action.";
+            ze:help "Deliver packet to a local IP_TRANSPARENT socket without rewriting headers.";
+            leaf to-port {
+                type zt:port;
+                mandatory true;
+                description "Local listening port (1 to 65535) of the IP_TRANSPARENT proxy socket that
+                    receives the intercepted packet. Required so nftables always directs matched flows
+                    to an explicit proxy listener port.";
+                ze:help "Local IP_TRANSPARENT listener port (1-65535).";
+            }
+            leaf to-address {
+                type zt:ip-address;
+                description "Optional local IPv4 or IPv6 address bound by the IP_TRANSPARENT listener.
+                    When omitted, the kernel uses the incoming interface address. When set in an inet
+                    table, the address family narrows the term to that IP family; verify refuses an
+                    address whose family disagrees with an ip or ip6 table.";
+                ze:help "Optional local listener IPv4 or IPv6 address.";
             }
         }
         container notrack {
@@ -972,6 +1024,49 @@ module ze-firewall-conf {
         }
     }
 
+    grouping external-set-leaves {
+        description "Configuration leaves for an externally populated kernel nf_tables set.";
+
+        leaf family {
+            type enumeration {
+                enum ipv4 {
+                    ze:help "Store IPv4 addresses or IPv4 address pairs.";
+                }
+                enum ipv6 {
+                    ze:help "Store IPv6 addresses or IPv6 address pairs.";
+                }
+            }
+            mandatory true;
+            description "Address family stored in this externally populated kernel set (ipv4 or ipv6).
+                Must match the family of the firewall table and terms that reference this group.";
+            ze:help "Address family for externally populated elements (ipv4 or ipv6).";
+        }
+
+        leaf interval {
+            type boolean;
+            default true;
+            description "Enable interval/prefix matching on the kernel set. Defaults to true so an
+                external controller can insert CIDR prefixes or address ranges; set false for
+                exact host hash lookups.";
+            ze:help "Enable CIDR/interval matching in the kernel set (default true).";
+        }
+
+        leaf size {
+            type uint32;
+            description "Optional maximum element capacity enforced by the kernel set. Omit or leave
+                unset for no fixed entry limit. Changing size recreates and flushes the set.";
+            ze:help "Optional maximum number of elements the kernel set can hold.";
+        }
+
+        leaf timeout {
+            type uint32;
+            units "seconds";
+            description "Optional default element expiry timeout in seconds. When non-zero, enables
+                the kernel timeout flag on the set so externally inserted elements expire automatically.";
+            ze:help "Optional default element timeout in seconds.";
+        }
+    }
+
     augment "/policy:policy/policy:address-group" {
         container dynamic {
             presence "Learn packet addresses into a bounded timed kernel set.";
@@ -1022,6 +1117,33 @@ module ze-firewall-conf {
                     still succeed.";
                 ze:help "Maximum learned entry capacity (1..65536).";
             }
+        }
+
+        container external {
+            presence "Externally populated kernel set.";
+            ze:backend "kernel";
+            description "Externally managed kernel nf_tables set whose elements are populated
+                out-of-band via netlink by an external daemon or controller. Ze creates the empty
+                table-scoped set and preserves its live elements across unrelated firewall reloads
+                and rollbacks. Mutually exclusive with all other group sources, refuses invert yes,
+                and may be referenced by at most one firewall table.";
+            ze:help "Externally populated kernel set preserved across firewall reloads.";
+            uses external-set-leaves;
+        }
+    }
+
+    augment "/policy:policy/policy:address-pair-group" {
+        container external {
+            presence "Externally populated kernel set.";
+            ze:backend "kernel";
+            description "Externally managed kernel nf_tables concatenated pair set whose elements
+                are populated out-of-band via netlink by an external daemon or controller. Ze
+                creates the empty table-scoped set (pg2v4_<name> or pg2v6_<name>) and preserves
+                its live elements across unrelated firewall reloads and rollbacks. Mutually
+                exclusive with static pair entries, refuses invert yes, and may be referenced by
+                at most one firewall table.";
+            ze:help "Externally populated concatenated pair set preserved across firewall reloads.";
+            uses external-set-leaves;
         }
     }
 }

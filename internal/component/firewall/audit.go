@@ -7,6 +7,7 @@ package firewall
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/core/report"
@@ -94,7 +95,7 @@ func AuditTables() (int, error) {
 			driftNames = append(driftNames, dt.Name)
 			continue
 		}
-		if countOperatorChains(at.Chains) != countOperatorChains(dt.Chains) {
+		if countOperatorChains(at.Chains) != countOperatorChains(dt.Chains) || tableSetsDrifted(dt.Sets, at.Sets) {
 			driftNames = append(driftNames, dt.Name)
 		}
 	}
@@ -108,4 +109,64 @@ func AuditTables() (int, error) {
 	}
 
 	return findings, nil
+}
+
+// tableSetsDrifted reports whether any kernel set present in actual disagrees
+// with its desired definition in type, kernel-visible flags, size, timeout, or
+// (for static pair sets) pair elements. External and dynamic sets skip element
+// comparison because their entries are populated in the kernel at runtime, and
+// SetFlagExternal is masked off when comparing flags because Linux nf_tables
+// has no kernel-side external flag bit.
+func tableSetsDrifted(desired, actual []Set) bool {
+	if len(actual) == 0 {
+		return false
+	}
+	actualByName := make(map[string]Set, len(actual))
+	for i := range actual {
+		actualByName[actual[i].Name] = actual[i]
+	}
+	for i := range desired {
+		as, exists := actualByName[desired[i].Name]
+		if !exists {
+			continue
+		}
+		if !auditSetMatches(&desired[i], &as) {
+			return true
+		}
+	}
+	return false
+}
+
+func auditSetMatches(expected, actual *Set) bool {
+	if expected.Type != actual.Type {
+		return false
+	}
+	// Linux nf_tables carries no dedicated kernel flag for SetFlagExternal;
+	// compare only kernel-visible flags.
+	if (expected.Flags &^ SetFlagExternal) != (actual.Flags &^ SetFlagExternal) {
+		return false
+	}
+	if expected.Size != actual.Size {
+		return false
+	}
+	// Dynamic sets allow timeout edits in place via per-rule expr.Dynset.Timeout
+	// without recreating the kernel set, and learn elements at runtime.
+	if expected.Flags&SetFlagDynamic != 0 {
+		return true
+	}
+	if expected.Timeout != actual.Timeout {
+		return false
+	}
+	// External sets are populated out-of-band in the kernel; live elements must
+	// never trigger drift.
+	if expected.Flags&SetFlagExternal != 0 {
+		return true
+	}
+	if expected.Type == SetTypeIPv4Pair {
+		return slices.Equal(expected.PairElements, actual.PairElements)
+	}
+	if expected.Type == SetTypeIPv6Pair {
+		return slices.Equal(expected.PairElements, actual.PairElements)
+	}
+	return true
 }

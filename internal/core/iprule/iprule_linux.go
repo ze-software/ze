@@ -45,17 +45,69 @@ func newRule(priority int, table uint32, family int) (*netlink.Rule, error) {
 	return rule, nil
 }
 
-// Rule encodes the fwmark rule. A fwmark rule is IPv4: the policy routing plugin
-// marks IPv4 traffic only.
+// family resolves Mark.Family to unix.AF_INET or unix.AF_INET6. Zero defaults
+// to unix.AF_INET so callers written before IPv6 mark support keep IPv4 rules.
+func (m Mark) family() (int, error) {
+	switch m.Family {
+	case 0, unix.AF_INET:
+		return unix.AF_INET, nil
+	case unix.AF_INET6:
+		return unix.AF_INET6, nil
+	default:
+		return 0, fmt.Errorf("ip rule mark 0x%x: unsupported address family %d", m.Mark, m.Family)
+	}
+}
+
+// Rule encodes the fwmark rule in m.Family (defaulting to IPv4 when zero) with
+// optional ingress interface match IifName.
 func (m Mark) Rule() (*netlink.Rule, error) {
-	rule, err := newRule(m.Priority, m.Table, unix.AF_INET)
+	family, err := m.family()
+	if err != nil {
+		return nil, err
+	}
+	rule, err := newRule(m.Priority, m.Table, family)
 	if err != nil {
 		return nil, err
 	}
 	mask := m.Mask
 	rule.Mark = m.Mark
 	rule.Mask = &mask
+	if m.IifName != "" {
+		rule.IifName = m.IifName
+	}
 	return rule, nil
+}
+
+// Add installs the fwmark rule. A rule the kernel already holds answers nil:
+// the state Add asked for is in place.
+func (m Mark) Add() error {
+	rule, err := m.Rule()
+	if err != nil {
+		return err
+	}
+	if err := netlink.RuleAdd(rule); err != nil {
+		if errors.Is(err, unix.EEXIST) {
+			return nil
+		}
+		return fmt.Errorf("ip rule add fwmark 0x%x/0x%x lookup %d: %w", m.Mark, m.Mask, m.Table, err)
+	}
+	return nil
+}
+
+// Delete removes the fwmark rule. A rule the kernel does not hold answers nil:
+// the state Delete asked for is in place.
+func (m Mark) Delete() error {
+	rule, err := m.Rule()
+	if err != nil {
+		return err
+	}
+	if err := netlink.RuleDel(rule); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		return fmt.Errorf("ip rule del fwmark 0x%x/0x%x lookup %d: %w", m.Mark, m.Mask, m.Table, err)
+	}
+	return nil
 }
 
 // Rule encodes the source-prefix rule in the prefix's family. An invalid prefix and a

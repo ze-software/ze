@@ -25,10 +25,8 @@ environment {
 		}
 	}
 }
-routing-table {
-	table smoke {
-		id 100;
-	}
+routing-table smoke {
+	id 100;
 }
 EOF_CONF
 

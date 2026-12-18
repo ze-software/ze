@@ -71,6 +71,9 @@ func (b *netlinkStaticBackend) applyRoute(r staticRoute) error {
 // for, so it is done (the precedent is the mpls context route removal in
 // internal/plugins/fib/kernel/mplscontext_linux.go).
 func (b *netlinkStaticBackend) removeRoute(r staticRoute) error {
+	if r.Action == actionLocal {
+		return b.removeLocalRoute(r)
+	}
 	key := r
 	key.NextHops = nil
 	route, err := b.buildRoute(key)
@@ -81,6 +84,69 @@ func (b *netlinkStaticBackend) removeRoute(r staticRoute) error {
 		return fmt.Errorf("route %s table %d remove: %w", r.Prefix, r.Table, err)
 	}
 	return nil
+}
+
+// removeLocalRoute deletes a static RTN_LOCAL route. When r.LocalInterface
+// still resolves, it deletes the route directly; when the interface is already
+// gone (for example deleted before the route was withdrawn), it scans the table
+// for matching static RTN_LOCAL routes by prefix and removes any that remain.
+func (b *netlinkStaticBackend) removeLocalRoute(r staticRoute) error {
+	if uint64(r.Table) > maxNetlinkInt {
+		return fmt.Errorf("table %d exceeds %d, the largest this build can program through netlink", r.Table, maxNetlinkInt)
+	}
+	if err := validateRouteMetric(r.Metric, maxNetlinkInt); err != nil {
+		return err
+	}
+	if idx, err := resolveNexthopIndex(r.LocalInterface); err == nil {
+		route := buildLocalNetlinkRoute(r, idx)
+		if err := b.handle.RouteDel(route); err != nil && !errors.Is(err, unix.ESRCH) {
+			return fmt.Errorf("route %s table %d remove: %w", r.Prefix, r.Table, err)
+		}
+		return nil
+	}
+	fam := netlink.FAMILY_V6
+	if r.Prefix.Addr().Is4() {
+		fam = netlink.FAMILY_V4
+	}
+	filter := &netlink.Route{
+		Table:    int(r.Table),
+		Protocol: rtprotStatic,
+		Type:     unix.RTN_LOCAL,
+		Dst:      prefixToIPNet(r.Prefix),
+	}
+	const filterMask = netlink.RT_FILTER_TABLE | netlink.RT_FILTER_PROTOCOL | netlink.RT_FILTER_TYPE | netlink.RT_FILTER_DST
+	routes, err := b.handle.RouteListFiltered(fam, filter, filterMask)
+	if err != nil {
+		return fmt.Errorf("route %s table %d list for remove: %w", r.Prefix, r.Table, err)
+	}
+	for i := range routes {
+		if r.Metric != 0 && routes[i].Priority != int(r.Metric) {
+			continue
+		}
+		if err := b.handle.RouteDel(&routes[i]); err != nil && !errors.Is(err, unix.ESRCH) {
+			return fmt.Errorf("route %s table %d remove: %w", r.Prefix, r.Table, err)
+		}
+	}
+	return nil
+}
+
+// buildLocalNetlinkRoute constructs the RTN_LOCAL netlink route for r bound to
+// linkIndex. Linux IPv4 RTN_LOCAL routes carry RT_SCOPE_HOST, while Linux IPv6
+// FIB6 local routes carry RT_SCOPE_UNIVERSE.
+func buildLocalNetlinkRoute(r staticRoute, linkIndex int) *netlink.Route {
+	scope := netlink.SCOPE_UNIVERSE
+	if r.Prefix.Addr().Is4() {
+		scope = netlink.SCOPE_HOST
+	}
+	return &netlink.Route{
+		Dst:       prefixToIPNet(r.Prefix),
+		Protocol:  rtprotStatic,
+		Priority:  int(r.Metric),
+		Table:     int(r.Table),
+		Type:      unix.RTN_LOCAL,
+		Scope:     scope,
+		LinkIndex: linkIndex,
+	}
 }
 
 func (b *netlinkStaticBackend) listRoutes() ([]installedStaticRoute, error) {
@@ -165,6 +231,12 @@ func (b *netlinkStaticBackend) buildRoute(r staticRoute) (*netlink.Route, error)
 	case actionReject:
 		route.Type = unix.RTN_UNREACHABLE
 		return route, nil
+	case actionLocal:
+		idx, err := resolveNexthopIndex(r.LocalInterface)
+		if err != nil {
+			return nil, err
+		}
+		return buildLocalNetlinkRoute(r, idx), nil
 	case actionForward:
 		// handled below
 	default:

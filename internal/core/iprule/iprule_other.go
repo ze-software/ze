@@ -11,6 +11,12 @@ import "errors"
 // tables are Linux kernel state.
 var errNoFibRules = errors.New("ip rules and routing tables are Linux kernel state; this operating system has none")
 
+// Add refuses on non-Linux systems with errors.ErrUnsupported.
+func (m Mark) Add() error { return errors.ErrUnsupported }
+
+// Delete refuses on non-Linux systems with errors.ErrUnsupported.
+func (m Mark) Delete() error { return errors.ErrUnsupported }
+
 // Add refuses: see errNoFibRules.
 func (s Source) Add() error { return errNoFibRules }
 

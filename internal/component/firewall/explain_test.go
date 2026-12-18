@@ -916,3 +916,261 @@ func TestHandleShowFirewallTrace(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: AC-1 -- EvaluatePacket reports MatchSocketTransparent as unevaluated
+// (host-socket-dependent) and records TProxy actions with optional address and
+// mandatory port while continuing to evaluate trailing SetMark and Accept actions.
+// PREVENTS: offline packet trace silently matching socket-transparent or dropping
+// TProxy / trailing mark-set+accept actions from the trace step.
+func TestExplainTProxyAndSocketTransparent(t *testing.T) {
+	tables := []Table{
+		{
+			Name:   "ze_intercept",
+			Family: FamilyInet,
+			Chains: []Chain{
+				{
+					Name:     "prerouting",
+					IsBase:   true,
+					Type:     ChainFilter,
+					Hook:     HookPrerouting,
+					Priority: -150,
+					Policy:   PolicyAccept,
+					Terms: []Term{
+						{
+							Name: "existing",
+							Matches: []Match{
+								MatchProtocol{Protocol: "tcp"},
+								MatchSocketTransparent{},
+							},
+							Actions: []Action{
+								SetMark{Value: 0x1, Mask: 0xFFFFFFFF},
+								Accept{},
+							},
+						},
+						{
+							Name: "redirect-to-proxy",
+							Matches: []Match{
+								MatchProtocol{Protocol: "tcp"},
+								MatchDestinationPort{Ranges: []PortRange{{Lo: 80, Hi: 80}}},
+							},
+							Actions: []Action{
+								TProxy{Port: 12345},
+								SetMark{Value: 0x1, Mask: 0xFFFFFFFF},
+								Accept{},
+							},
+						},
+						{
+							Name: "redirect-v4",
+							Matches: []Match{
+								MatchProtocol{Protocol: "tcp"},
+								MatchDestinationPort{Ranges: []PortRange{{Lo: 443, Hi: 443}}},
+							},
+							Actions: []Action{
+								TProxy{Address: mustAddr(t, "127.0.0.1"), Port: 12345},
+								Accept{},
+							},
+						},
+						{
+							Name: "redirect-v6",
+							Matches: []Match{
+								MatchProtocol{Protocol: "udp"},
+								MatchDestinationPort{Ranges: []PortRange{{Lo: 53, Hi: 53}}},
+							},
+							Actions: []Action{
+								TProxy{Address: mustAddr(t, "::1"), Port: 12345},
+								Accept{},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	t.Run("socket-transparent unevaluated then tproxy without address", func(t *testing.T) {
+		res, opErr := EvaluatePacket(tables, TraceQuery{
+			Table:           "intercept",
+			Protocol:        "tcp",
+			DestinationPort: 80,
+		})
+		if opErr != nil {
+			t.Fatalf("EvaluatePacket: %v", opErr)
+		}
+		if !res.Incomplete {
+			t.Fatal("Incomplete = false, want true due to socket-transparent")
+		}
+		if len(res.Steps) != 2 {
+			t.Fatalf("len(Steps) = %d, want 2: %+v", len(res.Steps), res.Steps)
+		}
+		if !res.Steps[0].Unevaluated {
+			t.Errorf("step 0 Unevaluated = false, want true")
+		}
+		if res.Steps[0].Reason != "unevaluated predicate: socket-transparent" {
+			t.Errorf("step 0 Reason = %q, want %q", res.Steps[0].Reason, "unevaluated predicate: socket-transparent")
+		}
+		if !res.Steps[1].Matched {
+			t.Fatalf("step 1 Matched = false, want true")
+		}
+		wantActions := []string{"tproxy to :12345", "set-mark 0x1", "accept"}
+		if len(res.Steps[1].Actions) != len(wantActions) {
+			t.Fatalf("step 1 Actions = %v, want %v", res.Steps[1].Actions, wantActions)
+		}
+		for i, want := range wantActions {
+			if res.Steps[1].Actions[i] != want {
+				t.Errorf("step 1 Actions[%d] = %q, want %q", i, res.Steps[1].Actions[i], want)
+			}
+		}
+		if res.Verdict != "accept" {
+			t.Errorf("Verdict = %q, want accept", res.Verdict)
+		}
+		if res.MatchedTerm != "redirect-to-proxy" {
+			t.Errorf("MatchedTerm = %q, want redirect-to-proxy", res.MatchedTerm)
+		}
+	})
+
+	t.Run("tproxy with IPv4 address", func(t *testing.T) {
+		res, opErr := EvaluatePacket(tables, TraceQuery{
+			Table:           "intercept",
+			Protocol:        "tcp",
+			DestinationPort: 443,
+		})
+		if opErr != nil {
+			t.Fatalf("EvaluatePacket: %v", opErr)
+		}
+		last := res.Steps[len(res.Steps)-1]
+		if len(last.Actions) < 1 || last.Actions[0] != "tproxy to 127.0.0.1:12345" {
+			t.Fatalf("Actions = %v, want first action %q", last.Actions, "tproxy to 127.0.0.1:12345")
+		}
+	})
+
+	t.Run("tproxy with IPv6 address", func(t *testing.T) {
+		res, opErr := EvaluatePacket(tables, TraceQuery{
+			Table:           "intercept",
+			Protocol:        "udp",
+			DestinationPort: 53,
+		})
+		if opErr != nil {
+			t.Fatalf("EvaluatePacket: %v", opErr)
+		}
+		last := res.Steps[len(res.Steps)-1]
+		if len(last.Actions) < 1 || last.Actions[0] != "tproxy to [::1]:12345" {
+			t.Fatalf("Actions = %v, want first action %q", last.Actions, "tproxy to [::1]:12345")
+		}
+	})
+}
+
+// VALIDATES: spec-tproxy-intercept-3 AC-1, AC-2 -- EvaluatePacket matches
+// correlated IPv4 and IPv6 (source, destination) pair sets without Cartesian
+// cross-matching, supports Invert on static pair sets, and marks empty
+// SetFlagExternal sets as unevaluated instead of fabricating a miss.
+// PREVENTS: offline trace silently cross-matching uncorrelated source/dest
+// addresses or treating externally populated sets as permanently empty.
+func TestEvaluatePacketPairAndExternalSets(t *testing.T) {
+	tables := []Table{{
+		Name:   "ze_intercept",
+		Family: FamilyInet,
+		Sets: []Set{
+			{
+				Name:  "pg2v4_pairs",
+				Type:  SetTypeIPv4Pair,
+				Flags: SetFlagInterval,
+				PairElements: []SetElementPair{
+					{Src: mustPrefix(t, "192.0.2.0/24"), Dst: mustPrefix(t, "198.51.100.0/24")},
+					{Src: mustPrefix(t, "192.0.2.128/25"), Dst: mustPrefix(t, "203.0.113.0/24")},
+				},
+			},
+			{
+				Name:  "pg2v6_pairs",
+				Type:  SetTypeIPv6Pair,
+				Flags: SetFlagInterval,
+				PairElements: []SetElementPair{
+					{Src: mustPrefix(t, "2001:db8:1::/48"), Dst: mustPrefix(t, "2001:db8:2::/48")},
+				},
+			},
+			{
+				Name:  "pg4_bypass",
+				Type:  SetTypeIPv4,
+				Flags: SetFlagExternal | SetFlagInterval,
+			},
+		},
+		Chains: []Chain{{
+			Name:     "prerouting",
+			IsBase:   true,
+			Type:     ChainFilter,
+			Hook:     HookPrerouting,
+			Priority: -150,
+			Policy:   PolicyDrop,
+			Terms: []Term{
+				{
+					Name:    "check-external",
+					Matches: []Match{MatchInSet{SetName: "pg4_bypass", MatchField: SetFieldDestAddr}},
+					Actions: []Action{Accept{}},
+				},
+				{
+					Name:    "match-v4-pair",
+					Matches: []Match{MatchInSet{SetName: "pg2v4_pairs", MatchField: SetFieldSrcDstAddr}},
+					Actions: []Action{Accept{}},
+				},
+				{
+					Name:    "match-v6-pair-inv",
+					Matches: []Match{MatchInSet{SetName: "pg2v6_pairs", MatchField: SetFieldSrcDstAddr, Invert: true}},
+					Actions: []Action{Accept{}},
+				},
+			},
+		}},
+	}}
+
+	// Exact IPv4 pair match hits (while external term is unevaluated).
+	hitV4, opErr := EvaluatePacket(tables, TraceQuery{
+		Table:         "intercept",
+		SourceIP:      mustAddr(t, "192.0.2.10"),
+		DestinationIP: mustAddr(t, "198.51.100.20"),
+	})
+	if opErr != nil {
+		t.Fatalf("hitV4: %v", opErr)
+	}
+	if !hitV4.Incomplete || !hitV4.Steps[0].Unevaluated {
+		t.Fatalf("expected external set term to be unevaluated: %+v", hitV4)
+	}
+	if hitV4.Verdict != verdictAccept || hitV4.MatchedTerm != "match-v4-pair" {
+		t.Fatalf("hitV4 = (%q, %q), want (accept, match-v4-pair)", hitV4.Verdict, hitV4.MatchedTerm)
+	}
+
+	// Cross-pair (src from p1, dst from p2) must NOT match.
+	crossV4, opErr := EvaluatePacket(tables, TraceQuery{
+		Table:         "intercept",
+		SourceIP:      mustAddr(t, "192.0.2.10"),
+		DestinationIP: mustAddr(t, "203.0.113.5"),
+	})
+	if opErr != nil {
+		t.Fatalf("crossV4: %v", opErr)
+	}
+	if crossV4.Verdict != verdictDrop || !crossV4.DefaultPolicy {
+		t.Fatalf("crossV4 = (%q, default=%v), want (drop, true)", crossV4.Verdict, crossV4.DefaultPolicy)
+	}
+
+	// Inverted IPv6 pair set: member pair misses, non-member pair matches.
+	invMissV6, opErr := EvaluatePacket(tables, TraceQuery{
+		Table:         "intercept",
+		SourceIP:      mustAddr(t, "2001:db8:1::1"),
+		DestinationIP: mustAddr(t, "2001:db8:2::2"),
+	})
+	if opErr != nil {
+		t.Fatalf("invMissV6: %v", opErr)
+	}
+	if invMissV6.Verdict != verdictDrop || !invMissV6.DefaultPolicy {
+		t.Fatalf("invMissV6 = (%q, default=%v), want (drop, true)", invMissV6.Verdict, invMissV6.DefaultPolicy)
+	}
+
+	invHitV6, opErr := EvaluatePacket(tables, TraceQuery{
+		Table:         "intercept",
+		SourceIP:      mustAddr(t, "2001:db8:1::1"),
+		DestinationIP: mustAddr(t, "2001:db8:9::2"),
+	})
+	if opErr != nil {
+		t.Fatalf("invHitV6: %v", opErr)
+	}
+	if invHitV6.Verdict != verdictAccept || invHitV6.MatchedTerm != "match-v6-pair-inv" {
+		t.Fatalf("invHitV6 = (%q, %q), want (accept, match-v6-pair-inv)", invHitV6.Verdict, invHitV6.MatchedTerm)
+	}
+}

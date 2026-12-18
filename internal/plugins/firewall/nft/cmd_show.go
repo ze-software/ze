@@ -30,22 +30,34 @@ const (
 	keyType            = "type"
 	keyElements        = "elements"
 	keyDynamic         = "dynamic"
+	keyExternal        = "external"
+	keyInterval        = "interval"
+	keyKernelSet       = "kernel-set"
 	keySize            = "size"
 	keyTimeout         = "timeout"
 	keyCount           = "count"
 	keyExpires         = "expires"
 	keyAddress         = "address"
+	keySource          = "source"
+	keyDestination     = "destination"
 	pipeOpLimit        = "limit"
 	fixShowRulesetPipe = "show firewall ruleset | limit name <name>"
 	fixShowGroupPipe   = "show firewall group | limit name <group>"
 )
 
-var errDynamicReadNoBackend = errors.New("firewall: no backend configured for live dynamic set readback")
+var errDynamicReadNoBackend = errors.New("firewall: no backend configured for live set readback")
 
 // dynamicSetReader is an optional backend capability for reading live
 // packet-learned elements of a SetFlagDynamic kernel set.
 type dynamicSetReader interface {
 	ReadDynamicSetElements(tableName string, family firewall.TableFamily, setName string) ([]firewall.SetElement, error)
+}
+
+// liveSetReader is an optional backend capability for reading full live kernel
+// set contents (including concatenated pair elements and interval address
+// prefixes) for SetFlagExternal and SetFlagDynamic sets.
+type liveSetReader interface {
+	readLiveSetFromKernel(tableName string, family firewall.TableFamily, setName string) (firewall.Set, error)
 }
 
 // showFirewallRulesetCommand is the enricher registry key for this handler's
@@ -307,6 +319,45 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 			setRows = append(setRows, row)
 			continue
 		}
+		if set.Flags&firewall.SetFlagExternal != 0 {
+			liveSet, err := readLiveSet(b, target.Name, target.Family, set)
+			if err != nil {
+				return nil, err
+			}
+			elementRows := formatExternalRulesetElements(set, &liveSet)
+			row := map[string]any{
+				keyName:     set.Name,
+				keyType:     set.Type.String(),
+				keyExternal: true,
+				keyInterval: set.Flags&firewall.SetFlagInterval != 0,
+				keyCount:    len(elementRows),
+				keyElements: elementRows,
+			}
+			if set.Size > 0 {
+				row[keySize] = set.Size
+			}
+			if set.Timeout > 0 {
+				row[keyTimeout] = set.Timeout
+			}
+			if set.GroupName != "" {
+				row["group"] = set.GroupName
+			}
+			setRows = append(setRows, row)
+			continue
+		}
+		if isPairSetType(set.Type) {
+			elementRows := formatPairElementRows(set.PairElements)
+			row := map[string]any{
+				keyName:     set.Name,
+				keyType:     set.Type.String(),
+				keyElements: elementRows,
+			}
+			if set.GroupName != "" {
+				row["group"] = set.GroupName
+			}
+			setRows = append(setRows, row)
+			continue
+		}
 		elementRows := make([]map[string]any, 0, len(set.Elements))
 		for j := range set.Elements {
 			element := &set.Elements[j]
@@ -401,6 +452,7 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 			tables := make([]string, 0, len(entries))
 			total := 0
 			var dynSet *firewall.Set
+			var extSet *firewall.Set
 			for _, e := range entries {
 				tables = append(tables, e.table)
 				if e.set.Flags&firewall.SetFlagDynamic != 0 {
@@ -421,7 +473,25 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 					dynSet = e.set
 					continue
 				}
-				total += len(e.set.Elements)
+				if e.set.Flags&firewall.SetFlagExternal != 0 {
+					if !loadedBackend {
+						liveBackend, _ = rulesetBackend()
+						loadedBackend = true
+					}
+					liveSet, err := readLiveSet(liveBackend, e.kernelTable, e.family, e.set)
+					if err != nil {
+						return plugin.OperatorErrorResponse(opererr.Wrap(
+							err,
+							"firewall: could not read live external group "+n,
+							"the firewall backend returned an error while querying kernel set elements",
+							"ze show doctor",
+						)), nil //nolint:nilerr // operational error via Response
+					}
+					total += liveSetElementCount(&liveSet)
+					extSet = e.set
+					continue
+				}
+				total += len(e.set.Elements) + len(e.set.PairElements)
 			}
 			row := map[string]any{
 				keyName:   n,
@@ -432,6 +502,17 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 				row[keyDynamic] = true
 				row[keySize] = dynSet.Size
 				row[keyTimeout] = dynSet.Timeout
+				row[keyCount] = total
+			}
+			if extSet != nil {
+				row[keyExternal] = true
+				row[keyKernelSet] = extSet.Name
+				if extSet.Size > 0 {
+					row[keySize] = extSet.Size
+				}
+				if extSet.Timeout > 0 {
+					row[keyTimeout] = extSet.Timeout
+				}
 				row[keyCount] = total
 			}
 			list = append(list, row)
@@ -502,6 +583,41 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 		}, nil
 	}
 
+	if len(entries) == 1 && entries[0].set.Flags&firewall.SetFlagExternal != 0 {
+		e := entries[0]
+		liveBackend, _ := rulesetBackend()
+		liveSet, err := readLiveSet(liveBackend, e.kernelTable, e.family, e.set)
+		if err != nil {
+			return plugin.OperatorErrorResponse(opererr.Wrap(
+				err,
+				"firewall: could not read live external group "+wanted,
+				"the firewall backend returned an error while querying kernel set elements",
+				"ze show doctor",
+			)), nil //nolint:nilerr // operational error via Response
+		}
+		elementRows := formatExternalGroupElements(e.set, &liveSet)
+		data := plugin.Map{
+			keyName:      wanted,
+			keyTable:     e.table,
+			keyKernelSet: e.set.Name,
+			keyType:      e.set.Type.String(),
+			keyExternal:  true,
+			keyInterval:  e.set.Flags&firewall.SetFlagInterval != 0,
+			keyCount:     len(elementRows),
+			keyElements:  elementRows,
+		}
+		if e.set.Size > 0 {
+			data[keySize] = e.set.Size
+		}
+		if e.set.Timeout > 0 {
+			data[keyTimeout] = e.set.Timeout
+		}
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data:   data,
+		}, nil
+	}
+
 	perTable := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
 		if e.set.Flags&firewall.SetFlagDynamic != 0 {
@@ -531,6 +647,45 @@ func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.V
 				keyTimeout:  e.set.Timeout,
 				keyCount:    len(liveElems),
 				keyElements: elementRows,
+			})
+			continue
+		}
+		if e.set.Flags&firewall.SetFlagExternal != 0 {
+			liveBackend, _ := rulesetBackend()
+			liveSet, err := readLiveSet(liveBackend, e.kernelTable, e.family, e.set)
+			if err != nil {
+				return plugin.OperatorErrorResponse(opererr.Wrap(
+					err,
+					"firewall: could not read live external group "+wanted,
+					"the firewall backend returned an error while querying kernel set elements",
+					"ze show doctor",
+				)), nil //nolint:nilerr // operational error via Response
+			}
+			elementRows := formatExternalGroupElements(e.set, &liveSet)
+			row := map[string]any{
+				keyTable:     e.table,
+				keyKernelSet: e.set.Name,
+				keyType:      e.set.Type.String(),
+				keyExternal:  true,
+				keyInterval:  e.set.Flags&firewall.SetFlagInterval != 0,
+				keyCount:     len(elementRows),
+				keyElements:  elementRows,
+			}
+			if e.set.Size > 0 {
+				row[keySize] = e.set.Size
+			}
+			if e.set.Timeout > 0 {
+				row[keyTimeout] = e.set.Timeout
+			}
+			perTable = append(perTable, row)
+			continue
+		}
+		if isPairSetType(e.set.Type) {
+			perTable = append(perTable, map[string]any{
+				keyTable:     e.table,
+				keyKernelSet: e.set.Name,
+				keyType:      e.set.Type.String(),
+				keyElements:  formatPairElementRows(e.set.PairElements),
 			})
 			continue
 		}
@@ -584,6 +739,115 @@ func readLiveDynamicSetElements(b firewall.Backend, tableName string, family fir
 	}
 	var tb textbuf.Buffer
 	return nil, errors.New(tb.Str("firewall: live dynamic set \"").Str(setName).Str("\" not found in table \"").Str(tableName).Byte('"').String())
+}
+
+// readLiveSet queries the live kernel set (unary or concatenated pair) for a
+// SetFlagExternal or SetFlagDynamic set. Prefers liveSetReader, then falls back
+// to dynamicSetReader (unary only), then Backend.ListTables.
+func readLiveSet(b firewall.Backend, tableName string, family firewall.TableFamily, set *firewall.Set) (firewall.Set, error) {
+	if b == nil {
+		return firewall.Set{}, errDynamicReadNoBackend
+	}
+	if reader, ok := b.(liveSetReader); ok {
+		return reader.readLiveSetFromKernel(tableName, family, set.Name)
+	}
+	if !isPairSetType(set.Type) {
+		if reader, ok := b.(dynamicSetReader); ok {
+			elems, err := reader.ReadDynamicSetElements(tableName, family, set.Name)
+			if err != nil {
+				return firewall.Set{}, err
+			}
+			return firewall.Set{
+				Name:     set.Name,
+				Type:     set.Type,
+				Flags:    set.Flags,
+				Size:     set.Size,
+				Timeout:  set.Timeout,
+				Elements: elems,
+			}, nil
+		}
+	}
+	tables, err := b.ListTables()
+	if err != nil {
+		return firewall.Set{}, err
+	}
+	for i := range tables {
+		if tables[i].Name != tableName {
+			continue
+		}
+		for j := range tables[i].Sets {
+			if tables[i].Sets[j].Name != set.Name {
+				continue
+			}
+			found := tables[i].Sets[j]
+			found.Elements = slices.Clone(found.Elements)
+			found.PairElements = slices.Clone(found.PairElements)
+			if len(found.Elements) > 1 {
+				slices.SortFunc(found.Elements, func(a, b firewall.SetElement) int {
+					return strings.Compare(a.Value, b.Value)
+				})
+			}
+			return found, nil
+		}
+	}
+	var tb textbuf.Buffer
+	return firewall.Set{}, errors.New(tb.Str("firewall: live set \"").Str(set.Name).Str("\" not found in table \"").Str(tableName).Byte('"').String())
+}
+
+func isPairSetType(st firewall.SetType) bool {
+	return st == firewall.SetTypeIPv4Pair || st == firewall.SetTypeIPv6Pair
+}
+
+func liveSetElementCount(s *firewall.Set) int {
+	if isPairSetType(s.Type) {
+		return len(s.PairElements)
+	}
+	return len(s.Elements)
+}
+
+func formatPairElementRows(pairs []firewall.SetElementPair) []map[string]any {
+	rows := make([]map[string]any, 0, len(pairs))
+	for _, p := range pairs {
+		rows = append(rows, map[string]any{
+			keySource:      p.Src.String(),
+			keyDestination: p.Dst.String(),
+		})
+	}
+	return rows
+}
+
+func formatExternalGroupElements(desired, live *firewall.Set) []map[string]any {
+	if isPairSetType(desired.Type) {
+		return formatPairElementRows(live.PairElements)
+	}
+	rows := make([]map[string]any, 0, len(live.Elements))
+	hasTimeout := desired.Flags&firewall.SetFlagTimeout != 0
+	for i := range live.Elements {
+		el := &live.Elements[i]
+		row := map[string]any{keyAddress: el.Value}
+		if hasTimeout && el.Expires > 0 {
+			row[keyExpires] = formatRemainingExpires(el.Expires)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func formatExternalRulesetElements(desired, live *firewall.Set) []map[string]any {
+	if isPairSetType(desired.Type) {
+		return formatPairElementRows(live.PairElements)
+	}
+	rows := make([]map[string]any, 0, len(live.Elements))
+	hasTimeout := desired.Flags&firewall.SetFlagTimeout != 0
+	for i := range live.Elements {
+		el := &live.Elements[i]
+		row := map[string]any{keyValue: el.Value}
+		if hasTimeout && el.Expires > 0 {
+			row[keyExpires] = formatRemainingExpires(el.Expires)
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // formatRemainingExpires renders a kernel element's remaining lifetime using

@@ -1898,3 +1898,192 @@ func TestDynamicAddToGroupICMPFamilyConflictError(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: Linux nft_socket_validate hook enforcement for socket-transparent:
+// accepted on prerouting, input, and output base chains, on unreferenced
+// regular chains, and on regular chains reached only from prerouting, input, or
+// output; refused on forward, postrouting, ingress, and egress base chains and
+// on regular chains reached via jump or goto from disallowed hooks (including
+// multi-hop and cyclic graphs), returning an *opererr.Error naming table,
+// chain, term, offending hook, allowed hooks, and concrete fix.
+// PREVENTS: socket-transparent rules on forward or postrouting passing verify
+// and failing at kernel apply.
+func TestValidateSocketTransparentHooks(t *testing.T) {
+	makeBaseTable := func(hook ChainHook) []Table {
+		return []Table{{
+			Name:   "ze_intercept",
+			Family: FamilyInet,
+			Chains: []Chain{{
+				Name:   "c1",
+				IsBase: true,
+				Type:   ChainFilter,
+				Hook:   hook,
+				Policy: PolicyAccept,
+				Terms: []Term{{
+					Name:    "sock",
+					Matches: []Match{MatchSocketTransparent{}},
+					Actions: []Action{Accept{}},
+				}},
+			}},
+		}}
+	}
+
+	for _, hook := range []ChainHook{HookPrerouting, HookInput, HookOutput} {
+		t.Run("base_allowed_"+hook.String(), func(t *testing.T) {
+			if err := ValidateTables(makeBaseTable(hook)); err != nil {
+				t.Fatalf("expected socket-transparent on hook %s to pass, got: %v", hook, err)
+			}
+		})
+	}
+
+	for _, hook := range []ChainHook{HookForward, HookPostrouting, HookIngress, HookEgress} {
+		t.Run("base_refused_"+hook.String(), func(t *testing.T) {
+			err := ValidateTables(makeBaseTable(hook))
+			opErr := requireOperErr(t, err)
+			msg := opErr.Error()
+			for _, want := range []string{"intercept", "c1", "sock", hook.String(), "prerouting, input, or output", "edit firewall table intercept chain c1 term sock"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error %q missing %q", msg, want)
+				}
+			}
+		})
+	}
+
+	t.Run("unreferenced_regular_chain_allowed", func(t *testing.T) {
+		tables := []Table{{
+			Name:   "ze_intercept",
+			Family: FamilyInet,
+			Chains: []Chain{{
+				Name:   "unused_helper",
+				IsBase: false,
+				Terms: []Term{{
+					Name:    "sock",
+					Matches: []Match{MatchSocketTransparent{}},
+					Actions: []Action{Accept{}},
+				}},
+			}},
+		}}
+		if err := ValidateTables(tables); err != nil {
+			t.Fatalf("expected unreferenced regular chain with socket-transparent to pass, got: %v", err)
+		}
+	})
+
+	t.Run("regular_chain_reached_only_from_allowed_hooks_accepted", func(t *testing.T) {
+		tables := []Table{{
+			Name:   "ze_intercept",
+			Family: FamilyInet,
+			Chains: []Chain{
+				{
+					Name:   "pre",
+					IsBase: true,
+					Type:   ChainFilter,
+					Hook:   HookPrerouting,
+					Policy: PolicyAccept,
+					Terms:  []Term{{Name: "j1", Actions: []Action{Jump{Target: "helper"}}}},
+				},
+				{
+					Name:   "in",
+					IsBase: true,
+					Type:   ChainFilter,
+					Hook:   HookInput,
+					Policy: PolicyAccept,
+					Terms:  []Term{{Name: "j2", Actions: []Action{Goto{Target: "helper"}}}},
+				},
+				{
+					Name:   "out",
+					IsBase: true,
+					Type:   ChainFilter,
+					Hook:   HookOutput,
+					Policy: PolicyAccept,
+					Terms:  []Term{{Name: "j3", Actions: []Action{Jump{Target: "mid"}}}},
+				},
+				{
+					Name:   "mid",
+					IsBase: false,
+					Terms:  []Term{{Name: "j4", Actions: []Action{Goto{Target: "helper"}}}},
+				},
+				{
+					Name:   "helper",
+					IsBase: false,
+					Terms: []Term{{
+						Name:    "sock",
+						Matches: []Match{MatchSocketTransparent{}},
+						Actions: []Action{Accept{}},
+					}},
+				},
+			},
+		}}
+		if err := ValidateTables(tables); err != nil {
+			t.Fatalf("expected regular chain reached only from prerouting/input/output to pass, got: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		hook   ChainHook
+		action Action
+	}{
+		{"jump_from_forward", HookForward, Jump{Target: "mid"}},
+		{"goto_from_forward", HookForward, Goto{Target: "mid"}},
+		{"jump_from_postrouting", HookPostrouting, Jump{Target: "mid"}},
+		{"goto_from_postrouting", HookPostrouting, Goto{Target: "mid"}},
+	} {
+		t.Run("regular_chain_refused_"+tc.name, func(t *testing.T) {
+			tables := []Table{{
+				Name:   "ze_intercept",
+				Family: FamilyInet,
+				Chains: []Chain{
+					{
+						Name:   "pre",
+						IsBase: true,
+						Type:   ChainFilter,
+						Hook:   HookPrerouting,
+						Policy: PolicyAccept,
+						Terms:  []Term{{Name: "j_ok", Actions: []Action{Jump{Target: "helper"}}}},
+					},
+					{
+						Name:   "bad_base",
+						IsBase: true,
+						Type:   ChainFilter,
+						Hook:   tc.hook,
+						Policy: PolicyAccept,
+						Terms:  []Term{{Name: "j_bad", Actions: []Action{tc.action}}},
+					},
+					{
+						Name:   "mid",
+						IsBase: false,
+						Terms: []Term{
+							{Name: "loop", Actions: []Action{Jump{Target: "mid"}}},
+							{Name: "to_helper", Actions: []Action{Goto{Target: "helper"}}},
+						},
+					},
+					{
+						Name:   "helper",
+						IsBase: false,
+						Terms: []Term{{
+							Name:    "sock",
+							Matches: []Match{MatchSocketTransparent{}},
+							Actions: []Action{Accept{}},
+						}},
+					},
+				},
+			}}
+			err := ValidateTables(tables)
+			opErr := requireOperErr(t, err)
+			msg := opErr.Error()
+			for _, want := range []string{
+				"intercept",
+				"helper",
+				"sock",
+				"bad_base",
+				tc.hook.String(),
+				"prerouting, input, or output",
+				"edit firewall table intercept chain helper term sock",
+			} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error %q missing %q", msg, want)
+				}
+			}
+		})
+	}
+}

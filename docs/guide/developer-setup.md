@@ -590,9 +590,11 @@ Linux VM.
 
 **Kernel features.** A test that needs a kernel feature runs on Ze's kernel,
 which carries it. The nftables flowtable test needs `NF_FLOW_TABLE`,
-`NF_FLOW_TABLE_INET` and `NFT_FLOW_OFFLOAD`, and the tc ingress policer tests
-need `NET_ACT_POLICE` and `NET_ACT_GACT`. Ze's kernel builds all five in
-(`deploy/kernel/runtime/kernel.config` and `runtime.config`). A distribution kernel
+`NF_FLOW_TABLE_INET` and `NFT_FLOW_OFFLOAD`; the nftables tproxy and
+socket-transparent test needs `NF_TPROXY_IPV4`, `NF_TPROXY_IPV6`, `NFT_TPROXY`,
+`NF_SOCKET_IPV4`, `NF_SOCKET_IPV6` and `NFT_SOCKET`; and the tc ingress policer
+tests need `NET_ACT_POLICE` and `NET_ACT_GACT`. Ze's kernel builds all of them
+in (`deploy/kernel/runtime/kernel.config` and `runtime.config`). A distribution kernel
 may build them as modules or not at all, and the kernel then answers the test
 with a bare `no such file or directory`. The test still fails, never skips, and
 its failure adds a line for each option the running kernel lacks or has not

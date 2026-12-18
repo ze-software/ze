@@ -52,9 +52,12 @@ environment {
 fib {
 	dummy { }
 }
-routing-table {
-	table blue {
-		id 171
+routing-table blue {
+	id 171
+	static {
+		route 198.51.100.0/24 {
+			blackhole { }
+		}
 	}
 }
 connected { }
@@ -73,11 +76,6 @@ static {
 			next {
 				interface ze-absent9 { }
 			}
-		}
-	}
-	table blue {
-		route 198.51.100.0/24 {
-			blackhole { }
 		}
 	}
 }
