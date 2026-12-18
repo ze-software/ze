@@ -5,6 +5,7 @@ package editorcase
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,28 +18,51 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
-// admissionExecutable reuses an explicitly supplied artifact. Standalone package
-// runs build one process-owned named artifact once, as the other native proofs do.
-func admissionExecutable(t *testing.T) string {
+// nativeBuildMargin is what the build leaves of the test binary's own time, so
+// a build that never ends fails with its output instead of the whole binary
+// being killed with none.
+const nativeBuildMargin = 30 * time.Second
+
+// nativeBuild holds the one build of le this test process makes.
+var nativeBuild struct {
+	once sync.Once
+	path string
+	err  error
+}
+
+// nativeLe answers the path of the le artifact every native proof here runs:
+// the one -editor-child names, or a build of this checkout. The test process
+// builds once however many proofs ask, and the build returns before the caller
+// starts the wait it bounds, so a cold compile spends no proof's time. Safe for
+// concurrent use.
+func nativeLe(t *testing.T) string {
 	t.Helper()
 	if *nativeExecutable != "" {
 		return *nativeExecutable
 	}
-	path, err := buildAdmissionExecutable()
-	if err != nil {
-		t.Fatal(err)
+	nativeBuild.once.Do(func() { nativeBuild.path, nativeBuild.err = buildNativeLe(t) })
+	if nativeBuild.err != nil {
+		t.Fatal(nativeBuild.err)
 	}
-	return path
+	return nativeBuild.path
 }
 
-var buildAdmissionExecutable = sync.OnceValues(func() (string, error) {
+// buildNativeLe builds le from this checkout under a name of this process's
+// own. Its only bound is the test binary's deadline: how long a cold compile
+// takes is a fact of the machine, not of the editor these tests judge.
+func buildNativeLe(t *testing.T) (string, error) {
+	t.Helper()
 	root, err := filepath.Abs("../../..")
 	if err != nil {
 		return "", err
 	}
-	name := "editor-admission-proof-" + strconv.Itoa(os.Getpid())
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
+	ctx := t.Context()
+	if deadline, bounded := t.Deadline(); bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-nativeBuildMargin))
+		defer cancel()
+	}
+	name := "editor-native-proof-" + strconv.Itoa(os.Getpid())
 	cmd := exec.CommandContext(ctx, filepath.Join(root, "le"), "--name", name, "help")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
@@ -46,10 +70,11 @@ var buildAdmissionExecutable = sync.OnceValues(func() (string, error) {
 	cmd.Stdout, cmd.Stderr = &output, &output
 	plugin.KillGroupOnCancel(cmd)
 	if err := plugin.StartChild(cmd); err != nil {
-		return "", err
+		return "", fmt.Errorf("start the build of le for the native editor proofs: %w", err)
 	}
 	if err := cmd.Wait(); err != nil {
-		return "", fmt.Errorf("build native admission artifact: %w\n%s", err, output.Bytes())
+		return "", fmt.Errorf("build le for the native editor proofs: %w\n%s",
+			errors.Join(err, context.Cause(ctx)), output.Bytes())
 	}
 	return filepath.Join(root, "bin", "le-"+name, "le"), nil
-})
+}

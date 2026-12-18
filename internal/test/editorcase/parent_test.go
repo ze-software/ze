@@ -31,6 +31,12 @@ func TestMain(m *testing.M) {
 			os.Exit(parentFixture())
 		}
 	}
+	// A run started through `./le --name <name>` hands its build name down, and
+	// the le artifact the native proofs start has another, so it would refuse
+	// to answer (cmd/ze/le_build_name.go).
+	if err := os.Unsetenv("ZE_LE_BUILD_NAME"); err != nil {
+		panic("BUG: editorcase: unset ZE_LE_BUILD_NAME: " + err.Error())
+	}
 	os.Exit(m.Run())
 }
 

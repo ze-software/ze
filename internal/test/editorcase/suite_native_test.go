@@ -27,26 +27,11 @@ func TestEditorSuiteNativeBlockedRead(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("native signal and FIFO lifecycle proof runs on Linux")
 	}
-	executable := *nativeExecutable
 	root, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if executable == "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-		defer cancel()
-		build := exec.CommandContext(ctx, filepath.Join(root, "le"), "--name", "editor-suite-native-proof", "help")
-		build.Dir = root
-		build.Env = append(os.Environ(), "CGO_ENABLED=0")
-		plugin.KillGroupOnCancel(build)
-		if err := plugin.StartChild(build); err != nil {
-			t.Fatal(err)
-		}
-		if err := build.Wait(); err != nil {
-			t.Fatal(err)
-		}
-		executable = filepath.Join(root, "bin", "le-editor-suite-native-proof", "le")
-	}
+	executable := nativeLe(t)
 	for _, mode := range []string{"sigterm", "deadline"} {
 		t.Run(mode, func(t *testing.T) { nativeBlockedSuite(t, executable, root, mode) })
 	}
@@ -95,7 +80,7 @@ func nativeBlockedSuite(t *testing.T, executable, root, mode string) {
 		// The suite owns its child, including failure-path cancellation.
 		cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // Already-exited is harmless during failure cleanup.
 		cancel()
-		<-done
+		<-done //nolint:errcheck // Cleanup joins here after the SIGTERM above.
 	}()
 	// A nonblocking writer open succeeds only when the authored reader exists.
 	// Poll the kernel rendezvous, never assume startup finished after a delay.

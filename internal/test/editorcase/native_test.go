@@ -35,31 +35,9 @@ func TestEditorChildNativeEntry(t *testing.T) {
 		return file
 	}
 	input, output, diagnostic, log := open("request"), open("result"), open("diagnostic"), open("log")
-	executable := *nativeExecutable
-	arguments := []string{"mock", "editor-case"}
-	if executable == "" {
-		// Standalone package runs build their own named artifact. A targeted
-		// invocation may supply the named build its admission already built.
-		root, err := filepath.Abs("../../..")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-		defer cancel()
-		build := exec.CommandContext(ctx, filepath.Join(root, "le"), "--name", "editor-child-native-proof", "help")
-		build.Dir = root
-		build.Env = append(os.Environ(), "CGO_ENABLED=0")
-		build.Stdout, build.Stderr = log, log
-		plugin.KillGroupOnCancel(build)
-		if err := plugin.StartChild(build); err != nil {
-			t.Fatal(err)
-		}
-		if err := build.Wait(); err != nil {
-			t.Fatalf("named native fixture build: %v; log %s", err, log.Name())
-		}
-		executable = filepath.Join(root, "le")
-		arguments = []string{"--name", "editor-child-native-proof", "mock", "editor-case"}
-	}
+	// The artifact runs directly, as editorcase.Run starts it. The launcher
+	// would build it again, inside the bound on the child below.
+	executable := nativeLe(t)
 	if !filepath.IsAbs(executable) {
 		t.Fatal("-editor-child must name an absolute path")
 	}
@@ -82,7 +60,7 @@ func TestEditorChildNativeEntry(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, executable, arguments...)
+	cmd := exec.CommandContext(ctx, executable, "mock", "editor-case")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	plugin.KillGroupOnCancel(cmd)
 	cmd.WaitDelay = 2 * time.Second

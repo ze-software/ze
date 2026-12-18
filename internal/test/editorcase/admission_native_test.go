@@ -19,7 +19,7 @@ import (
 // unavailable resources. A missing authored config is a tripwire for execution;
 // no request.json may be allocated anywhere in the owned scratch root.
 func TestEditorSuiteNativeAdmission(t *testing.T) {
-	executable := admissionExecutable(t)
+	executable := nativeLe(t)
 	var capability runner.Record
 	if _, err := runner.ParseResourceOption(&capability, "needs-linux:caps=sys-time"); err != nil {
 		t.Fatal(err)

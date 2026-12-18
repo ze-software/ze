@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -47,14 +48,24 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// setupTestBinaries builds ze once for all tests.
+// testBuildMargin is what the builds leave of the test binary's own time, so a
+// build that never ends fails with its output instead of the whole binary being
+// killed with none.
+const testBuildMargin = 30 * time.Second
+
+// setupTestBinaries builds ze and le once for all tests. It MUST be called
+// before the context that bounds a bridge is created, so that a cold compile
+// spends none of that bound. Its own only bound is the test binary's deadline:
+// how long two cold links take is a fact of the machine, not of the bridge.
 func setupTestBinaries(t *testing.T) {
 	t.Helper()
 	testSetupOnce.Do(func() {
-		// The build links a whole ze, which took over 60 s on a cold cache in a
-		// 3-CPU guest. The bound only ends a hung build.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
+		ctx := t.Context()
+		if deadline, bounded := t.Deadline(); bounded {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, deadline.Add(-testBuildMargin))
+			defer cancel()
+		}
 
 		projectRoot, err := findProjectRoot()
 		if err != nil {
@@ -69,30 +80,32 @@ func setupTestBinaries(t *testing.T) {
 		}
 
 		testZePath = filepath.Join(testTmpDir, "ze")
-		//nolint:gosec // Test code, paths from temp dir.
-		buildCmd := exec.CommandContext(ctx, "go", "build", "-tags", "ze_core,ze_distro", "-o", testZePath, "./cmd/ze")
-		buildCmd.Dir = projectRoot
-		buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		buildOutput, err := buildCmd.CombinedOutput()
-		if err != nil {
-			testSetupErr = fmt.Errorf("build ze: %w\n%s", err, buildOutput)
+		if testSetupErr = buildTestBinary(ctx, projectRoot, "ze_core,ze_distro", testZePath); testSetupErr != nil {
 			return
 		}
-
 		testZeTestPath = filepath.Join(testTmpDir, "le")
-		buildCmd = exec.CommandContext(ctx, "go", "build", "-tags", "ze_le", "-o", testZeTestPath, "./cmd/ze")
-		buildCmd.Dir = projectRoot
-		buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		buildOutput, err = buildCmd.CombinedOutput()
-		if err != nil {
-			testSetupErr = fmt.Errorf("build le: %w\n%s", err, buildOutput)
-			return
-		}
+		testSetupErr = buildTestBinary(ctx, projectRoot, "ze_le", testZeTestPath)
 	})
 
 	if testSetupErr != nil {
 		t.Fatal(testSetupErr)
 	}
+}
+
+// buildTestBinary links ./cmd/ze under tags into path.
+func buildTestBinary(ctx context.Context, projectRoot, tags, path string) error {
+	//nolint:gosec // Test code, paths from temp dir.
+	cmd := exec.CommandContext(ctx, "go", "build", "-tags", tags, "-o", path, "./cmd/ze")
+	cmd.Dir = projectRoot
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	// A compiler that outlives a killed go command holds its output open, and
+	// the wait for it must end inside testBuildMargin.
+	cmd.WaitDelay = 5 * time.Second
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("build %s: %w\n%s", filepath.Base(path), errors.Join(err, context.Cause(ctx)), output)
+	}
+	return nil
 }
 
 // findProjectRoot locates the project root by finding go.mod.
@@ -214,10 +227,17 @@ type bridgeTestHarness struct {
 	t         *testing.T
 }
 
-// newBridgeTestHarness creates and starts a bridge process with the given flags.
-func newBridgeTestHarness(t *testing.T, ctx context.Context, testMode string, flags ...string) *bridgeTestHarness {
+// bridgeTestLifetime bounds a harness's bridge process from its start, so a
+// bridge that hangs is killed.
+const bridgeTestLifetime = 15 * time.Second
+
+// newBridgeTestHarness creates and starts a bridge process with the given
+// flags. The process is killed bridgeTestLifetime after the binaries are built.
+func newBridgeTestHarness(t *testing.T, testMode string, flags ...string) *bridgeTestHarness {
 	t.Helper()
 	setupTestBinaries(t)
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeTestLifetime)
+	t.Cleanup(cancel)
 
 	args := append([]string{"exabgp", "plugin"}, flags...)
 	args = append(args, testZeTestPath, "test", "interop-bgp", "exabgp-api", "echo")
@@ -666,10 +686,7 @@ func TestBridgeIntegration_IPv6(t *testing.T) {
 		t.Skip("skipping integration test in short mode")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	h := newBridgeTestHarness(t, ctx, "echo", "--family", "ipv6/unicast")
+	h := newBridgeTestHarness(t, "echo", "--family", "ipv6/unicast")
 	defer h.Close()
 
 	h.CompleteStartup()
@@ -698,10 +715,7 @@ func TestBridgeIntegration_MultipleNLRI(t *testing.T) {
 		t.Skip("skipping integration test in short mode")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	h := newBridgeTestHarness(t, ctx, "echo", "--family", "ipv4/unicast")
+	h := newBridgeTestHarness(t, "echo", "--family", "ipv4/unicast")
 	defer h.Close()
 
 	h.CompleteStartup()
@@ -741,10 +755,7 @@ func TestBridgeIntegration_StateMessage(t *testing.T) {
 		t.Skip("skipping integration test in short mode")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	h := newBridgeTestHarness(t, ctx, "log", "--family", "ipv4/unicast")
+	h := newBridgeTestHarness(t, "log", "--family", "ipv4/unicast")
 	defer h.Close()
 
 	h.CompleteStartup()
@@ -771,10 +782,7 @@ func TestBridgeIntegration_NotificationMessage(t *testing.T) {
 		t.Skip("skipping integration test in short mode")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	h := newBridgeTestHarness(t, ctx, "log", "--family", "ipv4/unicast")
+	h := newBridgeTestHarness(t, "log", "--family", "ipv4/unicast")
 	defer h.Close()
 
 	h.CompleteStartup()

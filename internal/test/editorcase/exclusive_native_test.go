@@ -126,7 +126,7 @@ type leaseAdmission struct {
 func admitLeaseSuites(t *testing.T) *leaseAdmission {
 	t.Helper()
 	// Resolve the standalone build before holding a slot its launcher may need.
-	executable := admissionExecutable(t)
+	executable := nativeLe(t)
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func startLeaseSuite(t *testing.T, admission *leaseAdmission, group, outcome str
 	t.Cleanup(func() {
 		if !suite.joined {
 			cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // An exited owned suite needs no signal.
-			<-suite.done
+			<-suite.done                        //nolint:errcheck // Cleanup joins here after the SIGTERM above.
 		}
 		cancel()
 		if suite.writer >= 0 {
