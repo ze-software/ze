@@ -23,9 +23,11 @@
 package policyroute
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/vishvananda/netlink"
@@ -121,6 +123,118 @@ func TestApplyAutoRoutesResolvesTheNextHopInsideItsAutoTable(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the unmarked lookup resolved to %v; only the marked lookup reaches the auto table", plain)
 	}
+}
+
+// TestFirstInstallMovesFromWhatAnEarlierRunLeft proves a start over the ip rules
+// and auto routes of an earlier ze process ends with exactly what the new
+// configuration asks for.
+//
+// The earlier run is one install nothing removes, which is what a crash and a
+// stop under `flush-on-shutdown false` both leave. The control adds one of its
+// rules a second time: the kernel refuses it, which is how a start that ignored
+// the leftovers failed.
+//
+// VALIDATES: leftBehind finds the rules and auto tables policy routing owns, and
+// replaceRules moves the kernel from them to the new next hop.
+// PREVENTS: a start refused with "file exists", a marked packet that still takes
+// the next hop of the old configuration, and the deletion of an operator's rule
+// that uses a mark in the reserved range with a selector of its own.
+func TestFirstInstallMovesFromWhatAnEarlierRunLeft(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	enterNamespace(t)
+	buildDummyLink(t)
+	manager, err := newRuleManager()
+	if err != nil {
+		t.Fatalf("open a netlink route handle: %v", err)
+	}
+	t.Cleanup(manager.close)
+
+	earlier := translateNextHops(t, "192.0.2.2", "192.0.2.4")
+	if err := replaceRules(manager, nil, earlier); err != nil {
+		t.Fatalf("the earlier run's install: %v", err)
+	}
+	foreign, err := encodeIPRule(ipRuleSpec{Priority: 50, Mark: fwmarkBase, Mask: 0xFFFFFFFF, Table: operatorTable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign.Src = &net.IPNet{IP: net.IPv4(198, 51, 100, 0).To4(), Mask: net.CIDRMask(24, 32)}
+	if err := netlink.RuleAdd(foreign); err != nil {
+		t.Fatalf("add the operator's rule: %v", err)
+	}
+
+	again, err := encodeIPRule(earlier.IPRules[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.handle.RuleAdd(again); !errors.Is(err, unix.EEXIST) {
+		t.Fatalf("adding a rule the kernel holds = %v, want %v", err, unix.EEXIST)
+	}
+
+	left, err := manager.leftBehind()
+	if err != nil {
+		t.Fatalf("leftBehind: %v", err)
+	}
+	if !slices.Equal(left.IPRules, earlier.IPRules) {
+		t.Fatalf("leftBehind found rules %+v, want %+v", left.IPRules, earlier.IPRules)
+	}
+	if len(left.AutoRoutes) != len(earlier.AutoRoutes) {
+		t.Fatalf("leftBehind found auto tables %+v, want those of %+v", left.AutoRoutes, earlier.AutoRoutes)
+	}
+
+	next := translateNextHops(t, "192.0.2.3")
+	if err := replaceRules(manager, left, next); err != nil {
+		t.Fatalf("install over the leftovers: %v", err)
+	}
+
+	marked := routeLookup(t, next.IPRules[0].Mark)
+	if len(marked) != 1 {
+		t.Fatalf("the marked lookup answered with %d routes, want 1", len(marked))
+	}
+	if !marked[0].Gw.Equal(net.IPv4(192, 0, 2, 3)) {
+		t.Fatalf("the marked lookup resolved via %v, want the new next hop 192.0.2.3", marked[0].Gw)
+	}
+	held, err := manager.leftBehind()
+	if err != nil {
+		t.Fatalf("leftBehind after the install: %v", err)
+	}
+	if !slices.Equal(held.IPRules, next.IPRules) {
+		t.Fatalf("the kernel holds policy rules %+v, want %+v", held.IPRules, next.IPRules)
+	}
+	unused := earlier.AutoRoutes[1].Table
+	routes, err := netlink.RouteListFiltered(netlink.FAMILY_V4, &netlink.Route{Table: int(unused)}, netlink.RT_FILTER_TABLE)
+	if err != nil {
+		t.Fatalf("list table %d: %v", unused, err)
+	}
+	if len(routes) != 0 {
+		t.Fatalf("table %d still holds %v, and no policy uses it", unused, routes)
+	}
+	if err := netlink.RuleDel(foreign); err != nil {
+		t.Fatalf("the operator's rule did not survive the install: %v", err)
+	}
+}
+
+// translateNextHops answers what a policy with one rule per next hop installs.
+func translateNextHops(t *testing.T, hops ...string) *translationResult {
+	t.Helper()
+
+	policy := PolicyRoute{Name: "steer", Interfaces: []InterfaceSpec{{Name: "zepr0"}}}
+	for _, hop := range hops {
+		policy.Rules = append(policy.Rules, PolicyRule{
+			Name:   "to-" + hop,
+			Match:  PolicyMatch{DestinationPort: "80", Protocol: "tcp"},
+			Action: PolicyAction{Type: ActionNextHop, NextHop: netip.MustParseAddr(hop)},
+		})
+	}
+	result, err := newAllocator().translate([]PolicyRoute{policy})
+	if err != nil {
+		t.Fatalf("translate: %v", err)
+	}
+	if len(result.IPRules) != len(hops) {
+		t.Fatalf("the policy produced %d ip rules, want %d", len(result.IPRules), len(hops))
+	}
+	return result
 }
 
 // installPolicy translates one operator policy through the plugin's own

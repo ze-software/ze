@@ -1,0 +1,40 @@
+# Smoke fixture for the address-group plugin (`internal/plugins/addressgroup`).
+# Wakes the plugin through its `policy address-group <name> url` config need,
+# with its refresh worker, its stored datasets and its runtime doctor check.
+# Nothing listens on the source's loopback port, so the one fetch is refused
+# and the plugin keeps running with no data, which is its contract for a source
+# it cannot reach. No firewall block names the group.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	address-group smoke-feed {
+		url "http://127.0.0.1:$PORT2/feed.txt";
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "address-group"

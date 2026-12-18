@@ -6,6 +6,7 @@ package firewall
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,8 +49,12 @@ func init() { flushOnShutdown.Store(true) }
 // a copp-only config (no firewall block) leaves the default (true) in place.
 func setFlushOnShutdown(v bool) { flushOnShutdown.Store(v) }
 
-// flushOnShutdownEnabled reports whether a clean shutdown should flush tables.
-func flushOnShutdownEnabled() bool { return flushOnShutdown.Load() }
+// FlushOnShutdownEnabled reports whether an orderly daemon stop removes what Ze
+// programmed. A table producer that also owns kernel state outside the tables,
+// such as policy routing and its ip rules, MUST ask it before it withdraws that
+// state at a daemon stop. The option is process-local, like the table registry.
+// Safe for concurrent use.
+func FlushOnShutdownEnabled() bool { return flushOnShutdown.Load() }
 
 // FlushAllTables removes every ze-owned table the active backend applied, by
 // clearing the registry and reconciling an empty desired state. The firewall
@@ -57,6 +62,12 @@ func flushOnShutdownEnabled() bool { return flushOnShutdown.Load() }
 // before CloseBackend, so removal is a single ordered actor holding a live
 // backend -- no race with the per-plugin withdraw paths. A no-op when no
 // backend is loaded.
+//
+// The engine cannot tell a daemon stop from a restart of its own plugin, and
+// after a restart the other owners still run and still want their tables. The
+// flush therefore keeps what it took from each owner, and the next engine start
+// in this process MUST give it back (readmitFlushedTables). After a daemon stop
+// nothing starts, so nothing comes back.
 func FlushAllTables() error {
 	return applyAll(true)
 }
@@ -72,6 +83,7 @@ var defaultBackendForAutoload = defaultBackendName
 var tableRegistry = struct {
 	mu       sync.Mutex
 	owners   map[string][]Table
+	flushed  map[string][]Table // What FlushAllTables took from each owner, until readmitFlushedTables.
 	restore  *TableRestore
 	revision uint64
 }{
@@ -124,12 +136,34 @@ func RegisterTables(owner string, tables []Table) error {
 		return nil
 	}
 	tableRegistry.revision++
+	// The owner's newest word replaces what a flush kept for it, a withdrawal
+	// included: a later engine start MUST NOT bring back tables it gave up.
+	delete(tableRegistry.flushed, owner)
 	if tables == nil {
 		delete(tableRegistry.owners, owner)
 		return nil
 	}
 	tableRegistry.owners[owner] = tables
 	return nil
+}
+
+// readmitFlushedTables gives back the tables a flush took from every owner but
+// the firewall engine itself, which registers its own from its config, and
+// reports whether there were any. The caller MUST reconcile afterward. An owner
+// that registered or withdrew since the flush keeps what it said last.
+func readmitFlushedTables() bool {
+	tableRegistry.mu.Lock()
+	defer tableRegistry.mu.Unlock()
+	flushed := tableRegistry.flushed
+	tableRegistry.flushed = nil
+	delete(flushed, ConfigRoot)
+	delete(flushed, conntrackHelperOwner)
+	if len(flushed) == 0 {
+		return false
+	}
+	maps.Copy(tableRegistry.owners, flushed)
+	tableRegistry.revision++
+	return true
 }
 
 func verifyTableOwner(owner string, tables []Table) error {
@@ -193,6 +227,7 @@ func applyAll(flush bool) error {
 			tableRegistry.mu.Unlock()
 			return errTableRestoreOwnsBackend
 		}
+		tableRegistry.flushed = tableRegistry.owners
 		tableRegistry.owners = make(map[string][]Table)
 		tableRegistry.revision++
 	}

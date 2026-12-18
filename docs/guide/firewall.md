@@ -90,11 +90,28 @@ firewall {
 ```
 
 A crash (SIGKILL, panic, power loss) never runs the shutdown path, so ze-owned
-tables **always** persist across a crash regardless of this setting. The option
-governs every ze table producer that shares the backend -- the firewall
-component, `control-plane-protection`, `policy-routes`, and `ddos-local` -- and
-the firewall component performs the teardown as a single ordered actor so
-plugin table removal never races the backend close.
+tables **always** persist across a crash regardless of this setting. The firewall
+component performs the teardown of every table as a single ordered actor, so
+table removal never races the backend close.
+
+What `flush-on-shutdown false` keeps:
+
+| Producer | After an orderly stop | At the next start |
+|----------|-----------------------|-------------------|
+| firewall tables, `control-plane-protection` | The tables stay | Each table the configuration still names is replaced; one it no longer names stays |
+| `policy-routes` | The `ze_pr` table, its ip rules and the routes of its next-hop tables stay | Ze moves from them to what the configuration says, and removes the rules it no longer asks for |
+| `ddos-local` | No promise: its drop rule can stay or go | It is cleared, because an attack response does not outlive the process that installed it |
+
+The last one is on purpose, so do not use one-shot mode to keep a DDoS drop; see
+[DDoS mitigation](ddos-mitigation.md). Deleting a producer's configuration and
+reloading always removes what it installed, whatever this option says.
+
+A producer whose configuration you delete while ze is stopped does not start, so
+nothing clears what its last run left. Start ze with that configuration, delete
+it, and reload.
+<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.leftBehind -->
+<!-- source: internal/plugins/ddos/local/register.go -- stopResponder, clearStaleDropRule -->
 
 ### The reconcile deadline
 
@@ -1718,7 +1735,7 @@ loads the selected backend, and calls `Apply([]Table)`. On failure,
 On a **clean** shutdown the component removes every ze-owned table (unless
 `flush-on-shutdown false`; see [Clean-shutdown teardown](#clean-shutdown-teardown)),
 then closes the backend. Because the firewall component owns the shared backend,
-it is the single actor that performs this teardown -- plugins that register
-tables (`control-plane-protection`, `policy-routes`, `ddos-local`) do not run
-their own shutdown withdrawal, so table removal never races the backend close.
-A crash bypasses this path entirely, leaving tables in place.
+it removes every table itself, so table removal never depends on the order the
+plugins stop in. `policy-routes` also withdraws its own table, with the ip rules
+and routes only it knows, unless `flush-on-shutdown` is `false`. `ddos-local`
+tries to withdraw its drop rule whatever the option says. A crash bypasses this path entirely, leaving tables in place.

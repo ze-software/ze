@@ -652,8 +652,9 @@ module ze-firewall-conf {
                 use ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in
                 the kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP
                 graceful restart. A crash never runs the shutdown path, so tables always persist across a crash
-                whatever this leaf holds. The leaf governs every ze table producer (firewall,
-                control-plane-protection, policy-routes, ddos-local), which share one backend.";
+                whatever this leaf holds. The leaf governs the tables of firewall, control-plane-protection and
+                policy-routes, and the ip rules and routes of policy-routes. It does not keep a ddos-local drop
+                rule: that is an attack response, and ze clears it at the next start.";
             ze:help "Remove ze-owned nftables tables when the ze process stops in an orderly way.";
         }
 

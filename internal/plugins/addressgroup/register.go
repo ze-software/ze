@@ -71,7 +71,16 @@ func init() {
 	if err := policygroup.RegisterSourceWithSectionsIdentity(sourceKindCountry, resolveStoredSource, countrySourceIdentity); err != nil {
 		panic("BUG: address-group: register country source failed: " + err.Error())
 	}
-	policygroup.RegisterExtraConfigRead(configPathSystemRIR)
+	// A consumer that registers after this point receives the root from its own
+	// init() (policygroup.RegisterExtraConfigReader).
+	for _, reader := range policygroup.RegisterExtraConfigRead(configPathSystemRIR) {
+		if err := registry.AddConfigRead(reader, configPathSystemRIR); err != nil {
+			panic("BUG: address-group: add extra config read failed: " + err.Error())
+		}
+		if err := storage.AddRestoreInputSelectorRoot(reader, configPathSystemRIR); err != nil {
+			panic("BUG: address-group: add extra restore input selector root failed: " + err.Error())
+		}
+	}
 
 	configyang.RegisterSuggestion(isoCountryValidatorName, isoCountryCodeList, describeISOCountryCode)
 	if err := config.RegisterEntryTreeValidator(

@@ -41,6 +41,7 @@ const (
 	methodSourcePolicy   = "ze-plugin-callback:source-policy"
 	methodExecuteCommand = "ze-plugin-callback:execute-command"
 	methodDoctorCheck    = "ze-plugin-callback:doctor-check"
+	methodBye            = "ze-plugin-callback:bye"
 
 	methodDeclareCapabilities = "ze-plugin-engine:declare-capabilities"
 	methodReady               = "ze-plugin-engine:ready"
@@ -532,6 +533,15 @@ func (e *Engine) callback(ctx context.Context, method string, params any) (json.
 		return nil, err
 	}
 	return e.bridge.SendCallback(ctx, method, body)
+}
+
+// Bye tells the plugin why the daemon ends it, as the plugin server does when a
+// reload removes a plugin ("removed"), and returns once its OnBye handler has
+// run. The plugin then returns from its run loop by itself. A daemon stop sends
+// no bye: the connection closes, which is what cleanup does.
+func (e *Engine) Bye(ctx context.Context, reason string) error {
+	_, err := e.callback(ctx, methodBye, &rpc.ByeInput{Reason: reason})
+	return err
 }
 
 // Deliver delivers one JSON event through the plugin's callback loop and

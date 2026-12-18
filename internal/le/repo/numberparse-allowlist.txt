@@ -87,6 +87,8 @@
 1 internal/component/config/validators.go
 1 internal/component/config/yang/compiler/enum_assignment.go
 2 internal/component/doctor/checks_as112_coordination.go
+# The clear-barrier command reads the generation counter of a cleared address group, not an AS number.
+1 internal/component/firewall/applied_destinations.go
 6 internal/component/firewall/config.go
 7 internal/component/iface/config.go
 2 internal/component/iface/config_ra.go
@@ -135,6 +137,8 @@
 1 internal/le/test/deployment/vpppppoe/mtu.go
 # The VPP pppoe_session interface-name suffix and its sw-if-index, not AS numbers.
 2 internal/le/test/deployment/vpppppoe/product_state.go
+# parseUint32Range reads the address-group refresh and retry intervals and the TTL floor, numbers of seconds, not AS numbers.
+1 internal/plugins/addressgroup/config.go
 1 internal/plugins/as112/config.go
 1 internal/plugins/copp/config.go
 1 internal/plugins/cos/config.go

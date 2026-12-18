@@ -42,6 +42,9 @@ type translationResult struct {
 	AutoRoutes []autoRouteSpec
 }
 
+// autoRouteSpec is the default route of one auto table. NextHop is the zero Addr
+// only for a route an earlier process left behind (linuxRuleManager.leftBehind):
+// the ip rule that led to it names the table and not the next hop.
 type autoRouteSpec struct {
 	Table   uint32
 	NextHop netip.Addr

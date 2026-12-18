@@ -10693,7 +10693,7 @@
         "source": "config"
       },
       {
-        "description": "Remove ze-owned nftables tables from the kernel when the ze process stops in an orderly way\n(SIGTERM). The default is true, so a stopped daemon leaves no rules behind. Set the leaf to false to\nuse ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in\nthe kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP\ngraceful restart. A crash never runs the shutdown path, so tables always persist across a crash\nwhatever this leaf holds. The leaf governs every ze table producer (firewall,\ncontrol-plane-protection, policy-routes, ddos-local), which share one backend.",
+        "description": "Remove ze-owned nftables tables from the kernel when the ze process stops in an orderly way\n(SIGTERM). The default is true, so a stopped daemon leaves no rules behind. Set the leaf to false to\nuse ze as a one-shot provisioner: program the rules, let the process exit, and leave them running in\nthe kernel, like nft -f. The leaf keys off how the process exits, and it is unrelated to BGP\ngraceful restart. A crash never runs the shutdown path, so tables always persist across a crash\nwhatever this leaf holds. The leaf governs the tables of firewall, control-plane-protection and\npolicy-routes, and the ip rules and routes of policy-routes. It does not keep a ddos-local drop\nrule: that is an attack response, and ze clears it at the next start.",
         "kind": "leaf",
         "name": "flush-on-shutdown",
         "short-help": "Remove ze-owned nftables tables when the ze process stops in an orderly way.",

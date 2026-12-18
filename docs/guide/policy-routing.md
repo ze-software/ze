@@ -292,7 +292,9 @@ the kernel routing table. Ze allocates a table from range 2000-2999,
 adds a default route via the specified next-hop, and creates the fwmark
 and ip rule. Multiple rules targeting the same next-hop share a single
 auto-allocated table. The table and routes are cleaned up on config
-reload or shutdown.
+reload or shutdown. With `firewall { flush-on-shutdown false; }` a shutdown
+leaves them, with the nftables table and the ip rules, and the next start
+reconciles them ([Clean-shutdown teardown](firewall.md#clean-shutdown-teardown)).
 
 ## Rule ordering
 

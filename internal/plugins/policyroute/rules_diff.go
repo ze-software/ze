@@ -5,6 +5,8 @@
 package policyroute
 
 import (
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 )
@@ -41,9 +43,14 @@ func policiesUnchanged(installed *translationResult, current, next []PolicyRoute
 // next does not, and leaves alone what both hold. The routes go in before the
 // rules that steer into their tables, and come out after them.
 //
+// An auto table holds one route, so a next hop that changed and kept its table
+// is replaced in place, and only the route of a table next does not use comes
+// out.
+//
 // When an install fails, what this call added is removed again and old's state
-// is left as it was, so the caller reports the failure over an unchanged
-// kernel. old is nil on a first install.
+// is put back, so the caller reports the failure over an unchanged kernel. The
+// one exception is a route leftBehind answered: its next hop is unknown, so a
+// route that replaced it stays. old is nil when nothing was installed before.
 func replaceRules(rm ruleInstaller, old, next *translationResult) error {
 	var oldRules []ipRuleSpec
 	var oldRoutes []autoRouteSpec
@@ -56,18 +63,43 @@ func replaceRules(rm ruleInstaller, old, next *translationResult) error {
 	addRules := missing(next.IPRules, oldRules)
 
 	if err := rm.applyAutoRoutes(addRoutes); err != nil {
-		rm.removeAutoRoutes(addRoutes)
-		return err
+		return errors.Join(err, undoAutoRoutes(rm, addRoutes, oldRoutes))
 	}
 	if err := rm.applyIPRules(addRules); err != nil {
 		rm.removeIPRules(addRules)
-		rm.removeAutoRoutes(addRoutes)
-		return err
+		return errors.Join(err, undoAutoRoutes(rm, addRoutes, oldRoutes))
 	}
 
 	rm.removeIPRules(missing(oldRules, next.IPRules))
-	rm.removeAutoRoutes(missing(oldRoutes, next.AutoRoutes))
+	rm.removeAutoRoutes(inOtherTables(oldRoutes, next.AutoRoutes))
 	return nil
+}
+
+// undoAutoRoutes takes added back out of the kernel: a route in a table old does
+// not use is removed, and one that replaced an old route gives it back.
+func undoAutoRoutes(rm ruleInstaller, added, old []autoRouteSpec) error {
+	rm.removeAutoRoutes(inOtherTables(added, old))
+	var replaced []autoRouteSpec
+	for _, route := range missing(old, inOtherTables(old, added)) {
+		if route.NextHop.IsValid() {
+			replaced = append(replaced, route)
+		}
+	}
+	if err := rm.applyAutoRoutes(replaced); err != nil {
+		return fmt.Errorf("put the previous next hop back: %w", err)
+	}
+	return nil
+}
+
+// inOtherTables returns the routes of from whose table no route of used is in.
+func inOtherTables(from, used []autoRouteSpec) []autoRouteSpec {
+	var out []autoRouteSpec
+	for _, route := range from {
+		if !slices.ContainsFunc(used, func(other autoRouteSpec) bool { return other.Table == route.Table }) {
+			out = append(out, route)
+		}
+	}
+	return out
 }
 
 // missing returns the members of from that keep does not hold, in from's

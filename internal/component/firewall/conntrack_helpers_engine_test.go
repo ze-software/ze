@@ -323,9 +323,37 @@ func TestHelperApplyOperatorErrorPreservesFixLine(t *testing.T) {
 	}
 }
 
-// VALIDATES: I-3 -- a clean stop without a `firewall {}` block withdraws the
-// engine's own owners and leaves another owner's tables, while a stop with
-// one flushes every ze-owned table as before.
+// VALIDATES: a daemon stop of a config with no `firewall {}` block, where the
+// engine runs only as the producers' dependency, flushes every owner's tables:
+// copp, policy routing and ddos-local alike.
+// PREVENTS: ze_copp left in the kernel, still limiting BGP, after ze stopped.
+func TestFlushOnDaemonStopRemovesEveryOwnerWithoutFirewallBlock(t *testing.T) {
+	_, applied := helperBackend(t, "producers-stop")
+	for _, owner := range []string{"copp", "policy-routes", "ddos-local"} {
+		table := makeTable(FamilyInet)
+		table.Name = tableNamePrefix + owner
+		if err := RegisterTables(owner, []Table{table}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ApplyAll(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*applied) != 3 {
+		t.Fatalf("before the stop the backend holds %v, want three tables", tableNames(*applied))
+	}
+
+	if err := flushOnStop(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(*applied) != 0 {
+		t.Fatalf("daemon stop left %v", tableNames(*applied))
+	}
+}
+
+// VALIDATES: I-3 -- a reload that removes the engine withdraws the engine's
+// own owners and leaves another owner's tables, while a daemon stop flushes
+// every ze-owned table.
 // PREVENTS: removing the `system conntrack` block stopping the engine and
 // flushing copp's tables with it.
 func TestFlushOnStopScopedToTheEngineWithoutFirewallBlock(t *testing.T) {
@@ -345,17 +373,17 @@ func TestFlushOnStopScopedToTheEngineWithoutFirewallBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := flushOnStop(cfg); err != nil {
+	if err := flushOnStop(true); err != nil {
 		t.Fatal(err)
 	}
 	if got := tableNames(*applied); !slices.Equal(got, []string{other.Name}) {
-		t.Fatalf("stop without a firewall block left %v, want only %s", got, other.Name)
+		t.Fatalf("removal by a reload left %v, want only %s", got, other.Name)
 	}
 
-	if err := flushOnStop(&firewallConfig{Configured: true}); err != nil {
+	if err := flushOnStop(false); err != nil {
 		t.Fatal(err)
 	}
 	if len(*applied) != 0 {
-		t.Fatalf("stop with a firewall block left %v", tableNames(*applied))
+		t.Fatalf("daemon stop left %v", tableNames(*applied))
 	}
 }

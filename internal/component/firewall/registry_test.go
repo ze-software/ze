@@ -160,15 +160,15 @@ func TestFlushAllTablesClearsRegistryAndReconciles(t *testing.T) {
 // VALIDATES: flush-on-shutdown defaults to enabled (fail-safe) and the setter
 // round-trips, so the engine's clean-shutdown branch honors the parsed option.
 func TestFlushOnShutdownToggle(t *testing.T) {
-	prev := flushOnShutdownEnabled()
+	prev := FlushOnShutdownEnabled()
 	t.Cleanup(func() { setFlushOnShutdown(prev) })
 
 	setFlushOnShutdown(true)
-	if !flushOnShutdownEnabled() {
+	if !FlushOnShutdownEnabled() {
 		t.Fatal("FlushOnShutdownEnabled() = false after SetFlushOnShutdown(true)")
 	}
 	setFlushOnShutdown(false)
-	if flushOnShutdownEnabled() {
+	if FlushOnShutdownEnabled() {
 		t.Fatal("FlushOnShutdownEnabled() = true after SetFlushOnShutdown(false)")
 	}
 }
@@ -178,6 +178,7 @@ func resetTables() {
 	tableRegistry.mu.Lock()
 	defer tableRegistry.mu.Unlock()
 	tableRegistry.owners = make(map[string][]Table)
+	tableRegistry.flushed = nil
 }
 
 // countingBackend records Apply calls so a test can assert the on-demand

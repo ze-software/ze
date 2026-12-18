@@ -3096,8 +3096,9 @@ the engine with no `firewall {}` block. Verify lowers the helpers
 own owner beside the firewall tables, and the apply journal restores both on
 rollback. A reload delivers only the roots that changed, so the root a
 delivery does not carry keeps its running value, and a deleted block arrives
-as an empty section that withdraws the tables. On a clean stop without a
-`firewall {}` block the engine withdraws only its own two owners. Kernel support
+as an empty section that withdraws the tables. A daemon stop flushes every
+owner's tables, and a reload that removes the engine's last root withdraws only
+its own two owners. Kernel support
 for nftables (`firewall-nftables`), firewall flowtables (`firewall-flowtable`),
 and configured conntrack helpers (`conntrack-helper-*`) is enrolled through
 `kernelcap`, replacing the former standalone `nf_tables` doctor check so doctor,

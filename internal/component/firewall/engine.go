@@ -509,6 +509,24 @@ func emitGlobalOptionsSysctlDefaults(eb ze.EventBus, data string, reload bool, l
 	}
 }
 
+// configureAfterFlush is configureAtStart for an engine that may follow another
+// one in the same process. `request plugin restart firewall` stops the engine as
+// a daemon stop does, so the flush took every owner's tables while copp, policy
+// routing and the others kept running. They register nothing again on their own,
+// so this start gives their tables back, also when its own config is idle or
+// refused.
+func configureAfterFlush(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[firewallConfig], eb ze.EventBus, log *slog.Logger) error {
+	readmitted := readmitFlushedTables()
+	err := configureAtStart(sections, activeCfg, eb, log)
+	if !readmitted {
+		return err
+	}
+	if applyErr := ApplyAll(); applyErr != nil {
+		return errors.Join(err, fmt.Errorf("firewall restart: tables of the other owners: %w", applyErr))
+	}
+	return err
+}
+
 // configureAtStart applies the initial firewall configuration delivered by
 // OnConfigure at daemon boot and records activeCfg. A parse or validation
 // refusal is returned, with its operator fix, before any table is applied:
@@ -603,7 +621,7 @@ func runEngine(conn net.Conn) int {
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		if !restoredFirewallConfigPending() {
-			if err := configureAtStart(sections, &activeCfg, eb, log); err != nil {
+			if err := configureAfterFlush(sections, &activeCfg, eb, log); err != nil {
 				return err
 			}
 			reader.setInitialConfig(activeCfg.Load())
@@ -753,6 +771,15 @@ func runEngine(conn net.Conn) int {
 
 	p.OnDriftCheck(handleDriftCheck)
 
+	// removed is set when a reload removes this plugin while the daemon keeps
+	// running. The engine says so with a bye, and sends none on a daemon stop
+	// (sdk.Plugin.OnBye). Run returns after the bye, so it is read once below.
+	var removed bool
+	p.OnBye(func(reason string) error {
+		removed = reason == byeReasonRemoved
+		return nil
+	})
+
 	ctx := context.Background()
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:      []string{ConfigRoot, configRootConntrack},
@@ -774,16 +801,16 @@ func runEngine(conn net.Conn) int {
 	// no concurrent ApplyAll races with orderly teardown.
 	reader.stop()
 
-	// Orderly-stop table teardown. This runs only when the ze process stops
-	// cleanly (p.Run returned because the context was canceled by a signal); a
-	// crash never reaches here, so ze-owned tables persist across a crash. With
+	// Orderly-stop table teardown. This runs when p.Run returned cleanly: the
+	// daemon closed the connection, or a reload removed this plugin. A crash
+	// never reaches here, so ze-owned tables persist across a crash. With
 	// flush-on-shutdown=false the tables are also left in place, so ze can act
 	// as a one-shot provisioner. The firewall engine owns the backend and does
 	// the flush sequentially before CloseBackend, so it is the single ordered
 	// actor: no race with the per-plugin withdraw paths (copp/policy-routes/
 	// ddos-local) that share this in-process backend.
-	if flushOnShutdownEnabled() {
-		if err := flushOnStop(activeCfg.Load()); err != nil {
+	if FlushOnShutdownEnabled() {
+		if err := flushOnStop(removed); err != nil {
 			log.Warn("firewall flush-on-shutdown failed: ze-owned nft tables may remain after the stop",
 				"error", err, "fix", "nft list tables, then nft delete table <family> <ze_name>")
 		} else {
@@ -801,15 +828,20 @@ func runEngine(conn net.Conn) int {
 	return 0
 }
 
-// flushOnStop removes the tables a clean stop owes. With a `firewall {}` block
-// the engine is the single ordered actor for every ze-owned table and flushes
-// them all (FlushAllTables). Without one it runs only for the conntrack
-// helpers, and it may be stopping because a reload removed the `system
-// conntrack` block while copp or policy routing still hold their tables, so it
-// withdraws only its own two owners.
-func flushOnStop(cfg *firewallConfig) error {
-	if cfg != nil && cfg.Configured {
-		return FlushAllTables()
+// byeReasonRemoved is the reason the engine's bye carries when a reload removes
+// the plugin while the daemon keeps running (sdk.Plugin.OnBye).
+const byeReasonRemoved = "removed"
+
+// flushOnStop removes the tables a clean stop owes. On a daemon stop the engine
+// is the single ordered actor for every ze-owned table and flushes them all
+// (FlushAllTables), with or without a `firewall {}` block: copp, policy routing
+// and ddos-local start this plugin as their dependency when there is none, and
+// copp leaves its teardown to it. removed says a reload took this plugin's last
+// config root away (`system conntrack`) while the daemon lives on. Those owners
+// may still hold their tables then, so it withdraws only its own two.
+func flushOnStop(removed bool) error {
+	if removed {
+		return registerConfigTables(&firewallConfig{})
 	}
-	return registerConfigTables(&firewallConfig{})
+	return FlushAllTables()
 }

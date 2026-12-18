@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -20,17 +22,15 @@ func TestStartupFeatureRegistrationOwnsDeclaration(t *testing.T) {
 	var registrations startupFeatureRegistry
 	flags := []string{"control-punt"}
 	roots := []string{"probe"}
-	var reads []string
-	_, err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
-		Flags: flags, ConfigReads: roots, Enabled: func(tree *config.Tree) (bool, error) { return tree.GetContainer("probe") != nil, nil }},
-		func(root string) error { reads = append(reads, root); return nil })
+	feature, err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
+		Flags: flags, ConfigReads: roots, Enabled: func(tree *config.Tree) (bool, error) { return tree.GetContainer("probe") != nil, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	flags[0] = "changed"
 	roots[0] = "changed"
-	if !reflect.DeepEqual(reads, []string{"probe"}) {
-		t.Fatalf("read roots=%v", reads)
+	if !reflect.DeepEqual(feature.reads, []string{"probe"}) {
+		t.Fatalf("read roots=%v", feature.reads)
 	}
 	settings, err := parseStartupSections([]sdk.ConfigSection{
 		{Root: "vpp", Data: `{"vpp":{"enabled":"true"}}`},
@@ -57,7 +57,7 @@ func TestStartupFeatureRegistrationOwnsDeclaration(t *testing.T) {
 func TestStartupFeatureUnselectedDoesNotRender(t *testing.T) {
 	var registrations startupFeatureRegistry
 	_, err := registrations.register("probe", StartupFeature{Plugin: "probe_plugin.so", Section: "probe",
-		Enabled: func(*config.Tree) (bool, error) { return false, nil }}, func(string) error { return nil })
+		Enabled: func(*config.Tree) (bool, error) { return false, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,23 +172,53 @@ func TestStartupFeatureOutputOwnership(t *testing.T) {
 	}
 }
 
-// A failed delivery registration is not visible, and a successful name cannot
-// be overwritten by a second declaration.
+// A failed delivery registration is not visible, a successful one adds its read
+// roots to the VPP plugin, and its name cannot be overwritten by a second
+// declaration. The test runs RegisterStartupFeature itself, against the real
+// plugin registry: sealing that registry is what makes the read root fail.
 func TestStartupFeatureRegistrationFailureDoesNotPublish(t *testing.T) {
-	var registrations startupFeatureRegistry
-	input := StartupFeature{Plugin: "probe_plugin.so", Section: "probe", ConfigReads: []string{"probe"}, Enabled: func(*config.Tree) (bool, error) { return true, nil }}
-	want := errors.New("reader was sealed")
-	if _, err := registrations.register("probe", input, func(string) error { return want }); !errors.Is(err, want) {
-		t.Fatalf("registration=%v", err)
+	const name, root, otherRoot = "probe", "probe", "probe-other"
+	saved := registry.Snapshot()
+	t.Cleanup(func() {
+		registry.Restore(saved)
+		startupFeatures.withdraw(name)
+	})
+	published := func() bool {
+		return slices.ContainsFunc(startupFeatures.snapshot(), func(feature startupFeature) bool {
+			return feature.section == name
+		})
 	}
-	if len(registrations.snapshot()) != 0 {
+	input := StartupFeature{Plugin: "probe_plugin.so", Section: name, ConfigReads: []string{root}, Enabled: func(*config.Tree) (bool, error) { return true, nil }}
+
+	open := registry.Snapshot()
+	registry.Seal()
+	if err := RegisterStartupFeature(name, input); !errors.Is(err, registry.ErrRegistrySealed) {
+		t.Fatalf("registration=%v, want the sealed refusal of its read root", err)
+	}
+	if published() {
 		t.Fatal("failed read-root registration published the feature")
 	}
-	if _, err := registrations.register("probe", input, func(string) error { return nil }); err != nil {
+
+	registry.Restore(open)
+	if err := RegisterStartupFeature(name, input); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registrations.register("probe", input, func(string) error { t.Fatal("duplicate reached read registration"); return nil }); err == nil {
+	if !published() {
+		t.Fatal("the registered feature is not published")
+	}
+	if reads := registry.Lookup(componentVPP).ConfigReads; !slices.Contains(reads, root) {
+		t.Fatalf("VPP plugin config reads=%v, want %q among them", reads, root)
+	}
+
+	input.ConfigReads = []string{otherRoot}
+	if err := RegisterStartupFeature(name, input); err == nil {
 		t.Fatal("duplicate registration accepted")
+	}
+	if reads := registry.Lookup(componentVPP).ConfigReads; slices.Contains(reads, otherRoot) {
+		t.Fatalf("duplicate reached read registration: %v", reads)
+	}
+	if !published() {
+		t.Fatal("the refused duplicate withdrew the registered feature")
 	}
 }
 

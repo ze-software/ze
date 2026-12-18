@@ -762,7 +762,7 @@ func parseOneRIRSourceEntry(reg string, fields map[string]any) (rirSourceSpec, e
 			prob.Str("system rir delegation-source ").Str(reg).Str(" url is invalid")
 			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(published[reg])
 			return rirSourceSpec{}, opererr.Wrap(err, prob.String(),
-				"Delegation source URLs require https:// (or http:// on loopback).", fix.String())
+				"Delegation source URLs require https:// (or http:// on loopback)", fix.String())
 		}
 		spec.URL = urlText
 		spec.File = ""

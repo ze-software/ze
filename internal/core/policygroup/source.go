@@ -160,49 +160,51 @@ var sources = struct {
 
 var extraConfigReads = struct {
 	sync.Mutex
-	roots     []string
-	callbacks []func(root string)
+	roots   []string
+	readers []string
 }{}
 
 // RegisterExtraConfigRead registers an additional read-only config root that
-// consumers of sourced address-groups must receive alongside policy. Empty
-// roots are ignored and duplicates are deduplicated. Already-registered
-// OnExtraConfigRead callbacks are notified immediately outside the lock.
-// Safe for concurrent use.
-func RegisterExtraConfigRead(root string) {
+// consumers of sourced address-groups must receive alongside policy, and
+// returns the plugins already registered as readers (RegisterExtraConfigReader).
+//
+// The caller MUST add root to each returned plugin from its own init(), with
+// registry.AddConfigRead and storage.AddRestoreInputSelectorRoot: the plugin
+// registry seals when main starts, and this package cannot import it. Each pair
+// of a reader and a root is returned once, to whichever of the two registers
+// second, so the order packages initialize in does not matter. An empty root,
+// or one already registered, returns no reader. Safe for concurrent use.
+func RegisterExtraConfigRead(root string) []string {
 	if root == "" {
-		return
+		return nil
 	}
 	extraConfigReads.Lock()
+	defer extraConfigReads.Unlock()
 	if slices.Contains(extraConfigReads.roots, root) {
-		extraConfigReads.Unlock()
-		return
+		return nil
 	}
 	extraConfigReads.roots = append(extraConfigReads.roots, root)
 	slices.Sort(extraConfigReads.roots)
-	callbacks := slices.Clone(extraConfigReads.callbacks)
-	extraConfigReads.Unlock()
-	for _, fn := range callbacks {
-		fn(root)
-	}
+	return slices.Clone(extraConfigReads.readers)
 }
 
-// OnExtraConfigRead subscribes fn to extra config roots registered by sourced
-// address-group owners. A nil fn is ignored. All already-registered roots are
-// replayed immediately outside the lock, and future RegisterExtraConfigRead
-// calls notify fn as well.
-// Safe for concurrent use.
-func OnExtraConfigRead(fn func(root string)) {
-	if fn == nil {
-		return
+// RegisterExtraConfigReader registers plugin as a consumer of sourced
+// address-groups, and returns the extra config roots already registered. The
+// caller MUST add each returned root to plugin, as RegisterExtraConfigRead says,
+// after it registered plugin and its restore input selector. An empty name, or
+// one already registered, returns no root. Safe for concurrent use.
+func RegisterExtraConfigReader(plugin string) []string {
+	if plugin == "" {
+		return nil
 	}
 	extraConfigReads.Lock()
-	extraConfigReads.callbacks = append(extraConfigReads.callbacks, fn)
-	roots := slices.Clone(extraConfigReads.roots)
-	extraConfigReads.Unlock()
-	for _, root := range roots {
-		fn(root)
+	defer extraConfigReads.Unlock()
+	if slices.Contains(extraConfigReads.readers, plugin) {
+		return nil
 	}
+	extraConfigReads.readers = append(extraConfigReads.readers, plugin)
+	slices.Sort(extraConfigReads.readers)
+	return slices.Clone(extraConfigReads.roots)
 }
 
 // ExtraConfigReads returns a sorted copy of all extra config roots registered

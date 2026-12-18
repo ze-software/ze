@@ -15,9 +15,9 @@ func snapshotExtraReadsAndSources(t *testing.T) {
 
 	extraConfigReads.Lock()
 	savedRoots := slices.Clone(extraConfigReads.roots)
-	savedCallbacks := slices.Clone(extraConfigReads.callbacks)
+	savedReaders := slices.Clone(extraConfigReads.readers)
 	extraConfigReads.roots = nil
-	extraConfigReads.callbacks = nil
+	extraConfigReads.readers = nil
 	extraConfigReads.Unlock()
 
 	sources.Lock()
@@ -28,7 +28,7 @@ func snapshotExtraReadsAndSources(t *testing.T) {
 	t.Cleanup(func() {
 		extraConfigReads.Lock()
 		extraConfigReads.roots = savedRoots
-		extraConfigReads.callbacks = savedCallbacks
+		extraConfigReads.readers = savedReaders
 		extraConfigReads.Unlock()
 
 		sources.Lock()
@@ -38,14 +38,16 @@ func snapshotExtraReadsAndSources(t *testing.T) {
 	})
 }
 
-// VALIDATES: RegisterExtraConfigRead, OnExtraConfigRead, and ExtraConfigReads
-// work in either init order with deduplication and sorted copies, invoke
-// callbacks outside the lock, and SourceIdentityFromNodeWithSections plus
-// SourceIdentity.Key support mirror-only source changes and pointer round-trips.
-// PREVENTS: init-order races between address-group owners and consumers, lock
-// re-entrancy deadlocks, or stale source identities after mirror-only edits.
+// VALIDATES: RegisterExtraConfigRead, RegisterExtraConfigReader, and
+// ExtraConfigReads work in either init order with deduplication and sorted
+// copies, return each pair of a reader and a root exactly once, and
+// SourceIdentityFromNodeWithSections plus SourceIdentity.Key support mirror-only
+// source changes and pointer round-trips.
+// PREVENTS: init-order races between address-group owners and consumers that
+// leave a consumer without a root, or stale source identities after mirror-only
+// edits.
 func TestPolicyGroupSourceIdentityExtraRoots(t *testing.T) {
-	t.Run("register root before subscriber replays sorted deduplicated roots", func(t *testing.T) {
+	t.Run("register root before reader returns sorted deduplicated roots", func(t *testing.T) {
 		snapshotExtraReadsAndSources(t)
 
 		RegisterExtraConfigRead("")
@@ -64,36 +66,45 @@ func TestPolicyGroupSourceIdentityExtraRoots(t *testing.T) {
 			t.Fatalf("ExtraConfigReads() mutated through returned slice: %v", ExtraConfigReads())
 		}
 
-		var replayed []string
-		OnExtraConfigRead(nil)
-		OnExtraConfigRead(func(root string) {
-			// Verify callback runs outside extraConfigReads lock.
-			_ = ExtraConfigReads()
-			replayed = append(replayed, root)
-		})
-		if !slices.Equal(replayed, wantRoots) {
-			t.Fatalf("replayed roots = %v, want %v", replayed, wantRoots)
+		if got := RegisterExtraConfigReader(""); got != nil {
+			t.Fatalf("an unnamed reader was handed roots %v", got)
+		}
+		owed := RegisterExtraConfigReader("reader")
+		if !slices.Equal(owed, wantRoots) {
+			t.Fatalf("roots handed to the late reader = %v, want %v", owed, wantRoots)
+		}
+		// Mutating returned slice must not affect registry state.
+		owed[0] = "mutated"
+		if !slices.Equal(ExtraConfigReads(), wantRoots) {
+			t.Fatalf("ExtraConfigReads() mutated through the reader's slice: %v", ExtraConfigReads())
+		}
+		if got := RegisterExtraConfigReader("reader"); got != nil {
+			t.Fatalf("a second registration of the reader was handed roots %v again", got)
 		}
 	})
 
-	t.Run("subscriber before register root receives live notifications without duplicates", func(t *testing.T) {
+	t.Run("reader before register root is handed to each new root without duplicates", func(t *testing.T) {
 		snapshotExtraReadsAndSources(t)
 
-		var notified []string
-		OnExtraConfigRead(func(root string) {
-			// Verify callback runs outside extraConfigReads lock.
-			_ = ExtraConfigReads()
-			notified = append(notified, root)
-		})
+		for _, reader := range []string{"zeta-reader", "alpha-reader"} {
+			if got := RegisterExtraConfigReader(reader); len(got) != 0 {
+				t.Fatalf("reader %s was handed roots %v before any root registered", reader, got)
+			}
+		}
 
-		RegisterExtraConfigRead("")
-		RegisterExtraConfigRead("beta/source")
-		RegisterExtraConfigRead("beta/source")
-		RegisterExtraConfigRead("alpha/source")
-
-		wantNotified := []string{"beta/source", "alpha/source"}
-		if !slices.Equal(notified, wantNotified) {
-			t.Fatalf("notified roots = %v, want %v", notified, wantNotified)
+		wantReaders := []string{"alpha-reader", "zeta-reader"}
+		for _, step := range []struct {
+			root string
+			want []string
+		}{
+			{"", nil},
+			{"beta/source", wantReaders},
+			{"beta/source", nil},
+			{"alpha/source", wantReaders},
+		} {
+			if got := RegisterExtraConfigRead(step.root); !slices.Equal(got, step.want) {
+				t.Fatalf("RegisterExtraConfigRead(%q) = %v, want %v", step.root, got, step.want)
+			}
 		}
 		wantSorted := []string{"alpha/source", "beta/source"}
 		if !slices.Equal(ExtraConfigReads(), wantSorted) {

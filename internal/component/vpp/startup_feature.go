@@ -63,11 +63,12 @@ func (r *startupFeatureRegistry) insertLocked(name string, feature startupFeatur
 	r.features[name] = feature
 }
 
-// register validates input, records each config root it reads through addRead,
-// and files it under name, answering the feature it filed.
+// register validates input and files it under name, answering the feature it
+// filed. The config roots the feature reads are the caller's to add to the VPP
+// plugin, and a caller that cannot add one MUST withdraw the feature.
 // RegisterStartupFeature runs it on the package registry, so a test of a
 // private registry exercises the production path. Safe for concurrent use.
-func (r *startupFeatureRegistry) register(name string, input StartupFeature, addRead func(string) error) (startupFeature, error) {
+func (r *startupFeatureRegistry) register(name string, input StartupFeature) (startupFeature, error) {
 	feature, err := newStartupFeature(name, input)
 	if err != nil {
 		return startupFeature{}, err
@@ -77,13 +78,16 @@ func (r *startupFeatureRegistry) register(name string, input StartupFeature, add
 	if err := r.checkUnusedLocked(name); err != nil {
 		return startupFeature{}, err
 	}
-	for _, root := range feature.reads {
-		if err := addRead(root); err != nil {
-			return startupFeature{}, err
-		}
-	}
 	r.insertLocked(name, feature)
 	return feature, nil
+}
+
+// withdraw removes the feature register filed under name, so a registration
+// that failed after it publishes nothing. Safe for concurrent use.
+func (r *startupFeatureRegistry) withdraw(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.features, name)
 }
 
 func newStartupFeature(name string, input StartupFeature) (startupFeature, error) {

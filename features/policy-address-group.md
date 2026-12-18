@@ -134,7 +134,7 @@ resolved prefixes on their own sections with no Go registration.
 <!-- source: internal/plugins/addressgroup/rir_parse.go -- parseRIRDelegatedFile, ipv4RangeToPrefixes, parseCompanionMD5 -->
 <!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRLocal, readRootRegularFile -->
 <!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore, storeFile, reconcileRegistry, gcRegistryChunks, gcUnusedAll -->
-<!-- source: internal/core/policygroup/source.go -- RegisterExtraConfigRead, OnExtraConfigRead, ExtraConfigReads, RegisterSourceWithSectionsIdentity, SourceIdentityFromNodeWithSections -->
+<!-- source: internal/core/policygroup/source.go -- RegisterExtraConfigRead, RegisterExtraConfigReader, ExtraConfigReads, RegisterSourceWithSectionsIdentity, SourceIdentityFromNodeWithSections -->
 <!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
 <!-- source: internal/component/firewall/sourced_reader.go -- sourcedReader -->
 <!-- source: internal/component/firewall/applied_destinations.go -- appliedDestinations -->

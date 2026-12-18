@@ -268,6 +268,7 @@ rules quietly.
 <!-- source: internal/component/firewall/plugins/wireguard/register.go -- init, runWireguardPlugin -->
 <!-- source: internal/component/firewall/plugins/wireguard/doctor.go -- checkWireguardAccessTable -->
 <!-- source: internal/component/firewall/plugins/wireguard/yang/ze-firewall-wireguard-conf.yang -- augment /iface:interface/iface:wireguard -->
+<!-- source: test/firewall/wireguard-source-access.ci -- the reserved table applied, its port and default drop traced, and the table withdrawn with its lists -->
 <!-- source: internal/component/ike/engine/source_guard.go -- sourceGuardTableName -->
 <!-- source: internal/plugins/vrrp/ownerfilter.go -- ownerFilterARPTableName -->
 <!-- source: internal/plugins/vrrp/acceptfilter.go -- acceptFilterTableName -->
@@ -398,6 +399,14 @@ unrelated to BGP graceful restart, which never restarts the daemon.
 **Keep-on-crash is automatic.** The teardown runs on the orderly-stop path only.
 SIGKILL, a panic and a power loss all bypass it, so the tables persist.
 
+Policy routing owns kernel state outside the tables, its ip rules and auto
+routes, which no flush of the firewall engine reaches. It withdraws them, and its
+table, after its own `Run`, and asks `FlushOnShutdownEnabled` first. With the
+option false a daemon stop leaves all of it, and a `bye` with the reason
+`removed` withdraws it whatever the option says. The next start reconciles what
+was left ([policy routing](../policyroute/policy-routing.md#what-a-stop-leaves-and-the-start-that-follows-it)).
+<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop -->
+
 ddos-local carries a per-plugin post-`Run` withdraw again, and it is NOT an
 exception to this rule. It exists for the stop where the daemon lives on. The
 parent `ddos` block deleted stops the plugin while the firewall engine keeps
@@ -409,17 +418,37 @@ The firewall engine parses `flush-on-shutdown` only when a `firewall` section is
 present. A copp-only config keeps the package default of true. `atomic.Bool`
 zeroes to false, so the fail-safe default needs a `Store(true)` at init.
 
-The engine also runs with no `firewall` section when `system conntrack` is
-configured, its second config root, which carries the conntrack helper tables.
-Its post-`Run` path then removes only its own two owners, the firewall tables
-and the helper tables, and leaves every other owner's. The engine can stop
-while the daemon lives on, because a reload that deletes the `system conntrack`
-block stops it, and a full flush there would take copp's and policy routing's
-tables with it. That stop happens only with no `firewall` section: a plugin
-stops on a reload only when the new config holds none of its roots, so with a
-`firewall` block left in place the engine keeps running, and the reload's apply
-withdraws the helper tables while the firewall tables stay.
-<!-- source: internal/component/firewall/engine.go -- flushOnStop -->
+The engine also runs with no `firewall` section: as the dependency of copp,
+policy routing or ddos-local, and for `system conntrack`, its second config
+root, which carries the conntrack helper tables. A daemon stop flushes every
+owner's tables there too. What narrows the flush is why the engine stops, never
+what the config holds:
+
+| Stop | How the engine learns of it | What it removes |
+|------|-----------------------------|-----------------|
+| The daemon stops | The connection closes with no `bye` | Every owner's tables |
+| `request plugin restart firewall` | The same | Every owner's tables, and the next engine start gives the other owners theirs back |
+| A reload removes the plugin while the daemon lives on | A `bye` with the reason `removed` | Its own two owners: the firewall tables and the helper tables |
+
+The engine cannot tell the first two stops apart, but only a restart is followed
+by another engine start in the same process. `FlushAllTables` therefore keeps
+what it took from each owner, and that start registers it again and reconciles,
+also when the new engine's own config is idle or refused. An owner that
+registered or withdrew in between keeps what it said last. Between the stop and
+that reconcile no Ze table filters, so a restart of the firewall plugin opens a
+short gap in copp's protection.
+<!-- source: internal/component/firewall/registry.go -- FlushAllTables, readmitFlushedTables -->
+<!-- source: internal/component/firewall/engine.go -- configureAfterFlush -->
+<!-- test: internal/component/firewall/engine_restart_test.go TestEngineRestartGivesOtherOwnersTheirTablesBack -->
+
+The last stop is narrow because copp and policy routing may still hold their
+tables, and a full flush would take them away. It happens only with no
+`firewall` section: a plugin stops on a reload only when the new config holds
+none of its roots, so with a `firewall` block left in place the engine keeps
+running, and the reload's apply withdraws the helper tables while the firewall
+tables stay.
+<!-- source: internal/component/firewall/engine.go -- runEngine, flushOnStop -->
+<!-- source: internal/component/plugin/server/startup_removal.go -- Server.notifyPluginRemoval -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- rootRemovalStopsOwner -->
 
 ## Rule 4: an attack-response table is cleared at the next start

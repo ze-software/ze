@@ -1,0 +1,45 @@
+# Smoke fixture for the firewall-wireguard plugin
+# (`internal/component/firewall/plugins/wireguard`, RunsInProcessOnly).
+# Wakes the plugin from its own config root, lowers one interface's allow-from
+# and deny-from lists into the reserved table ze_wireguard_source_access, and
+# withdraws the table at shutdown. Programming nftables and creating the
+# WireGuard device both need CAP_NET_ADMIN.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	wireguard wgsmoke0 {
+		listen-port 51829;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		allow-from [ 192.0.2.0/24 ];
+		deny-from [ 192.0.2.66 ];
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:contains="name": "firewall-wireguard"

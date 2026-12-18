@@ -273,6 +273,15 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 		return "error", "", fmt.Errorf("unknown command: %s", command)
 	})
 
+	// removed is set when a reload removes this plugin while the daemon keeps
+	// running. The engine says so with a bye, and sends none on a daemon stop
+	// (sdk.Plugin.OnBye). Run returns after the bye, so it is read once below.
+	var removed bool
+	p.OnBye(func(reason string) error {
+		removed = reason == byeReasonRemoved
+		return nil
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
@@ -289,9 +298,31 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 	mu.Lock()
 	result := currentResult
 	mu.Unlock()
-	cleanupOnShutdown(result)
+	withdrawOnStop(result, removed, firewall.FlushOnShutdownEnabled())
 
 	return 0
+}
+
+// byeReasonRemoved is the reason the engine's bye carries when a reload removes
+// the plugin while the daemon keeps running (sdk.Plugin.OnBye).
+const byeReasonRemoved = "removed"
+
+// withdrawOnStop removes what result installed, unless this is a daemon stop
+// under `firewall { flush-on-shutdown false; }`. Ze is then a one-shot
+// provisioner: the ze_pr table, the ip rules and the auto routes stay, and the
+// next start moves from them (leftBehind). A removal by a reload always
+// withdraws, because the operator took the policies away.
+//
+// A restart of this plugin alone reads as a daemon stop, since neither sends a
+// bye. With flush false the replacement finds its rules in place.
+func withdrawOnStop(result *translationResult, removed, flush bool) {
+	if !removed {
+		if !flush {
+			logger().Info("firewall flush-on-shutdown is false: the ze_pr table, its ip rules and its auto routes stay in the kernel")
+			return
+		}
+	}
+	cleanupOnShutdown(result)
 }
 
 // applyPolicies installs policies over what oldResult installed.
@@ -308,6 +339,10 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 // throughout. A failure at either step puts the previous tables back and leaves
 // the previous rules in place, so the transaction's undo starts from the state
 // it recorded rather than from nothing.
+//
+// oldResult is nil until a first install succeeded. The kernel can still hold
+// what an earlier ze process installed, so that install moves from those rules
+// (leftBehind) instead of from nothing.
 func applyPolicies(alloc *allocator, policies []PolicyRoute, oldResult *translationResult, mu *sync.Mutex, currentPolicies *[]PolicyRoute, currentResult **translationResult) error {
 	mu.Lock()
 	unchanged := policiesUnchanged(oldResult, *currentPolicies, policies)
@@ -330,6 +365,17 @@ func applyPolicies(alloc *allocator, policies []PolicyRoute, oldResult *translat
 	}
 	defer rm.close()
 
+	installed := oldResult
+	if installed == nil {
+		if installed, err = rm.leftBehind(); err != nil {
+			return err
+		}
+		if len(installed.IPRules) > 0 {
+			logger().Info("ip rules of an earlier ze run found, reconciling them with the configuration",
+				"rules", len(installed.IPRules))
+		}
+	}
+
 	var previousTables []firewall.Table
 	if oldResult != nil {
 		previousTables = oldResult.Tables
@@ -349,7 +395,7 @@ func applyPolicies(alloc *allocator, policies []PolicyRoute, oldResult *translat
 		return fmt.Errorf("nftables apply: %w", err)
 	}
 
-	if err := replaceRules(rm, oldResult, result); err != nil {
+	if err := replaceRules(rm, installed, result); err != nil {
 		restoreTables()
 		return err
 	}

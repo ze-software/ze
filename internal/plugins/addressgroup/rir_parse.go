@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -280,7 +281,7 @@ func parseRIRDataRow(
 
 	switch recType {
 	case rirTypeASN:
-		if _, err := strconv.ParseUint(startText, 10, 32); err != nil {
+		if _, err := asn.Parse(startText); err != nil {
 			return rirParseError(expectedRegistry, lineNum, "invalid ASN start "+startText)
 		}
 		count, err := strconv.ParseUint(valueText, 10, 64)

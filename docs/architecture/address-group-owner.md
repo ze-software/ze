@@ -60,19 +60,24 @@ reads `policy` and `system/rir` through `ConfigReads`. It attaches
 The firewall component never reads `system/rir` directly and holds no
 `country`-specific code, and `internal/core/policygroup` remains a pure core
 leaf with zero `internal/component/*` imports. Instead, `policygroup` exposes
-`RegisterExtraConfigRead(root string)`, `OnExtraConfigRead(fn func(root string))`
-(replaying all already-registered roots immediately and notifying `fn` for
-future registrations so package `init()` order never matters),
+`RegisterExtraConfigRead(root string) []string` and
+`RegisterExtraConfigReader(plugin string) []string`. Each returns the other side
+already registered, so a pair of a reader and a root is returned once, to
+whichever registers second, and package `init()` order never matters. The caller
+adds the read itself, in its own `init()`: the plugin registry seals when main
+starts, and `./le plugin registration-sites check` refuses a registration made
+from a callback. The seam also has
 `ExtraConfigReads() []string`, and `RegisterSourceWithSectionsIdentity` /
 `SourceIdentityFromNodeWithSections(name, group, extraSections)`:
 
 - In `internal/plugins/addressgroup/register.go`, `init()` registers `country`
-  with `countrySourceIdentity` and calls
-  `policygroup.RegisterExtraConfigRead("system/rir")`.
-- In `internal/component/firewall/register.go`, `init()` subscribes to
-  `policygroup.OnExtraConfigRead` immediately after `registry.Register(reg)` to
-  call `registry.AddConfigRead(ConfigRoot, root)` and
-  `storage.AddRestoreInputSelectorRoot(ConfigRoot, root)`.
+  with `countrySourceIdentity`, calls
+  `policygroup.RegisterExtraConfigRead("system/rir")`, and adds `system/rir` to
+  each reader it returns with `registry.AddConfigRead` and
+  `storage.AddRestoreInputSelectorRoot`. It names no reader.
+- In `internal/component/firewall/register.go`, `init()` calls
+  `policygroup.RegisterExtraConfigReader(ConfigRoot)` after
+  `registry.Register(reg)` and adds each root it returns the same way.
 - `RestoreConfigRoots()` (`internal/component/firewall/producer_verify.go`)
   appends `policygroup.ExtraConfigReads()`, and the firewall passes its
   delivered `ExtraSections` into `policygroup.SourceIdentityFromNodeWithSections`
@@ -286,7 +291,7 @@ explicit `update policy address-group <name>`.
 <!-- source: internal/core/policygroup/notice.go -- OwnerPlugin, EventDatasetStored, DatasetNotice -->
 <!-- source: internal/core/policygroup/pointer.go -- Pointer, PointerKey, GenerationKey, DNSAnswerKey, HistoryKey -->
 <!-- source: internal/core/policygroup/setname.go -- SetNames single-source rule -->
-<!-- source: internal/core/policygroup/source.go -- SourceIdentity, RegisterSourceWithIdentity, RegisterSourceWithSectionsIdentity, SourceIdentityFromNode, SourceIdentityFromNodeWithSections, RegisterExtraConfigRead, OnExtraConfigRead, ExtraConfigReads -->
+<!-- source: internal/core/policygroup/source.go -- SourceIdentity, RegisterSourceWithIdentity, RegisterSourceWithSectionsIdentity, SourceIdentityFromNode, SourceIdentityFromNodeWithSections, RegisterExtraConfigRead, RegisterExtraConfigReader, ExtraConfigReads -->
 <!-- source: pkg/zefs/keys.go -- KeyAddressGroupDataset, KeyAddressGroupSet, KeyAddressGroupGeneration, KeyAddressGroupDNS, KeyAddressGroupHistory, KeyAddressGroupRIRChunk, KeyAddressGroupRIRManifest, DatasetValueMax, AddressGroupHistoryValueMax, AddressGroupRIRChunkValueMax, AddressGroupRIRManifestValueMax -->
 <!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
 <!-- source: internal/component/resolve/irr/store/dataset.go -- DatasetFamilyMax sharing core policygroup bound -->
@@ -306,7 +311,7 @@ explicit `update policy address-group <name>`.
 <!-- source: internal/component/firewall/policy_group.go -- policygroup.SetNames delegation and pointer-passed leaf lowering -->
 <!-- source: internal/component/firewall/producer_verify.go -- RestoreConfigRoots, verifyCandidate delegation for sourced groups -->
 <!-- source: internal/component/firewall/provided_sets.go -- provided set owner registration -->
-<!-- source: internal/component/firewall/register.go -- read-only address-group state grants, OnExtraConfigRead subscription, and dataset-stored subscription -->
+<!-- source: internal/component/firewall/register.go -- read-only address-group state grants, RegisterExtraConfigReader registration, and dataset-stored subscription -->
 <!-- source: internal/component/firewall/register_doctor_codes.go -- doctor-firewall-sourced-group-* codes -->
 <!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyAll, dropTablesMissingAProvidedSet -->
 <!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames, refuseReservedTableNames -->

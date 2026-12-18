@@ -136,10 +136,35 @@ the ip rules and auto routes move by difference (`replaceRules`). What the new
 result holds and the old one does not goes in first, auto routes before the
 rules that steer into their tables. What only the old result held comes out
 after, rules before routes. A rule both hold is never touched, so a packet a
-rule steered before and after the change is steered throughout. When an install
-fails, what that call added is removed again, the previous tables are
-registered and applied again, and the previous rules stay in place, so the
-failure is reported over the state the transaction recorded.
+rule steered before and after the change is steered throughout. An auto table
+holds one route, so a next hop that changed and kept its table is replaced in
+place. When an install fails, what that call added is removed again, a replaced
+next hop is put back, the previous tables are registered and applied again, and
+the previous rules stay in place, so the failure is reported over the state the
+transaction recorded.
+
+### What a stop leaves, and the start that follows it
+
+<!-- source: internal/plugins/policyroute/register.go -- withdrawOnStop, applyPolicies -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- linuxRuleManager.leftBehind, policyIPRule -->
+<!-- test: internal/plugins/policyroute/rules_integration_linux_test.go TestFirstInstallMovesFromWhatAnEarlierRunLeft -->
+
+A daemon stop withdraws the `ze_pr` table, the ip rules and the auto routes,
+unless `firewall { flush-on-shutdown false; }` makes ze a one-shot provisioner
+(`firewall.FlushOnShutdownEnabled`): then all three stay. A reload that removes
+the plugin says so with a `bye` whose reason is `removed`, and always withdraws.
+
+The first install of a process therefore can meet the rules of an earlier one,
+after a one-shot stop or a crash. The kernel refuses to add a rule it already
+holds, and marks are allocated in order, so an old rule can carry a mark the new
+configuration gives to another table. `leftBehind` lists the rules that are
+exactly what `encodeIPRule` builds for a mark in the reserved range, with the
+auto tables they lead to, and `replaceRules` moves from them as it moves from an
+earlier commit. A rule with a mark in that range and any other selector belongs
+to somebody else and is left alone. An unused auto table loses its route.
+
+The option is read in process, like the table registry. A forked policy routing
+process reads its own default, true, and withdraws at every stop.
 
 ### Reserved ranges by construction
 

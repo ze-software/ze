@@ -23,6 +23,10 @@ func (rm *linuxRuleManager) close() {}
 
 func (rm *linuxRuleManager) removeAll(_ *translationResult) {}
 
+func (rm *linuxRuleManager) leftBehind() (*translationResult, error) {
+	return nil, errPolicyrouteNotSupportedOnThisPlatform
+}
+
 func (rm *linuxRuleManager) applyAutoRoutes(_ []autoRouteSpec) error {
 	return errPolicyrouteNotSupportedOnThisPlatform
 }

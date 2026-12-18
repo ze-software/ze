@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/policygroup"
@@ -1167,7 +1168,13 @@ func registerTestExtraSectionSource(t *testing.T) {
 				},
 			)
 		}
-		policygroup.RegisterExtraConfigRead(testExtraConfigRoot)
+		// The root's owner adds it to each reader, as address-group's init() does.
+		readers := policygroup.RegisterExtraConfigRead(testExtraConfigRoot)
+		require.Contains(t, readers, ConfigRoot, "the firewall must register as a reader of extra config roots")
+		for _, reader := range readers {
+			require.NoError(t, registry.AddConfigRead(reader, testExtraConfigRoot))
+			require.NoError(t, storage.AddRestoreInputSelectorRoot(reader, testExtraConfigRoot))
+		}
 	})
 }
 
@@ -1184,7 +1191,7 @@ func TestRegistryMirrorOnlyChange(t *testing.T) {
 
 	reg := registry.Lookup(ConfigRoot)
 	require.NotNil(t, reg)
-	assert.Contains(t, reg.ConfigReads, testExtraConfigRoot, "OnExtraConfigRead must add extra root to firewall ConfigReads")
+	assert.Contains(t, reg.ConfigReads, testExtraConfigRoot, "the extra root must reach the firewall ConfigReads")
 	assert.Contains(t, RestoreConfigRoots(), testExtraConfigRoot, "RestoreConfigRoots must include extra config reads")
 
 	fwJSON := `{"firewall":{"backend":"test-mirror-only","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":[{"name":"drop-ext","when":{"source-address":"@extgrp"},"then":{"drop":{}}}]}}}}}}`
