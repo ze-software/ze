@@ -1,162 +1,259 @@
-# Spec: Transparent-Proxy Interception and Policy-Routing Primitives (Umbrella)
+# Spec: tproxy-intercept-0-umbrella
 
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Scope | plugin \| config \| cli |
+| Scope | umbrella |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | New post-release capability set coordinating four modular Linux firewall and policy-routing primitives for nftables TPROXY interception, packet-mark routing without mark rewriting, composite/external bypass sets, and `inet` FIB/MSS parity |
+| Release reason | Post-release feature work enabling transparent proxy (TPROXY) interception and policy-routed loopback delivery end to end; nothing shipped is broken without it. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Design tier | strongest tier |
-| Implementation tier | development tier |
 | Updated | 2026-12-18 |
-
-Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Transparent-proxy deployments intercept client TCP/UDP traffic arriving on VPN or LAN interfaces using a Linux nftables `family inet` prerouting filter/mangle chain paired with Linux policy routing (`ip rule` + a dedicated routing table with a `local` route).
+Enable a Ze router running the Linux kernel data plane to transparently intercept forwarded IPv4 and IPv6 TCP/UDP flows to a local `IP_TRANSPARENT` proxy process — and route reply traffic back through local delivery — using declarative Ze configuration alone, with zero raw `nft` or `ip rule`/`ip route` side-scripts.
 
-The **three minimum requirements** (avoiding a forced "match mark -> rewrite mark -> route on rewritten mark" model) are:
+Transparent proxy interception on Linux requires four composable dataplane capabilities that Ze lacks or partially restricts today:
 
-1. Use TPROXY to deliver packets to a local transparent-proxy IP and port without NAT (`tproxy ip to 127.0.0.1:<port>`).
-2. Mark packets (`meta mark set 0x1`, `meta mark set 0x10`).
-3. Route marked packets directly based on existing marks (`ip rule add priority 200 fwmark 0x1 lookup 100` + `ip route add local 0.0.0.0/0 dev lo table 100`).
+1. **Firewall `tproxy` action and `socket-transparent` match** (Child 1): prerouting interception to a local transparent socket (`expr.TProxy`), combined with packet marking and `socket transparent` (`expr.Socket`) bypass for already-intercepted flows.
+2. **Routing-table static local routes and standalone mark-based routing rules** (Child 2): top-level `list routing-table <name>` carrying nested `static { route <prefix> { local { interface lo; } } }` routes (`RTN_LOCAL`, `SCOPE_HOST`, `rtproto.Static`), plus standalone mark/input-interface `ip rule` policy routing (`IP_MULTIPLE_TABLES` / `IPV6_MULTIPLE_TABLES`) without requiring `firewall` or `policy/route` conntrack machinery.
+3. **Composite `(source, destination)` address-pair groups and externally populated firewall sets** (Child 3): correlated `(source, destination)` CIDR-pair matching over Linux `nf_tables` concatenated interval (PIPAPO) sets, plus an `external` group source whose table-scoped kernel set survives unrelated firewall reloads in place while an external daemon populates elements via netlink.
+4. **`family inet` FIB address-type match and `tcp-flags` / MSS-clamp parity** (Child 4): lifting FIB address-type matching (`destination-local;` and general `fib` lookup) into `family inet` tables (pinning `CONFIG_NFT_FIB_INET`), adding `tcp-flags none/<mask>` parsing and masked display formatting (backing `tcp-flags none/syn,rst` on both kernel and VPP), and proving MSS clamping parity across IPv4/IPv6 in `family inet`.
 
-Beyond that minimum bar, full transparent-proxy deployments also benefit from concatenated `(source, destination)` interval bypass sets, externally-populated bypass sets preserved across reloads, `inet`-family negated FIB destination-type transit marking (`fib daddr type != { local, broadcast, multicast } meta mark set 0x10`), ECN-safe masked TCP flag matching (`syn/syn,rst`) with clamped-only MSS counters, and an optional VRF target for non-intercepted transit traffic.
+### End-to-End Target Operator Configuration (Illustrative)
 
-This umbrella splits the capability into four clean, independently shippable child specs — separating the **Minimum Viable Interception Path (Children 1 + 2)** from **Extended Set and Parity Capabilities (Children 3 + 4 + existing VRF umbrella)**.
+```
+routing-table tproxy {
+    id 100;
+    static {
+        route 0.0.0.0/0 { local { interface lo; } }
+        route ::/0 { local { interface lo; } }
+    }
+}
+
+routing-rule tproxy-v4 {
+    priority 100;
+    family ipv4;
+    mark 0x1;
+    mark-mask 0x1;
+    table tproxy;
+}
+
+routing-rule tproxy-v6 {
+    priority 100;
+    family ipv6;
+    mark 0x1;
+    mark-mask 0x1;
+    table tproxy;
+}
+
+policy {
+    address-group bypass-targets {
+        external { family ipv4; interval true; }
+    }
+    address-pair-group intercept-pairs {
+        pair p1 { source 192.0.2.0/24; destination 198.51.100.0/24; }
+    }
+}
+
+firewall {
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+
+            term bypass-local {
+                when { destination-local; }
+                then { accept; }
+            }
+            term bypass-external {
+                when { destination-address @bypass-targets; }
+                then { accept; }
+            }
+            term existing-transparent {
+                when { protocol tcp; socket-transparent; }
+                then { mark-set { value 0x1; } accept; }
+            }
+            term intercept-tcp {
+                when { protocol tcp; source-destination-address @intercept-pairs; }
+                then { tproxy { to-port 12345; } mark-set { value 0x1; } accept; }
+            }
+        }
+        chain forward {
+            type filter;
+            hook forward;
+            priority -150;
+            policy accept;
+
+            term clamp-mss {
+                when { protocol tcp; tcp-flags syn/syn,rst; }
+                then { tcp-mss-clamp-to-pmtu; }
+            }
+        }
+    }
+}
+```
+
+## Child Specs
+
+| # | Spec | Scope | Wave | Depends On | Status |
+|---|------|-------|------|------------|--------|
+| 1 | `plan/post-release/features/spec-tproxy-intercept-1-tproxy-and-socket-match.md` | Firewall `tproxy` action, `socket-transparent` match, canonical action ordering, IPsec ESP fast-path preservation, `kernelcap` + appliance kernel pins | Wave 1 | - | design |
+| 2 | `plan/post-release/features/spec-tproxy-intercept-2-mark-routing-rules-and-local-routes.md` | Top-level `list routing-table` with nested `static { route ... { local { interface ...; } } }`, cycle-free `ConfigNeed` auto-loading, `internal/core/iprule` v4/v6+iif support, standalone mark routing rules | Wave 1 | - | design |
+| 3 | `plan/post-release/features/spec-tproxy-intercept-3-composite-and-external-sets.md` | `policy address-pair-group` (`source-destination-address @<name>` over PIPAPO concat+interval sets) and `external` group source with in-place reload/restore preservation | Wave 2 | Child 1 | design |
+| 4 | `plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` | `family inet` FIB address-type match (`CONFIG_NFT_FIB_INET`), `tcp-flags none/<mask>` grammar + display fix, MSS clamping parity, superseding stale `spec-firewall-fib-type-match.md` | Wave 2 | - | design |
+
+## Required Reading
+
+### Architecture Docs
+- [x] `ai/doors/system.md` - platform-wide registration, single-command-registry, and dataplane boundaries
+- [x] `docs/architecture/firewall/README.md` - component vs. backend-plugin firewall boundary
+- [x] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - 1:1 kernel tables, dynamic/in-place reload preservation
+- [x] `docs/architecture/static-routes.md` - named routing tables, `rtproto.Static`, Loc-RIB bypass for non-zero tables
+- [x] `docs/architecture/policyroute/policy-routing.md` - fwmark allocation (`0x50000-0x5FFFF`), priorities (`100+`), `iprule` ownership
+- [x] `docs/architecture/config/yang-config-design.md` - `policy` groups, client-settings ownership via `augment`, `BootHoldRoots`
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/firewall/model.go` - Supports `family inet`, prerouting filter chains, `input-interface`, protocol/port/address-group matching, `mark-set`, and `tcp-mss-set`; lacks `MatchSocketTransparent`, `ActionTProxy`, `MatchSetPair`, `External` sets, `inet` FIB type negation, and `MatchTCPMSSAbove`.
-- [ ] `internal/plugins/routingtable/yang/ze-routing-table-conf.yang` - Wraps named tables under `container routing-table { list table ... }`.
-- [ ] `internal/plugins/static/yang/ze-static-conf.yang` - Wraps top-level static routes in `list table { key "name"; }` and offers `forward`, `blackhole`, and `reject` (no `local` action).
-- [ ] `internal/plugins/policyroute/translate.go` - Couples every `policy route` rule to an nftables mangle chain allocating internal marks `0x50000`–`0x5FFFF` and priorities `100+`; no standalone fwmark `ip rule`.
-- [ ] `deploy/kernel/runtime/kernel.config` - Enables `CONFIG_NF_TABLES`, `CONFIG_NFT_FIB_IPV4`, and `CONFIG_NFT_FIB_IPV6`, but omits TPROXY, socket, PIPAPO, and `CONFIG_NFT_FIB_INET`.
+- [x] `internal/component/firewall/model.go` - `Match`, `Action`, `Set` types; no `TProxy`, no `MatchSocketTransparent`, no pair set match
+- [x] `internal/plugins/firewall/nft/lower_linux.go` - `lowerMatch`, `lowerAction`, `lowerDestinationLocalMatch`, `lowerTCPFlagsMatch`
+- [x] `internal/plugins/routingtable/yang/ze-routing-table-conf.yang` - `container routing-table { list table ... }`
+- [x] `internal/plugins/static/register.go` - `ConfigRoots: ["static"]`, `ConfigReads: ["routing-table"]`, `Dependencies: ["routing-table", ...]`
+- [x] `internal/core/iprule/iprule.go` - `Mark`, `Source`, `ZeTableRanges`, `IPsecSourceGuardPriority` (`30000`)
+- [x] `internal/plugins/policyroute/register.go` - hard `Dependencies: ["firewall"]`, `ConfigReads: ["policy"]`
 
-**Behavior to preserve:**
-- All existing firewall matches, actions, NAT/filter chains, dynamic address groups, `policy route` rules, and static route Loc-RIB/netlink behaviors remain intact.
+**Behavior to preserve:** All existing firewall tables, NAT rules (`dnat`, `snat`, `masquerade`, `redirect`), dynamic address groups, static routes in main table, `policy route` PBR, IPsec ESP fast-path exclusion, and VPP dataplane refusals remain intact.
 
-**Behavior to change:**
-- Add the four modular capabilities detailed in Children 1 through 4 below.
+**Behavior to change:** Add the four child capabilities and prove their composition end-to-end in an isolated Linux network namespace with a live `IP_TRANSPARENT` TCP/UDP listener.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Firewall abstract model, nft lowering, and VPP verifier | `internal/component/firewall/`, `internal/plugins/firewall/nft/`, `internal/plugins/firewall/vpp/` | Models and lowers matches, actions, sets, and atomic in-place reloads on Linux; refuses unsupported features on VPP | Extends (Children 1, 3, 4): adds TPROXY, `socket-transparent`, pair/external sets, `inet` FIB negation, masked `tcp-flags`, and `tcp-mss-above` |
-| Static routes, named routing tables, and `iprule` | `internal/plugins/static/`, `internal/plugins/routingtable/`, `internal/plugins/policyroute/`, `internal/core/iprule/` | Programs main-table static routes into Loc-RIB, named-table static routes via netlink, and IPv4 fwmark `ip rule` entries via `iprule` | Extends (Child 2): flattens `routing-table` + implicit main-table `static` via `grouping`/`augment`, adds `local` routes in named tables, and adds standalone IPv4/IPv6 fwmark `ip rule` |
-| Policy address groups | `internal/component/policy/` (`address-group`), `plan/records/ruling-policy-address-group-everywhere.md` | Owns operator-named single-key address/prefix groups and dynamic packet-learned sets referenced from firewall | Extends (Child 3): adds composite `(source, destination)` pair groups and externally-managed set preservation |
-| Appliance runtime kernel config and `kernelcap` | `deploy/kernel/runtime/kernel.config`, `internal/plugins/firewall/nft/kernelcap_linux.go` | Pins built-in Linux netfilter options for appliances and probes kernel capabilities for `ze doctor` | Extends (Children 1, 3, 4): enables the eight netfilter options and adds matching `kernelcap` probes and doctor codes |
+| Small core + registration | `ai/doors/system.md`, `internal/component/plugin/registry` | Components and plugins register schemas, commands, backends, and `ConfigNeed` hooks via `init()` | Extends: each child registers its YANG augments, backend lowering, `kernelcap` checks, and `ConfigNeed` edges without cross-importing backends |
+| Firewall multi-owner engine | `internal/component/firewall`, `internal/plugins/firewall/nft` | Lowers abstract `Table`/`Chain`/`Term` to Linux `nf_tables` batches with in-place updates for stateful sets | Extends (Children 1, 3, 4): adds `TProxy`, `MatchSocketTransparent`, concat/external sets, and `family inet` FIB |
+| Named routing tables and static routes | `internal/plugins/routingtable`, `internal/plugins/static`, `internal/core/iprule` | Maps table names to numeric IDs and installs `rtproto.Static` routes and `ip rule` entries | Extends (Child 2): promotes `routing-table` to top-level list with augmented `static` block, `local` routes, and standalone mark rules |
+| Policy groups and packet-set sources | `internal/component/policy`, `internal/core/policygroup` | Owns global `@name` groups (`address-group`, `port-group`, `interface-group`, `mark-group`, `mac-group`) and firewall-augmented packet-set sources (`dynamic`) | Extends (Child 3): adds `address-pair-group` and firewall-augmented `external` packet-set source |
+| Kernel capability enrolment & appliance pinning | `internal/component/kernelcap`, `internal/plugins/firewall/nft`, `deploy/kernel/runtime` | Enrols host kernel capabilities with dual doctor codes and pins `=y` in `kernel.config`, `kernel.require`, and `runtime.require` | Extends (Children 1, 3, 4): enrols `firewall-tproxy`, `firewall-socket`, `firewall-concat-interval`, and `firewall-fib-inet` and pins runtime kernel symbols |
 
-## Feature-by-Feature Capability Map
+## Design documents
 
-| Capability | Already in Ze? | Gap / Owning Spec |
-|------------|----------------|-------------------|
-| `family inet` prerouting `type filter` chain at `priority -150` with `policy accept` | Yes | Supported natively in `firewall` |
-| `input-interface` exact, wildcard (`*`), or omitted (`all`) | Yes | Supported natively in `firewall` |
-| `meta mark set 0x1` / `0x10`, `meta mark` match | Yes | Supported via `mark-set` and `mark` match |
-| `ipv4_addr` / `ipv6_addr` `flags interval` sets | Yes | Supported via `policy address-group` + interval set lowering |
-| Single and range TCP/UDP destination ports (`80`, `443`, `8000-8080`) | Yes | Supported via `destination-port` single/range/list |
-| Ordered rules with per-rule counters (`counter`) | Yes | Supported via `ordered-by user` terms with automatic anonymous counters (`show firewall ruleset`) |
-| Disabling an intercept chain without deleting it | Yes | Supported via Ze config `deactivate` on the chain/table |
-| Named routing tables (`table 100`) with nested `static` routes | **Partial** (registry exists; flattened `routing-table <name> { id 100; static { ... } }` + implicit top-level `static` via YANG `grouping` + `augment`) | **Child 2:** `plan/post-release/features/spec-tproxy-intercept-2-mark-routing-rules-and-local-routes.md` |
-| `meta l4proto tcp socket transparent 1 ... accept` | **Missing** | **Child 1:** `plan/post-release/features/spec-tproxy-intercept-1-tproxy-and-socket-match.md` |
-| `tproxy ip to 127.0.0.1:<port> meta mark set 0x1 accept` + kernel `CONFIG_NFT_TPROXY`/`CONFIG_NFT_SOCKET` | **Missing** | **Child 1:** `plan/post-release/features/spec-tproxy-intercept-1-tproxy-and-socket-match.md` |
-| `ip rule add priority 200 fwmark 0x1 lookup 100` (standalone, no mark rewrite) | **Missing** | **Child 2:** `plan/post-release/features/spec-tproxy-intercept-2-mark-routing-rules-and-local-routes.md` |
-| `ip route add local 0.0.0.0/0 dev lo table 100` | **Missing** | **Child 2:** `plan/post-release/features/spec-tproxy-intercept-2-mark-routing-rules-and-local-routes.md` |
-| `ipv4_addr . ipv4_addr` / `ipv6_addr . ipv6_addr` `flags interval` sets + `CONFIG_NFT_SET_PIPAPO=y` | **Missing** | **Child 3:** `plan/post-release/features/spec-tproxy-intercept-3-composite-and-external-sets.md` |
-| Externally-managed bypass sets (create empty if absent, preserve across reloads) | **Missing** | **Child 3:** `plan/post-release/features/spec-tproxy-intercept-3-composite-and-external-sets.md` (builds on closed `spec-firewall-dynamic-address-group` Decision 15 in-place reload) |
-| `fib daddr type != { local, broadcast, multicast }` in `family inet` + `CONFIG_NFT_FIB_INET=y` | **Missing** | **Child 4:** `plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` (extends `spec-firewall-fib-type-match.md`) |
-| `tcp flags syn / syn,rst` masked syntax + `tcp option maxseg size <N+1>-65535` clamped-only counter guard | **Partial** (`tcp-mss-set` already never raises smaller MSS; `MatchTCPFlags.Mask` exists in Go) | **Child 4:** `plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` |
-| VRF target for non-intercepted transit traffic (mark `0x10`) | **Planned elsewhere** | Owned by `plan/post-release/features/spec-vrf-0-umbrella.md` (until VRF lands, mark `0x10` routes to a named `routing-table` via Child 2) |
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | A plugin can run in another process | Umbrella coordinates changes across firewall, policy, routing-table, static, web, and appliance kernel manifests | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC)." | agrees | Every child keeps backend-specific lowering in `internal/plugins/firewall/nft` and `internal/plugins/static`, communicates across plugins via config delivery and `internal/core/*`, and preserves process-boundary behavior. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | Vendored `expr.TProxy` marshaling/unmarshaling behavior referenced in R-1 | "Vendored `google/nftables/expr/tproxy.go` `marshalData` emits 4-byte big-endian `NFTA_TPROXY_FAMILY` and unconditionally emits `NFTA_TPROXY_REG_PORT` even when `RegPort == 0`, while `unmarshal` reads `NFTA_TPROXY_FAMILY` with `ad.Uint8()` (failing on a 4-byte attribute) and `NFTA_TPROXY_REG_PORT`/`NFTA_TPROXY_REG_ADDR` with `ad.Uint32()`." | agrees | Child 1 avoids `RegPort == 0` via mandatory `to-port` (Choice C-1) and patches `NFTA_TPROXY_FAMILY` `unmarshal` via `internal/le/vendorpatch/`. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | Linux `tproxy`/`socket` contract relied on by Child 1 and umbrella Data Flow | "Linux `nf_tables` `tproxy` and `socket` rules require `prerouting` filter chains and TCP/UDP L4 matching for `tproxy`, use `Family: AF_INET`/`AF_INET6` in `inet` tables and `0` (`NFPROTO_UNSPEC`) in `ip`/`ip6` tables, return `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and store 1-byte `1` for `NFT_SOCKET_TRANSPARENT`." | agrees | Marked `unverified` in `Facts`; settled by Wave 1 Linux netns integration test `TestTProxyEndToEndNetNS` against Ze's runtime kernel. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | Linux PIPAPO Kconfig/framing assumption referenced in R-3 | "Linux `nf_tables` concatenated interval (PIPAPO) sets compile unconditionally into `nf_tables` with no `CONFIG_NFT_SET_PIPAPO` Kconfig option, take inclusive `[Key, KeyEnd]` elements (`IntervalEnd: false`), and match 2x4-byte IPv4 concat loads in `NFT_REG32_00`/`NFT_REG32_01` and 2x16-byte IPv6 concat loads in `NFT_REG_1`/`NFT_REG_2`." | agrees | Marked `unverified` in `Facts` and settled by runtime kernel Kconfig inspection and Wave 2 netns test `TestPIPAPOAndExternalSetPreservationNetNS`; Child 3 uses a behavioral probe under `CONFIG_NF_TABLES` rather than pinning a nonexistent symbol. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `family inet` FIB address-type contract relied on by Child 4 and umbrella Data Flow | "`lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks." | agrees | 4-byte host-order `uint32` compare is verified in `lower_linux.go`; `family inet` hook and multi-type lookup behavior under `CONFIG_NFT_FIB_INET` is marked `unverified` and settled by Wave 2 Linux netns test `TestFIBInetTCPFlagsAndMSSNetNS`. |
+| `docs/architecture/static-routes.md` | Table selection and interface-only next hops | Umbrella Task and Child 2 move named-table static routes under `routing-table <name>` | "Config is `static { table <name> { route ... } }`." | departs | Umbrella coordinates Child 2 moving named-table static routes under top-level `routing-table <name> { static { route ... } }` (augmented by `ze-static-conf.yang` and auto-loaded via `ConfigNeed`), while `static { table default { route ... } }` stays for table 0. |
+| `plan/records/ruling-policy-address-group-everywhere.md` | Decision | Umbrella Task and AC-1/AC-2 include `address-pair-group` | "The main session stated its reading back to him and he confirmed it: `policy { address-group <name> }` is Ze's single named address list, and every config place where an operator writes addresses or prefixes to match accepts `@name`, firewall terms included." | departs | Umbrella Task and AC-1/AC-2 coordinate Child 3's proposed `policy { address-pair-group <name> }` beside `address-group` for correlated `(source, destination)` pairs (Child 3 Choice C-1). |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task and AC-1 include `address-pair-group` | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes. Every config leaf where an operator writes addresses or prefixes to match, in every protocol and every other part of the configuration, firewall terms included, accepts a member `@name` that names a group, and gains it by using one shared YANG type that carries the group reference. In Thomas's words (voice-transcribed): "Yes, using a policy statement is a good idea, but it means that we should effectively use it in BGP as well the specification make sure that we are going to reference it from all protocols and other section of the code". The main session stated the reading above back to him and he confirmed it." | departs | Umbrella coordinates Child 3's `policy { address-pair-group <name> }` for 2-tuple `(source, destination)` matching referenced as `@<name>` (Child 3 Choice C-1). |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task includes `address-pair-group` | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`." | departs | Umbrella coordinates Child 3 adding `address-pair-group` under `policy` beside the existing five typed groups (Child 3 Choice C-1). |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task and AC-2 include `external` group source | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`. A placeholder has none. Members of a bracketed match list are alternatives (OR). Different match conditions in one block must all hold (AND)." | departs | Umbrella coordinates Child 3 adding a 6th firewall-augmented `external` membership source for out-of-band netlink sets (Child 3 Choice C-2). |
 
 ## Data Flow (MANDATORY)
 
 ### Entry Point
-- Operator configuration across `firewall`, `routing-table`, `static`, and `policy` roots.
+Operator commits a single Ze configuration combining `routing-table`, standalone mark routing rules, `policy` address/pair/external groups, and `firewall` prerouting/forward `family inet` chains.
 
 ### Transformation Path
-1. Child 1 lowers `socket-transparent` and `tproxy` rules into a Linux nftables prerouting filter chain (`tproxy` before `mark-set` and `accept`).
-2. Child 2 installs standalone fwmark `ip rule` entries selecting a named `routing-table` whose nested `static` block carries a `local 0.0.0.0/0` (or `::/0`) route on `lo`.
-3. Child 3 adds composite `(source, destination)` PIPAPO interval sets and externally-managed bypass sets preserved across atomic in-place reloads.
-4. Child 4 adds `family inet` negated FIB destination-type transit marking, masked `tcp-flags`, and `tcp-mss-above` clamped-only counters.
+1. Child 2 creates the named kernel routing table's `RTN_LOCAL` `0.0.0.0/0` and `::/0` routes on `lo` (`rtproto.Static = 251`) and installs IPv4/IPv6 `fwmark` policy rules pointing to that table.
+2. Child 3 creates the table-scoped PIPAPO `(saddr, daddr)` set and `external` set in `inet ze_<table-name>`, preserving `external` elements across unrelated firewall reloads.
+3. Child 4 lowers `when { destination-local; }` (and general FIB checks) in `family inet` using `CONFIG_NFT_FIB_INET` and 4-byte native-endian `uint32` route-type comparisons, and lowers `tcp-flags none/<mask>` + MSS clamping.
+4. Child 1 lowers `when { socket-transparent; }` and `then { tproxy { ... } mark-set { ... } }` in canonical order (`tproxy` before `mark-set`, `l4proto` guard first to preserve IPsec ESP fast path).
+5. On a matching transit packet: prerouting matches the flow, `tproxy` binds the packet to the local `IP_TRANSPARENT` socket, `mark-set` marks it, the `fwmark` `ip rule` routes it to the `local` route on `lo`, and the kernel delivers the packet to the local proxy socket without modifying packet addresses.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config YANG ↔ firewall, policy, routingtable, static, policyroute | Standard `sdk.ConfigTx` verify/apply/rollback transactions | No |
-| Owning plugins ↔ Linux netfilter / rtnetlink | `google/nftables` atomic batches and `vishvananda/netlink` rules/routes | No |
-| Owning plugins ↔ VPP verifier | Explicit commit-time refusal under VPP data plane | No |
+| Config engine -> `routing-table` / `static` / `policy` / `firewall` plugins | YANG schema compilation + `ConfigReads` / `ConfigNeed` transaction delivery | No (verified per child + umbrella netns test) |
+| Firewall / static / routing-rule backends -> Linux netlink (`nf_tables`, `rtnetlink`) | Atomic nftables batch + `vishvananda/netlink` route/rule calls | No (verified in Linux netns integration tests) |
 
 ### Changed-Wire Census
 
-**Search evidence:** No wire format changes at the umbrella level; this umbrella owns no Go, YANG, or netlink edits directly. Each child spec carries its own Changed-Wire Census over its specific Linux netfilter/rtnetlink and YANG config surfaces (`internal/component/firewall`, `internal/plugins/firewall/nft`, `internal/core/iprule`, `internal/plugins/static`, `internal/plugins/routingtable`, `internal/plugins/policyroute`, `internal/component/policy`).
+**Search evidence:** Umbrella introduces no new wire of its own beyond the wires declared in Children 1–4. Each child owns its own Changed-Wire Census covering every new YANG node, model struct, netlink expression, and CLI/web display consumer.
 
-## Child Specs and Execution Order
+| Wire | Role (writer / reader) | Carrier | Source evidence | Migration or preservation disposition |
+|------|------------------------|---------|-----------------|---------------------------------------|
+| Child 1–4 wires (delegated) | writer | Child specs 1–4 (`spec-tproxy-intercept-1..4`) | Umbrella scope table | Each child spec carries its complete writer/reader census and tests. |
+| Child 1–4 wires (delegated) | reader | End-to-end TPROXY netns proof (`test/firewall/tproxy-intercept-e2e.ci`) | AC-1 | Umbrella proof exercises all four children together after Wave 2 closes. |
 
-| Tier | Child | Spec | Depends On | Scope |
-|------|-------|------|------------|-------|
-| **Minimum Viable** | Child 1 | `plan/post-release/features/spec-tproxy-intercept-1-tproxy-and-socket-match.md` | None | Firewall `tproxy` action, `socket-transparent` match, action ordering (`tproxy` before `mark-set`), VPP refusal, 6 kernel options, `kernelcap` probes + doctor codes |
-| **Minimum Viable** | Child 2 | `plan/post-release/features/spec-tproxy-intercept-2-mark-routing-rules-and-local-routes.md` | None (parallel with Child 1) | Implicit default-table top-level `static`, flattened `routing-table <name> { id <n>; static { ... } }` sharing one YANG `grouping static-routes` + `augment` with `local` routes (`RTN_LOCAL`, named tables only), and standalone fwmark `ip rule` (`internal/core/iprule` IPv4+IPv6, shared `0x50000..0x5FFFF` reservation, make-before-break diff, `show` command) |
-| **Extended Parity** | Child 3 | `plan/post-release/features/spec-tproxy-intercept-3-composite-and-external-sets.md` | None (`spec-address-group-consumers-1-forwarding` and `spec-firewall-dynamic-address-group` already closed) | `policy address-pair-group` (`ipv4_addr . ipv4_addr` / IPv6 PIPAPO interval sets, `CONFIG_NFT_SET_PIPAPO=y`) + externally-managed bypass sets preserving elements across atomic in-place reloads |
-| **Extended Parity** | Child 4 | `plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` | `plan/post-release/features/spec-firewall-fib-type-match.md` | `CONFIG_NFT_FIB_INET=y`, lifting `FamilyInet` FIB refusal, multi-type negated FIB destination match, `flags/mask` syntax in `ParseTCPFlags`, optional `tcp-mss-above <N>` guard |
+## Wiring Test (MANDATORY)
 
-**Recommended rollout:**
-1. **Wave 1 (parallel):** Design-approve and implement **Child 1** and **Child 2** together. They have zero dependency on each other or on open specs, and once both land, a full end-to-end TPROXY + custom-mark + policy-routing + `local 0.0.0.0/0 dev lo` datapath test runs natively in Ze on both host Linux and appliance images.
-2. **Wave 2:** Implement **Child 3** (all prior prerequisites closed) and **Child 4** (alongside or folded into `plan/post-release/features/spec-firewall-fib-type-match.md`).
-3. **Wave 3 (optional VRF):** When `plan/post-release/features/spec-vrf-0-umbrella.md` lands, point the `0x10` transit routing rule at a configured VRF device instead of a standalone named routing table.
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| End-to-end TPROXY config combining Children 1–4 | → | `tproxy` + `socket-transparent` + `routing-table` `local` + mark `routing-rule` + PIPAPO/external sets + `inet` FIB | `test/firewall/tproxy-intercept-e2e.ci` (umbrella integration proof) |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Children 1 and 2 closed and `TestTProxyWithStandaloneRuleAndLocalRouteNetns` executed in a Linux netns | Client TCP traffic to `203.0.113.10:443` is delivered unmodified to the local `IP_TRANSPARENT` listener on `127.0.0.1:8443` via `tproxy` + `mark-set 0x1` + standalone `ip rule` + `routing-table tproxy { id 100; static { route 0.0.0.0/0 { local { interface lo; } } } }`; established packets match `socket-transparent true`; unmatched ports remain unmarked and forward normally. | Flows to ports without a listening transparent socket, which break out of `tproxy` and forward unmodified. |
-| AC-2 | Child 3 closed | Composite `(source, destination)` interval pair groups lower to Linux PIPAPO sets and externally-managed bypass sets survive unrelated atomic in-place firewall reloads. | None — pair hits/misses and external element survival are asserted directly in netns. |
-| AC-3 | Child 4 closed | `family inet` negated FIB destination-type transit marking (`!= { local, broadcast, multicast }`), masked `tcp-flags` (`syn/syn,rst`), and `tcp-mss-above` clamped-only counters commit and pass netns proofs. | Local, broadcast, and multicast destinations, which remain unmarked by design. |
-| AC-4 | All eight kernel options present in `deploy/kernel/runtime/kernel.config` | Appliance kernel config carries all six TPROXY/socket options (Child 1), `CONFIG_NFT_SET_PIPAPO=y` (Child 3), and `CONFIG_NFT_FIB_INET=y` (Child 4), with matching `kernelcap` probes and doctor codes. | None. |
+| AC-1 | All four child specs implemented and closed; isolated Linux netns running an `IP_TRANSPARENT` TCP+UDP echo listener on `lo` with forwarded transit traffic | Forwarded IPv4 and IPv6 TCP/UDP connections whose `(saddr, daddr)` match the pair group (and not the externally populated bypass set or local destination) are intercepted by the local transparent listener with original peer/destination addresses intact; bypassed and local-destination flows are NOT intercepted | None |
+| AC-2 | Unrelated firewall rule reload while an external writer holds entries in the `external` bypass set | External set elements survive reload intact and bypass continues working with zero packet drop to the proxy | None |
+| AC-3 | Every kernel symbol enrolled across Children 1–4 | Present in `deploy/kernel/runtime/kernel.config`, `kernel.require`, and (for enrolled `kernelcap` symbols) `runtime.require`; `TestEnrolledKernelSymbolsAreInRuntimeRequire` and `TestFirewallKernelCapabilitiesAreEnrolled` pass | None |
 
-## Consolidated End-to-End Integration Proof
+## Risks & Assumptions
 
-Once Children 1 and 2 land, one combined Linux netns integration test (`TestTProxyWithStandaloneRuleAndLocalRouteNetns`) proves the entire minimum datapath end to end:
+### Risks
+- **R-1 (Vendored `google/nftables` `expr.TProxy` bug):** `vendor/github.com/google/nftables/expr/tproxy.go` (`marshalData`) unconditionally marshals `NFTA_TPROXY_REG_PORT` even when `RegPort == 0`, and `unmarshal` reads `NFTA_TPROXY_FAMILY` with `ad.Uint8()` instead of `ad.Uint32()` (whereas `NFTA_TPROXY_REG_PORT` already uses `ad.Uint32()`). Child 1 handles this via mandatory `to-port` and `internal/le/vendorpatch/`.
+- **R-2 (`static` <-> `routing-table` dependency cycle on `ConfigNeed`):** Child 2 breaks the cycle cleanly by removing unused `"routing-table"` from `static.Dependencies` (keeping `ConfigReads: ["routing-table"]`).
+- **R-3 (`CONFIG_NFT_SET_PIPAPO` does not exist in Linux 6.x/7.x Kconfig):** Upstream Linux folds `nft_set_pipapo.o` unconditionally into `nf_tables`. Child 3 uses a behavioral netns probe instead of pinning a nonexistent Kconfig symbol.
+- **R-4 (Blast radius of promoting `routing-table` to top-level list):** Verified `rg` found 78 files referencing `routing-table` (including 6 `.ci` tests under `test/static/` and `test/reload/`). Child 2 migrates all of them atomically in one spec (pre-1.0, no backward-compat alias).
 
-1. Client namespace sends TCP traffic to an external non-local IP (`203.0.113.10:443`) via an ingress interface (`eth0` / veth stand-in) through Ze.
-2. Ze's `family inet` prerouting filter chain runs `socket-transparent` (miss on SYN), bypass sets (miss), and `tproxy { to-address 127.0.0.1; to-port 8443; } mark-set 0x1 accept`.
-3. Standalone routing rule (`priority 200 fwmark 0x1 lookup 100`) selects `routing-table tproxy` (`id 100`).
-4. Nested static route inside `routing-table tproxy { id 100; static { route 0.0.0.0/0 { local { interface lo; } } } }` delivers the packet to the local `IP_TRANSPARENT` TCP socket bound to `127.0.0.1:8443` with the original external destination (`203.0.113.10:443`) preserved.
-5. Subsequent established packets match `socket-transparent true` at the top of the chain, receive `mark-set 0x1`, and bypass intercept rules cleanly.
-6. A packet on an intercepted port with NO listening `IP_TRANSPARENT` socket breaks out of `tproxy` without being marked `0x1` and falls through to normal forwarding.
+## Design presentation
 
-## Appliance Kernel Options Summary
+### What changes
 
-All eight new kernel options across Children 1, 3, and 4 belong in `deploy/kernel/runtime/kernel.config` as built-in (`=y`):
+This umbrella coordinates four composable Linux dataplane specs that together enable declarative transparent proxy interception on Ze without raw `nft` or `ip` side-scripts:
 
-| Kernel Option | Child | Purpose |
-|---------------|-------|---------|
-| `CONFIG_NF_TPROXY_IPV4=y` | Child 1 | IPv4 TPROXY core |
-| `CONFIG_NF_TPROXY_IPV6=y` | Child 1 | IPv6 TPROXY core |
-| `CONFIG_NFT_TPROXY=y` | Child 1 | nftables `tproxy` expression |
-| `CONFIG_NF_SOCKET_IPV4=y` | Child 1 | IPv4 transparent-socket lookup |
-| `CONFIG_NF_SOCKET_IPV6=y` | Child 1 | IPv6 transparent-socket lookup |
-| `CONFIG_NFT_SOCKET=y` | Child 1 | nftables `socket` expression |
-| `CONFIG_NFT_SET_PIPAPO=y` | Child 3 | Concatenated interval sets (`ipv4_addr . ipv4_addr`) |
-| `CONFIG_NFT_FIB_INET=y` | Child 4 | `fib` lookup in `family inet` tables |
+1. **Child 1** adds firewall `tproxy` action and `socket-transparent` match (`when { socket-transparent; }`, `then { tproxy { to-port ...; } }`), canonical action ordering (`tproxy` before `mark-set`), IPsec ESP fast-path preservation, and `kernelcap` + appliance kernel pins.
+2. **Child 2** promotes `routing-table` to a top-level list (`routing-table <name> { id ...; static { route ... { local { interface lo; } } } }`), adds `RTN_LOCAL` static routes (`rtproto.Static`), extends `internal/core/iprule` for IPv4/IPv6 + `iif`, and adds standalone mark-based routing rules.
+3. **Child 3** adds `policy address-pair-group` (`source-destination-address @<name>` lowered to Linux `nf_tables` PIPAPO concatenated interval sets) and an `external` group source preserved across unrelated reloads and rollbacks.
+4. **Child 4** lifts FIB address-type matching (`destination-local;` and general `fib`) into `family inet` (`CONFIG_NFT_FIB_INET`, 4-byte native-endian `uint32` compare), adds `tcp-flags none/<mask>` parsing + display fixes, and proves MSS clamping parity across IPv4/IPv6.
 
-## Key Choices for Thomas Across All Four Specs
+### Before and after
 
-| ID | Spec | Choice | Recommended Option |
-|----|------|--------|--------------------|
-| U-1 | Umbrella | Approve and implement Children 1 & 2 first while holding Child 4 behind `spec-firewall-fib-type-match.md`? | Yes — Children 1 & 2 have zero blockers and deliver all 3 stated minimum requirements immediately |
-| C1-1 | Child 1 | `tproxy` target YANG syntax | `tproxy { to-address 127.0.0.1; to-port 8443; }` matching existing `dnat`/`snat` |
-| C1-2 | Child 1 | Port-only / address-only `tproxy` | Support `to-address`+`to-port` and `to-port`-only (`family` leaf for `inet`); test vendored `google/nftables` `RegPort == 0` for address-only |
-| C2-1 | Child 2 | YANG home for standalone fwmark routing rules | `policy routing-rule <name>` (all priorities visible in one list) vs nested inside `routing-table <name> { rule ... }` |
-| C2-2 | Child 2 | Explicit name for Linux's normal `main` table (`254`) when referenced by a routing rule or `show` filter | `default` (matches existing Ze convention) vs `main` (matches Linux `ip route`/`ip rule`) |
-| C2-3 | Child 2 | Mark overlap with `policy route` (`0x50000..0x5FFFF`) | Always refuse `0x50000..0x5FFFF` on standalone rules so enabling `policy route` later never collides |
-| C3-1 | Child 3 | Third-party external bypass set integration model | Decide between (a) externally-owned nftables sets preserved across in-place reloads, (b) Ze-owned dynamic sets mutated via Ze REST/gRPC/CLI API, or (c) both |
-| C4-1 | Child 4 | Relationship to `spec-firewall-fib-type-match.md` | Fold `CONFIG_NFT_FIB_INET=y`, lifting `inet` refusal, and multi-type negation into `spec-firewall-fib-type-match.md` |
+- **Before:** Operators cannot declare transparent proxy interception in Ze: firewall has no `tproxy` or `socket` expressions, `static` has no `local` route action or nested per-table block, there are no standalone fwmark `ip rule` entries independent of `policy/route` + `firewall`, there are no correlated `(saddr, daddr)` or externally populated sets, and `destination-local` is rejected in `family inet`.
+- **After:** A single declarative Ze config expresses the full TPROXY datapath end-to-end across IPv4 and IPv6, verified in an isolated Linux network namespace.
+
+### Alternatives set aside
+
+- **Single monolithic spec:** Too large across 9 subsystems and mixes independent wave-1 kernel primitives (`tproxy`, `iprule`/`local`) with wave-2 set and FIB features. Splitting into 4 children lets Wave 1 (Children 1 & 2) and Wave 2 (Children 3 & 4) land cleanly with focused reviews.
+- **External shell hook scripts (`nft` + `ip rule`):** Breaks Ze's declarative ownership, drift auditing, atomic reload/rollback, and `ze doctor` kernel capability checks.
+
+### Documents departed from
+
+1. **`docs/architecture/config/yang-config-design.md` (`## Design decisions`, 2026-12-11 and 2026-12-12 unary-group rows)** & **`plan/records/ruling-policy-address-group-everywhere.md` (`## Decision`)** — *Before:* `policy` holds five typed groups (`address-group`, `port-group`, `interface-group`, `mark-group`, `mac-group`) and only unary `address-group` for addresses/prefixes. *After:* Child 3 adds `policy { address-pair-group <name> }` for correlated `(source, destination)` CIDR pairs, referenced via `@<name>` (Child 3 Choice C-1).
+2. **`docs/architecture/config/yang-config-design.md` (`## Design decisions`, 2026-12-12 5-source row)** — *Before:* an address group has at most one source among `cidr`, `dns`, `url`, `country`, and `dynamic`. *After:* Child 3 adds a 6th firewall-augmented source `external` for sets populated out-of-band via netlink (Child 3 Choice C-2).
+3. **`docs/architecture/static-routes.md` (`Table selection and interface-only next hops`)** — *Before:* named-table static routes are written under `static { table <name> { route ... } }` beside `routing-table { table <name> { id <n>; } }`. *After:* Child 2 promotes `routing-table` to a top-level list `routing-table <name> { id <n>; static { route ... } }` augmented by `ze-static-conf.yang` and auto-loaded via `ConfigNeed`, while `static { table default { route ... } }` stays for table 0.
+
+### Choices for Thomas
+
+All concrete design choices live in Children 1–4:
+- **Child 1 C-1:** `tproxy { to-port <port>; to-address <ip>; }` with mandatory `to-port` (recommended) vs optional `to-port` (requires patching `marshalData` in `vendor/github.com/google/nftables/expr/tproxy.go`).
+- **Child 2 C-1:** Standalone mark routing rules as top-level `routing-rule <name>` owned by `routing-table` (recommended — zero firewall dependency, clean VPP semantics) vs under `policy { routing-rule }` in `policyroute` (hard `firewall` dependency + `policy` `BootHoldRoots`).
+- **Child 3 C-1 / C-2:** `policy address-pair-group` + `external` 6th source (explicit departures from `docs/architecture/config/yang-config-design.md`, `## Design decisions`) vs alternatives.
+- **Child 4 C-1:** General `when { fib { ... } }` + `family inet` `destination-local;` superseding stale `spec-firewall-fib-type-match.md` (recommended) vs minimal `destination-local;` only.
+- **Unverified Linux kernel fact relied on by Child 1 (settled before Wave 1 ships):** "Linux `nf_tables` `tproxy` and `socket` rules require `prerouting` filter chains and TCP/UDP L4 matching for `tproxy`, use `Family: AF_INET`/`AF_INET6` in `inet` tables and `0` (`NFPROTO_UNSPEC`) in `ip`/`ip6` tables, return `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and store 1-byte `1` for `NFT_SOCKET_TRANSPARENT`." — settled by Wave 1 Linux netns integration test `TestTProxyEndToEndNetNS` against Ze's runtime kernel.
+- **Unverified Linux kernel fact relied on by Child 3 (settled before Wave 2 ships):** "Linux `nf_tables` concatenated interval (PIPAPO) sets compile unconditionally into `nf_tables` with no `CONFIG_NFT_SET_PIPAPO` Kconfig option, take inclusive `[Key, KeyEnd]` elements (`IntervalEnd: false`), and match 2x4-byte IPv4 concat loads in `NFT_REG32_00`/`NFT_REG32_01` and 2x16-byte IPv6 concat loads in `NFT_REG_1`/`NFT_REG_2`." — settled by runtime kernel Kconfig inspection and Wave 2 Linux netns integration test `TestPIPAPOAndExternalSetPreservationNetNS`.
+- **Unverified Linux kernel fact relied on by Child 4 (settled before Wave 2 ships):** "`lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks." — 4-byte host-order `uint32` compare is verified in `internal/plugins/firewall/nft/lower_linux.go`; `family inet` hook and multi-type lookup behavior under `CONFIG_NFT_FIB_INET` is settled by Wave 2 Linux netns integration test `TestFIBInetTCPFlagsAndMSSNetNS`.
+
+## Implementation Steps
+
+1. **Wave 1 (parallelizable after approval):** Claim, implement, verify, review, and close Child 1 (`spec-tproxy-intercept-1`) and Child 2 (`spec-tproxy-intercept-2`).
+2. **Wave 2 (after Wave 1):** Claim, implement, verify, review, and close Child 3 (`spec-tproxy-intercept-3`) and Child 4 (`spec-tproxy-intercept-4`).
+3. **Umbrella closure:** Add and run `test/firewall/tproxy-intercept-e2e.ci` on Linux, confirm AC-1..AC-3 pass, then close the umbrella.
+
+## Checklist
+
+- [ ] All four child specs approved by Thomas and closed
+- [ ] `test/firewall/tproxy-intercept-e2e.ci` passes on Linux (IPv4 + IPv6 TCP/UDP TPROXY + reload preservation)
+- [ ] Docs (`docs/guide/firewall.md`, `docs/guide/static-routes.md`, `docs/guide/policy-routing.md`) updated by their owning children

@@ -1,293 +1,346 @@
-# Spec: Inet FIB Destination-Type Negation and TCP MSS Clamp Parity
+# Spec: tproxy-intercept-4-fib-inet-and-mss-clamp-parity
 
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Scope | plugin \| config |
+| Scope | feature |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | New post-release capability (Child 4 of `spec-tproxy-intercept-0-umbrella.md`) adding default transit marking (`fib daddr type != { local, broadcast, multicast } meta mark set 0x10` in `family inet`) and MSS clamp rule parity (`tcp flags syn / syn,rst` + clamped-only counters) |
+| Release reason | Post-release feature work (Child 4 of `spec-tproxy-intercept-0-umbrella.md`); lifts FIB address-type matching into `family inet`, completes `tcp-flags none/<mask>` grammar/formatting, and verifies MSS clamping parity across IPv4/IPv6. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-firewall-fib-type-match.md` |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
-| Design tier | strongest tier |
-| Implementation tier | development tier |
 | Updated | 2026-12-18 |
-
-Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Two rules commonly paired with transparent-proxy prerouting chains are close to existing Ze firewall features but have small, concrete gaps:
+Complete three closely related firewall dataplane capabilities needed for single-table `family inet` transparent proxy interception and transit forwarding:
 
-1. **Default transit mark via `inet` FIB destination-type negation:** A prerouting filter chain in `family inet` places `fib daddr type != { local, broadcast, multicast } meta mark set 0x10` at the top so transit traffic leaving the interface is steered to a transit VRF or named routing table while traffic addressed to the router itself (`local`, `broadcast`, `multicast`) is untouched, and downstream `tproxy` rules override the mark to `0x1`.
-   - Today, `internal/component/firewall/validate.go` explicitly refuses `MatchDestinationLocal` in `family inet` because `deploy/kernel/runtime/kernel.config` enables `CONFIG_NFT_FIB_IPV4=y` and `CONFIG_NFT_FIB_IPV6=y` without `CONFIG_NFT_FIB_INET=y`.
-   - Existing skeleton `plan/post-release/features/spec-firewall-fib-type-match.md` covers general FIB route-type matching (`unicast`, `local`, `broadcast`, `multicast`, `blackhole`, `unreachable`, `prohibit`, `anycast`), but does not yet enable `CONFIG_NFT_FIB_INET=y`, lift the `FamilyInet` refusal, or specify multi-value negated matching (`!= { local, broadcast, multicast }`).
-2. **TCP MSS clamp parity (`tcp flags syn / syn,rst` and clamped-only counters):** Clamping MSS per interface or per rule uses `tcp flags syn / syn,rst tcp option maxseg size <N+1>-65535 counter tcp option maxseg size set <N>`.
-   - Ze's `tcp-mss-set <N>` ALREADY protects against raising a smaller MSS (Linux's `nft_exthdr_tcp_set_eval` / Ze's lowering already avoids raising MSS below the ceiling), so traffic correctness is already safe.
-   - However, two parity gaps remain:
-     a. `ParseTCPFlags` in `internal/component/firewall` parses bare flag lists (`syn`, `ack`, etc.) and does not yet expose `flags/mask` syntax (e.g. `syn/syn,rst`) in config — even though the underlying Go struct `MatchTCPFlags` ALREADY carries separate `Flags` and `Mask` fields. Without masked flags, a bare exact `syn` match skips ECN-capable SYNs (`SYN+ECE+CWR`).
-     b. Because Ze places the anonymous `counter` after matches and before actions, a term with only `tcp-flags` + `tcp-mss-set <N>` counts EVERY SYN rather than only SYNs whose MSS exceeded `<N>`. Adding an optional `tcp-mss-above <N>` (or `tcp-mss-range`) match leaf lets the anonymous counter count only actually-clamped segments.
+1. **`family inet` FIB address-type matching (`CONFIG_NFT_FIB_INET`):**
+   - Lift `when { destination-local; }` (already `type empty;` on `ip`/`ip6`) to work in `family inet` tables (removing the `validate.go` `FamilyInet` rejection), AND (under Choice C-1 Option A, recommended) add a general `when { fib { lookup source-address|destination-address; type [ local unicast broadcast multicast anycast blackhole unreachable prohibit ]; invert true; } }` match — backed by a `uint16` route-type bitmask (`MatchFIBType`, avoiding slice-cloning overhead in `accessor.go`), lowering to `expr.Fib{Register: 1, FlagDADDR/FlagSADDR: true, ResultADDRTYPE: true}` compared against **4-byte native-endian `uint32`** `unix.RTN_*` values (`binaryutil.NativeEndian.PutUint32`, NOT 1-byte), superseding the stale skeleton `plan/post-release/features/spec-firewall-fib-type-match.md`.
+   - Enrol `firewall-fib-inet` (`CONFIG_NFT_FIB_INET`, codes `doctor-firewall-fib-inet-unavailable` + `doctor-firewall-fib-inet-unknown`) in `internal/plugins/firewall/nft/kernelcap_linux.go` + `register_doctor_codes.go`, update `TestFirewallKernelCapabilitiesAreEnrolled`, pin `CONFIG_NFT_FIB_IPV4`, `CONFIG_NFT_FIB_IPV6`, and `CONFIG_NFT_FIB_INET` in `deploy/kernel/runtime/kernel.config` and `kernel.require` (updating the stale comment in `kernel.require`), and add `CONFIG_NFT_FIB_INET` to `deploy/kernel/runtime/runtime.require`.
+2. **`tcp-flags <flags>/<mask>` and `none/<mask>` grammar, validation, and display fix:**
+   - Both `internal/plugins/firewall/nft/lower_linux.go` (`lowerTCPFlagsMatch`) and `internal/plugins/firewall/vpp/translate.go` ALREADY support masked `MatchTCPFlags` including `Flags == 0` with non-zero `Mask` (e.g., `none/syn,rst`) and treat `Mask == 0` (when `Flags != 0`) as `Mask = Flags`. However, `typedef tcp-flags` in `ze-firewall-conf.yang` and `ParseTCPFlags` in `config.go` currently accept only unmasked comma-separated `<flags>` (neither `<flags>/<mask>` nor `none/<mask>`). `leaf tcp-flags` MUST remain free of `ze:backend` (enforced by `internal/component/firewall/yang/tcp_flags_test.go`).
+   - Extend `typedef tcp-flags` in `ze-firewall-conf.yang` (and update `tcp_flags_test.go`) to accept `<flags>`, `<flags>/<mask>`, and `none/<mask>`; update `ParseTCPFlags` in `config.go` to parse `<flags>/<mask>` and `none/<mask>` -> `MatchTCPFlags{Flags: 0, Mask: mask}`; add `case MatchTCPFlags:` in `validate.go` refusing ONLY `(Flags == 0 && Mask == 0)` and `(Mask != 0 && (Flags &^ Mask) != 0)` (preserving the existing `Mask == 0` shorthand when `Flags != 0`); and fix the existing display bug in `internal/component/firewall/cmd/show.go` (`formatMatch`) which currently drops `v.Mask` and prints an empty string when `v.Flags == 0`.
+3. **MSS clamping (`SetTCPMSS` / `tcp-mss-set`, `ClampTCPMSSToPMTU` / `tcp-mss-clamp-to-pmtu`) parity in `family inet`:**
+   - Verify and prove in a Linux netns test that `tcp-mss-clamp-to-pmtu;` and `tcp-mss-set <n>;` clamp both IPv4 and IPv6 TCP SYN MSS options cleanly in a single `family inet` forward mangle chain alongside `tcp-flags syn/syn,rst` and `tcp-flags none/syn,rst`.
 
-This spec closes both gaps cleanly on top of `spec-firewall-fib-type-match.md`.
+### User Stories
+1. **Single-table `inet` local bypass:** An operator writes `when { destination-local; } then { accept; }` (or `when { fib { lookup destination-address; type [ local ]; } }`) inside a `family inet` prerouting chain so both IPv4 and IPv6 traffic addressed to the router itself bypasses TPROXY interception.
+2. **Negative TCP flag matching:** An operator writes `when { protocol tcp; tcp-flags none/syn,rst; }` in `family inet` (on kernel or VPP) and sees `tcp flags none/syn,rst` rendered cleanly in CLI and web views, matching ACK-only packets while skipping SYN and RST packets.
+3. **Dual-stack MSS clamping:** An operator writes `when { protocol tcp; tcp-flags syn/syn,rst; } then { tcp-mss-clamp-to-pmtu; }` in `family inet` forward mangle and observes both IPv4 and IPv6 SYN MSS options clamped to path MTU in an isolated netns.
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/system.md` - Platform component boundaries and backend separation
-- [ ] `docs/architecture/firewall/README.md` - Abstract firewall model, match lowering, and validation contract
-  → Constraint: All new match fields validate family/protocol preconditions in `internal/component/firewall/validate.go` before netlink commit.
-- [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md` - VPP firewall verifier boundary
-  → Constraint: Refuse `MatchFIBDestType` (including negated multi-type) and `MatchTCPMSSAbove` in `internal/plugins/firewall/vpp/verify.go`, not via YANG `ze:backend`.
-- [ ] `docs/architecture/doctor-and-health-checks.md` - Kernel capability probe and doctor code registration
-- [ ] `plan/post-release/features/spec-firewall-fib-type-match.md` - Existing FIB route-type match spec this spec extends
-- [ ] `docs/architecture/appliance/README.md` - Appliance kernel configuration ownership
+- [x] `ai/doors/system.md` - platform boundaries and registration
+- [x] `docs/architecture/firewall/README.md` - Component vs. backend-plugin boundary
+- [x] `docs/architecture/doctor-and-health-checks.md` - Kernel capabilities: one enrolment, three callers
+- [x] `docs/architecture/core-design.md` - `## Design decisions` (data-plane selector, VPP refusal, firewall essential boot)
+- [x] `docs/architecture/config/yang-config-design.md` - `## Design decisions`
+- [x] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - `## Design decisions`
+- [x] `docs/architecture/web-interface.md` - `## Design decisions`
+- [x] `standards/rfc/short/rfc4787.md` - derived governing standard for `internal/plugins/firewall/nft`
 
-**Key insights:**
-- `vendor/github.com/google/nftables/expr/fib.go` already supports `expr.Fib{ResultADDRTYPE: true, FlagDADDR: true, Register: 1}`. In Linux, `CONFIG_NFT_FIB_INET=y` registers the `inet` family FIB ops (`nft_fib_inet.c`) so `expr.Fib` works directly in `family inet` tables without splitting IPv4 and IPv6 into separate tables.
-- Negated multi-type matching (`fib daddr type != { local, broadcast, multicast }`) lowers cleanly via `expr.Fib{ResultADDRTYPE: true, FlagDADDR: true, Register: 1}` followed by either an anonymous lookup set `{ RTN_LOCAL, RTN_BROADCAST, RTN_MULTICAST }` with `expr.Lookup{Invert: true}` or chained `expr.Cmp{Op: expr.CmpOpNeq}` expressions (3 comparisons for 3 types — no anonymous set needed, zero extra set allocation). Comparing both options: chained `CmpOpNeq` works identically on every kernel without needing an anonymous set ID, while matching the exact semantics of `!= { local, broadcast, multicast }`.
-- `MatchTCPFlags` in `internal/component/firewall/model.go` already separates `Flags uint8` and `Mask uint8`; exposing `syn/syn,rst` syntax in `ParseTCPFlags` and YANG pattern requires zero new lowering infrastructure in `lowerTCPFlagsMatch`.
-- `tcp option maxseg size` is already read/written in `internal/plugins/firewall/nft/lower_linux.go` (`ActionTCPMSS` via `expr.Exthdr{Type: 2, Offset: 2, Len: 2, Op: expr.ExthdrOpTcpopt}`); adding `MatchTCPMSSAbove{Value uint16}` reuses the exact same `expr.Exthdr` read followed by `expr.Cmp{Op: expr.CmpOpGt, Data: bigEndian(Value)}` (with `meta l4proto tcp` dependency in `inet`).
+### Producing Source Read
+- [x] `internal/component/firewall/yang/ze-firewall-conf.yang` & `internal/component/firewall/yang/tcp_flags_test.go`
+- [x] `internal/component/firewall/model.go` - `MatchDestinationLocal`, `MatchTCPFlags`, `SetTCPMSS`, `ClampTCPMSSToPMTU`
+- [x] `internal/component/firewall/config.go` - `parseWhenBlock`, `parseTCPFlags`
+- [x] `internal/component/firewall/validate.go` - `validateMatch` (`MatchDestinationLocal` `FamilyInet` refusal, missing `MatchTCPFlags` validation)
+- [x] `internal/component/firewall/accessor.go` - `deepCopyTables` / `cloneMatch`
+- [x] `internal/component/firewall/explain.go` - `evalMatch`
+- [x] `internal/component/firewall/cmd/show.go` - `formatMatch` (`MatchTCPFlags` mask-drop bug), `matchTypeName`
+- [x] `internal/component/web/page_firewall.go` - `matchSummary`, `actionSummary`
+- [x] `internal/plugins/firewall/nft/lower_linux.go` - `lowerDestinationLocalMatch` (4-byte native-endian `uint32` compare), `lowerTCPFlagsMatch`
+- [x] `internal/plugins/firewall/nft/kernelcap_linux.go` & `internal/plugins/firewall/nft/register_doctor_codes.go`
+- [x] `internal/plugins/firewall/vpp/translate.go` & `internal/plugins/firewall/vpp/verify.go`
+- [x] `deploy/kernel/runtime/kernel.config`, `deploy/kernel/runtime/kernel.require`, `deploy/kernel/runtime/runtime.require`
+- [x] `plan/post-release/features/spec-firewall-fib-type-match.md` (stale 2026-11-08 skeleton)
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:**
-- [ ] `internal/component/firewall/model.go` - Defines `MatchDestinationLocal`, `MatchTCPFlags{Flags, Mask}`, and `ActionTCPMSS`.
-- [ ] `internal/component/firewall/validate.go` - Explicitly rejects `MatchDestinationLocal` when `tbl.Family == FamilyInet` with a comment explaining that Ze's kernel config lacks `CONFIG_NFT_FIB_INET`.
-- [ ] `internal/component/firewall/config.go` - Parses `tcp-flags`, `destination-local`, and `tcp-mss-set`.
-- [ ] `internal/plugins/firewall/nft/lower_linux.go` - Lowers `MatchDestinationLocal` via `expr.Fib`, `MatchTCPFlags` using `Flags` and `Mask`, and `ActionTCPMSS` via `expr.Exthdr`.
-- [ ] `internal/plugins/firewall/nft/kernelcap_linux.go` - Probes Linux nftables capabilities and registers doctor codes.
-- [ ] `internal/plugins/firewall/vpp/verify.go` - Refuses unsupported matches on VPP.
-- [ ] `vendor/github.com/google/nftables/expr/fib.go` - Provides `expr.Fib` expression marshaling.
-- [ ] `plan/post-release/features/spec-firewall-fib-type-match.md` - Skeleton spec for FIB route-type matching.
-- [ ] `deploy/kernel/runtime/kernel.config` - Enables `CONFIG_NFT_FIB_IPV4=y` and `CONFIG_NFT_FIB_IPV6=y`, omits `CONFIG_NFT_FIB_INET=y`.
+- `internal/component/firewall/yang/ze-firewall-conf.yang` defines `leaf destination-local { type empty; }` inside `grouping when-block` WITHOUT a `ze:backend "kernel"` annotation today (relying only on `internal/plugins/firewall/vpp/verify.go`). `internal/component/firewall/validate.go` refuses `MatchDestinationLocal` in `FamilyInet` tables because `CONFIG_NFT_FIB_INET` was not yet pinned or enrolled in `kernelcap`.
+- `internal/plugins/firewall/nft/lower_linux.go` (`lowerDestinationLocalMatch`) already emits `expr.Fib{Register: 1, FlagDADDR: true, ResultADDRTYPE: true}` followed by `expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(unix.RTN_LOCAL)}` (4-byte host-order `uint32`).
+- `deploy/kernel/runtime/kernel.config` sets `CONFIG_NFT_FIB_IPV4=y` and `CONFIG_NFT_FIB_IPV6=y` but NOT `CONFIG_NFT_FIB_INET=y`; `deploy/kernel/runtime/kernel.require` has a stale comment saying Ze emits no `CONFIG_NFT_FIB*` expressions.
+- `internal/plugins/firewall/nft/lower_linux.go` (`lowerTCPFlagsMatch`) and `internal/plugins/firewall/vpp/translate.go` ALREADY lower masked `MatchTCPFlags` including `Flags == 0, Mask != 0` and treat `Mask == 0` (with `Flags != 0`) as `Mask = Flags`; `internal/component/firewall/yang/tcp_flags_test.go` enforces that `leaf tcp-flags` has no `ze:backend` restriction. However, `typedef tcp-flags` and `ParseTCPFlags` accept only unmasked comma-separated `<flags>` (neither `<flags>/<mask>` nor `none/<mask>`), `internal/component/firewall/validate.go` has no `(Flags == 0 && Mask == 0)` / `(Mask != 0 && Flags &^ Mask != 0)` guard, and `internal/component/firewall/cmd/show.go` (`formatMatch`) drops `v.Mask` and prints an empty flag list when `v.Flags == 0`.
+- `plan/post-release/features/spec-firewall-fib-type-match.md` is an unimplemented 2026-11-08 skeleton referencing retired `from` syntax and defunct `ai/doors/forwarding.md`.
 
-**Behavior to preserve:**
-- Existing `destination-local` behavior in `family ip` and `family ip6` tables remains unchanged.
-- Existing `tcp-flags` bare flag lists (without `/mask`) keep their exact existing semantics.
-- Existing `tcp-mss-set` clamping behavior (including never raising a smaller MSS) remains unchanged.
+**Behavior to preserve:** Existing `destination-local;` behavior on `ip`/`ip6`, existing `tcp-flags <flags>` and `MatchTCPFlags` `Mask == 0` shorthand on both kernel and VPP, existing `tcp-mss-set`/`tcp-mss-clamp-to-pmtu` lowering, and VPP refusals for kernel-only FIB matches.
 
-**Behavior to change:**
-- Enable `CONFIG_NFT_FIB_INET=y` in `deploy/kernel/runtime/kernel.config`, add a `kernelcap` probe + doctor code, and lift the `FamilyInet` refusal on `MatchDestinationLocal` and FIB destination-type matching.
-- Add multi-value negated FIB destination-type matching (building on `spec-firewall-fib-type-match.md`) so `fib daddr type != { local, broadcast, multicast }` can be expressed directly in `family inet`.
-- Extend `tcp-flags` parsing to accept `flags/mask` syntax (e.g. `syn/syn,rst`) alongside existing bare flag lists.
-- Add optional `tcp-mss-above <N>` match leaf (`MatchTCPMSSAbove`) so MSS clamp terms can gate and count only clamped SYNs.
+**Behavior to change:** Add `ze:backend "kernel"` to `destination-local`, allow `MatchDestinationLocal` in `family inet`, add general `MatchFIBType` (Option A of C-1), pin and enrol `CONFIG_NFT_FIB_INET` (plus pin `CONFIG_NFT_FIB_IPV4`/`IPV6`), add `<flags>/<mask>` and `none/<mask>` to `typedef tcp-flags` + `ParseTCPFlags` + `internal/component/firewall/validate.go` + `internal/component/firewall/cmd/show.go`, and prove `family inet` FIB + `none/syn,rst` + MSS clamping in a Linux netns test.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| FIB destination-type matching | `internal/component/firewall/model.go` (`MatchDestinationLocal`), `lower_linux.go` (`expr.Fib`), `plan/post-release/features/spec-firewall-fib-type-match.md` | Lowers `fib daddr type == local` in `ip`/`ip6` only; refuses `inet` | Extends: enables `CONFIG_NFT_FIB_INET=y`, lifts `inet` refusal, and adds multi-value negated destination-type matching |
-| Masked TCP flag matching | `internal/component/firewall/model.go` (`MatchTCPFlags{Flags, Mask}`), `lower_linux.go` | Struct and nftables lowering already support `Mask`, but parser only exposes bare flags | Extends: exposes `flags/mask` syntax in `ParseTCPFlags` and YANG |
-| TCP MSS option expression | `internal/plugins/firewall/nft/lower_linux.go` (`ActionTCPMSS`, `expr.Exthdr`) | Clamps TCP MSS option via `ExthdrOpTcpopt` | Extends: adds `MatchTCPMSSAbove` reading the same TCP maxseg option with `CmpOpGt` ahead of the counter |
-| Kernel capability probing | `internal/plugins/firewall/nft/kernelcap_linux.go` | Probes kernel nftables features and registers doctor codes | Extends: adds `nft_fib_inet` probe and `doctor-firewall-fib-inet-unsupported` |
-| VPP firewall verifier | `internal/plugins/firewall/vpp/verify.go` | Refuses unsupported firewall matches on VPP | Extends: refuses negated FIB destination-type match and `MatchTCPMSSAbove` on VPP |
+| `MatchDestinationLocal` lowering | `internal/plugins/firewall/nft/lower_linux.go` (`lowerDestinationLocalMatch`) | Emits `expr.Fib{FlagDADDR, ResultADDRTYPE}` + 4-byte native-endian `uint32` `RTN_LOCAL` compare | Extends: allows `FamilyInet` and generalizes to `MatchFIBType` (saddr/daddr, 8 route types, invert, set/compare) |
+| `MatchTCPFlags` dual-backend lowering | `internal/plugins/firewall/nft/lower_linux.go` (`lowerTCPFlagsMatch`), `internal/plugins/firewall/vpp/translate.go` | Lowers `Flags` + `Mask` on both kernel and VPP | Extends: adds `none/<mask>` YANG/parser syntax, `validate.go` check, and `internal/component/firewall/cmd/show.go` masked formatting without restricting VPP |
+| `SetTCPMSS` / `ClampTCPMSSToPMTU` | `internal/plugins/firewall/nft/lower_linux.go` | Lowers TCP MSS rewrite/clamp to `expr.Rt` + `expr.Exthdr` | Preserves & proves: adds dual-stack `family inet` netns proof alongside `tcp-flags` |
+| Kernel capability enrolment & appliance pins | `internal/plugins/firewall/nft/{kernelcap_linux.go,register_doctor_codes.go}`, `deploy/kernel/runtime/{kernel.config,kernel.require,runtime.require}` | Enrols kernel capabilities with dual doctor codes and pins `=y` in runtime kernel | Extends: enrols `firewall-fib-inet` (`CONFIG_NFT_FIB_INET`) and pins `CONFIG_NFT_FIB_{IPV4,IPV6,INET}` |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/firewall/README.md` | Component vs. backend-plugin boundary | `internal/component/firewall` | "Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly" | agrees | Exposes semantic `destination-route-type-not` (or `negate`), masked `tcp-flags`, and `tcp-mss-above` |
-| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/firewall/vpp` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | Refuses new Linux-only matches in `internal/plugins/firewall/vpp/verify.go` |
-| `docs/architecture/doctor-and-health-checks.md` | Kernel capabilities: one enrolment, three callers | `internal/plugins/firewall/nft` | "Every runtime kernel dependency registers a doctor check and diagnostic code with a fix" | agrees | Registers `doctor-firewall-fib-inet-unsupported` for missing `CONFIG_NFT_FIB_INET` |
+| `ai/doors/system.md` | A plugin can run in another process | Firewall component vs nft/vpp backends and web UI | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC)." | agrees | FIB model and `tcp-flags` parser stay in `internal/component/firewall`; nftables/VPP lowering stays in their plugins behind `firewall.Backend`. |
+| `docs/architecture/firewall/README.md` | Component vs. backend-plugin boundary | Separates model/validation from nft/vpp backends | "Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly:" | agrees | `MatchFIBType` and `MatchTCPFlags` validation live in `internal/component/firewall`; `expr.Fib` lowering stays in `internal/plugins/firewall/nft`. |
+| `docs/architecture/doctor-and-health-checks.md` | Kernel capabilities: one enrolment, three callers | Enrols `CONFIG_NFT_FIB_INET` | "The enrolment is `internal/component/kernelcap`. A subsystem registers from its OWN package, and the registration carries five things: the subsystem name, the kernel feature, the configuration that requires it, the two diagnostic codes, and two functions." | agrees | `internal/plugins/firewall/nft/kernelcap_linux.go` enrols `firewall-fib-inet` with `CodeAbsent` + `CodeUnknown` in `register_doctor_codes.go`. |
+| `standards/rfc/short/rfc4787.md` | Compliance Checklist | Derived governing standard for `internal/plugins/firewall/nft` | "[RFC4787-4.3-2] [MUST] REQ-6: The NAT mapping Refresh Direction MUST have a "NAT Outbound refresh behavior" of "True"." | agrees | NAT lowering is untouched; FIB type matching and TCP flag/MSS rules do not alter NAT or conntrack UDP translation behavior. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `lowerDestinationLocalMatch` 4-byte host-order `uint32` compare and `CONFIG_NFT_FIB_INET` behavior | "`lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks." | agrees | 4-byte host-order `uint32` compare is verified in `lower_linux.go`; Wave 2 Linux netns test `TestFIBInetTCPFlagsAndMSSNetNS` settles `family inet` hook and multi-type lookup behavior under `CONFIG_NFT_FIB_INET`. |
+| `docs/architecture/core-design.md` | Design decisions | VPP refusal for kernel-only FIB match | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | This spec adds `ze:backend "kernel"` to `leaf destination-local` (which lacked it) as well as new `container fib`; `tcp-flags` remains backend-agnostic because VPP supports masked TCP flags. |
+| `docs/architecture/core-design.md` | Design decisions | Unified data-plane verdict across doors | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | `ze:backend "kernel"` enforces one verdict across start, commit, reload, and validate. |
+| `docs/architecture/core-design.md` | Design decisions | VPP verifier vs `ze:backend` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | Leaves `connection-state` and `mark-set` untouched; `vpp.Verify` also refuses `MatchFIBType` beside `ze:backend "kernel"`. |
+| `docs/architecture/core-design.md` | Design decisions | Data-plane selector naming | "Every data-plane selector names the plane it programs, `kernel` or `vpp`:" | agrees | Uses `ze:backend "kernel"`. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Every automatic filter-chain member Ze inserts" | agrees | No BGP filter-chain changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Firewall remains essential under the 2026-11-29 row below. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix." | agrees | Firewall itself holds boot per the row below. |
+| `docs/architecture/core-design.md` | Design decisions | Essential services hold boot | "The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot:" | agrees | Firewall keeps `HoldsBoot: true`; missing `CONFIG_NFT_FIB_INET` when `family inet` FIB is configured refuses start cleanly. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Each plugin registers its own implied entry in `plugin { mandatory { } }`." | agrees | No mandatory changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running:" | agrees | Superseded by 2026-12-14 row below. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above." | agrees | Unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "An incomplete BGP peer definition, an undecodable peer family" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "An accepted configuration commit retries every BGP neighbour" | agrees | No BGP changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Unchanged; `fib { type [ ... ]; }` also uses a leaf-list so individual route types can be edited one at a time. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | No MPLS changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | No authz changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "A BGP prefix-list entry may name an address group (`policy address-group`)" | agrees | No BGP prefix-list changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "we should use/store the hash of the yang we pre-compiled" | agrees | Schema regenerated via `./le yang glue update`. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A fresh download generates the built-in YANG cache on its first build." | agrees | No generated YANG cache committed to git. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The interactive CLI and config editor follow shell key conventions:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Feature owns its YANG nodes | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration." | agrees | `fib` and `tcp-flags` live in `ze-firewall-conf.yang`. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP BFD" | agrees | No BGP/BFD changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes:" | agrees | No BFD changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A session editor (SSH, attached console) offers adoption when it opens:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The adoption offer is by identity (account and origin)." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Adopting requires the `config set` permission" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Only the sessions of the same user and the same origin are offered" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The config editor's session verbs are verb first:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The allow and deny source lists of a service are checked by the service itself" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "One keyword, `none`, may stand alone in any address list and means nobody:" | agrees | Unchanged (`tcp-flags none/<mask>` uses `none` for zero TCP flags set, distinct from address lists). |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is accepted" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "a deny, drop or reject rule that names an address group holding `none` is accepted and blocks nobody, as the literal `[ none ]` is:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Every named definition a config references by `@name` lives under `policy`, and the firewall keeps none of its own:" | agrees | Child 4 adds no named definitions inside firewall tables. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "An address group names each source of its members by the form of its entries:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A list may name a defined empty group alongside other members." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Equal-length matches on both service lists deny access." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A management access change that would lock out the committing session requires a confirmed commit" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "An address group `url` accepts HTTP and HTTPS without a scheme warning." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Use the group-level `invert yes` modifier for the complement of membership." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit: refuse `invert yes` on `dynamic` address groups" | agrees | Unchanged. |
+| `docs/architecture/address-group-owner.md` | Design decisions | Derived address-group decision row | "Replace `firewall domain-group` with an address group:" | agrees | Unchanged. |
+| `docs/architecture/address-group-owner.md` | Design decisions | Derived address-group decision row | "Move the bounded change log for sourced address groups" | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "Static policy groups hold values without per-entry expiry." | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` limit: restrict each `dynamic` address group to at most one firewall table" | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The pipe wins: a command path names the subject and stops;" | agrees | No new CLI subcommands. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A pipe operation works on the answer of the command before it." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "When BGP graceful restart is enabled, reserve storage for its restart marker" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay:" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Each operational subject owns one rich, logically nested data tree." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`\| status` and `\| summary` are standard pipe commands across subjects." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`peer` vs `address` field names across all five `show bgp` peer-row commands:" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Uniform route payload shape and pipe lookup: every BGP route row" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Every command that has `\| limit` keys declares one default selector:" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "When the one word typed after a command names a view that command registers" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A word left over after a command's declared grammar" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Every command declares, for each of its `\| limit` keys, the type of the key's value" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP address family" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A command may not register a view (a pipe operation or a pipe alias of that command) whose name is the name of one of that command's child commands" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A configured object whose name is the word of a child command" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The one word typed after `show bgp rib` is an IP form and only an IP form" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`\| limit` is pre-processing: it narrows the command's own data" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The BGP peers are their own subject, `show bgp peer`, singular as every command is:" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes the Junos" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A transition row of `show bgp peer \| history` names the configured peer in `name`" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Lowercase kebab-case keys | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`)" | agrees | All new YANG leaves (`fib`, `lookup`, `source-address`, `destination-address`, `type`, `invert`) and doctor codes are lowercase kebab-case. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "Every engine operation names the message it carries or `none` with a reason" | agrees | No new process-protocol operations. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "Engine-to-plugin event delivery never drops events on queue overflow;" | agrees | Unchanged. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "At boot, a plugin that only an optional dependency edge loads" | agrees | Unchanged. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant" | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is explicitly configured." | agrees | Only `page_firewall.go` match formatting is extended; no auth changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode" | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | Unchanged. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "The RFC 8522 API follows the same rule as the rest of the looking glass:" | agrees | Unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "The proposed alarm defaults apply together." | agrees | No fleet UI changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "Thomas chose the following rule for Resource high at reconnect." | agrees | Unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "When a critical alarm becomes visible again after its cause clears" | agrees | Unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "For Force complete on a staged rollout, Thomas chose" | agrees | Unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "Thomas chose “Add the device Alarms tab”." | agrees | Unchanged. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "Do not build the fleet interface in ze by default;" | agrees | Unchanged. |
+| `docs/architecture/cli/command-completion.md` | Design decisions | Derived completion decision row | "A keyed `\| limit` key that declares a value check completes its value from that declaration:" | agrees | Unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | Unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | Unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "A certificate that cannot be presented never stops ze from starting." | agrees | Unchanged. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "When `\| implied` modifies an existing config line" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "Everything on the bus is a participant named by its configuration path." | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "A `send > to` list written on a participant replaces the destinations" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "A `receive > from` list limits who may address a participant." | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "What is written on the participant and what is written in the `bus` section compile into one filter" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "The bus does not arbitrate between participants:" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "One display shows every registered default beside what the operator wrote" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "Route distribution that is not normal BGP distribution is controlled on the bus only" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "An origin NLRI that carries an explicit `path-information`" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "The dissemination role graph is compiled once per input generation" | agrees | Unchanged. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "An API config session (REST, gRPC, gNMI) commits its recorded changes" | agrees | Unchanged. |
+| `docs/features/interfaces.md` | Design decisions | Derived interface decision row | "`ze init` claims every discovered device by default" | agrees | Unchanged. |
+| `docs/features/interfaces.md` | Design decisions | Derived interface decision row | "`ze init --confirm` takes only an explicit answer:" | agrees | Unchanged. |
+| `docs/features/interfaces.md` | Design decisions | Derived interface decision row | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command" | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "The short form at the edge of the tree is a screen display only." | agrees | `fib` uses standard YANG container/leaf-list syntax compatible with edge folding and canonical save. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "A validation hint whose line is the line that opens a context" | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "A deactivated list entry never shares its key with another entry of the same list." | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "`ze config edit -f` refuses a config name the folder's store holds as a stored config" | agrees | Unchanged. |
 
 ## Data Flow (MANDATORY)
 
 ### Entry Point
-- `firewall table <t> chain <c> term <n> match`:
-  - `destination-route-type-not [ local broadcast multicast ]` (or `destination-route-type { negate true; types [ local broadcast multicast ]; }` aligned with `spec-firewall-fib-type-match.md` — see Choices for Thomas) in `family ip`, `family ip6`, or `family inet`.
-  - `tcp-flags "syn/syn,rst"` (masked TCP flags syntax).
-  - `tcp-mss-above <1..65534>` (matches TCP segments carrying a `maxseg` option strictly greater than `<N>`).
+1. `when { destination-local; }` in `family ip`, `ip6`, or `inet`.
+2. `when { fib { lookup destination-address | source-address; type [ local | unicast | broadcast | multicast | anycast | blackhole | unreachable | prohibit ]; invert true; } }` (Choice C-1 Option A).
+3. `when { protocol tcp; tcp-flags none/syn,rst; }` (and `<flags>/<mask>`) and `then { tcp-mss-clamp-to-pmtu; | tcp-mss-set <n>; }`.
 
 ### Transformation Path
-1. **FIB `inet` and multi-type negation:**
-   - `internal/component/firewall/validate.go` permits `MatchDestinationLocal` and `MatchFIBDestType` in `FamilyIP`, `FamilyIP6`, and `FamilyInet` (refusing `arp`, `bridge`, `netdev`), and refuses empty type lists or simultaneous positive and negated FIB destination-type matches in the same term.
-   - `internal/plugins/firewall/nft/lower_linux.go` lowers `MatchFIBDestType` using `expr.Fib{ResultADDRTYPE: true, FlagDADDR: true, Register: 1}` followed by:
-     - For positive match of 1 type: `expr.Cmp{Op: CmpOpEq, Register: 1, Data: []byte{rtn}}`.
-     - For negated match of K types (e.g. `{ local, broadcast, multicast }`): K sequential `expr.Cmp{Op: CmpOpNeq, Register: 1, Data: []byte{rtn_i}}` expressions (logical AND of `!=` equals `not in set`, with zero anonymous set overhead).
-     - For positive match of K > 1 types: anonymous set lookup `{ rtn_1, ..., rtn_k }` (as specified in `spec-firewall-fib-type-match.md`).
-2. **Masked TCP flags:**
-   - `ParseTCPFlags` accepts `<value-flags>/<mask-flags>` (for example `syn/syn,rst`, `syn,ack/syn,ack,rst`, or `none/syn,rst`), parsing both sides with the existing flag name table and refusing masks that do not cover every bit set in `<value-flags>` (`(flags & ^mask) != 0`, which can never match any packet).
-   - Existing `lowerTCPFlagsMatch` already lowers `Bitwise(Mask) + Cmp(Flags)`.
-3. **TCP MSS above guard (`tcp-mss-above`):**
-   - `validate.go` requires `family ip`, `family ip6`, or `family inet` and `protocol tcp` (or auto-emits `meta l4proto tcp` dependency consistent with `tcp-flags`), and validates `1..65534` (since `65535` has no value strictly above it).
-   - `lower_linux.go` emits `meta l4proto tcp` (if not already emitted), `expr.Exthdr{DestRegister: 1, Type: 2, Offset: 2, Len: 2, Op: expr.ExthdrOpTcpopt}`, and `expr.Cmp{Op: expr.CmpOpGt, Register: 1, Data: bigEndianUint16(Value)}`. Because matches emit before the anonymous `counter`, the term counter increments ONLY when the TCP SYN's MSS exceeds `Value`.
-4. **Kernel config & capability probe:**
-   - `deploy/kernel/runtime/kernel.config` enables `CONFIG_NFT_FIB_INET=y`.
-   - `internal/plugins/firewall/nft/kernelcap_linux.go` probes `nft_fib_inet` support and registers `doctor-firewall-fib-inet-unsupported`.
-5. **VPP verifier:**
-   - `internal/plugins/firewall/vpp/verify.go` refuses `MatchFIBDestType` and `MatchTCPMSSAbove` with `opererr` fixes.
+1. **YANG & Parsing (`ze-firewall-conf.yang`, `model.go`, `config.go`, `yang/tcp_flags_test.go`):**
+   - Add `ze:backend "kernel";` to existing `leaf destination-local` in `ze-firewall-conf.yang`, and lift `MatchDestinationLocal` to accept `FamilyInet` in `validate.go`.
+   - Under Choice C-1 Option A, add `container fib { presence "..."; ze:backend "kernel"; leaf lookup { type enumeration { enum source-address; enum destination-address; } mandatory true; } leaf-list type { type enumeration { enum local; enum unicast; enum broadcast; enum multicast; enum anycast; enum blackhole; enum unreachable; enum prohibit; } min-elements 1; } leaf invert { type boolean; default false; } }` inside `grouping when-block`, parsed into value-type `MatchFIBType{Side FIBSide, Types FIBTypeMask, Invert bool}` (`FIBTypeMask` is a `uint16` bitmask so `accessor.go` `cloneMatch` needs no slice allocation).
+   - Extend `typedef tcp-flags` pattern to accept `<flag>(,<flag>)*`, `<flag>(,<flag>)*/<flag>(,<flag>)*`, and `none/(<flag>(,<flag>)*)`, keeping `leaf tcp-flags` free of `ze:backend`; update `tcp_flags_test.go` and `ParseTCPFlags` (`<flags>/<mask>` and `none/<mask>` -> `MatchTCPFlags{Flags: 0, Mask: mask}`).
+2. **Validation (`validate.go`, `vpp/verify.go`):**
+   - `MatchDestinationLocal` & `MatchFIBType`: allow `ip`, `ip6`, and `inet` tables (refuse `bridge`, `arp`, `netdev`); validate non-empty `Types` bitmask; reject on VPP in `vpp.Verify` (defense in depth beside `ze:backend "kernel"`).
+   - `MatchTCPFlags`: add `case MatchTCPFlags:` refusing `(Flags == 0 && Mask == 0)` and `(Mask != 0 && Flags &^ Mask != 0)`, while keeping `Mask == 0` valid when `Flags != 0` (matching the existing `model.go`/`lower_linux.go`/`vpp/translate.go` shorthand `Mask = Flags`).
+3. **nftables Lowering (`internal/plugins/firewall/nft/lower_linux.go`):**
+   - `lowerDestinationLocalMatch` works unchanged on `inet` once `CONFIG_NFT_FIB_INET` is loaded.
+   - `lowerFIBTypeMatch` emits `expr.Fib{Register: 1, FlagDADDR/FlagSADDR: true, ResultADDRTYPE: true}` followed by:
+     - Single route type: `expr.Cmp{Op: CmpOpEq / CmpOpNeq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(rtn)}` (4-byte host-order `uint32`).
+     - Multiple route types: anonymous constant `uint32` set holding each 4-byte host-order `uint32` `unix.RTN_*` value + `expr.Lookup{SourceRegister: 1, Invert: m.Invert}`.
+   - `lowerTCPFlagsMatch` already lowers `Flags == 0, Mask != 0` accurately (`payload -> bitwise(mask) -> cmp(eq, 0)`).
+4. **Renderers, Kernelcap & Appliance Kernel Pins:**
+   - Update `internal/component/firewall/cmd/show.go` (`formatMatch`, `matchTypeName`) to format `MatchFIBType` AND fix `MatchTCPFlags` so when `v.Mask != 0 && v.Mask != v.Flags` it prints `none/<mask>` (when `Flags == 0`) or `<flags>/<mask>` instead of dropping `Mask`.
+   - Update `explain.go` (`evalMatch`: `MatchFIBType` unevaluated) and `internal/component/web/page_firewall.go` (`matchSummary`).
+   - Enrol `firewall-fib-inet` (`CONFIG_NFT_FIB_INET`, codes `doctor-firewall-fib-inet-unavailable` + `doctor-firewall-fib-inet-unknown`) in `internal/plugins/firewall/nft/kernelcap_linux.go` and `register_doctor_codes.go`, update `TestFirewallKernelCapabilitiesAreEnrolled`.
+   - Add `CONFIG_NFT_FIB_INET=y` to `deploy/kernel/runtime/kernel.config`, pin `CONFIG_NFT_FIB_IPV4`, `CONFIG_NFT_FIB_IPV6`, and `CONFIG_NFT_FIB_INET` in `deploy/kernel/runtime/kernel.require` (updating the stale comment), and add `CONFIG_NFT_FIB_INET` to `deploy/kernel/runtime/runtime.require`.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config YANG ↔ `internal/component/firewall` | Config tree parsed and validated in `ParseTables` / `ValidateTable` | No |
-| `internal/component/firewall` ↔ `internal/plugins/firewall/nft` | Lowered to `expr.Fib`, `expr.Bitwise`, `expr.Exthdr`, `expr.Cmp` | No |
-| `internal/plugins/firewall/nft` ↔ Linux kernel netfilter | Netlink `NFT_MSG_NEWRULE` batch (`nft_fib_inet`, `nft_exthdr`) | No |
+| YANG config -> `firewall` component | `ParseFirewallConfig`, `ValidateTables` | No (unit tests) |
+| `firewall` component -> `nft` / `vpp` backends | `lowerFIBTypeMatch`, `lowerTCPFlagsMatch`, `vpp/translate.go`, `vpp/verify.go` | No (unit + netns tests) |
+| `firewall` component -> CLI / web / trace | `internal/component/firewall/cmd/show.go`, `explain.go`, `web/page_firewall.go` | No (unit tests) |
+| `nft` backend -> `kernelcap` / `appliance` | `kernelcap.MustRegister`, `kernel.require`, `runtime.require` | No (unit tests) |
 
 ### Changed-Wire Census
 
-**Search evidence:** Searched `internal/component/firewall/` and `internal/plugins/firewall/` for `MatchDestinationLocal`, `MatchTCPFlags`, `ParseTCPFlags`, `ActionTCPMSS`, `expr.Fib`, and `ExthdrOpTcpopt`. Positive controls: `validate.go` (`MatchDestinationLocal` `FamilyInet` check) and `lower_linux.go` (`lowerTCPFlagsMatch`, `ActionTCPMSS`). No BGP or IPC wire formats change; only additive YANG leaves and standard Linux netfilter expressions.
+**Search evidence:** Ran `rg -n 'MatchDestinationLocal|MatchTCPFlags' internal/ cmd/` and read `model.go`, `config.go`, `validate.go`, `accessor.go`, `explain.go`, `internal/component/firewall/cmd/show.go`, `web/page_firewall.go`, `yang/tcp_flags_test.go`, `nft/lower_linux.go`, `vpp/translate.go`, `vpp/verify.go`, `deploy/kernel/runtime/{kernel.config,kernel.require,runtime.require}`.
 
-| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
-|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| Linux netlink `NFTA_EXPR_DATA` (`fib` in `inet`, `exthdr` tcpopt maxseg read) | writer | `internal/plugins/firewall/nft/lower_linux.go` via `vendor/github.com/google/nftables/expr` (`expr.Fib`, `expr.Exthdr`) | `expr.Fib` already used for `ip`/`ip6`; `ExthdrOpTcpopt` already used for `ActionTCPMSS` | Enable `inet` lowering, multi-type `CmpOpNeq`, and read-side `ExthdrOpTcpopt` |
-| Linux netlink `NFTA_EXPR_DATA` (`fib` in `inet`, `exthdr` tcpopt maxseg read) | reader | Linux kernel `net/netfilter/nft_fib_inet.c`, `net/netfilter/nft_exthdr.c` (outside repo) | Enabled via `CONFIG_NFT_FIB_INET=y` (and existing `CONFIG_NFT_EXTHDR`) | Preserved; `CONFIG_NFT_FIB_INET=y` added to `deploy/kernel/runtime/kernel.config` |
+| Wire | Role (writer / reader) | Carrier | Source evidence | Migration or preservation disposition |
+|------|------------------------|---------|-----------------|---------------------------------------|
+| `when { destination-local; }` + `when { fib { ... } }` -> `MatchDestinationLocal` / `MatchFIBType` | writer | `internal/component/firewall/config.go` (`parseWhenBlock`) | `config.go`, `parseWhenBlock` | `destination-local` lifted to `inet`; `MatchFIBType` uses value-type `uint16` bitmask. |
+| `when { destination-local; }` + `when { fib { ... } }` -> `MatchDestinationLocal` / `MatchFIBType` | reader | `validate.go`, `explain.go`, `internal/component/firewall/cmd/show.go`, `web/page_firewall.go`, `nft/lower_linux.go`, `vpp/verify.go` | Exhaustive switch census | All 6 consumers updated; `nft` emits 4-byte host-order `uint32` `RTN_*` compare/set. |
+| `when { tcp-flags <flags>/<mask> \| none/<mask>; }` -> `MatchTCPFlags` | writer | `ze-firewall-conf.yang` (`typedef tcp-flags`) + `config.go` (`ParseTCPFlags`) | `yang/tcp_flags_test.go` | Adds both `<flags>/<mask>` and `none/<mask>` grammar; no `ze:backend` added (VPP already supports it). |
+| `when { tcp-flags <flags>/<mask> \| none/<mask>; }` -> `MatchTCPFlags` | reader | `validate.go`, `internal/component/firewall/cmd/show.go` (`formatMatch`), `nft/lower_linux.go`, `vpp/translate.go`, `web/page_firewall.go` | `rg` census + `show.go` | Fixes `show.go` mask-drop bug and adds `validate.go` check (preserving `Mask == 0` shorthand when `Flags != 0`); `nft` and `vpp` already handle it. |
+| `kernelcap` enrolment `firewall-fib-inet` (`CONFIG_NFT_FIB_INET`) | writer | `internal/plugins/firewall/nft/{kernelcap_linux.go,register_doctor_codes.go}` | `kernelcap_linux_test.go` | Dual doctor codes; `CONFIG_NFT_FIB_{IPV4,IPV6,INET}` pinned in `kernel.require`, `CONFIG_NFT_FIB_INET` in `runtime.require`. |
+| `kernelcap` enrolment `firewall-fib-inet` (`CONFIG_NFT_FIB_INET`) | reader | `internal/component/kernelcap`, `ze doctor`, `internal/appliance` (`TestEnrolledKernelSymbolsAreInRuntimeRequire`) | `deploy/kernel/runtime/runtime.require` | Verified by enrolment and runtime-require unit tests. |
 
-### Integration Points
-- `internal/component/firewall/yang/ze-firewall-conf.yang` - Add negated FIB destination-type leaf/container (aligned with `spec-firewall-fib-type-match.md`), update `tcp-flags` pattern for optional `/mask`, and add `tcp-mss-above`.
-- `internal/component/firewall/validate.go` - Lift `FamilyInet` restriction on `MatchDestinationLocal` / FIB type matches; validate masked flags and `tcp-mss-above`.
-- `internal/plugins/firewall/nft/lower_linux.go` - Lower multi-type negated `expr.Fib` and `MatchTCPMSSAbove`.
-- `internal/plugins/firewall/nft/kernelcap_linux.go` - Probe `nft_fib_inet` and register `doctor-firewall-fib-inet-unsupported`.
-- `internal/plugins/firewall/vpp/verify.go` - Refuse new Linux-only matches on VPP.
-- `deploy/kernel/runtime/kernel.config` - Enable `CONFIG_NFT_FIB_INET=y`.
-
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | YANG -> `firewall` model & validator -> `nft` lowering / `vpp` refusal |
-| No unintended coupling (components stay isolated) | Yes | Self-contained in firewall component, firewall plugin, and appliance kernel config |
-| No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `MatchTCPFlags.Mask`, `expr.Fib`, and `expr.Exthdr` |
-| Zero-copy preserved where applicable (refs, not copies) | Yes | Control-plane lowering only |
-| Registration over hardcoding, outbound | Yes | Uses existing firewall YANG and doctor registration |
-| Registration over hardcoding, inbound | Yes | No core switch learns new firewall match leaves |
-
-## Risks & Assumptions
-
-### Assumptions
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux `nft_fib_inet` supports `expr.Fib{ResultADDRTYPE: true, FlagDADDR: true}` in `family inet` prerouting filter chains for both IPv4 and IPv6 packets when `CONFIG_NFT_FIB_INET=y`. | Linux `net/netfilter/nft_fib_inet.c` | Kernel rejects `fib daddr type` in `family inet` | Real netns test installing `fib daddr type != { local, broadcast, multicast }` in `family inet` and sending both local and transit packets | unvalidated |
-| A-2 | In Linux `nft_exthdr`, reading `tcp option maxseg size` on a TCP packet that has NO MSS option evaluates to `NFT_BREAK` (non-match), so `tcp-mss-above` naturally skips optionless packets without false matches. | Linux `net/netfilter/nft_exthdr.c` (`nft_exthdr_tcp_eval`) | Packets without an MSS option could match erroneously | Netns test with SYN carrying MSS 1460, SYN carrying MSS 1200, and ACK without MSS option | unvalidated |
-| A-3 | Existing `lowerTCPFlagsMatch` already emits `expr.Bitwise` with `MatchTCPFlags.Mask` before `expr.Cmp` with `MatchTCPFlags.Flags`. | `internal/component/firewall/model.go` (`MatchTCPFlags{Flags, Mask}`) | Masked flags would ignore the mask | Unit test inspecting lowered `Bitwise` mask and `Cmp` value for `syn/syn,rst` | unvalidated |
-
-### Risks
-| ID | Risk | Early signal | Mitigation / fallback |
-|----|------|--------------|----------------------|
-| R-1 | Host kernel in CI lacks `nft_fib_inet` module | `NFT_MSG_NEWRULE` returns `ENOENT`/`EOPNOTSUPP` in `inet` table | Probe `nft_fib_inet` in `kernelcap_linux.go` with `doctor-firewall-fib-inet-unsupported`, and enable `CONFIG_NFT_FIB_INET=y` in `deploy/kernel/runtime/kernel.config` |
-| R-2 | Operator writes an impossible mask like `ack/syn,rst` (`flags & ^mask != 0`) | Rule can never match any packet | Refuse `(flags & ^mask) != 0` at `ParseTCPFlags` / Verify with a clear `opererr` naming the impossible bit |
-| R-3 | Drift between this spec and `plan/post-release/features/spec-firewall-fib-type-match.md` | Duplicate or inconsistent YANG names for FIB route types | Reuse the exact YANG leaf/enum vocabulary from `spec-firewall-fib-type-match.md` (or fold `inet` + negation directly into it) |
-
-## Blast Radius
-
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | Transit-marking rule in `inet` fails to commit or wrongly marks local/broadcast/multicast traffic; MSS clamp counter miscounts. Existing firewall rules that do not use these leaves are unaffected. |
-| How is it reverted? | Single commit revert restores the `FamilyInet` refusal and removes the new optional leaves and `CONFIG_NFT_FIB_INET=y`. |
-| Who else touches this path? | `internal/component/firewall`, `internal/plugins/firewall/nft`, `internal/plugins/firewall/vpp`, and `plan/post-release/features/spec-firewall-fib-type-match.md`. |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
+## Wiring Test (MANDATORY)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `family inet` term with negated FIB destination types (`local`, `broadcast`, `multicast`) + `mark-set 0x10` | → | `ParseTables` → `ValidateTable` → `nft.lowerRule` (`expr.Fib` + `CmpOpNeq`) | `TestFirewallInetFIBNegatedTypeConfigToNetlink` |
-| Term with `tcp-flags "syn/syn,rst"` + `tcp-mss-above 1360` + `tcp-mss-set 1360` | → | `ParseTCPFlags` + `MatchTCPMSSAbove` → `nft.lowerRule` | `TestFirewallMaskedTCPFlagsAndMSSAboveConfigToNetlink` |
-| `ze doctor` on host missing `nft_fib_inet` | → | `nft.checkKernelFIBInet` | `TestFirewallDoctorReportsMissingFIBInet` |
+| `family inet` table with `destination-local;`, `fib { ... }`, `tcp-flags none/syn,rst;`, and `tcp-mss-clamp-to-pmtu;` | → | `ParseFirewallConfig` -> `ValidateTables` -> `nft.Apply` -> IPv4+IPv6 traffic proof | `internal/plugins/firewall/nft/fib_inet_mss_integration_linux_test.go` + `test/firewall/fib-inet-and-tcp-flags.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `family inet` prerouting chain with a term matching negated FIB destination types `[ local broadcast multicast ]` and action `mark-set 0x10` (no `accept`, so execution continues to downstream `0x1` rules). | Config validates and commits in `family inet`; transit packets to external IPs receive mark `0x10`, while packets to local, broadcast, or multicast destinations are NOT marked `0x10`. | None — both transit and local/broadcast/multicast paths verified in netns. |
-| AC-2 | `destination-local true` used inside a `family inet` table. | Previously-refused config now validates and commits cleanly in `family inet` when kernel supports `nft_fib_inet`. | None — updates existing `FamilyInet` unit test to expect acceptance. |
-| AC-3 | Term configured with `tcp-flags "syn/syn,rst"`, `tcp-mss-above 1360`, and `tcp-mss-set 1360`. | Lowered rule matches ECN-enabled SYNs (`SYN+ECE+CWR`), clamps SYNs with MSS `1460` to `1360` (incrementing the term counter), leaves SYNs with MSS `1200` untouched (WITHOUT incrementing the term counter), and ignores non-SYN/optionless packets. | None — verified in netns with SYN MSS 1460, SYN+ECE+CWR MSS 1460, and SYN MSS 1200. |
-| AC-4 | Invalid inputs: impossible mask `tcp-flags "ack/syn,rst"`, `tcp-mss-above 0` or `65535`, empty FIB type list, or VPP data plane active. | Commit refuses at Verify with an `opererr` naming the offending value and fix; live ruleset untouched. | None. |
-| AC-5 | Appliance kernel config `deploy/kernel/runtime/kernel.config` checked for `CONFIG_NFT_FIB_INET=y`, and `ze doctor` run when `nft_fib_inet` is absent. | `kernel.config` sets `CONFIG_NFT_FIB_INET=y`; missing host support reports `doctor-firewall-fib-inet-unsupported` with a fix. | None. |
+| AC-1 | `family inet` chain with `when { destination-local; }` and `when { fib { lookup source-address; type [ blackhole ]; } }` | Validates and applies on Linux; IPv4 and IPv6 packets to local router addresses match `destination-local`, transit packets do not; packets from blackholed sources match `type [ blackhole ]` | None |
+| AC-2 | Each of the 8 route types (`local`, `unicast`, `broadcast`, `multicast`, `anycast`, `blackhole`, `unreachable`, `prohibit`), single and multi-type, normal and `invert true` | Lowered to 4-byte native-endian `uint32` `unix.RTN_*` compare or anonymous set lookup; proven per type in unit tests | None |
+| AC-3 | `when { protocol tcp; tcp-flags syn/syn,rst; }` and `when { protocol tcp; tcp-flags none/syn,rst; }` | Accepted by YANG (without `ze:backend`), parses to `MatchTCPFlags{Flags: SYN, Mask: SYN\|RST}` and `{Flags: 0, Mask: SYN\|RST}`, formats as `tcp flags syn/syn,rst` and `tcp flags none/syn,rst` in `internal/component/firewall/cmd/show.go`, accepted by VPP translator, and in Linux netns `none/syn,rst` matches ACK-only packets while skipping SYN and RST | None |
+| AC-4 | `family inet` forward mangle chain with `when { protocol tcp; tcp-flags syn/syn,rst; } then { tcp-mss-clamp-to-pmtu; }` and `tcp-mss-set 1360;` | Clamps TCP MSS option on both IPv4 and IPv6 SYN packets in Linux netns | None |
+| AC-5 | Invalid FIB placements (`bridge`/`arp`/`netdev` table, VPP backend) and invalid programmatic `MatchTCPFlags` (`Flags == 0 && Mask == 0`, or `Mask != 0 && Flags &^ Mask != 0`) | Refused cleanly at verify/commit (while `Mask == 0` with `Flags != 0` remains valid) | None |
+| AC-6 | `kernelcap` + appliance manifests | `firewall-fib-inet` enrolled with dual doctor codes; `TestFirewallKernelCapabilitiesAreEnrolled` and `TestEnrolledKernelSymbolsAreInRuntimeRequire` pass; `CONFIG_NFT_FIB_{IPV4,IPV6,INET}` pinned in `kernel.config` and `kernel.require` | None |
 
-## End-to-End User Stories
+## Risks & Assumptions
 
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | Configures default transit marking (`0x10`) for non-local/broadcast/multicast destinations in `family inet` followed by `tproxy` (`0x1`) overrides | `firewall` -> `nft_fib_inet` + `mark-set 0x10` -> downstream `tproxy` overrides to `0x1` | `test/plugin/firewall-fib-inet-and-mss-parity.ci` |
-| 2 | Configures per-interface and per-rule MSS clamping with `syn/syn,rst` and `tcp-mss-above 1360` and inspects clamped-packet counters via `show firewall ruleset` | `firewall` -> `nft` masked flags + `ExthdrOpTcpopt` guard + `counter` + `tcp-mss-set` | `test/plugin/firewall-fib-inet-and-mss-parity.ci` |
-
-## 🧪 TDD Test Plan
-
-### Unit Tests
-| Test | Validates | Status |
-|------|-----------|--------|
-| `TestValidateFIBInInetAndNegation` | `FamilyInet` acceptance for `MatchDestinationLocal` and `MatchFIBDestType`; refusal of `arp`/`bridge`/`netdev` and empty type lists | |
-| `TestLowerFIBNegatedMultiType` | Verifies `expr.Fib` + sequential `CmpOpNeq` expressions for `[ local broadcast multicast ]` | |
-| `TestParseTCPFlagsMasked` | Valid `syn/syn,rst`, `none/syn,rst`, bare legacy `syn`; refuses impossible `ack/syn,rst` and unknown flag names | |
-| `TestParseValidateAndLowerTCPMSSAbove` | Range `1..65534`, `meta l4proto tcp` dependency, `ExthdrOpTcpopt` + `CmpOpGt` lowering before `counter` | |
-| `TestFirewallVPPRefusesFIBNegatedAndMSSAbove` | VPP verifier refuses both matches | |
-| `TestFirewallDoctorReportsMissingFIBInet` | Doctor check and diagnostic code registration | |
-
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| `tcp-mss-above` | `1..65534` | `1`, `65534` | `0` | `65535` |
-
-### Functional Tests
-| Test | Location | End-User Scenario | Status |
-|------|----------|-------------------|--------|
-| `firewall-fib-inet-and-mss-parity` | `test/plugin/firewall-fib-inet-and-mss-parity.ci` | Commits `inet` negated FIB transit-mark rule and masked-SYN `tcp-mss-above` clamp rule, checks `show firewall ruleset`, verifies refusals | |
-| `TestFirewallInetFIBAndMSSGuardNetns` | `internal/plugins/firewall/nft/fib_inet_mss_linux_test.go` | Real Linux netns proof of `inet` FIB transit marking (local/bcast/mcast skipped) and clamped-only MSS counter with ECN SYN | |
-
-### Interop Tests (Scope: protocol)
-N-A — local Linux netfilter datapath feature.
+### Assumptions
+| ID | Assumption | Basis | If wrong | Validated by | Status |
+|----|-----------|-------|----------|--------------|--------|
+| A-1 | Linux `nft_fib_inet` accepts `ResultADDRTYPE` with no interface flag on `prerouting`, `input`, `forward`, `output`, `postrouting` | `lowerDestinationLocalMatch` comment referencing `nft_fib_validate` | Restrict hook list in `validate.go` to exact kernel-accepted hooks | Linux netns integration test across hooks | unvalidated (proven in Wave 2 netns test) |
 
 ## Subsystems changed
-- `internal/component/firewall` - Lift `FamilyInet` refusal on FIB matches, add multi-type negated FIB destination match, extend `ParseTCPFlags` for `flags/mask`, add `MatchTCPMSSAbove`
-- `internal/plugins/firewall` - Lower negated FIB multi-type and `MatchTCPMSSAbove` (`nft/`), add `nft_fib_inet` `kernelcap` probe + doctor code (`nft/`), add VPP verifier refusals (`vpp/`)
-- `deploy/kernel` - Enable `CONFIG_NFT_FIB_INET=y` in `runtime/kernel.config`
 
-### Integration Checklist
-| Integration Point | Applies? | File / reason |
-|-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/firewall/yang/ze-firewall-conf.yang` adds negated FIB match leaf (aligned with `spec-firewall-fib-type-match.md`), `tcp-flags` mask syntax, and `tcp-mss-above` |
-| YANG validation constraints | Yes | `tcp-mss-above` `uint16` range `1..65534`; FIB route-type enumeration |
-| YANG custom validators | Yes | `ParseTCPFlags` rejects impossible `(flags & ^mask) != 0` masks |
-| CLI commands/flags | No | Configured via config editor; displayed via existing `show firewall ruleset` |
-| CLI grammar (keyword before value) | N-A | No new CLI verb |
-| Editor autocomplete | Yes | Automatic from YANG schema for FIB type enums and `tcp-mss-above` |
-| Functional test for new RPC/API | Yes | `test/plugin/firewall-fib-inet-and-mss-parity.ci` |
-| Pipe completeness | N-A | Uses existing `show firewall ruleset` handler |
-| Env var registration | N-A | No `environment/` leaf added |
-| Doctor check for runtime dependencies | Yes | `internal/plugins/firewall/nft/kernelcap_linux.go` probes `nft_fib_inet` |
-| Doctor code per problem class | Yes | `doctor-firewall-fib-inet-unsupported` |
-| Prometheus counters/metrics | No | Existing per-term nftables counters gain clamped-only accuracy via `tcp-mss-above` |
-| BGP family surface (new SAFI / capability / attribute) | N-A | Not a BGP feature |
-
-### Documentation Update Checklist (BLOCKING)
-| # | Question | Applies? | File to update |
-|---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/` firewall maturity record |
-| 2 | Config syntax changed? | Yes | `docs/guide/firewall.md`, `docs/guide/configuration.md` |
-| 3 | CLI command added/changed? | No | No new CLI verb |
-| 4 | API/RPC added/changed? | No | No new RPC |
-| 5 | Plugin added/changed? | No | Existing `firewall` plugin extended |
-| 6 | Has a user guide page? | Yes | `docs/guide/firewall.md` |
-| 7 | Wire format changed? | No | Standard Linux netfilter ABI only |
-| 8 | Plugin SDK/protocol changed? | No | No SDK change |
-| 9 | RFC behavior implemented, changed, or newly proven? | N-A | Local Linux netfilter feature |
-| 10 | Test infrastructure changed? | No | Uses existing `.ci` and netns harnesses |
-| 11 | Affects daemon comparison? | No | Unaffected |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/firewall/README.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md` |
-| 13 | Route metadata keys added/changed? | N-A | Firewall only |
-| 14 | Prometheus counters added/changed? | No | No new metrics |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No new plugin registered |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Run `./le spec citation anchors` |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Update `docs/guide/firewall.md` examples for `inet` FIB matching, masked `tcp-flags`, and `tcp-mss-above` |
+- `internal/component/firewall` - YANG (`fib` + `tcp-flags none/<mask>`), model (`MatchFIBType`), parser, validator (`FamilyInet` lift + `MatchTCPFlags`), `explain.go`, `internal/component/firewall/cmd/show.go` (fix `Mask` display)
+- `internal/component/web` - `page_firewall.go` (`matchSummary` for `MatchFIBType` and masked `MatchTCPFlags`)
+- `internal/plugins/firewall/nft` - `lowerFIBTypeMatch`, `kernelcap` enrolment for `firewall-fib-inet` + dual doctor codes
+- `internal/plugins/firewall/vpp` - `Verify` refusal for `MatchFIBType`
+- `deploy/kernel/runtime` - pin `CONFIG_NFT_FIB_IPV4`, `CONFIG_NFT_FIB_IPV6`, `CONFIG_NFT_FIB_INET` in `kernel.config`, `kernel.require`, and `runtime.require`
 
 ## Design presentation
 
 ### What changes
 
-Operators can use FIB destination-type matching — including multi-type negation (`!= { local, broadcast, multicast }`) — directly inside `family inet` firewall tables instead of duplicating rules across `family ip` and `family ip6` tables. Operators can also write masked TCP flag matches (`syn/syn,rst`) so ECN SYNs are matched accurately, and gate MSS clamp rules with `tcp-mss-above <N>` so per-term counters count only clamped segments.
+1. **FIB address-type matching in `family inet`:** `when { destination-local; }` now works in `family inet` tables, and (under Choice C-1 Option A) `when { fib { ... } }` generalizes route-type matching to both source and destination lookups across all 8 Linux route types with optional negation:
+   ```
+   firewall {
+       table intercept {
+           family inet;
+           chain prerouting {
+               type filter; hook prerouting; priority -150; policy accept;
+               term skip-local {
+                   when { destination-local; }
+                   then { accept; }
+               }
+               term drop-blackhole-src {
+                   when { fib { lookup source-address; type [ blackhole unreachable prohibit ]; } }
+                   then { drop; }
+               }
+           }
+       }
+   }
+   ```
+2. **`tcp-flags <flags>/<mask>` and `none/<mask>` + display fix + `family inet` MSS parity:** Operators can write `tcp-flags syn/syn,rst;` and `tcp-flags none/syn,rst;` on both kernel and VPP (both backends already lower `Mask` + `Flags`), CLI formatting displays the mask properly (`tcp flags none/syn,rst`), and dual-stack `tcp-mss-clamp-to-pmtu;` / `tcp-mss-set` is proven in `family inet`.
+3. **Kernel enrolment & pins:** `CONFIG_NFT_FIB_INET` is enrolled in `kernelcap` (`firewall-fib-inet`) and pinned beside `CONFIG_NFT_FIB_IPV4`/`IPV6` in `kernel.config`, `kernel.require`, and `runtime.require`.
 
 ### Before and after
 
-1. **Transit-only marking in `family inet`:** Before, `destination-local` was rejected in `family inet` (because `CONFIG_NFT_FIB_INET` was disabled) and multi-type negation did not exist. After, `family inet` prerouting rules match `destination-route-type-not [ local broadcast multicast ]` and set mark `0x10` in one dual-stack rule.
-2. **ECN-safe MSS clamping with clamped-only counters:** Before, `tcp-flags` accepted only bare flags and `tcp-mss-set` terms counted every SYN even when the SYN's MSS was already below the ceiling. After, `tcp-flags "syn/syn,rst"` + `tcp-mss-above 1360` + `tcp-mss-set 1360` matches ECN SYNs and increments the counter only when clamping occurs.
+- **Before:** `destination-local;` lacks `ze:backend "kernel"` and is refused in `family inet`, general FIB route-type matching is unimplemented, neither `tcp-flags <flags>/<mask>` nor `tcp-flags none/<mask>` can be written in YANG and `internal/component/firewall/cmd/show.go` silently drops the TCP flag mask, and `CONFIG_NFT_FIB_INET` is unpinned.
+- **After:** Operators use `destination-local;`, general `fib` lookups, `tcp-flags <flags>/<mask>` / `none/<mask>`, and `tcp-mss-clamp-to-pmtu;` / `tcp-mss-set` together in a single `family inet` table with unified VPP refusal and kernel capability verification.
 
 ### Alternatives set aside
 
-| Alternative | Why set aside |
-|-------------|---------------|
-| Keep `destination-local` / FIB match `ip`+`ip6` only and duplicate the entire intercept chain per family | Doubles every set, bypass rule, and intercept rule for IPv4/IPv6 deployments when enabling `CONFIG_NFT_FIB_INET=y` is a single kernel config line |
-| Always auto-inject `tcp option maxseg size > N` inside `ActionTCPMSS` | Changes counter semantics of existing `tcp-mss-set` rules unexpectedly; making `tcp-mss-above` explicit preserves backward compatibility while giving full counter parity |
+- **1-byte FIB compare:** Linux `nft_fib_eval` stores a 4-byte host-order `uint32`; 1-byte compare fails on little-endian/big-endian mismatch or kernel length check. Matching existing `lowerDestinationLocalMatch` (`binaryutil.NativeEndian.PutUint32`) is exact.
+- **Marking `tcp-flags` as `ze:backend "kernel"`:** Wrong and breaks `tcp_flags_test.go`, because VPP already supports masked `MatchTCPFlags`.
 
 ### Documents departed from
 
@@ -297,120 +350,32 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Fold `inet` FIB + multi-type negation into `plan/post-release/features/spec-firewall-fib-type-match.md` or keep separate? | (a) Recommended: fold `CONFIG_NFT_FIB_INET=y`, lifting the `inet` restriction, and multi-type negation directly into `spec-firewall-fib-type-match.md`, leaving masked `tcp-flags` + `tcp-mss-above` as a small companion spec; (b) implement as a follow-up spec depending on `spec-firewall-fib-type-match.md` | |
-| C-2 | YANG syntax for negated FIB destination-type matching | (a) Recommended: sibling leaf-list `destination-route-type-not [ local broadcast multicast ]` beside `destination-route-type [ ... ]` (matching Ze's flat match-leaf style); (b) container `destination-route-type { negate true; types [ ... ]; }` | |
+| C-1 | Scope of FIB match and disposition of stale `plan/post-release/features/spec-firewall-fib-type-match.md` | **(A, recommended)** Implement both `family inet` `destination-local;` AND the general `when { fib { lookup source-address\|destination-address; type [ ... ]; invert ...; } }` match here (with `uint16` bitmask) and retire/remove the outdated 2026-11-08 skeleton `spec-firewall-fib-type-match.md` (which still uses retired `from` syntax); or **(B)** Keep Child 4 minimal (`destination-local;` in `family inet` + `tcp-flags none/<mask>` + MSS parity only) and leave general multi-type FIB matching for a refreshed `spec-firewall-fib-type-match.md`. | pending |
+
+Unverified Linux kernel fact this design rests on: "`lowerDestinationLocalMatch` compares `expr.Fib{ResultADDRTYPE: true}` against a 4-byte host-order `uint32` `unix.RTN_LOCAL` (`binaryutil.NativeEndian.PutUint32`), and `CONFIG_NFT_FIB_INET` enables `expr.Fib` address-type lookups in `family inet` tables across hooks." — 4-byte host-order `uint32` compare is verified in `internal/plugins/firewall/nft/lower_linux.go`; `family inet` hook and multi-type lookup behavior under `CONFIG_NFT_FIB_INET` is settled by Wave 2 Linux netns integration test `TestFIBInetTCPFlagsAndMSSNetNS`.
+
+## TDD Test Plan
+
+### Unit Tests
+| Test | File | Validates | Status |
+|------|------|-----------|--------|
+| `TestFIBInetAndGeneralFIBMatch` | `internal/component/firewall/fib_test.go`, `internal/plugins/firewall/nft/lower_fib_test.go` | AC-1, AC-2, AC-5 (4-byte host-order `uint32` compare/set for all 8 route types, `invert`, `inet` acceptance, `bridge`/`arp`/`netdev`/VPP refusals) | |
+| `TestTCPFlagsNoneMask` | `internal/component/firewall/yang/tcp_flags_test.go`, `internal/component/firewall/config_test.go`, `internal/component/firewall/validate_test.go`, `internal/component/firewall/cmd/show_test.go`, `internal/plugins/firewall/vpp/translate_test.go` | AC-3 (`none/syn,rst` YANG, parse, validate, `show.go` mask output, VPP parity) | |
+| `TestFirewallKernelCapabilitiesAreEnrolled` + `TestEnrolledKernelSymbolsAreInRuntimeRequire` | `internal/plugins/firewall/nft/kernelcap_linux_test.go`, `internal/appliance/` | AC-6 (`firewall-fib-inet` enrolment and `runtime.require` parity) | |
+
+### Integration / Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `TestFIBInetTCPFlagsAndMSSNetNS` | `internal/plugins/firewall/nft/fib_inet_mss_integration_linux_test.go` | AC-1, AC-3, AC-4 (IPv4+IPv6 `destination-local` & `blackhole` FIB in `inet`, `none/syn,rst` packet matching, dual-stack MSS clamping) | |
+| `fib-inet-and-tcp-flags` | `test/firewall/fib-inet-and-tcp-flags.ci` | AC-1, AC-3, AC-5 daemon commit/show/refusal proof | |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- add YANG leaves, lift `FamilyInet` guard stub, add `MatchTCPMSSAbove` and masked `ParseTCPFlags` stubs, and write failing wiring tests
-   - Tests: `TestFirewallInetFIBNegatedTypeConfigToNetlink`, `TestFirewallMaskedTCPFlagsAndMSSAboveConfigToNetlink`, `TestFirewallDoctorReportsMissingFIBInet`
-   - Verify: wiring tests compile and fail on stubs
-2. **Phase: `inet` FIB & Multi-Type Negation** -- enable `CONFIG_NFT_FIB_INET=y`, lift `FamilyInet` refusal, implement multi-type negated `expr.Fib` lowering, add `kernelcap` probe + doctor code, and VPP refusal
-   - Tests: `TestValidateFIBInInetAndNegation`, `TestLowerFIBNegatedMultiType`, `TestFirewallDoctorReportsMissingFIBInet`
-   - Verify: unit tests pass
-3. **Phase: Masked `tcp-flags` & `tcp-mss-above`** -- extend `ParseTCPFlags` for `flags/mask` with impossible-mask validation, implement `MatchTCPMSSAbove` parsing/validation/lowering and VPP refusal
-   - Tests: `TestParseTCPFlagsMasked`, `TestParseValidateAndLowerTCPMSSAbove`, `TestFirewallVPPRefusesFIBNegatedAndMSSAbove`
-   - Verify: unit tests pass
-4. **Phase: Netns and Functional Proofs** -- run real netns proof and `.ci` functional test
-   - Tests: `TestFirewallInetFIBAndMSSGuardNetns`, `test/plugin/firewall-fib-inet-and-mss-parity.ci`
-   - Verify: transit vs local/bcast/mcast marking and ECN-SYN clamped-only counters pass
-
-### Critical Review Checklist
-
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-1..AC-5 has an implementation and test proof |
-| Feature completeness | Works in `family inet`, `family ip`, and `family ip6` without duplicating rules |
-| Correctness | Impossible masks (`flags & ^mask != 0`) rejected; `tcp-mss-above` emits before anonymous `counter`; existing `destination-local` tests updated cleanly |
-| Naming | Aligned with `spec-firewall-fib-type-match.md` and kebab-case YANG conventions |
-| Data flow | Zero netlink imports in `internal/component/firewall` |
-| Operator errors and doctor codes | Every refusal is an `opererr` with a fix; `doctor-firewall-fib-inet-unsupported` registered via `diagnostic.Register` |
-
-### Deliverables Checklist
-
-| Deliverable | Verification method |
-|-------------|---------------------|
-| Firewall model, parser, validator updates | `./le test unit pkg path ./internal/component/firewall` |
-| Linux nftables lowering + netns proof + doctor check | `./le test unit pkg path ./internal/plugins/firewall/nft` |
-| VPP verifier refusals | `./le test unit pkg path ./internal/plugins/firewall/vpp` |
-| Appliance kernel config updated | `grep CONFIG_NFT_FIB_INET deploy/kernel/runtime/kernel.config` |
-| Functional test | `./le test plugin firewall-fib-inet-and-mss-parity` |
-
-### Security Review Checklist
-
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | Reject impossible TCP flag masks, out-of-range `tcp-mss-above` (`0`, `65535`), and empty FIB type lists |
-| Local-traffic isolation | Verify `fib daddr type != { local, broadcast, multicast }` never marks management/SSH/BGP packets destined for the router itself |
-
-### Failure Routing
-
-| Failure | Route To |
-|---------|----------|
-| Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
-
-## Design Insights
-
-## Owned journal rows
-
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-
-## Key Design Decisions
-
-| Decision | Alternatives Considered | Rationale |
-|----------|------------------------|-----------|
-| Lower negated multi-type FIB match as sequential `CmpOpNeq` expressions | Allocate an anonymous nftables set per rule | Three `CmpOpNeq` expressions need zero set allocation, work on every kernel, and express `!= { local, broadcast, multicast }` directly |
-| Keep `tcp-mss-above` an explicit optional match leaf | Implicitly mutate `tcp-mss-set` counter behavior | Preserves existing `tcp-mss-set` counter semantics while giving exact clamped-only counters when requested |
-
-## Known Limitations
-
-- Steering mark `0x10` into a Linux VRF device is owned by `plan/post-release/features/spec-vrf-0-umbrella.md`; until VRF lands, mark `0x10` routes to a named `routing-table` via Child 2.
+1. **Phase: YANG + Model + Validation + Renderers:** Lift `MatchDestinationLocal` to `FamilyInet`; add `MatchFIBType` (if C-1 A); add `none/<mask>` to `typedef tcp-flags` + `parseTCPFlags` + `validate.go` + `internal/component/firewall/cmd/show.go` mask fix + `web/page_firewall.go` + `explain.go` + `vpp/verify.go`.
+2. **Phase: Lowering + Kernelcap + Appliance Pins:** Implement `lowerFIBTypeMatch`; enrol `firewall-fib-inet` with dual doctor codes; pin `CONFIG_NFT_FIB_{IPV4,IPV6,INET}` in `kernel.config`, `kernel.require`, and `runtime.require`.
+3. **Phase: Proofs + Docs:** Run unit, Linux netns, and `.ci` tests; update `docs/guide/firewall.md` (and remove superseded `spec-firewall-fib-type-match.md` if C-1 A is approved).
 
 ## Checklist
-
-### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
-
-### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
-
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (N-A: local netfilter datapath feature)
-
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/post-release/features/spec-tproxy-intercept-4-fib-inet-and-mss-clamp-parity.md` only, in the same `./le commit create` script
+- [ ] AC-1..AC-6 all verified
+- [ ] Scoped unit tests, Linux netns integration test, and `.ci` test pass
+- [ ] `docs/guide/firewall.md` updated

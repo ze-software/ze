@@ -1,302 +1,371 @@
-# Spec: Firewall TPROXY Action and Transparent Socket Match
+# Spec: tproxy-intercept-1-tproxy-and-socket-match
 
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Scope | plugin \| config |
+| Scope | feature |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | New post-release capability enabling transparent TCP/UDP interception (minimum requirement 1 of 3 under `spec-tproxy-intercept-0-umbrella.md`) by adding native nftables TPROXY and transparent-socket matching to Ze's firewall engine and appliance kernel |
+| Release reason | Post-release feature work (Child 1 of `spec-tproxy-intercept-0-umbrella.md`); adds firewall `tproxy` action and `socket-transparent` match for Linux transparent proxy interception. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Design tier | strongest tier |
-| Implementation tier | development tier |
 | Updated | 2026-12-18 |
-
-Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Transparent-proxy gateways intercept client TCP/UDP traffic from VPN or LAN interfaces and deliver packets to local transparent-proxy listeners (such as `127.0.0.1:3128` or `127.0.0.1:8443`) without NATing the original destination address. Two nftables primitives carry that redirection in a prerouting filter/mangle chain:
+Add two Linux `nf_tables` primitives to Ze's firewall YANG model, typed Go model, validator, kernel backend, CLI/trace/web renderers, and kernel capability checks:
 
-1. Matching packets that belong to an already-established transparent socket (`meta l4proto tcp socket transparent 1 counter meta mark set 0x1 accept`), so established proxy flows bypass downstream intercept rules and receive the policy-routing mark.
-2. Redirecting matching packets to a local transparent-proxy IP and/or port (`tproxy ip to 127.0.0.1:8443 meta mark set 0x1 accept`).
+1. **Match `socket-transparent`** (`when { socket-transparent; }`) -> `firewall.MatchSocketTransparent{}` -> `expr.Socket{Key: expr.SocketKeyTransparent, Register: 1}` + `expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}}`.
+2. **Action `tproxy`** (`then { tproxy { to-port <port>; to-address <ip>; } }`) -> `firewall.TProxy{Address netip.Addr, Port uint16}` -> `expr.Immediate` load(s) + `expr.TProxy{Family, TableFamily, RegAddr, RegPort}` on Linux prerouting chains.
 
-Ze's firewall component already supports `family inet`, base chains at `type filter` / `hook prerouting` / `priority -150` / `policy accept`, `input-interface` exact and wildcard matching, protocol/port/address-group matching, `mark-set`, and automatic anonymous counters. It lacks:
+Both primitives are kernel-only (`ze:backend "kernel"`), refused cleanly on VPP by both the unified data-plane compatibility gate and `vpp.Verify`, enrolled in `kernelcap` (`CONFIG_NFT_TPROXY`, `CONFIG_NFT_SOCKET`), and pinned in `deploy/kernel/runtime/{kernel.config,kernel.require,runtime.require}`.
 
-- A firewall match for transparent-socket ownership (`socket-transparent`).
-- A firewall action for transparent proxying (`tproxy`) targeting a local IP address, a local port, or both, composable with `mark-set` and `accept` in the same term.
-- The Linux kernel config options (`CONFIG_NF_TPROXY_IPV4`, `CONFIG_NF_TPROXY_IPV6`, `CONFIG_NFT_TPROXY`, `CONFIG_NF_SOCKET_IPV4`, `CONFIG_NF_SOCKET_IPV6`, `CONFIG_NFT_SOCKET`) in the appliance runtime kernel and matching runtime `kernelcap` probes and doctor codes.
-
-This spec adds both primitives across Ze's firewall YANG schema, abstract model, validation, Linux nftables lowering, VPP refusal verifier, kernel capability checks, and appliance kernel configuration.
+### User Stories
+1. **Transparent TCP/UDP interception:** An operator writes a `family inet` prerouting mangle term with `when { protocol tcp; ... }` and `then { tproxy { to-port 12345; } mark-set { value 0x1; } accept; }` so matched transit packets are handed to a local `IP_TRANSPARENT` socket and marked only when a matching socket exists (`NFT_BREAK` on miss skips `mark-set`).
+2. **Already-intercepted socket bypass:** An operator writes an earlier prerouting term `when { protocol tcp; socket-transparent; } then { mark-set { value 0x1; } accept; }` so packets belonging to an already-established transparent socket are marked for local loopback delivery immediately without re-running downstream rules.
+3. **Inspection and tracing:** Operators inspect configured terms via `FormatTables`, `show firewall trace`, and the web firewall workbench page, seeing clear `socket-transparent` and `tproxy to <addr>:<port>` / `tproxy to :<port>` summaries (note: `show firewall ruleset` renders counter rows `{name, packets, bytes}` only and is unchanged).
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/system.md` - Platform registration, backend ownership, and process-boundary rules
-  → Decision: Firewall model lives in `internal/component/firewall`; backend lowering lives in `internal/plugins/firewall/nft` and `internal/plugins/firewall/vpp`.
-  → Constraint: Never add backend-specific netlink types to `internal/component/firewall`.
-- [ ] `docs/architecture/firewall/README.md` - Firewall abstract data model, table ownership, and backend contract
-  → Decision: Abstract match and action types model firewall semantics, not raw nftables registers; Linux lowers them via `google/nftables`.
-  → Constraint: Every new match and action must validate hook/family/protocol preconditions in `internal/component/firewall/validate.go` before lowering.
-- [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md` - VPP firewall capability boundary and refusal contract
-  → Decision: The VPP firewall verifier (`internal/plugins/firewall/vpp/verify.go`), not a YANG `ze:backend` annotation, decides which firewall features VPP refuses.
-  → Constraint: Refuse `MatchSocketTransparent` and `ActionTProxy` explicitly in `internal/plugins/firewall/vpp/verify.go` with operator-facing fixes.
-- [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - Table lifecycle and atomic netlink batching
-  → Constraint: TPROXY and socket rules lower inside the existing atomic ruleset commit path with no separate nftables table or shell-out.
-- [ ] `docs/architecture/doctor-and-health-checks.md` - Runtime capability probes and doctor code registration
-  → Constraint: Every new kernel requirement (`nft_tproxy`, `nft_socket`) gets a `kernelcap` probe and owning-package `diagnostic.Register` code with a concrete fix.
-- [ ] `docs/architecture/appliance/README.md` - Appliance kernel configuration ownership
-  → Constraint: Built-in (`=y`) kernel options go into `deploy/kernel/runtime/kernel.config` so appliance images carry them without loadable modules.
+- [x] `ai/doors/system.md` - platform-wide registration and component/backend separation
+- [x] `docs/architecture/firewall/README.md` - Component vs. backend-plugin boundary
+- [x] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - 1:1 kernel tables and atomic batches
+- [x] `docs/architecture/doctor-and-health-checks.md` - Kernel capabilities: one enrolment, three callers
+- [x] `docs/architecture/core-design.md` - `## Design decisions` (data-plane selector, VPP refusal, firewall essential boot)
+- [x] `docs/architecture/config/yang-config-design.md` - `## Design decisions`
+- [x] `docs/architecture/web-interface.md` - `## Design decisions` and workbench rendering
+- [x] `docs/architecture/le-tooling.md` - `vendorpatch` conventions
+- [x] `standards/rfc/short/rfc4787.md` - derived governing standard for `internal/plugins/firewall/nft`
 
-**Key insights:**
-- Vendored `github.com/google/nftables` v0.3.0 already implements both `expr.TProxy` (`Family`, `TableFamily`, `RegAddr`, `RegPort`) and `expr.Socket` (`Key: expr.SocketKeyTransparent`, `Register`).
-- In vendored `expr.TProxy.marshalData`, `NFTA_TPROXY_REG_PORT` is always serialized unconditionally, while `NFTA_TPROXY_REG_ADDR` is omitted when `RegAddr == 0`. Lowering must always load `RegPort` (or verify whether address-only TPROXY needs a zero/omitted port register, which requires confirming kernel behavior or requiring port when lowering through vendored `expr.TProxy`).
-- In Linux `nft_tproxy_eval`, if no listening socket with `IP_TRANSPARENT` matches the target address/port (or the packet's own destination when omitted), `nft_tproxy` sets `regs->verdict.code = NFT_BREAK`, terminating evaluation of the current rule BEFORE subsequent expressions in the same rule execute. Placing `tproxy` before `mark-set` and `accept` therefore ensures `mark-set` and `accept` fire ONLY when `tproxy` actually found a transparent socket (`counter tproxy ip to 127.0.0.1:8443 meta mark set 0x1 accept`).
+### Producing Source Read
+- [x] `internal/component/firewall/yang/ze-firewall-conf.yang` - `grouping when-block`, `container when`, `container then`, `mark-set`, `dnat`/`snat`/`redirect`
+- [x] `internal/component/firewall/model.go` - `Match`, `Action`, `Term`, `SetMark`, `Redirect`, `DNAT`, `SNAT`
+- [x] `internal/component/firewall/config.go` - `ParseFirewallConfig`, `parseWhenBlock`, `parseThenBlockForTable`
+- [x] `internal/component/firewall/validate.go` - `ValidateTables`, `validateMatch`, `validateAction`, hook/family checks
+- [x] `internal/component/firewall/policy_group.go` - `TermFamilyConstraint`
+- [x] `internal/component/firewall/explain.go` - `evalMatch`, `evalTermActions`
+- [x] `internal/component/firewall/cmd/show.go` - `formatMatch`, `matchTypeName`, `formatAction`
+- [x] `internal/component/web/page_firewall.go` - `matchSummary`, `actionSummary`
+- [x] `internal/plugins/firewall/nft/lower_linux.go` - `lowerTerm`, `lowerTermForNFProto`, `lowerMatch`, `lowerAction`, `nfprotoGuard`
+- [x] `internal/plugins/firewall/nft/kernelcap_linux.go` & `internal/plugins/firewall/nft/register_doctor_codes.go`
+- [x] `internal/plugins/firewall/vpp/verify.go` - `Verify`
+- [x] `internal/component/ike/dataplane/espform_firewall_linux.go` - `espFormExcludesESP`, `espFormHarmless`
+- [x] `vendor/github.com/google/nftables/expr/tproxy.go` & `vendor/github.com/google/nftables/expr/socket.go`
+- [x] `deploy/kernel/runtime/kernel.config`, `deploy/kernel/runtime/kernel.require`, `deploy/kernel/runtime/runtime.require`
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:**
-- [ ] `internal/component/firewall/model.go` - Defines `TableFamily`, `ChainHook`, `ChainType`, `Match` implementations (`MatchMark`, `MatchDestinationLocal`, `MatchTCPFlags`, etc.), and `Action` implementations (`ActionAccept`, `ActionSetMark`, `ActionTCPMSS`, etc.). Neither `MatchSocketTransparent` nor `ActionTProxy` exists.
-- [ ] `internal/component/firewall/config.go` - Parses YANG `match` and `then` containers into `Rule.Matches` and `Rule.Actions`.
-- [ ] `internal/component/firewall/validate.go` - Enforces family, hook, chain-type, and protocol invariants per match and action (for example `MatchDestinationLocal` and `MatchDSCP` family checks).
-- [ ] `internal/component/firewall/yang/ze-firewall-conf.yang` - Declares `match` and `then` containers under `firewall table chain term`.
-- [ ] `internal/plugins/firewall/nft/lower_linux.go` - Lowers abstract `Match` and `Action` slices into `[]expr.Any` (`lowerRule`, `lowerMatch`, `lowerAction`).
-- [ ] `internal/plugins/firewall/nft/kernelcap_linux.go` - Probes Linux kernel nftables expression support and registers firewall doctor codes.
-- [ ] `internal/plugins/firewall/vpp/verify.go` - Explicitly rejects unsupported matches and actions when the VPP data plane is selected.
-- [ ] `vendor/github.com/google/nftables/expr/tproxy.go` - Provides `expr.TProxy` (`Family`, `TableFamily`, `RegAddr`, `RegPort`).
-- [ ] `vendor/github.com/google/nftables/expr/socket.go` - Provides `expr.Socket` (`Key`, `Register`) with `SocketKeyTransparent`.
-- [ ] `deploy/kernel/runtime/kernel.config` - Appliance Linux kernel configuration; currently enables `CONFIG_NF_TABLES`, `CONFIG_NFT_FIB_IPV4`, `CONFIG_NFT_FIB_IPV6`, `CONFIG_NETFILTER_XT_TARGET_TCPMSS`, etc., but lacks all `TPROXY` and `SOCKET` netfilter options.
+- `internal/component/firewall/yang/ze-firewall-conf.yang` defines `grouping when-block` (`container when`) and `container then`. Neither `socket-transparent` nor `tproxy` exists. `mark-set` is a container (`mark-set { value 0x1; }`). `dnat`/`snat` use `leaf to { type nat-spec; }` and `redirect` uses `leaf to { type zt:port; }`.
+- `parseThenBlockForTable` appends `SetMark` before terminal/NAT actions, and `lowerTermForNFProto` emits actions in raw slice order.
+- `vendor/github.com/google/nftables/expr/tproxy.go` (`marshalData`) emits 4-byte big-endian `NFTA_TPROXY_FAMILY` and unconditionally marshals `NFTA_TPROXY_REG_PORT` even when `RegPort == 0`, while `unmarshal` decodes `NFTA_TPROXY_FAMILY` with `ad.Uint8()` (failing on a 4-byte attribute; `NFTA_TPROXY_REG_PORT` and `NFTA_TPROXY_REG_ADDR` already use `ad.Uint32()`).
+- `internal/component/ike/dataplane/espform_firewall_linux.go` classifies `*expr.Socket` as harmless (`espFormHarmless`) and `*expr.TProxy` + `SetMark` as unsafe; `espFormExcludesESP` inspects only the first two expressions (`exprs[0..1]`).
+- `internal/plugins/firewall/nft/kernelcap_linux.go` enrols `firewall-nftables` (`CONFIG_NF_TABLES`) and `firewall-flowtable` (`CONFIG_NFT_FLOW_OFFLOAD`); `TestFirewallKernelCapabilitiesAreEnrolled` asserts the exact enrolled set; `TestEnrolledKernelSymbolsAreInRuntimeRequire` asserts every enrolled symbol is in `deploy/kernel/runtime/runtime.require`.
 
-**Behavior to preserve:**
-- All existing firewall matches, actions, NAT/filter/route chains, counter formatting, `show firewall ruleset`, and VPP refusal messages remain unchanged.
-- Existing `mark-set` and `accept` lowering order for terms without `tproxy` remains identical.
+**Behavior to preserve:** All existing firewall matches, actions, NAT placement checks, dynamic-group lowering, VPP refusals, and IPsec ESP fast-path detection.
 
-**Behavior to change:**
-- Add `socket-transparent` match under `firewall table <t> chain <c> term <n> match`.
-- Add `tproxy` action container under `firewall table <t> chain <c> term <n> then`.
-- Enable kernel TPROXY and socket match support in the appliance kernel config and add runtime capability probes + doctor codes.
+**Behavior to change:** Add `MatchSocketTransparent` and `TProxy` end-to-end with kernel validation, canonical action ordering (`Counter`/`Log`/`Limit` -> `TProxy` -> `SetMark` -> terminal verdict), ESP-safe expression ordering (`meta l4proto` before `nfprotoGuard`), `TermFamilyConstraint` narrowing, CLI/trace/web formatting, `kernelcap` enrolment, and appliance kernel pinning.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Firewall abstract model and config parser | `internal/component/firewall/model.go`, `internal/component/firewall/config.go` (`Match`, `Action`, `ParseTables`) | Parses YANG `match` and `then` blocks into typed `Match` and `Action` slices | Extends: adds `MatchSocketTransparent` and `ActionTProxy` to the same model and parser |
-| Firewall semantic validator | `internal/component/firewall/validate.go` (`ValidateTable`, `validateMatch`, `validateAction`) | Rejects invalid hook/family/chain-type/protocol combinations before backend apply | Extends: adds prerouting/filter/L4/family checks for `MatchSocketTransparent` and `ActionTProxy` |
-| Linux nftables expression lowering | `internal/plugins/firewall/nft/lower_linux.go` (`lowerRule`, `lowerMatch`, `lowerAction`) | Lowers abstract matches and actions into `[]expr.Any` using vendored `google/nftables` | Extends: lowers `MatchSocketTransparent` via `expr.Socket` and `ActionTProxy` via `expr.TProxy` |
-| Firewall kernel capability probing | `internal/plugins/firewall/nft/kernelcap_linux.go` | Probes kernel netfilter expression support and reports doctor diagnostics when missing | Extends: adds probes and doctor codes for `nft_socket` and `nft_tproxy` |
-| VPP firewall verifier | `internal/plugins/firewall/vpp/verify.go` | Refuses Linux-only firewall features when VPP is the active data plane | Extends: refuses `MatchSocketTransparent` and `ActionTProxy` on VPP with operator fixes |
-| Appliance kernel config | `deploy/kernel/runtime/kernel.config` | Pins built-in Linux kernel options for Ze appliance images | Extends: enables `CONFIG_NF_TPROXY_IPV4`, `CONFIG_NF_TPROXY_IPV6`, `CONFIG_NFT_TPROXY`, `CONFIG_NF_SOCKET_IPV4`, `CONFIG_NF_SOCKET_IPV6`, `CONFIG_NFT_SOCKET` |
+| Firewall abstract model & switches | `internal/component/firewall` (`model.go`, `config.go`, `validate.go`, `policy_group.go`, `explain.go`, `cmd/show.go`) + `internal/component/web/page_firewall.go` | Typed `Match` and `Action` interfaces parsed from `when`/`then` blocks, validated, traced, and rendered | Extends: adds `MatchSocketTransparent` and `TProxy` to every exhaustive switch and `TermFamilyConstraint` |
+| Kernel nftables lowering | `internal/plugins/firewall/nft/lower_linux.go` (`lowerTermForNFProto`, `lowerMatch`, `lowerAction`) | Lowers `Term` to `[]expr.Any` per NF proto (splitting `family inet` into v4+v6 rules when family-specific expressions appear) | Extends: lowers `MatchSocketTransparent` and `TProxy`, enforces canonical `TProxy`-before-`SetMark` order, places `l4proto` guard first |
+| Unified VPP refusal | `ze:backend "kernel"` + `internal/plugins/firewall/vpp/verify.go` | Refuses kernel-only firewall nodes uniformly across commit/reload/validate/doctor and defense-in-depth `vpp.Verify` | Extends: tags `socket-transparent` and `tproxy` with `ze:backend "kernel"` and rejects both in `vpp.Verify` |
+| Kernel capability enrolment & appliance pinning | `internal/plugins/firewall/nft` (`kernelcap_linux.go`, `register_doctor_codes.go`), `deploy/kernel/runtime` (`kernel.config`, `kernel.require`, `runtime.require`) | Probes host kernel support, raises `CodeAbsent`/`CodeUnknown` doctor codes, and pins `=y` in appliance kernel builds | Extends: enrols `firewall-tproxy` (`CONFIG_NFT_TPROXY`) and `firewall-socket` (`CONFIG_NFT_SOCKET`) with dual doctor codes and pins all 6 symbols |
+| Vendor patch mechanism | `internal/le/vendorpatch/` | Reproducible patches applied over `vendor/` packages | Extends: fixes `expr.TProxy.unmarshal` `NFTA_TPROXY_FAMILY` `Uint8()`->`Uint32()` bug (and `marshalData` `RegPort == 0` if optional `to-port` is chosen in C-1) |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | The core knows nothing, and everything registers | `internal/component/firewall` | "Where a package lives follows dependency direction" | agrees | Adds model/YANG/validation in `internal/component/firewall` and lowering only in `internal/plugins/firewall/nft` |
-| `docs/architecture/firewall/README.md` | Component vs. backend-plugin boundary | `internal/component/firewall` | "Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly" | agrees | Exposes semantic `MatchSocketTransparent` and `ActionTProxy` without leaking nftables registers |
-| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/firewall/vpp` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | Keeps `socket-transparent` and `tproxy` free of `ze:backend` and refuses them in `internal/plugins/firewall/vpp/verify.go` |
-| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Rule 1: `ze` owns tables it creates | `internal/plugins/firewall/nft` | "all Ze-managed firewall state commits through netlink batches owned by the firewall plugin" | agrees | Emits `expr.Socket` and `expr.TProxy` inside the existing netlink ruleset batch |
-| `docs/architecture/doctor-and-health-checks.md` | Kernel capabilities: one enrolment, three callers | `internal/plugins/firewall/nft` | "Every runtime kernel dependency registers a doctor check and diagnostic code with a fix" | agrees | Registers `doctor-firewall-tproxy-unsupported` and `doctor-firewall-socket-unsupported` |
+| `ai/doors/system.md` | A plugin can run in another process | Firewall component vs nft/vpp backends and web UI | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC)." | agrees | `MatchSocketTransparent` and `TProxy` live in `internal/component/firewall`; nftables lowering stays in `internal/plugins/firewall/nft` behind `firewall.Backend`. |
+| `docs/architecture/firewall/README.md` | Component vs. backend-plugin boundary | Defines firewall model vs nft/vpp plugin responsibilities | "Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly:" | agrees | Abstract model, parsing, and validation stay in `internal/component/firewall`; netlink expressions stay in `internal/plugins/firewall/nft`. |
+| `docs/architecture/doctor-and-health-checks.md` | Kernel capabilities: one enrolment, three callers | Enrols `CONFIG_NFT_TPROXY` and `CONFIG_NFT_SOCKET` | "The enrolment is `internal/component/kernelcap`. A subsystem registers from its OWN package, and the registration carries five things: the subsystem name, the kernel feature, the configuration that requires it, the two diagnostic codes, and two functions." | agrees | `internal/plugins/firewall/nft/kernelcap_linux.go` enrols `firewall-tproxy` and `firewall-socket`, each with `CodeAbsent` + `CodeUnknown` in `register_doctor_codes.go`. |
+| `standards/rfc/short/rfc4787.md` | Compliance Checklist | Derived governing standard for `internal/plugins/firewall/nft` | "[RFC4787-4.3-2] [MUST] REQ-6: The NAT mapping Refresh Direction MUST have a "NAT Outbound refresh behavior" of "True"." | agrees | `lowerSNAT`, `lowerDNAT`, and `lowerMasquerade` are untouched; TPROXY operates on prerouting filter chains without modifying NAT or conntrack UDP translation behavior. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | Vendored `expr.TProxy` netlink marshaling/unmarshaling behavior | "Vendored `google/nftables/expr/tproxy.go` `marshalData` emits 4-byte big-endian `NFTA_TPROXY_FAMILY` and unconditionally emits `NFTA_TPROXY_REG_PORT` even when `RegPort == 0`, while `unmarshal` reads `NFTA_TPROXY_FAMILY` with `ad.Uint8()` (failing on a 4-byte attribute) and `NFTA_TPROXY_REG_PORT`/`NFTA_TPROXY_REG_ADDR` with `ad.Uint32()`." | agrees | Mandatory `to-port` (Choice C-1 A) avoids `RegPort == 0`, and a `vendorpatch` fixes `NFTA_TPROXY_FAMILY` decoding in `unmarshal`. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | Linux `tproxy` and `socket` kernel contract assumptions | "Linux `nf_tables` `tproxy` and `socket` rules require `prerouting` filter chains and TCP/UDP L4 matching for `tproxy`, use `Family: AF_INET`/`AF_INET6` in `inet` tables and `0` (`NFPROTO_UNSPEC`) in `ip`/`ip6` tables, return `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and store 1-byte `1` for `NFT_SOCKET_TRANSPARENT`." | agrees | Marked `unverified` in `Facts`; settled by Wave 1 Linux netns integration test `TestTProxyEndToEndNetNS` against Ze's runtime kernel. |
+| `docs/architecture/core-design.md` | Design decisions | Data-plane compatibility on VPP | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | Both `socket-transparent` and `tproxy` carry `ze:backend "kernel"` so commits on VPP fail cleanly. |
+| `docs/architecture/core-design.md` | Design decisions | Unified data-plane verdict across doors | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Using `ze:backend "kernel"` ensures commit, reload, validate, and start share one verdict. |
+| `docs/architecture/core-design.md` | Design decisions | VPP verifier vs `ze:backend` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | `connection-state` and `mark-set` annotations are untouched; `tproxy` and `socket-transparent` have no VPP equivalent and carry `ze:backend "kernel"` plus explicit `vpp.Verify` refusals. |
+| `docs/architecture/core-design.md` | Design decisions | Data-plane selector naming (`kernel` vs `vpp`) | "Every data-plane selector names the plane it programs, `kernel` or `vpp`:" | agrees | New YANG nodes annotate `ze:backend "kernel"`, never `"nft"`. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP policy changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | No BGP export chain changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps" | agrees | No BGP engine steps changed. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | No export chain folding changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No BGP next-hop changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | No BGP route origination changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Every automatic filter-chain member Ze inserts" | agrees | No filter-chain insertions changed. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Unchanged; firewall stays an essential service under the 2026-11-29 row below. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix." | agrees | Non-essential kernel-only features follow this rule; firewall itself holds boot per the row below. |
+| `docs/architecture/core-design.md` | Design decisions | Essential services hold boot | "The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot:" | agrees | Firewall stays `HoldsBoot: true`; invalid `tproxy`/`socket-transparent` configs or missing kernel capabilities refuse start rather than silently dropping rules. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Each plugin registers its own implied entry in `plugin { mandatory { } }`." | agrees | No plugin mandatory changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running:" | agrees | Superseded by 2026-12-14 row below; no new recovery mode added. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above." | agrees | Keeps existing firewall plugin failure handling unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | No BGP reactor changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "An incomplete BGP peer definition, an undecodable peer family" | agrees | No BGP peer changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "An accepted configuration commit retries every BGP neighbour" | agrees | No BGP retry changes. |
+| `docs/architecture/core-design.md` | Design decisions | Firewall address leaf-list | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Preserved; `tproxy` `to-address` is a single optional local listener IP, not an address match list. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | No MPLS changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | No authz changes. |
+| `docs/architecture/core-design.md` | Design decisions | Derived core decision row | "A BGP prefix-list entry may name an address group (`policy address-group`)" | agrees | No BGP prefix-list changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "we should use/store the hash of the yang we pre-compiled" | agrees | Schema regeneration via `./le yang glue update` preserves hash check. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A fresh download generates the built-in YANG cache on its first build." | agrees | No generated YANG cache committed to git. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The interactive CLI and config editor follow shell key conventions:" | agrees | No interactive keybinding changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Feature owns its YANG nodes | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration." | agrees | `socket-transparent` and `tproxy` are firewall nodes defined in `ze-firewall-conf.yang`. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP BFD" | agrees | No BGP/BFD changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes:" | agrees | No BFD changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A session editor (SSH, attached console) offers adoption when it opens:" | agrees | No session editor changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The adoption offer is by identity (account and origin)." | agrees | No adoption changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Adopting requires the `config set` permission" | agrees | No permission changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Only the sessions of the same user and the same origin are offered" | agrees | No session scoping changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The config editor's session verbs are verb first:" | agrees | No editor verb changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The allow and deny source lists of a service are checked by the service itself" | agrees | No service source-list changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists" | agrees | No WireGuard changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes." | agrees | `TermFamilyConstraint` narrows `@address-group` references cleanly when `TProxy.Address` fixes the IP family. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | Empty-group refusal logic is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "One keyword, `none`, may stand alone in any address list and means nobody:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is accepted" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "a deny, drop or reject rule that names an address group holding `none` is accepted and blocks nobody, as the literal `[ none ]` is:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Every named definition a config references by `@name` lives under `policy`, and the firewall keeps none of its own:" | agrees | Child 1 adds no named definitions inside firewall tables. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "An address group names each source of its members by the form of its entries:" | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A list may name a defined empty group alongside other members." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups." | agrees | `TermFamilyConstraint` preserves family checking for terms carrying `TProxy`. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | No service ACL changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Equal-length matches on both service lists deny access." | agrees | No service ACL changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "A management access change that would lock out the committing session requires a confirmed commit" | agrees | No management lockout logic changed. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec" | agrees | No IPsec expansion changes; `l4proto` guard ordering preserves existing ESP fast path. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | Child 1 adds no group source. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "An address group `url` accepts HTTP and HTTPS without a scheme warning." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "Use the group-level `invert yes` modifier for the complement of membership." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | Unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Derived YANG decision row | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit: refuse `invert yes` on `dynamic` address groups" | agrees | Unchanged. |
+| `docs/architecture/address-group-owner.md` | Design decisions | Derived address-group decision row | "Replace `firewall domain-group` with an address group:" | agrees | Unchanged. |
+| `docs/architecture/address-group-owner.md` | Design decisions | Derived address-group decision row | "Move the bounded change log for sourced address groups" | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "Static policy groups hold values without per-entry expiry." | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | Unchanged. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` limit: restrict each `dynamic` address group to at most one firewall table" | agrees | Keeps Ze's 1:1 kernel table model. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Derived firewall table decision row | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads" | agrees | In-place chain updates continue to work identically for chains containing `TProxy` / `MatchSocketTransparent`. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The pipe wins: a command path names the subject and stops;" | agrees | No new CLI subcommands or positional arguments. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A pipe operation works on the answer of the command before it." | agrees | No pipe changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "When BGP graceful restart is enabled, reserve storage for its restart marker" | agrees | No BGP GR changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list" | agrees | Existing firewall show/trace formats follow shared rendering. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | No BGP CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative" | agrees | No interface CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay:" | agrees | No shell interface changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Each operational subject owns one rich, logically nested data tree." | agrees | No operational tree split. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`\| status` and `\| summary` are standard pipe commands across subjects." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally." | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze." | agrees | No identity-keyed map introduced. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`peer` vs `address` field names across all five `show bgp` peer-row commands:" | agrees | No BGP show changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Uniform route payload shape and pipe lookup: every BGP route row" | agrees | No route payload changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Every command that has `\| limit` keys declares one default selector:" | agrees | No command limit changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "When the one word typed after a command names a view that command registers" | agrees | No command view changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A word left over after a command's declared grammar" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Every command declares, for each of its `\| limit` keys, the type of the key's value" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP address family" | agrees | No BGP command changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | No legacy spelling aliases added. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A command may not register a view (a pipe operation or a pipe alias of that command) whose name is the name of one of that command's child commands" | agrees | No new views registered. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A configured object whose name is the word of a child command" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The one word typed after `show bgp rib` is an IP form and only an IP form" | agrees | No BGP RIB CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`\| limit` is pre-processing: it narrows the command's own data" | agrees | Unchanged. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "The BGP peers are their own subject, `show bgp peer`, singular as every command is:" | agrees | No BGP CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | No BGP CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | No BGP CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes the Junos" | agrees | No BGP CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Derived CLI decision row | "A transition row of `show bgp peer \| history` names the configured peer in `name`" | agrees | No BGP CLI changes. |
+| `docs/architecture/api/commands.md` | Design decisions | Lowercase kebab-case keys | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`)" | agrees | All new YANG leaves (`socket-transparent`, `tproxy`, `to-port`, `to-address`) and doctor/trace fields are lowercase kebab-case. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "Every engine operation names the message it carries or `none` with a reason" | agrees | No new process-protocol operations. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "Engine-to-plugin event delivery never drops events on queue overflow;" | agrees | No event-bus delivery changes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "At boot, a plugin that only an optional dependency edge loads" | agrees | Firewall stays mandatory/essential; no optional edge changes. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Derived process-protocol decision row | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant" | agrees | No ExaBGP grant changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is explicitly configured." | agrees | Only `page_firewall.go` match/action text formatters are extended; no auth changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | No auth changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | No API auth changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | No RBAC changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode" | agrees | No login flow changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | No auth-mode changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | No LG changes. |
+| `docs/architecture/web-interface.md` | Design decisions | Derived web decision row | "The RFC 8522 API follows the same rule as the rest of the looking glass:" | agrees | No LG API changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "The proposed alarm defaults apply together." | agrees | No fleet UI changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "Thomas chose the following rule for Resource high at reconnect." | agrees | No fleet UI changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "When a critical alarm becomes visible again after its cause clears" | agrees | No fleet UI changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "For Force complete on a staged rollout, Thomas chose" | agrees | No fleet UI changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "Thomas chose “Add the device Alarms tab”." | agrees | No fleet UI changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Derived web/fleet decision row | "Do not build the fleet interface in ze by default;" | agrees | No fleet build-tag changes. |
+| `docs/architecture/cli/command-completion.md` | Design decisions | Derived completion decision row | "A keyed `\| limit` key that declares a value check completes its value from that declaration:" | agrees | No completion changes. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | No TLS listener changes. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | No TLS precedence changes. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "A certificate that cannot be presented never stops ze from starting." | agrees | No certificate handling changes. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Derived TLS decision row | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener" | agrees | No LG API changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "When `\| implied` modifies an existing config line" | agrees | No implied-display changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "Everything on the bus is a participant named by its configuration path." | agrees | No bus participant changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "A `send > to` list written on a participant replaces the destinations" | agrees | No bus routing changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "A `receive > from` list limits who may address a participant." | agrees | No bus receive changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "A send and a receive allow-list of message names (`send > allow`, `receive > allow`) exist" | agrees | No bus allow-list changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "What is written on the participant and what is written in the `bus` section compile into one filter" | agrees | No bus compilation changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "The bus does not arbitrate between participants:" | agrees | No bus arbitration changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "One display shows every registered default beside what the operator wrote" | agrees | No bus display changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only" | agrees | No gNMI changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "Route distribution that is not normal BGP distribution is controlled on the bus only" | agrees | No BGP distribution changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "An origin NLRI that carries an explicit `path-information`" | agrees | No ADD-PATH changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "The dissemination role graph is compiled once per input generation" | agrees | No role graph changes. |
+| `docs/architecture/api/architecture.md` | Design decisions | Derived API decision row | "An API config session (REST, gRPC, gNMI) commits its recorded changes" | agrees | No API config session changes. |
+| `docs/features/interfaces.md` | Design decisions | Derived interface decision row | "`ze init` claims every discovered device by default" | agrees | No init changes. |
+| `docs/features/interfaces.md` | Design decisions | Derived interface decision row | "`ze init --confirm` takes only an explicit answer:" | agrees | No init changes. |
+| `docs/features/interfaces.md` | Design decisions | Derived interface decision row | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command" | agrees | No interface RPC changes. |
+| `docs/architecture/le-tooling.md` | Design decisions | Derived `internal/le` decision row | "For Codex CLI, use the in-process adapter and verified reads." | agrees | Only adds a reproducible `vendorpatch` patch file; no hook adapter changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "The short form at the edge of the tree is a screen display only." | agrees | `tproxy` and `socket-transparent` use standard YANG container/leaf syntax compatible with edge folding and canonical save. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "A validation hint whose line is the line that opens a context" | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "A deactivated list entry never shares its key with another entry of the same list." | agrees | Unchanged. |
+| `docs/architecture/config/syntax.md` | Design decisions | Derived config syntax decision row | "`ze config edit -f` refuses a config name the folder's store holds as a stored config" | agrees | Unchanged. |
 
 ## Data Flow (MANDATORY)
 
 ### Entry Point
-- Configuration enters via `firewall table <name> chain <name> term <name> match socket-transparent` and `firewall table <name> chain <name> term <name> then tproxy { to-address <ip>; to-port <port>; }` (final target syntax confirmed in Choices for Thomas).
-- Format at entry: YANG-validated config tree parsed by `internal/component/firewall`.
+Config block under `firewall { table <name> { chain <name> { term <name> { when { socket-transparent; } then { tproxy { to-port <port>; to-address <ip>; } } } } } }`.
 
 ### Transformation Path
-1. YANG compiler and config validator check types, port range (`1..65535`), and IPv4/IPv6 syntax on `socket-transparent` and `tproxy`.
-2. `internal/component/firewall/config.go` builds `MatchSocketTransparent{Value bool}` and `ActionTProxy{Family, Address, Port}` inside `Rule.Matches` and `Rule.Actions`.
-3. `internal/component/firewall/validate.go` enforces preconditions:
-   - `MatchSocketTransparent`: permitted in `family ip`, `family ip6`, and `family inet`; requires a base chain (or jump target reachable from a base chain) at `hook prerouting` or `hook input` with `type filter` (Linux `nft_socket` hook constraint); rejects incompatible families (`arp`, `bridge`, `netdev`).
-   - `ActionTProxy`: permitted in `family ip`, `family ip6`, and `family inet`; requires `hook prerouting` and `type filter` (Linux `nft_tproxy` rejects other hooks/types with `EOPNOTSUPP`); requires `protocol tcp` or `protocol udp` in the same term (Linux `nft_tproxy_validate` / runtime requires L4 TCP/UDP); requires at least one of `to-address` or `to-port`; in `family inet`, requires an explicit address family when `to-address` is omitted (or infers IPv4/IPv6 from `to-address`), and refuses IPv4 address in `family ip6` or IPv6 address in `family ip`.
-   - `ActionTProxy` cannot be combined in the same term with `drop`, `reject`, `dnat`, `snat`, `masquerade`, or `redirect`. It CAN be combined with `mark-set` and `accept` (or `return`/`jump`).
-4. On Linux (`internal/plugins/firewall/nft/lower_linux.go`):
-   - `lowerMatch` for `MatchSocketTransparent`: emits `expr.Socket{Key: expr.SocketKeyTransparent, Register: 1}` followed by `expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}}` (or `0` when false).
-   - `lowerRule` places non-terminating actions in deterministic order: `tproxy` runs BEFORE `mark-set` and BEFORE terminal `accept` (and after counter, matching `counter tproxy ... meta mark set 0x1 accept`). Because kernel `nft_tproxy_eval` returns `NFT_BREAK` when no transparent listening socket matches, placing `tproxy` ahead of `mark-set` ensures packets with no matching local proxy socket do NOT get marked `0x1` or accepted early.
-   - `lowerAction` for `ActionTProxy`: in `family inet`, emits `expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1}` + `expr.Cmp` matching IPv4 or IPv6 when an address family is specified; loads `to-address` (4 or 16 bytes) into register 1 (if set) and `to-port` (2-byte big-endian) into register 2 (if set); emits `expr.TProxy{Family: nfproto, TableFamily: tblFamily, RegAddr: addrReg, RegPort: portReg}`.
-5. On VPP (`internal/plugins/firewall/vpp/verify.go`): refuses any table containing `MatchSocketTransparent` or `ActionTProxy` during Verify, returning an `opererr` error naming the term and stating that VPP does not support Linux TPROXY / socket matching.
-6. On Linux startup / `ze doctor` (`internal/plugins/firewall/nft/kernelcap_linux.go`): probes `nft_socket` and `nft_tproxy` support via a non-destructive netlink test batch or kernel capability probe and reports missing kernel support under registered doctor codes.
+1. **YANG schema (`internal/component/firewall/yang/ze-firewall-conf.yang`):**
+   - In `grouping when-block`: add `leaf socket-transparent { type empty; ze:backend "kernel"; description "Match packets belonging to an existing local transparent socket (IP_TRANSPARENT)."; }`.
+   - In `container then`: add `container tproxy { presence "Transparently redirect packet to local IP_TRANSPARENT socket"; ze:backend "kernel"; leaf to-port { type zt:port; mandatory true; } leaf to-address { type zt:ip-address; } }` (pending Choice C-1 on whether `to-port` is mandatory or optional).
+2. **Model & Parsing (`model.go`, `config.go`, `policy_group.go`):**
+   - Add `MatchSocketTransparent struct{}` (`matchMarker()`) and `TProxy struct { Address netip.Addr; Port uint16 }` (`actionMarker()`).
+   - Parse `socket-transparent` in `parseWhenBlock` and `tproxy` in `parseThenBlockForTable`.
+   - Extend `TermFamilyConstraint` in `policy_group.go` so `TProxy` with an IPv4 `Address` constrains the term to `FamilyIPv4` and IPv6 `Address` constrains to `FamilyIPv6` (narrowing dual-family `@address-group` references cleanly in `family inet`).
+3. **Validation (`validate.go` + `vpp/verify.go`):**
+   - **`MatchSocketTransparent`:** allowed on `ip`, `ip6`, and `inet` tables (refused on `bridge`/`arp`/`netdev`); allowed on `prerouting`, `input`, `forward`, `output`, `postrouting` filter/route chains.
+   - **`TProxy`:**
+     - Allowed only in `ip`, `ip6`, or `inet` tables.
+     - Allowed only on base chains with `hook prerouting` and `type filter` (or regular chains reachable only from `prerouting` filter chains — consistent with NAT placement checks). Refused on `input`, `forward`, `output`, `postrouting`, and on `type nat` chains (Linux `nft_tproxy_validate` rejects non-prerouting hooks and NAT chains).
+     - Requires an explicit `MatchProtocol` matching `tcp` or `udp` (Linux `nft_tproxy_eval` inspects L4 ports; without an explicit TCP/UDP match it silently fails or breaks).
+     - `Address` (when set) must match the table family (`ip` -> v4, `ip6` -> v6; `inet` accepts either and lowers only that family). `Port` must be `1..65535` (when mandatory per C-1).
+     - Cannot combine with `DNAT`, `SNAT`, `Masquerade`, or `Redirect` in the same term.
+   - **`vpp/verify.go`:** Explicitly refuse `MatchSocketTransparent` and `TProxy` with clear errors (defense in depth beside `ze:backend "kernel"`).
+4. **nftables Lowering (`internal/plugins/firewall/nft/lower_linux.go`):**
+   - **`MatchSocketTransparent`:** emits `expr.Socket{Key: expr.SocketKeyTransparent, Register: 1}` followed by `expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}}`.
+   - **`TProxy`:**
+     - For `family inet` with unspecified `Address`: emits TWO rules (one per NFProto: IPv4 with `TableFamily: TableFamilyINet, Family: unix.AF_INET` and IPv6 with `TableFamily: TableFamilyINet, Family: unix.AF_INET6`), each loading `Port` in network byte order (`binary.BigEndian.PutUint16`) into register 2 (`RegPort: 2`, `RegAddr: 0`).
+     - For `family inet` with IPv4 (or IPv6) `Address`: emits ONE rule for that family, loading `Address.AsSlice()` into register 1 (`RegAddr: 1`) and `Port` into register 2 (`RegPort: 2`).
+     - For `family ip` / `family ip6`: emits ONE rule with matching `TableFamily` and `Family: 0` (per Linux `nft_tproxy_init` which requires `NFTA_TPROXY_FAMILY == NFPROTO_UNSPEC` on non-inet tables, and `AF_INET`/`AF_INET6` on `inet` tables — verified against kernel `nft_tproxy_init` in netns test).
+   - **Canonical Action Ordering in `lowerTermForNFProto`:** When a term contains `TProxy`, emit actions in strict order:
+     1. Non-mutating observability/rate actions (`Counter`, `Log`, `Limit`)
+     2. `TProxy` (so `NFT_BREAK` on no listening transparent socket short-circuits the rule BEFORE packet marking)
+     3. `SetMark` / `SetConnMark` / `SetDSCP`
+     4. Terminal verdict (`Accept`, `Drop`, `Jump`, `Goto`, `Return`)
+   - **IPsec ESP Fast-Path Preservation (`espform_firewall_linux.go`):** When lowering a term containing `TProxy`, emit the `meta l4proto == tcp|udp` expression pair as the first two expressions (`exprs[0..1]`) BEFORE `nfprotoGuard` so `espFormExcludesESP` sees L4 protocol exclusion immediately and keeps the IPsec ESP fast path enabled.
+5. **CLI, Trace, Web UI, Vendor Patch, Kernelcap & Appliance Kernel Pins:**
+   - Update `explain.go` (`evalMatch` reports `MatchSocketTransparent` as unevaluated/host-socket-dependent; `evalTermActions` records `tproxy`), `cmd/show.go` (`formatMatch`, `matchTypeName`, `formatAction`), and `internal/component/web/page_firewall.go` (`matchSummary`, `actionSummary`).
+   - Patch `vendor/github.com/google/nftables/expr/tproxy.go` (`unmarshal`) via `internal/le/vendorpatch/` so `NFTA_TPROXY_FAMILY` is decoded with `byte(ad.Uint32())` instead of `ad.Uint8()` (preserving round-trip readback).
+   - Enrol `firewall-tproxy` (`CONFIG_NFT_TPROXY`, codes `doctor-firewall-tproxy-unavailable` + `doctor-firewall-tproxy-unknown`) and `firewall-socket` (`CONFIG_NFT_SOCKET`, codes `doctor-firewall-socket-unavailable` + `doctor-firewall-socket-unknown`) in `internal/plugins/firewall/nft/kernelcap_linux.go` and `register_doctor_codes.go`, updating `TestFirewallKernelCapabilitiesAreEnrolled`.
+   - Add `CONFIG_NFT_TPROXY=y`, `CONFIG_NFT_SOCKET=y`, `CONFIG_NF_TPROXY_IPV4=y`, `CONFIG_NF_TPROXY_IPV6=y`, `CONFIG_NF_SOCKET_IPV4=y`, `CONFIG_NF_SOCKET_IPV6=y` to `deploy/kernel/runtime/kernel.config`, pin all 6 in `deploy/kernel/runtime/kernel.require`, and add `CONFIG_NFT_TPROXY` and `CONFIG_NFT_SOCKET` to `deploy/kernel/runtime/runtime.require`.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config YANG ↔ `internal/component/firewall` | Config tree parsed in `ParseTables` and validated in `ValidateTable` | No |
-| `internal/component/firewall` ↔ `internal/plugins/firewall/nft` | In-process `Table` slice passed to `Backend.ApplyAll` | No |
-| `internal/plugins/firewall/nft` ↔ Linux kernel netfilter | Netlink `NFT_MSG_NEWRULE` batch via `google/nftables` | No |
-| `internal/component/firewall` ↔ `internal/plugins/firewall/vpp` | `Verify` rejects unsupported matches/actions before apply | No |
+| YANG config -> `firewall` component | `ParseFirewallConfig`, `ValidateTables`, `TermFamilyConstraint` | No (unit tests) |
+| `firewall` component -> `nft` / `vpp` backends | `firewall.Backend` / `firewall.Verifier` interfaces | No (unit + netns tests) |
+| `nft` backend -> Linux `nf_tables` | `google/nftables` netlink batch (`expr.Socket`, `expr.TProxy`) | No (Linux netns integration test) |
+| `firewall` component -> `web` / `cmd` / `explain` | Type switches on `firewall.Match` and `firewall.Action` | No (unit tests) |
+| `nft` backend -> `kernelcap` / `doctor` / `appliance` | `kernelcap.MustRegister`, `register_doctor_codes.go`, `runtime.require` | No (unit tests) |
 
 ### Changed-Wire Census
 
-**Search evidence:** Searched `internal/component/firewall/`, `internal/plugins/firewall/`, and `vendor/github.com/google/nftables/expr/` for `TProxy`, `Socket`, `lowerAction`, `lowerMatch`, and `firewall-ruleset` command serialization. Positive controls: `ActionSetMark` in `internal/component/firewall/model.go` and `lowerAction` in `internal/plugins/firewall/nft/lower_linux.go`, plus `show firewall ruleset` rendering in `internal/plugins/firewall/`. No BGP or plugin IPC wire protocol changes; the only wire boundary is Linux netlink nftables expressions (already standardized by the Linux kernel ABI) and the firewall config tree.
+**Search evidence:** Ran `rg -n 'MatchDestinationLocal|firewall\.Redirect' internal/ cmd/` and read `model.go`, `config.go`, `validate.go`, `policy_group.go`, `explain.go`, `cmd/show.go`, `web/page_firewall.go`, `nft/lower_linux.go`, `vpp/verify.go`, `espform_firewall_linux.go`.
 
-| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
-|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| Linux netlink `NFTA_EXPR_DATA` (`tproxy`, `socket`) | writer | `internal/plugins/firewall/nft/lower_linux.go` (`lowerMatch`, `lowerAction`) via `vendor/github.com/google/nftables/expr` (`expr.TProxy`, `expr.Socket`) | `expr.TProxy` and `expr.Socket` exist in vendored v0.3.0; currently unused by Ze | Add new lowering cases; existing expression encodings unchanged |
-| Linux netlink `NFTA_EXPR_DATA` (`tproxy`, `socket`) | reader | Linux kernel `net/netfilter/nft_tproxy.c` and `net/netfilter/nft_socket.c` (outside repo) | Standard Linux netfilter ABI enabled via `CONFIG_NFT_TPROXY` and `CONFIG_NFT_SOCKET` | Preserved; enabled in `deploy/kernel/runtime/kernel.config` |
-| Firewall config tree (`firewall` YANG root) | writer / reader | `internal/component/firewall/yang/ze-firewall-conf.yang`, `internal/component/firewall/config.go` (`ParseTables`) | Existing `match` and `then` containers parse per-leaf into `Match`/`Action` | Additive optional leaves; all existing configs parse identically |
+| Wire | Role (writer / reader) | Carrier | Source evidence | Migration or preservation disposition |
+|------|------------------------|---------|-----------------|---------------------------------------|
+| `when { socket-transparent; }` -> `firewall.MatchSocketTransparent` | writer | `internal/component/firewall/config.go` (`parseWhenBlock`) | `config.go`, `parseWhenBlock` | New match leaf; additive. |
+| `when { socket-transparent; }` -> `firewall.MatchSocketTransparent` | reader | `validate.go`, `explain.go`, `cmd/show.go`, `web/page_firewall.go`, `nft/lower_linux.go`, `vpp/verify.go` | Exhaustive switch census | All 6 consumers updated; VPP refuses via `ze:backend` + `Verify`. |
+| `then { tproxy { to-port; to-address; } }` -> `firewall.TProxy` | writer | `internal/component/firewall/config.go` (`parseThenBlockForTable`) | `config.go`, `parseThenBlockForTable` | New action container; additive. |
+| `then { tproxy { to-port; to-address; } }` -> `firewall.TProxy` | reader | `validate.go`, `policy_group.go` (`TermFamilyConstraint`), `explain.go`, `cmd/show.go`, `web/page_firewall.go`, `nft/lower_linux.go`, `vpp/verify.go` | Exhaustive switch census | All 7 consumers updated; canonical order emits `TProxy` before `SetMark`. |
+| `expr.TProxy` netlink attributes (`NFTA_TPROXY_FAMILY`, `NFTA_TPROXY_REG_PORT`) | writer | `nft/lower_linux.go` + `vendor/github.com/google/nftables/expr/tproxy.go` (`marshalData`) | `tproxy.go`, `marshalData` | Mandatory `to-port` keeps `RegPort != 0`; `vendorpatch` fixes `NFTA_TPROXY_FAMILY` in `unmarshal`. |
+| `expr.TProxy` netlink attributes (`NFTA_TPROXY_FAMILY`, `NFTA_TPROXY_REG_PORT`) | reader | Linux `nf_tables` (`nft_tproxy_init`) + `google/nftables` (`unmarshal`) | `tproxy.go`, `unmarshal` | Verified via netns round-trip readback test. |
+| `kernelcap` enrolments (`firewall-tproxy`, `firewall-socket`) | writer | `internal/plugins/firewall/nft/kernelcap_linux.go` + `register_doctor_codes.go` | `kernelcap_linux_test.go`, `TestFirewallKernelCapabilitiesAreEnrolled` | Dual doctor codes per capability; enrolled test updated. |
+| `kernelcap` enrolments (`firewall-tproxy`, `firewall-socket`) | reader | `internal/component/kernelcap`, `ze doctor`, `internal/appliance` (`TestEnrolledKernelSymbolsAreInRuntimeRequire`) | `deploy/kernel/runtime/runtime.require` | Both symbols added to `kernel.config`, `kernel.require`, and `runtime.require`. |
 
-### Integration Points
-- `internal/component/firewall/model.go` - Add `MatchSocketTransparent` and `ActionTProxy` implementing `Match` and `Action`.
-- `internal/component/firewall/validate.go` - Add semantic validation cases for `MatchSocketTransparent` and `ActionTProxy`, plus mutual-exclusion checks with NAT/drop/reject actions.
-- `internal/plugins/firewall/nft/lower_linux.go` - Add lowering in `lowerMatch`, `lowerAction`, and deterministic action ordering in `lowerRule`.
-- `internal/plugins/firewall/nft/kernelcap_linux.go` - Add kernel probes and doctor codes (`doctor-firewall-tproxy-unsupported`, `doctor-firewall-socket-unsupported`).
-- `internal/plugins/firewall/vpp/verify.go` - Add explicit VPP refusal cases.
-- `deploy/kernel/runtime/kernel.config` - Enable the six kernel options as built-in (`=y`).
-
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | Config -> YANG -> `firewall.Table` model -> `ValidateTable` -> backend (`nft` or `vpp`) |
-| No unintended coupling (components stay isolated) | Yes | `internal/component/firewall` remains backend-agnostic; `google/nftables` stays confined to `internal/plugins/firewall/nft` |
-| No duplicated functionality (extends existing, does not recreate) | Yes | Extends existing `Match`, `Action`, `lowerRule`, `kernelcap`, and VPP verifier |
-| Zero-copy preserved where applicable (refs, not copies) | Yes | Not on the BGP hot path; uses value types (`netip.Addr`, `uint16`) |
-| Registration over hardcoding, outbound | Yes | Uses existing firewall YANG, plugin, and doctor registrations; no new core fields |
-| Registration over hardcoding, inbound | Yes | No core switch or parser learns TPROXY; only firewall's own model/validator/backends handle it |
-
-## Risks & Assumptions
-
-### Assumptions
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Vendored `google/nftables` v0.3.0 `expr.TProxy` marshals `NFTA_TPROXY_REG_PORT` unconditionally even when `RegPort == 0`, so port-omitted (`to-address` only) TPROXY may fail netlink validation unless `expr.TProxy` omits `RegPort` when 0 or Ze requires `to-port` (or checks kernel behavior). | `vendor/github.com/google/nftables/expr/tproxy.go` (`marshalData`) | An address-only `tproxy` rule would fail kernel commit with `EINVAL` | Kernel netns test in `internal/plugins/firewall/nft/` testing address+port, port-only, and address-only TPROXY | unvalidated |
-| A-2 | Linux `nft_tproxy_eval` returns `NFT_BREAK` when no transparent socket matches, so placing `tproxy` before `mark-set` and `accept` in the same nftables rule prevents marking unmatched packets. | Linux `net/netfilter/nft_tproxy.c` semantics (`counter tproxy ip to 127.0.0.1:8443 meta mark set 0x1 accept`) | Packets without a listener would be wrongly marked `0x1` or fail to mark when matched | Netns integration test with and without an `IP_TRANSPARENT` TCP listener | unvalidated |
-| A-3 | Linux `nft_tproxy` in an `inet` table requires `expr.TProxy.Family` to be set to `NFPROTO_IPV4` or `NFPROTO_IPV6` (matching `tproxy ip to ...` / `tproxy ip6 to ...`) and a preceding `meta nfproto` guard. | Linux `nft_tproxy_init` (`table inet tproxy`, `tproxy ip to 127.0.0.1:8443`) | Kernel rejects `inet` TPROXY rule with `EOPNOTSUPP` or `EINVAL` | Netns integration test installing `tproxy` inside `family inet` | unvalidated |
-| A-4 | On Linux, `socket transparent 1` in `inet` prerouting matches IPv4 and IPv6 packets belonging to an already-established `IP_TRANSPARENT` socket when `CONFIG_NFT_SOCKET=y`, `CONFIG_NF_SOCKET_IPV4=y`, and `CONFIG_NF_SOCKET_IPV6=y` are built in. | `vendor/github.com/google/nftables/expr/socket.go` (`SocketKeyTransparent`) | Established transparent flows fail to match and re-enter intercept rules | Netns end-to-end TCP TPROXY test exchanging payload after handshake | unvalidated |
-
-### Risks
-| ID | Risk | Early signal | Mitigation / fallback |
-|----|------|--------------|----------------------|
-| R-1 | Host kernel in CI or developer workstation lacks `nft_tproxy` or `nft_socket` modules | Kernel probe returns `ENOENT`/`EOPNOTSUPP` in netns test | Probe capability at test start (skip only if kernel module genuinely absent on host, while appliance kernel builds `=y`), and surface clear doctor code on target hosts |
-| R-2 | `lowerRule` reorders `mark-set` ahead of `tproxy` (if all non-terminating actions run in arbitrary order) | Packet with no listening transparent socket still gets marked `0x1` | Enforce explicit action ordering in `lowerRule` (`counter` -> `tproxy` -> `mark-set` -> `accept`) and assert expression order in unit test + runtime behavior in netns test |
-| R-3 | Operator configures `tproxy` in `hook input` or `hook forward` or without `protocol tcp`/`udp` | Kernel rejects the entire atomic firewall batch | Catch all hook, chain-type, family, and protocol violations in `ValidateTable` with `opererr` fixes before touching netlink |
-| R-4 | Operator combines `tproxy` with `dnat`/`redirect`/`drop` in one term | Ambiguous or kernel-rejected rule | Reject mutually exclusive action combinations in `ValidateTable` |
-
-## Blast Radius
-
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | Firewall config commit rejected on rulesets using `tproxy` or `socket-transparent`, or mis-ordered actions marking non-proxied packets. Existing firewall tables that do not configure `tproxy` or `socket-transparent` are unaffected. |
-| How is it reverted? | Single commit revert removes the new YANG leaves, model types, lowering cases, and kernel config lines; no migration needed for configs that do not use them. |
-| Who else touches this path? | `internal/plugins/firewall/nft`, `internal/plugins/firewall/vpp`, `internal/component/firewall`, and Children 3 & 4 of `spec-tproxy-intercept-0-umbrella.md`. |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
+## Wiring Test (MANDATORY)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `firewall table <t> chain <c> term <n> match socket-transparent` + `then tproxy` in config | → | `ParseTables` → `ValidateTable` → `nft.lowerRule` → Linux kernel netlink batch | `TestFirewallTProxyAndSocketTransparentConfigToNetlink` |
-| `firewall` config with `tproxy` or `socket-transparent` under `dataplane vpp` | → | `vpp.Verify` | `TestFirewallVPPRefusesTProxyAndSocketTransparent` |
-| `ze doctor` on host missing `nft_tproxy` or `nft_socket` | → | `nft.checkKernelTProxyAndSocket` | `TestFirewallDoctorReportsMissingTProxyAndSocket` |
+| `firewall` config with `socket-transparent` and `tproxy` + `mark-set` | → | `ParseFirewallConfig` -> `ValidateTables` -> `nft.Apply` -> live `IP_TRANSPARENT` socket delivery | `internal/plugins/firewall/nft/tproxy_integration_linux_test.go` + `test/firewall/tproxy-and-socket-match.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Config defines an `inet` prerouting filter chain with a term matching `input-interface eth0`, `protocol tcp`, `socket-transparent true`, and actions `mark-set 0x1`, `accept`. | Config validates, commits to Linux nftables with `expr.Socket{Key: SocketKeyTransparent}` before `mark-set` and `accept`, and `show firewall ruleset` renders the rule. | None — every expression in the lowered rule is deterministic and asserted. |
-| AC-2 | Config defines a term matching `protocol tcp`, `destination-port 443`, with `then tproxy { to-address 127.0.0.1; to-port 8443; }` and `mark-set 0x1` and `accept`. | Config validates and commits to Linux nftables with `meta nfproto ipv4`, anonymous `counter`, `expr.TProxy` (`127.0.0.1:8443`), `meta mark set 0x1`, and `accept` in that exact order. | None — expression order is load-bearing because `nft_tproxy` breaks out when no transparent socket listens. |
-| AC-3 | End-to-end Linux netns test sends a TCP SYN and payload to a non-local remote IP (`203.0.113.10:443`) with a local `IP_TRANSPARENT` listener on `127.0.0.1:8443` and policy routing (`fwmark 0x1 -> local 0.0.0.0/0 dev lo table 100`). | The local listener accepts the connection with the original remote destination preserved, subsequent packets hit the `socket-transparent` rule and receive mark `0x1`, and packets to a port with no transparent listener are NOT marked `0x1`. | None — proves real kernel datapath delivery and non-listener non-marking. |
-| AC-4 | Invalid combinations: `tproxy` in `hook input`, `tproxy` in `type nat`, `tproxy` without `protocol tcp` or `udp`, IPv4 `to-address` in `family ip6`, `tproxy` combined with `dnat` or `drop`, or `socket-transparent` in `family bridge`. | Commit fails at validation with an `opererr` message naming the table, chain, term, constraint violated, and exact fix; live ruleset is untouched. | None — every invalid combination must fail before netlink commit. |
-| AC-5 | VPP data plane configured with any term using `tproxy` or `socket-transparent`. | Verify fails via `internal/plugins/firewall/vpp/verify.go` naming the unsupported feature and telling the operator to use the Linux nftables backend or remove the term. | None — VPP never silently drops TPROXY or socket-transparent terms. |
-| AC-6 | Appliance kernel config `deploy/kernel/runtime/kernel.config` checked for TPROXY and socket options, and `ze doctor` run when kernel lacks `nft_tproxy` or `nft_socket`. | `kernel.config` enables `CONFIG_NF_TPROXY_IPV4=y`, `CONFIG_NF_TPROXY_IPV6=y`, `CONFIG_NFT_TPROXY=y`, `CONFIG_NF_SOCKET_IPV4=y`, `CONFIG_NF_SOCKET_IPV6=y`, `CONFIG_NFT_SOCKET=y`; missing kernel support surfaces `doctor-firewall-tproxy-unsupported` / `doctor-firewall-socket-unsupported` with a fix. | None — kernel config and doctor checks cover both appliance and host Linux deployments. |
+| AC-1 | `family inet` prerouting filter chain with `when { protocol tcp; socket-transparent; } then { mark-set { value 0x1; } accept; }` and `when { protocol tcp; destination-port 80; } then { tproxy { to-port 12345; } mark-set { value 0x1; } accept; }` | Parses, validates, applies cleanly on Linux; `FormatTables`, `show firewall trace`, and web workbench display `socket-transparent` and `tproxy to :12345` | None |
+| AC-2 | Lowered expression order for term with `tproxy` + `mark-set` + `accept` | `meta l4proto` sits as the first two expressions (passing `espFormExcludesESP`); `expr.TProxy` sits BEFORE `expr.Meta{Key: MARK, SourceRegister: true}` so `NFT_BREAK` on missing listener skips marking | None |
+| AC-3 | Live Linux netns test with `IP_TRANSPARENT` TCP+UDP listener on port 12345 + `ip rule fwmark 0x1 lookup 100` + `local` route on `lo` | (a) When listener is bound, transit TCP and UDP packets to a remote IP:80 arrive at the transparent listener with original source/dest addresses intact and packet counter increments; (b) when listener is closed, `tproxy` misses (`NFT_BREAK`), packet is NOT marked, and does not loop | None |
+| AC-4 | Invalid placements: `tproxy` on `input`/`forward`/`output`/`postrouting` hook, on `type nat` chain, without `protocol tcp`/`udp`, combined with `dnat`/`snat`/`masquerade`/`redirect`, or with IPv6 `to-address` in `family ip` table | Refused at verify/commit with clear error naming the constraint | None |
+| AC-5 | `tproxy { to-address 127.0.0.1; to-port 12345; }` with dual-family `@address-group` in `family inet` | `TermFamilyConstraint` narrows the term to IPv4 and lowers cleanly without IPv6 mismatch errors | None |
+| AC-6 | Config containing `tproxy` or `socket-transparent` under VPP backend (`firewall backend vpp` or `interface backend vpp`) | Refused by unified data-plane compatibility gate (`ze:backend "kernel"`) and `vpp.Verify` | None |
+| AC-7 | `kernelcap` + appliance kernel manifests | `firewall-tproxy` and `firewall-socket` pass `TestFirewallKernelCapabilitiesAreEnrolled` and `TestEnrolledKernelSymbolsAreInRuntimeRequire`; all 6 symbols pinned in `kernel.config` and `kernel.require` | None |
 
-## End-to-End User Stories
+## Risks & Assumptions
 
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | Configures a prerouting mangle chain with `socket-transparent true` and `tproxy` rules targeting `127.0.0.1:3128` and `127.0.0.1:8443` and commits | YANG -> `firewall.ParseTables` -> `ValidateTable` -> `nft.ApplyAll` -> kernel nftables | `test/plugin/firewall-tproxy.ci` |
-| 2 | Sends TCP traffic from a client netns through the Ze router toward an external IP (`203.0.113.10:443`) while a transparent proxy listens on `127.0.0.1:8443` | Prerouting `tproxy` -> `mark-set 0x1` -> policy route table 100 local delivery -> `IP_TRANSPARENT` socket -> established packets hit `socket-transparent` | `TestFirewallTProxyEndToEndNetns` |
-| 3 | Runs `ze show firewall ruleset` after commit | Firewall plugin -> backend dump -> formatted ruleset output showing `socket-transparent` and `tproxy` | `test/plugin/firewall-tproxy.ci` |
-
-## 🧪 TDD Test Plan
-
-### Unit Tests
-| Test | Validates | Status |
-|------|-----------|--------|
-| `TestParseAndValidateTProxy` | Parsing and validation of valid IPv4/IPv6/inet `tproxy` rules and rejection of invalid hook, chain type, protocol, family mismatch, empty target, and conflicting actions | |
-| `TestParseAndValidateSocketTransparent` | Parsing and validation of `socket-transparent true/false` and family/hook constraints | |
-| `TestLowerTProxyExpressionOrder` | Verifies `nft.lowerRule` emits `meta nfproto` (for `inet`), `counter`, `expr.TProxy`, `meta mark set`, and `accept` in exact order | |
-| `TestLowerSocketTransparent` | Verifies `nft.lowerMatch` emits `expr.Socket{Key: SocketKeyTransparent}` + `expr.Cmp` | |
-| `TestFirewallVPPRefusesTProxyAndSocketTransparent` | Verifies VPP verifier rejects both features with operator fixes | |
-| `TestFirewallDoctorReportsMissingTProxyAndSocket` | Verifies doctor check findings and registered diagnostic codes | |
-
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| `tproxy to-port` | `1..65535` | `1`, `65535` | `0` | `65536` |
-
-### Functional Tests
-| Test | Location | End-User Scenario | Status |
-|------|----------|-------------------|--------|
-| `firewall-tproxy` | `test/plugin/firewall-tproxy.ci` | Commits `inet` prerouting chain with `socket-transparent` and `tproxy` + `mark-set`, verifies ruleset via `show firewall ruleset`, and verifies validation refusals on invalid hooks/protocols | |
-| `TestFirewallTProxyEndToEndNetns` | `internal/plugins/firewall/nft/tproxy_linux_test.go` | Real Linux network namespace test with `IP_TRANSPARENT` TCP listener proving transparent interception, `socket-transparent` hit on established flow, and non-marking when no listener binds the target port | |
-
-### Interop Tests (Scope: protocol)
-N-A — firewall packet interception is local Linux netfilter datapath behavior, not a network routing protocol wire exchange.
+### Assumptions
+| ID | Assumption | Basis | If wrong | Validated by | Status |
+|----|-----------|-------|----------|--------------|--------|
+| A-1 | Linux `nft_tproxy_init` requires `Family: AF_INET`/`AF_INET6` on `family inet` tables and `Family: 0` (`NFPROTO_UNSPEC`) on `family ip`/`ip6` tables | Linux kernel `net/netfilter/nft_tproxy.c` | Adjust `expr.TProxy.Family` in `lowerTProxy` | Netns integration test applying `ip`, `ip6`, and `inet` tables | unvalidated (proven in Wave 1 netns test) |
+| A-2 | Linux `nft_socket_eval` for `NFT_SOCKET_TRANSPARENT` returns 1-byte `[]byte{1}` | `net/netfilter/nft_socket.c` (`nft_reg_store8`) | Adjust `expr.Cmp.Data` width | Netns integration test matching transparent socket | unvalidated (proven in Wave 1 netns test) |
 
 ## Subsystems changed
-- `internal/component/firewall` - YANG schema (`ze-firewall-conf.yang`), abstract model (`MatchSocketTransparent`, `ActionTProxy`), config parser, and semantic validator
-- `internal/plugins/firewall` - Linux nftables lowering (`nft/`), kernel capability probes and doctor codes (`nft/`), ruleset display, and VPP verifier refusal (`vpp/`)
-- `deploy/kernel` - Appliance runtime kernel config (`runtime/kernel.config`) enabling `CONFIG_NF_TPROXY_*`, `CONFIG_NFT_TPROXY`, `CONFIG_NF_SOCKET_*`, `CONFIG_NFT_SOCKET`
 
-### Integration Checklist
-| Integration Point | Applies? | File / reason |
-|-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/firewall/yang/ze-firewall-conf.yang` adds `socket-transparent` under `match` and `tproxy` container under `then` |
-| YANG validation constraints | Yes | `to-port` uses `zt:port` (`1..65535`), `to-address` uses `zt:ip-address`, `socket-transparent` uses `boolean` |
-| YANG custom validators | No | Native YANG types plus `internal/component/firewall/validate.go` semantic checks cover all cross-leaf hook/family/protocol rules |
-| CLI commands/flags | No | Configured through existing `firewall` config editor hierarchy; displayed by existing `show firewall ruleset` |
-| CLI grammar (keyword before value) | N-A | No new operational CLI command added |
-| Editor autocomplete | Yes | Automatic from YANG schema for `socket-transparent`, `tproxy`, `to-address`, `to-port` |
-| Functional test for new RPC/API | Yes | `test/plugin/firewall-tproxy.ci` covers config commit, display, and refusals |
-| Pipe completeness | N-A | Uses existing `show firewall ruleset` pipe-complete handler |
-| Env var registration | N-A | No `environment/` leaf added |
-| Doctor check for runtime dependencies | Yes | `internal/plugins/firewall/nft/kernelcap_linux.go` probes `nft_tproxy` and `nft_socket` and registers codes via `diagnostic.Register` |
-| Doctor code per problem class | Yes | `doctor-firewall-tproxy-unsupported` and `doctor-firewall-socket-unsupported` (host/runtime capability phase) |
-| Prometheus counters/metrics | No | Existing per-term nftables packet/byte counters already cover TPROXY and socket-transparent terms |
-| BGP family surface (new SAFI / capability / attribute) | N-A | Not a BGP feature |
-
-### Documentation Update Checklist (BLOCKING)
-| # | Question | Applies? | File to update |
-|---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/` firewall maturity record |
-| 2 | Config syntax changed? | Yes | `docs/guide/firewall.md`, `docs/guide/configuration.md` |
-| 3 | CLI command added/changed? | No | No new CLI verb; `show firewall ruleset` output updated in `docs/guide/firewall.md` |
-| 4 | API/RPC added/changed? | No | No new RPC |
-| 5 | Plugin added/changed? | No | Existing `firewall` plugin extended, no new plugin registered |
-| 6 | Has a user guide page? | Yes | `docs/guide/firewall.md` (add Transparent Proxy / TPROXY and `socket-transparent` section) |
-| 7 | Wire format changed? | No | Standard Linux netfilter netlink ABI only |
-| 8 | Plugin SDK/protocol changed? | No | No SDK or IPC change |
-| 9 | RFC behavior implemented, changed, or newly proven? | N-A | Not an RFC protocol feature |
-| 10 | Test infrastructure changed? | No | Uses existing `.ci` and netns test helpers |
-| 11 | Affects daemon comparison? | No | Firewall comparison unaffected |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/firewall/README.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md` |
-| 13 | Route metadata keys added/changed? | N-A | Firewall only |
-| 14 | Prometheus counters added/changed? | No | No new metrics |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No registry entry changed |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Run `./le spec citation anchors`; expected anchors in `docs/architecture/firewall/README.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/guide/firewall.md` |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Update `docs/guide/firewall.md` examples to show `socket-transparent` + `tproxy` + `mark-set` |
+- `internal/component/firewall` - YANG schema, model, parser, validator, `TermFamilyConstraint`, trace/explain, CLI `show` formatting
+- `internal/component/web` - `page_firewall.go` `matchSummary` and `actionSummary`
+- `internal/plugins/firewall/nft` - `MatchSocketTransparent` and `TProxy` lowering, canonical action order, ESP-safe expression order, `kernelcap` enrolment + doctor codes
+- `internal/plugins/firewall/vpp` - explicit refusal in `Verify`
+- `internal/le/vendorpatch` - fix `expr.TProxy.unmarshal` `NFTA_TPROXY_FAMILY` `Uint8()`->`Uint32()` decode bug
+- `deploy/kernel/runtime` - pin `CONFIG_NFT_TPROXY`, `CONFIG_NFT_SOCKET`, `CONFIG_NF_TPROXY_IPV4/6`, `CONFIG_NF_SOCKET_IPV4/6` in `kernel.config`, `kernel.require`, and `runtime.require`
 
 ## Design presentation
 
 ### What changes
 
-Operators can configure transparent-proxy interception natively in Ze's `firewall` hierarchy using `match { socket-transparent true; }` and `then { tproxy { to-address 127.0.0.1; to-port 8443; } mark-set 0x1; accept; }` inside a prerouting filter chain. On Linux, Ze lowers these to native `nft_socket` and `nft_tproxy` netlink expressions in the exact order required so unmatched flows are never marked, and builds the required netfilter options directly into the appliance kernel. On VPP, commit refuses both features cleanly with an operator fix.
+Operators gain two kernel-only firewall primitives for transparent proxy interception:
+
+```
+firewall {
+    table intercept {
+        family inet;
+        chain prerouting {
+            type filter;
+            hook prerouting;
+            priority -150;
+            policy accept;
+
+            term existing {
+                when { protocol tcp; socket-transparent; }
+                then { mark-set { value 0x1; } accept; }
+            }
+            term redirect-to-proxy {
+                when { protocol tcp; destination-port 80; }
+                then { tproxy { to-port 12345; } mark-set { value 0x1; } accept; }
+            }
+        }
+    }
+}
+```
+
+Lowering enforces `meta l4proto` as the first two expressions (keeping IPsec ESP fast-path exclusion intact) and emits `expr.TProxy` before `SetMark` so a missing transparent listener (`NFT_BREAK`) never marks the packet. Both capabilities are enrolled in `kernelcap` and pinned in the appliance kernel manifests.
 
 ### Before and after
 
-1. **Matching established transparent sockets:** Before, Ze had no `socket-transparent` match, making it impossible to short-circuit established TPROXY flows ahead of intercept rules. After, `match { input-interface eth0; protocol tcp; socket-transparent true; } then { mark-set 0x1; accept; }` lowers directly to `iifname "eth0" meta l4proto tcp socket transparent 1 counter meta mark set 0x1 accept`.
-2. **Redirecting to a local transparent proxy:** Before, Ze had only NAT actions (`dnat`, `redirect`) which rewrite packet headers and lose the original destination unless conntrack `SO_ORIGINAL_DST` is used. After, `then { tproxy { to-address 127.0.0.1; to-port 8443; } mark-set 0x1; accept; }` delivers packets unmodified to the `IP_TRANSPARENT` listener while marking only matched packets `0x1`.
-3. **Appliance kernel and diagnostics:** Before, `deploy/kernel/runtime/kernel.config` omitted `CONFIG_NFT_TPROXY` and `CONFIG_NFT_SOCKET`, and `ze doctor` had no probe for them. After, the appliance kernel builds all six options in and `ze doctor` reports missing host kernel support clearly.
+- **Before:** Ze's firewall cannot match existing transparent sockets or hand packets to a local `IP_TRANSPARENT` listener without modifying packet headers (`redirect` performs DNAT and destroys the original destination address).
+- **After:** Operators declare `socket-transparent` and `tproxy` directly in `when`/`then` blocks; Ze validates hook/protocol/family rules at commit, refuses them on VPP, probes kernel support in `ze doctor`, and lowers them atomically.
 
 ### Alternatives set aside
 
-| Alternative | Why set aside |
-|-------------|---------------|
-| Use `redirect` / `dnat` instead of `tproxy` | Rewrites destination IP/port (breaks `IP_TRANSPARENT` proxies that inspect `getsockname` directly without `SO_ORIGINAL_DST`, and requires conntrack state for every flow) |
-| Shell out to `nft -f` in a bespoke intercept plugin | Violates Ze's single-owner netlink firewall architecture (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`) and duplicates firewall validation, counters, and reload transactions |
-| Mark `socket-transparent` and `tproxy` with `ze:backend kernel` in YANG | Departs from `docs/architecture/firewall/fw-6-firewall-vpp.md`, which keeps VPP firewall refusals in `internal/plugins/firewall/vpp/verify.go` |
+- **Overloading `redirect` with a `transparent` flag:** `redirect` is a `type nat` action that rewrites destination IP/port via conntrack, whereas `tproxy` is a `type filter` prerouting action that leaves headers untouched and requires a separate `IP_TRANSPARENT` socket + policy routing. Mixing them would conflate hook/chain/NAT validation rules.
+- **Accepting `tproxy` without `protocol tcp|udp`:** Linux `nft_tproxy_eval` requires TCP or UDP headers; silently lowering without an L4 protocol match would break IPsec ESP fast-path exclusion and produce silent packet drops.
 
 ### Documents departed from
 
@@ -306,123 +375,34 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | YANG syntax for `tproxy` target under `then` | (a) Recommended: `tproxy { to-address 127.0.0.1; to-port 8443; }` matching Ze's existing `dnat { to-address ...; to-port ...; }` naming; (b) single-leaf `tproxy-to 127.0.0.1:8443` | |
-| C-2 | Port-only and address-only `tproxy` support | (a) Recommended: support `to-address` + `to-port` and `to-port`-only (`tproxy ip to :8443`), and test whether vendored `google/nftables` needs a patch if `to-address`-only (`RegPort == 0`) is desired; (b) require `to-port` whenever `tproxy` is set | |
-| C-3 | Explicit `family` leaf inside `tproxy` for port-only `inet` rules | (a) Recommended: infer IPv4/IPv6 from `to-address`, and add optional `family ipv4\|ipv6` leaf required only when `to-address` is omitted inside a `family inet` table; (b) infer from `source-address`/`destination-address` or require `to-address` in `inet` tables | |
+| C-1 | `tproxy` port requirement and `vendorpatch` scope | **(A, recommended)** Require `to-port` mandatory inside `tproxy { to-port <port>; to-address <ip>; }` (matches every real TPROXY listener binding a dedicated proxy port, avoids `RegPort == 0` from vendored `google/nftables/expr/tproxy.go` `marshalData`, and patches only the `NFTA_TPROXY_FAMILY` `ad.Uint8()`->`ad.Uint32()` bug in `unmarshal` via `internal/le/vendorpatch/`); or **(B)** Allow optional `to-port` (preserve original destination port) by patching both `marshalData` (`RegPort != 0` guard) and `unmarshal` (`NFTA_TPROXY_FAMILY`) in `internal/le/vendorpatch/`. | pending |
+
+Unverified Linux kernel fact this design rests on: "Linux `nf_tables` `tproxy` and `socket` rules require `prerouting` filter chains and TCP/UDP L4 matching for `tproxy`, use `Family: AF_INET`/`AF_INET6` in `inet` tables and `0` (`NFPROTO_UNSPEC`) in `ip`/`ip6` tables, return `NFT_BREAK` when no matching `IP_TRANSPARENT` socket exists (skipping trailing expressions such as `meta mark set`), and store 1-byte `1` for `NFT_SOCKET_TRANSPARENT`." — settled by Wave 1 Linux netns integration test `TestTProxyEndToEndNetNS` against Ze's runtime kernel.
+
+## TDD Test Plan
+
+### Unit Tests
+| Test | File | Validates | Status |
+|------|------|-----------|--------|
+| `TestParseAndValidateTProxyAndSocketTransparent` | `internal/component/firewall/tproxy_test.go` | AC-1, AC-4, AC-5 (parse, valid/invalid hooks, NAT conflict, protocol requirement, `TermFamilyConstraint`) | |
+| `TestLowerTProxyAndSocketTransparent` | `internal/plugins/firewall/nft/lower_tproxy_test.go` | AC-2 (expression bytes, `l4proto` first passing `espFormExcludesESP`, `TProxy` emitted before `SetMark`, `inet` v4+v6 split vs address-pinned single rule) | |
+| `TestFormatAndWebTProxyAndSocketTransparent` | `internal/component/firewall/cmd/show_test.go`, `internal/component/web/page_firewall_test.go`, `internal/component/firewall/explain_test.go` | AC-1 (CLI, trace, web formatting) | |
+| `TestVPPVerifyRejectsTProxyAndSocketTransparent` | `internal/plugins/firewall/vpp/verify_test.go` | AC-6 (`vpp.Verify` refusal) | |
+| `TestFirewallKernelCapabilitiesAreEnrolled` + `TestEnrolledKernelSymbolsAreInRuntimeRequire` | `internal/plugins/firewall/nft/kernelcap_linux_test.go`, `internal/appliance/` | AC-7 (enrolment + `runtime.require` parity) | |
+
+### Integration / Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `TestTProxyEndToEndNetNS` | `internal/plugins/firewall/nft/tproxy_integration_linux_test.go` | AC-3 (live `IP_TRANSPARENT` TCP+UDP listener, readback round-trip, `NFT_BREAK` non-marking on closed listener) | |
+| `tproxy-and-socket-match` | `test/firewall/tproxy-and-socket-match.ci` | AC-1, AC-4, AC-6 end-to-end daemon commit/show/refusal proof | |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- add YANG nodes, model structs, stub parser/validator/lowering/VPP/doctor entries, and failing wiring tests
-   - Tests: `TestFirewallTProxyAndSocketTransparentConfigToNetlink`, `TestFirewallVPPRefusesTProxyAndSocketTransparent`, `TestFirewallDoctorReportsMissingTProxyAndSocket`
-   - Verify: wiring tests compile and fail because stubs do not lower or validate yet
-2. **Phase: Model, YANG, and Semantic Validation** -- implement `MatchSocketTransparent` and `ActionTProxy` parsing, full hook/family/protocol/conflict validation, and boundary tests
-   - Tests: `TestParseAndValidateTProxy`, `TestParseAndValidateSocketTransparent`
-   - Verify: unit tests fail then pass; all invalid combinations return `opererr` messages with fixes
-3. **Phase: Linux nftables Lowering, Ordering, and VPP Refusal** -- implement `expr.Socket` and `expr.TProxy` lowering with guaranteed `counter -> tproxy -> mark-set -> accept` order, ruleset rendering, and VPP verifier refusals
-   - Tests: `TestLowerTProxyExpressionOrder`, `TestLowerSocketTransparent`, `TestFirewallVPPRefusesTProxyAndSocketTransparent`
-   - Verify: expression order and VPP refusals pass
-4. **Phase: Kernel Config, Capability Probes, and End-to-End Proofs** -- add the six kernel config options to `deploy/kernel/runtime/kernel.config`, implement `kernelcap` probes and doctor codes, and run real netns TPROXY test and `.ci` functional test
-   - Tests: `TestFirewallDoctorReportsMissingTProxyAndSocket`, `TestFirewallTProxyEndToEndNetns`, `test/plugin/firewall-tproxy.ci`
-   - Verify: real `IP_TRANSPARENT` TCP session intercepts cleanly, established flow hits `socket-transparent`, non-listening port stays unmarked
-
-### Critical Review Checklist
-
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-1..AC-6 has an implementation and test proof |
-| Feature completeness | Every user story reaches Linux nftables from YANG config and renders in `show firewall ruleset` |
-| Correctness | `tproxy` always emits BEFORE `mark-set` and `accept` in `lowerRule`; `inet` table emits `meta nfproto` guard before `expr.TProxy`; `NFTA_TPROXY_REG_PORT` handling matches kernel expectations |
-| Naming | YANG leaves match existing `dnat`/`snat` naming (`to-address`, `to-port`) and kebab-case (`socket-transparent`) |
-| Data flow | Zero netlink/nftables imports inside `internal/component/firewall` |
-| Operator errors and doctor codes | Every validation refusal and VPP refusal is an `opererr` with a fix on the last line; `doctor-firewall-tproxy-unsupported` and `doctor-firewall-socket-unsupported` registered via `diagnostic.Register` |
-
-### Deliverables Checklist
-
-| Deliverable | Verification method |
-|-------------|---------------------|
-| YANG + model + validator for `socket-transparent` and `tproxy` | `./le test unit pkg path ./internal/component/firewall` |
-| Linux nftables lowering + netns TPROXY proof + doctor probes | `./le test unit pkg path ./internal/plugins/firewall/nft` |
-| VPP refusal proof | `./le test unit pkg path ./internal/plugins/firewall/vpp` |
-| Appliance kernel config updated | `grep -E 'CONFIG_(NF|NFT)_(TPROXY|SOCKET)' deploy/kernel/runtime/kernel.config` |
-| Functional test | `./le test plugin firewall-tproxy` |
-
-### Security Review Checklist
-
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | Reject port `0`, invalid IP literals, and cross-family IPv4/IPv6 mismatches before netlink serialization |
-| Misrouted traffic / fail-open marking | Verify `tproxy` precedes `mark-set` so traffic with no bound transparent socket is never marked `0x1` and looped to `lo` |
-| Privilege / backend bypass | Verify VPP refuses `tproxy` and `socket-transparent` rather than silently omitting the rule |
-
-### Failure Routing
-
-| Failure | Route To |
-|---------|----------|
-| Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
-
-## Design Insights
-
-## Owned journal rows
-
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-
-## Key Design Decisions
-
-| Decision | Alternatives Considered | Rationale |
-|----------|------------------------|-----------|
-| Emit `tproxy` ahead of `mark-set` and `accept` in the same nftables rule | Emit `mark-set` before `tproxy` | Kernel `nft_tproxy_eval` breaks rule evaluation when no listening `IP_TRANSPARENT` socket matches; placing `tproxy` first prevents marking traffic that has no local proxy listener |
-| Refuse `tproxy` and `socket-transparent` in `internal/plugins/firewall/vpp/verify.go` | YANG `ze:backend kernel` annotation | Matches Ze's documented VPP firewall contract (`docs/architecture/firewall/fw-6-firewall-vpp.md`) |
-
-## Known Limitations
-
-- Delivery of marked packets to the local socket requires policy routing (`ip rule fwmark 0x1 lookup 100`) and a `local 0.0.0.0/0 dev lo` route in table 100, which are specified in `plan/post-release/features/spec-tproxy-intercept-2-mark-routing-rules-and-local-routes.md`.
-- Full VRF redirection of non-intercepted transit traffic is owned by `plan/post-release/features/spec-vrf-0-umbrella.md`.
+1. **Phase: Vendor patch + YANG + Model + Validation:** Patch `expr.TProxy` via `vendorpatch`; add `socket-transparent` and `tproxy` to `ze-firewall-conf.yang` (regen glue), `model.go`, `config.go`, `validate.go`, `policy_group.go`, `vpp/verify.go`.
+2. **Phase: Lowering + Renderers:** Implement `lowerSocketTransparent`, `lowerTProxy`, canonical action ordering, and ESP-safe `l4proto` placement in `nft/lower_linux.go`; update `explain.go`, `cmd/show.go`, `web/page_firewall.go`.
+3. **Phase: Kernelcap + Appliance Pins + Proofs:** Enrol `firewall-tproxy` and `firewall-socket` with dual doctor codes; pin all 6 symbols in `deploy/kernel/runtime/{kernel.config,kernel.require,runtime.require}`; run unit, Linux netns, and `.ci` tests; update `docs/guide/firewall.md`.
 
 ## Checklist
-
-### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
-
-### Goal Gates (MUST pass)
-- [ ] AC-1..AC-N all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
-
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (N-A: local netfilter datapath feature)
-
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/post-release/features/spec-tproxy-intercept-1-tproxy-and-socket-match.md` only, in the same `./le commit create` script
+- [ ] AC-1..AC-7 all verified
+- [ ] Scoped unit tests, Linux netns integration test, and `.ci` test pass
+- [ ] `docs/guide/firewall.md` updated
