@@ -14,18 +14,19 @@ agent, like a main session, loads all of it.
 
 ## Release scope and spec planning
 
-Read before: deciding first-release scope (BGP and BMP, Experimental and opt-in
-features), claiming or closing specs, checking WIP caps, or running
-child/dependency specs.
+Read before: deciding first-release scope (Complete + Supported/Stub-backed,
+Experimental and opt-in features), claiming or closing specs, checking WIP
+caps, or running child/dependency specs.
 
 - Fleet management is not a first-release feature: there is not the time to
-  bring it to Supported before the release. It ships marked Experimental like
-  every capability other than BGP and BMP, and its open work lives under
-  `plan/post-release/`.
-- The first release supports two protocols, BGP and BMP. Its release work
-  brings their features to the Supported level of the feature-maturity
-  declarations (`docs/features.md`, `./le feature report`). Every other
-  capability ships marked Experimental and is never claimed as supported.
+  bring it to Supported before the release. It ships marked Experimental, and
+  its open work lives under `plan/post-release/`.
+- First-release scope is any feature that is `complete` in scope and reaches
+  `Supported` — or `Stub-backed` where no real third-party peer or external
+  dependency is available to do better — in the feature-maturity declarations
+  (`docs/features.md`, `./le feature report`). It is not restricted to BGP and
+  BMP alone. Any feature that is still `partial` in scope or `Experimental` in
+  level remains marked Experimental and is never claimed as Supported.
 - Release work runs in this order, each step taken as far as the time before
   the release allows: the core (the daemon, configuration, the command and API
   surfaces, plugin infrastructure and lifecycle, the security fixes and the
