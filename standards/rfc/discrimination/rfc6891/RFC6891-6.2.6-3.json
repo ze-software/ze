@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC6891-6.2.6-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/dnsresolver/rfc6891_resolver_test.go::TestRFC6891_OPTIsNeitherForwardedNorCached",
+    "unit-sha": "f005530078c0490b",
+    "claim-sha": "874b28dd65957dcc",
+    "route": "revert",
+    "producer": "internal/plugins/dnsresolver/forward.go::upstreamQuery",
+    "producer-sha": "c9010db406059724",
+    "break": "body of upstreamQuery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC6891-6.2.6-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/dnsresolver/rfc6891_resolver_test.go::TestRFC6891_PassedThroughOPTIsUnchanged",
+    "unit-sha": "eaf2c68528a8c88e",
+    "claim-sha": "072ce2418d97952a",
+    "route": "revert",
+    "producer": "internal/plugins/dnsresolver/passthrough.go::resolver.forwardUnchanged",
+    "producer-sha": "bc547b83ef5234af",
+    "break": "body of resolver.forwardUnchanged replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

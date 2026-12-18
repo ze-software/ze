@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC6891-6.2.6-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/dnsresolver/rfc6891_resolver_test.go::TestRFC6891_OPTIsNeitherForwardedNorCached",
+    "unit-sha": "f005530078c0490b",
+    "claim-sha": "91aef395cf003a70",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/recursive.go::setReplyOPT",
+    "producer-sha": "b5109175325f4698",
+    "break": "body of setReplyOPT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC6891-6.2.6-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/dnsresolver/rfc6891_resolver_test.go::TestRFC6891_PassedThroughOPTIsUnchanged",
+    "unit-sha": "eaf2c68528a8c88e",
+    "claim-sha": "11ca7d074fa6da04",
+    "route": "revert",
+    "producer": "internal/plugins/dnsresolver/passthrough.go::resolver.forwardUnchanged",
+    "producer-sha": "bc547b83ef5234af",
+    "break": "body of resolver.forwardUnchanged replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

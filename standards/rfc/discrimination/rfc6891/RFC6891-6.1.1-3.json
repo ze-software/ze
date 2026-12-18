@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC6891-6.1.1-3",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_ReplyCarriesOneRootOPTOrNone",
+    "unit-sha": "d338aa9823baab62",
+    "claim-sha": "c24d1f093f06184b",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/recursive.go::setReplyOPT",
+    "producer-sha": "b5109175325f4698",
+    "break": "body of setReplyOPT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC6891-6.1.1-3",
+    "polarity": "negative",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_TwoOPTQueryIsNotAnswered",
+    "unit-sha": "5a5a58b988900610",
+    "claim-sha": "a66c6de8539a76dd",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/recursive.go::Recursive",
+    "producer-sha": "ecb1ac6b2725d52d",
+    "break": "body of Recursive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

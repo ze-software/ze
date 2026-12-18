@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC6891-6.1.3-2",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_ReplyStaysWithinTheQuerysVersion",
+    "unit-sha": "889b0d8cc2f46050",
+    "claim-sha": "b4df4df4661a83f8",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/recursive.go::setReplyOPT",
+    "producer-sha": "b5109175325f4698",
+    "break": "body of setReplyOPT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

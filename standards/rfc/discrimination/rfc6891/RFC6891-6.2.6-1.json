@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC6891-6.2.6-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_OfferLastsOneTransaction",
+    "unit-sha": "1b489b11d0dfe951",
+    "claim-sha": "0d42c0624a0edb93",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/handler.go::udpReplyLimit",
+    "producer-sha": "7966d31c013ea892",
+    "break": "body of udpReplyLimit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC6891-6.2.6-1",
+    "polarity": "negative",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_OfferLastsOneTransaction",
+    "unit-sha": "1b489b11d0dfe951",
+    "claim-sha": "25e3005af8b0bb29",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/handler.go::send",
+    "producer-sha": "0749cf8876496bea",
+    "break": "body of send replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

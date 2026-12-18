@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC6891-6.1.2-3",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_UnknownOptionIsIgnored",
+    "unit-sha": "ae9e193c3c855ebe",
+    "claim-sha": "372e353755df0e6c",
+    "route": "revert",
+    "producer": "internal/core/dnsserver/recursive.go::Recursive",
+    "producer-sha": "ecb1ac6b2725d52d",
+    "break": "body of Recursive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]
