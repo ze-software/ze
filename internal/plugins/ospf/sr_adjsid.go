@@ -163,6 +163,7 @@ func (e *engine) srAdjNeighborFull(snap ospfneighbor.Snapshot) {
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
 		linkData = [4]byte(router)
 	}
+	nh = srScopedNextHop(nh, snap.Interface)
 	e.srAdj.ensureAlloc(self, cfg.SRLB)
 	if e.srAdj.neighborFull(snap.Interface, router, linkData, nh, false, [4]byte(router)) {
 		srMetrics.Load().updateFromConfig(e.srAF(), cfg, e.srAdj.inUse())

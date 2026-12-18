@@ -153,8 +153,13 @@ Explicit NULL label is 2 for IPv6 (0 for IPv4). The E-LSA types are registered i
 enabled and MaxAge-purges them when SR is disabled or a SID is withdrawn. Reception
 (`srRemotePrefixSIDsV6`) parses the E-prefix LSAs into a per-prefix Prefix-SID map
 that the shared post-SPF install driver (`sr_install.go`) turns into `mpls-fib`
-push/swap entries toward the SPF next-hop. An ABR re-advertises a learned
+swap/pop entries toward the SPF next-hop; the primary push rides the OSPF route's own
+labels. An OSPFv3 next hop is the neighbor's link-local, so each swap, pop and Adj-SID
+pop names its outgoing interface as the zone of the next-hop address
+(`srScopedNextHop`): an `mpls-fib` entry has no interface field, and the label writer
+refuses a link-local next hop with no zone. An ABR re-advertises a learned
 intra-area Prefix-SID into the other areas with NP set and E clear (RFC 8666 §8.2).
 Inter-area propagation, malformed carriage, and the index-to-label math are
 bound-checked and never panic (RFC 8666 §11).
+<!-- source: internal/plugins/ospf/sr_fib.go -- srScopedNextHop -->
 <!-- source: internal/plugins/ospf/sr_origination_v6.go, sr_reception_v6.go, sr_interarea_v6.go; internal/plugins/ospf/v3/packet/lsa_extended.go; internal/plugins/ospf/sr/codec_v6.go -->

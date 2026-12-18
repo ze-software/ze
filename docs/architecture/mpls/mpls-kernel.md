@@ -103,6 +103,16 @@ checks kernel ownership before replacing or deleting an installed label.
 <!-- source: internal/plugins/fib/kernel/mplsentry.go -- source-owned label dispatch -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- first installation and owned replacement -->
 
+A swap or pop toward an IPv6 link-local next hop names its outgoing link as the
+zone of `Entry.NextHop`, because the entry has no interface field and the
+address can repeat on every link. The zone is the Ze interface name, or an
+ifindex: the kernel writer resolves the name through the interface resolver, as
+it does for an IP route's interface, writes the address without its zone in
+`RTA_VIA` and the link as the route's device, and refuses a link-local next hop
+that carries no zone.
+
+<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- resolveMPLSNextHop, mplsZoneIndex -->
+
 `mplsfib.Apply` waits for the data plane's writer to accept the batch
 synchronously. Publishing a batch without an accepting writer is an error, as
 is a rejected kernel or VPP operation. Callers must not advertise forwarding

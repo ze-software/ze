@@ -446,7 +446,7 @@ func (e *engine) srRoutes() []srRoute {
 		hops := make([]srNextHop, 0, len(r.NextHops))
 		for _, nh := range r.NextHops {
 			if nh.Addr.IsValid() {
-				hops = append(hops, srNextHop{Addr: nh.Addr, Router: nh.Router})
+				hops = append(hops, srNextHop{Addr: srScopedNextHop(nh.Addr, nh.Interface), Router: nh.Router})
 			}
 		}
 		if len(hops) == 0 {

@@ -232,6 +232,11 @@ func init() {
 		YANG:         fibyang.ZeFibConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"rib", "sysctl"},
+		// StartAfter, never a load: the stale sweep listens for bgp-rib's
+		// selection-deferred and selection-complete so it keeps preserved routes
+		// until BGP has selected (waitAndSweepStale). With no BGP process neither
+		// event arrives and the configured sweep delay alone runs the sweep.
+		StartAfter: []string{"bgp-rib"},
 		// This plugin is the writer for the kernel data plane, the name
 		// `interface { backend }` gives the Linux kernel. A route producer
 		// that declares NeedsDataPlane is answered with this plugin when the

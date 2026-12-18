@@ -20,6 +20,7 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
@@ -193,6 +194,31 @@ func (n *netlinkBackend) listZeMPLSSwaps() ([]uint32, error) {
 	return labels, nil
 }
 
+// mplsZoneIndex returns the kernel ifindex of the link a next hop's zone names.
+//
+// A numeric zone is an ifindex already. A name is the Ze interface name a label source
+// was configured with, as it is for the interface of an IP route (buildRichRoute), so it
+// goes through the interface resolver, which applies the os-name and mac/match selectors.
+// With no interface backend loaded there is no selector to apply: the name is the kernel
+// device's own, and the backend's netlink handle answers it.
+func (n *netlinkBackend) mplsZoneIndex(zone string) (int, error) {
+	if index, parseErr := strconv.Atoi(zone); parseErr == nil {
+		link, err := n.handle.LinkByIndex(index)
+		if err != nil {
+			return 0, err
+		}
+		return link.Attrs().Index, nil
+	}
+	if iface.GetBackend() != nil {
+		return iface.ResolveIndex(zone)
+	}
+	link, err := n.handle.LinkByName(zone)
+	if err != nil {
+		return 0, err
+	}
+	return link.Attrs().Index, nil
+}
+
 // resolveMPLSNextHop returns the directly connected neighbor's device. A link-local
 // address MUST retain its zone at this boundary: RTA_VIA carries only address
 // bytes, so the zone becomes the route's output interface instead.
@@ -200,17 +226,11 @@ func (n *netlinkBackend) resolveMPLSNextHop(nextHop netip.Addr) (int, error) {
 	nextHop = nextHop.Unmap()
 	var options netlink.RouteGetOptions
 	if zone := nextHop.Zone(); zone != "" {
-		var link netlink.Link
-		var err error
-		if index, parseErr := strconv.Atoi(zone); parseErr == nil {
-			link, err = n.handle.LinkByIndex(index)
-		} else {
-			link, err = n.handle.LinkByName(zone)
-		}
+		index, err := n.mplsZoneIndex(zone)
 		if err != nil {
 			return 0, fmt.Errorf("next-hop zone %s: %w", zone, err)
 		}
-		options.OifIndex = link.Attrs().Index
+		options.OifIndex = index
 	} else if nextHop.Is6() && nextHop.IsLinkLocalUnicast() {
 		return 0, errors.New("mpls: link-local next hop requires an interface zone")
 	}

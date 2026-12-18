@@ -133,7 +133,8 @@ and it does not subscribe to `bgp-rib/best-change`.
 | Description | Programs OS routes from system RIB via netlink/route socket |
 | ConfigRoots | `fib.kernel` |
 | WantsConfig | `fib.kernel` |
-| Dependencies | `rib` |
+| Dependencies | `rib`, `sysctl` |
+| Start after | `bgp-rib`, when it is loaded (never pulled in) |
 | Commands | `show fib kernel` |
 | Transaction | Verify (accept), Apply (no-op journal, reacts to bus events), Rollback (no-op) |
 | VerifyBudget | 1s |
@@ -146,7 +147,13 @@ and it does not subscribe to `bgp-rib/best-change`.
 | `fib/external-change` | External kernel route modification detected |
 | `system-rib/replay-request` | Requests rib replay on startup |
 
-**Bus subscribes:** `system-rib/best-change` (programs OS routes from system best).
+**Bus subscribes:** `system-rib/best-change` (programs OS routes from system best),
+and `bgp-rib/selection-deferred` and `bgp-rib/selection-complete`, which hold the
+sweep of routes left by a previous run until BGP has selected its routes (RFC
+4724 Section 4.1). Without BGP neither event arrives and `sweep-delay` alone
+times the sweep.
+<!-- source: internal/plugins/fib/kernel/register.go -- init -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
 
 ---
 

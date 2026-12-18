@@ -87,3 +87,15 @@ func TestFIBKernelSendsDeclareLabelReplay(t *testing.T) {
 	require.NotNil(t, reg, "fib-kernel must be registered by init()")
 	assert.Contains(t, reg.Sends, want)
 }
+
+// VALIDATES: fib-kernel declares the order-only edge to bgp-rib, whose selection
+// events hold its stale sweep, and declares no dependency on it.
+// PREVENTS: an undeclared coupling (./le plugin coupling check), and the opposite
+// mistake, a FIB writer that loads the BGP RIB on a router running no BGP.
+func TestFIBKernelStartsAfterTheBGPRIB(t *testing.T) {
+	reg := registry.Lookup(pluginName)
+	require.NotNil(t, reg)
+	assert.Contains(t, reg.StartAfter, "bgp-rib")
+	assert.NotContains(t, reg.Dependencies, "bgp-rib")
+	assert.NotContains(t, reg.OptionalDependencies, "bgp-rib")
+}

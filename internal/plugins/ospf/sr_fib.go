@@ -224,6 +224,22 @@ func (f *srFIB) installTransitPrefixSID(action sr.OutgoingAction, myLabel, outLa
 	f.programSwap(myLabel, label, nh)
 }
 
+// srScopedNextHop returns nh with the outgoing interface as its zone when nh is an IPv6
+// link-local address, and nh unchanged otherwise. An OSPFv3 neighbor is reached at its
+// link-local, the same address can repeat on every link, and an mpls-fib entry has no
+// interface field, so the zone is the only place the link can ride: a label writer refuses
+// a link-local next hop without one. iface is the Ze interface name, which the writer
+// resolves, as it does for the interface of an IP route.
+func srScopedNextHop(nh netip.Addr, iface string) netip.Addr {
+	if !nh.Is6() {
+		return nh
+	}
+	if !nh.IsLinkLocalUnicast() {
+		return nh
+	}
+	return nh.WithZone(iface)
+}
+
 // installAdjSID installs a pop/forward entry for one of this node's Adj-SIDs: the
 // local SRLB label is popped and the packet forwarded to the specific adjacency,
 // bypassing SPF (RFC 8665 §6.1 / RFC 8666 §7.1).
