@@ -62,8 +62,9 @@ const clampedPathNeedsRoot = "its fixture creates named network namespaces and s
 // the guest root namespace declares, through the runner's own parser, what its
 // per-test namespace must give it: conntrack provisioning or a root daemon.
 // PREVENTS: moving the plugin suite into per-test namespaces while the ddos
-// recent-flow tests read an untracked namespace, or the privilege-drop tests
-// start a ze that is already dropped and so never drops.
+// recent-flow tests read an untracked namespace, the privilege-drop tests
+// start a ze that is already dropped and so never drops, or a clamped-path or
+// isolated-netns fixture runs as the test user and cannot create its namespaces.
 func TestThePluginTestsThatNeededTheGuestRootDeclareWhatTheirNamespaceNeeds(t *testing.T) {
 	plugin, found := vmSuiteNamed("plugin")
 	if !found {
