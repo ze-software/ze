@@ -49,10 +49,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 }
 
-var sourcedGroupEventCodes = []string{
-	codeSourcedGroupPending,
-	codeSourcedGroupUnreadable,
-	codeSourcedGroupApplyFailed,
+// sourcedGroupEventCodes are the codes the sourced address-group reader raises
+// on the report bus. Each is written as its declaration, because the
+// doctor-coverage gate reads the code from the EventCode literal.
+var sourcedGroupEventCodes = []diagnostic.EventCode{
+	{Code: codeSourcedGroupPending},
+	{Code: codeSourcedGroupUnreadable},
+	{Code: codeSourcedGroupApplyFailed},
 }
 
 func init() {
@@ -61,9 +64,9 @@ func init() {
 			panic("BUG: firewall: doctor code registration refused: " + err.Error())
 		}
 	}
-	for _, code := range sourcedGroupEventCodes {
-		if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: code}); err != nil {
-			panic("BUG: firewall: event code registration refused (" + code + "): " + err.Error())
+	for _, event := range sourcedGroupEventCodes {
+		if err := diagnostic.RegisterEventCode(event); err != nil {
+			panic("BUG: firewall: event code registration refused (" + event.Code + "): " + err.Error())
 		}
 	}
 }

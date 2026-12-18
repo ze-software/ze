@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- registration; the operator boundary set is derived from it
 //
 // Overview: operatorerror.go -- the boundary set and the return-site statuses
+// Related: wiremethod.go -- the wire methods one registration literal stands for
 //
 // resolve.go is the package index the scan reads and the resolution from a
 // registration's handler expression to the function body it names. It reads
@@ -59,6 +60,7 @@ type packageDir struct {
 	funcs   map[string][]funcRef
 	methods map[string][]funcRef
 	values  map[string]valueRef
+	structs map[string]*ast.StructType
 }
 
 // sourceFile is one parsed file and the import names it binds.
@@ -236,6 +238,7 @@ func (index *packageIndex) add(path string, parsed *ast.File) {
 			funcs:   make(map[string][]funcRef),
 			methods: make(map[string][]funcRef),
 			values:  make(map[string]valueRef),
+			structs: make(map[string]*ast.StructType),
 		}
 		index.dirs[dir] = pkg
 		index.order = append(index.order, dir)
@@ -253,6 +256,12 @@ func (index *packageIndex) add(path string, parsed *ast.File) {
 			pkg.methods[declaration.Name.Name] = append(pkg.methods[declaration.Name.Name], ref)
 		case *ast.GenDecl:
 			for _, spec := range declaration.Specs {
+				if named, isType := spec.(*ast.TypeSpec); isType {
+					if structure, isStruct := named.Type.(*ast.StructType); isStruct {
+						pkg.structs[named.Name.Name] = structure
+					}
+					continue
+				}
 				value, isValue := spec.(*ast.ValueSpec)
 				if !isValue {
 					continue
@@ -448,8 +457,8 @@ func (file *sourceFile) fieldRegistrations(literal *ast.CompositeLit, kind liter
 	if kind == literalRPC {
 		if handler, named := fields["Handler"]; named {
 			if !isNilIdent(handler) {
-				registration := Registration{File: file.path, Line: line, Kind: KindRPC, WireMethod: file.stringValue(fields["WireMethod"])}
-				if registration.WireMethod == "" {
+				registration := Registration{File: file.path, Line: line, Kind: KindRPC, WireMethods: file.wireMethods(fields["WireMethod"])}
+				if len(registration.WireMethods) == 0 {
 					registration.WirePrefix = file.wirePrefix(fields["WireMethod"])
 				}
 				found = append(found, foundRegistration{registration: registration, handlers: []handlerExpr{{file: file, expr: handler, enclosing: enclosing}}})
@@ -688,8 +697,8 @@ func topLevelResults(body *ast.BlockStmt) []ast.Expr {
 }
 
 // stringValue answers a string literal or a constant naming one, and "" for
-// any other expression: a computed wire method, which Registration.WireMethod
-// documents as "".
+// any other expression: a computed wire method, which is no element of
+// Registration.WireMethods.
 func (file *sourceFile) stringValue(expr ast.Expr) string {
 	text := ""
 	switch node := ast.Unparen(expr).(type) {

@@ -37,6 +37,27 @@ func stopWatcherRunning() bool {
 	}
 }
 
+// stopWatcherBound is how long a released stop watcher has to end. Its channel
+// is closed before runYANGConfig returns, so the goroutine ends within a
+// scheduling round; 5s is room for a loaded host.
+const stopWatcherBound = 5 * time.Second
+
+// stopWatcherEnded reports whether no goroutine is in stopSignals.run, asking
+// again until stopWatcherBound has passed. A watcher nobody released is still
+// there at the bound, and the answer is then false.
+func stopWatcherEnded() bool {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	bound := time.Now().Add(stopWatcherBound)
+	for stopWatcherRunning() {
+		if time.Now().After(bound) {
+			return false
+		}
+		<-tick.C
+	}
+	return true
+}
+
 // awaitSignal waits for one signal on sink until deadline.
 func awaitSignal(t *testing.T, sink <-chan os.Signal, deadline time.Time, what string) {
 	t.Helper()
@@ -56,7 +77,9 @@ func awaitSignal(t *testing.T, sink <-chan os.Signal, deadline time.Time, what s
 func TestStopReleasesForceSignalsOnReturn(t *testing.T) {
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
-	require.False(t, stopWatcherRunning(), "a stop watcher from an earlier run is still running")
+	// An earlier test's runYANGConfig closed its watcher's channel as it
+	// returned, and that goroutine may not have been scheduled since.
+	require.True(t, stopWatcherEnded(), "a stop watcher from an earlier run is still running")
 
 	forced := make(chan struct{}, 4)
 	originalForceExit := stopForceExit
@@ -130,13 +153,7 @@ func TestStopReleasesForceSignalsOnReturn(t *testing.T) {
 		t.Fatal("runYANGConfig did not return after SIGTERM")
 	}
 
-	// The watcher's channel is closed before runYANGConfig returns, so the
-	// goroutine ends within a scheduling round; 5s is room for a loaded host.
-	watcherBound := time.Now().Add(5 * time.Second)
-	for stopWatcherRunning() && time.Now().Before(watcherBound) {
-		<-tick.C
-	}
-	if stopWatcherRunning() {
+	if !stopWatcherEnded() {
 		t.Error("stopSignals.run is still running after runYANGConfig returned")
 	}
 

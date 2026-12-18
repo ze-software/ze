@@ -17,7 +17,8 @@ import (
 // install against the same selector reader OPEN construction calls. Channel
 // barriers establish reader liveness before writing; every observed snapshot
 // must contain the entire old or new generation, including unchanged declarations.
-// The deadline bounds the workers rather than choosing when the race occurs.
+// The writer replaces until a reader has sampled beside it, and the deadline
+// bounds the workers rather than choosing when the race occurs.
 func TestCapabilityTransactionAtomicOPENReplacement(t *testing.T) {
 	const owners = 64
 	const replacements = 256
@@ -104,10 +105,19 @@ func TestCapabilityTransactionAtomicOPENReplacement(t *testing.T) {
 	}
 	active.Store(true)
 	close(start)
+	// The writer makes at least replacements installs, then goes on until a
+	// reader has sampled while it is active, because the scheduler decides
+	// when a reader runs. A reader that failed ends the wait at once, and ctx
+	// ends it when no reader ever samples, which the check below refuses.
 	var replaceErr error
-	for i := range replacements {
+	for i := 0; i < replacements || concurrentReads.Load() == 0; i++ {
+		if i >= replacements && len(failures) > 0 {
+			break
+		}
 		if ctx.Err() != nil {
-			replaceErr = ctx.Err()
+			if i < replacements {
+				replaceErr = ctx.Err()
+			}
 			break
 		}
 		bridge := configTxBridge{server: s, capabilities: capabilityStage{

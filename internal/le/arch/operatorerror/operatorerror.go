@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- registration; the operator boundary set is derived from it
 //
 // Detail: resolve.go -- the package index and the handler each registration names
+// Detail: wiremethod.go -- the wire methods one registration literal stands for
 // Detail: report.go -- what check and report answer
 // Detail: response.go -- the error answers a handler builds
 //
@@ -209,12 +210,14 @@ type Registration struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Kind Kind   `json:"kind"`
-	// WireMethod is the RPC's wire method where the registration spells it as
-	// a string literal or a constant, and "" where it does not.
-	WireMethod string `json:"wire-method,omitempty"`
+	// WireMethods are the wire methods of the RPCs this one literal registers:
+	// the one it spells as a string literal or a constant, one per element of
+	// the list whose loop it sits in, or one per call of the function it sits
+	// in (wiremethod.go). A wire method the syntax cannot read is absent.
+	WireMethods []string `json:"wire-methods,omitempty"`
 	// WirePrefix is the literal head of a wire method the registration
 	// computes, `"ze-host:show-" + section` in a loop over section names,
-	// and "" where WireMethod is spelled whole or nothing literal leads it.
+	// and "" where WireMethods holds any or nothing literal leads it.
 	WirePrefix string `json:"wire-prefix,omitempty"`
 	// Handlers are the functions the registration resolved to.
 	Handlers []string `json:"handlers"`

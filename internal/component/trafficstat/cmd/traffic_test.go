@@ -90,10 +90,12 @@ func operatorRefusal(t *testing.T, err error) *opererr.Error {
 
 // VALIDATES: a word typed after show/monitor traffic stat is judged by the
 // dispatcher from this package's declarations: one word is the interface
-// (`| limit name <word>`), the retired `name` and `name <interface>` keep
-// their pipe fix, and two words are refused.
+// (`| limit name <word>`), the word `name` included, because no spelling is
+// special; two words, `name <interface>` included, get the ordinary
+// leftover-word refusal (leftoverRefusal in internal/component/command), whose
+// fix is the `| limit name` usage with the example of the name kind.
 // PREVENTS: a handler reading or refusing a positional word itself (AC-9),
-// and `name` taken as an interface name.
+// and two words run as a selector.
 func TestTrafficStatWordJudgedByDispatcher(t *testing.T) {
 	dispatchFixture(t, cmdShowTrafficStat, cmdMonitorTrafficStat)
 
@@ -101,24 +103,37 @@ func TestTrafficStatWordJudgedByDispatcher(t *testing.T) {
 		{"show traffic stat eth0", "show traffic stat | limit name eth0"},
 		{"monitor traffic stat eth0", "monitor traffic stat | limit name eth0"},
 		{"show traffic stat | limit name eth0", "show traffic stat | limit name eth0"},
+		{"show traffic stat name", "show traffic stat | limit name name"},
+		{"monitor traffic stat name", "monitor traffic stat | limit name name"},
 	} {
 		got, err := command.CanonicalLine(tc.input)
 		require.NoError(t, err, tc.input)
 		assert.Equal(t, tc.want, got, tc.input)
 	}
 
-	for _, tc := range []struct{ input, fix string }{
-		{"show traffic stat name", fixShowTrafficStatLimit},
-		{"show traffic stat name eth0", "show traffic stat | limit name eth0"},
-		{"monitor traffic stat name", fixMonitorTrafficStatLimit},
-		{"monitor traffic stat name eth0", "monitor traffic stat | limit name eth0"},
+	for _, tc := range []struct{ input, problem, fix string }{
+		{
+			"show traffic stat name eth0",
+			`"show traffic stat name eth0" holds the words name eth0, which show traffic stat does not take`,
+			"show traffic stat | limit name name1",
+		},
+		{
+			"monitor traffic stat name eth0",
+			`"monitor traffic stat name eth0" holds the words name eth0, which monitor traffic stat does not take`,
+			"monitor traffic stat | limit name name1",
+		},
+		{
+			"show traffic stat eth0 eth1",
+			`"show traffic stat eth0 eth1" holds the words eth0 eth1, which show traffic stat does not take`,
+			"show traffic stat | limit name name1",
+		},
 	} {
 		_, err := command.CanonicalLine(tc.input)
-		assert.Equal(t, tc.fix, operatorRefusal(t, err).Fix(), tc.input)
+		refusal := operatorRefusal(t, err)
+		assert.Equal(t, tc.problem, refusal.Problem(), tc.input)
+		assert.Contains(t, refusal.Why(), "never two or more", tc.input)
+		assert.Equal(t, tc.fix, refusal.Fix(), tc.input)
 	}
-
-	_, err := command.CanonicalLine("show traffic stat eth0 eth1")
-	require.NotNil(t, operatorRefusal(t, err), "two words must be refused")
 }
 
 // VALIDATES: a name the sampled snapshot does not hold is refused, listing the

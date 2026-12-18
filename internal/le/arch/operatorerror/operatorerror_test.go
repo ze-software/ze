@@ -266,7 +266,9 @@ func TestOperatorErrorReadsWireMethodConstants(t *testing.T) {
 	inventory := scanFixture(t)
 	wire := make(map[string]bool)
 	for _, registration := range inventory.Registrations {
-		wire[registration.WireMethod] = true
+		for _, method := range registration.WireMethods {
+			wire[method] = true
+		}
 	}
 	for _, want := range []string{"ze-fixture:plain", "ze-fixture:typed"} {
 		if !wire[want] {

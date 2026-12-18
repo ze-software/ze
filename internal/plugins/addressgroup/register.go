@@ -180,15 +180,15 @@ func registerAddressGroupDoctor() {
 			panic("BUG: address-group: diagnostic code registration failed (" + meta.Code + "): " + err.Error())
 		}
 	}
-	for _, code := range []string{
-		codeAddressGroupUnreadable,
-		codeAddressGroupUnsaved,
-		codeAddressGroupChangeLog,
-		codeAddressGroupFetchFailed,
-		codeAddressGroupOversize,
+	for _, event := range []diagnostic.EventCode{
+		{Code: codeAddressGroupUnreadable},
+		{Code: codeAddressGroupUnsaved},
+		{Code: codeAddressGroupChangeLog},
+		{Code: codeAddressGroupFetchFailed},
+		{Code: codeAddressGroupOversize},
 	} {
-		if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: code}); err != nil {
-			panic("BUG: address-group: event code registration failed (" + code + "): " + err.Error())
+		if err := diagnostic.RegisterEventCode(event); err != nil {
+			panic("BUG: address-group: event code registration failed (" + event.Code + "): " + err.Error())
 		}
 	}
 	check := diagnostic.DoctorCheck{

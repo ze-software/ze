@@ -13,6 +13,7 @@ package archoperatorerror
 
 import (
 	pathpkg "path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,7 +75,7 @@ func TestASTBoundarySetCoversRuntimeRegistry(t *testing.T) {
 }
 
 // readByScan reports whether a runtime builtin RPC is a registration the scan
-// read: one that spells its wire method whole, or one in the registering
+// read: one whose wire methods hold it whole, or one in the registering
 // package whose computed wire method starts with the literal head the scan
 // read (a registration built in a loop over section names). The package is
 // part of the identity, so a prefix another package registers never covers a
@@ -84,7 +85,7 @@ func readByScan(inventory Inventory, wireMethod, registrar string) bool {
 		if registration.Kind != KindRPC {
 			continue
 		}
-		if registration.WireMethod == wireMethod {
+		if slices.Contains(registration.WireMethods, wireMethod) {
 			return true
 		}
 		if registration.WirePrefix == "" {
