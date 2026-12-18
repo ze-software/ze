@@ -1591,7 +1591,10 @@ code position:
    `doctor-bgp-ingress-denial-not-withdrawn`. A non-nil
    `modifiedPayload` REPLACES the original bytes; the reactor builds a fresh
    `WireUpdate` and updates `RawMessage.RawBytes / WireUpdate / AttrsWire`. The
-   modified buffer is heap-allocated (not pool-backed).
+   modified buffer is heap-allocated (not pool-backed). When the replacement
+   does not parse, the message carries the error in `RawMessage.ParseError`
+   with no attributes, and `adoptIngressBody` logs the step that made it at
+   WARN under `doctor-bgp-filter-failing`.
    A filter that keeps per-peer state frees it on the state `down` with
    reason `removed`: the implicit state grant delivers that peer's state to
    the plugin whose member the peer's lists carry, on either transport

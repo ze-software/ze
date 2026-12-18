@@ -554,8 +554,12 @@ func enqueueExplicitWithdrawals(originalBody []byte, sourcePolicyEpoch uint64, f
 }
 
 // adoptIngressBody makes wu, the UPDATE an ingress step left of the received one,
-// the message msg describes. wu takes the identity of the original receipt.
-func adoptIngressBody(msg *bgptypes.RawMessage, wu *wireu.WireUpdate, peerAddr netip.Addr) {
+// the message msg describes. wu takes the identity of the original receipt. step
+// names the ingress step. A wu that does not parse is still published, with the
+// error in msg.ParseError and no attributes, so every receiver can refuse it. The
+// session judged the received UPDATE before the steps ran, so only the log line
+// here tells the operator that a step left a body Ze cannot read.
+func adoptIngressBody(msg *bgptypes.RawMessage, wu *wireu.WireUpdate, peerAddr netip.Addr, step string) {
 	wu.SetMessageID(msg.MessageID)
 	wu.SetSourceReceipt(msg.SourceReceipt)
 	wu.SetSourceOwner(msg.SourceOwner)
@@ -565,7 +569,10 @@ func adoptIngressBody(msg *bgptypes.RawMessage, wu *wireu.WireUpdate, peerAddr n
 	msg.AttrsWire = attrsWire
 	msg.ParseError = parseErr
 	if parseErr != nil {
-		sessionLogger().Debug("modified WireUpdate.Attrs error", "peer", peerAddr, "error", parseErr)
+		sessionLogger().Warn("an import step changed a received UPDATE into one ze cannot read",
+			"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peerAddr.String()),
+			"peer", peerAddr, "step", step, "error", parseErr,
+			"effect", "every plugin receives this UPDATE with the error, and the BGP RIB stores none of its routes")
 	}
 }
 
@@ -1061,7 +1068,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 					wireUpdate = wireu.NewWireUpdate(payload, sourceCtx)
 				}
 				wireUpdate.SetSourceID(sourceID)
-				adoptIngressBody(&msg, wireUpdate, peerAddr)
+				adoptIngressBody(&msg, wireUpdate, peerAddr, step.name)
 			}
 			if len(res.extraPayloads) > 0 {
 				extraAccepted = append(extraAccepted, res.extraPayloads...)
@@ -1114,7 +1121,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				sourceID := wireUpdate.SourceID()
 				wireUpdate = wireu.NewOwnedWireUpdate(keep, wireUpdate.SourceCtxID())
 				wireUpdate.SetSourceID(sourceID)
-				adoptIngressBody(&msg, wireUpdate, peerAddr)
+				adoptIngressBody(&msg, wireUpdate, peerAddr, offLinkNextHopStep)
 			}
 		}
 		accepted := extraAccepted[:0]

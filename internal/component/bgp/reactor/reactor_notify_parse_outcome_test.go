@@ -5,6 +5,8 @@ package reactor
 import (
 	"bytes"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -19,7 +21,8 @@ import (
 // TestNotifyUpdateCarriesCurrentParseOutcome preserves the callback's useful
 // valid result and its exact current-wire parse error. Replacing a malformed
 // body with a valid one must clear the previous error; replacing a valid body
-// with a malformed one must carry the new error rather than the old attributes.
+// with a malformed one must carry the new error rather than the old attributes,
+// and must tell the operator which step made the body.
 func TestNotifyUpdateCarriesCurrentParseOutcome(t *testing.T) {
 	valid := testUpdatePayload()
 	malformed := truncatedAttrPayload()
@@ -28,13 +31,18 @@ func TestNotifyUpdateCarriesCurrentParseOutcome(t *testing.T) {
 		original    []byte
 		replacement []byte
 		wantError   bool
+		wantReport  bool
 	}{
 		{name: "valid original", original: valid},
 		{name: "malformed original", original: malformed, wantError: true},
 		{name: "valid replacement", original: malformed, replacement: valid},
-		{name: "malformed replacement", original: valid, replacement: malformed, wantError: true},
+		{name: "malformed replacement", original: valid, replacement: malformed, wantError: true, wantReport: true},
 	} {
 		t.Run(current.name, func(t *testing.T) {
+			var logs syncBuffer
+			t.Cleanup(swapSessionLogger(func() *slog.Logger {
+				return slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			}))
 			r := New(&Config{ListenAddr: "127.0.0.1:0"})
 			r.orderedIngressSteps = nil
 			filterCalls := 0
@@ -75,6 +83,17 @@ func TestNotifyUpdateCarriesCurrentParseOutcome(t *testing.T) {
 			}
 			if message.WireUpdate == nil {
 				t.Fatal("callback lost its current wire")
+			}
+			// The session reports a body the peer sent malformed, before this
+			// callback. A body a step made unreadable is reported here alone.
+			reported := strings.Contains(logs.String(), "code="+codeDoctorBGPFilterFailing)
+			if reported != current.wantReport {
+				t.Errorf("a step's unreadable body reported at WARN = %v, want %v; log: %s", reported, current.wantReport, logs.String())
+			}
+			if current.wantReport {
+				if !strings.Contains(logs.String(), "step=parse-outcome-replacement") {
+					t.Errorf("the report does not name the step: %s", logs.String())
+				}
 			}
 			attrs, parseErr := message.WireUpdate.Attrs()
 			if current.wantError {
