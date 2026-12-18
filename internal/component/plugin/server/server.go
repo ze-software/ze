@@ -208,6 +208,10 @@ type Server struct {
 	// boot phases read it, and a phase after boot reads it once startupDone
 	// has closed.
 	optionalLeftOut []optionalLeftOut
+	// bootRouting holds, by plugin name, the boot plugins that wait for their
+	// routing activation (routing_activate.go). Only the boot startup goroutine
+	// uses it, and the boot pass empties it.
+	bootRouting map[string]bootRoutingPlugin
 
 	configLoader          ConfigLoader                        // Loads new config tree for ReloadFromDisk
 	fullReload            FullReloadFunc                      // Runs hub-level reload for daemon-reload RPC

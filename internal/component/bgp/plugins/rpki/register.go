@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -21,6 +22,8 @@ func rpkiBusSends() []rpc.MessageSendDecl {
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in disable-validation"},
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in enable-validation"},
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in batch-validate"},
+		// The source-progress projection alone: awaitDeliveredStored reads it.
+		{Message: events.NamespaceCLI + ":" + ribevents.ReplayRoutesCommand},
 		{
 			Message: bgpevents.Namespace + ":" + bgpevents.EventRPKI,
 			Tags: []rpc.MessageTagDecl{{

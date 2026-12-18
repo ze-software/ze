@@ -824,6 +824,11 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		}
 		pm.ClearStoppedForRunning(proc)
 		s.clearOpenPolicyOwedForRunning(proc)
+		// Recorded before the supervisor runs, so a plugin that ends at once is
+		// still judged by the boot's routing activation.
+		if selected.initialBoot {
+			s.recordBootRouting(proc, optionalOnly[proc.Name()])
+		}
 		s.wg.Go(func() {
 			s.superviseProcess(proc)
 		})

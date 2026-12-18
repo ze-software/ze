@@ -17,6 +17,7 @@ import (
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/adj_rib_in"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/rpki_decorator"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -149,21 +150,23 @@ func assertRPKIReloadRoute(t *testing.T, ctx context.Context, adj *rpc.DirectBri
 	}
 	var data struct {
 		Routes []struct {
-			Address    string `json:"address"`
-			Family     string `json:"family"`
-			Prefix     string `json:"prefix"`
-			State      uint8  `json:"validation-state"`
-			Ineligible bool   `json:"ineligible"`
-			Attributes string `json:"attr-hex"`
+			Family string `json:"family"`
+			Prefix string `json:"prefix"`
+			Facts  struct {
+				Address    string `json:"address"`
+				State      uint8  `json:"validation-state"`
+				Ineligible bool   `json:"ineligible"`
+				Attributes string `json:"attr-hex"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	if err := json.Unmarshal(out.Data, &data); err != nil {
 		t.Fatal(err)
 	}
 	for _, route := range data.Routes {
-		if route.Address == key.Peer.String() && route.Family == "ipv4/unicast" && route.Prefix == "192.0.2.0/24" {
-			if route.State != state || route.Ineligible == eligible || route.Attributes != attributes {
-				t.Fatalf("retained route state=%d ineligible=%t attrs=%s", route.State, route.Ineligible, route.Attributes)
+		if route.Facts.Address == key.Peer.String() && route.Family == "ipv4/unicast" && route.Prefix == "192.0.2.0/24" {
+			if route.Facts.State != state || route.Facts.Ineligible == eligible || route.Facts.Attributes != attributes {
+				t.Fatalf("retained route state=%d ineligible=%t attrs=%s", route.Facts.State, route.Facts.Ineligible, route.Facts.Attributes)
 			}
 			if got := ribevents.RouteEligible(key, 10); got != eligible {
 				t.Fatalf("selection eligibility=%t, want %t", got, eligible)
@@ -171,7 +174,7 @@ func assertRPKIReloadRoute(t *testing.T, ctx context.Context, adj *rpc.DirectBri
 			return
 		}
 	}
-	t.Fatal("configuration change discarded the received route")
+	t.Fatalf("configuration change discarded the received route: %s", out.Data)
 }
 
 func startRPKIReloadReceiver(t *testing.T, ctx context.Context) *rpc.DirectBridge {
@@ -188,6 +191,26 @@ func startRPKIReloadReceiver(t *testing.T, ctx context.Context) *rpc.DirectBridg
 	// harness, so the emit reaches nobody: zero deliveries, as an engine with
 	// no subscriber answers it.
 	bridge.SetEmitEvent(func(_, _, _, _, _ string) (int, error) { return 0, nil })
+	// `query-routes` asks bgp-rib which of its rows BGP selected. No bgp-rib
+	// runs in this harness, so the answer is that none is: these tests read
+	// the validation state and the eligibility, never the selection.
+	bridge.SetDispatchCommandArgs(func(_ context.Context, command string, args []string, _ string) (*rpc.DispatchCommandOutput, error) {
+		if command != ribinspect.CommandQuerySelected {
+			return nil, fmt.Errorf("unexpected command from Adj-RIB-In: %s", command)
+		}
+		if len(args) != 1 {
+			return nil, fmt.Errorf("%s carries %d arguments, want its one query", command, len(args))
+		}
+		answer, err := ribinspect.AnswerSelection(args[0], func(ribinspect.SelectionQuery) bool { return false })
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(answer)
+		if err != nil {
+			return nil, err
+		}
+		return &rpc.DispatchCommandOutput{Status: rpc.StatusDone, Data: data}, nil
+	})
 	pluginEnd, engineEnd := net.Pipe()
 	mux := rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd))
 	done := make(chan int, 1)

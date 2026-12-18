@@ -47,9 +47,10 @@ func ReadReplaySourceProgress(ctx context.Context, dispatch ReplayDispatch, dest
 		}
 		status, data, err := dispatch(ctx, ReplayRoutesCommand, destination, "0", ReplaySourceProgressArgument, string(payload))
 		if err != nil {
-			// Both dispatch transports carry this exact unregistered-command
-			// diagnostic. A registered store can separately refuse its args.
-			if strings.Contains(err.Error(), `plugin command "`+ReplayRoutesCommand+`" not registered`) {
+			// Both dispatch transports carry the dispatcher's refusal of a
+			// command no running plugin serves (forwardRefusal in plugin/server
+			// writes it). A registered store can separately refuse its args.
+			if strings.Contains(err.Error(), `the command "`+ReplayRoutesCommand+`" is not available: `) {
 				return false, ErrReplayStoreAbsent
 			}
 			return false, err

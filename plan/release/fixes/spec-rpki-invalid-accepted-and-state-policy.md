@@ -301,6 +301,7 @@ Two entry points, and both must reach the same policy evaluation.
 | AC-18 | A peer states `blackhole-exempt true` and a stated policy rejects Invalid, and a BLACKHOLE route is Invalid on prefix length alone | The route is kept, exactly as it is today |
 | AC-19 | ASPA validation is enabled and a route is ROA-accepted but ASPA Invalid under `aspa { action { invalid reject } }` | The route is excluded, exactly as it is today |
 | AC-20 | The editor completes the value of `rpki { policy <TAB> }` | The defined `rpki-state` object names are offered |
+| AC-21 | A stated policy rejects Invalid, and the Adj-RIB-In stores an Invalid route more than 2 seconds after `bgp-rpki` received its UPDATE, while validation starts, while the policy changes, or while `bgp-rpki` restarts | The route is judged under the policy in force and rejected before the validation timeout, and no other route sees a validation change ("Late route design") |
 
 ## End-to-End User Stories
 
@@ -549,6 +550,45 @@ can observe it. A-7 records the grep that must confirm this before the claim is 
 | A chain reference to `rpki-state` is refused | Accept it and evaluate it synchronously in the chain | An operator who writes it would get a filter that can never see a state after a VRP change. A guard that fails closed with the right spelling in its message costs one validation branch |
 | RFC6811-2-1 is NOT fixed here | Fix the JSON event rail's origin derivation in this spec | The dependency test decides it: this spec's goals hold whether or not that defect exists, and the flip reduces its cost. Its fix changes the plugin event payload to carry AS_PATH segment types and the local AS, which is a protocol contract with its own compatibility surface. It has a journal row at `plan/journal/guard-added-to-one-half-of-a-pair.md` and needs its own spec |
 
+### Late route design (AC-21)
+
+This is an agent's design of 2026-12-18. It is not reviewed and not approved.
+
+**Today.** `awaitDeliveredStored` (`rpki_reload.go`) waits at most 2 seconds for the
+Adj-RIB-In to store every UPDATE that `bgp-rpki` already received. A route stored later is
+in no snapshot. It stays pending until `sweepExpiredPending` (`rib_validation.go`) admits
+it as not validated after the validation timeout, 30 seconds by default. No tracker of
+`bgp-rpki` holds a row for it, so no cache change judges it again. It stays until the peer
+announces it again, its session ends or the policy changes. The reporter logs
+`doctor-rpki-verdict-undelivered`. A restarted `bgp-rpki` starts with an empty `delivered`
+map, so it waits for nothing the old process received, and reports nothing.
+
+**Why `refresh` is not repeated.** `suspendForRevalidation` moves every validated route
+back to pending, so a second refresh withdraws and announces the whole table again.
+
+| Step | Owner | Design |
+|------|-------|--------|
+| 1 | `bgp-adj-rib-in` | `enable-validation pending` answers the snapshot rows of the pending routes alone. It suspends nothing, and it is refused while validation is off. Its word is a leaf of the command's YANG node |
+| 2 | `bgp-rpki` | One long-lived worker beside the validation worker, with the same stop, takes the late sources and the validation generation from the transition. It asks for progress with no lock held. It ends on coverage, on a newer generation, when every late source is down, or at the validation timeout |
+| 3 | `bgp-rpki` | On coverage it takes the validation lock and the dispatch lock, checks the generation again, reads the pending rows and judges those its trackers do not hold at that message ID, so no verdict is published twice |
+| 4 | `bgp-rpki` | After a restart there is no list of late sources, so the worker reads the pending rows at a fixed pace until the validation timeout |
+
+**Open.** A verdict of the replaced policy can wait in the store's `earlyDecisions` for a
+late route. `applyEarlyDecision` then applies it when the route arrives, and the route is
+not pending. The refresh has to drop such a verdict without dropping the generation fence
+that `disableValidationCommand` documents.
+
+**Tests.** The store takes an Invalid route 3 seconds late and the route is rejected
+before the timeout; the other routes see no validation change; the same with a restarted
+`bgp-rpki`; a policy change with a buffered verdict of the old policy; the worker ends
+with the plugin.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `transient-failure-treated-as-fatal.md` | 2026-12-18 | `awaitDeliveredStored`: a route stored over 2 s late is admitted unvalidated, and a restarted `bgp-rpki` waits for nothing (AC-21) |
+
 ## Current test campaign investigation
 
 The November 2026 RFC test campaign adds behavior tests before a production
@@ -622,7 +662,7 @@ NotFound acceptance stated in the configuration.
 
 | Phase | Required observations |
 |-------|-----------------------|
-| Before release | Both real wire routes are retained as NotFound and eligible. The subject and control are selected in `show bgp rib best`, the authoritative `show rib`, its selected view `show rib \| best`, and the system RIB's forwarding output as `show fib dummy` holds it; the connected candidate names the actual namespace device. The VRP cache is still empty. |
+| Before release | Both real wire routes are retained as NotFound and eligible. The subject and control are selected in `show rib bgp \| best`, the authoritative `show rib`, its selected view `show rib \| best`, and the system RIB's forwarding output as `show fib dummy` holds it; the connected candidate names the actual namespace device. The VRP cache is still empty. |
 | Mapping addition | Only the observer's existing mock-release file barrier changes. The fixed covering VRP authorizes the control's origin and makes the subject Invalid, without another source UPDATE. |
 | After release | The subject remains retained as Invalid and ineligible, with exact original nonempty attributes, next-hop and NLRI fields. It leaves BGP best and selected Loc-RIB state. The independently Valid control stays retained, eligible and selected through every queried view, with its original bytes. Failed, null or malformed inspection answers cannot satisfy absence. |
 
@@ -773,7 +813,7 @@ constraints, message ordering, and every MUST/MUST NOT.
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-20 all demonstrated
+- [ ] AC-1..AC-21 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Scoped package and relevant functional/interop tests pass; GitHub CI supplies whole-tree verification after an authorized push. Agents do not run any `./le verify` command or test a copy of the tree

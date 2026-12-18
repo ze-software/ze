@@ -9,6 +9,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -358,9 +359,106 @@ type routingActivateTarget struct {
 	distance int
 }
 
+// bootRoutingPlugin is a plugin that finished a boot phase's handshake and
+// waits for its routing activation. optional is what the phase answered for it
+// (optionalOnlyStartups). Both are kept from that phase because a plugin its
+// supervisor retires leaves the process manager and loses the auto-load reason
+// that answer is read from.
+type bootRoutingPlugin struct {
+	proc     *process.Process
+	optional bool
+}
+
+// recordBootRouting keeps proc for the boot's routing activation when it
+// declared that it waits for one. Only the boot startup goroutine calls it.
+func (s *Server) recordBootRouting(proc *process.Process, optional bool) {
+	reg := proc.Registration()
+	if reg == nil {
+		return
+	}
+	if !reg.DeferRoutingActivate {
+		return
+	}
+	if s.bootRouting == nil {
+		s.bootRouting = make(map[string]bootRoutingPlugin)
+	}
+	s.bootRouting[proc.Name()] = bootRoutingPlugin{proc: proc, optional: optional}
+}
+
+// withRetiredBootRouting answers procs with every recorded boot routing plugin
+// whose name procs does not hold: one that ended, and was retired or is being
+// restarted, before the boot pass read the process manager.
+func (s *Server) withRetiredBootRouting(procs []*process.Process) []*process.Process {
+	held := make(map[string]bool, len(procs))
+	for _, proc := range procs {
+		held[proc.Name()] = true
+	}
+	for name, recorded := range s.bootRouting {
+		if held[name] {
+			continue
+		}
+		procs = append(procs, recorded.proc)
+	}
+	return procs
+}
+
+// judgeEndedAtBoot answers nil when the boot goes on although proc, a routing
+// plugin, ended before its activation, and the refusal of the boot otherwise.
+// cause is the failed send, or nil when proc had already left its slot.
+//
+// What becomes of the plugin decides, never how far its supervisor has come:
+//
+//   - It runs again. Its replacement holds the slot, or its failure policy
+//     restarts it and no stop is recorded. The replacement's admission activates
+//     it, so the boot goes on.
+//   - It stays down and only an optional dependency loaded it. Ze starts without
+//     it, and its stop record reports it under doctor-plugin-stopped.
+//   - It stays down and the configuration requires it. Ze does not start without
+//     it (plan/records/ruling-optional-plugin-boot-failure.md), as it does not
+//     when such a plugin fails its handshake.
+//
+// A plugin that no policy restarts can still be in the middle of a retirement or
+// of an operator's restart, which empties the slot before it settles it. The
+// restart controller is held until either has settled, so it is joined first. A
+// plugin its policy restarts is not waited for: the next protocol owes it no
+// wait. Its restart can then still fail after the boot, as any running plugin's
+// can, and its stop is recorded.
+func (s *Server) judgeEndedAtBoot(ctx context.Context, proc *process.Process, cause error) error {
+	name := proc.Name()
+	pm := s.procManager.Load()
+	if pm == nil {
+		return fmt.Errorf("routing activate %s: no process manager holds the plugin", name)
+	}
+	if pluginFailurePolicy(proc).AllowsRestart() {
+		// refuse-by-default: guards activateRoutingProcesses -- no recorded stop means the restart its policy owes is pending or under way, and its admission activates the replacement
+		if _, down := pm.Stopped(name); !down {
+			return nil
+		}
+	}
+	controller, err := s.restartControllers.wait(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer controller.release()
+	if current := pm.GetProcess(name); current != nil {
+		if current != proc {
+			return nil
+		}
+	}
+	if s.bootRouting[name].optional {
+		return nil
+	}
+	return opererr.Wrap(cause,
+		"routing plugin \""+name+"\" ended before ze could activate its routing",
+		"the configuration requires this plugin and nothing starts it again, so ze does not start without it; the log lines of the plugin say why it ended",
+		"ze doctor")
+}
+
 // activateBootRoutingPlugins collects every running plugin carrying
 // DeferRoutingActivate: true and dispatches SendRoutingActivate in ascending
 // (distance, pluginName) order with the server's configured start-to-start stagger.
+// A plugin of that kind that ended since its handshake is judged in its place in
+// that order (judgeEndedAtBoot).
 func (s *Server) activateBootRoutingPlugins(ctx context.Context) error {
 	pm := s.procManager.Load()
 	if pm == nil {
@@ -370,7 +468,10 @@ func (s *Server) activateBootRoutingPlugins(ctx context.Context) error {
 	if s.reactor != nil {
 		tree = s.reactor.GetConfigTree()
 	}
-	return s.activateRoutingProcesses(ctx, pm.AllProcesses(), tree, s.RoutingStagger())
+	procs := s.withRetiredBootRouting(pm.AllProcesses())
+	err := s.activateRoutingProcesses(ctx, procs, tree, s.RoutingStagger(), true)
+	s.bootRouting = nil
+	return err
 }
 
 // activateRoutingNames dispatches SendRoutingActivate to the named live
@@ -395,7 +496,7 @@ func (s *Server) activateRoutingNames(ctx context.Context, names []string, tree 
 			procs = append(procs, proc)
 		}
 	}
-	return s.activateRoutingProcesses(ctx, procs, tree, stagger)
+	return s.activateRoutingProcesses(ctx, procs, tree, stagger, false)
 }
 
 // activateRoutingProcesses resolves administrative distances for all processes
@@ -409,7 +510,13 @@ func (s *Server) activateRoutingNames(ctx context.Context, names []string, tree 
 // sets routingActivationStarted before it reads the holds, and admission ends
 // its hold before it reads that flag, so the admission of a replacement this
 // pass skipped always finds the flag set.
-func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.Process, tree map[string]any, stagger time.Duration) error {
+//
+// boot is true for the boot pass alone. There a process that ended is judged by
+// what becomes of its plugin (judgeEndedAtBoot), whether its supervisor has
+// already taken it out of its manager slot or has yet to act. A reload holds the
+// transaction lock, so no supervisor can act before the reload has ended: there
+// every failed send refuses the reload.
+func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.Process, tree map[string]any, stagger time.Duration, boot bool) error {
 	deferred := make([]*process.Process, 0, len(procs))
 	for _, proc := range procs {
 		if proc == nil {
@@ -465,20 +572,93 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 				}
 			}
 		}
+		// Judged after the stagger, because the wait is where a plugin can end.
+		if boot {
+			if !s.holdsManagerSlot(target.proc) {
+				if err := s.judgeEndedAtBoot(ctx, target.proc, nil); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		if !target.proc.BeginRoutingActivation() {
 			continue
 		}
 		prevStart = clk.Now()
 		activated = true
-		conn := target.proc.Conn()
-		if conn == nil {
-			return fmt.Errorf("routing activate %s: plugin has no connection", target.proc.Name())
+		err := sendRoutingActivate(ctx, target.proc)
+		if err == nil {
+			continue
 		}
-		if err := conn.SendRoutingActivate(ctx); err != nil {
-			return fmt.Errorf("routing activate %s: %w", target.proc.Name(), err)
+		if !boot {
+			return err
+		}
+		if !endedWithoutAnswer(target.proc, err) {
+			return err
+		}
+		// The supervisor logs the exit and raises it on the report bus
+		// (applyFailurePolicy), so it is not reported a second time here.
+		if err := s.judgeEndedAtBoot(ctx, target.proc, err); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// endedWithoutAnswer reports whether err, the failure of a routing-activate sent
+// to proc, came from the end of the plugin rather than from its refusal. An
+// *rpc.RPCCallError is an answer the plugin wrote, so it is a refusal even when
+// the plugin ended after it.
+//
+// It MUST be asked after the failed send. Before the send, PluginEnded reads the
+// startup connection of an in-process plugin whose bridge is not active yet, and
+// can answer true for a live plugin.
+func endedWithoutAnswer(proc *process.Process, err error) bool {
+	if _, refused := errors.AsType[*rpc.RPCCallError](err); refused {
+		return false
+	}
+	return proc.PluginEnded()
+}
+
+// holdsManagerSlot reports whether proc is still the process its plugin name
+// stands for. A restart empties the slot and then puts the replacement in it, and
+// a retirement empties it and then records the stop.
+func (s *Server) holdsManagerSlot(proc *process.Process) bool {
+	pm := s.procManager.Load()
+	// refuse-by-default: guards activateRoutingProcesses -- a server with no process manager runs no plugin, so proc is not its process
+	if pm == nil {
+		return false
+	}
+	return pm.GetProcess(proc.Name()) == proc
+}
+
+// sendRoutingActivate delivers routing-activate to proc. The caller MUST own
+// the process's one activation (Process.BeginRoutingActivation).
+func sendRoutingActivate(ctx context.Context, proc *process.Process) error {
+	conn := proc.Conn()
+	if conn == nil {
+		return fmt.Errorf("routing activate %s: plugin has no connection", proc.Name())
+	}
+	if err := conn.SendRoutingActivate(ctx); err != nil {
+		return fmt.Errorf("routing activate %s: %w", proc.Name(), err)
+	}
+	return nil
+}
+
+// routingActivateHook answers the activation a config transaction runs for
+// proc, a routing protocol the same reload started. The transaction runs what
+// consumes the protocol's resources once the hook succeeds, so a process that
+// is still held is an error, and one that is already activated is a success.
+func routingActivateHook(proc *process.Process) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if proc.RoutingActivationHeld() {
+			return fmt.Errorf("routing activate %s: plugin has not finished its runtime restoration", proc.Name())
+		}
+		if !proc.BeginRoutingActivation() {
+			return nil
+		}
+		return sendRoutingActivate(ctx, proc)
+	}
 }
 
 func waitRoutingActivateStagger(ctx context.Context, clk clock.Clock, wait time.Duration) error {

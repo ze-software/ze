@@ -369,7 +369,8 @@ func TestSolverPhase5aAnd5bRoutingDistanceOrder(t *testing.T) {
 // VALIDATES: a non-routing operation that consumes what a routing operation
 // produces runs after it, directly or through another non-routing operation,
 // and before the next routing owner; an independent one stays in Phase 5a; a
-// real cycle through a routing operation is refused.
+// real cycle through a routing operation is refused, and so is a consumer of a
+// started protocol that runs before that protocol can activate.
 // PREVENTS: a process that consumes a BGP peer refusing every reload that edits
 // the peer with "routing priority conflicts with dependency"
 // (test/reload/rfc8212-import-rollback.ci).
@@ -481,6 +482,28 @@ func TestSolverPlacesDependentsOfRoutingOperations(t *testing.T) {
 		_, err = TopologicalSortWithPriorities(graph, priorities)
 		require.ErrorIs(t, err, ErrOperationCycle)
 	})
+
+	consumer := func(owner string, target ResourceRef) ConfigOperation {
+		return ConfigOperation{
+			ID: "consumer", Owner: owner, Root: owner, Type: "write-record", Verb: VerbCreate,
+			Target: target, Consumes: []ResourceRef{peerRef("edge")},
+		}
+	}
+	for name, op := range map[string]ConfigOperation{
+		"consumer_that_adds_addressing_is_refused":   consumer(ownerWriter, ResourceRef{Kind: ResourceAddress, Address: "192.0.2.1/24"}),
+		"consumer_of_an_earlier_protocol_is_refused": consumer(testRoutingOwnerStatic, recordRef("static-route")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			graph, err := BuildOperationGraph([]ConfigOperation{
+				op, SectionApplyNode(testRoutingOwnerBGP, []ResourceRef{peerRef("edge")}),
+			}, nil)
+			require.NoError(t, err)
+			_, err = TopologicalSortWithPriorities(graph, priorities)
+			require.ErrorIs(t, err, ErrOperationCycle)
+			require.ErrorContains(t, err, "section-apply-bgp -> consumer")
+		})
+	}
 }
 
 // TestExecutorManagementHookAndRoutingStagger verifies OperationExecutor's

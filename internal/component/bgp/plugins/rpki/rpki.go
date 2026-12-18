@@ -177,6 +177,13 @@ type rPKIPlugin struct {
 	// configured peers. Safe for concurrent use.
 	asTransWarned sync.Map
 
+	// delivered is the newest UPDATE each live source handed this plugin, counted
+	// whether or not validation was active to judge it: awaitDeliveredStored
+	// compares it with what Adj-RIB-In holds. deliveredMu guards it and nests
+	// inside validationMu. The live sources bound it: DOWN removes its own.
+	deliveredMu sync.Mutex
+	delivered   map[rpkiSource]deliveredUpdate
+
 	// Serialize route registration with cache-change callbacks: a notification
 	// must not run between the initial verdict and registration of its route.
 	validationMu sync.Mutex
@@ -458,7 +465,7 @@ func runRPKIPlugin(conn net.Conn) int {
 		next := pending
 		pending = nil
 		if err := rp.replaceConfig(current, next); err != nil {
-			restoreErr := rp.replaceConfig(next, current)
+			restoreErr := rp.restoreConfig(next, current)
 			previous = nil
 			return errors.Join(err, restoreErr)
 		}
@@ -679,16 +686,17 @@ func (rp *rPKIPlugin) handleStructuredEvent(event *rpc.StructuredEvent) {
 // Extracts AS_PATH from AttrsWire and NLRIs from WireUpdate, then validates
 // each prefix against the ROA cache. No JSON parsing needed.
 func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
-	if !rp.active.Load() {
-		return
-	}
-
 	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
 	if !ok || msg == nil || msg.WireUpdate == nil {
 		return
 	}
+	// active is read under validationMu and never before it. replaceConfig opens
+	// Adj-RIB-In's gate and then sets active, and holds validationMu across both:
+	// an UPDATE that read active in between, without the lock, was dropped here
+	// while Adj-RIB-In held its routes pending for this plugin's decision.
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
+	rp.noteDelivered(se.PeerAddress, rpkiSource{owner: se.PeerOwner, connection: se.ConnectionID}, se.MessageID)
 	if !rp.active.Load() {
 		return
 	}
@@ -899,12 +907,12 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 			return
 		}
 	}
-	if !rp.active.Load() {
-		return
-	}
-
 	eventType := event.GetEventType()
 	if eventType != rpc.EventKindUpdate {
+		return
+	}
+	if !rp.admitUpdate(event.GetPeerAddress(),
+		rpkiSource{owner: event.PeerOwner, connection: event.ConnectionID}, event.GetMsgID()) {
 		return
 	}
 
@@ -1541,6 +1549,12 @@ func (rp *rPKIPlugin) handleASPAChange(changedCustomers []uint32) {
 // handlePeerDown prunes exactly the original receive-store lifetime.
 // A terminal owner removal is distinct from an ordinary physical DOWN.
 func (rp *rPKIPlugin) handlePeerDown(peerAddr string, source rpkiSource, reason string) {
+	// Before validationMu: a config transition holding it may be waiting for
+	// this very source (awaitDeliveredStored). The engine delivers one peer's
+	// events in order, so a DOWN behind an UPDATE that waits for validationMu
+	// gets here only after that transition, whose wait then runs to its bound
+	// and reports a source that has ended.
+	rp.forgetDelivered(source, reason == rpc.ReasonPeerRemoved && source.owner != 0)
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
 	rp.dispatchMu.Lock()

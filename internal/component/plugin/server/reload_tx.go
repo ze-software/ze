@@ -613,17 +613,7 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 	if len(deferredProcs) > 0 {
 		hooks := make(map[string]func(context.Context) error, len(deferredProcs))
 		for _, proc := range deferredProcs {
-			p := proc
-			hooks[p.Name()] = func(actCtx context.Context) error {
-				conn := p.Conn()
-				if conn == nil {
-					return fmt.Errorf("routing activate %s: plugin has no connection", p.Name())
-				}
-				if err := conn.SendRoutingActivate(actCtx); err != nil {
-					return fmt.Errorf("routing activate %s: %w", p.Name(), err)
-				}
-				return nil
-			}
+			hooks[proc.Name()] = routingActivateHook(proc)
 		}
 		coordinator.SetRoutingActivateHooks(hooks)
 	}

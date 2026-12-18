@@ -493,12 +493,33 @@ transaction ends. A refused activation stops and releases the replacement and
 records its stop. The boot pass skips a replacement whose runtime restoration
 has not joined (`Process.RoutingActivationHeld`). Admission ends that hold
 before it reads whether boot activation has begun, so it activates every
-replacement the pass skipped. `Process.BeginRoutingActivation` gives each
-process one activation, and refuses one while the hold stands.
+replacement the pass skipped.
+
+A plugin can end between its handshake and its activation. What becomes of it
+then decides the boot (`judgeEndedAtBoot`), not whether the pass or the
+plugin's supervisor came first:
+
+| The ended plugin | The boot |
+|------------------|----------|
+| Runs again: its replacement holds the manager slot, or its failure policy restarts it and no stop is recorded | Goes on. The replacement's admission activates it |
+| Stays down, and only an optional dependency loaded it ("Tier-Ordered Startup") | Goes on without it, and `doctor-plugin-stopped` reports it |
+| Stays down, and the configuration requires it | Is refused with an error that names the plugin |
+
+Each boot phase records its plugins that wait for an activation, and whether
+each is optional (`recordBootRouting`), because a retired plugin leaves the
+process manager. The pass does not wait for a restart the failure policy owes. A
+restart that fails after the boot leaves the plugin down, with its stop
+recorded. A live plugin that answers with an error refuses the boot. In a reload,
+a plugin that ended refuses the reload too, whatever its policy.
+
+`Process.BeginRoutingActivation` gives each process one activation, and refuses
+one while the hold stands. The boot pass, a replacement's admission and the
+config transaction that activates a protocol its reload started
+(`routingActivateHook`) each take it before they send.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
 <!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc routing-activate -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
-<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl, activateBootRoutingPlugins -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl, activateBootRoutingPlugins, activateRoutingProcesses, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, routingActivateHook -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
 <!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
 <!-- source: internal/component/plugin/process/peer_declarations.go -- RoutingActivationHeld, AdmitRoutingActivation, BeginRoutingActivation -->

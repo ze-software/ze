@@ -405,6 +405,29 @@ waiting for another UPDATE or a later cache change. Each event groups all
 retained prefixes and families from the same peer and received UPDATE, so the
 RPKI decorator can correlate the complete verdict set with that UPDATE.
 
+The engine hands each UPDATE to `bgp-rpki` and `bgp-adj-rib-in` separately, so
+the store can be behind. Before it turns the validation gate on, at startup and
+on a policy change, `bgp-rpki` waits until the store holds every UPDATE already
+handed to `bgp-rpki`, so that each of them is in the snapshot. An UPDATE that
+arrives during the change is judged under the new policy once the change ends.
+The wait ends after 2 seconds whatever the store does, and validation then
+starts. A store that is still behind, refuses the question or does not answer
+it is logged under `doctor-rpki-verdict-undelivered`, and its late routes wait
+for the validation timeout, which admits them unvalidated. The same report can
+name a peer whose session ended during the change: its end can reach `bgp-rpki`
+only after the change, and no route of it is late. When the store is not
+running there is nothing to wait for, and the change is refused.
+
+Peers wait for `bgp-rpki` during the change. A store busy with an earlier
+command would lengthen that, so `bgp-rpki` first waits up to 15 seconds for the
+store to answer, and only then begins the change. When `bgp-rpki` runs inside
+the daemon, UPDATEs still flow during that first wait. When it runs as a
+separate process (`process separate`), it handles the change and its UPDATEs
+one after another, so they wait for both. The two waits share one limit of 30
+seconds. If the change is refused, `bgp-rpki` puts the previous policy back
+without repeating the first wait.
+<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, restoreConfig, awaitStoreAnswer, awaitDeliveredStored, reportStoreBehind -->
+
 This matters most when UPDATEs arrive before the first sync completes. Those
 routes validate NotFound against an empty VRP set, and the default
 `not-found accept` installs them. Re-validation after the sync applies the

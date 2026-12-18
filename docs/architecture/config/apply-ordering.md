@@ -273,7 +273,16 @@ drops the operations an in-process decomposer answers for it
 `routing-activate`. BGP added by a reload starts its peers there. That node
 declares what the dropped operations produce, which no other coarse node does,
 so an operation of another owner that consumes one of those peers runs after
-the activation and not in Phase 5a.
+the activation and not in Phase 5a. A consumer that cannot wait that long, one
+that adds addressing or that belongs to a protocol ordered earlier, gets the
+reload refused (`verifyEdgeOrder`).
+
+Only an in-process decomposer gives the planner those operations. The planner
+does not ask a started plugin that declares its own decomposition, because an
+activate-only participant joins with no config root. An external routing plugin
+that a reload starts therefore has a coarse node that names no resource, and an
+operation that consumes what its activation creates earns no edge: it runs in
+Phase 5a, before that activation, and nothing is logged.
 <!-- source: internal/component/plugin/server/reload.go -- appendDecomposingPlugins, appendDeferredRoutingNames -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- runTxCoordinatorWithDeferred, splitActivateOnly -->
 <!-- source: internal/component/config/transaction/operation.go -- SectionApplyNode -->
