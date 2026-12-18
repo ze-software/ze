@@ -22,13 +22,8 @@ func parseDFBit(peerName, value string, present bool) (dataplane.DFTreatment, er
 	if !present {
 		return dataplane.DFCopy, nil
 	}
-	switch value {
-	case "copy":
-		return dataplane.DFCopy, nil
-	case "clear":
-		return dataplane.DFClear, nil
-	case "set":
-		return dataplane.DFSet, nil
+	if treatment, known := dataplane.ParseDFTreatment(value); known {
+		return treatment, nil
 	}
 	return dataplane.DFCopy, fmt.Errorf("ipsec peer %q df-bit: unsupported value %q (valid: copy, clear, set)",
 		peerName, value)

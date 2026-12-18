@@ -6,6 +6,7 @@ package archenumeration
 import (
 	"go/ast"
 	"go/token"
+	"strings"
 
 	repoinventory "github.com/ze-software/ze/internal/le/repo/inventory"
 )
@@ -14,6 +15,13 @@ import (
 type registrationExpression struct {
 	expression ast.Expr
 	file       *ast.File
+	// listed says the expression was reached through a package variable.
+	listed bool
+}
+
+// part answers an operand of the expression, reached the way the expression was.
+func (source registrationExpression) part(operand ast.Expr) registrationExpression {
+	return registrationExpression{expression: operand, file: source.file, listed: source.listed}
 }
 
 // registrationValueGraph follows initializer and alias edges within one parsed
@@ -24,6 +32,11 @@ type registrationValueGraph struct {
 	initializers map[*repoinventory.ParsedBinding][]registrationExpression
 	aliases      map[*repoinventory.ParsedBinding][]registrationExpression
 	written      map[*repoinventory.ParsedBinding]bool
+	// elements marks the written bindings whose write can reach below the value
+	// they hold. A binding only ever written as `reg.Field = ...` is not in it.
+	elements map[*repoinventory.ParsedBinding]bool
+	// packageNames holds every name the package declares at its top level.
+	packageNames map[string]bool
 }
 
 func newRegistrationValues(files []*ast.File) *registrationValueGraph {
@@ -34,8 +47,13 @@ func newRegistrationValues(files []*ast.File) *registrationValueGraph {
 		initializers: map[*repoinventory.ParsedBinding][]registrationExpression{},
 		aliases:      map[*repoinventory.ParsedBinding][]registrationExpression{},
 		written:      map[*repoinventory.ParsedBinding]bool{},
+		elements:     map[*repoinventory.ParsedBinding]bool{},
+		packageNames: map[string]bool{},
 	}
 	for _, file := range files {
+		for _, decl := range file.Decls {
+			values.declareNames(decl)
+		}
 		ast.Inspect(file, func(node ast.Node) bool {
 			switch typed := node.(type) {
 			case *ast.ValueSpec:
@@ -70,6 +88,28 @@ func newRegistrationValues(files []*ast.File) *registrationValueGraph {
 	}
 	values.invalidateWrites()
 	return values
+}
+
+// declareNames records the names one declaration adds to the package scope. A
+// method is left out, because a function of the same name is another thing.
+func (values *registrationValueGraph) declareNames(decl ast.Decl) {
+	switch typed := decl.(type) {
+	case *ast.FuncDecl:
+		if typed.Recv == nil {
+			values.packageNames[typed.Name.Name] = true
+		}
+	case *ast.GenDecl:
+		for _, entry := range typed.Specs {
+			switch named := entry.(type) {
+			case *ast.ValueSpec:
+				for _, name := range named.Names {
+					values.packageNames[name.Name] = true
+				}
+			case *ast.TypeSpec:
+				values.packageNames[named.Name.Name] = true
+			}
+		}
+	}
 }
 
 func (values *registrationValueGraph) define(file *ast.File, name *ast.Ident, expression ast.Expr) {
@@ -115,7 +155,22 @@ func (values *registrationValueGraph) assignment(file *ast.File, assignment *ast
 			values.aliases[binding] = append(values.aliases[binding], registrationExpression{expression: input, file: file})
 		}
 		values.written[binding] = true
+		if !writesOneField(target) {
+			values.elements[binding] = true
+		}
 	}
+}
+
+// writesOneField reports whether an assignment target is a field of a named
+// variable, as in `reg.CLIHandler = ...`. Such a write replaces what that field
+// holds and changes nothing the other fields name.
+func writesOneField(target ast.Expr) bool {
+	selector, selected := target.(*ast.SelectorExpr)
+	if !selected {
+		return false
+	}
+	_, named := selector.X.(*ast.Ident)
+	return named
 }
 
 // target resolves the base variable a write reaches. Proven nonbindings, such
@@ -153,17 +208,50 @@ func (values *registrationValueGraph) target(file *ast.File, target ast.Expr) *r
 func (values *registrationValueGraph) modify(file *ast.File, target ast.Expr) {
 	if binding := values.target(file, target); binding != nil {
 		values.written[binding] = true
+		values.elements[binding] = true
 	}
 }
 
-// invalidateWrites visits each variable binding once. Constant edges are
-// excluded, so a mutated table cannot poison an independent table that uses
-// the same constants. The file walk includes function-literal initializers.
+// invalidateWrites withdraws credit from every variable a write can reach.
+// Constant edges are excluded, so a mutated table cannot poison an independent
+// table that uses the same constants. The file walk includes function-literal
+// initializers.
+//
+// A write through an element, a pointer or the whole variable can reach every
+// variable the value was built from. A write of one field cannot enter the
+// registration literal the variable holds: the other fields keep what they name.
+// Only a registration literal stops it, because another struct can embed a
+// pointer, and a write of a promoted field lands behind that pointer.
 func (values *registrationValueGraph) invalidateWrites() {
-	pending := make([]*repoinventory.ParsedBinding, 0, len(values.written))
+	var elements, fields []*repoinventory.ParsedBinding
 	for binding := range values.written {
-		pending = append(pending, binding)
+		if values.elements[binding] {
+			elements = append(elements, binding)
+			continue
+		}
+		fields = append(fields, binding)
 	}
+	values.spreadWrites(elements, func(ast.Expr) bool { return false })
+	values.spreadWrites(fields, isRegistrationLiteral)
+}
+
+// isRegistrationLiteral reports whether expression is a literal of a type named
+// for registration, or the address of one.
+func isRegistrationLiteral(expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if unary, addressed := expression.(*ast.UnaryExpr); addressed {
+		expression = ast.Unparen(unary.X)
+	}
+	literal, composite := expression.(*ast.CompositeLit)
+	if !composite {
+		return false
+	}
+	return strings.HasSuffix(calleeName(literal.Type), registrationSuffix)
+}
+
+// spreadWrites marks every variable pending reaches through its aliases, and
+// enters no source stops names. It visits each binding once.
+func (values *registrationValueGraph) spreadWrites(pending []*repoinventory.ParsedBinding, stops func(ast.Expr) bool) {
 	seen := map[*repoinventory.ParsedBinding]bool{}
 	for len(pending) > 0 {
 		last := len(pending) - 1
@@ -175,7 +263,13 @@ func (values *registrationValueGraph) invalidateWrites() {
 		seen[binding] = true
 		values.written[binding] = true
 		for _, source := range values.aliases[binding] {
+			if stops(source.expression) {
+				continue
+			}
 			ast.Inspect(source.expression, func(node ast.Node) bool {
+				if call, called := node.(*ast.CallExpr); called {
+					return !values.measures(source.file, call)
+				}
 				name, named := node.(*ast.Ident)
 				if !named {
 					return true
@@ -196,76 +290,47 @@ func (values *registrationValueGraph) invalidateWrites() {
 	}
 }
 
-// constants keeps unresolved expressions opaque and follows each declaration
-// identity at most once, bounding aliases and cycles by the parsed package.
-func (values *registrationValueGraph) constants(roots []registrationExpression) map[*ast.Ident]bool {
-	used := map[*ast.Ident]bool{}
-	seen := map[*repoinventory.ParsedBinding]bool{}
-	pending := append([]registrationExpression(nil), roots...)
-	for len(pending) > 0 {
-		last := len(pending) - 1
-		source := pending[last]
-		pending = pending[:last]
-		switch typed := source.expression.(type) {
-		case *ast.Ident:
-			binding, known := values.bindings.Binding(source.file, typed)
-			if !known {
-				continue
-			}
-			if binding == nil {
-				continue
-			}
-			if seen[binding] {
-				continue
-			}
-			seen[binding] = true
-			if values.written[binding] {
-				continue
-			}
-			if binding.Kind() == repoinventory.ParsedBindingConstant {
-				if binding.Package() {
-					used[binding.Ident()] = true
-				}
-			}
-			pending = append(pending, values.initializers[binding]...)
-		case *ast.CompositeLit:
-			for _, element := range typed.Elts {
-				pending = append(pending, registrationExpression{expression: element, file: source.file})
-			}
-		case *ast.KeyValueExpr:
-			pending = append(pending,
-				registrationExpression{expression: typed.Key, file: source.file},
-				registrationExpression{expression: typed.Value, file: source.file})
-		case *ast.CallExpr:
-			name, named := typed.Fun.(*ast.Ident)
-			if !named {
-				continue
-			}
-			if name.Name != "append" {
-				continue
-			}
-			binding, known := values.bindings.Binding(source.file, name)
-			if !known {
-				continue
-			}
-			if binding == nil {
-				continue
-			}
-			if binding.Kind() != repoinventory.ParsedBindingUniverse {
-				continue
-			}
-			for _, argument := range typed.Args {
-				pending = append(pending, registrationExpression{expression: argument, file: source.file})
-			}
-		case *ast.ParenExpr:
-			pending = append(pending, registrationExpression{expression: typed.X, file: source.file})
-		case *ast.UnaryExpr:
-			if typed.Op == token.AND {
-				pending = append(pending, registrationExpression{expression: typed.X, file: source.file})
-			}
+// measures reports whether call is the builtin len or cap. Its answer is an
+// int, which shares nothing with the operand, so a write to the variable that
+// holds it cannot reach the table the call measured. A package function that
+// shadows the builtin is not one, and its result can alias its argument.
+func (values *registrationValueGraph) measures(file *ast.File, call *ast.CallExpr) bool {
+	name, named := call.Fun.(*ast.Ident)
+	if !named {
+		return false
+	}
+	switch name.Name {
+	case "len", "cap":
+	default:
+		return false
+	}
+	return values.builtin(file, name)
+}
+
+// builtin reports whether a called name is the predeclared function.
+//
+// In a file with an import that carries no alias, a name no scope declares is
+// unknown, because the import may declare it. A call settles that: Go refuses a
+// package name used without a selector, so the import cannot own a called name.
+// A dot import can supply a function, and a name the package declares once for
+// each platform has no single owner. Both stay unknown and answer false.
+func (values *registrationValueGraph) builtin(file *ast.File, called *ast.Ident) bool {
+	binding, known := values.bindings.Binding(file, called)
+	if known {
+		if binding == nil {
+			return false
+		}
+		return binding.Kind() == repoinventory.ParsedBindingUniverse
+	}
+	for _, imported := range file.Imports {
+		if imported.Name == nil {
+			continue
+		}
+		if imported.Name.Name == "." {
+			return false
 		}
 	}
-	return used
+	return !values.packageNames[called.Name]
 }
 
 // registrationCompositeKeys projects only exact package-local TypeSpecs.

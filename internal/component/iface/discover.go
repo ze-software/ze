@@ -16,8 +16,8 @@ import (
 // operator can ask Ze to CREATE, so the `create interface` command names them
 // too. Its CLI dispatcher reads them from here: a second spelling in the CLI
 // package drifts from this one, and the CLI is where an operator meets the
-// difference.
-// enumeration: gated by TestCreatableTypesMatchTheModel
+// difference. TestCreatableTypesMatchTheModel holds those three to the types
+// the command declares.
 const (
 	zeTypeEthernet  = "ethernet"
 	TypeBridge      = "bridge"

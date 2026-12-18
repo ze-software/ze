@@ -50,6 +50,7 @@ const (
 
 // routeTypeNames maps the route-type enumeration of the YANG grouping onto the
 // OSPF path types the producer states.
+// enumeration: yang ze-policy-conf/policy/statement/rule/when/route-type
 var routeTypeNames = map[string]ribpolicy.OSPFRouteType{
 	"intra-area": ribpolicy.OSPFIntraArea,
 	"inter-area": ribpolicy.OSPFInterArea,
@@ -294,6 +295,7 @@ func ParseRPKIValidationStates(value any) ([]ribpolicy.ValidationState, error) {
 	}
 	states := make([]ribpolicy.ValidationState, 0, len(values))
 	for _, v := range values {
+		// enumeration: yang ze-policy-conf/policy/statement/rule/when/rpki-validation-state
 		switch v {
 		case "valid":
 			states = append(states, ribpolicy.ValidationValid)

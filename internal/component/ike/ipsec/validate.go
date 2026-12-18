@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/eap"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -355,8 +356,8 @@ func intermediateNotCA(peer, ref string, cert *x509.Certificate) error {
 
 const (
 	eapTLSPeerPrefix         = "ipsec peer "
-	eapTLSVerbSet            = "set"
-	eapTLSVerbDelete         = "delete"
+	eapTLSVerbSet            = command.VerbSet
+	eapTLSVerbDelete         = command.VerbDelete
 	eapTLSAllowedPath        = "authentication allowed-identities"
 	eapTLSAllowedSetTail     = "authentication allowed-identities <identity>"
 	eapTLSServerIdentityPath = "authentication server-identity"

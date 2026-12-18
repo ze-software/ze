@@ -39,6 +39,7 @@ func dataEncode(args command.ValidatedArgs) command.LocalAnswer {
 	}
 	part := netcapFull
 	if value, found := args.Value("part"); found {
+		// enumeration: yang ze-storage-cli-cmd/show/data/encode/part
 		switch value {
 		case "full":
 			part = netcapFull

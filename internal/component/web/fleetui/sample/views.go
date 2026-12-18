@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/web/fleetui"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -116,7 +117,7 @@ const (
 	levelError = "error"
 )
 
-// The peer groups and address families of the role tables.
+// The peer groups of the role tables.
 const (
 	peerGroupTransit  = "transit"
 	peerGroupIX       = "ix"
@@ -124,9 +125,12 @@ const (
 	peerGroupEdge     = "edge"
 	peerGroupMembers  = "members"
 	peerGroupUpstream = "upstream"
+)
 
-	familyIPv4 = "ipv4/unicast"
-	familyIPv6 = "ipv6/unicast"
+// The address families of the role tables, as the family registry names them.
+var (
+	familyIPv4 = family.IPv4Unicast.String()
+	familyIPv6 = family.IPv6Unicast.String()
 )
 
 // peerRow is one BGP peer of a role. Every address is in a documentation
@@ -450,6 +454,7 @@ type adjacencyGroup struct {
 }
 
 // The other routing protocols a sample device runs.
+// enumeration: exempt (this is made-up sample data: the protocols the sample roles show an adjacency table for, not the plugins a build carries)
 const (
 	protocolOSPF = "ospf"
 	protocolBFD  = "bfd"

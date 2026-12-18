@@ -1095,6 +1095,10 @@ func parsePortNumber(s string) (uint16, error) {
 	return uint16(n), nil
 }
 
+// connStateMap maps each connection state word to its typed value, for a
+// firewall term's connection-state list and for the packet `show firewall
+// trace` evaluates.
+// enumeration: yang ze-firewall-cmd/show/firewall/trace/connection-state
 var connStateMap = map[string]ConnState{
 	"new":         ConnStateNew,
 	"established": ConnStateEstablished,

@@ -21,10 +21,11 @@ import (
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 
-	// The blank import registers ze-ipsec-conf with the loader. It imports only
-	// the modules the loader embeds, so the leaves below resolve in a binary that
-	// links nothing else.
+	// The blank imports register ze-ipsec-conf and ze-ospf-conf with the loader.
+	// Each links the modules it needs, so the leaves below resolve in a binary
+	// that links nothing else.
 	_ "github.com/ze-software/ze/internal/component/ike/ipsec/yang"
+	_ "github.com/ze-software/ze/internal/plugins/ospf/yang"
 )
 
 // vppUnnameableCiphers are the model words VPP's API has no id for: ipsec_types
@@ -77,6 +78,30 @@ func TestVPPCipherVocabularyMatchesModel(t *testing.T) {
 	for word := range vppUnnameableCiphers {
 		if !slices.Contains(model, word) {
 			t.Errorf("vppUnnameableCiphers names %q and the model no longer offers it, so the entry excuses nothing", word)
+		}
+	}
+}
+
+// TestVPPManualSACipherVocabularyMatchesModel feeds every cipher word an OSPFv3
+// interface offers for its RFC 4552 manual SA to vppCryptoAlg. That SA reaches
+// the backend through the same Dataplane seam as a Child SA, and it is never an
+// AEAD, so each word MUST map as a plain cipher and MUST NOT map as an AEAD.
+//
+// VALIDATES: every value of the encryption-algorithm leaf names one VPP cipher.
+// PREVENTS: a cipher added to the OSPFv3 model that commits and that the VPP
+// backend then refuses, so the adjacency carries nothing.
+func TestVPPManualSACipherVocabularyMatchesModel(t *testing.T) {
+	const leaf = "ospf/address-family/ipv6/interfaces/interface/ipsec/encryption-algorithm"
+	model, err := configyang.EnumValues(leaf)
+	if err != nil {
+		t.Fatalf("read the enumeration at %s: %v", leaf, err)
+	}
+	for _, word := range model {
+		if _, err := vppCryptoAlg(word, false); err != nil {
+			t.Errorf("the model admits cipher %q at %s and vppCryptoAlg refuses it, so the SA installs nothing: %v", word, leaf, err)
+		}
+		if _, err := vppCryptoAlg(word, true); !errors.Is(err, ErrNotSupported) {
+			t.Errorf("vppCryptoAlg(%q) as an AEAD err = %v, want ErrNotSupported", word, err)
 		}
 	}
 }

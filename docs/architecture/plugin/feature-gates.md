@@ -540,10 +540,32 @@ proves a dirty manifest cannot change the gate attached to a committed plugin.
 
 The enumeration gate runs that same byte-for-byte check before it treats
 `gatedPluginTags`, `gatedConfigRoots` and `gatedDataPlaneWriters` as derived
-declarations. A stale, missing or unreadable table refuses the gate. No other
-symbol in the generated file or its package receives that exemption.
+declarations. A stale, missing or unreadable table refuses the gate. The proof
+covers every set the gate compares with, because the generator writes each row:
+a table whose keys also cover a YANG enumeration is not reported. No other
+symbol in the generated file or its package receives that exemption. The
+compiled YANG files follow the same rule: the gate leaves them out only after
+their own producer check proved them
+([yang-config-design.md](../config/yang-config-design.md), "Checking Go values
+against a YANG enumeration").
 <!-- source: internal/le/arch/enumeration/actions.go -- walkCheckout -->
-<!-- source: internal/le/arch/enumeration/generated.go -- verifiedPluginCorpora -->
+<!-- source: internal/le/arch/enumeration/generated.go -- verifiedPluginCorpora, verifiedYANGGlue -->
+
+A value written by hand is a declaration when a registration carries it. The
+gate follows the arguments of every `Register*` call and every literal of a
+`*Registration` type to the constants and package variables they name:
+
+- A constant of the same package is declared there.
+- A constant read from another package (`CodeMeta{Code: configop.CodeX}`, or a
+  local constant set to it) is declared in that other package. This is how a
+  code two plugins share lives in a core leaf both may import.
+- A list named by a package variable (`Dependencies: rrDependencies`) is
+  declared by that variable, as it would be written inside the registration.
+
+Only what the registration names is credited. A constant, a list or a const
+block beside it that nothing registers is still reported, and so is a variable
+the package writes to after its initializer.
+<!-- source: internal/le/arch/enumeration/registration_credit.go -- packageCredit, registrationValueGraph.follow, scan.creditHanded -->
 
 The same committed inventory retains `Registration.DataPlane`. The generated
 table maps each gated forwarding backend to its declared writer, so startup

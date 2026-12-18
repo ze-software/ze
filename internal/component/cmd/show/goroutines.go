@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// enumeration: gated by TestGoroutineModesMatchTheModel
 const (
 	goroutineFullBufSize = 16 << 20 // 16 MB
 	goroutineModeSummary = "summary"

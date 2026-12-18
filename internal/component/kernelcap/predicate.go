@@ -20,6 +20,7 @@ const listPeer = "peer"
 // labeledFamilies are the BGP family names that mean MPLS forwarding, and
 // therefore that the kernel needs an AF_MPLS table. Package-level so the test
 // that pins them against a parsed config reads the same list the predicate does.
+// enumeration: exempt (these are the families whose routes need an AF_MPLS kernel table, a choice made here; the family registry does not say which families forward labels)
 var labeledFamilies = []string{"ipv4/mpls-label", "ipv6/mpls-label", "ipv4/mpls-vpn", "ipv6/mpls-vpn"}
 
 // hasKernelFIB reports whether tree configures the Linux kernel FIB backend

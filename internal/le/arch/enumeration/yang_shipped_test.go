@@ -22,6 +22,14 @@ func TestShippedYANGMappingsDetectSchemaDrift(t *testing.T) {
 	const session = "ze-bgp-conf/bgp/group/peer/session/"
 	const backend = "ze-hub-conf/environment/log/backend"
 	const capture = "ze-diag-cmd/show/capture/"
+	const show = "internal/component/cmd/show"
+	const config = "internal/component/config"
+	const firewall = "internal/component/firewall"
+	const ifaceCmd = "internal/component/iface/cmd"
+	const dataplane = "internal/component/ike/dataplane"
+	const policy = "internal/component/policy"
+	const trace = "ze-firewall-cmd/show/firewall/trace/"
+	const rule = "ze-policy-conf/policy/statement/rule/"
 	sites := []struct {
 		file, symbol, leaf string
 		shape              token.Token
@@ -39,6 +47,18 @@ func TestShippedYANGMappingsDetectSchemaDrift(t *testing.T) {
 		{diag + "/capture_common.go", "captureRawProtocols", capture + "raw/protocol", token.MAP, ""},
 		{diag + "/capture_common.go", "captureProtocols", capture + "protocol", token.MAP, ""},
 		{diag + "/capture_raw.go", "captureRawActionStart", capture + "raw/action", token.CONST, ""},
+		{show + "/profile.go", "profileTypeCPU", "ze-cli-show-cmd/show/system/profile/type", token.CONST, ""},
+		{config + "/lg_transport.go", "LGAuthModeOpen", "ze-hub-conf/environment/looking-glass/auth-mode", token.CONST, ""},
+		{config + "/loader_extract.go", "GNMIAuthModeUser", "ze-hub-conf/environment/gnmi/auth-mode", token.CONST, ""},
+		{config + "/storage/cli/encode.go", "dataEncode", "ze-storage-cli-cmd/show/data/encode/part", token.SWITCH, "value"},
+		{firewall + "/cmd_trace.go", "traceProtoTCP", trace + "protocol", token.CONST, ""},
+		{firewall + "/config.go", "connStateMap", trace + "connection-state", token.MAP, ""},
+		{firewall + "/protocol.go", "ianaProtocolNumbers", "ze-firewall-conf/firewall/table/chain/term/when/protocol", token.MAP, ""},
+		{ifaceCmd + "/monitor_netlink.go", "netlinkGroupRoute", "ze-iface-monitor-cmd/monitor/system/netlink/group/group", token.CONST, ""},
+		{dataplane + "/outer_header.go", "dfWordCopy", "ze-ipsec-conf/vpn/ipsec/site-to-site/peer/df-bit", token.CONST, ""},
+		{policy + "/match_route.go", "routeTypeNames", rule + "when/route-type", token.MAP, ""},
+		{policy + "/match_route.go", "ParseRPKIValidationStates", rule + "when/rpki-validation-state", token.SWITCH, "v"},
+		{policy + "/statement.go", "statementActionNameAccept", rule + "action", token.CONST, ""},
 	}
 	model := yangCorpus(t)
 	const added = "absent-from-every-shipped-go-vocabulary"
@@ -52,7 +72,8 @@ func TestShippedYANGMappingsDetectSchemaDrift(t *testing.T) {
 		}
 	}
 	root := checkoutRoot(t)
-	found, err := Check(root, []string{reactor, slog, diag}, []Corpus{model}, 0)
+	roots := []string{reactor, slog, diag, show, config, firewall, ifaceCmd, dataplane, policy}
+	found, err := Check(root, roots, []Corpus{model}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

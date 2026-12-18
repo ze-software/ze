@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- le links the product to introspect it
 //
 // Detail: enumeration.go -- the walk that judges a literal against these sets
+// Related: corpus_index.go -- the same keys, indexed for that walk
 //
 // corpus.go builds the key sets a Go literal can restate. Every set is read
 // from the registry that owns it, in this process, behind the blank import of

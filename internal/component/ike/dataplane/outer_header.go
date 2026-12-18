@@ -36,17 +36,41 @@ const (
 	DFSet
 )
 
+// The words of a peer's df-bit leaf, one for each treatment.
+// enumeration: yang ze-ipsec-conf/vpn/ipsec/site-to-site/peer/df-bit
+// enumeration: exempt (clear and set say what happens to the DF bit here; they are not the CLI verbs)
+const (
+	dfWordCopy  = "copy"
+	dfWordClear = "clear"
+	dfWordSet   = "set"
+)
+
 // String names the treatment as the config spells it.
 func (t DFTreatment) String() string {
 	switch t {
 	case DFCopy:
-		return "copy"
+		return dfWordCopy
 	case DFClear:
-		return "clear"
+		return dfWordClear
 	case DFSet:
-		return "set"
+		return dfWordSet
 	}
 	return unknownName
+}
+
+// ParseDFTreatment answers the treatment a df-bit word names, and false for a
+// word that names none. The caller MUST read the second answer: the treatment
+// beside a false is DFCopy, the zero value, and not something the word asked for.
+func ParseDFTreatment(word string) (DFTreatment, bool) {
+	switch word {
+	case dfWordCopy:
+		return DFCopy, true
+	case dfWordClear:
+		return DFClear, true
+	case dfWordSet:
+		return DFSet, true
+	}
+	return DFCopy, false
 }
 
 // valid reports whether t is one of the three named treatments.

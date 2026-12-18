@@ -47,6 +47,7 @@ const legacyChainIngress = "ingress"
 //
 // Remove an entry when no supported upgrade path starts from a build that
 // wrote it, and remove this file when the map is empty.
+// enumeration: exempt (these are the kernel table names older builds wrote, fixed by what is already in a kernel; a plugin renamed today changes none of them)
 var legacyTables = map[string]legacyTable{
 	// internal/plugins/copp/translate.go, now ze_copp. translatePolicy wrote
 	// one table with one chain, in one family.

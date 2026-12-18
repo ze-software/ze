@@ -16,6 +16,7 @@ import (
 // The parser accepts ONE spelling and this table is the MESSAGE, never a second
 // grammar. Ze rewrites no file: the operator edits the keyword, which is why the
 // replacement has to be in the refusal.
+// enumeration: exempt (these are config keywords the parser refuses, each with the spelling that replaced it; no registry declares a keyword that no longer exists)
 var retiredKeywords = map[string]string{
 	"process":       "bus { endpoint <name> { ... } } and a participant's bus { send { ... } receive { ... } } block",
 	"plugin":        "bus { endpoint <name> { internal <plugin>; } } or bus { endpoint <name> { external { run \"...\"; } } }",

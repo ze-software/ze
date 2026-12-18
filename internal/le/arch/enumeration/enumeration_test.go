@@ -10,9 +10,11 @@ package archenumeration
 
 import (
 	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -322,7 +324,7 @@ func TestCorpusFloorFailsClosed(t *testing.T) {
 		Floor:    10_000,
 		Groups:   []Group{{Name: "plugin names", Keys: []string{"as112"}}},
 	}}
-	found, code := walkTree(checkoutRoot(t), short, 0)
+	found, code := walkTree(checkoutRoot(t), short, 0, nil)
 	if code != 2 {
 		t.Fatalf("a short corpus answered code %d, want 2", code)
 	}
@@ -346,7 +348,7 @@ func TestCorpusFloorNamesTheCorpus(t *testing.T) {
 // TestScanFloorFailsClosed is AC-7: a walk that read fewer files than the floor
 // refuses rather than answering the clean-tree verdict.
 func TestScanFloorFailsClosed(t *testing.T) {
-	found, code := walkTree(checkoutRoot(t), liveCorpora(t), 1_000_000)
+	found, code := walkTree(checkoutRoot(t), liveCorpora(t), 1_000_000, nil)
 	if code != 2 {
 		t.Fatalf("a short walk answered code %d, want 2", code)
 	}
@@ -553,12 +555,24 @@ func TestEnumerationActionIsRegistered(t *testing.T) {
 	}
 }
 
-// liveCorpora reads the five registries, which a test never expects to fail.
+// sharedCorpora reads the five registries once for the test binary. Each one is
+// filled by init() and no test registers anything, so a second read answers what
+// the first did. TestTheEnumerationCorpusIsDeterministic reads the model twice
+// itself, because that is what it proves.
+var sharedCorpora = sync.OnceValues(readCorpora)
+
+// liveCorpora answers the five registries, which a test never expects to fail.
+// Each caller gets corpora and a leaf index of its own, because a test changes
+// the leaf index to simulate a schema that moved.
 func liveCorpora(t *testing.T) []Corpus {
 	t.Helper()
-	corpora, err := readCorpora()
+	read, err := sharedCorpora()
 	if err != nil {
 		t.Fatalf("read the registries: %v", err)
+	}
+	corpora := slices.Clone(read)
+	for i := range corpora {
+		corpora[i].EnumLeaves = maps.Clone(corpora[i].EnumLeaves)
 	}
 	return corpora
 }

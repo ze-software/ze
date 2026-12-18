@@ -327,6 +327,8 @@ func listenerSectionName(service string) string {
 	return ""
 }
 
+// The config section names this package refers to one by one.
+// enumeration: exempt (these are names of config sections and environment containers the code treats individually, not the plugins that share two of the words)
 const (
 	sectionBGP          = "bgp"
 	sectionEnvironment  = "environment"

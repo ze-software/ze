@@ -827,6 +827,7 @@ func extractLGBlock(tree *Tree) (LGListenConfig, bool, bool) {
 }
 
 // gNMI auth-mode YANG enumeration values.
+// enumeration: yang ze-hub-conf/environment/gnmi/auth-mode
 const (
 	GNMIAuthModeUser   = "user"
 	GNMIAuthModeSecret = "secret"

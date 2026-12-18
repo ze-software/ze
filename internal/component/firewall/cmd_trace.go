@@ -31,7 +31,11 @@ const (
 	traceUsageFix     = "ze show firewall trace table <table-name> protocol tcp source-address <ip> destination-address <ip> destination-port <port>"
 	traceErrPrefix    = "show firewall trace: "
 	whyTracePortRange = "Transport ports must be whole numbers between 1 and 65535."
+)
 
+// The protocols `show firewall trace` evaluates a packet for.
+// enumeration: yang ze-firewall-cmd/show/firewall/trace/protocol
+const (
 	traceProtoTCP    = "tcp"
 	traceProtoUDP    = "udp"
 	traceProtoICMP   = "icmp"

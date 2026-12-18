@@ -14,6 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// The group words of `monitor system netlink`, each a multicast group to join.
+// enumeration: yang ze-iface-monitor-cmd/monitor/system/netlink/group/group
 const (
 	netlinkGroupRoute   = "route"
 	netlinkGroupLink    = "link"

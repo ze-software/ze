@@ -92,6 +92,7 @@ var ErrCustomValidation = errors.New("config validation failed")
 // Widening it is gated on AddressFamilyValidator, which reads
 // registry.FamilyMap() and excludes builtin families, so adding `bgp` and
 // `redistribute` would refuse 742 + 33 family sites across 687 shipped configs.
+// enumeration: exempt (this is the policy of which config sections the walk checks, each admitted after its configs were measured; it lists sections, not the plugins that share six of the words)
 var validatedSections = []string{
 	sectionInterface, "sysctl", "fib", sectionBus, sectionWeb, "ssh", "dns",
 	sectionTelemetry, sectionLookingGlass, "mcp", "managed", "vpp",
@@ -355,6 +356,7 @@ func isSensitiveLeaf(path string, sensitiveKeys map[string]bool) bool {
 // because it asks whether the validator function exists rather than whether the
 // walk reaches it. Three of these five were found by measurement on 2026-09-02
 // and had never been recorded.
+// enumeration: exempt (this records a decision and its reason for each config section the walk leaves out; it lists sections, not the plugins that share three of the words)
 var knownUnwalkedValidatorSections = map[string]string{
 	"bgp": "AddressFamilyValidator reads registry.FamilyMap(), which omits the " +
 		"builtin families, so walking bgp refuses 742 family sites across 687 " +

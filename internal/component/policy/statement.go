@@ -21,15 +21,19 @@ import (
 // StatementFilterType is the ze:filter list of composable policy statements.
 const StatementFilterType = "statement"
 
+// The words of a rule's `action` leaf.
+// enumeration: yang ze-policy-conf/policy/statement/rule/action
 const (
-	statementKeyName    = "name"
-	statementKeyAction  = "action"
-	statementKeyDefault = "default"
-
 	statementActionNameAccept   = "accept"
 	statementActionNameDeny     = "deny"
 	statementActionNameNext     = "next"
 	statementActionNameContinue = "continue"
+)
+
+const (
+	statementKeyName    = "name"
+	statementKeyAction  = "action"
+	statementKeyDefault = "default"
 
 	routeSetLeafDistance   = "distance"
 	routeSetLeafTag        = "tag"

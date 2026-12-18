@@ -7,6 +7,7 @@ package support
 import "github.com/ze-software/ze/internal/core/supportreg"
 
 func init() {
+	// enumeration: exempt (these are the support bundle modules this package registers with supportreg, not the plugins that share three of the names)
 	staticModules := []struct {
 		name string
 		fn   moduleCollector

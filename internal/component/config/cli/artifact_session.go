@@ -60,6 +60,7 @@ func artifactSessionOperation(action string) artifactOperation {
 				}
 				return ValidateContentWithContext(candidate, name, config.DetachedValidationContext())
 			})
+			// enumeration: exempt (these are the action words of request config artifact session, not the verbs a command starts with)
 			switch action {
 			case "resume", configVerbDiff, "changes", configVerbHistory:
 			case formSet, configVerbActivate, configVerbDeactivate:

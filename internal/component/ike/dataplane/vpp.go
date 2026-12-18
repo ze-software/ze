@@ -833,6 +833,7 @@ func vppCryptoAlg(algo string, isAEAD bool) (ipsec_types.IpsecCryptoAlg, error) 
 			"%w: vpp: AEAD cipher %q is not one this backend can name to VPP; installing it would encrypt with a different cipher",
 			ErrNotSupported, algo)
 	}
+	// enumeration: gated by TestVPPManualSACipherVocabularyMatchesModel
 	switch algo {
 	case "aes128":
 		return ipsec_types.IPSEC_API_CRYPTO_ALG_AES_CBC_128, nil

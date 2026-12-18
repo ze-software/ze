@@ -21,16 +21,21 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+// The profiles `show system profile` takes, each a runtime/pprof name but cpu.
+// enumeration: yang ze-cli-show-cmd/show/system/profile/type
+const (
+	profileTypeCPU       = "cpu"
+	profileTypeHeap      = "heap"
+	profileTypeGoroutine = "goroutine"
+	profileTypeAllocs    = "allocs"
+	profileTypeMutex     = "mutex"
+	profileTypeBlock     = "block"
+)
+
 const (
 	defaultCPUProfileDuration = 10 * time.Second
 	maxCPUProfileDuration     = 60 * time.Second
 	profileTimeoutHeadroom    = 15 * time.Second
-	profileTypeCPU            = "cpu"
-	profileTypeHeap           = "heap"
-	profileTypeGoroutine      = "goroutine"
-	profileTypeAllocs         = "allocs"
-	profileTypeMutex          = "mutex"
-	profileTypeBlock          = "block"
 	profileFormatPprofBase64  = "pprof-base64"
 	keyFormat                 = "format"
 	keyData                   = "data"

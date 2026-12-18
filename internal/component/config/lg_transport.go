@@ -16,6 +16,7 @@ import (
 )
 
 // Looking-glass auth-mode YANG enumeration values.
+// enumeration: yang ze-hub-conf/environment/looking-glass/auth-mode
 const (
 	LGAuthModeOpen   = "open"
 	LGAuthModeSecret = "secret"

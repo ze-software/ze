@@ -5,6 +5,7 @@ package archenumeration
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -52,6 +53,19 @@ func TestNamedRegistrationTablesDeclareTheirConstants(t *testing.T) {
 			t.Fatalf("the copy was reported twice: %+v", finding)
 		}
 		want[finding.Symbol] = true
+	}
+}
+
+// TestAnUnrelatedConstantKeepsTheRegisteredCredit
+//
+// VALIDATES: a registered constant is a declaration whatever stands beside it
+// in its const block.
+// PREVENTS: one unregistered text constant in a package's block of doctor codes
+// reporting every code of the block as a copy of the registry it feeds.
+func TestAnUnrelatedConstantKeepsTheRegisteredCredit(t *testing.T) {
+	found := registrationValueFindings(t, "registration-beside-unrelated-constant", registrationValueCorpus())
+	if len(found) != 0 {
+		t.Fatalf("want no finding, got:\n%s", found.Text())
 	}
 }
 
@@ -181,6 +195,100 @@ func TestBlankRegistrationReadsKeepTheirDeclaration(t *testing.T) {
 			found := registrationValueFindings(t, fixture, registrationValueCorpus())
 			wantOneCopy(t, found, "diagnostic codes", "unrelatedCopy")
 		})
+	}
+}
+
+// TestAMeasuredTableKeepsItsDeclaration
+//
+// VALIDATES: a list sized with len(table) and then appended to is not a write
+// to the table, so the constants the declaring map is keyed on stay credited.
+// PREVENTS: command.Verbs losing its declaration because VerbList builds a
+// sorted list of its keys, which reported the thirteen verb constants as a
+// copy of the registry they feed. A package function named len can return its
+// argument, so the second fixture keeps its constants reported.
+func TestAMeasuredTableKeepsItsDeclaration(t *testing.T) {
+	corpus := registrationValueCorpus()
+	corpus.Declarations = []Declaration{{Package: ".", Symbol: "builtinCodes"}}
+	measured := registrationValueFindings(t, "registration-measured-values", corpus)
+	wantOneCopy(t, measured, "diagnostic codes", "unrelatedCopy")
+
+	shadowed := registrationValueFindings(t, "registration-shadowed-len-values", corpus)
+	wantOneCopy(t, shadowed, "diagnostic codes", "codeFirst")
+}
+
+// TestAnImportWithNoAliasKeepsTheBuiltins
+//
+// VALIDATES: len and append are the builtins in a file whose import carries no
+// alias, so a measured table and an appended one keep their declaration.
+// PREVENTS: the credit working in a file with no import and nowhere else, which
+// left command/verbs.go reported. A dot import can supply a len, so the last
+// fixture keeps its constants reported.
+func TestAnImportWithNoAliasKeepsTheBuiltins(t *testing.T) {
+	declared := registrationValueCorpus()
+	declared.Declarations = []Declaration{{Package: ".", Symbol: "builtinCodes"}}
+	wantOneCopy(t, registrationValueFindings(t, "registration-measured-import-values", declared),
+		"diagnostic codes", "unrelatedCopy")
+	wantOneCopy(t, registrationValueFindings(t, "registration-appended-import-values", registrationValueCorpus()),
+		"diagnostic codes", "unrelatedCopy")
+	wantOneCopy(t, registrationValueFindings(t, "registration-measured-dot-import-values", declared),
+		"diagnostic codes", "codeFirst")
+}
+
+// TestAConstantAnotherPackageRegistersIsDeclared
+//
+// VALIDATES: a constant one package declares and another registers is the
+// declaration, through an alias and through the name the package declares.
+// PREVENTS: the leaf two packages share their codes in being reported as a copy
+// of the registry it feeds. The second const block and the table beside it are
+// registered by nobody, so both stay reported.
+func TestAConstantAnotherPackageRegistersIsDeclared(t *testing.T) {
+	found := registrationValueFindings(t, "registration-handed-values", registrationValueCorpus())
+	var symbols []string
+	for _, finding := range found {
+		if finding.Kind != KindLiteral {
+			t.Fatalf("want literal findings only, got %+v", finding)
+		}
+		symbols = append(symbols, finding.Symbol)
+	}
+	slices.Sort(symbols)
+	if want := []string{"copyFirst", "unrelatedCopy"}; !slices.Equal(symbols, want) {
+		t.Fatalf("the findings name %v, want %v:\n%s", symbols, want, found.Text())
+	}
+
+	renamed := registrationValueFindings(t, "registration-handed-renamed-values", registrationValueCorpus())
+	if len(renamed) != 0 {
+		t.Fatalf("want no finding for a renamed package, got:\n%s", renamed.Text())
+	}
+}
+
+// TestAConstantAnotherPackageOnlyReadsStaysACopy withholds the credit from a
+// plain read, from a field of a local that shadows the import, and from a
+// constant of another module that has the same name.
+func TestAConstantAnotherPackageOnlyReadsStaysACopy(t *testing.T) {
+	found := registrationValueFindings(t, "registration-handed-unregistered-values", registrationValueCorpus())
+	wantOneCopy(t, found, "diagnostic codes", "First")
+}
+
+// TestAListRegisteredByNameIsDeclared
+//
+// VALIDATES: a list a registration names through a package variable gets the
+// credit the same list gets written inside it, and a later write of another
+// field of the registration does not withdraw it.
+// PREVENTS: a plugin that names its dependencies once, for the registry and for
+// Stage 1, being told to derive them from the registry they enter. A list
+// written through the registration, and a list inside a function the table
+// holds, are not what the registrar is given by name, so both stay reported.
+func TestAListRegisteredByNameIsDeclared(t *testing.T) {
+	corpus := registrationValueCorpus()
+	wantOneCopy(t, registrationValueFindings(t, "registration-listed-values", corpus),
+		"diagnostic codes", "unrelatedCopy")
+	wantOneCopy(t, registrationValueFindings(t, "registration-listed-written-values", corpus),
+		"diagnostic codes", "probeCodes")
+
+	inside := registrationValueFindings(t, "registration-listed-closure-values", corpus)
+	wantOneCopy(t, inside, "diagnostic codes", "checks")
+	if inside[0].Line != 7 {
+		t.Errorf("the finding stands on line %d, want the list inside the function on line 7", inside[0].Line)
 	}
 }
 

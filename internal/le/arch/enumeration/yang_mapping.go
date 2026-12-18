@@ -24,7 +24,7 @@ func yangMarkerPath(comment string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	tail, ok := strings.CutPrefix(strings.TrimSpace(line), "enumeration:")
+	tail, ok := strings.CutPrefix(strings.TrimSpace(line), markerWord)
 	if !ok {
 		return "", false
 	}
@@ -38,12 +38,12 @@ func yangMarkerPath(comment string) (string, bool) {
 	return strings.Join(words[1:], " "), true
 }
 
-func (s *scan) checkMappings(fset *token.FileSet, file *ast.File, rel string, directives []yangDirective, values *enumConstants) map[ast.Node]bool {
+func (p *packageJudge) checkMappings(fset *token.FileSet, file *ast.File, rel string, directives []yangDirective, values *enumConstants) map[ast.Node]bool {
 	if len(directives) == 0 {
 		return nil
 	}
 	var leaves map[string][]string
-	for _, corpus := range s.corpora {
+	for _, corpus := range p.scan.corpora {
 		if corpus.Name == yangEnumsCorpus {
 			leaves = corpus.EnumLeaves
 			break
@@ -58,14 +58,14 @@ func (s *scan) checkMappings(fset *token.FileSet, file *ast.File, rel string, di
 		}
 		if node == nil {
 			row.Detail = "the YANG directive " + directive.path + " has no Go vocabulary: move it directly onto a switch, map, array, slice or const declaration"
-			s.walkFound = append(s.walkFound, row)
+			p.walkFound = append(p.walkFound, row)
 			continue
 		}
 		mapped[node] = true
 		model, ok := leaves[directive.path]
 		if !ok {
 			row.Detail = "the YANG directive names no enumeration leaf at " + strconv.Quote(directive.path) + ": set its path to the module and full path of an enumeration leaf"
-			s.walkFound = append(s.walkFound, row)
+			p.walkFound = append(p.walkFound, row)
 			continue
 		}
 		keys := make(map[string]bool)
@@ -94,7 +94,7 @@ func (s *scan) checkMappings(fset *token.FileSet, file *ast.File, rel string, di
 		slices.Sort(row.Mapping.Extra)
 		if detail := row.Mapping.detail(); detail != "" {
 			row.Detail = detail
-			s.walkFound = append(s.walkFound, row)
+			p.walkFound = append(p.walkFound, row)
 		}
 	}
 	return mapped

@@ -71,7 +71,7 @@ func Answer(args []string) (any, int) { return actions.Answer(args) }
 // reads, and it is zero findings for the exit code, because the test it names
 // is what proves the row (report.go, KindGated).
 func runCheck() (any, int) {
-	found, code := walkCheckout()
+	found, code := judgeCheckout()
 	if code != 0 {
 		return nil, code
 	}
@@ -100,7 +100,7 @@ func runCheck() (any, int) {
 // A run the gate could not make still exits 2 here. That code says the walk did
 // not happen, which is not a finding count of zero.
 func runReport() (any, int) {
-	found, code := walkCheckout()
+	found, code := judgeCheckout()
 	if code != 0 {
 		return nil, code
 	}
@@ -254,9 +254,29 @@ func anyPrefix(prefixes []string, pkgDir string) bool {
 	return false
 }
 
+// judgeCheckout is the walk both actions answer from. The command always runs
+// walkCheckout. It is a variable because that walk reads the whole tree and the
+// whole commit, and depends on nothing but them: the package's tests run the
+// actions several times over one checkout, and ask for the walk once
+// (generated_test.go, sharedWalk).
+var judgeCheckout = walkCheckout
+
+// proveYANGGlue is the proof walkCheckout asks for. The command always runs
+// verifiedYANGGlue. It is a variable so a test can refuse the proof.
+var proveYANGGlue = verifiedYANGGlue
+
 // walkCheckout runs the gate over the real checkout.
+//
+// The compiled YANG files are proved first, because that proof only hashes
+// files: a stale schema refuses the run before the commit is read for the
+// generated plugin list.
 func walkCheckout() (Findings, int) {
 	tree, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(err)
+		return nil, 2
+	}
+	glue, err := proveYANGGlue(tree)
 	if err != nil {
 		leaction.ReportError(err)
 		return nil, 2
@@ -282,23 +302,34 @@ func walkCheckout() (Findings, int) {
 			"./le plugin gated-table update"))
 		return nil, 2
 	}
-	return walkTree(tree, corpora, scanFloor)
+	return walkTree(tree, corpora, scanFloor, glue)
 }
 
 // walkTree runs both walks and answers their rows, or 2 with the reason already
 // reported.
 //
-// The three arguments are arguments rather than constants because each one is a
-// way the run can come back empty, and a test proves each refusal on this path:
-// a corpus that did not answer, and a walk that read nothing.
-func walkTree(tree string, corpora []Corpus, floor int) (Findings, int) {
+// The tree, the corpora and the floor are arguments rather than constants
+// because each one is a way the run can come back empty, and a test proves each
+// refusal on this path: a corpus that did not answer, and a walk that read
+// nothing. glue names the proved compiled YANG files the walk does not judge.
+func walkTree(tree string, corpora []Corpus, floor int, glue map[string]bool) (Findings, int) {
 	if err := checkFloors(corpora); err != nil {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	found, err := Check(tree, productRoots(), corpora, floor)
+	found, err := checkBeside(tree, productRoots(), corpora, floor, glue)
+	if errors.Is(err, ErrShortScan) {
+		leaction.ReportError(opererr.Wrap(err,
+			"arch enumeration check found too few Go files in this checkout to judge it",
+			"a checkout that lost its Go files holds no copied list, so it would pass unread",
+			"git ls-files --deleted cmd internal pkg"))
+		return nil, 2
+	}
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err,
+			"arch enumeration check could not judge the Go files of this checkout",
+			"every package must be read and parsed before the check can say that none of them copies a list",
+			"gofmt -l cmd internal pkg"))
 		return nil, 2
 	}
 	handCalled, err := handCalledDoctorChecks(tree, doctorCheckFloor)

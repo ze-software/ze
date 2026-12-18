@@ -385,7 +385,6 @@ const (
 // Neighbor family tokens an operator types in `show neighbor | limit family <af>`
 // and `ze interface neighbors`. enum_model_test.go verifies ParseNeighborFamily
 // accepts every token here and refuses unknown ones.
-// enumeration: gated by TestNeighborFamilyTokensMatchTheModel
 const (
 	neighborTokenIPv4 = "ipv4"
 	neighborTokenIPv6 = "ipv6"

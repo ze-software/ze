@@ -87,6 +87,8 @@ var ErrUnsupportedAlgorithm = errors.New("unsupported algorithm")
 
 const unknownAlgo = "unknown"
 
+// The SHA-2 names Ze gives the PRF and integrity transforms it negotiates.
+// enumeration: exempt (these name IKEv2 PRF and integrity transforms, RFC 7296 Section 3.3.2; the digest choice of show pki certificate fingerprint only shares the words)
 const (
 	hashNameSHA256 = "sha256"
 	hashNameSHA384 = "sha384"
