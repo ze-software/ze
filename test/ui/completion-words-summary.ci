@@ -10,7 +10,7 @@
 #       only while this is the only command.
 # NOTE: `show bgp` is the path because its surviving children declare a
 #       `ze:help` summary AND a separate multi-line `description`
-#       (ze-peer-cmd.yang, ze-rib-cmd.yang, ze-bgp-tools-cmd.yang), so the
+#       (ze-peer-cmd.yang, ze-bgp-tools-cmd.yang), so the
 #       two texts are distinguishable in the record.
 
 cmd=foreground:seq=1:exec=ze completion words show bgp
@@ -20,11 +20,12 @@ expect=exit:code=0
 # The trailing `$` is what pins the summary to a single line; the anchored
 # literal is what pins it to the summary rather than to a truncation of it.
 expect=stdout:pattern=(?m)^update-delay\tShow the startup convergence hold and what it waits for\.$
-expect=stdout:pattern=(?m)^rib\t[^\t\n]+$
+expect=stdout:pattern=(?m)^peer\tShow the BGP peers and their sessions\.$
 
 # The long form belongs to the command's own help page. No candidate receives it.
 reject=stdout:contains=The command takes no argument, because the hold belongs to the speaker
 reject=stdout:contains=Read this command when a speaker has come
+reject=stdout:contains=Lists the BGP peers as rows
 
 # The format itself. Every line of this output is one record, so every line
 # carries a tab. A newline reaching a description would emit a continuation line
