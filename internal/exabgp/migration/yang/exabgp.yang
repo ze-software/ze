@@ -147,6 +147,9 @@ module exabgp {
         // extend-command), and merges each template once.
         leaf inherit { ze:syntax "value-or-array"; type string; }
         leaf md5-password { type string; }
+        // A LOCAL address in ExaBGP: the session connects from it, and the MD5
+        // key is set for the peer-address (migrate_md5_ip.go, applyMD5IP).
+        leaf md5-ip { type zt:ip-address; }
         leaf ttl-security { type uint16; }
         leaf local-link-local { type string; }
 

@@ -4,10 +4,43 @@
 package migration
 
 import (
+	"net/netip"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
 )
+
+// The ExaBGP neighbor leaves exabgpRouterID reads.
+const (
+	localAddressLeaf = "local-address"
+	routerIDLeaf     = "router-id"
+)
+
+// exabgpRouterID answers the BGP Identifier the ExaBGP neighbor sent: the
+// router-id it states, else its local-address when that is IPv4, in every
+// release: 4.2 configuration/neighbor/__init__.py, ParseNeighbor.post, 5.0
+// ParseNeighbor._post_neighbor, 6.0 bgp/neighbor/session.py, Session.infer.
+//
+// It answers false when the config gives neither: local-address is absent,
+// auto, IPv6 or no address at all. ze then refuses the peer for the missing
+// router-id, or for a local ip that is no address, and names the setting.
+func exabgpRouterID(neighbor *config.Tree) (string, bool) {
+	if v, ok := neighbor.Get(routerIDLeaf); ok {
+		return v, true
+	}
+	v, ok := neighbor.Get(localAddressLeaf)
+	if !ok {
+		return "", false
+	}
+	addr, err := netip.ParseAddr(v)
+	if err != nil {
+		return "", false
+	}
+	if addr.Is4() {
+		return v, true
+	}
+	return "", false
+}
 
 // exabgpHoldTimeDefault is the Hold Time ExaBGP offers in OPEN when a neighbor
 // states none, the same 180 seconds in every release the migration reads:

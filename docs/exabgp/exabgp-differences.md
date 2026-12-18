@@ -384,6 +384,17 @@ own policies. See [the migration guide](exabgp-migration.md#explicit-route-excha
 <!-- source: internal/exabgp/migration/migrate.go -- migrateSingleNeighbor -->
 <!-- source: internal/exabgp/migration/migrate_serialize.go -- serializeTreeIndent -->
 
+## One local address per peer
+
+An ExaBGP neighbor can connect from `md5-ip` and accept a connection to
+`local-address`, a different address. A Ze peer has one local address,
+`connection local ip`. `ze exabgp migrate` writes `md5-ip` there when the two
+differ, unless the neighbor is passive, and warns that a connection to
+`local-address` is no longer accepted. See
+[the migration guide](exabgp-migration.md#md5-ip-and-local-address).
+
+<!-- source: internal/exabgp/migration/migrate_md5_ip.go -- applyMD5IP, md5IPDiffersWarning -->
+
 ## Default hold time and Graceful Restart time
 
 ExaBGP offers a hold time of 180 seconds when a neighbor states none

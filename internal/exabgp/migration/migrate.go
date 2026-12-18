@@ -5,6 +5,8 @@
 // Detail: migrate_family.go -- family and nexthop syntax conversion
 // Detail: migrate_serialize.go -- config tree serialization
 // Detail: migrate_defaults.go -- ExaBGP defaults the migration states
+// Detail: migrate_md5_ip.go -- the local address of a neighbor that states md5-ip
+// Detail: migrate_next_hop_self.go -- next-hop self, where ExaBGP's self is not the session address
 
 // Package migration converts ExaBGP configuration to Ze format.
 package migration
@@ -880,8 +882,8 @@ func inheritedLeafWarning(addr string, templates []string, leaf string) string {
 // Fields that move into new containers:
 //   - peer-as -> session > asn > remote
 //   - local-as -> session > asn > local
-//   - local-address -> connection > local > ip
-//   - router-id -> session > router-id
+//   - local-address -> connection > local > ip (md5-ip replaces it, see applyMD5IP)
+//   - router-id, else an IPv4 local-address -> session > router-id (exabgpRouterID)
 //   - passive -> connection > remote > connect false, connection > local > accept true
 //   - ttl-security -> connection > ttl > max
 //   - md5-password -> connection > md5 > password
@@ -927,15 +929,11 @@ func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
 		sessionContainer.Set("link-local", v)
 	}
 
-	// ExaBGP "router-id" -> Ze session > router-id
-	if v, ok := src.Get("router-id"); ok {
-		ledger.markValue(src, "router-id")
-		sessionContainer := dst.GetContainer("session")
-		if sessionContainer == nil {
-			sessionContainer = config.NewTree()
-			dst.SetContainer("session", sessionContainer)
-		}
-		sessionContainer.Set("router-id", v)
+	// ExaBGP "router-id" -> Ze session > router-id. Ze needs the leaf, so the
+	// address ExaBGP sends when the neighbor states none is written too.
+	ledger.markValue(src, routerIDLeaf)
+	if v, ok := exabgpRouterID(src); ok {
+		peerSession(dst).Set(routerIDLeaf, v)
 	}
 
 	// ExaBGP "ttl-security" -> Ze connection > ttl > max
@@ -1573,6 +1571,14 @@ func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, res
 	if err := copyContainers(neighborTree, addr, peer, result, ledger); err != nil {
 		return nil, err
 	}
+
+	// The local address, when md5-ip gives the session another one.
+	if err := applyMD5IP(neighborTree, peer, peerName, result, ledger); err != nil {
+		return nil, err
+	}
+
+	// The next hop ExaBGP gives an IPv4 `next-hop self` route on an IPv6 session.
+	writeOutRouterIDNextHop(neighborTree, addr, peer)
 
 	// RFC 8950 Section 4: ask for the Extended Next Hop Encoding the migrated
 	// IPv4 routes with an IPv6 next hop need, as ExaBGP does at load.

@@ -240,6 +240,50 @@ so the migrated peer stays held down as it was under ExaBGP, and `request peer
 administratively down").
 <!-- source: internal/exabgp/migration/migrate.go -- copySimpleFields; internal/exabgp/migration/migrate_serialize.go -->
 
+#### md5-ip and local-address
+
+ExaBGP's `md5-ip` is a local address. ExaBGP connects from it, and it defaults
+to `local-address`. It is not part of the TCP MD5 key, which every ExaBGP
+version installs for the address of the neighbor. The migration therefore
+writes it as `connection { local { ip ...; } }`. Ze also sets the key for the
+address of the neighbor, so the migration writes nothing about `md5-ip` under
+`connection md5`.
+
+| ExaBGP neighbor | Migrated `connection local ip` | Warning |
+|-----------------|--------------------------------|---------|
+| `md5-ip` is the same address as `local-address` | that address | none |
+| `md5-ip` is another address | `md5-ip` | yes |
+| `md5-ip` is another address, `passive true` | `local-address` | yes |
+| `md5-ip`, with `local-address auto` or no `local-address` | `auto` | yes |
+| `md5-ip` is IPv4 and `local-address` IPv6, or the reverse | refused, unless the neighbor is passive | |
+
+When the two addresses differ, ExaBGP connects from `md5-ip` and accepts a
+connection to `local-address` alone. A Ze peer has one local address, so the
+migrated peer takes the one ExaBGP opens the session from. The migration keeps
+`local-address` where ExaBGP sent it to the neighbor:
+
+- as the router-id, when the neighbor states none and `local-address` is IPv4
+  (see "Router ID" below)
+- as the next hop of a configured route with `next-hop self`, when the route is
+  of the address family of `local-address` (for an IPv4 route on an IPv6
+  neighbor, see "next-hop self for an IPv4 route on an IPv6 neighbor" below)
+
+Two things change, and the warning names them. The migrated peer no longer
+accepts a connection to `local-address`. An API script reads `md5-ip` as the
+local address, and its `next-hop self` is that address: write
+`next-hop <local-address>` in the script to keep the other one. If the remote
+router is configured with `local-address`, remove `md5-ip` and migrate again.
+
+A passive neighbor never connects, so ExaBGP does not use its `md5-ip` for a
+session. With `local-address auto`, or with no `local-address`, ExaBGP 5.0 and
+6.0 ignore `md5-ip` (4.2 refuses the config). To connect from that address, set
+`local-address` to it, remove `md5-ip` and migrate again.
+<!-- source: internal/exabgp/migration/migrate_md5_ip.go -- applyMD5IP -->
+<!-- source: internal/exabgp/migration/migrate_next_hop_self.go -- writeOutNextHopSelf -->
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- md5-ip -->
+<!-- test: internal/exabgp/migration/migrate_md5_ip_test.go TestMigrateMD5IPIsTheLocalAddress, TestMigrateMD5IPKeepsLocalAddressInMessages -->
+<!-- test: test/parse/cli-exabgp-migrate-md5-ip.ci -->
+
 #### Templates
 
 A neighbor with `inherit <template>` migrates to one peer that holds the
@@ -316,6 +360,17 @@ advertised.
 <!-- source: internal/exabgp/migration/migrate_defaults.go -- exabgpHoldTimeDefault, exabgpGracefulRestartTime, migratedGracefulRestartValue -->
 <!-- source: internal/exabgp/migration/migrate.go -- copySimpleFields, migrateCapability -->
 
+#### Router ID
+
+When a neighbor states no `router-id`, ExaBGP 4.2, 5.0 and 6.0 send an IPv4
+`local-address` as the BGP Identifier. Every Ze peer needs a router-id, so the
+migration writes that address as `session { router-id ...; }`. A stated
+`router-id` is carried as it is. With an IPv6, `auto` or absent `local-address`
+the migration writes none: set `router-id` on the neighbor before you migrate,
+or `session { router-id ...; }` on the migrated peer.
+<!-- source: internal/exabgp/migration/migrate_defaults.go -- exabgpRouterID -->
+<!-- test: internal/exabgp/migration/migrate_defaults_test.go TestMigrateRouterIDStatesExaBGPDefault -->
+
 #### auto-flush
 
 ExaBGP still parses a neighbor's `auto-flush`, and has ignored it since 4.0.4:
@@ -343,6 +398,22 @@ A config with `capability { nexthop disable; }` turns the capability off, so
 the migration refuses it and names the neighbor, the next hop and the family,
 as ExaBGP 6.0 does at load.
 <!-- source: internal/exabgp/migration/migrate_extended_nexthop.go -- addExtendedNextHopEntries, requireExtendedNextHop -->
+
+#### next-hop self for an IPv4 route on an IPv6 neighbor
+
+ExaBGP 4.2, 5.0 and 6.0 send the neighbor's `router-id` as the next hop of an
+IPv4 route with `next-hop self` on an IPv6 neighbor. In Ze, `self` is the
+address of the session. That address is IPv6 here, and Ze does not send an IPv4
+route with an IPv6 next hop unless the peer agreed to it (see "Extended next hop
+for an IPv4 route"). The migration therefore writes the `router-id` as the next
+hop of each such configured route. An IPv6 route with `next-hop self` is not
+changed by this.
+
+The migration does not change what an API script sends. In a script that
+announces IPv4 routes to an IPv6 neighbor, write `next-hop <router-id>` in place
+of `next-hop self`.
+<!-- source: internal/exabgp/migration/migrate_next_hop_self.go -- writeOutRouterIDNextHop -->
+<!-- test: internal/exabgp/migration/migrate_next_hop_self_test.go TestMigrateNextHopSelfOnIPv6Neighbor -->
 
 #### IPv4 next hop for an IPv6 route
 
@@ -479,4 +550,4 @@ process manager restarts the endpoint according to `external { respawn }`. See
 
 ---
 
-**Updated:** 2026-12-06
+**Updated:** 2026-12-18

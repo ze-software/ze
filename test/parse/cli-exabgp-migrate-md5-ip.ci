@@ -1,0 +1,128 @@
+# Test: ze exabgp migrate carries md5-ip, the local address ExaBGP connects from
+#
+# The question: does an operator whose ExaBGP config writes md5-ip get, from the
+# real command, a config that Ze accepts and that connects from the address
+# ExaBGP used, with a warning when one local address changes something? A unit
+# test decides each conversion; it does not show that the command reads the
+# statement, prints the peer on stdout and the warning on stderr, and that
+# ze config validate takes that output.
+#
+# No IPv4 neighbor here states a router-id: ExaBGP sends its local-address, and
+# Ze refuses a peer that has none. The IPv6 neighbor states one, as ExaBGP
+# requires.
+#
+# VALIDATES: md5-ip becomes `connection local ip` (seq 1). When local-address is
+# another address, the router-id and a static next-hop self route keep it, and
+# the command warns with both addresses and the fix. The same address twice
+# (seq 2) and a passive neighbor (seq 3) keep local-address. On an IPv6 neighbor
+# (seq 4) the IPv6 self route gets local-address and the IPv4 one the router-id.
+# Ze accepts the four migrated configs (seq 5).
+# PREVENTS: the command refusing md5-ip as an unknown field, a migrated peer
+# with no router-id, and an IPv4 self route Ze cannot send to an IPv6 neighbor.
+
+tmpfs=exabgp.conf:terminator=EOF_CONF
+neighbor 10.0.0.1 {
+	local-address 10.0.0.2;
+	local-as 65001;
+	peer-as 65002;
+	md5-password secret;
+	md5-ip 10.0.0.3;
+	family {
+		ipv4 unicast;
+	}
+	static {
+		route 192.0.2.0/24 next-hop self;
+	}
+}
+EOF_CONF
+
+tmpfs=exabgp-same.conf:terminator=EOF_SAME
+neighbor 10.0.0.1 {
+	local-address 10.0.0.2;
+	local-as 65001;
+	peer-as 65002;
+	md5-password secret;
+	md5-ip 10.0.0.2;
+	family {
+		ipv4 unicast;
+	}
+}
+EOF_SAME
+
+tmpfs=exabgp-passive.conf:terminator=EOF_PASSIVE
+neighbor 10.0.0.1 {
+	passive true;
+	local-address 10.0.0.2;
+	local-as 65001;
+	peer-as 65002;
+	md5-password secret;
+	md5-ip 10.0.0.3;
+	family {
+		ipv4 unicast;
+	}
+}
+EOF_PASSIVE
+
+tmpfs=exabgp-ipv6.conf:terminator=EOF_IPV6
+neighbor 2001:db8::1 {
+	router-id 1.1.1.1;
+	local-address 2001:db8::2;
+	local-as 65001;
+	peer-as 65002;
+	md5-password secret;
+	md5-ip 2001:db8::3;
+	family {
+		ipv4 unicast;
+		ipv6 unicast;
+	}
+	static {
+		route 192.0.2.0/24 next-hop self;
+		route 2001:db8:1::/48 next-hop self;
+	}
+}
+EOF_IPV6
+
+tmpfs=migrate-and-validate.sh:terminator=EOF_SH
+set -e
+ze exabgp migrate exabgp.conf > differ.migrated
+ze config validate differ.migrated
+ze exabgp migrate exabgp-same.conf > same.migrated
+ze config validate same.migrated
+ze exabgp migrate exabgp-passive.conf > passive.migrated
+ze config validate passive.migrated
+ze exabgp migrate exabgp-ipv6.conf > ipv6.migrated
+ze config validate ipv6.migrated
+EOF_SH
+
+cmd=foreground:seq=1:exec=ze exabgp migrate exabgp.conf
+expect=exit:code=0
+expect=stdout:pattern=(?s)local \{\s*ip 10\.0\.0\.3;?\s*\}
+expect=stdout:pattern=(?s)md5 \{\s*password secret;?\s*\}
+expect=stdout:pattern=router-id 10\.0\.0\.2
+expect=stdout:pattern=next-hop 10\.0\.0\.2
+reject=stdout:contains=next-hop self
+expect=stderr:contains=peer peer-1: md5-ip 10.0.0.3 and local-address 10.0.0.2 differ
+expect=stderr:contains=remove md5-ip and migrate again
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=ze exabgp migrate exabgp-same.conf
+expect=exit:code=0
+expect=stdout:pattern=(?s)local \{\s*ip 10\.0\.0\.2;?\s*\}
+expect=stdout:pattern=router-id 10\.0\.0\.2
+reject=stderr:pattern=md5-ip
+
+cmd=foreground:seq=3:exec=ze exabgp migrate exabgp-passive.conf
+expect=exit:code=0
+expect=stdout:pattern=(?s)local \{[^}]*ip 10\.0\.0\.2
+expect=stdout:pattern=router-id 10\.0\.0\.2
+expect=stderr:contains=md5-ip 10.0.0.3 is not carried
+
+cmd=foreground:seq=4:exec=ze exabgp migrate exabgp-ipv6.conf
+expect=exit:code=0
+expect=stdout:pattern=(?s)local \{\s*ip 2001:db8::3;?\s*\}
+expect=stdout:pattern=next-hop 1\.1\.1\.1
+expect=stdout:pattern=next-hop 2001:db8::2
+reject=stdout:contains=next-hop self
+
+cmd=foreground:seq=5:exec=sh migrate-and-validate.sh
+expect=exit:code=0

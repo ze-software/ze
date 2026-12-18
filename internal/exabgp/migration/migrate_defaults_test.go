@@ -78,6 +78,41 @@ neighbor 10.0.0.1 {
 	requireLine(t, migrateNeighborOutput(t, input), "receive-hold-time", "45")
 }
 
+// TestMigrateRouterIDStatesExaBGPDefault migrates neighbors with and without a
+// router-id.
+//
+// VALIDATES: session router-id is the one the neighbor states, else its IPv4
+// local-address, as ExaBGP 4.2, 5.0 and 6.0 send it, from a template too. An
+// IPv6, auto or absent local-address gives none, because ExaBGP takes no
+// router-id from the config there either.
+// PREVENTS: a config ExaBGP runs migrating to a peer ze refuses for want of a
+// router-id.
+func TestMigrateRouterIDStatesExaBGPDefault(t *testing.T) {
+	tests := []struct {
+		name       string
+		statements string
+		want       string // empty when no router-id is written
+	}{
+		{name: "IPv4 local-address", statements: "\tlocal-address 10.0.0.2;\n", want: "10.0.0.2"},
+		{name: "stated value kept", statements: "\trouter-id 1.1.1.1;\n\tlocal-address 10.0.0.2;\n", want: "1.1.1.1"},
+		{name: "IPv6 local-address", statements: "\tlocal-address 2001:db8::2;\n"},
+		{name: "local-address auto", statements: "\tlocal-address auto;\n"},
+		{name: "no local-address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := migrateResult(t, "neighbor 10.0.0.1 {\n\tlocal-as 65001;\n\tpeer-as 65002;\n"+tt.statements+"}\n")
+			got, written := peerLeaf(t, result, "session", "router-id")
+			require.Equal(t, tt.want != "", written)
+			require.Equal(t, tt.want, got)
+		})
+	}
+
+	inherited := migrateResult(t, inheritingConfig("\t\tlocal-address 10.0.0.2;\n", ""))
+	got, _ := peerLeaf(t, inherited, "session", "router-id")
+	require.Equal(t, "10.0.0.2", got)
+}
+
 // TestMigrateGracefulRestartTimeFromHoldTime proves Graceful Restart enabled
 // without a time migrates to the Restart Time ExaBGP advertises: the hold time,
 // capped at 4095.
