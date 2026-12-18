@@ -424,6 +424,34 @@ func TestChangedReceiveGrantIsDownThenUp(t *testing.T) {
 	assert.Len(t, bgpFrames(t, conn.written()), 1, "one ROUTE-REFRESH for the one family")
 }
 
+// TestChangedFeedOfAnEndpointFedOpenKeepsItsFeed changes the feed of an endpoint
+// the peer also names for bgp:open, through the same apply as a reload.
+//
+// VALIDATES: the endpoint is told down, then up, and the peer's bus block and the
+// published graph then hold the new feed.
+// PREVENTS: the apply leaving the block it wrote between the down and the up, which
+// names the endpoint nowhere: the session stays up and the endpoint hears nothing
+// more of the peer.
+func TestChangedFeedOfAnEndpointFedOpenKeepsItsFeed(t *testing.T) {
+	peer, conn := newInitialSyncPeer(t, true, family.IPv4Unicast)
+	setSessionFacts(peer, true, true)
+	peer.settings.Bus = testBusBlockForGrants(operatorGrant("bgp-rib", "update-received open-received", ""))
+	srv, rec := newBindingReactor(t, peer, conn)
+	require.Contains(t, fedUpdates(srv, peer), "bgp-rib")
+
+	next := withBusGrants(peer.settings, operatorGrant("bgp-rib", "update-received open-received state", ""))
+	copier, reason := peerSettingsSwapPlan(peer.settings, next, peer.session)
+	require.Empty(t, reason, "a changed receive-only feed swaps")
+	mustApplyHotSwappableSettings(t, peer, next, copier)
+
+	steps := rec.recorded()
+	require.Len(t, steps, 2, "a down then an up")
+	assert.Equal(t, "down", steps[0].event)
+	assert.Equal(t, "up", steps[1].event)
+	assert.True(t, plugin.BusBlockEqual(next.Bus, peer.settings.Bus), "the peer holds the new bus block")
+	assert.Contains(t, fedUpdates(srv, peer), "bgp-rib", "the endpoint is fed after the up")
+}
+
 // TestSentDirectionGrantNeedsNothingAdvertised proves AC-13: a feed covering
 // the routes this speaker sent restarts once the session advertised one, since
 // nothing re-sends them, and swaps on a session that advertised nothing, where

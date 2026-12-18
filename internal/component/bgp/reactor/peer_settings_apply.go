@@ -604,6 +604,14 @@ func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy setting
 	acceptedBefore := exportFinalDisposition(p.settings.ExportPolicy, p.settings.IsEBGP(), ordinary)
 	exportBefore := p.settings.ExportPolicy
 	bfd := bfdOptInChange{before: p.settings.BFD, requestBefore: bfdRequestFor(p.settings)}
+	// The copy compares the bus blocks to decide whether it delivers Bus. A
+	// rebound endpoint is absent from the block step 2 left, and when the peer
+	// also names that endpoint for bgp:open the copy reads its absence as an
+	// OPEN change, delivers nothing, and the endpoint is never fed again. The
+	// copy therefore starts from the block the probe started from.
+	if len(rebound) > 0 {
+		p.settings.Bus = busBefore.Clone()
+	}
 	copy(p.settings, next)
 	p.opQueueMax = p.settings.operationQueueLimit()
 	if p.settings.IsDynamic {
