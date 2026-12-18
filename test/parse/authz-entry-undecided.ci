@@ -1,0 +1,100 @@
+# Test: a profile entry written as no line is, and one number twice, are refused
+#
+# Question: does `ze config validate` refuse an authorization section whose entries
+# cannot decide as written?
+#
+# VALIDATES: a prefix with a space at its end, a prefix that quotes a word a line
+#            does not quote, and two entries whose keys are one number, are refused
+#            with the entry and its correction, and the corrected section is accepted.
+# PREVENTS: `deny "request peer "` and `deny "request peer \"edge1\""` called valid,
+#           which denied nothing, and two entries whose order changed from load to
+#           load.
+
+stdin=space:refused=config-authz-profile:terminator=EOF_SPACE
+system {
+	authorization {
+		profile noc {
+			edit {
+				default-action allow
+				entry 10 {
+					action deny
+					match "request peer "
+				}
+			}
+		}
+	}
+}
+EOF_SPACE
+
+stdin=quotes:refused=config-authz-profile:terminator=EOF_QUOTES
+system {
+	authorization {
+		profile noc {
+			edit {
+				default-action allow
+				entry 10 {
+					action deny
+					match "request peer \"edge1\""
+				}
+			}
+		}
+	}
+}
+EOF_QUOTES
+
+stdin=number:refused=config-authz-profile:terminator=EOF_NUMBER
+system {
+	authorization {
+		profile noc {
+			edit {
+				default-action allow
+				entry 10 {
+					action deny
+					match "request peer edge1"
+				}
+				entry 010 {
+					action allow
+					match "request peer"
+				}
+			}
+		}
+	}
+}
+EOF_NUMBER
+
+stdin=correct:terminator=EOF_CORRECT
+system {
+	authorization {
+		profile noc {
+			edit {
+				default-action allow
+				entry 10 {
+					action deny
+					match "request peer edge1"
+				}
+				entry 20 {
+					action allow
+					match "request peer"
+				}
+			}
+		}
+	}
+}
+EOF_CORRECT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=space
+expect=exit:code=1
+expect=stdout:contains=authorization profile "noc", edit entry 10
+expect=stdout:contains=is not written as a command line is
+expect=stdout:contains=set system authorization profile noc edit entry 10 match "request peer"
+cmd=foreground:seq=2:exec=ze config validate -:stdin=number
+expect=exit:code=1
+expect=stdout:contains=authorization profile "noc", edit entries 10 and 010 have the same number
+expect=stdout:contains=rename system authorization profile noc edit entry 010 to
+cmd=foreground:seq=3:exec=ze config validate -:stdin=correct
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=4:exec=ze config validate -:stdin=quotes
+expect=exit:code=1
+expect=stdout:contains=is not written as a command line is
+expect=stdout:contains=set system authorization profile noc edit entry 10 match "request peer edge1"

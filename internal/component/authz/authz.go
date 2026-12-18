@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -71,14 +72,83 @@ func (e *Entry) Validate() error {
 			return fmt.Errorf("entry %d: invalid regex %q: %w", e.Number, e.Match, err)
 		}
 		e.compiled = r
+		return nil
+	}
+	if !writtenAsLine(e.Match) {
+		return fmt.Errorf("entry %d: match %q is not written as a command line is", e.Number, e.Match)
 	}
 	return nil
 }
 
+// PrefixWords answers the words of a prefix entry, cut at each single space
+// outside quotes, as the line it is compared with is written
+// (aaa.CanonicalCommand): one space between two words, and quotes around a word
+// that holds a space. A space at either end of match, or two in a row, answers an
+// empty word, and no line holds one.
+func PrefixWords(match string) []string {
+	var words []string
+	start, quoted := 0, false
+	for i := 0; i < len(match); i++ {
+		switch match[i] {
+		case '\\':
+			if quoted {
+				i++
+			}
+		case '"':
+			quoted = !quoted
+		case ' ':
+			if !quoted {
+				words = append(words, match[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(words, match[start:])
+}
+
+// LinePrefix answers the prefix entry match as a command line writes its words
+// (aaa.CanonicalCommand): one space between two of them, and quotes only around a
+// word that is empty or holds white space, a quote or a backslash. It answers
+// false when match holds no word, or one that cannot be read: a quote that opens
+// inside a word or never closes, or a tab or a line break outside quotes.
+func LinePrefix(match string) (string, bool) {
+	var words []string
+	for _, word := range PrefixWords(match) {
+		switch {
+		case word == "":
+			continue
+		case word[0] == '"':
+			value, err := strconv.Unquote(word)
+			if err != nil {
+				return "", false
+			}
+			words = append(words, value)
+		case strings.ContainsAny(word, "\"\t\r\n"):
+			return "", false
+		default:
+			words = append(words, word)
+		}
+	}
+	if len(words) == 0 {
+		return "", false
+	}
+	return aaa.CanonicalCommand("", words, ""), true
+}
+
+// writtenAsLine reports whether a command line can begin with a prefix entry
+// written as match is. The entry is compared as text, so `request peer "edge1"`
+// begins no line: a line writes that word without quotes.
+func writtenAsLine(match string) bool {
+	line, readable := LinePrefix(match)
+	return readable && line == match
+}
+
 // compileEntryRegexp compiles the pattern of a regex entry, which ignores case
-// as a prefix entry does. The dispatcher runs `REQUEST peer edge1 PAUSE`, so a
-// deny entry compared with the letters as typed would not deny that line. A
-// pattern that needs one part compared exactly writes it `(?-i:Edge-A)`.
+// as a prefix entry does. The dispatcher reads the keyword of an argument without
+// regard to case and leaves its letters in the line, so `clear bgp rib out *
+// FAMILY ipv4/unicast` runs as the lower-case line does, and a deny entry compared
+// with the letters as typed would not deny it. A pattern that needs one part
+// compared exactly writes it `(?-i:Edge-A)`.
 //
 // It is the one place an entry's pattern is compiled, and the error names the
 // pattern as the operator wrote it.
@@ -93,9 +163,10 @@ func compileEntryRegexp(match string) (*regexp.Regexp, error) {
 // reads as an ASCII letter written as that letter. Case folding makes U+017F
 // (long s) equal to s and U+212A (Kelvin sign) to k, where strings.EqualFold
 // matches a built-in command's words, and lower case turns U+0130 (capital I
-// with a dot) into i, where strings.ToLower matches a plugin's. A line that
-// writes `disable` with one of them runs the command, so an entry is compared
-// with the letter the dispatcher read.
+// with a dot) into i, where strings.ToLower matches a plugin's. The keyword of an
+// argument is matched as a built-in command's words are, and the line keeps the
+// letters it was typed in, so an entry is compared with the letter the dispatcher
+// read.
 func asciiSpelling(text string) string {
 	return strings.Map(func(r rune) rune {
 		if r < utf8.RuneSelf {
@@ -119,10 +190,10 @@ func asciiSpelling(text string) string {
 // at a word boundary (exact match or followed by a space).
 // For regex matching: the pattern must match somewhere in the command.
 //
-// An entry nothing can be compared with, because it has no match or its pattern
-// does not compile, refuses by its action: a deny entry matches every command
-// that reaches it, and an allow entry matches none. Its author meant to deny
-// something, and nobody can tell what.
+// An entry nothing can be compared with, because it has no match, its pattern does
+// not compile or no line is written as its prefix is (writtenAsLine), refuses by its
+// action: a deny entry matches every command that reaches it, and an allow entry
+// matches none. Its author meant to deny something, and nobody can tell what.
 func (e *Entry) matches(command string) bool {
 	if e.Match == "" {
 		return e.Action == Deny
@@ -134,6 +205,9 @@ func (e *Entry) matches(command string) bool {
 			return e.Action == Deny
 		}
 		return r.MatchString(command)
+	}
+	if !writtenAsLine(e.Match) {
+		return e.Action == Deny
 	}
 
 	lowerMatch := strings.ToLower(asciiSpelling(e.Match))
@@ -357,6 +431,11 @@ func (e *Entry) matchesExplicitAllow(
 ) bool {
 	if e.Regex {
 		return e.matchesExplicitAllowRegex(canonicalPath, canonicalTokens, typedCommand, typedRawTokens, canonicalIndices)
+	}
+	// The words below are compared without their spaces, so an entry Entry.matches
+	// cannot compare would grant the command here.
+	if !writtenAsLine(e.Match) {
+		return false
 	}
 	matchTokens := strings.Fields(strings.ToLower(e.Match))
 	if len(matchTokens) == 0 {

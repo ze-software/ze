@@ -142,7 +142,8 @@ module ze-authz-conf {
                             description "Sequence number, and the key of this list. Ze sorts the entries by this number and
                                 evaluates them in that order, so the number decides which entry wins. Write the
                                 numbers with gaps, such as 10 and 20, to leave room for a later entry between
-                                them.";
+                                them. Ze refuses two entries of one section with the same number, such as 10
+                                and 010, at commit and at reload.";
                             ze:help "Sequence number that orders this entry in the section.";
                         }
 
@@ -163,12 +164,14 @@ module ze-authz-conf {
                             description "Command path prefix, or a regular expression when regex is true. A prefix
                                 comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
                                 'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
-                                an entry with no match at commit and at reload. When it starts on one, a deny entry
-                                denies every command that reaches it, and an allow entry grants nothing. A prefix that
-                                names no command Ze knows, or leaves out a selector that stands between the words of
-                                one, is logged as a warning and kept, because a plugin can register its commands
-                                later. The line holds a mandatory selector in its place, so 'request peer 192.0.2.9
-                                pause' matches and 'request peer pause' does not.";
+                                an entry with no match at commit and at reload, and a prefix no command line is
+                                written as: one with a space at either end, two in a row outside quotes, or quotes
+                                around a word that needs none. When it starts on one, a deny entry denies every
+                                command that reaches it, and an allow entry grants nothing. A prefix that names no
+                                command Ze knows, or leaves out a selector that stands between the words of one, is
+                                logged as a warning and kept, because a plugin can register its commands later. The
+                                line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'
+                                matches and 'request peer pause' does not.";
                             ze:help "Command path prefix or regex pattern";
                         }
 
@@ -213,7 +216,8 @@ module ze-authz-conf {
                             description "Sequence number, and the key of this list. Ze sorts the entries by this number and
                                 evaluates them in that order, so the number decides which entry wins. Write the
                                 numbers with gaps, such as 10 and 20, to leave room for a later entry between
-                                them.";
+                                them. Ze refuses two entries of one section with the same number, such as 10
+                                and 010, at commit and at reload.";
                             ze:help "Sequence number that orders this entry in the section.";
                         }
 
@@ -234,12 +238,14 @@ module ze-authz-conf {
                             description "Command path prefix, or a regular expression when regex is true. A prefix
                                 comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
                                 'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
-                                an entry with no match at commit and at reload. When it starts on one, a deny entry
-                                denies every command that reaches it, and an allow entry grants nothing. A prefix that
-                                names no command Ze knows, or leaves out a selector that stands between the words of
-                                one, is logged as a warning and kept, because a plugin can register its commands
-                                later. The line holds a mandatory selector in its place, so 'request peer 192.0.2.9
-                                pause' matches and 'request peer pause' does not.";
+                                an entry with no match at commit and at reload, and a prefix no command line is
+                                written as: one with a space at either end, two in a row outside quotes, or quotes
+                                around a word that needs none. When it starts on one, a deny entry denies every
+                                command that reaches it, and an allow entry grants nothing. A prefix that names no
+                                command Ze knows, or leaves out a selector that stands between the words of one, is
+                                logged as a warning and kept, because a plugin can register its commands later. The
+                                line holds a mandatory selector in its place, so 'request peer 192.0.2.9 pause'
+                                matches and 'request peer pause' does not.";
                             ze:help "Command path prefix or regex pattern";
                         }
 

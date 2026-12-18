@@ -5,11 +5,11 @@
 package infra
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp/syntax"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -125,8 +125,8 @@ func leafListValues(raw any) []string {
 }
 
 // validateAuthorizationProfile refuses a profile that holds an entry no command
-// can be compared with, because it has no match or its pattern does not compile.
-// register.go gives it to config, so validation, a commit and a reload refuse the
+// can be compared with (authz.Entry.Validate), or two entries with one number in a
+// section. register.go gives it to config, so validation, a commit and a reload refuse the
 // profile, and a start keeps it and reports it. A pushed configuration is refused
 // too, unless an external plugin is declared: the start then judges it
 // (judgeConfigBeforeBoot, cmd/ze/pushed_config.go).
@@ -136,12 +136,23 @@ func validateAuthorizationProfile(profile *config.Tree, name string) error {
 		if container == nil {
 			continue
 		}
-		entries := extractAuthzSection(container).Entries
-		for i := range entries {
-			if err := entries[i].Validate(); err != nil {
+		keys := make(map[uint32]string)
+		for _, item := range container.GetListOrdered("entry") {
+			entry, ok := authzEntry(item.Key, item.Value)
+			if !ok {
+				continue
+			}
+			if first, taken := keys[entry.Number]; taken {
 				return &config.CodedError{
 					Code: diagnostic.CodeConfigAuthzProfile,
-					Err:  uncomparableEntry(name, section, &entries[i], err),
+					Err:  sameNumberEntries(name, section, first, item.Key),
+				}
+			}
+			keys[entry.Number] = item.Key
+			if err := entry.Validate(); err != nil {
+				return &config.CodedError{
+					Code: diagnostic.CodeConfigAuthzProfile,
+					Err:  uncomparableEntry(name, section, item.Key, &entry, err),
 				}
 			}
 		}
@@ -149,16 +160,35 @@ func validateAuthorizationProfile(profile *config.Tree, name string) error {
 	return nil
 }
 
-// uncomparableEntry answers the operator error of an entry authz.Entry.Validate
-// refused with cause.
-func uncomparableEntry(profile, section string, entry *authz.Entry, cause error) error {
+// sameNumberEntries answers the operator error of two entries of a section whose
+// keys are one number, such as 10 and 010, which the list holds as two entries.
+func sameNumberEntries(profile, section, first, second string) error {
 	var tb textbuf.Buffer
-	tb.Str("authorization profile \"").Str(profile).Str("\", ").Str(section).Str(" entry ").Uint32(entry.Number)
+	problem := tb.Str("authorization profile \"").Str(profile).Str("\", ").Str(section).Str(" entries ").Str(first).
+		Str(" and ").Str(second).Str(" have the same number").String()
+	fix := tb.Reset().Str("rename system authorization profile ").Str(configtext.QuoteToken(profile)).Byte(' ').Str(section).
+		Str(" entry ").Str(second).Str(" to <another number>").String()
+	return opererr.New(problem,
+		"the number alone orders the entries, so it does not say which of the two decides a command both match; a start asks the deny entry first", fix)
+}
+
+// uncomparableEntry answers the operator error of the entry written under key,
+// which authz.Entry.Validate refused with cause.
+func uncomparableEntry(profile, section, key string, entry *authz.Entry, cause error) error {
+	var tb textbuf.Buffer
+	tb.Str("authorization profile \"").Str(profile).Str("\", ").Str(section).Str(" entry ").Str(key)
 	value := "\"<a regular expression>\""
-	if entry.Match == "" {
+	switch {
+	case entry.Match == "":
 		tb.Str(" has no match")
 		value = "\"<command>\""
-	} else {
+	case !entry.Regex:
+		tb.Str(": ").Quoted(entry.Match).Str(" is not written as a command line is: one space between two words, none at its ends, and quotes only around a word that is empty or holds white space, a quote or a backslash")
+		value = "\"<command>\""
+		if line, readable := authz.LinePrefix(entry.Match); readable {
+			value = configtext.QuoteToken(line)
+		}
+	default:
 		tb.Str(": \"").Str(entry.Match).Str("\" is not a regular expression Ze can read")
 		if fault, ok := errors.AsType[*syntax.Error](cause); ok {
 			tb.Str(" (").Str(fault.Code.String()).Byte(')')
@@ -166,7 +196,7 @@ func uncomparableEntry(profile, section string, entry *authz.Entry, cause error)
 	}
 	problem := tb.String()
 	fix := tb.Reset().Str("set system authorization profile ").Str(configtext.QuoteToken(profile)).Byte(' ').Str(section).
-		Str(" entry ").Uint32(entry.Number).Str(" match ").Str(value).String()
+		Str(" entry ").Str(key).Str(" match ").Str(value).String()
 	return opererr.New(problem, "no command can be compared with it, so the entry cannot decide anything; Ze names one such entry at a time", fix)
 }
 
@@ -421,7 +451,7 @@ func unknownMatchEntries(store *authz.Store) ([]unknownMatchEntry, error) {
 			return // regex entries can't be prefix-checked
 		}
 		match := strings.ToLower(e.Match)
-		words := entryWords(match)
+		words := authz.PrefixWords(match)
 		for _, form := range forms {
 			if entryReaches(words, form) {
 				return
@@ -478,35 +508,39 @@ func extractAuthzSection(container *config.Tree) authz.Section {
 		}
 	}
 
-	for numStr, entryTree := range container.GetList("entry") {
-		num, err := strconv.ParseUint(numStr, 10, 32)
-		if err != nil {
-			continue
+	for _, item := range container.GetListOrdered("entry") {
+		if entry, ok := authzEntry(item.Key, item.Value); ok {
+			s.Entries = append(s.Entries, entry)
 		}
-
-		e := authz.Entry{Number: uint32(num)}
-
-		if v, ok := entryTree.Get("action"); ok {
-			if v == "allow" {
-				e.Action = authz.Allow
-			}
-		}
-
-		if v, ok := entryTree.Get("match"); ok {
-			e.Match = v
-		}
-
-		if v, ok := entryTree.Get("regex"); ok {
-			e.Regex = v == "true"
-		}
-
-		s.Entries = append(s.Entries, e)
 	}
 
-	// Sort entries by number (ascending) for deterministic evaluation order
-	sort.Slice(s.Entries, func(i, j int) bool {
-		return s.Entries[i].Number < s.Entries[j].Number
+	// The entries are asked in the order of their numbers. Two with one number
+	// (sameNumberEntries) reach this only at start, and the deny entry is first.
+	slices.SortStableFunc(s.Entries, func(a, b authz.Entry) int {
+		return cmp.Or(cmp.Compare(a.Number, b.Number), cmp.Compare(a.Action, b.Action))
 	})
 
 	return s
+}
+
+// authzEntry reads the entry of a section written under key. It answers false for
+// a key that is no uint32, which the parser refuses before a tree holds it.
+func authzEntry(key string, tree *config.Tree) (authz.Entry, bool) {
+	number, err := strconv.ParseUint(key, 10, 32)
+	if err != nil {
+		return authz.Entry{}, false
+	}
+	entry := authz.Entry{Number: uint32(number)}
+	if v, ok := tree.Get("action"); ok {
+		if v == "allow" {
+			entry.Action = authz.Allow
+		}
+	}
+	if v, ok := tree.Get("match"); ok {
+		entry.Match = v
+	}
+	if v, ok := tree.Get("regex"); ok {
+		entry.Regex = v == "true"
+	}
+	return entry, true
 }

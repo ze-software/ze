@@ -102,7 +102,7 @@ func commandForm(path []string, node *command.Node) []formWord {
 }
 
 // entryReaches reports whether a line of the command form describes can begin
-// with the words of a prefix entry.
+// with the words of a prefix entry (authz.PrefixWords).
 //
 // An entry that names a command behind the selector's words and leaves the
 // selector out (`request peer pause`) reaches none: the line always holds the
@@ -141,28 +141,4 @@ func entryReaches(entry []string, form []formWord) bool {
 	// A line holds one space between two words, so two spaces, or one at the end
 	// of the entry, begin no line.
 	return !slices.Contains(entry[at:], "")
-}
-
-// entryWords splits a prefix entry at each single space outside quotes, as the
-// line it is compared with is written: one space between two words, and quotes
-// around a word that holds a space.
-func entryWords(match string) []string {
-	var words []string
-	start, quoted := 0, false
-	for i := 0; i < len(match); i++ {
-		switch match[i] {
-		case '\\':
-			if quoted {
-				i++
-			}
-		case '"':
-			quoted = !quoted
-		case ' ':
-			if !quoted {
-				words = append(words, match[start:i])
-				start = i + 1
-			}
-		}
-	}
-	return append(words, match[start:])
 }

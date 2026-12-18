@@ -141,6 +141,20 @@ deciding. You meet this only when Ze starts on such a configuration: it starts,
 and the log and `ze doctor` name the entry and the command that corrects it.
 `ze config validate`, a commit and a reload refuse the configuration.
 
+The same holds for a prefix that is not written as a command line is. The line has
+one space between two words and none at its ends, and it quotes a word only when
+the word is empty or holds white space, a quote or a backslash:
+
+| Meant for | `match` that begins no line | `match` to write |
+|-----------|-----------------------------|------------------|
+| every peer | `"request peer "` | `"request peer"` |
+| the peer `edge1` | `"request peer \"edge1\""` | `"request peer edge1"` |
+
+A name that holds a space needs its quotes: the peer `edge 1` is written `match
+"request peer \"edge 1\""`. Without them Ze reads two words, and accepts the entry.
+<!-- source: internal/component/authz/authz.go -- LinePrefix, writtenAsLine -->
+<!-- source: internal/component/aaa/command_args.go -- CanonicalCommand -->
+
 When the broken `deny` entry is in the `edit` section of your own profile, it can
 also refuse the correction, because `config set` and `config commit` reach it.
 Log in with [the recovery account](operator-access-rbac.md#the-recovery-account)
@@ -303,6 +317,12 @@ edit {
 }
 ```
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
+
+Ze adds the name as it is, with no quotes around it. A prefix cannot name a
+configuration whose name holds a quote, a backslash, a tab, a space at its end or
+two spaces in a row: validation refuses the entry. Write it with `regex true`, as
+in `match "^config commit my  router[.]conf$"`.
+<!-- source: internal/component/cli/config_permission.go -- authorizeConfigVerb -->
 
 A refused change prints `command restricted by access control:` followed by
 the permission string, then `ask an administrator for a profile whose edit
@@ -762,6 +782,10 @@ only to local explicit-grant evaluation.
 
 - Every profile has a non-empty name
 - Every entry has a non-empty `match` string
+- Every prefix is written as a command line is: no space at either end, no two in
+  a row outside quotes, and no quotes around a word that needs none
+- No two entries of a section have the same number (`10` and `010` are one
+  number). A start on such a section asks the `deny` entry first
 - Regex entries compile without errors
 - Every profile a user's `profile`, a `tacacs-profile`'s `profile` or the
   RADIUS `default-profile` names is defined under `system authorization` or
