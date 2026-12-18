@@ -96,11 +96,19 @@ var annotationPatterns = func() []*regexp.Regexp {
 // taken over and what the rollup rows are derived from, so the two populations
 // on this page cannot come from two readings of the corpus.
 func collectRFC(t *tree, floors qualityFloors) (Metric, Metric, error) {
-	collected, err := rfc.Collect(t.root)
+	if t.corpus == nil {
+		collected, err := rfc.Collect(t.root)
+		if err != nil {
+			return Metric{}, Metric{}, err
+		}
+		return rfcMetrics(t, collected, floors)
+	}
+	corpus, err := t.corpus()
 	if err != nil {
 		return Metric{}, Metric{}, err
 	}
-	return rfcMetrics(t, collected, floors)
+	t.figures = corpus.Figures
+	return rfcMetrics(t, corpus.Collected, floors)
 }
 
 // rfcMetrics judges one collected corpus, and is where every refusal below
@@ -220,7 +228,7 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 	// carries no enrolled RFC at all. A guard sitting behind another guard's message
 	// cannot be reached, and cannot be driven by a case either
 	// (ai/rules/evidence.md).
-	sections, err := implementedSections(t.root, collected)
+	sections, err := implementedSections(t, collected)
 	if err != nil {
 		return Metric{}, Metric{}, err
 	}
@@ -244,8 +252,14 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 // break still verifies against this tree. The site's home page reads the same
 // two functions, and its RFC compliance report the same per-RFC sections, so
 // the surfaces cannot answer different numbers.
-func implementedSections(root string, collected rfc.Collected) (rfc.ImplementedSections, error) {
-	input, err := rfc.NewRenderInput(root, collected, nil, nil)
+//
+// A caller that already derived those figures hands them over (Render), and they
+// are not derived again.
+func implementedSections(t *tree, collected rfc.Collected) (rfc.ImplementedSections, error) {
+	if t.figures != nil {
+		return rfc.ImplementedSectionsOf(collected.Metas, t.figures)
+	}
+	input, err := rfc.NewRenderInput(t.root, collected, nil, nil)
 	if err != nil {
 		return rfc.ImplementedSections{}, err
 	}

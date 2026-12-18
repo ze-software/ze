@@ -237,33 +237,52 @@ func pageSearchRecords(output string) ([]searchRecord, error) {
 	}
 	slices.Sort(mirrors)
 
-	records := make([]searchRecord, 0, len(mirrors))
-	for _, mirror := range mirrors {
-		directory := strings.TrimSuffix(strings.TrimSuffix(mirror, pageMirrorFile), "/")
-		if directory == configurationReferenceDirectory {
-			continue
-		}
-		content, readErr := os.ReadFile(filepath.Join(output, filepath.FromSlash(mirror))) //nolint:gosec // the artifact this build just wrote
-		if readErr != nil {
-			return nil, readErr
-		}
-		title, err := searchMirrorText(searchTitleOf(string(content), directory))
-		if err != nil {
-			return nil, fmt.Errorf("search mirror %s title: %w", mirror, err)
-		}
-		body, err := searchMirrorText(string(content))
-		if err != nil {
-			return nil, fmt.Errorf("search mirror %s body: %w", mirror, err)
-		}
-		section := stripMarkdown(searchSectionOf(directory))
-		records = append(records, searchRecord{
-			Title: title, DisplayTitle: title,
-			URL:     searchURLOf(directory),
-			Section: section, DisplaySection: section,
-			Text: capRunes(body, searchBodyLimit(directory)),
-		})
+	// The configuration reference is indexed by section (configSearchRecords).
+	mirrors = slices.DeleteFunc(mirrors, func(mirror string) bool {
+		return searchDirectoryOf(mirror) == configurationReferenceDirectory
+	})
+
+	// Every mirror is rendered whole to read its text, and each one is
+	// independent of the others. Each record keeps the place of its mirror, so
+	// the order is the sorted one.
+	records := make([]searchRecord, len(mirrors))
+	if err := inParallel(len(mirrors), func(index int) error {
+		record, err := pageSearchRecord(output, mirrors[index])
+		records[index] = record
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	return records, nil
+}
+
+// searchDirectoryOf answers the page directory one mirror sits in.
+func searchDirectoryOf(mirror string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(mirror, pageMirrorFile), "/")
+}
+
+// pageSearchRecord answers the record of one published Markdown mirror.
+func pageSearchRecord(output, mirror string) (searchRecord, error) {
+	directory := searchDirectoryOf(mirror)
+	content, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(mirror))) //nolint:gosec // the artifact this build just wrote
+	if err != nil {
+		return searchRecord{}, err
+	}
+	title, err := searchMirrorText(searchTitleOf(string(content), directory))
+	if err != nil {
+		return searchRecord{}, fmt.Errorf("search mirror %s title: %w", mirror, err)
+	}
+	body, err := searchMirrorText(string(content))
+	if err != nil {
+		return searchRecord{}, fmt.Errorf("search mirror %s body: %w", mirror, err)
+	}
+	section := stripMarkdown(searchSectionOf(directory))
+	return searchRecord{
+		Title: title, DisplayTitle: title,
+		URL:     searchURLOf(directory),
+		Section: section, DisplaySection: section,
+		Text: capRunes(body, searchBodyLimit(directory)),
+	}, nil
 }
 
 // searchMirrorText reads Markdown as a reader does before the browser prints

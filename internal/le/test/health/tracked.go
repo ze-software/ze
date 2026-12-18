@@ -20,8 +20,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ze-software/ze/internal/le/rfc"
 )
 
 // subprocessDeadline bounds every git call. A hung `git log` would otherwise
@@ -38,9 +41,28 @@ var excludedParts = map[string]bool{"vendor": true, "testdata": true, "node_modu
 // The cache is per tree rather than global: a test points two runs at two
 // fixtures in one process, and a global cache would answer the first tree's
 // index for the second.
+//
+// The collectors run side by side, so trackedLock guards the first read of the
+// index. Every other field is set before they start, except figures, which only
+// collectRFC touches.
 type tree struct {
-	root    string
-	tracked map[string]bool
+	root        string
+	trackedLock sync.Mutex
+	tracked     map[string]bool
+
+	// corpus answers the RFC corpus a caller of Render already read. Nil means
+	// collectRFC reads its own. figures is that corpus's figures, set by
+	// collectRFC.
+	corpus  func() (RFCCorpus, error)
+	figures map[string]rfc.StemFigures
+}
+
+// RFCCorpus is one reading of a checkout's RFC corpus: what rfc.Collect
+// answered, and the figures rfc.StemFiguresOf derived from it. The report only
+// reads it.
+type RFCCorpus struct {
+	Collected rfc.Collected
+	Figures   map[string]rfc.StemFigures
 }
 
 // newTree names the checkout every collector reads.
@@ -53,6 +75,8 @@ func newTree(root string) *tree { return &tree{root: root} }
 // empty repository: every count on this page is a filter over this set, so an
 // empty answer publishes zero of everything and reads as the goal state.
 func (t *tree) trackedFiles() (map[string]bool, error) {
+	t.trackedLock.Lock()
+	defer t.trackedLock.Unlock()
 	if t.tracked != nil {
 		return t.tracked, nil
 	}

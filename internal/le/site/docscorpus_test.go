@@ -35,23 +35,23 @@ func TestDocsProducerPublishesEveryPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pages: %v", err)
 	}
+	// The pages render side by side, as renderDocsPages renders them.
+	outcomes := make([]docsPageOutcome, len(pages))
+	if err := inParallel(len(pages), func(index int) error {
+		outcomes[index] = docsPageOutcomeOf(t, renderer, output, pages[index])
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	published, waiting := 0, 0
-	for _, page := range pages {
-		showsDemo := demoMarker.Match(readSource(t, page.Source))
-		err := renderer.render(page)
-		if errors.Is(err, errDemoMediaAbsent) {
-			if !showsDemo {
-				t.Errorf("%s shows no recorded demonstration and must not wait for one", page.Source)
-			}
+	for _, outcome := range outcomes {
+		switch outcome {
+		case docsPagePublished:
+			published++
+		case docsPageWaiting:
 			waiting++
-			continue
+		case docsPageFailed:
 		}
-		if err != nil {
-			t.Errorf("%s: %v", page.Source, err)
-			continue
-		}
-		published++
-		assertPagePublished(t, output, page)
 	}
 	if published+waiting != len(pages) {
 		t.Fatalf("%d pages published and %d waited for media, and the producer names %d",
@@ -64,6 +64,35 @@ func TestDocsProducerPublishesEveryPage(t *testing.T) {
 		t.Fatalf("only %d pages published; %d wait for terminal demonstration media", published, waiting)
 	}
 	t.Logf("%d pages published, %d waiting for terminal demonstration media", published, waiting)
+}
+
+// docsPageOutcome is what became of one page of the population. Zero is a page
+// that failed, so a page nothing judged is never counted as published.
+type docsPageOutcome uint8
+
+const (
+	docsPageFailed docsPageOutcome = iota
+	docsPagePublished
+	docsPageWaiting
+)
+
+// docsPageOutcomeOf renders one page and checks what it owes.
+func docsPageOutcomeOf(t *testing.T, renderer *docsRenderer, output string, page sitePage) docsPageOutcome {
+	t.Helper()
+	showsDemo := demoMarker.Match(readSource(t, page.Source))
+	err := renderer.render(page)
+	if errors.Is(err, errDemoMediaAbsent) {
+		if !showsDemo {
+			t.Errorf("%s shows no recorded demonstration and must not wait for one", page.Source)
+		}
+		return docsPageWaiting
+	}
+	if err != nil {
+		t.Errorf("%s: %v", page.Source, err)
+		return docsPageFailed
+	}
+	assertPagePublished(t, output, page)
+	return docsPagePublished
 }
 
 // headingAnchor matches one heading id the rendered body carries.

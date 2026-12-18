@@ -303,7 +303,7 @@ var liveRFCCompliance = collectRFCCompliance
 // producer over one snapshot is fewer moving parts and it is what
 // renderPluginCatalog already does with 94 routes.
 func renderRFCCompliance(paths Paths) ([]string, error) {
-	snapshot, err := liveRFCCompliance(paths.Repository)
+	snapshot, err := liveRFCCompliance(paths)
 	if err != nil {
 		return nil, err
 	}
@@ -342,16 +342,19 @@ func renderRFCCompliance(paths Paths) ([]string, error) {
 		return nil, err
 	}
 
-	routes := make([]string, 0, len(ledger.Stems)+1)
-	routes = append(routes, rfcComplianceRoute)
+	// Each stem writes its own directory and only reads what the stems share.
+	routes := make([]string, len(ledger.Stems)+1)
+	routes[0] = rfcComplianceRoute
+	if err := inParallel(len(ledger.Stems), func(index int) error {
+		route, err := writeRFCDetailPage(paths.Output, &ledger.Stems[index], figures, links)
+		routes[index+1] = route
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	written := make(map[string]bool, len(ledger.Stems))
 	for index := range ledger.Stems {
-		route, err := writeRFCDetailPage(paths.Output, &ledger.Stems[index], figures, links)
-		if err != nil {
-			return nil, err
-		}
 		written[ledger.Stems[index].Stem] = true
-		routes = append(routes, route)
 	}
 	// After the writing, so the live set is what this run PUT there rather
 	// than what it meant to.
@@ -442,25 +445,22 @@ func removeRetiredRFCPages(output string, live map[string]bool) error {
 
 // collectRFCCompliance reads one checkout's RFC gate.
 //
-// The gate runs twice over the tree: rfc.Check answers the verdict and the open
-// issues, and rfc.NewRenderInput answers the public ledger, the recorded audit
-// verdicts and their freshness. The second is what the generated ledger page
-// already reads, so this page and that page cannot disagree about a row.
-func collectRFCCompliance(tree string) (rfcCompliance, error) {
-	collected, err := rfc.Collect(tree)
-	if err != nil {
-		return rfcCompliance{}, err
-	}
-	input, err := rfc.NewRenderInput(tree, collected, nil, nil)
+// The tree is judged twice: rfc.Check answers the verdict and the open issues,
+// and the corpus this build shares (Paths.readRFCCorpus) answers the public
+// ledger, the recorded audit verdicts and their freshness. The second is what
+// the published ledger reads, so the two cannot disagree about a row.
+func collectRFCCompliance(paths Paths) (rfcCompliance, error) {
+	corpus, err := paths.readRFCCorpus()
 	if err != nil {
 		return rfcCompliance{}, err
 	}
 	// The exit code restates len(report.Violations), which the page counts.
-	report, _ := rfc.Check(tree, nil)
+	report, _ := rfc.Check(paths.Repository, nil)
 	if report.CannotRun != "" {
 		return rfcCompliance{}, fmt.Errorf("the RFC gate cannot run: %s", report.CannotRun)
 	}
-	return rfcComplianceFrom(&collected, input.States, &report), nil
+	collected := corpus.derived()
+	return rfcComplianceFrom(&collected, corpus.input.States, &report), nil
 }
 
 // rfcComplianceFrom counts one collected checkout and quotes the gate's report

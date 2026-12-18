@@ -34,7 +34,20 @@ const (
 // It is a variable so a test can state a record. A live read walks every test
 // file in the tree and answers today's counters, so a golden page held against
 // a live read would move with every test somebody adds.
-var liveTestHealth = testhealth.Render
+var liveTestHealth = renderTestHealth
+
+// renderTestHealth renders the report over the checkout. Its RFC metrics come
+// from the corpus this build already reads, so the record and the RFC pages
+// count one reading of it.
+func renderTestHealth(paths Paths) (testhealth.Rendered, error) {
+	return testhealth.Render(paths.Repository, func() (testhealth.RFCCorpus, error) {
+		corpus, err := paths.readRFCCorpus()
+		if err != nil {
+			return testhealth.RFCCorpus{}, err
+		}
+		return testhealth.RFCCorpus{Collected: corpus.collected, Figures: corpus.figures}, nil
+	})
+}
 
 // renderHealth publishes the testing-health page and its mirror.
 //
@@ -565,13 +578,12 @@ func healthSparkline(values []json.Number, series string, lookup *factLookup) st
 		`, high ` + lookup.marked(healthFigureKey(healthTrendsSection, series, "high")) + `</span>`
 }
 
-// healthFloat answers a recorded number as a float, and zero for one that is
-// not a number. A sample the collector could not compute plots at the floor
-// rather than stopping the page.
+// healthFloat answers a drawn sample as a float. The value MUST come from
+// healthSeriesValues, which keeps only the samples a float can hold.
 func healthFloat(value json.Number) float64 {
 	number, err := value.Float64()
 	if err != nil {
-		return 0
+		panic("BUG: site: healthSeriesValues kept a sample that is no number: " + err.Error())
 	}
 	return number
 }

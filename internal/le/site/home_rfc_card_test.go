@@ -16,7 +16,7 @@ func TestHomeRFCBarsAndReportComeFromTheHeadlinePopulation(t *testing.T) {
 	ledger.Metas["draft-example"] = ledger.Metas["rfc4271"]
 	ledger.Metas["contract-example"] = ledger.Metas["rfc4271"]
 	stubRFCLedger(t, ledger)
-	liveStemFigures = func(string, rfc.Collected) (map[string]rfc.StemFigures, error) {
+	liveStemFigures = func(Paths) (map[string]rfc.StemFigures, error) {
 		return map[string]rfc.StemFigures{
 			"rfc4271": {Walked: true, OSVerified: 2, OSGap: 3, ProofPending: 4,
 				ExclusionUnchecked: 1, NotAssessed: 8, NotBuilt: 5,
@@ -26,7 +26,7 @@ func TestHomeRFCBarsAndReportComeFromTheHeadlinePopulation(t *testing.T) {
 		}, nil
 	}
 	facts := siteFacts{Sources: map[string]string{}}
-	if err := factsFromRFCLedger(t.TempDir(), &facts); err != nil {
+	if err := factsFromRFCLedger(Paths{Repository: t.TempDir()}, &facts); err != nil {
 		t.Fatal(err)
 	}
 	card := facts.RFC

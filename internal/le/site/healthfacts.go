@@ -144,12 +144,16 @@ func healthTableRows(metric healthMetric, list string) []map[string]any {
 }
 
 // healthSeriesValues answers the samples one trend series holds, in the
-// history's order. A sample that is not a number is not a sample.
+// history's order. A sample that is not a number is not a sample, and neither is
+// one a float cannot hold: no line can place it.
 func healthSeriesValues(history []map[string]any, series string) []json.Number {
 	var values []json.Number
 	for _, sample := range history {
 		number, isNumber := sample[series].(json.Number)
 		if !isNumber {
+			continue
+		}
+		if _, err := number.Float64(); err != nil {
 			continue
 		}
 		values = append(values, number)

@@ -357,9 +357,13 @@ func TestStripMarkdownAnswersWhatItsRegexpPassesDid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range texts {
+	if err := inParallel(len(texts), func(index int) error {
+		text := texts[index]
 		if got, want := stripMarkdown(text), previous(text); got != want {
 			t.Errorf("stripMarkdown(%.60q) = %.60q, the passes answer %.60q", text, got, want)
 		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

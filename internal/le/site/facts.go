@@ -280,7 +280,13 @@ var liveSiteFacts = deriveSiteFacts
 // test state a health record. A synthetic checkout carries no standards/rfc/short tree,
 // and a test held against the real one would move with every requirement
 // somebody extracts.
-var liveRFCLedger = rfc.Collect
+var liveRFCLedger = func(paths Paths) (rfc.Collected, error) {
+	corpus, err := paths.readRFCCorpus()
+	if err != nil {
+		return rfc.Collected{}, err
+	}
+	return corpus.derived(), nil
+}
 
 // liveStemFigures answers the verified-record figures of the RFCs in one
 // checkout, the figures the published proof share is summed from.
@@ -288,12 +294,12 @@ var liveRFCLedger = rfc.Collect
 // It is a variable for the reason liveRFCLedger is: a synthetic checkout
 // carries no discrimination records or extraction sign-offs to derive them
 // from, so a test states the figures beside the ledger it states.
-var liveStemFigures = func(tree string, collected rfc.Collected) (map[string]rfc.StemFigures, error) {
-	input, err := rfc.NewRenderInput(tree, collected, nil, nil)
+var liveStemFigures = func(paths Paths) (map[string]rfc.StemFigures, error) {
+	corpus, err := paths.readRFCCorpus()
 	if err != nil {
 		return nil, err
 	}
-	return rfc.StemFiguresOf(&input)
+	return corpus.figures, nil
 }
 
 // liveGitHubStars answers the star count the project's forge holds.
@@ -388,7 +394,7 @@ func deriveSiteFacts(paths Paths) (siteFacts, error) {
 	if err := factsFromTestHealth(paths, &facts); err != nil {
 		return siteFacts{}, err
 	}
-	if err := factsFromRFCLedger(paths.Repository, &facts); err != nil {
+	if err := factsFromRFCLedger(paths, &facts); err != nil {
 		return siteFacts{}, err
 	}
 	if err := factsFromSiteData(paths, &facts); err != nil {
@@ -577,15 +583,15 @@ func jsonInt(value any) (int, bool) {
 //
 // The sections are summed from rfc.StemFiguresOf, the verified-record figures,
 // on every surface that states them, so none can answer a different number.
-func factsFromRFCLedger(repository string, facts *siteFacts) error {
-	collected, err := liveRFCLedger(repository)
+func factsFromRFCLedger(paths Paths, facts *siteFacts) error {
+	collected, err := liveRFCLedger(paths)
 	if err != nil {
 		return err
 	}
 	if len(collected.Requirements) == 0 {
 		return fmt.Errorf("the RFC ledger states no requirement, so the published RFC counts would be zero")
 	}
-	figures, err := liveStemFigures(repository, collected)
+	figures, err := liveStemFigures(paths)
 	if err != nil {
 		return err
 	}

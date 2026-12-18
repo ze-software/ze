@@ -139,7 +139,7 @@ func stubTestHealth(t *testing.T, record string) {
 	t.Helper()
 	previous := liveTestHealth
 	t.Cleanup(func() { liveTestHealth = previous })
-	liveTestHealth = func(string) (testhealth.Rendered, error) {
+	liveTestHealth = func(Paths) (testhealth.Rendered, error) {
 		return testhealth.Rendered{Record: record, Page: "# Testing health\n"}, nil
 	}
 }
@@ -160,22 +160,22 @@ func stubRFCLedger(t *testing.T, collected rfc.Collected) {
 		liveRFCLedger = previous
 		liveStemFigures = previousFigures
 	})
-	liveRFCLedger = func(string) (rfc.Collected, error) { return collected, nil }
+	liveRFCLedger = func(Paths) (rfc.Collected, error) { return collected, nil }
 	// Only identify the real checkout here. Synthetic ledgers need no global
 	// derived corpus, and the real-checkout branch keeps its original reader.
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatal(err)
 	}
-	liveStemFigures = func(tree string, stated rfc.Collected) (map[string]rfc.StemFigures, error) {
-		if tree == root {
-			return previousFigures(tree, stated)
+	liveStemFigures = func(paths Paths) (map[string]rfc.StemFigures, error) {
+		if paths.Repository == root {
+			return previousFigures(paths)
 		}
 		figures := map[string]rfc.StemFigures{}
-		for stem := range stated.Metas {
+		for stem := range collected.Metas {
 			figures[stem] = rfc.StemFigures{Stem: stem, Walked: true}
 		}
-		for _, requirement := range stated.Requirements {
+		for _, requirement := range collected.Requirements {
 			figure, held := figures[requirement.RFC]
 			if !held || !requirement.Gated() || requirement.Rollup() {
 				continue
@@ -818,7 +818,8 @@ func publishedFactsOfThisCheckout(t *testing.T) siteFacts {
 		stubRFCLedger(t, collectedRFCsOfThisCheckout(t))
 		checkoutFactsSnapshot.facts, checkoutFactsSnapshot.err = deriveSiteFacts(Paths{
 			Repository: root, Source: filepath.Join(root, "website"), Output: output,
-			testHealth: func() (testhealth.Rendered, error) { return sharedTestHealth(root) }})
+			rfcCorpus:  func() (*rfcCorpus, error) { return sharedRFCCorpus(root) },
+			testHealth: func() (testhealth.Rendered, error) { return sharedTestHealth(Paths{Repository: root}) }})
 	})
 	if checkoutFactsSnapshot.root != root {
 		t.Fatalf("site facts belong to %s, not %s", checkoutFactsSnapshot.root, root)
@@ -973,7 +974,7 @@ func TestANewHealthMetricReachesTheSnapshotUnnamed(t *testing.T) {
 	dottedPaths := healthPathsFrom(t, recordWith(map[string]any{
 		"key": "plain", "question": testhealth.Questions()[0].Key, "label": "L", "status": "ok", "value": "1",
 	}), "# Testing Health\n")
-	liveTestHealth = func(string) (testhealth.Rendered, error) {
+	liveTestHealth = func(Paths) (testhealth.Rendered, error) {
 		return testhealth.Rendered{Record: recordWith(dotted), Page: "# Testing Health\n"}, nil
 	}
 	err = factsFromTestHealth(dottedPaths, &siteFacts{Sources: map[string]string{}})
@@ -1180,7 +1181,7 @@ func TestTheLabISOSizeFallsBackUntilAReleaseCarriesOne(t *testing.T) {
 // 6 (33.3%), and an OS testing gap counted as proven reads more than 3.
 func TestTheHomeCardCountsOSVerifiedRows(t *testing.T) {
 	stubRFCLedger(t, fixtureRFCLedger())
-	liveStemFigures = func(string, rfc.Collected) (map[string]rfc.StemFigures, error) {
+	liveStemFigures = func(Paths) (map[string]rfc.StemFigures, error) {
 		return map[string]rfc.StemFigures{
 			// The one open row carries no tag, so it is not assessed.
 			"rfc4271": {Stem: "rfc4271", Walked: true, OSVerified: 1, OSGap: 2, NotAssessed: 1, Mandatory: rfc.Figure{Total: 7,
@@ -1193,7 +1194,7 @@ func TestTheHomeCardCountsOSVerifiedRows(t *testing.T) {
 		}, nil
 	}
 	facts := siteFacts{Sources: map[string]string{}}
-	if err := factsFromRFCLedger(t.TempDir(), &facts); err != nil {
+	if err := factsFromRFCLedger(Paths{Repository: t.TempDir()}, &facts); err != nil {
 		t.Fatalf("factsFromRFCLedger: %v", err)
 	}
 	card := facts.RFC
@@ -1220,7 +1221,7 @@ func TestTheHomeCardCountsOSVerifiedRows(t *testing.T) {
 // replaced.
 func TestTheHomeCardStatesZeProvenOverTheRowsOwed(t *testing.T) {
 	stubRFCLedger(t, fixtureRFCLedger())
-	liveStemFigures = func(string, rfc.Collected) (map[string]rfc.StemFigures, error) {
+	liveStemFigures = func(Paths) (map[string]rfc.StemFigures, error) {
 		return map[string]rfc.StemFigures{
 			// The one open row carries no tag, so it is not assessed.
 			"rfc4271": {Stem: "rfc4271", Walked: true, OSVerified: 1, NotAssessed: 1, Mandatory: rfc.Figure{Total: 5,
@@ -1232,7 +1233,7 @@ func TestTheHomeCardStatesZeProvenOverTheRowsOwed(t *testing.T) {
 		}, nil
 	}
 	facts := siteFacts{Sources: map[string]string{}}
-	if err := factsFromRFCLedger(t.TempDir(), &facts); err != nil {
+	if err := factsFromRFCLedger(Paths{Repository: t.TempDir()}, &facts); err != nil {
 		t.Fatalf("factsFromRFCLedger: %v", err)
 	}
 	card := facts.RFC
@@ -1264,7 +1265,7 @@ func TestTheHomeCardStatesZeProvenOverTheRowsOwed(t *testing.T) {
 // row would read 100.0.
 func TestTheHomeCardStatesProvenOverWhatZeBuilds(t *testing.T) {
 	stubRFCLedger(t, fixtureRFCLedger())
-	liveStemFigures = func(string, rfc.Collected) (map[string]rfc.StemFigures, error) {
+	liveStemFigures = func(Paths) (map[string]rfc.StemFigures, error) {
 		return map[string]rfc.StemFigures{
 			"rfc4271": {Stem: "rfc4271", Walked: true, OSVerified: 1, NotAssessed: 1, NotBuilt: 3,
 				Mandatory: rfc.Figure{Total: 8, Attainable: 6, Proven: 2, Excluded: map[string]int{
@@ -1275,7 +1276,7 @@ func TestTheHomeCardStatesProvenOverWhatZeBuilds(t *testing.T) {
 		}, nil
 	}
 	facts := siteFacts{Sources: map[string]string{}}
-	if err := factsFromRFCLedger(t.TempDir(), &facts); err != nil {
+	if err := factsFromRFCLedger(Paths{Repository: t.TempDir()}, &facts); err != nil {
 		t.Fatalf("factsFromRFCLedger: %v", err)
 	}
 	card := facts.RFC

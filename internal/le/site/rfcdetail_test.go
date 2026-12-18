@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/rfc"
@@ -311,7 +310,7 @@ func TestAnUnusableRequirementLedgerIsRefusedByName(t *testing.T) {
 func TestABuildPublishesTheRequirementLedger(t *testing.T) {
 	previous := liveRequirementLedger
 	t.Cleanup(func() { liveRequirementLedger = previous })
-	liveRequirementLedger = func(string) (rfcLedger, error) { return twoStemLedger(), nil }
+	liveRequirementLedger = func(Paths) (rfcLedger, error) { return twoStemLedger(), nil }
 
 	output := t.TempDir()
 	if err := publishRFCLedger(Paths{Repository: repositoryRoot(t), Output: output}); err != nil {
@@ -354,7 +353,7 @@ func TestABuildPublishesTheRequirementLedger(t *testing.T) {
 // yet would redden this test over an edit that is not this page's.
 func TestARequirementRowMatchesItsGeneratedShard(t *testing.T) {
 	ledger := publishedLedgerOfThisCheckout(t)
-	shards := rfc.RenderShards(checkoutLedgerSnapshot.input)
+	shards := rfc.RenderShards(corpusOfThisCheckout(t).input)
 
 	checked := 0
 	for index := range ledger.Stems {
@@ -1540,74 +1539,6 @@ func sliceBetween(t *testing.T, body, from, to string) string {
 	return rest[:end]
 }
 
-// checkoutRFCCollection holds the unchanged source population, before site
-// projection. Comparing it with the published ledger still checks every row;
-// neither side is reconstructed from the other's rendered fields.
-var checkoutRFCCollection struct {
-	once      sync.Once
-	root      string
-	collected rfc.Collected
-	err       error
-}
-
-// collectedRFCsOfThisCheckout shares only immutable corpus input. Safe for
-// concurrent use; callers MUST NOT mutate its maps, slices or nested values.
-func collectedRFCsOfThisCheckout(t *testing.T) rfc.Collected {
-	t.Helper()
-	root := repositoryRoot(t)
-	checkoutRFCCollection.once.Do(func() {
-		checkoutRFCCollection.root = root
-		checkoutRFCCollection.collected, checkoutRFCCollection.err = rfc.Collect(root)
-	})
-	if checkoutRFCCollection.root != root {
-		t.Fatalf("RFC collection belongs to %s, not %s", checkoutRFCCollection.root, root)
-	}
-	if checkoutRFCCollection.err != nil {
-		t.Fatal(checkoutRFCCollection.err)
-	}
-	return checkoutRFCCollection.collected
-}
-
-// checkoutLedgerSnapshot is test-only, bounded to this process's one checkout.
-// Corpus consumers read its stems, requirements and nested evidence; none
-// modifies them. Mutating fixtures use disclosureLedger, twoStemLedger or their
-// own temporary tree and MUST NOT use this snapshot.
-var checkoutLedgerSnapshot struct {
-	once   sync.Once
-	root   string
-	input  rfc.RenderInput
-	ledger rfcLedger
-	err    error
-}
-
-// publishedLedgerOfThisCheckout derives the full live ledger once for the
-// read-only corpus assertions. Safe for concurrent use; callers MUST NOT mutate
-// the returned data. A different root is refused rather than silently reusing
-// another checkout's evidence. Production collection remains uncached.
-func publishedLedgerOfThisCheckout(t *testing.T) rfcLedger {
-	t.Helper()
-	root := repositoryRoot(t)
-	collected := collectedRFCsOfThisCheckout(t)
-	checkoutLedgerSnapshot.once.Do(func() {
-		checkoutLedgerSnapshot.root = root
-		// NewRenderInput fills rollup fields in Requirements. Give that
-		// derivation its own rows; the shared raw collection stays immutable.
-		collected.Requirements = slices.Clone(collected.Requirements)
-		checkoutLedgerSnapshot.input, checkoutLedgerSnapshot.err = rfc.NewRenderInput(root, collected, nil, nil)
-		if checkoutLedgerSnapshot.err != nil {
-			return
-		}
-		checkoutLedgerSnapshot.ledger, checkoutLedgerSnapshot.err = requirementLedgerFrom(root, checkoutLedgerSnapshot.input)
-	})
-	if checkoutLedgerSnapshot.root != root {
-		t.Fatalf("live ledger belongs to %s, not %s", checkoutLedgerSnapshot.root, root)
-	}
-	if checkoutLedgerSnapshot.err != nil {
-		t.Fatal(checkoutLedgerSnapshot.err)
-	}
-	return checkoutLedgerSnapshot.ledger
-}
-
 // VALIDATES: AC-53 -- a test is cited by NAME, never by the file it lives in,
 // and the name is the link.
 //
@@ -2651,7 +2582,7 @@ func TestMissingSend(t *testing.T) {
 	rfcgap.Demonstrate(t, "RFC9999-2-1", func(tb testing.TB) { tb.Error("no sender") })
 }
 `)
-	ledger, err := collectRequirementLedger(root)
+	ledger, err := collectRequirementLedger(Paths{Repository: root})
 	if err != nil {
 		t.Fatal(err)
 	}

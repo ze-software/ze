@@ -221,25 +221,20 @@ var liveRFCData = collectRFCData
 // It runs in refreshNativeSurfaces rather than as a producer, for the reason
 // publishRFCLedger does: the RFC pages read these files back.
 func publishRFCData(paths Paths) error {
-	data, err := liveRFCData(paths.Repository)
+	data, err := liveRFCData(paths)
 	if err != nil {
 		return err
 	}
 	return writeRFCData(paths.Output, &data)
 }
 
-// collectRFCData reads one checkout's corpus through the production readers
-// and answers its data.
-func collectRFCData(tree string) (rfcData, error) {
-	collected, err := rfc.Collect(tree)
+// collectRFCData answers the data of the corpus this build reads.
+func collectRFCData(paths Paths) (rfcData, error) {
+	corpus, err := paths.readRFCCorpus()
 	if err != nil {
 		return rfcData{}, err
 	}
-	input, err := rfc.NewRenderInput(tree, collected, nil, nil)
-	if err != nil {
-		return rfcData{}, err
-	}
-	return rfcDataOf(&input)
+	return rfcDataOf(&corpus.input)
 }
 
 // rfcDataOf derives every file from rfc.StemFiguresOf and the corpus's own

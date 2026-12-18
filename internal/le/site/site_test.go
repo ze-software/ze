@@ -385,9 +385,9 @@ func stubLiveInputs(t *testing.T, catalog string) {
 	// The requirement ledger reads standards/rfc/short and the three test roots of a real
 	// checkout, and derives the evidence tier from .github/workflows. A synthetic tree has none of them, so a build over one
 	// states the ledger the way it states the other four inputs.
-	liveRequirementLedger = func(string) (rfcLedger, error) { return twoStemLedger(), nil }
+	liveRequirementLedger = func(Paths) (rfcLedger, error) { return twoStemLedger(), nil }
 	// The RFC data reads the same corpus, so a synthetic tree states it empty.
-	liveRFCData = func(string) (rfcData, error) { return rfcData{index: rfcDataIndex{Bars: rfcBars}}, nil }
+	liveRFCData = func(Paths) (rfcData, error) { return rfcData{index: rfcDataIndex{Bars: rfcBars}}, nil }
 }
 
 // VALIDATES: a normal full build snapshots the current Pages checkout before

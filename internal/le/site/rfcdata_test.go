@@ -515,7 +515,7 @@ func TestTheNativeRefreshPublishesTheRFCData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	liveRFCData = func(string) (rfcData, error) {
+	liveRFCData = func(Paths) (rfcData, error) {
 		return rfcData{index: rfcDataIndex{Bars: rfcBars, RFCs: []rfcIndexRFC{{Stem: "rfc9999",
 			File: rfcStemDataFile("rfc9999"), Title: "Widgets", Walked: true, Enrolment: "enrolled"}}},
 			stems: []rfcStemData{stem}}, nil

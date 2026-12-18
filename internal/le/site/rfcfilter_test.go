@@ -167,7 +167,7 @@ func TestNoAnnotationExceptSinglePolarityRaisesThePublishedProven(t *testing.T) 
 func TestTheLedgerCountsLinuxLimitRows(t *testing.T) {
 	root, summary, marker := partialPublicationTree(t)
 	writePartialPublicationFile(t, root, "standards/rfc/short/rfc9999.md", strings.Replace(summary, marker, "{linux-limit: LL-WIDGET; kernel has no primitive}", 1))
-	ledger, err := collectRequirementLedger(root)
+	ledger, err := collectRequirementLedger(Paths{Repository: root})
 	if err != nil {
 		t.Fatal(err)
 	}

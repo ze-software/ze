@@ -67,7 +67,7 @@ func rfcCompliancePathsWith(t *testing.T, snapshot *rfcCompliance, ledger rfcLed
 
 	previous := liveRFCCompliance
 	t.Cleanup(func() { liveRFCCompliance = previous })
-	liveRFCCompliance = func(string) (rfcCompliance, error) { return *snapshot, nil }
+	liveRFCCompliance = func(Paths) (rfcCompliance, error) { return *snapshot, nil }
 
 	output := t.TempDir()
 	writeLedgerArtifact(t, output, ledger)
@@ -750,7 +750,7 @@ func TestTheGateSnapshotCarriesTheGatesOwnReport(t *testing.T) {
 			message: "rfc-requirements OK: 1 gated MUST-level requirement(s) across 1 enrolled RFC(s); 0 test tag(s) resolved."},
 	} {
 		t.Run(tree.name, func(t *testing.T) {
-			snapshot, err := collectRFCCompliance(gateFixtureTree(t, tree.files))
+			snapshot, err := collectRFCCompliance(Paths{Repository: gateFixtureTree(t, tree.files)})
 			if err != nil {
 				t.Fatal(err)
 			}

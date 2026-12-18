@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func healthPathsFrom(t *testing.T, record, page string) Paths {
 
 	previous := liveTestHealth
 	t.Cleanup(func() { liveTestHealth = previous })
-	liveTestHealth = func(string) (testhealth.Rendered, error) {
+	liveTestHealth = func(Paths) (testhealth.Rendered, error) {
 		return testhealth.Rendered{Record: record, Page: page}, nil
 	}
 	paths := Paths{Repository: root, Source: source, Output: t.TempDir()}
@@ -543,5 +544,31 @@ func TestTheMeterWidthIsTheMarkedPercentage(t *testing.T) {
 		if !strings.Contains(page, markedFact(parts[1], value)+"%)") {
 			t.Errorf("the note beside the %s bar does not show the same key marked", parts[1])
 		}
+	}
+}
+
+// VALIDATES: a trend keeps only the samples a float can hold, so its line and
+// its stated low and high come from recorded numbers.
+// PREVENTS: a sample nothing can place drawn at zero, which read as a measured
+// low of the series.
+func TestHealthSeriesValuesKeepsOnlySamplesALineCanPlace(t *testing.T) {
+	history := []map[string]any{
+		{"score": json.Number("61.5")},
+		{"score": json.Number("1e999")},
+		{"score": "high"},
+		{},
+		{"score": json.Number("58.0")},
+	}
+
+	values := healthSeriesValues(history, "score")
+	if !slices.Equal(values, []json.Number{"61.5", "58.0"}) {
+		t.Fatalf("the series holds %v, want the two samples 61.5 and 58.0", values)
+	}
+	low, high := healthSparkRange(values)
+	if low != "58.0" {
+		t.Errorf("the low is %s, want 58.0", low)
+	}
+	if high != "61.5" {
+		t.Errorf("the high is %s, want 61.5", high)
 	}
 }

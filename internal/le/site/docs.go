@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/ze-software/ze/internal/le/feature"
 	"github.com/ze-software/ze/internal/le/rfc"
@@ -148,12 +149,16 @@ func renderDocsPages(paths Paths) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	routes := make([]string, 0, len(pages))
-	for _, page := range pages {
+	routes := make([]string, len(pages))
+	if err := inParallel(len(pages), func(index int) error {
+		page := pages[index]
 		if err := renderer.render(page); err != nil {
-			return nil, fmt.Errorf("%s: %w", page.Source, err)
+			return fmt.Errorf("%s: %w", page.Source, err)
 		}
-		routes = append(routes, "/"+strings.TrimSuffix(page.Dest, pageIndexFile))
+		routes[index] = "/" + strings.TrimSuffix(page.Dest, pageIndexFile)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return routes, nil
 }
@@ -164,12 +169,18 @@ func renderDocsPages(paths Paths) ([]string, error) {
 //
 // The state sits here rather than in a parameter list because one build reads
 // each of these once and every page uses them unchanged.
+//
+// render and renderSource are safe for concurrent use over different pages.
 type docsRenderer struct {
 	paths    Paths
 	links    pageLinks
 	manifest map[string]string
 	tokens   siteFactSnapshot
-	demos    *demoCatalog
+
+	// demosLock guards demos, which reads its manifest at the first page that
+	// shows a demonstration and keeps the missing recordings it warned about.
+	demosLock sync.Mutex
+	demos     *demoCatalog
 }
 
 // newDocsRenderer reads the inputs every page of one build shares.
@@ -205,6 +216,14 @@ func (renderer *docsRenderer) render(page sitePage) error {
 		return err
 	}
 	return renderer.renderSource(page, source)
+}
+
+// expandDemos replaces the demonstration markers of one page. One page at a
+// time reads the demo catalog (demosLock).
+func (renderer *docsRenderer) expandDemos(body, mirror string, page sitePage) (string, string, string, error) {
+	renderer.demosLock.Lock()
+	defer renderer.demosLock.Unlock()
+	return renderer.demos.expand(body, mirror, page.root(), page.DocRel)
 }
 
 // renderSource publishes authored or generated Markdown with the same shell,
@@ -258,7 +277,7 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 			return err
 		}
 	}
-	bodyHTML, mirror, demoHead, err := renderer.demos.expand(bodyHTML, mirror, page.root(), page.DocRel)
+	bodyHTML, mirror, demoHead, err := renderer.expandDemos(bodyHTML, mirror, page)
 	if err != nil {
 		return err
 	}

@@ -364,10 +364,26 @@ is published".
   of correctness, readiness or delivery.
   Feature cards describe shipped or experimental capabilities and link to the
   roadmap for remaining release work items.
+- **What a build does side by side.** The daemon compile and the two files read
+  from it, the RFC files, the stylesheet and scripts, and the talk decks write
+  different files, so `refreshNativeSurfaces` runs them at the same time; the
+  facts snapshot follows them, because it counts what they wrote. Producers
+  still run one after the other. Inside the documentation, RFC detail, command
+  equivalent and search producers, the pages are rendered by one worker for each
+  CPU (`inParallel`): a page writes only its own directory, and the routes and
+  the search records are kept in page order, so the bytes do not depend on which
+  worker ran first. A failure is the one of the first page that failed.
+  <!-- source: internal/le/site/parallel.go -- inParallel -->
+  <!-- source: internal/le/site/build.go -- refreshNativeSurfaces, publishDaemonSurfaces -->
+- **The RFC corpus is read once per build.** `Paths.readRFCCorpus` answers what
+  `rfc.Collect` parsed, the `rfc.NewRenderInput` derived from it and the figures
+  of every RFC. The requirement ledger, `data/rfc/`, the RFC facts, the RFC
+  metrics of the testing-health page and the compliance counts all read that one
+  answer. The RFC status page still derives its own (`rfc.StatusPage`).
+  <!-- source: internal/le/site/rfccorpus.go -- rfcCorpus, collectRFCCorpus -->
 - **The RFC requirement ledger.** `data/rfc-requirements.json` is derived once
-  per build by `publishRFCLedger` (`internal/le/site/rfcledger.go`), from one
-  reading of the checkout through `rfc.Collect` and `rfc.NewRenderInput`, and
-  never through `rfc.Check`. The `rfc-compliance` producer reads it back and
+  per build by `publishRFCLedger` (`internal/le/site/rfcledger.go`), from that
+  corpus, and never through `rfc.Check`. The `rfc-compliance` producer reads it back and
   writes the aggregate page at `/quality/rfc-compliance/` plus one detail page
   per summary stem at `/quality/rfc-compliance/<stem>/`. Every cell of a
   requirement row is `rfc.RequirementRows`, which is also what

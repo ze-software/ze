@@ -3,9 +3,13 @@ package testhealth
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/le/rfc"
 )
 
 // VALIDATES: Render answers both generated artifacts for one checkout, and the
@@ -21,7 +25,7 @@ func TestRenderAnswersTheArtifactsAndTheVocabularyThatReadsThem(t *testing.T) {
 	pageBefore := readIfPresent(t, filepath.Join(root, filepath.FromSlash(Page)))
 	latestBefore := readIfPresent(t, filepath.Join(root, filepath.FromSlash(Latest)))
 
-	rendered, err := Render(root)
+	rendered, err := Render(root, nil)
 	if err != nil {
 		t.Fatalf("render the site artifacts: %v", err)
 	}
@@ -77,6 +81,104 @@ func TestRenderAnswersTheArtifactsAndTheVocabularyThatReadsThem(t *testing.T) {
 	if readIfPresent(t, filepath.Join(root, filepath.FromSlash(Latest))) != latestBefore {
 		t.Errorf("Render rewrote %s; it answers the artifacts and writes neither", Latest)
 	}
+}
+
+// VALIDATES: Render answers the same record and page over a corpus its caller
+// already read as it does over the corpus it reads itself.
+// PREVENTS: the website publishing RFC figures that `./le test health update`
+// would not write for the same tree.
+//
+// The method is one committed fixture checkout with one proven MUST row and one
+// gap, rendered both ways. The caller's corpus is read as a site build reads it
+// (internal/le/site, collectRFCCorpus): rfc.Collect, then rfc.StemFiguresOf over
+// a render input that gets rows of its own.
+func TestRenderAnswersTheSameOverACorpusAlreadyRead(t *testing.T) {
+	root := healthFixtureCheckout(t)
+
+	own, err := Render(root, nil)
+	if err != nil {
+		t.Fatalf("render over the tree's own corpus: %v", err)
+	}
+	if !strings.Contains(own.Record, `"1 / 2"`) {
+		t.Fatalf("the fixture's proof density is not 1 / 2, so the comparison would hold over an empty corpus:\n%s", own.Record)
+	}
+
+	reads := 0
+	handed, err := Render(root, func() (RFCCorpus, error) {
+		reads++
+		collected, collectErr := rfc.Collect(root)
+		if collectErr != nil {
+			return RFCCorpus{}, collectErr
+		}
+		derived := collected
+		derived.Requirements = slices.Clone(collected.Requirements)
+		input, inputErr := rfc.NewRenderInput(root, derived, nil, nil)
+		if inputErr != nil {
+			return RFCCorpus{}, inputErr
+		}
+		figures, figuresErr := rfc.StemFiguresOf(&input)
+		if figuresErr != nil {
+			return RFCCorpus{}, figuresErr
+		}
+		return RFCCorpus{Collected: collected, Figures: figures}, nil
+	})
+	if err != nil {
+		t.Fatalf("render over a corpus already read: %v", err)
+	}
+	if reads != 1 {
+		t.Errorf("Render asked for the caller's corpus %d times, want once", reads)
+	}
+	if handed.Record != own.Record {
+		t.Errorf("the record over a corpus already read is\n%s\nwant the one the tree answers\n%s", handed.Record, own.Record)
+	}
+	if handed.Page != own.Page {
+		t.Errorf("the page over a corpus already read is\n%s\nwant the one the tree answers\n%s", handed.Page, own.Page)
+	}
+}
+
+// healthFixtureCheckout answers a committed checkout every collector can read:
+// one walked RFC whose first MUST row has a recorded break and whose second is
+// a gap, one Go test, one functional test and the feature manifest.
+func healthFixtureCheckout(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for rel, body := range map[string]string{
+		".github/workflows/fixture.yml": "name: fixture\non: push\njobs: {}\n",
+		"feature-gates.txt":             "ze_widget internal/sample\n",
+		"standards/rfc/short/rfc9999.md": "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|---|---|\n| Use cases | - |\n| Optional use cases | - |\n" +
+			"| Title | Widgets |\n| Enrolment | enrolled |\n| Enrolment reason | isolated fixture |\n" +
+			"| Implementation | ze |\n| Implementation reason | fixture production boundary |\n" +
+			"| Support | bgp-core |\n| Support area | Widgets |\n\n" +
+			"## Compliance Checklist\n\n" +
+			"- [ ] [RFC9999-2-1] [MUST] A widget MUST be zero when sent. (§2)\n" +
+			"- [ ] [RFC9999-2-2] [MUST] A gadget MUST be one when sent. (§2) {gap: not built yet}\n",
+		rfc.FixtureAggregateRel:          rfc.FixtureAggregateProfile,
+		"standards/rfc/full/rfc9999.txt": "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent. A gadget MUST be one when sent.\n",
+		"test/plugin/widget.ci":          "# RFC requirement: RFC9999-2-1 positive -- a widget is sent as zero\nexpect=stdout:contains=OK\n",
+		"internal/sample/widget.go":      "package sample\n\nfunc SendWidget(n int) int { return n }\n",
+		"internal/sample/widget_test.go": "package sample\n\nimport \"testing\"\n\nfunc TestSendWidget(t *testing.T) {\n\tif SendWidget(1) != 1 {\n\t\tt.Fatal(\"the widget changed\")\n\t}\n}\n",
+	} {
+		writeFixtureFile(t, root, rel, body)
+	}
+	if err := rfc.FixtureProof(root, "rfc9999", map[string]string{"2:1": "RFC9999-2-1", "2:2": "RFC9999-2-2"},
+		rfc.DiscriminationRecord{RID: "RFC9999-2-1", Polarity: rfc.PolarityPositive,
+			Unit: "test/plugin/widget.ci", Route: rfc.RouteRevert, Producer: "internal/sample/widget.go::SendWidget",
+			Break: "return n -> return 0", Citation: "expect=stdout:contains=OK"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"add", "-A"},
+		{"-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture", "commit", "-q", "-m", "fixture"},
+	} {
+		command := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // this test's own throwaway fixture repository
+		command.Dir = root
+		command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v: %s", args, err, output)
+		}
+	}
+	return root
 }
 
 // checkoutRoot answers this repository's root, refusing a tree with no go.mod.

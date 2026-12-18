@@ -1763,12 +1763,16 @@ rendered from the tree being built, through the two packages that own those
 numbers. Neither page computes a figure of its own.
 
 The testing-health page reads `internal/le/test/health.Render`, which answers the
-metric record and the Markdown mirror in one pass. The mirror it publishes is
+metric record and the Markdown mirror in one pass. The build hands it the RFC
+corpus it has already read (`Paths.readRFCCorpus`), so the RFC metrics of this
+page and the requirement ledger count one reading of the tree. The mirror it publishes is
 `docs/features/test-health.md`'s own bytes, so the site is never a second author
 of that document. Every figure the page itself prints is read back from the
 `health` and `health_trends` sections of `data/site-facts.json`, which
 `healthFacts` derives from the same record, and printed as a marked element
 (`docs/architecture/site-facts.md`, "One published copy of each value").
+<!-- source: internal/le/site/health.go -- renderTestHealth -->
+<!-- source: internal/le/site/rfccorpus.go -- rfcCorpus, collectRFCCorpus -->
 
 `../gh-pages/reference/rfcs/` is rendered from the same tree, and it is the one
 page of the docs producer that is. Every other published Markdown source is
@@ -1782,7 +1786,9 @@ come from differs, and `liveDocSources` is the one table that says so.
 
 The RFC compliance report reads `internal/le/rfc`: `Collect` for the
 requirements and the test tags, `NewRenderInput` for the public ledger and the
-recorded audit verdicts, and `Check` for the verdict and the open issues. It
+recorded audit verdicts, and `Check` for the verdict and the open issues. The
+first two come from the corpus the whole build shares (`Paths.readRFCCorpus`),
+and `Check` reads the tree for itself. The report
 writes `../gh-pages/data/rfc-compliance.json`, which is the same answer in
 machine-readable form and is linked from the page.
 

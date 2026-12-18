@@ -25,7 +25,7 @@ var retiredLedgerKeys = []string{
 // `top-rfcs[].status`, and check it holds no retired key either.
 func TestRFCLedgerPublishesDerivedProofOnly(t *testing.T) {
 	root, _, _ := partialPublicationTree(t)
-	ledger, err := collectRequirementLedger(root)
+	ledger, err := collectRequirementLedger(Paths{Repository: root})
 	if err != nil {
 		t.Fatal(err)
 	}

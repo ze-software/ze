@@ -13,10 +13,13 @@
 package testhealth
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -40,38 +43,28 @@ func (r record) objects() []object {
 
 // build reads the tree once and answers every metric, in page order.
 func build(root string) (record, error) {
-	t := newTree(root)
-	floors, err := readQualityFloors(root)
+	return buildTree(newTree(root))
+}
+
+func buildTree(t *tree) (record, error) {
+	floors, err := readQualityFloors(t.root)
 	if err != nil {
 		return record{}, err
 	}
 
-	headline, unproven, err := collectRFC(t, floors)
-	if err != nil {
-		return record{}, err
+	// Each collector reads the tree for itself and writes only its own metrics,
+	// so they run side by side. A refusal is the first one in page order.
+	var headline, unproven, inert, orphan, inventory, sleeps, negative, adoption, failures Metric
+	collectors := []func() (err error){
+		func() (err error) { headline, unproven, err = collectRFC(t, floors); return err },
+		func() (err error) { inert, orphan, err = collectInert(t); return err },
+		func() (err error) { inventory, err = collectInventory(t); return err },
+		func() (err error) { sleeps, err = collectSleepRatchet(t); return err },
+		func() (err error) { negative, err = collectNegativeTests(t, floors); return err },
+		func() (err error) { adoption, err = collectAdoption(t); return err },
+		func() (err error) { failures, err = collectKnownFailures(t); return err },
 	}
-	inert, orphan, err := collectInert(t)
-	if err != nil {
-		return record{}, err
-	}
-	inventory, err := collectInventory(t)
-	if err != nil {
-		return record{}, err
-	}
-	sleeps, err := collectSleepRatchet(t)
-	if err != nil {
-		return record{}, err
-	}
-	negative, err := collectNegativeTests(t, floors)
-	if err != nil {
-		return record{}, err
-	}
-	adoption, err := collectAdoption(t)
-	if err != nil {
-		return record{}, err
-	}
-	failures, err := collectKnownFailures(t)
-	if err != nil {
+	if err := runCollectors(collectors); err != nil {
 		return record{}, err
 	}
 
@@ -86,6 +79,42 @@ func build(root string) (record, error) {
 		},
 		history: history,
 	}, nil
+}
+
+// errCollectorUnfinished is the refusal of a collector that ended its goroutine
+// without returning. Without it the collector would read as one that succeeded,
+// and the page would publish its zero metric.
+var errCollectorUnfinished = errors.New("a test-health collector ended without an answer")
+
+// runCollectors calls every collector once, on one worker for each CPU and
+// never more workers than collectors, and returns when all the workers are
+// done. The answer is the refusal of the first collector in the list that
+// refused, whichever worker ran first.
+func runCollectors(collectors []func() error) error {
+	refusals := make([]error, len(collectors))
+	indexes := make(chan int, len(collectors))
+	for index := range collectors {
+		indexes <- index
+	}
+	close(indexes)
+
+	var workers sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(collectors)) {
+		workers.Go(func() {
+			for index := range indexes {
+				refusals[index] = errCollectorUnfinished
+				refusals[index] = collectors[index]()
+			}
+		})
+	}
+	workers.Wait()
+
+	for _, refusal := range refusals {
+		if refusal != nil {
+			return refusal
+		}
+	}
+	return nil
 }
 
 // loadHistory reads the committed KPI samples, and refuses a line that is not
@@ -240,10 +269,17 @@ type Rendered struct {
 // every test added, so a page sourced from the committed snapshot would state
 // yesterday's tree while claiming to describe today's.
 //
+// corpus answers the RFC corpus the caller already read, which MUST be the one
+// of this checkout: the website states RFC numbers on several pages and reads
+// the corpus once for all of them. With a nil corpus Render reads it from the
+// tree, as Write and Check do, and answers the same artifacts.
+//
 // It does NOT tighten a ratchet floor. Write does that, because a floor is a
 // committed fact and a site build is a reader.
-func Render(root string) (Rendered, error) {
-	built, err := build(root)
+func Render(root string, corpus func() (RFCCorpus, error)) (Rendered, error) {
+	t := newTree(root)
+	t.corpus = corpus
+	built, err := buildTree(t)
 	if err != nil {
 		return Rendered{}, err
 	}

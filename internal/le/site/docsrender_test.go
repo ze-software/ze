@@ -145,6 +145,9 @@ func normalizeMirror(mirror string) string {
 // is title-cased -- and a page landing in the wrong branch is a visible change
 // no single-page test would find. The published pages are the answer key.
 func TestEveryPageTakesTheEyebrowThePublishedPageCarries(t *testing.T) {
+	// The RFC status page's source is the one the other tests over this checkout
+	// already derived.
+	shareCheckoutDerivations(t)
 	labels := publishedEyebrows(t)
 	pages, err := docsProducerPages()
 	if err != nil {

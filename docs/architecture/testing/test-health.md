@@ -585,7 +585,12 @@ number of runs.
 
 The native `./le site build` action renders the website health page from
 `internal/le/test/health.Render`, which answers the metric record and the page
-Markdown for the tree being built and writes neither file. The site builder
+Markdown for the tree being built and writes neither file. The build hands it the
+RFC corpus it has already read: the collected requirements, and the figures
+`rfc.StemFiguresOf` derived from them. Without one, `Render` reads the corpus from
+the tree, as `update` and `check` do, and the artifacts are the same. The
+collectors run side by side on one worker for each CPU, and a refusal is the
+first one in page order. The site builder
 computes no new test-health facts: it draws the same metrics, under the same
 three questions, in the same worst-first order. It carries every figure the
 page prints into the `health` sections of the site's facts snapshot, keyed by
@@ -600,7 +605,7 @@ hand. A page sourced from the committed snapshot would state the tree as of the
 last refresh while claiming to describe the tree it was built from. The KPI
 trends still come from the committed `test/health/history.ndjson`, which is the
 only record of how the numbers moved.
-<!-- source: internal/le/test/health/modes.go -- Render -->
+<!-- source: internal/le/test/health/modes.go -- Render, runCollectors -->
 <!-- source: internal/le/site/health.go -- renderHealth -->
 <!-- source: internal/le/site/healthfacts.go -- healthFacts -->
 <!-- source: internal/le/test/health/actions.go -- Actions -->

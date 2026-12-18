@@ -189,15 +189,20 @@ func Build(ctx context.Context, options BuildOptions) (BuildReport, error) {
 
 // buildPaths resolves the paths one build renders with, and gives every page
 // that states a test count one shared read of the test-health render
-// (Paths.testHealth). A full build and a producer run both start here.
+// (Paths.testHealth), and every page that states an RFC number one shared
+// corpus (Paths.rfcCorpus). A full build and a producer run both start here.
 func buildPaths(repository, output string) (Paths, error) {
 	paths, err := ResolvePaths(repository, output)
 	if err != nil {
 		return Paths{}, err
 	}
 	root := paths.Repository
+	paths.rfcCorpus = sync.OnceValues(func() (*rfcCorpus, error) {
+		return liveRFCCorpus(root)
+	})
+	reader := paths
 	paths.testHealth = sync.OnceValues(func() (testhealth.Rendered, error) {
-		return liveTestHealth(root)
+		return liveTestHealth(reader)
 	})
 	return paths, nil
 }
@@ -591,7 +596,40 @@ func writeAtomicFile(path string, data []byte, perm os.FileMode) error {
 //
 // The catalog and the configuration tree are both read from one daemon this
 // build compiles into a temporary directory, removed when the refresh ends.
-func refreshNativeSurfaces(ctx context.Context, paths Paths) (err error) {
+//
+// The groups below write different files and read none of each other's, so they
+// run side by side: the RFC corpus and the talks are read while the daemon
+// compiles. A failure names the first group in this order that failed. What
+// states RFC numbers stays in ONE group, because two readers may not render
+// from one corpus at the same time (rfcCorpus).
+func refreshNativeSurfaces(ctx context.Context, paths Paths) error {
+	groups := []func() error{
+		func() error { return publishDaemonSurfaces(ctx, paths) },
+		func() error { return publishHiddenCommandFailures(paths) },
+		func() error {
+			if err := publishRFCLedger(paths); err != nil {
+				return err
+			}
+			return publishRFCData(paths)
+		},
+		func() error { return RenderAssets(paths) },
+		func() error {
+			_, err := refreshTalks(paths.Repository, filepath.Join(paths.Output, "talks"))
+			return err
+		},
+	}
+	if err := inParallel(len(groups), func(index int) error { return groups[index]() }); err != nil {
+		return err
+	}
+	// The facts snapshot counts the catalog, the plugin registry and the
+	// configuration tree, so it is written after them and before any producer
+	// reads it.
+	return publishSiteFacts(paths)
+}
+
+// publishDaemonSurfaces writes the plugin registry, then the command catalog
+// and the configuration tree, both read from one daemon compiled here.
+func publishDaemonSurfaces(ctx context.Context, paths Paths) (err error) {
 	daemonDir, err := os.MkdirTemp("", "ze-site-daemon-*")
 	if err != nil {
 		return fmt.Errorf("daemon build directory: %w", err)
@@ -612,30 +650,7 @@ func refreshNativeSurfaces(ctx context.Context, paths Paths) (err error) {
 	if err := publishCommandCatalog(ctx, paths, daemon); err != nil {
 		return err
 	}
-	if err := publishHiddenCommandFailures(paths); err != nil {
-		return err
-	}
-	if err := publishRFCLedger(paths); err != nil {
-		return err
-	}
-	if err := publishRFCData(paths); err != nil {
-		return err
-	}
-	if err := publishYANGConfigTree(ctx, paths, daemon); err != nil {
-		return err
-	}
-	// The facts snapshot counts the two files above, so it is written after
-	// them and before any producer reads it.
-	if err := publishSiteFacts(paths); err != nil {
-		return err
-	}
-	if err := RenderAssets(paths); err != nil {
-		return err
-	}
-	if _, err := refreshTalks(paths.Repository, filepath.Join(paths.Output, "talks")); err != nil {
-		return err
-	}
-	return nil
+	return publishYANGConfigTree(ctx, paths, daemon)
 }
 
 // liveCommandCatalog answers the command catalog a build publishes, read from

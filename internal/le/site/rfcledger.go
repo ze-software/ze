@@ -402,7 +402,7 @@ var liveRequirementLedger = collectRequirementLedger
 // run in registration order. The published JSON is also the machine-readable
 // ledger itself, which is what the disclosure ruling of 2026-09-01 wants.
 func publishRFCLedger(paths Paths) error {
-	ledger, err := liveRequirementLedger(paths.Repository)
+	ledger, err := liveRequirementLedger(paths)
 	if err != nil {
 		return err
 	}
@@ -415,7 +415,8 @@ func publishRFCLedger(paths Paths) error {
 
 // collectRequirementLedger reads one checkout's requirement ledger.
 //
-// ONE reading of the tree: rfc.Collect parses every summary and scans the test
+// ONE reading of the tree, the corpus the whole build shares
+// (Paths.readRFCCorpus): rfc.Collect parses every summary and scans the test
 // tree once, and rfc.NewRenderInput derives the carriers, the public ledger
 // rows, the dispositions, the audits, their freshness, the tagged units and
 // every stored proof re-verified against this tree.
@@ -423,20 +424,16 @@ func publishRFCLedger(paths Paths) error {
 // rfc.Check is NOT called and must not be. It is a second full pass that also
 // type-checks every tagged package under a fifteen-minute vet timeout, and the
 // aggregate page already pays for it once and publishes the verdict it answers.
-func collectRequirementLedger(tree string) (rfcLedger, error) {
-	collected, err := rfc.Collect(tree)
+func collectRequirementLedger(paths Paths) (rfcLedger, error) {
+	corpus, err := paths.readRFCCorpus()
 	if err != nil {
 		return rfcLedger{}, err
 	}
-	input, err := rfc.NewRenderInput(tree, collected, nil, nil)
-	if err != nil {
-		return rfcLedger{}, err
-	}
-	return requirementLedgerFrom(tree, input)
+	return requirementLedgerFrom(paths.Repository, corpus.input)
 }
 
 // requirementLedgerFrom projects an already collected proof input into the site
-// ledger. Production collects a fresh input for every build; read-only corpus
+// ledger. Production derives one input for every build; read-only corpus
 // tests can compare this projection with shards from that same immutable input.
 func requirementLedgerFrom(tree string, input rfc.RenderInput) (rfcLedger, error) {
 	extractions, err := rfc.LoadExtractions(tree)

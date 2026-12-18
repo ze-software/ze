@@ -31,12 +31,26 @@ type Paths struct {
 	// One read also keeps the two pages on one answer. A Paths built without
 	// it (a test that calls one producer) reads liveTestHealth directly.
 	testHealth func() (testhealth.Rendered, error)
+
+	// rfcCorpus answers the RFC corpus of Repository, derived once for one
+	// build for the same two reasons: several surfaces of one build state RFC
+	// numbers, and each derivation re-verifies every stored proof. A Paths
+	// built without it reads liveRFCCorpus directly.
+	rfcCorpus func() (*rfcCorpus, error)
+}
+
+// readRFCCorpus answers the RFC corpus this build reads.
+func (p Paths) readRFCCorpus() (*rfcCorpus, error) {
+	if p.rfcCorpus == nil {
+		return liveRFCCorpus(p.Repository)
+	}
+	return p.rfcCorpus()
 }
 
 // readTestHealth answers the test-health render this build reads.
 func (p Paths) readTestHealth() (testhealth.Rendered, error) {
 	if p.testHealth == nil {
-		return liveTestHealth(p.Repository)
+		return liveTestHealth(p)
 	}
 	return p.testHealth()
 }

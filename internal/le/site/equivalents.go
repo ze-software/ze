@@ -143,18 +143,18 @@ func renderCommandEquivalents(paths Paths) ([]string, error) {
 	vendors := mapping.vendorIDs()
 	rows, vendorOnly := mapping.rows(commands)
 
-	routes := make([]string, 0, len(rows)+1)
-	route, err := renderEquivalentIndex(paths, mapping, links, rows, vendorOnly, vendors, snapshot)
+	routes := make([]string, len(rows)+1)
+	routes[0], err = renderEquivalentIndex(paths, mapping, links, rows, vendorOnly, vendors, snapshot)
 	if err != nil {
 		return nil, err
 	}
-	routes = append(routes, route)
-	for index := range rows {
+	// Each command writes its own directory and only reads the map.
+	if err := inParallel(len(rows), func(index int) error {
 		route, err := renderEquivalentDetail(paths, mapping, links, &rows[index], vendors)
-		if err != nil {
-			return nil, err
-		}
-		routes = append(routes, route)
+		routes[index+1] = route
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	if err := removeRetiredDetailPages(paths.Output, rows); err != nil {
 		return nil, err
