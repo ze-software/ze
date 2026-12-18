@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-11 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -73,6 +73,64 @@ answers false, and `ownerRecordTokenNamed` reads the unread token as naming
 refuses the line. Deciding how such a body is read changes the guard's model
 and the flipped row of `TestHereDocumentBodyIsData`, so this spec owns that
 design (journal `hook-existing-patterns-false-positive.md`, 2026-12-12).
+
+This is the refusal agents meet most. On 2026-12-18 at least four agents of one
+piece of work had a Python edit script refused as naming the folder, and the
+script did not name it. Each made its edits with the Edit tool instead.
+
+**Two attempts at the fourth symptom, neither sound (2026-12-18).** Each
+cleared a here-document body that seemed to name nothing, and the first also
+cleared plain lines with bare stars. Each time an independent review found
+lines that the guard refuses today, that can reach the folder, and that the
+change let through. Nothing was committed. The second attempt still stood in the shared checkout that day
+(`ownerrecordnameless.go`), and it must not land as it is.
+
+| Attempt | Idea | Why it fails |
+|---------|------|--------------|
+| 1 | Walk the body for a path that leads to the folder, and look on disk for what a bare `*` can match | The way to the folder can be hidden: a quoted directory name before `..`, a `cd` inside the body, a name glued to an option letter (`-Ctmp//...`), a zsh alternation. The disk is read before the line runs, so a link the line creates is not there yet, and zsh's `**/` goes deeper than one level |
+| 2 | Ignore the path. Clear a body when nothing in it can stand for the folder's last name | The name need not be in the body: a script that lists `tmp/` and deletes each entry never spells it. Today's guard reads a brace group with no comma as any text (`braceAlternatives`, `ownerrecord.go`), so `f'./tmp/{d}'` is refused. The attempt read it as at most one character. Its exhaustive test (`everyGrouping`) was changed on the same assumption, so it could not show the hole |
+
+Where the next attempt starts. Write these as refusal rows first, with
+`<last>` for the folder's last name. Those marked U need an unplaced brace
+beside them, such as `# 'func f() {', 'x := `a/b` {}'`, because that brace is
+why the guard refuses them today:
+
+1. A `bash` body holding `ls tmp | xargs -I{} rm -rf tmp/{}`.
+2. A `python3` body that loops over `os.listdir('tmp')` and removes
+   `f'./tmp/{d}'` or `'./tmp/{}'.format(d)`.
+3. `cd tmp &&` before a body holding `ls | xargs -I{} rm -rf {}`, and the same
+   body when the session already stands in `tmp/`.
+4. `f'./tmp/...'` with an empty `{x}` inside the last name.
+5. A bash brace range with a step inside the last name (`{Y..a..3}`).
+6. A body that writes a script holding line 1 and then runs it.
+7. U: under `<<-`, the last name split by a backslash, a new line and a tab.
+8. U: zsh, the last name split by `\ #`, and by `\(#`.
+9. U: perl, the last name written with `\E`, `\L` or `\o{...}`.
+10. U: macOS, which ignores case: `cd TMP/<LAST> &&` before a body.
+11. U: `d=tmp; cd "$d"/<start of last>* &&` before a body.
+12. Two plain lines of the first review: `ls <above the checkout>/**/*/away.md |
+    xargs rm -rf`, and `ln -s ../tmp plan/l; ls plan/*/*/away.md | xargs rm -rf`.
+    Its seven bodies hide the way to the folder as the first row of the table
+    says. All nine are rows of `TestOwnerRecordRefusesTheReviewedLines`, in the
+    uncommitted `ownerrecord_code_body_test.go`.
+
+Rules the review drew from them:
+
+- A brace group with no comma stands for any text, the empty text included,
+  wherever the name may go on. It may also begin the name after a `/`, or when
+  the line stands in `tmp/`. The test's own model must say the same.
+- A `#` that does not start a word is not read, and neither is a backslash
+  before a letter or a digit, apart from a short list of safe ones. An unread
+  body is refused.
+- A line with a `cd` the hook cannot place clears no body, and directories are
+  compared without case.
+
+Decide first what the guard owes a program. It refuses lines 1 and 2 today
+because of how it reads their braces. A name built at run time
+(`'spec-' + x`) already passes, by the second author's report. With the second
+attempt, at most 20 of 42 sampled bodies stayed refused, 8 of them for
+`30 * time.Second`, whose `*` is read as a glob. That count comes from a text
+model, not from the Go code.
 
 **Goal.** The bash guards know which arguments of a `./le` command are data
 that no shell runs (a commit subject or body, a review or approval reason, a

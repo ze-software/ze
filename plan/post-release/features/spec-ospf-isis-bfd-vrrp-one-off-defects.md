@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-10-23 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -136,6 +136,8 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | AC-20 | BFD Meticulous sequence persistence in a forked bfd plugin (added 2026-11-15 by `spec-dropped-error-6-routing-protocols` closure) | `internal/component/bfd/auth/persist.go` `writeSeq` saves through `statestore.Put`, which answers `false, nil` and saves nothing in a forked process (`ai/doors/system.md`, "Persist runtime state"), and treats that answer as success, so a forked bfd never persists the TX sequence and never reports it. The persister saves through the SDK's `StatePut` when forked, or refuses with `doctor-bfd-auth-seq-unsaved`; a unit drives the forked path and sees either the saved value or the report, never a silent success |
 | AC-21 | OSPF IPsec teardown with no dataplane (added 2026-11-15 by the same closure) | `internal/plugins/ospf/ipsec_install.go` `ipsecInstaller.removeLocked` skips every policy and SA delete when `i.dpSource()` fails or answers nil, then forgets the record and logs only Info, so Ze-installed XFRM state stays in the kernel with no WARN and no `doctor-ospfv3-ipsec-entry-left` event. The lookup failure is reported under that code naming each forgotten entry and its delete command; a unit with a failing `dpSource` sees one report per installed entry |
 | AC-22 | Two OSPF `.ci` refusal expectations (added 2026-11-15 by the same closure) | `test/ospf/ospf-stub.ci` line 58 and `test/ospf/ospf-redist-bgp.ci` line 141 expect `range 0..16777215`, the validator wording before `b9c22dfb7d`/`833c08af3f`; the refusal now reads `accepts a value in 0..16777215`, so both fail on wording alone. Each expectation is re-validated against the producing validator's text, with the test judge's approval, and both suites pass |
+| AC-23 | OSPF external LSAs after a graceful restart (added 2026-12-18) | RFC 3623 Section 2.3: "Any received self-originated LSAs that are no longer valid should be flushed." A Type 5 (OSPFv3 0x4005) that a neighbor returned during the restart, and that nothing redistributes any more, is flushed after the exit. No external, OSPFv3 Type 7 included, is flushed while its source can still announce it again. The design decides how the engine knows that a source has finished |
+| AC-24 | Adj-SID labels with both families on one SRLB (added 2026-12-18) | With an OSPFv2 and an OSPFv3 neighbor Full, the two Adj-SIDs carry different labels of the SRLB and both label entries are installed. An engine that stops frees its own labels alone |
 
 ## 🧪 TDD Test Plan
 
@@ -195,6 +197,8 @@ BFD `api.Service`, BGP-LS export, the durable store (boot count).
 | `key-omits-a-fact-the-builder-uses` | 2026-10-13 | AC-17: `show bfd session address` answers the first map hit of two sessions to one address |
 | `requirement-proven-in-one-state-of-many` | 2026-11-15 | AC-18: VRRP owner in Backup never preempts with `preempt false` |
 | `announced-before-it-is-installed` | 2026-11-15 | AC-19: VRRP IPv6 NA burst lost before the virtual link-local is installed |
+| `guard-added-to-one-half-of-a-pair` | 2026-12-18 | AC-23: OSPF graceful restart exit leaves a stale external LSA in place |
+| `two-owners-share-one-name` | 2026-12-18 | AC-24: the OSPFv2 and OSPFv3 engines give the same SRLB label to two neighbors |
 
 ## Rows found already fixed
 

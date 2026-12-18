@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-14 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -68,6 +68,18 @@ Session used for a second connection an earlier report would silence a later
 missed-NOTIFICATION line and one `session-dropped`. It was reviewed as
 unreachable past Established today, because a Peer runs one Session per run
 cycle. The record belongs on the connection's claim (`socketClaim`).
+
+Third item, a plugin kept busy by its own command (added 2026-12-18, read at the
+producers, not run). The SDK runs a plugin's commands one at a time on its
+callback loop (`bridgeEventLoop` and `eventLoop`,
+`pkg/plugin/sdk/sdk_dispatch.go`), and bgp-rib does the work of each command
+there. A source command such as `retain-routes` can wait up to 30 seconds
+(`rpc.CancellableRequestTimeout`). Until it ends, every read command waits
+behind it, and so does `show bgp peer`, which asks bgp-rib for its counts. In a
+forked plugin the same loop also reads the events, so such a command is one way
+a plugin stops taking them. The design decides where bgp-rib answers its read
+commands. It can be a worker of the plugin, which changes nothing in
+`pkg/plugin/rpc`.
 
 Constraints already known:
 
@@ -145,6 +157,7 @@ To be written at design.
 
 - AC-1: with a plugin that takes no events and a peer whose session ends, the peer reconnects within a stated bound, without the plugin draining or stopping.
 - AC-2: a held-path report on one connection of a Session does not silence the missed-NOTIFICATION line or the `session-dropped` event of a later connection of that Session.
+- AC-3: while a bgp-rib source command waits, `show bgp peer` and a bgp-rib read command answer within a stated bound. A read that follows an event still sees what that event changed.
 
 ## Risks & Assumptions
 
@@ -172,6 +185,7 @@ To be decided at design.
 |------------|------|-----------------|
 | `lock-held-across-a-join.md` | 2026-11-14 | sent-event delivery to plugins under `writeMu` and the adj-RIB-Out mutex |
 | `per-request-state-on-a-shared-object.md` | 2026-11-14 | `Session.writePathHeldReported` kept per Session, never cleared |
+| `slow-reader-stalls-a-shared-goroutine.md` | 2026-12-18 | AC-3: a bgp-rib read command waits behind a long one on the plugin's callback loop |
 
 ## Checklist
 
