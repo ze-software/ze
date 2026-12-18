@@ -293,7 +293,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 					r.dropPeerLocked(key)
 					return err
 				}
-			} else if r.listenerPasswordStaleLocked(settings) {
+			} else if r.listenerPasswordStaleLocked(settings, existing) {
 				// The listener exists, and its socket can hold another password
 				// for this address than the peer has.
 				var err error

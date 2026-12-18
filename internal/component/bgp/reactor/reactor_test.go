@@ -2273,26 +2273,23 @@ func TestGetMatchingPeersExclusion(t *testing.T) {
 
 // TestMD5PeersForListener verifies md5PeersForListener collects the right peers.
 //
-// VALIDATES: MD5 peers are collected by listen port with MD5IP override.
+// VALIDATES: MD5 peers are collected by listen port, each at its own address.
 // PREVENTS: Listener socket missing MD5 keys or applying keys to wrong port.
-// RFC requirement: RFC4271-Security-1 positive -- peers configured with a TCP MD5 password are
-// collected and handed to the listener, which applies TCP_MD5SIG per peer
-// (internal/component/bgp/reactor/reactor.go:1341-1361, internal/component/bgp/reactor/session.go:382-389).
+// RFC requirement: RFC4271-Security-1 positive -- each peer configured with a TCP MD5 password is in
+// the key set collected for a listener on its listen port, with its key at the peer's own address.
 // RFC requirement: RFC4271-Security-1 negative -- a peer with no MD5 password, and a peer on a
-// different listen port, are excluded, so the key set is not applied indiscriminately
-// (internal/component/bgp/reactor/reactor.go:1345-1350).
+// different listen port, are not in that key set.
 func TestMD5PeersForListener(t *testing.T) {
 	r := New(&Config{Port: 179})
 
-	// Peer 1: MD5 on default port, no MD5IP override.
+	// Peer 1: MD5 on default port.
 	s1 := NewPeerSettings(mustParseAddr("10.0.0.1"), 65000, 65001, 0x01010101)
 	s1.MD5Key = "key-one"
 	require.NoError(t, r.AddPeer(s1))
 
-	// Peer 2: MD5 on default port, with MD5IP override.
+	// Peer 2: MD5 on default port, with another key.
 	s2 := NewPeerSettings(mustParseAddr("10.0.0.2"), 65000, 65002, 0x01010101)
 	s2.MD5Key = "key-two"
-	s2.MD5IP = mustParseAddr("10.0.0.200")
 	require.NoError(t, r.AddPeer(s2))
 
 	// Peer 3: no MD5 on default port.
@@ -2317,13 +2314,11 @@ func TestMD5PeersForListener(t *testing.T) {
 		byKey[p.Key] = p
 	}
 
-	// Peer 1: address used directly (no MD5IP).
+	// Each key is bound to the address of the peer that has it.
 	p1 := byKey["key-one"]
 	assert.Equal(t, net.IP(mustParseAddr("10.0.0.1").AsSlice()), p1.Addr)
-
-	// Peer 2: MD5IP override used instead of peer address.
 	p2 := byKey["key-two"]
-	assert.Equal(t, net.IP(mustParseAddr("10.0.0.200").AsSlice()), p2.Addr)
+	assert.Equal(t, net.IP(mustParseAddr("10.0.0.2").AsSlice()), p2.Addr)
 
 	// Custom port: only peer 4.
 	md5Custom := r.md5PeersForListener(1179)

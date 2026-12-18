@@ -443,7 +443,13 @@ func (r *Reactor) acceptOrReject(conn net.Conn, peer *Peer, cb connectionCallbac
 		if tried != nil {
 			held = tried.holdsOpen()
 		}
-		if held || state == fsm.StateOpenSent || state == fsm.StateOpenConfirm || state == fsm.StateEstablished {
+		if held {
+			return r.trackSecondConnection(conn, peer, settings)
+		}
+		// Only the states that follow a sent OPEN track a second connection.
+		//exhaustive:ignore
+		switch state {
+		case fsm.StateOpenSent, fsm.StateOpenConfirm, fsm.StateEstablished:
 			return r.trackSecondConnection(conn, peer, settings)
 		}
 

@@ -109,6 +109,10 @@ func (p *Peer) inboundRefusalFix(outcome inboundOutcome) string {
 	if outcome != inboundRefusedPassword {
 		return peerShowFix(p.peerAddrLabel())
 	}
+	if !p.Settings().Connection.IsPassive() {
+		// Nothing the neighbor does gets it a connection here.
+		return peerShowFix(p.peerAddrLabel())
+	}
 	if p.Settings().MD5Key == "" {
 		return inboundPasswordRemovedFix
 	}
@@ -120,15 +124,20 @@ func (p *Peer) inboundRefusalFix(outcome inboundOutcome) string {
 
 // inboundMovedFix is the next step for a neighbor that has the right TCP-MD5
 // password and connected to the endpoint the peer had before. local is the zero
-// Addr for a peer that names no local address. An interface zone means nothing
-// on the neighbor, so it is left out.
+// Addr for a peer that names no local address. That one and a wildcard name no
+// address to dial, so the text gives the port alone. An interface zone means
+// nothing on the neighbor, so it is left out.
 func inboundMovedFix(local netip.Addr, port int) string {
+	named := local.IsValid()
+	if local.IsUnspecified() {
+		named = false
+	}
 	var fix textbuf.Buffer
 	fix.Str("on the neighbor, connect to ")
-	if local.IsValid() {
+	if named {
 		fix.Addr(local.WithZone("")).Byte(' ')
 	}
-	return fix.Str("port ").Int(int64(port)).Str(", where this peer listens now").String()
+	return fix.Str("port ").Int(int64(port)).Str(", as this peer is configured now").String()
 }
 
 // reportInboundRefused tells the operator that Ze closed, or is about to

@@ -2219,7 +2219,7 @@ When a unit test already asserts the parsed value, a readback would duplicate it
 Mark the test accept-only instead, with a comment naming the covering test:
 
 ```
-# accept-only: md5 { password; ip } value-parsing is unit-covered by
+# accept-only: md5 { password } value-parsing is unit-covered by
 # TestParsePeerMD5FieldsParsed (internal/component/bgp/reactor/config_test.go).
 ```
 

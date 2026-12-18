@@ -124,7 +124,7 @@ Peers are keyed by name: `peer <name> { }` where the name must start with a lett
 | `connection { local { accept } }` | Accept inbound TCP (`true`/`false`, default: `true`) | No |
 | `connection { remote { port } }` | Port Ze dials to reach the peer (default: 179) | No |
 | `connection { local { port } }` | Port Ze listens on for this peer, on its own listener (default: 179) | No |
-| `connection { md5 { password; ip; } }` | TCP MD5 authentication (RFC 2385) | No |
+| `connection { md5 { password; } }` | TCP MD5 authentication (RFC 2385). The password is bound to `remote ip`, so set `remote ip` to the address the neighbor connects from | No |
 | `connection { ttl { max; set; min; } }` | TTL security / GTSM (RFC 5082) | No |
 | `capture { }` | Protocol event capture, off by default | No |
 | `attach { process <name> { } }` | Programs this peer feeds and accepts messages from | No |

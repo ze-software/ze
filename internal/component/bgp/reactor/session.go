@@ -1043,11 +1043,7 @@ func NewSession(settings *PeerSettings) *Session {
 		dialer.LocalAddr = &net.TCPAddr{IP: settings.LocalAddress.AsSlice(), Zone: settings.LocalAddress.Zone()}
 	}
 	if settings.MD5Key != "" {
-		md5Addr := settings.Address
-		if settings.MD5IP.IsValid() {
-			md5Addr = settings.MD5IP
-		}
-		dialer.PeerAddr = md5Addr.AsSlice()
+		dialer.PeerAddr = settings.Address.AsSlice()
 		dialer.MD5Key = settings.MD5Key
 	}
 	if settings.OutTTL != 0 {
@@ -1184,11 +1180,7 @@ func (s *Session) mergedRealDialer(base *network.RealDialer) *network.RealDialer
 		merged.LocalAddr = &net.TCPAddr{IP: s.settings.LocalAddress.AsSlice(), Zone: s.settings.LocalAddress.Zone()}
 	}
 	if s.settings.MD5Key != "" {
-		md5Addr := s.settings.Address
-		if s.settings.MD5IP.IsValid() {
-			md5Addr = s.settings.MD5IP
-		}
-		merged.PeerAddr = md5Addr.AsSlice()
+		merged.PeerAddr = s.settings.Address.AsSlice()
 		merged.MD5Key = s.settings.MD5Key
 	}
 	if s.settings.OutTTL != 0 {

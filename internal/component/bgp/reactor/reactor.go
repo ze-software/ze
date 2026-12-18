@@ -2338,12 +2338,8 @@ func (r *Reactor) md5PeersForListener(listenPort int) []network.MD5Peer {
 		if s.MD5Key == "" {
 			continue
 		}
-		md5Addr := s.Address
-		if s.MD5IP.IsValid() {
-			md5Addr = s.MD5IP
-		}
 		md5Peers = append(md5Peers, network.MD5Peer{
-			Addr: md5Addr.AsSlice(),
+			Addr: s.Address.AsSlice(),
 			Key:  s.MD5Key,
 		})
 	}

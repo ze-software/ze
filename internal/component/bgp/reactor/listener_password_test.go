@@ -250,6 +250,61 @@ func TestPeerThatMovedPortLeavesNoPasswordBehind(t *testing.T) {
 	require.False(t, r.acceptedUnderAnotherPassword(peer, between), "a connection of the new port is refused")
 }
 
+// TestAddedPeerMeetsNoStalePassword checks a peer with no password that is
+// added on a listener another peer kept open.
+//
+// Method: the listener holds a password. When it is for the address of the
+// added peer and no peer has it any more, the listener MUST be another one,
+// open, with no password. When it is that of the other peer, the listener MUST
+// be the same one, because opening it again resets the neighbors in its queue.
+//
+// VALIDATES: listenerPasswordStaleLocked, for a peer that replaces none.
+// PREVENTS: the kernel dropping each connection of a neighbor that the
+// configuration asks no password of.
+func TestAddedPeerMeetsNoStalePassword(t *testing.T) {
+	const other = "127.0.0.2"
+	for _, test := range []struct {
+		name   string
+		holder string
+		reopen bool
+	}{
+		{name: "left by an earlier commit", holder: replacementTestPeer, reopen: true},
+		{name: "of the other peer", holder: other},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newIfaceTestReactor(t)
+			port := r.config.Port
+			kept := startWindowPeer(other, port)
+			if test.holder == other {
+				kept.MD5Key = passwordTestOld
+			}
+			require.NoError(t, r.AddPeer(kept))
+
+			// Stored and never started, as in TestEndedReplacementLeavesNoStalePassword.
+			endpoint := startWindowEndpoint(port)
+			opened := NewListener(endpoint)
+			opened.SetListenerFactory(network.RealListenerFactory{MD5Peers: []network.MD5Peer{
+				{Addr: netip.MustParseAddr(test.holder).AsSlice(), Key: passwordTestOld},
+			}})
+			r.mu.Lock()
+			r.listeners[endpoint] = opened
+			r.listenersStarted = true
+			r.mu.Unlock()
+
+			require.NoError(t, r.AddPeer(startWindowPeer(replacementTestPeer, port)))
+			after := reactorListener(r, endpoint)
+			require.NotNil(t, after, "the other peer lost its listener")
+			if !test.reopen {
+				require.Same(t, opened, after)
+				return
+			}
+			require.NotSame(t, opened, after, "the listener still holds the password of a peer that left")
+			require.True(t, after.Running())
+			require.Empty(t, after.md5Peers())
+		})
+	}
+}
+
 // afterStepJournal runs after once each recorded step was applied.
 type afterStepJournal struct {
 	testJournal
@@ -405,13 +460,11 @@ func TestSolePeerWithAPasswordTakesOnlyItsNeighbor(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		password string
-		bound    string
 		remote   string
 		taken    bool
 	}{
 		{name: "password, another address", password: passwordTestOld, remote: other},
 		{name: "password, the neighbor", password: passwordTestOld, remote: neighbor, taken: true},
-		{name: "password bound to the other address", password: passwordTestOld, bound: other, remote: other, taken: true},
 		{name: "no password, another address", remote: other, taken: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -420,9 +473,6 @@ func TestSolePeerWithAPasswordTakesOnlyItsNeighbor(t *testing.T) {
 			settings.LocalAddress = netip.MustParseAddr("192.0.2.1")
 			settings.LocalPort = 1179
 			settings.MD5Key = test.password
-			if test.bound != "" {
-				settings.MD5IP = netip.MustParseAddr(test.bound)
-			}
 			r.peers[settings.PeerKey()] = NewPeer(settings)
 			require.Equal(t, test.taken, passwordSocketConn(t, r, test.remote, 1179))
 		})

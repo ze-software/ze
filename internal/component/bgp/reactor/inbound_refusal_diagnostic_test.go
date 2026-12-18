@@ -137,10 +137,34 @@ func TestInboundRefusalDiagnosticRegistration(t *testing.T) {
 	require.NotEmpty(t, metadata.Description)
 	require.Contains(t, diagnostic.EventCodes(), codeInboundRefused)
 	moved := inboundMovedFix(netip.MustParseAddr("fe80::1234:5678:9abc:def0%eth0"), 65535)
-	require.Equal(t, "on the neighbor, connect to fe80::1234:5678:9abc:def0 port 65535, where this peer listens now", moved)
+	require.Equal(t, "on the neighbor, connect to fe80::1234:5678:9abc:def0 port 65535, as this peer is configured now", moved)
 	for _, fix := range []string{inboundRefusalShowFix, inboundPasswordSetFix, inboundPasswordRemovedFix, moved} {
 		require.LessOrEqual(t, len(fix), report.FixMax)
 	}
+	for _, wildcard := range []string{"0.0.0.0", "::"} {
+		require.Equal(t, "on the neighbor, connect to port 1790, as this peer is configured now", inboundMovedFix(netip.MustParseAddr(wildcard), 1790))
+	}
+}
+
+// TestPasswordRefusalOfAPeerThatAcceptsNothing checks the next step after a
+// refusal for the password by a peer that has `accept false` now. One commit
+// can move the peer and set that too.
+//
+// VALIDATES: inboundRefusalFix sends the operator to the peer.
+// PREVENTS: a fix on the neighbor, whose next connection is refused as well.
+func TestPasswordRefusalOfAPeerThatAcceptsNothing(t *testing.T) {
+	settings := NewPeerSettings(netip.MustParseAddr(replacementTestPeer), 65001, 65002, 0x01020301)
+	settings.MD5Key = passwordTestOld
+	settings.Connection = ConnectionBoth
+	peer := NewPeer(settings)
+	peer.passwordMoveFix = inboundMovedFix(netip.Addr{}, 1790)
+	require.Equal(t, peer.passwordMoveFix, peer.inboundRefusalFix(inboundRefusedPassword), "control: a peer that accepts names the new port")
+
+	only := *settings
+	only.Connection = ConnectionActive
+	peer = NewPeer(&only)
+	peer.passwordMoveFix = inboundMovedFix(netip.Addr{}, 1790)
+	require.Equal(t, peerShowFix(peer.peerAddrLabel()), peer.inboundRefusalFix(inboundRefusedPassword))
 }
 
 // TestShutDownPeerRefusalRaisesNoEvent drives the run loop of a peer that the

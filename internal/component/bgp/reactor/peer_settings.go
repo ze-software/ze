@@ -355,13 +355,9 @@ type PeerSettings struct {
 
 	// MD5Key is the TCP MD5 authentication key (RFC 2385).
 	// When non-empty, TCP_MD5SIG is applied on both dialer and listener sockets.
-	// The MD5IP field specifies which address to authenticate (defaults to Address).
+	// The kernel looks the key up by the address of the other end, so it is
+	// always installed for Address.
 	MD5Key string
-
-	// MD5IP overrides the peer address used for TCP_MD5SIG setsockopt.
-	// Useful for multihop BGP where the MD5 key is bound to a different address.
-	// Defaults to Address when empty.
-	MD5IP netip.Addr
 
 	// OutTTL is the outgoing IP TTL / IPv6 Hop Limit for BGP TCP packets.
 	// Zero means leave the OS default unchanged. RFC 5082 GTSM uses 255.

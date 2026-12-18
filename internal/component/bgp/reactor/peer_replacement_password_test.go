@@ -49,12 +49,13 @@ func requirePasswordRefusal(t *testing.T, log *syncBuffer, fix string) {
 // checked it against the old password or against none.
 //
 // Method: both ways a commit replaces a peer. The connection arrives between
-// the removal and the addition. When the password, or the address it is bound
-// to, or the port the peer listens on, is another one, the neighbor MUST be told
-// Cease, Connection Rejected, the connection MUST be closed and the new peer MUST hold nothing. When it is the
-// same, the new peer MUST hold the connection. The neighbor's next connection
-// reaches the new peer in every case. The fix tells a neighbor that has the
-// right password where to connect, and any other one what to do about it.
+// the removal and the addition. When the password, or the address or port the
+// peer listens on, is another one, the neighbor MUST be told Cease, Connection
+// Rejected, the connection MUST be closed and the new peer MUST hold nothing.
+// When it is the same, the new peer MUST hold the connection. The neighbor's
+// next connection reaches the new peer in every case. The fix tells a neighbor
+// that has the right password where to connect, and any other one what to do
+// about it.
 //
 // VALIDATES: recordPasswordChangeLocked and acceptedUnderAnotherPassword.
 // PREVENTS: a neighbor that does not know the new password getting a session
@@ -69,9 +70,8 @@ func TestReplacedPeerPasswordDecidesTheWaitingConnection(t *testing.T) {
 		{name: "added", change: func(next *PeerSettings) { next.MD5Key = passwordTestNew }, fix: inboundPasswordSetFix},
 		{name: "changed", before: passwordTestOld, change: func(next *PeerSettings) { next.MD5Key = passwordTestNew }, fix: inboundPasswordSetFix},
 		{name: "removed", before: passwordTestOld, change: func(next *PeerSettings) { next.MD5Key = "" }, fix: inboundPasswordRemovedFix},
-		{name: "bound to another address", before: passwordTestOld, change: func(next *PeerSettings) { next.MD5IP = netip.MustParseAddr("10.0.0.200") }, fix: inboundPasswordSetFix},
-		{name: "listen port moved", before: passwordTestOld, change: func(next *PeerSettings) { next.LocalPort = 1790 }, fix: "on the neighbor, connect to port 1790, where this peer listens now"},
-		{name: "local address moved", before: passwordTestOld, change: func(next *PeerSettings) { next.LocalAddress = netip.MustParseAddr("10.0.0.254") }, fix: "on the neighbor, connect to 10.0.0.254 port 179, where this peer listens now"},
+		{name: "listen port moved", before: passwordTestOld, change: func(next *PeerSettings) { next.LocalPort = 1790 }, fix: "on the neighbor, connect to port 1790, as this peer is configured now"},
+		{name: "local address moved", before: passwordTestOld, change: func(next *PeerSettings) { next.LocalAddress = netip.MustParseAddr("10.0.0.254") }, fix: "on the neighbor, connect to 10.0.0.254 port 179, as this peer is configured now"},
 		{name: "listen port moved and password changed", before: passwordTestOld, change: func(next *PeerSettings) {
 			next.LocalPort = 1790
 			next.MD5Key = passwordTestNew

@@ -2,6 +2,28 @@
   {
     "rid": "RFC4271-Security-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/reactor_test.go::TestMD5PeersForListener",
+    "unit-sha": "bb90a2f49bea7ba9",
+    "claim-sha": "3183f6e2d11821ed",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor.go::md5PeersForListener",
+    "producer-sha": "7aedb567e31529e6",
+    "break": "body of md5PeersForListener replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-Security-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/reactor_test.go::TestMD5PeersForListener",
+    "unit-sha": "bb90a2f49bea7ba9",
+    "claim-sha": "ee6ec80d98a6a8c3",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor.go::md5PeersForListener",
+    "producer-sha": "7aedb567e31529e6",
+    "break": "body of md5PeersForListener replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-Security-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2385_test.go::TestRFC2385ConfiguredKeyReachesBothSockets",
     "unit-sha": "d4d55cd3b33e99db",
     "claim-sha": "c4b82c64bb662b7e",

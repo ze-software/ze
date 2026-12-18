@@ -528,15 +528,6 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 						"peer", name)
 				}
 				ps.MD5Key = md5
-				if md5ip, ok := mapString(md5Map, "ip"); ok {
-					a, err := netip.ParseAddr(md5ip)
-					if err != nil {
-						return nil, peerRefusalf(name, "invalid md5 ip: %w", err)
-					}
-					ps.MD5IP = a
-				}
-			} else if _, hasMD5IP := mapString(md5Map, "ip"); hasMD5IP {
-				return nil, peerRefusalf(name, "md5 ip requires md5 password")
 			}
 		}
 	}

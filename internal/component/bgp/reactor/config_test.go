@@ -1569,33 +1569,19 @@ func TestParseGracefulRestartWithMode(t *testing.T) {
 	}
 }
 
-// TestParsePeerMD5FieldsParsed verifies md5-password and md5-ip are stored in PeerSettings.
+// TestParsePeerMD5FieldsParsed verifies the md5 password is stored in PeerSettings.
 //
 // VALIDATES: MD5 fields are populated from config on all platforms.
 // PREVENTS: MD5 config silently ignored during parsing.
 func TestParsePeerMD5FieldsParsed(t *testing.T) {
 	tree := map[string]any{
-		"connection": map[string]any{"remote": map[string]any{"ip": "10.0.0.1"}, "local": map[string]any{"ip": "auto"}, "md5": map[string]any{"password": "bgp-secret-key", "ip": "192.0.2.100"}},
+		"connection": map[string]any{"remote": map[string]any{"ip": "10.0.0.1"}, "local": map[string]any{"ip": "auto"}, "md5": map[string]any{"password": "bgp-secret-key"}},
 		"session":    map[string]any{"asn": map[string]any{"remote": "65001"}},
 	}
 	ps, err := parsePeerFromTree("peer1", tree, 65000, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "bgp-secret-key", ps.MD5Key)
-	assert.Equal(t, netip.MustParseAddr("192.0.2.100"), ps.MD5IP)
-}
-
-// TestParsePeerMD5InvalidIP verifies md5-ip validation.
-//
-// VALIDATES: Invalid md5-ip returns error.
-// PREVENTS: Broken MD5 configuration silently accepted.
-func TestParsePeerMD5InvalidIP(t *testing.T) {
-	tree := map[string]any{
-		"connection": map[string]any{"remote": map[string]any{"ip": "10.0.0.1"}, "local": map[string]any{"ip": "auto"}, "md5": map[string]any{"password": "secret", "ip": "not-an-ip"}},
-		"session":    map[string]any{"asn": map[string]any{"remote": "65001"}},
-	}
-	_, err := parsePeerFromTree("peer1", tree, 65000, 0)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid md5 ip")
+	assert.Equal(t, netip.MustParseAddr("10.0.0.1"), ps.Address, "the address the password is bound to")
 }
 
 // TestParsePeerNoMD5FieldsWhenAbsent verifies MD5 fields are empty when not configured.
@@ -1610,21 +1596,6 @@ func TestParsePeerNoMD5FieldsWhenAbsent(t *testing.T) {
 	ps, err := parsePeerFromTree("peer1", tree, 65000, 0)
 	require.NoError(t, err)
 	assert.Empty(t, ps.MD5Key)
-	assert.False(t, ps.MD5IP.IsValid())
-}
-
-// TestParsePeerMD5IPWithoutPassword verifies md5-ip without md5-password is rejected.
-//
-// VALIDATES: md5-ip requires md5-password to be set.
-// PREVENTS: Orphaned md5-ip silently ignored.
-func TestParsePeerMD5IPWithoutPassword(t *testing.T) {
-	tree := map[string]any{
-		"connection": map[string]any{"remote": map[string]any{"ip": "10.0.0.1"}, "local": map[string]any{"ip": "auto"}, "md5": map[string]any{"ip": "10.0.0.99"}},
-		"session":    map[string]any{"asn": map[string]any{"remote": "65001"}},
-	}
-	_, err := parsePeerFromTree("peer1", tree, 65000, 0)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "md5 ip requires md5 password")
 }
 
 // TestParsePeerTTLFieldsParsed verifies ttl set/min are stored in PeerSettings.

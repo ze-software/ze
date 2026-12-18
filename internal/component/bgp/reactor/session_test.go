@@ -3392,24 +3392,6 @@ func TestSessionMD5DialerWiring(t *testing.T) {
 	require.Equal(t, net.IP(netip.MustParseAddr("192.0.2.1").AsSlice()), rd.PeerAddr)
 }
 
-// TestSessionMD5DialerWiringWithMD5IP verifies MD5IP overrides peer address.
-//
-// VALIDATES: MD5IP from PeerSettings is used as the dialer's PeerAddr.
-// PREVENTS: MD5IP being ignored when set.
-func TestSessionMD5DialerWiringWithMD5IP(t *testing.T) {
-	settings := NewPeerSettings(
-		netip.MustParseAddr("192.0.2.1"),
-		65001, 65002, 0x01020301,
-	)
-	settings.MD5Key = "test-md5-key"
-	settings.MD5IP = netip.MustParseAddr("10.0.0.1")
-
-	session := NewSession(settings)
-	rd, ok := session.dialer.(*network.RealDialer)
-	require.True(t, ok)
-	require.Equal(t, net.IP(netip.MustParseAddr("10.0.0.1").AsSlice()), rd.PeerAddr)
-}
-
 // TestSessionNoMD5WhenKeyAbsent verifies no MD5 fields set when key is empty.
 //
 // VALIDATES: Dialer has no MD5 config when PeerSettings.MD5Key is empty.
@@ -3457,7 +3439,6 @@ func TestSessionSetDialerPreservesPerPeerRealDialerOptions(t *testing.T) {
 	)
 	settings.LocalAddress = netip.MustParseAddr("192.0.2.10")
 	settings.MD5Key = "secret"
-	settings.MD5IP = netip.MustParseAddr("192.0.2.99")
 	settings.OutTTL = 255
 
 	session := NewSession(settings)
@@ -3465,7 +3446,7 @@ func TestSessionSetDialerPreservesPerPeerRealDialerOptions(t *testing.T) {
 	rd, ok := session.dialer.(*network.RealDialer)
 	require.True(t, ok)
 	require.Equal(t, net.IP(settings.LocalAddress.AsSlice()), rd.LocalAddr.IP)
-	require.Equal(t, net.IP(settings.MD5IP.AsSlice()), rd.PeerAddr)
+	require.Equal(t, net.IP(settings.Address.AsSlice()), rd.PeerAddr)
 	require.Equal(t, "secret", rd.MD5Key)
 	require.Equal(t, uint8(255), rd.OutTTL)
 }

@@ -1,7 +1,7 @@
 # Valid config: MD5 password authentication
-# accept-only: the md5 { password; ip } value-parsing is unit-covered by
+# accept-only: the md5 { password } value-parsing is unit-covered by
 # TestParsePeerMD5FieldsParsed (internal/component/bgp/reactor/config_test.go),
-# which asserts ps.MD5Key and ps.MD5IP are stored from config. This .ci only
+# which asserts ps.MD5Key is stored from config. This .ci only
 # needs to prove the config is ACCEPTED, so exit:code=0 is a deliberate
 # accept-only assertion, not a missing readback.
 # (spec-fixit-ci-accept-only-tests AC-3)
@@ -17,7 +17,6 @@ bgp {
 			}
 			md5 {
 				password abc123
-				ip 10.0.0.2
 			}
 		}
 		session {

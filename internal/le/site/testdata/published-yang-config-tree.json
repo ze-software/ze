@@ -1404,14 +1404,6 @@
               {
                 "children": [
                   {
-                    "description": "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound\nto another address.",
-                    "kind": "leaf",
-                    "name": "ip",
-                    "short-help": "MD5 authentication IP",
-                    "source": "config",
-                    "type": "ip-address"
-                  },
-                  {
                     "description": "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never\nreaches the wire, because RFC 2385 carries a digest in a TCP option.",
                     "kind": "leaf",
                     "name": "password",
@@ -2111,14 +2103,6 @@
                   },
                   {
                     "children": [
-                      {
-                        "description": "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound\nto another address.",
-                        "kind": "leaf",
-                        "name": "ip",
-                        "short-help": "MD5 authentication IP",
-                        "source": "config",
-                        "type": "ip-address"
-                      },
                       {
                         "description": "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never\nreaches the wire, because RFC 2385 carries a digest in a TCP option.",
                         "kind": "leaf",
@@ -5929,14 +5913,6 @@
               },
               {
                 "children": [
-                  {
-                    "description": "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound\nto another address.",
-                    "kind": "leaf",
-                    "name": "ip",
-                    "short-help": "MD5 authentication IP",
-                    "source": "config",
-                    "type": "ip-address"
-                  },
                   {
                     "description": "The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never\nreaches the wire, because RFC 2385 carries a digest in a TCP option.",
                     "kind": "leaf",

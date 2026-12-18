@@ -16,13 +16,12 @@ import (
 )
 
 // listenPassword is the TCP-MD5 password a listening socket holds for one
-// neighbor, the address it holds it for, and the socket: a password is on the
-// sockets of the peer's own listen port alone. The zero value is no password:
-// the kernel then accepts an unsigned connection from that neighbor. Two values
-// that are equal name sockets that admit the same connections. It holds a
-// secret and MUST NOT reach a log line or a message.
+// neighbor, and the socket: a password is on the sockets of the peer's own
+// listen port alone. The zero value is no password: the kernel then accepts an
+// unsigned connection from that neighbor. Two values of one neighbor that are
+// equal name sockets that admit the same connections. It holds a secret and
+// MUST NOT reach a log line or a message.
 type listenPassword struct {
-	address  netip.Addr
 	password string
 	// local is the address the peer listens on, or the zero Addr for a peer
 	// that names none, and port is the port it listens on.
@@ -30,15 +29,11 @@ type listenPassword struct {
 	port  int
 }
 
-// passwordAddress returns the address the TCP-MD5 password of a peer with
-// these settings is bound to, as the kernel compares it: the one
-// md5PeersForListener installs, and the kernel option carries no zone.
-func passwordAddress(settings *PeerSettings) netip.Addr {
-	address := settings.Address
-	if settings.MD5IP.IsValid() {
-		address = settings.MD5IP
-	}
-	return address.Unmap().WithZone("")
+// passwordAddress returns the address of a neighbor as the kernel compares it
+// when it looks a TCP-MD5 password up. A password is installed for the peer's
+// own address (md5PeersForListener), and the kernel option carries no zone.
+func passwordAddress(neighbor netip.Addr) netip.Addr {
+	return neighbor.Unmap().WithZone("")
 }
 
 // passwordCoversSource reports whether the kernel checked a connection from
@@ -54,7 +49,7 @@ func passwordCoversSource(settings *PeerSettings, source netip.Addr) bool {
 	if settings.MD5Key == "" {
 		return true
 	}
-	return source.Unmap().WithZone("") == passwordAddress(settings)
+	return passwordAddress(source) == passwordAddress(settings.Address)
 }
 
 // passwordOnAnotherPort reports whether a connection that a socket on port
@@ -78,7 +73,6 @@ func (r *Reactor) listenPasswordOf(settings *PeerSettings) listenPassword {
 		return listenPassword{}
 	}
 	return listenPassword{
-		address:  passwordAddress(settings),
 		password: settings.MD5Key,
 		local:    settings.LocalAddress.Unmap(),
 		port:     r.peerListenPort(settings),
@@ -89,11 +83,11 @@ func (r *Reactor) listenPasswordOf(settings *PeerSettings) listenPassword {
 // address until now: that of the peer being replaced there. It stays true when
 // a socket is opened again during the replacement, because that socket gets the
 // password of the peer that left (listenSettingsLocked). It is no password
-// when no peer is being replaced, because no socket held one for an address
-// that was not configured. A dynamic member counts as no password too: the
-// password of a group is on no listening socket when its neighbor first
-// connects, so nothing says that a connection was signed. The caller MUST hold
-// r.mu.
+// when no peer is being replaced: a socket can still hold one that an earlier
+// commit left there, and listenerPasswordStaleLocked looks at the socket for
+// that. A dynamic member counts as no password too: the password of a group is
+// on no listening socket when its neighbor first connects, so nothing says that
+// a connection was signed. The caller MUST hold r.mu.
 func (r *Reactor) leftPasswordLocked(address netip.Addr) listenPassword {
 	replacement := r.replacementForLocked(address)
 	if replacement == nil {
@@ -109,32 +103,36 @@ func (r *Reactor) leftPasswordLocked(address netip.Addr) listenPassword {
 	return r.listenPasswordOf(settings)
 }
 
-// listenerPasswordStaleLocked reports whether a listening socket that is
-// already open can hold another password for the address of these settings than
-// they name, so that it must be opened again. For a peer with a password the
-// answer is always yes: the socket can have been opened before the peer was
-// configured, and nothing here compares it. A peer that comes back without the
-// password it had is on one that still demands it, and the kernel would drop
-// each connection of a neighbor that removed the password too. The caller MUST
-// hold r.mu.
-func (r *Reactor) listenerPasswordStaleLocked(settings *PeerSettings) bool {
+// listenerPasswordStaleLocked reports whether listener, which is already open
+// on the endpoint of these settings, can hold another password for their
+// address than they name, so that it must be opened again. For a peer with a
+// password the answer is always yes: the socket can have been opened before the
+// peer was configured, and nothing here compares it. A peer with no password
+// can be on a socket that still demands one: that of the peer it replaces, or
+// that of a peer that left this endpoint in an earlier commit. The kernel would
+// drop each connection of its neighbor. The password of another peer at the
+// same address is no reason. The caller MUST hold r.mu, and MUST have added the
+// peer to r.peers.
+func (r *Reactor) listenerPasswordStaleLocked(settings *PeerSettings, listener *Listener) bool {
 	if settings.MD5Key != "" {
 		return true
 	}
-	return r.leftPasswordLocked(settings.Address) != listenPassword{}
+	if r.leftPasswordLocked(settings.Address) != (listenPassword{}) {
+		return true
+	}
+	neighbor := passwordAddress(settings.Address)
+	configured := r.md5PeersForListener(r.peerListenPort(settings))
+	return passwordFor(neighbor, listener.md5Peers()) != passwordFor(neighbor, configured)
 }
 
-// onlyMovedTo reports whether next is the same password, bound to the same
-// address, on the socket of another local address or port. The caller MUST have
-// found that the two differ.
+// onlyMovedTo reports whether next is the same password on the socket of
+// another local address or port. The caller MUST compare values of one
+// neighbor, and MUST have found that the two differ.
 func (l listenPassword) onlyMovedTo(next listenPassword) bool {
 	if l.password == "" {
 		return false
 	}
-	if l.password != next.password {
-		return false
-	}
-	return l.address == next.address
+	return l.password == next.password
 }
 
 // recordPasswordChangeLocked records that peer joins the reactor under another
@@ -195,8 +193,8 @@ func (r *Reactor) notePasswordChangeLocked(address netip.Addr, lastAccepted uint
 //     old one.
 //
 // The sockets of the port that such a peer listens on now are left alone.
-// addPeerLocked dealt with its own, and another address of that port refuses
-// the neighbor whatever password it holds (peerForListener).
+// addPeerLocked dealt with the one it listens on, and another address of that
+// port refuses the neighbor whatever password it holds (peerForListener).
 //
 // The caller MUST hold r.mu for writing, and MUST have taken replacement out of
 // r.replacements, or a socket opened here gets the old password again.
@@ -207,10 +205,7 @@ func (r *Reactor) settleListenersLocked(replacement *peerReplacement) {
 	if r.stopping {
 		return
 	}
-	var bound []netip.Addr
-	if replacement.leaving != nil {
-		bound = append(bound, passwordAddress(replacement.leaving.Settings()))
-	}
+	neighbor := passwordAddress(replacement.address)
 	peer, held := r.findPeerByAddr(replacement.address)
 	ownListener := false
 	ownPort := 0
@@ -218,7 +213,6 @@ func (r *Reactor) settleListenersLocked(replacement *peerReplacement) {
 		settings := peer.Settings()
 		ownListener = settings.LocalAddress.IsValid()
 		ownPort = r.peerListenPort(settings)
-		bound = append(bound, passwordAddress(settings))
 	}
 	for _, spec := range r.listenerSpecs() {
 		if ownListener {
@@ -230,7 +224,7 @@ func (r *Reactor) settleListenersLocked(replacement *peerReplacement) {
 		if !open {
 			continue
 		}
-		if samePasswordsFor(bound, listener.md5Peers(), r.md5PeersForListener(spec.port)) {
+		if passwordFor(neighbor, listener.md5Peers()) == passwordFor(neighbor, r.md5PeersForListener(spec.port)) {
 			continue
 		}
 		lastAccepted, err := r.reopenListenerLocked(key, listener, spec.addr, spec.port)
@@ -249,17 +243,6 @@ func (r *Reactor) settleListenersLocked(replacement *peerReplacement) {
 			r.notePasswordChangeLocked(peer.Settings().Address, lastAccepted)
 		}
 	}
-}
-
-// samePasswordsFor reports whether two sets of TCP-MD5 entries hold the same
-// password, or none, for each of addresses.
-func samePasswordsFor(addresses []netip.Addr, one, other []network.MD5Peer) bool {
-	for _, address := range addresses {
-		if passwordFor(address, one) != passwordFor(address, other) {
-			return false
-		}
-	}
-	return true
 }
 
 // passwordFor returns the password that entries install for address, or the

@@ -698,12 +698,6 @@ module ze-bgp-conf {
                         reaches the wire, because RFC 2385 carries a digest in a TCP option.";
                     ze:help "MD5 authentication password";
                 }
-                leaf ip {
-                    type zt:ip-address;
-                    description "The default is the peer address. Set the leaf for a multi-hop peer whose key is bound
-                        to another address.";
-                    ze:help "MD5 authentication IP";
-                }
             }
 
             container ttl {

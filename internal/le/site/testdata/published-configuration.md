@@ -362,8 +362,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
     - **md5** `container`: TCP MD5 authentication (RFC 2385)
       Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
-      - **ip** `ip-address`: MD5 authentication IP
-        The default is the peer address. Set the leaf for a multi-hop peer whose key is bound to another address.
       - **password** `string`: MD5 authentication password
         The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option.
     - **remote** `container`: Remote endpoint for the TCP session.
@@ -531,8 +529,6 @@ A peer inherits from its group defaults. A group inherits from this global level
           Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
       - **md5** `container`: TCP MD5 authentication (RFC 2385)
         Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
-        - **ip** `ip-address`: MD5 authentication IP
-          The default is the peer address. Set the leaf for a multi-hop peer whose key is bound to another address.
         - **password** `string`: MD5 authentication password
           The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option.
       - **remote** `container`: Remote endpoint for the TCP session.
@@ -1432,8 +1428,6 @@ A peer inherits from its group defaults. A group inherits from this global level
         Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
     - **md5** `container`: TCP MD5 authentication (RFC 2385)
       Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
-      - **ip** `ip-address`: MD5 authentication IP
-        The default is the peer address. Set the leaf for a multi-hop peer whose key is bound to another address.
       - **password** `string`: MD5 authentication password
         The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option.
     - **remote** `container`: Remote endpoint for the TCP session.

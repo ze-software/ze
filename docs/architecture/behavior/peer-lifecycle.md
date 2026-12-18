@@ -709,9 +709,8 @@ actual connected transport facts.
 A static peer that is the only one on a listener with its own port takes each
 connection on it, from any address (`listenerPeerKey`). A peer with a TCP-MD5
 password is stricter, because the kernel asks for the password in one place
-alone: on the sockets of the peer's own listen port, from the address the
-password is bound to. Ze therefore looks at both before such a peer gets a
-connection:
+alone: on the sockets of the peer's own listen port, from the peer's own
+address. Ze therefore looks at both before such a peer gets a connection:
 
 - On its own listener, the peer takes a connection with no further match only
   from that address (`passwordCoversSource`). Any other address is matched
@@ -721,12 +720,23 @@ connection:
   says of the key that "it must be known by both ends of the connection", and
   nothing asked this neighbor for it.
 
-Two cases stay, and in both Ze serves a connection that the kernel asked nothing
-of. `connection md5 ip` can name another address than the neighbor's own, and the
-neighbor then connects from its own. And a peer that names no local address can
-be added while other peers hold the listeners open, as the next sections say.
+Two cases stay in which Ze serves a connection that the kernel asked nothing of.
+A peer that names no local address can be added while other peers hold the
+listeners open, as the next sections say. And the password of a dynamic group is
+on no listening socket when its neighbor first connects
+(`plan/release/fixes/spec-bgp-dynamic-group-md5-listener.md`).
+
+The password of a configured peer is always bound to the peer's own address,
+`remote ip`, on the sockets Ze listens on (`md5PeersForListener`) and on the one
+it dials with (`NewSession`). RFC 2385 Section 2.0 puts the address of each end
+in the digest, and the kernel looks the password up by the address of the other
+end. A neighbor that connects from another address is therefore configured with
+that address as `remote ip` (`docs/architecture/config/syntax.md`, "Design
+decisions").
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- peerForConnection, serveListenerConnection, listenerPeerKey -->
 <!-- source: internal/component/bgp/reactor/peer_replacement_password.go -- passwordCoversSource, passwordOnAnotherPort -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- md5PeersForListener -->
+<!-- source: internal/component/bgp/reactor/session.go -- NewSession, mergedRealDialer -->
 <!-- test: internal/component/bgp/reactor/listener_password_test.go TestPeerWithAPasswordTakesNoConnectionOfAnotherPort, TestSolePeerWithAPasswordTakesOnlyItsNeighbor -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerAt, dynamicPeerAcceptsPort, tryCreateDynamicPeerEligible -->
 
@@ -765,7 +775,8 @@ is not stopping:
 | After a stop or an aborted start | None |
 
 When the pair has no listener, one is started. When the pair already has one
-and the new peer carries an MD5 key, or replaces a peer that carried one, the
+and the new peer carries an MD5 key, or replaces a peer that carried one, or
+finds a password for its own address on the socket that no peer has any more, the
 listener is rebuilt (`listenerPasswordStaleLocked`), because the key set is read
 only when the socket is created (`newListenerFactory`). When the
 listener cannot start, the peer is removed again and `AddPeer` returns the
@@ -842,20 +853,19 @@ address, each listener whose password for that neighbor is wrong is opened again
 A peer that names its local address had its own listener opened by the addition,
 so the end of the replacement opens only those of other ports: the port it left
 can still have the old password. The other listeners of its own port refuse the
-neighbor (`peerForListener`), and they can keep the old password. Nothing opens
-them again when a later commit moves the peer to one of them with no password,
-and the kernel then drops the neighbor (AC-6 of the spec below).
+neighbor (`peerForListener`), and they can keep the old password. A later commit
+that moves the peer to one of them opens it again
+(`listenerPasswordStaleLocked`).
 
 A connection does not reach the new peer when the commit changed the peer's
-TCP-MD5 password, the address the password is bound to, the port the peer
-listens on, whose sockets alone hold its password, or its local address. The
-kernel checks
-the password when it accepts the connection, against the socket that listens
-then, and nothing checks it later. The old socket accepted this connection, so
-its sender never proved that it knows the new password. RFC 2385 Section 2.0
-says of the key that "it must be known by both ends of the connection". Ze sends
-Cease, Connection Rejected, closes the connection and reports it. The
-neighbor's next connection meets a socket that has the new password.
+TCP-MD5 password, the port the peer listens on, whose sockets alone hold its
+password, or its local address. The kernel checks the password when it accepts
+the connection, against the socket that listens then, and nothing checks it
+later. The old socket accepted this connection, so its sender never proved that
+it knows the new password. RFC 2385 Section 2.0 says of the key that "it must be
+known by both ends of the connection". Ze sends Cease, Connection Rejected,
+closes the connection and reports it. The neighbor's next connection meets a
+socket that has the new password.
 
 The order of acceptance decides, and not whether the connection waited. The
 accept loop gives each connection a number before it hands it on
@@ -894,7 +904,7 @@ These windows stay. In each, the neighbor has to connect again:
 | A listener is opened again for a password | The kernel resets what it had queued on it, for every peer of that listener |
 | A commit removes a peer with a password for good, and other peers keep its listener | The socket keeps the password until it is opened again, and the kernel drops an unsigned connection from that address, also when a dynamic group covers it (AC-6 of the spec above) |
 | The replaced peer had started, and held a connection in its inbound slot for its next session | `cleanup` closes it with no NOTIFICATION |
-| A peer is the only one on a listener with its own port, and the connection comes from another address than the configured one: any address when the peer has no password, or the one `md5 ip` names (`listenerPeerKey`, `passwordCoversSource`) | It finds no peer and is closed |
+| A peer with no password is the only one on a listener with its own port, and the connection comes from another address than the configured one (`listenerPeerKey`) | It finds no peer and is closed |
 
 ### What a refused connection tells the operator
 
@@ -908,7 +918,7 @@ a configured peer refuses before a session takes it.
 | Refused by a configured peer | At most one a minute for each peer | One with each warning |
 | Refused by a peer configured with `accept false` | At most one a minute for each peer | None: the configuration asks for it |
 | Refused by a peer the operator shut down (`shutdown`, `request peer <selector> disable`) | At most one a minute for each peer | None: the operator asks for it |
-| Accepted before the peer's TCP-MD5 settings took effect | One for each such connection. The kernel drops the next attempts of a neighbor with a wrong password and tells Ze nothing, so this line is the one sign. The fix names the change the neighbor needs, and no password is printed. When the replaced peer had the same password and only the local address or port moved, the fix is where to connect now (`inboundMovedFix`) | One with each warning |
+| Accepted before the peer's TCP-MD5 settings took effect | One for each such connection. The kernel drops the next attempts of a neighbor with a wrong password and tells Ze nothing, so this line is the one sign. The fix names the change the neighbor needs, and no password is printed. When the replaced peer had the same password and only the local address or port moved, the fix is where to connect now (`inboundMovedFix`). When the peer has `accept false` now, the fix is to look at the peer | One with each warning |
 | Closed because the neighbor opened a later one while its peer was replaced | At most one a minute for each peer | None: the neighbor replaced it |
 | From an address that no configured peer or dynamic group accepts | At most one a minute for all such addresses, so a scan of the BGP port cannot fill the log | None |
 
@@ -1195,10 +1205,13 @@ A received NOTIFICATION waits for the earlier accepted UPDATEs to reach the
 observer queues before its synchronous callback runs. This terminal-only wait
 uses the session's receive-publication frontier and the peer context. KEEPALIVE
 stays synchronous without this wait, so UPDATE delivery does not delay its
-HoldTimer restart. If publication fails or the wait is canceled, Ze skips only
-the NOTIFICATION observer event. The session still processes the NOTIFICATION,
+HoldTimer restart. One wait does: while a plugin is told of a running session,
+the read loop stops at the next UPDATE, and a KEEPALIVE behind that UPDATE is not
+read ([process protocol](../api/process-protocol.md)). If publication fails or the
+wait is canceled, Ze skips only the NOTIFICATION observer event. The session still processes the NOTIFICATION,
 logs its decoded reason, stops its timers, closes the socket, and reaches Idle.
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyOneMessage -->
+<!-- source: internal/component/bgp/reactor/receive_publication.go -- holdReceive, acceptedReceive -->
 <!-- source: internal/component/bgp/reactor/session_read.go -- processMessage -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleNotification -->
 
