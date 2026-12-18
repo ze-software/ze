@@ -27,11 +27,16 @@ var (
 	braceRe         = regexp.MustCompile(`\{([^{}]+)\}`)
 )
 
+// knownRoots names the first segments that make a token a repository path. A
+// root the tree no longer holds stays here, so a citation of a path that moved
+// is still reported. etc is left out: the tree tracks nothing there (the sample
+// config is deploy/etc), and `etc/ze` in a page is the config directory ze
+// derives below an install prefix, which exists only where a ze has run.
 var knownRoots = map[string]bool{
 	"ai": true, ".claude": true, ".codex": true, ".agents": true,
 	".github": true, "internal": true, "cmd": true, "pkg": true,
 	"test": true, "plan": true, "docs": true, "standards": true, "rfc": true, "tools": true,
-	"etc": true, "examples": true, "api": true, "contrib": true,
+	"examples": true, "api": true, "contrib": true,
 	"deploy": true, "docker": true, "gokrazy": true, "third_party": true, "parked": true, "vendor": true,
 	"rules": true, "patterns": true,
 }

@@ -184,9 +184,10 @@ func TestFilesToCreatePathIsNewWhereverTheSpecCitesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repository.Close() //nolint:errcheck // read-only fixture root
-	const created = "## Files to Create\n\n- `internal/core/ndp/rs.go` - shared validator\n"
+
+	const created = "## Files to Create\n\n- `internal/core/ndp/rs.go` - shared validator\n" // <!-- doc-links: ignore (a file the fixture spec declares it creates) -->
 	spec := strings.Replace(subsystemSpec, "## Current Behavior\n\nnothing\n",
-		"## Current Behavior\n\nPromote the validator to `internal/core/ndp/rs.go`.\n", 1) + "\n" + created
+		"## Current Behavior\n\nPromote the validator to `internal/core/ndp/rs.go`.\n", 1) + "\n" + created // <!-- doc-links: ignore (a file the fixture spec declares it creates) -->
 	subjects, err := designSubjects(context{root: root}, repository, spec, spec)
 	if err != nil {
 		t.Fatalf("a path the spec declares it creates was owed as an existing producer: %v", err)

@@ -59,7 +59,7 @@ func TestSpecDoorGateRequiresTheDoorsOfNamedPaths(t *testing.T) {
 		{"files-to-modify-path-needs-its-door", specFixturePath, "Write", "", filesToModify + "- `" + peer + "` - change\n", []string{doorSystem}, []string{doorBGPEngine}},
 		{"files-to-modify-path-nothing-read", specFixturePath, "Write", "", filesToModify + "- `" + peer + "`\n", nil, []string{doorSystem, doorBGPEngine}},
 		{"files-to-modify-path-doors-read", specFixturePath, "Write", "", filesToModify + "- `" + peer + "`\n", []string{doorSystem, doorBGPEngine}, nil},
-		{"files-to-create-path-needs-its-door", specFixturePath, "Write", "", "## Files to Create\n- `internal/component/plugin/widget/widget.go`\n", []string{doorSystem}, []string{doorPluginInfra}},
+		{"files-to-create-path-needs-its-door", specFixturePath, "Write", "", "## Files to Create\n- `internal/component/plugin/widget/widget.go`\n", []string{doorSystem}, []string{doorPluginInfra}}, // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		{"plugin-path-longest-prefix", specFixturePath, "Write", "", filesToModify + "- `internal/component/bgp/plugins/rib/rib.go`\n", []string{doorSystem, doorBGPEngine}, []string{doorBGPPlugins}},
 		{"multiedit-owes-the-derived-door", specFixturePath, "MultiEdit", "", filesToModify + "- `internal/component/bgp/plugins/rib/rib.go`\n", []string{doorSystem, doorBGPEngine}, []string{doorBGPPlugins}},
 		{"applied-edit-keeps-the-path-on-disk", specFixturePath, "Edit", filesToModify + "- `pkg/ze/engine.go`\n\na\n", "status only", []string{doorSystem}, []string{doorPluginInfra, doorHubEngine}},
@@ -138,7 +138,7 @@ func TestSpecDoorGateOwesTheDoorsOfTheDeclaredSubsystems(t *testing.T) {
 	derivedDebtGit(t, root, "add", "--", "ai", "internal")
 	readDoor(t, root, "sess-a", doorSystem, nil)
 	spec := "# Spec: widget\n\n## Task\n\nThe reactor hands routes to internal/component/bgp/plugins/rib/rib.go.\n\n" +
-		"## Subsystems changed\n\n- `internal/component/bgp/reactor` - the reactor\n- `internal/component/widget` - a new component\n"
+		"## Subsystems changed\n\n- `internal/component/bgp/reactor` - the reactor\n- `internal/component/widget` - a new component\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	payload := specEditPayload("Write", specFixturePath, spec)
 	requireDoorGate(t, root, payload, []string{doorBGPEngine})
 	readDoor(t, root, "sess-a", doorBGPEngine, nil)

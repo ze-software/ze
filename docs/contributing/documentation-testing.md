@@ -519,7 +519,12 @@ marker outside the walked corpus suppresses nothing and nobody audits it.
 Check 5 reports a path reference that does not resolve, in any tracked file.
 Two moves remove a finding: repair the reference, or mark its line with a
 marker that states why the path cannot resolve.
+A token is a repository path only when its first segment is one `knownRoots` in
+`internal/le/doc/citation/citation.go` names. `etc/` is not one: the repository
+tracks nothing there, and a page that writes `etc/ze` means the config directory
+below an install prefix. The tracked sample is cited as `deploy/etc/ze/ze.conf`.
 <!-- source: internal/le/doc/check/links.go -- checkLinks, sweepTracked -->
+<!-- source: internal/le/doc/citation/citation.go -- knownRoots, Paths -->
 
 The references that predate check 5 are grandfathered in
 `internal/le/doc/check/testdata/doc_citation_baseline.txt`, one

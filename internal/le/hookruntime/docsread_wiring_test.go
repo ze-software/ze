@@ -37,7 +37,7 @@ func seedDocsReadCheckout(t *testing.T, sessionID string) (root, sampleRel, read
 		"# le (`internal/le`)\n\nOwns sample behavior.\n\n"+
 			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
 			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Core design |\n\n"+
-			"## Packages here\n\n- `internal/le/sample` -- sample package\n")
+			"## Packages here\n\n- `internal/le/sample` -- sample package\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	writeFixtureFile(t, root, sampleRel, "// Design: "+primaryRel+" -- sample\n\npackage sample\n\nfunc Value() int { return 1 }\n")
 
 	for _, rel := range []string{styleGuidePath, "ai/doors/system.md", "ai/doors/le-tooling.md"} {
@@ -137,7 +137,7 @@ func TestPretoolWriteeditJudgesSpecPaths(t *testing.T) {
 
 	specAbs := filepath.Join(root, "plan", "post-release", "engineering", "spec-sample-wiring.md")
 	specBody := "# Sample Wiring Spec\n\n| Field | Value |\n|---|---|\n| Status | skeleton |\n\n" +
-		"## Subsystems changed\n- `internal/le/sample` -- sample\n\n" +
+		"## Subsystems changed\n- `internal/le/sample` -- sample\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"## Current Behavior\n- [x] `" + sampleRel + "`\n"
 
 	code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{

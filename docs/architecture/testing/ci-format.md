@@ -30,7 +30,7 @@ action=type:key=value:key=value:...
 <!-- source: test/parse -- config and schema parse .ci test suite -->
 <!-- source: test/reload -- live config reload .ci test suite -->
 <!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
-<!-- source: test/draft/ui -- draft UI functional .ci tests -->
+<!-- source: test/draft/README.md -- where the drafts of every suite live -->
 
 ## Key Concepts
 

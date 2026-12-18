@@ -298,7 +298,7 @@ func TestCheckHierarchyCoversNonDocsIndexTrees(t *testing.T) {
 	files["ai/patterns/README.md"] = "# Patterns\n\n- [cli.md](cli.md)\n"
 	files["ai/patterns/cli.md"] = "# CLI\n"
 	files["ai/patterns/unlinked.md"] = "# Unlinked\n"
-	files["standards/README.md"] = "# Standards\n\n- [rfc/](rfc/README.md)\n"
+	files["standards/README.md"] = "# Standards\n\n- [rfc/](rfc/README.md)\n" // <!-- doc-links: ignore (a link relative to the standards/README.md this fixture writes) -->
 	files["standards/rfc/README.md"] = "# RFC\n"
 	files["standards/unlinked-pub/short/spec.md"] = "# Unlinked Publisher\n"
 	root := tree(t, files)

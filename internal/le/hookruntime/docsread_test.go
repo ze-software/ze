@@ -543,7 +543,7 @@ func TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc(t *testing.T) {
 			"# le (`internal/le`)\n\nOwns development tooling.\n\n"+
 				"## Primary design document (read first)\n\n- `"+nomPrimaryRel+"`\n\n"+
 				"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+nomPrimaryRel+"` | Tooling design |\n\n"+
-				"## Packages here\n\n- `internal/le/nominal` -- nominal package\n")
+				"## Packages here\n\n- `internal/le/nominal` -- nominal package\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		writeFixtureFile(t, nomRoot, helperRel, "// Design: "+patternRel+" -- nominal\n\npackage nominal\n\nfunc Value() int { return 1 }\n")
 		markDocsRead(t, nomRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", patternRel, "internal/le/README.md", nomPrimaryRel)
 

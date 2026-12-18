@@ -191,7 +191,7 @@ func TestDaemonProofExemptsAgentHarnessDirectories(t *testing.T) {
 		},
 		{
 			name: "daemon-with-functional-test",
-			spec: resolutionHeader + "## Subsystems changed\n\n- `internal/component/bgp` -- BGP peer handling\n\n## Wiring Test\n\n`test/bgp/peer.ci`\n",
+			spec: resolutionHeader + "## Subsystems changed\n\n- `internal/component/bgp` -- BGP peer handling\n\n## Wiring Test\n\n`test/bgp/peer.ci`\n", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		},
 	}
 	for _, test := range cases {

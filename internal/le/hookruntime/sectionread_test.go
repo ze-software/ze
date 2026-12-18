@@ -404,7 +404,7 @@ func TestDesignPageGateOwesAnchoredArchitectureDecisions(t *testing.T) {
 func TestSpecDesignPagesRefusalUsesSpecKeyword(t *testing.T) {
 	root := t.TempDir()
 	// Missing ai/doors forces specdesign.DerivedPages to fail.
-	_, refusal := specDesignPages(documentCheckout{root: root}, specFixturePath, "## Subsystems changed\n- `internal/x` - change\n")
+	_, refusal := specDesignPages(documentCheckout{root: root}, specFixturePath, "## Subsystems changed\n- `internal/x` - change\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if refusal == nil {
 		t.Fatal("specDesignPages returned nil refusal when doors were missing")
 	}

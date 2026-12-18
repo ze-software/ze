@@ -399,9 +399,9 @@ func maskAwkPattern(masked []byte, program *syntax.SglQuoted) {
 
 // governedTextWrite reports whether judge refuses a line read two ways: as
 // typed (governedText), HEAD's reading, and with every backslash-newline bash
-// joins removed (withoutLineContinuations), so `>|\` then a newline then
-// ` plan/a.md` reads as `>| plan/a.md`. The joined text is read after the
-// tree's offsets were used (governedPlainRedirects rewrites the raw line), so
+// joins removed (withoutLineContinuations), so a `>|` that such a newline
+// splits from its target reads as `>| plan/a.md`. The joined text is read after
+// the tree's offsets were used (governedPlainRedirects rewrites the raw line), so
 // they are unaffected. Either reading refusing refuses the line, so the join
 // only adds refusals: a newline it removes can no longer end a statement in
 // the text, but the typed text is still judged.

@@ -73,7 +73,6 @@ docs/architecture/system-architecture.md	internal/bgp/
 docs/architecture/testing/ci-format.md	plan/spec-editor-testing-framework.md
 docs/architecture/testing/interop.md	plan/spec-bgp-plugin-speaker.md
 docs/architecture/testing/interop.md	test/interop/scenarios/NN-description/
-docs/architecture/zefs-format.md	etc/ze/router.conf
 docs/exabgp/exabgp-code-map.md	api/__init__.py
 docs/exabgp/exabgp-code-map.md	api/error.py
 docs/exabgp/exabgp-code-map.md	api/processes.py

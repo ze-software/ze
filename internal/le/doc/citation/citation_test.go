@@ -66,3 +66,27 @@ func TestPathsAnswersEachCitationShape(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: `etc/` and `etc/ze` are the config directory below an install
+// prefix and cite nothing, while the tracked sample under deploy/etc and a path
+// under a root the tree retired stay citations.
+// PREVENTS: the link gate answering by machine: green where a ze has run in the
+// checkout and left an untracked etc/ze, red in a clean checkout.
+// METHOD: an empty root, so no answer can come from a directory on disk.
+func TestPathsReadsEtcAsAHostDirectory(t *testing.T) {
+	root := t.TempDir()
+	tests := []struct {
+		line string
+		want []string
+	}{
+		{"its configs sit in an `etc/` of its own", []string{}},
+		{"a relative `bin/ze` reads `etc/ze`", []string{}},
+		{"the sample is `deploy/etc/ze/ze.conf`", []string{"deploy/etc/ze/ze.conf"}},
+		{"it was `docker/compose.yaml`", []string{"docker/compose.yaml"}}, // <!-- doc-links: ignore (a path under a root the tree retired, which the grammar must still answer) -->
+	}
+	for _, test := range tests {
+		if got := Paths(root, test.line); !slices.Equal(got, test.want) {
+			t.Errorf("Paths(%q) = %v, want %v", test.line, got, test.want)
+		}
+	}
+}

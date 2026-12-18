@@ -56,7 +56,7 @@ func TestValidateSpecAcceptsEitherChangeSection(t *testing.T) {
 		body    string
 		refused bool
 	}{
-		{"subsystems-only", subsystemsFixture(t, "## Subsystems changed\n\n- `internal/le/probe` -- the probe changes\n\n"), false},
+		{"subsystems-only", subsystemsFixture(t, "## Subsystems changed\n\n- `internal/le/probe` -- the probe changes\n\n"), false}, // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		{"legacy-files-only", specFixture("internal/probe/probe.go"), false},
 		{"neither", subsystemsFixture(t, ""), true},
 	}
@@ -125,7 +125,7 @@ func TestDaemonProofJudgesDeclaredSubsystems(t *testing.T) {
 		{"planned-tooling", declare("internal/le/newtool"), ""}, // <!-- doc-links: ignore (a planned tool package the fixture checkout does not hold) -->
 		{"test-tree", declare("test/plugin"), ""},
 		{"docs", declare("docs/guide"), ""},
-		{"daemon-with-functional-test", declare("internal/component/widget") + "\n## Wiring Test\n\n`test/plugin/widget.ci`\n", ""},
+		{"daemon-with-functional-test", declare("internal/component/widget") + "\n## Wiring Test\n\n`test/plugin/widget.ci`\n", ""}, // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

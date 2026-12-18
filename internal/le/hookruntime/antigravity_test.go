@@ -131,7 +131,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 		"# le (`internal/le`)\n\nOwns sample tooling.\n\n"+
 			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
 			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
-			"## Packages here\n\n- `internal/le/sample` -- sample package\n")
+			"## Packages here\n\n- `internal/le/sample` -- sample package\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	writeFixtureFile(t, root, designRel,
 		"# Core Design\n\nOverview.\n\n## Design decisions\n\n"+
 			"| Decision | It forbids | Source | Date |\n|---|---|---|---|\n"+
@@ -275,7 +275,7 @@ func TestAntigravityReadFileRecordsSourceMarkerOnlyOnSuccess(t *testing.T) {
 	})
 	srcAbs := filepath.Join(root, filepath.FromSlash(srcRel))
 	specAbs := filepath.Join(root, filepath.FromSlash(specRel))
-	specBody := "# Sample Spec\n\n| Field | Value |\n|---|---|\n| Status | skeleton |\n\n## Subsystems changed\n- `internal/le/sample` -- sample\n\n## Current Behavior\n- [x] `" + srcRel + "`\n"
+	specBody := "# Sample Spec\n\n| Field | Value |\n|---|---|\n| Status | skeleton |\n\n## Subsystems changed\n- `internal/le/sample` -- sample\n\n## Current Behavior\n- [x] `" + srcRel + "`\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 
 	// Record doors read so writeDesignEvidence is the only gate judging the spec write.
 	for idx, door := range []string{"ai/doors/system.md", "ai/doors/le-tooling.md"} {
@@ -406,7 +406,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 		"# le (`internal/le`)\n\nOwns sample tooling.\n\n"+
 			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
 			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
-			"## Packages here\n\n- `internal/le/sample` -- sample package\n")
+			"## Packages here\n\n- `internal/le/sample` -- sample package\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	writeFixtureFile(t, root, rel, existing)
 	runFixtureGit(t, root, [][]string{
 		{"init", "--quiet"},
