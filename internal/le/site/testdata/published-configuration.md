@@ -7099,7 +7099,7 @@ Ze programs each route into the kernel through netlink, or into the VPP dataplan
             - **bfd-profile** `string`: BFD profile name for this next-hop, from the bfd/profile list.
               BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze removes the next-hop from the ECMP group. Ze then reprograms the route with the remaining active next-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3).
             - **interface** `string`: Outgoing interface. Required when the next-hop is a link-local IPv6 address.
-              Ze resolves the name to a kernel interface index and sets it on the route. A link-local IPv6 gateway needs it, because the same address can exist on every link. A name that resolves to no interface skips this one route, which show static routes then reports with its reason.
+              Ze resolves the name to a kernel interface index and sets it on the route. A link-local IPv6 gateway needs it, because the same address can exist on every link. A name that resolves to no interface skips this one route, which show rib static | skipped then reports with its reason.
             - **weight** `uint16`: ECMP weight of this next-hop, 1 by default.
               ECMP weight. A higher value receives proportionally more traffic. The default of 1 gives equal distribution.
           - **interface <name>** `list`: Forward through the interface only, with no gateway address.
@@ -7111,13 +7111,13 @@ Ze programs each route into the kernel through netlink, or into the VPP dataplan
         - **reject** `container`: Drop the packet and send an ICMP unreachable to the sender.
           The sender learns at once rather than waiting for a timeout, which is what separates this from blackhole. The reply itself costs a packet per dropped packet.
     - **description** `string`: Operator note for this route.
-      The note reaches show static routes and nothing else. It is not sent to the kernel, and no filter reads it. Ze compares the note at a reload, so a change to the note alone reprograms the route. The length is 0 to 255 characters.
+      The note reaches show rib static and nothing else. It is not sent to the kernel, and no filter reads it. Ze compares the note at a reload, so a change to the note alone reprograms the route. The length is 0 to 255 characters.
     - **distance** `uint8`: Administrative distance for this route alone (overrides rib distance static).
       Ze ranks this route at the value against every other protocol's route for the same prefix, in place of the distance rib distance static declares. The value applies to this route alone. Lower wins, and 0 is the best rank. Without the leaf the route ranks at the declared static distance, and a reload that changes the declaration re-ranks it.
     - **metric** `uint32`: Route metric. Used as kernel route priority (lower is preferred) and carried in redistribute.
       Ze writes the value into the netlink route priority. The kernel prefers the lower priority when two routes cover the same prefix. 0 leaves the attribute out, so the kernel applies its own default. The redistribute event carries the same value.
     - **tag** `uint32`: Opaque tag Ze attaches to this route for policy and redistribution.
-      Ze prints the value in the tag field of show static route and in the config diff. A redistribute import rule can select routes by tag: write the same value in a tag leaf under redistribute destination <proto> import static. When Ze redistributes the route into OSPF, it writes the value into the External Route Tag of the AS-external LSA, and the tag on the route wins over the tag configured for the source. Ze writes the value into no kernel route, because Linux has no route tag attribute. A change to tag alone re-applies the route, because the config diff compares the field.
+      Ze prints the value in the tag attribute of show rib static and in the config diff. A redistribute import rule can select routes by tag: write the same value in a tag leaf under redistribute destination <proto> import static. When Ze redistributes the route into OSPF, it writes the value into the External Route Tag of the AS-external LSA, and the tag on the route wins over the tag configured for the source. Ze writes the value into no kernel route, because Linux has no route tag attribute. A change to tag alone re-applies the route, because the config diff compares the field.
 
 ## storage
 

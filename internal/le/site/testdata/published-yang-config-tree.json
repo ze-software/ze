@@ -28897,7 +28897,7 @@
                                 "type": "string"
                               },
                               {
-                                "description": "Ze resolves the name to a kernel interface index and sets it\non the route. A link-local IPv6 gateway needs it, because the\nsame address can exist on every link. A name that resolves to no\ninterface skips this one route, which show static routes then\nreports with its reason.",
+                                "description": "Ze resolves the name to a kernel interface index and sets it\non the route. A link-local IPv6 gateway needs it, because the\nsame address can exist on every link. A name that resolves to no\ninterface skips this one route, which show rib static | skipped then\nreports with its reason.",
                                 "kind": "leaf",
                                 "name": "interface",
                                 "short-help": "Outgoing interface. Required when the\nnext-hop is a link-local IPv6 address.",
@@ -28974,7 +28974,7 @@
                 "source": "config"
               },
               {
-                "description": "The note reaches show static routes and nothing else. It is not sent to the\nkernel, and no filter reads it. Ze compares the note at a reload, so a change to\nthe note alone reprograms the route. The length is 0 to 255 characters.",
+                "description": "The note reaches show rib static and nothing else. It is not sent to the\nkernel, and no filter reads it. Ze compares the note at a reload, so a change to\nthe note alone reprograms the route. The length is 0 to 255 characters.",
                 "kind": "leaf",
                 "name": "description",
                 "short-help": "Operator note for this route.",
@@ -28998,7 +28998,7 @@
                 "type": "uint32"
               },
               {
-                "description": "Ze prints the value in the tag field of show static route and in the config\ndiff. A redistribute import rule can select routes by tag: write the same value in\na tag leaf under redistribute destination <proto> import static. When Ze\nredistributes the route into OSPF, it writes the value into the External Route Tag\nof the AS-external LSA, and the tag on the route wins over the tag configured for\nthe source. Ze writes the value into no kernel route, because Linux has no route\ntag attribute. A change to tag alone re-applies the route, because the config diff\ncompares the field.",
+                "description": "Ze prints the value in the tag attribute of show rib static and in the config\ndiff. A redistribute import rule can select routes by tag: write the same value in\na tag leaf under redistribute destination <proto> import static. When Ze\nredistributes the route into OSPF, it writes the value into the External Route Tag\nof the AS-external LSA, and the tag on the route wins over the tag configured for\nthe source. Ze writes the value into no kernel route, because Linux has no route\ntag attribute. A change to tag alone re-applies the route, because the config diff\ncompares the field.",
                 "kind": "leaf",
                 "name": "tag",
                 "short-help": "Opaque tag Ze attaches to this route for policy and redistribution.",

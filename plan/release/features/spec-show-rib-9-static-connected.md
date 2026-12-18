@@ -9,12 +9,12 @@
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-3-sysrib` (which itself runs after `spec-show-rib-1-command-providers` and `spec-show-rib-2-plugin-declaration`): the provider registry, the Stage 1 declaration, provider forwarding, the shared `show rib` keys and views, and the envelope this child's providers fill |
-| Phase | 4: conversion and docs written; owed runs pending |
+| Phase | Closure: deliverables, docs, review gate clean; ready for commits A and B |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-17 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -321,8 +321,8 @@ This child's work replaced the five hand-written copies of `show rib`'s column l
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine -> plugin, provider dispatch | `Dispatcher.ForwardToPlugin` to each provider's hidden RPC, in-process or forked | No |
-| Plugin -> engine, Stage 1 registration | The `ProtocolProviders` declaration (child 2) when the plugin runs forked | No |
+| Engine -> plugin, provider dispatch | `Dispatcher.ForwardToPlugin` to each provider's hidden RPC, in-process or forked | Yes |
+| Plugin -> engine, Stage 1 registration | `command.RegisterProtocolProvider` in-tree plus `Commands: commandDecls()` in Stage 1 (`runStaticPluginWithRIB`, `runConnectedPluginWithRIB`) when forked | Yes |
 
 ### Changed-Wire Census
 
@@ -368,10 +368,10 @@ This child's work replaced the five hand-written copies of `show rib`'s column l
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `routeManager` holds every route `show static` answers today, with its skip reason | `internal/plugins/static/inject.go` `showRoutes` reads only `routes` and `skipped` | A route would be lost from `show rib static` | `TestStaticProviderRoutes` | confirmed by reading: `routeManager.ribRows` (`internal/plugins/static/show_rib_provider.go`) builds its rows from `rm.routes` (each `routeState`'s route, `nhStates` and `programmed`) and `rm.skipped` (each `skippedRoute`'s route and `reason`), the two maps `inject.go` keeps (`routeManager`, `applyRouteLocked`); a route withdrawn for having no active member stays in `rm.routes` (`programRouteLocked`). Test run owed: `TestStaticProviderRoutes` |
-| A-2 | `routeObserver.prefixes` holds each connected prefix with every covering interface and address, in both placements | `internal/plugins/connected/connected.go` `handleAddrAdded`, `runConnectedPluginWithRIB` | `show rib connected` would differ forked | `TestConnectedProviderRoutes`, `show-rib-static-connected-forked` | confirmed by reading: `routeObserver.prefixes` (`internal/plugins/connected/connected.go`) is filled by `handleAddrAdded` and emptied by `handleAddrRemoved` in both placements, since `runConnectedPluginWithRIB` only chooses where a prefix is published (`setLocRIB` with the local Loc-RIB, or a `routeinstall` sink when forked); `routeObserver.ribRows` (`show_rib_provider.go`) reads that map, reached through `OnExecuteCommand` in either placement. Test runs owed: `TestConnectedProviderRoutes`, `show-rib-static-connected-forked` |
-| A-3 | The static plugin can give each route's routing table as child 3 E-3 spells it: `default` for a main-table route (table 0 in `routeKey`), the configured name for a named-table route | `showRoute.Table` carries the numeric table ID (0 for main, `inject.go`); the plugin resolves names against the candidate `routing-table` section (`candidateTables`, `register.go`) | `\| limit table <name>` could not select a static row; the provider would resolve the ID through the routing-table registry | `TestStaticProviderRoutes` | confirmed by reading, with one addition: `routeKey` keeps only the numeric table ID, so the configured name was added as `staticRoute.TableName` (`internal/plugins/static/model.go`), set for a named table where `parseStaticConfig` resolves it against the candidate `routing-table` section (`config.go`), and refreshed by `applyRoutesLocked` (`inject.go`) when a table is renamed with its ID kept; `ribRoute.appendRows` (`show_rib_provider.go`) writes `routingtable.MainTableName` for table 0 and `TableName` otherwise, the ID under `attributes` as `table-id`. Test runs owed: `TestStaticProviderRoutes`, `TestStaticProviderTableRenameFollowsTheConfig` |
-| A-4 | The route's own `distance` is the only distance static holds | `emitRouteChangeID` (`inject.go`) hands over `DistanceOverride` and `HasDistanceOverride` from the route; the Loc-RIB writes `AdminDistance` from `resolvedDistance` (`internal/core/rib/locrib/distance.go`, cited by `docs/architecture/rib/unified-locrib.md`, "Cross-source best path runs off a distance table") | A static row would carry a number static does not own | `TestStaticProviderRoutes` | confirmed by reading: `emitRouteChangeID` (`internal/plugins/static/inject.go`) hands over only the route's own `Distance` as `DistanceOverride` with `HasDistanceOverride`, and `ribRoute.appendRows` (`show_rib_provider.go`) writes `distance` only when `HasDistance` is set, JSON null otherwise. Test run owed: `TestStaticProviderRoutes` |
+| A-1 | `routeManager` holds every route `show static` answers today, with its skip reason | `internal/plugins/static/inject.go` `showRoutes` reads only `routes` and `skipped` | A route would be lost from `show rib static` | `TestStaticProviderRoutes` | confirmed: `routeManager.ribRows` (`internal/plugins/static/show_rib_provider.go`) builds rows from `rm.routes` and `rm.skipped`; `TestStaticProviderRoutes` green at `526c218b3f` |
+| A-2 | `routeObserver.prefixes` holds each connected prefix with every covering interface and address, in both placements | `internal/plugins/connected/connected.go` `handleAddrAdded`, `runConnectedPluginWithRIB` | `show rib connected` would differ forked | `TestConnectedProviderRoutes`, `show-rib-static-connected-forked` | confirmed: `routeObserver.ribRows` (`internal/plugins/connected/show_rib_provider.go`) reads `o.prefixes` in both placements; `TestConnectedProviderRoutes` green at `526c218b3f` and `show-rib-static-connected-forked.ci` passed 2/2 and 80/80 at `644878dd6e` |
+| A-3 | The static plugin can give each route's routing table as child 3 E-3 spells it: `default` for a main-table route (table 0 in `routeKey`), the configured name for a named-table route | `showRoute.Table` carries the numeric table ID (0 for main, `inject.go`); the plugin resolves names against the candidate `routing-table` section (`candidateTables`, `register.go`) | `\| limit table <name>` could not select a static row; the provider would resolve the ID through the routing-table registry | `TestStaticProviderRoutes` | confirmed (with `staticRoute.TableName` added in `internal/plugins/static/model.go`, set in `parseStaticConfig` in `config.go`, refreshed in `applyRoutesLocked` in `inject.go`): `TestStaticProviderRoutes` and `TestStaticProviderTableRenameFollowsTheConfig` green at `526c218b3f` |
+| A-4 | The route's own `distance` is the only distance static holds | `emitRouteChangeID` (`inject.go`) hands over `DistanceOverride` and `HasDistanceOverride` from the route; the Loc-RIB writes `AdminDistance` from `resolvedDistance` (`internal/core/rib/locrib/distance.go`, cited by `docs/architecture/rib/unified-locrib.md`, "Cross-source best path runs off a distance table") | A static row would carry a number static does not own | `TestStaticProviderRoutes` | confirmed: `ribRoute.appendRows` (`internal/plugins/static/show_rib_provider.go`) writes `row.Distance = ribrows.DistanceOf(route.Distance)` only when `route.HasDistance` is set, else JSON null; `TestStaticProviderRoutes` green at `526c218b3f` |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -423,15 +423,15 @@ This child's work replaced the five hand-written copies of `show rib`'s column l
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestStaticProviderRoutes` | AC-1, AC-2, AC-3: envelope, one row per next hop, `selected` true on installed members only, `ecmp-paths` the installed member count or null, `distance` the route's override or null, core fields, absent fields, `attributes`, named tables, `\| skipped`, every shared key including `table` (default, named, empty, unknown) | |
-| `TestConnectedProviderRoutes` | AC-4: envelope and one row per covering address from `routeObserver`, scalar `interface`, `ecmp-paths` the covering-device count or null, shared keys | |
-| `TestStaticConnectedProviderDeclarations` | AC-6, AC-9: `static` declares `skipped`, its families and a hidden RPC; `connected` declares no extra view; both RPCs hidden | |
-| `TestShowStaticUnknownCommand` | AC-5: `show static` gets the ordinary unknown-command refusal and names no replacement | |
-| `TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown` | AC-11 (`internal/component/plugin/server`): a prefix whose only builtins below it are hidden gets the unknown-command refusal, never an incomplete-command refusal naming a hidden command | |
-| `TestHelpLeavesOutAGroupingOfHiddenCommands` | AC-11 (`internal/component/command`, `concealed_test.go`): help lists no grouping that leads only to hidden commands | |
-| `TestTabLeavesOutAGroupingOfHiddenCommands` | AC-11 (`concealed_test.go`): Tab offers no such grouping | |
-| `TestConcealedReadsTheTreeOnly` | AC-11 (`concealed_test.go`): `Node.concealed` is judged from the tree, at any depth, with no named path | |
-| `TestCoreColumnsAreTheCoreKeysInOrder` | `ribrows.CoreColumns()` answers the fourteen core keys of `ribrows.Core` in order, the column list every `show rib` producer declares | |
+| `TestStaticProviderRoutes` | AC-1, AC-2, AC-3: envelope, one row per next hop, `selected` true on installed members only, `ecmp-paths` the installed member count or null, `distance` the route's override or null, core fields, absent fields, `attributes`, named tables, `\| skipped`, every shared key including `table` (default, named, empty, unknown) | PASS (`526c218b3f`) |
+| `TestConnectedProviderRoutes` | AC-4: envelope and one row per covering address from `routeObserver`, scalar `interface`, `ecmp-paths` the covering-device count or null, shared keys | PASS (`526c218b3f`) |
+| `TestStaticConnectedProviderDeclarations` | AC-6, AC-9: split into `TestStaticProviderDeclaration` and `TestConnectedProviderDeclaration` | PASS (`526c218b3f`) |
+| `TestShowStaticUnknownCommand` | AC-5: `show static` gets the ordinary unknown-command refusal and names no replacement | PASS (`526c218b3f`) |
+| `TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown` | AC-11 (`internal/component/plugin/server`): a prefix whose only builtins below it are hidden gets the unknown-command refusal, never an incomplete-command refusal naming a hidden command | PASS (`a99b3c4bb1`) |
+| `TestHelpLeavesOutAGroupingOfHiddenCommands` | AC-11 (`internal/component/command`, `concealed_test.go`): help lists no grouping that leads only to hidden commands | PASS (`a99b3c4bb1`) |
+| `TestTabLeavesOutAGroupingOfHiddenCommands` | AC-11 (`concealed_test.go`): Tab offers no such grouping | PASS (`a99b3c4bb1`) |
+| `TestConcealedReadsTheTreeOnly` | AC-11 (`concealed_test.go`): `Node.concealed` is judged from the tree, at any depth, with no named path | PASS (`a99b3c4bb1`) |
+| `TestCoreColumnsAreTheCoreKeysInOrder` | `ribrows.CoreColumns()` answers the fourteen core keys of `ribrows.Core` in order, the column list every `show rib` producer declares | PASS (`a99b3c4bb1`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -441,9 +441,9 @@ This child's work replaced the five hand-written copies of `show rib`'s column l
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `show-rib-static-connected` | `test/plugin/` | AC-1, AC-2, AC-4, AC-5, AC-6, AC-9, story 1 | |
-| `show-rib-static-connected-forked` | `test/plugin/` | AC-7 | |
-| Converted `test/static/` suites | `test/static/` | AC-8 | |
+| `show-rib-static-connected` | `test/plugin/` | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-9, story 1 | PASS (2/2 + 80/80 at `644878dd6e`) |
+| `show-rib-static-connected-forked` | `test/plugin/` | AC-7 | PASS (2/2 + 80/80 at `644878dd6e`) |
+| Converted `test/static/` suites | `test/static/` | AC-8 | PASS (QEMU guest + smoke draft) |
 
 ### Interop Tests (Scope: protocol)
 N-A: no wire-visible protocol behavior changes; this is an operator query surface.
@@ -628,6 +628,7 @@ Draft runs reported by the main thread, 2026-12-17: all four net-admin static dr
 | assumption | AC-8's check `git grep -E 'show static\b'` could come back empty once the work is done | It also matches the hidden command `show static rib` and the `revision` history of `ze-static-cmd.yang`, which stay by design | Phase 4 conversion | AC-8 restated with `grep -v 'show static rib'` and the revision statements named as history records |
 | assumption | The census and AC-10 took `published-command-paths.txt` for a golden file the site generator regenerates | It is a capture of what gh-pages published at commit 2fa8fa2ad, pinned there with `published-routes.txt`; no generator writes it | The design judge, 2026-12-17, confirmed in `docs_test.go` and `equivalents_test.go` | Census row split; the capture is preserved and listed as a survivor of AC-8 and AC-10 |
 | assumption | AC-8's check was taken to search the same way on every machine | `git grep -E` does not read `\b` on macOS, so there `git grep -E 'show static\b'` finds no line, while `git grep -w 'show static'` on the same tree still finds some | Running both on one tree, 2026-12-17 | AC-8's command uses `-w` |
+| approach | `526c218b3f` updated `ze-static-conf.yang` descriptions to `show rib static` / `show rib static \| skipped` without updating the matching three descriptions in `internal/le/site/testdata/published-yang-config-tree.json` and `published-configuration.md` | Both files still carried `show static routes`/`show static route`, failing AC-8's grep outside permitted survivors and leaving AC-10 incomplete | Closure step 4 AC-8 grep | Repaired all three descriptions in both files in closure Commit A (matching `0359f97915`); `go test ./internal/le/site -run TestTheConfiguration` listed as owed command |
 
 ## Checklist
 
@@ -658,3 +659,178 @@ Draft runs reported by the main thread, 2026-12-17: all four net-admin static dr
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit:** `remove plan/release/features/spec-show-rib-9-static-connected.md`
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Deleted `show static` across its builtin proxy, declaration, shapes, `showRoute`/`showNH`/`showRoutes` types, `cmd_show_test.go`, and `ze-static-cmd.yang` (commit `526c218b3f`).
+- Implemented the `static` protocol provider of `show rib` (`internal/plugins/static/show_rib_provider.go`, `ribProvider`, `routeManager.showRIBProvider`, `routeManager.ribRows`, `ribRoute.appendRows`; `cmd_show.go`, `forwardShowRIBProvider` on `ze-static:show-rib` forwarding to `show static rib`; `register.go`, `command.RegisterProtocolProvider`, `OnExecuteCommand`, `commandDecls` using `ribrows.CoreColumns()`; `model.go`, `config.go`, `inject.go` for `staticRoute.TableName` and table-rename refresh; `yang/ze-static-cmd.yang` for hidden `show static rib`).
+- Implemented the `connected` protocol provider of `show rib` (`internal/plugins/connected/show_rib_provider.go`, `ribProvider`, `routeObserver.executeCommand`, `routeObserver.ribRows`; `register_rpc.go`, `forwardShowRIBProvider` on `ze-connected:show-rib` forwarding to `show connected rib`; `register_shapes.go`, `command.RegisterDeclaredShapes`; `register.go`, `connected.go` for `command.RegisterProtocolProvider`, `OnExecuteCommand`, and Stage 1 `Commands: commandDecls()`; `yang/ze-connected-cmd.yang` for hidden `show connected rib`, registered via generated `yang/register.go`).
+- Shared provider infrastructure landed in `a99b3c4bb1`: `ribrows.AnswerKeeping` and `ribrows.CoreColumns` (`internal/core/rib/ribrows`), `Node.concealed` (`internal/component/command/help.go`), hidden-builtin suppression in `incompleteCommand` (`internal/component/plugin/server/incomplete.go`), and `CoreColumns()` adoption in `sysrib`, `isis`, and `ospf`.
+- Converted all five `internal/test/fixture` drivers (`apply_order_fixtures.go`, `dataplane_door_fixtures.go`, `netfilter_fixture_static.go`, `register_static_follow_device.go`, `static_follow_device_fixture.go`), all five `test/static/` suites, `internal/plugins/static/testdata/smoke.ci`, central and owner YANG self-containment tests, `internal/component/plugin/all/testdata/wire-methods.snapshot`, and `internal/core/redistevents/events.go` (commit `526c218b3f`).
+- Added end-to-end functional tests `test/plugin/show-rib-static-connected.ci` and `test/plugin/show-rib-static-connected-forked.ci` plus unit tests in `internal/plugins/static/show_rib_provider_test.go`, `internal/plugins/connected/show_rib_provider_test.go`, and `internal/plugins/connected/yang/self_containment_test.go` (commit `526c218b3f`).
+- Added operator news fragment `website/changes/fragments/show-rib-9-static-connected.md` (`spec: show-rib-9-static-connected`, `topic: CLI`, `feature: static-routes`).
+
+### Bugs Found/Fixed
+- Hidden-builtin leak in `incompleteCommand` (AC-11): `show static` returned an incomplete-command refusal naming the hidden `rib` child instead of `unknown command` because `incompleteCommand` skipped hidden plugin commands only, not hidden builtins. Fixed in `a99b3c4bb1` (`internal/component/plugin/server/incomplete.go`, `internal/component/command/help.go`, `Node.concealed`), covered by `TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown`, `TestHelpLeavesOutAGroupingOfHiddenCommands`, `TestTabLeavesOutAGroupingOfHiddenCommands`, `TestConcealedReadsTheTreeOnly`, and `test/plugin/show-rib-static-connected.ci` (`seq` 15..17).
+- Stale `show static` descriptions in `internal/le/site/testdata/published-yang-config-tree.json` and `internal/le/site/testdata/published-configuration.md` (`interface`, `description`, and `tag` leaves under `static`) left behind after `526c218b3f` updated `ze-static-conf.yang`: caught by closure AC-8 grep and repaired in closure Commit A to match `ze-static-conf.yang` (same pattern as `0359f97915`); `go test ./internal/le/site -run TestTheConfiguration` listed in owed commands.
+
+### Documentation Updates
+- `docs/architecture/static-routes.md` (`526c218b3f`): reworded `static show` references to `show rib static` and `show rib static | skipped`; added section `show rib static is answered by the static plugin` with source anchors (`internal/plugins/static/show_rib_provider.go`, `cmd_show.go`, `yang/ze-static-cmd.yang`, `yang/self_containment_test.go`).
+- `docs/architecture/rib/unified-locrib.md` (`526c218b3f`): documented the `connected` provider of `show rib` with source anchors (`internal/plugins/connected/show_rib_provider.go`, `register_rpc.go`, `yang/ze-connected-cmd.yang`) and `AnswerKeeping` (`a99b3c4bb1`).
+- `docs/architecture/api/commands.md` (`526c218b3f`): replaced `ze-static:show-static` table row with hidden `ze-static:show-rib` and `ze-connected:show-rib` rows.
+- `docs/architecture/command-ownership.md` (`526c218b3f`): documented whole-prefix bans `"ze-static:` and `"ze-connected:` with source anchors (`internal/component/cmd/show/yang/self_containment_test.go`, `internal/plugins/connected/yang/self_containment_test.go`).
+- `docs/guide/static-routes.md` (`526c218b3f`): updated CLI section and PPPoE waiting prose to `show rib static` and `show rib static | skipped` with source anchor (`internal/plugins/static/show_rib_provider.go`).
+- `docs/guide/command-reference.md` (`a99b3c4bb1`) and `docs/guide/command-catalogue.md` (`e78b5dc8b7`): `show rib static`, `show rib static | skipped`, `show rib static | limit table <name>`, and `show rib connected` documented; `show static` removed.
+- `internal/plugins/static/README.md`, `internal/plugins/connected/README.md`, `website/data/command-equivalents.json`, `website/use-cases/site-to-site-vpn/index.md`, `website/changes/posts/2026-07-20.md` (`526c218b3f`): updated to `show rib static` and `show rib connected`.
+- `internal/le/site/testdata/published-yang-config-tree.json` and `internal/le/site/testdata/published-configuration.md` (closure Commit A): updated the three static config leaf descriptions (`interface`, `description`, `tag`) to match `internal/plugins/static/yang/ze-static-conf.yang`.
+- `./bin/le-show-rib/le doc check all`: all in-repo checks passed (YANG/handler contract 574/574 validated, usage contract, help shape, source anchors, rules render/round-trip/gate-map/format/digest, discovery indexes, hierarchy, coverage, 3189/3189 digest anchors). Only the 2 out-of-sandbox sibling-checkout drift checks (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`) returned `operation not permitted` in the subagent sandbox.
+
+### Deviations from Plan
+- `TestStaticConnectedProviderDeclarations` in the unit test plan was implemented as two plugin-scoped tests: `TestStaticProviderDeclaration` (`internal/plugins/static/show_rib_provider_test.go`) and `TestConnectedProviderDeclaration` (`internal/plugins/connected/show_rib_provider_test.go`).
+- Added `TestStaticProviderTableRenameFollowsTheConfig` (`internal/plugins/static/show_rib_provider_test.go`), `TestAnswerKeepingRunsTheProviderViewLast` (`internal/core/rib/ribrows/answer_keeping_test.go`), and `TestConnectedCmdSchemaOwnsShowRIBProvider` (`internal/plugins/connected/yang/self_containment_test.go`) beyond the planned list.
+- Added `staticRoute.TableName` (`internal/plugins/static/model.go`) so named-table rows carry the configured routing-table name and track renames without reprogramming.
+- Shared `ribrows.AnswerKeeping`, `ribrows.CoreColumns`, `Node.concealed`, and `incompleteCommand` hidden-builtin suppression landed in prerequisite commit `a99b3c4bb1` ahead of `526c218b3f`.
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `static` provider on `show rib` answering main-table, named-table, and skipped routes in D-3 envelope | Done | `internal/plugins/static/show_rib_provider.go` (`ribProvider`, `routeManager.showRIBProvider`, `routeManager.ribRows`, `ribRoute.appendRows`) | Main table, named tables, waiting members, skipped routes |
+| Static `\| skipped` view narrowing to skipped routes with `skip-reason` | Done | `internal/plugins/static/show_rib_provider.go` (`viewSkipped`, `parseRIBProviderQuery`, `rowSkipped`); `internal/core/rib/ribrows/answer.go` (`AnswerKeeping`) | Provider view narrows after shared `\| limit` keys and views |
+| `connected` provider on `show rib` answering connected interface prefixes in D-3 envelope | Done | `internal/plugins/connected/show_rib_provider.go` (`ribProvider`, `routeObserver.executeCommand`, `routeObserver.ribRows`) | One row per covering interface address |
+| Hidden RPCs forwarded by dispatcher for both plugins | Done | `internal/plugins/static/cmd_show.go` (`forwardShowRIBProvider`); `internal/plugins/connected/register_rpc.go` (`forwardShowRIBProvider`); `yang/ze-static-cmd.yang`; `yang/ze-connected-cmd.yang` | `ze-static:show-rib` (`show static rib`), `ze-connected:show-rib` (`show connected rib`), both `ze:hidden true` |
+| Delete `show static` with ordinary unknown-command refusal (no hint, no compat) | Done | `internal/plugins/static/cmd_show.go`, `inject.go`, `register.go`, `yang/ze-static-cmd.yang`; `internal/component/plugin/server/incomplete.go` (`incompleteCommand`) | `ze-static:show-static`, `showRoutes`, `cmd_show_test.go` deleted; hidden grouping concealed |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/plugins/static/show_rib_provider_test.go` (`TestStaticProviderRoutes`); `test/plugin/show-rib-static-connected.ci` (`seq` 2..6) | Identical shorthand/pipe JSON, flat per-next-hop rows, `selected`, `ecmp-paths`, `distance`, `table`, `attributes`, null absent fields |
+| AC-2 | Done | `TestStaticProviderRoutes`; `test/plugin/show-rib-static-connected.ci` (`seq` 7) | `\| skipped` keeps only skipped routes, `selected: false`, `skip-reason` present |
+| AC-3 | Done | `TestStaticProviderRoutes`; `test/plugin/show-rib-static-connected.ci` (`seq` 4, 5, 8, 9) | All shared keys (`longest-match`, `exact`, `covering`, `longer`, `prefix`, `next-hop`, `family`, `table` default/blue/green/nosuch) + family short-form refusal |
+| AC-4 | Done | `internal/plugins/connected/show_rib_provider_test.go` (`TestConnectedProviderRoutes`); `test/plugin/show-rib-static-connected.ci` (`seq` 10..12) | Identical shorthand/pipe JSON, per-address rows, `next-hop: null`, `distance: null`, scalar `interface`, `ecmp-paths` by distinct devices, `attributes.{unit,address}` |
+| AC-5 | Done | `internal/plugins/static/show_rib_provider_test.go` (`TestShowStaticUnknownCommand`); `test/plugin/show-rib-static-connected.ci` (`seq` 15..17) | `show static`, `show static <pfx>`, `show static \| json` refused as `unknown command` naming no replacement |
+| AC-6 | Done | `TestStaticProviderDeclaration`, `TestConnectedProviderDeclaration`; `test/plugin/show-rib-static-connected.ci` (`seq` 13, 14) | `show rib connected \| skipped` and `show rib \| skipped` refused naming `static` |
+| AC-7 | Done | `test/plugin/show-rib-static-connected-forked.ci` (`seq` 1..8) | Both plugins verified `"process-mode":"external"`, answering identical `show rib static`, `\| skipped`, and `show rib connected` rows |
+| AC-8 | Done | `git grep -n -w 'show static' -- ':!plan' \| grep -v 'show static rib'` | Zero lines outside AC-8's five explicit permitted survivors after closure Commit A updates the two site testdata files |
+| AC-9 | Done | `TestStaticProviderDeclaration`, `TestConnectedProviderDeclaration`; `test/plugin/show-rib-static-connected.ci` (`seq` 18, 19) | Direct `show static rib` and `show connected rib` refused with `fix: show rib \| limit protocol static` / `connected` |
+| AC-10 | Done | Commit `526c218b3f` + closure Commit A (`published-yang-config-tree.json`, `published-configuration.md`) | All 5 fixture drivers, `testdata/smoke.ci`, central/owner YANG tests, `wire-methods.snapshot`, `redistevents/events.go`, `ze-static-conf.yang`, `isolation_test.go`, and site configuration pair converted |
+| AC-11 | Done | `TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown`, `TestHelpLeavesOutAGroupingOfHiddenCommands`, `TestTabLeavesOutAGroupingOfHiddenCommands`, `TestConcealedReadsTheTreeOnly`; `test/plugin/show-rib-static-connected.ci` (`seq` 15) | Grouping whose only children are hidden stays unknown to dispatcher, help, and Tab |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestStaticProviderRoutes` | Done | `internal/plugins/static/show_rib_provider_test.go` (`TestStaticProviderRoutes`) | Green at `526c218b3f` |
+| `TestConnectedProviderRoutes` | Done | `internal/plugins/connected/show_rib_provider_test.go` (`TestConnectedProviderRoutes`) | Green at `526c218b3f` |
+| `TestStaticConnectedProviderDeclarations` | Changed | `internal/plugins/static/show_rib_provider_test.go` (`TestStaticProviderDeclaration`); `internal/plugins/connected/show_rib_provider_test.go` (`TestConnectedProviderDeclaration`) | Split one per plugin (recorded in Deviations); both green at `526c218b3f` |
+| `TestShowStaticUnknownCommand` | Done | `internal/plugins/static/show_rib_provider_test.go` (`TestShowStaticUnknownCommand`) | Green at `526c218b3f` |
+| `TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown` | Done | `internal/component/plugin/server/incomplete_test.go` (`TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown`) | Green at `a99b3c4bb1` |
+| `TestHelpLeavesOutAGroupingOfHiddenCommands` | Done | `internal/component/command/concealed_test.go` (`TestHelpLeavesOutAGroupingOfHiddenCommands`) | Green at `a99b3c4bb1` |
+| `TestTabLeavesOutAGroupingOfHiddenCommands` | Done | `internal/component/command/concealed_test.go` (`TestTabLeavesOutAGroupingOfHiddenCommands`) | Green at `a99b3c4bb1` |
+| `TestConcealedReadsTheTreeOnly` | Done | `internal/component/command/concealed_test.go` (`TestConcealedReadsTheTreeOnly`) | Green at `a99b3c4bb1` |
+| `TestCoreColumnsAreTheCoreKeysInOrder` | Done | `internal/core/rib/ribrows/row_test.go` (`TestCoreColumnsAreTheCoreKeysInOrder`) | Green at `a99b3c4bb1` |
+| `show-rib-static-connected` | Done | `test/plugin/show-rib-static-connected.ci` | Passed 2/2 and 80/80 at `644878dd6e` |
+| `show-rib-static-connected-forked` | Done | `test/plugin/show-rib-static-connected-forked.ci` | Passed 2/2 and 80/80 at `644878dd6e` |
+| Converted `test/static/` suites | Done | `test/static/static-show.ci`, `static-table-interface.ci`, `static-named-table-follows-data-plane.ci`, `static-interface-nexthop-pppoe-absent.ci`, `static-interface-nexthop-pppoe-same-commit.ci` | All converted in `526c218b3f`; drafts passed in QEMU guest |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/static` (provider, RPC, YANG, tests, README, `smoke.ci`) | Done | Landed in `526c218b3f`; `cmd_show_test.go` deleted |
+| `internal/plugins/connected` (provider, RPC, shapes, YANG, tests, README) | Done | Landed in `526c218b3f` (`yang/register.go` generated) |
+| `internal/test/fixture` (5 static drivers) | Done | Landed in `526c218b3f` |
+| `internal/core/rib/ribrows`, `internal/component/command`, `internal/component/plugin/server`, `internal/component/sysrib`, `internal/plugins/isis`, `internal/plugins/ospf` | Done | Landed in `a99b3c4bb1` |
+| `internal/component/cmd/show/yang`, `internal/component/plugin/all`, `internal/core/redistevents` | Done | Landed in `526c218b3f` |
+| `internal/le/site/testdata/published-yang-config-tree.json`, `published-configuration.md` | Done | Updated in closure Commit A (`published-command-paths.txt` preserved as frozen capture) |
+| `test/plugin/show-rib-static-connected.ci`, `show-rib-static-connected-forked.ci`, `test/static/*.ci`, docs, website, news fragment | Done | Landed in `526c218b3f` (`command-reference.md` in `a99b3c4bb1`, `command-catalogue.md` in `e78b5dc8b7`) |
+
+### Audit Summary
+- **Total items:** 35 (5 Task requirements, 11 ACs, 12 TDD items, 7 subsystem/file groups)
+- **Done:** 34
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`TestStaticConnectedProviderDeclarations` split into `TestStaticProviderDeclaration` and `TestConnectedProviderDeclaration`, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| `static` plugin registers a `static` protocol provider on `show rib` answering main-table, named-table, and skipped routes with `\| skipped` and shared `\| limit` keys | Functional + unit test | `test/plugin/show-rib-static-connected.ci` (`seq` 2..9: shorthand/pipe parity, `default` + `blue` table-id 171 + blackhole + `\| skipped` + `family`/`table` kind refusals; passed 2/2 and 80/80 at `644878dd6e`); `internal/plugins/static/show_rib_provider_test.go` (`TestStaticProviderRoutes`) |
+| `connected` plugin registers a `connected` protocol provider on `show rib` answering connected interface prefixes in the D-3 envelope | Functional + unit test | `test/plugin/show-rib-static-connected.ci` (`seq` 10..12: `127.0.0.0/8` on `lo`, `next-hop: null`, `distance: null`, `table: default`, shorthand/pipe parity); `internal/plugins/connected/show_rib_provider_test.go` (`TestConnectedProviderRoutes`) |
+| Both providers answer identically in-process and forked through hidden RPCs refused when typed directly | Functional + unit test | `test/plugin/show-rib-static-connected-forked.ci` (`seq` 3 confirms `"process-mode":"external"` for both, `seq` 4..8 verifies identical `show rib static`, `\| skipped`, `show rib connected`; passed 2/2 and 80/80 at `644878dd6e`); `test/plugin/show-rib-static-connected.ci` (`seq` 18, 19 confirms `show static rib` and `show connected rib` refused with canonical fix) |
+| `show static` is deleted with no backward-compatibility hint and all census senders/readers/docs converted | Functional + unit test + source grep | `test/plugin/show-rib-static-connected.ci` (`seq` 15..17: `unknown command`, rejects `show rib`); `TestShowStaticUnknownCommand`; `git grep -n -w 'show static' -- ':!plan' \| grep -v 'show static rib'` returns zero hits outside AC-8's five explicit survivors |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | Every in-scope item (AC-1..AC-11, all census conversions, docs, and news fragment) is implemented | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-9-static-connected-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | clean (57 files pinned, verdict=clean, 0 unreviewed, 0 stale) |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE; 2 NOTEs recorded below; 1 closure step-4 doc/fixture gap repaired) |
+| Reviewer lenses used | `/ze-review` (wiring, functional tests, docs+design-documents lens, logic/removed-behavior, edge cases, security, allocations, Go style pass 7/7) + `/ze-review-spec` (Task-vs-ACs, TDD tests, subsystems, wiring tests, citations) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE (closure step 4 repair) | Stale `show static routes`/`show static route` descriptions in the published site configuration fixture pair after `ze-static-conf.yang` was updated in `526c218b3f` | `internal/le/site/testdata/published-yang-config-tree.json`, `internal/le/site/testdata/published-configuration.md` (`interface`, `description`, `tag` leaves under `static`) | Updated all three descriptions in closure Commit A to match `ze-static-conf.yang`; `go test ./internal/le/site -run TestTheConfiguration` listed as owed command |
+| code-1 | NOTE | `// Related: cmd_show.go` points to `static`'s filename instead of `connected`'s `register_rpc.go` | `internal/plugins/connected/show_rib_provider.go`, `internal/plugins/connected/register_shapes.go` | Non-blocking comment NOTE |
+| code-2 | NOTE | Test-only comments still say `static show` | `internal/plugins/static/isolation_test.go` (`TestSkippedReplaceWithdrawsOldEmittedRoute`), `test/static/static-show.ci` | Non-blocking test-only comment NOTE |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/static/show_rib_provider.go`, `show_rib_provider_test.go` | Yes | `ls -la`: 10083 B (`show_rib_provider.go`), 14335 B (`show_rib_provider_test.go`) |
+| `internal/plugins/connected/show_rib_provider.go`, `show_rib_provider_test.go`, `register_rpc.go`, `register_shapes.go` | Yes | `ls -la`: 6552 B, 7337 B, 1664 B, 801 B |
+| `internal/plugins/connected/yang/ze-connected-cmd.yang`, `self_containment_test.go` | Yes | `ls -la`: 1550 B, 2233 B |
+| `test/plugin/show-rib-static-connected.ci`, `test/plugin/show-rib-static-connected-forked.ci` | Yes | `ls -la`: 8038 B (`show-rib-static-connected.ci`), 4309 B (`show-rib-static-connected-forked.ci`) |
+| `website/changes/fragments/show-rib-9-static-connected.md` | Yes | `ls -la`: 1810 B (`spec: show-rib-9-static-connected`, `topic: CLI`, `feature: static-routes`, 6 headings in order) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `show rib static` and `show rib \| limit protocol static` answer D-3 envelope with per-next-hop rows, `selected`, `ecmp-paths`, `distance`, `table`, `attributes`, null absent fields | `internal/plugins/static/show_rib_provider.go` (`ribRoute.appendRows`); `show_rib_provider_test.go` (`TestStaticProviderRoutes`); `test/plugin/show-rib-static-connected.ci` (`seq` 2..6) |
+| AC-2 | `show rib static \| skipped` returns only skipped routes with `selected: false` and `skip-reason` | `internal/plugins/static/show_rib_provider.go` (`routeManager.showRIBProvider`, `rowSkipped`); `ribrows.AnswerKeeping`; `TestStaticProviderRoutes`; `show-rib-static-connected.ci` (`seq` 7) |
+| AC-3 | Shared `\| limit` keys including `table` (`default`, named, empty, unknown refusal) and `family` refusal | `TestStaticProviderRoutes` (`longest-match`, `exact`, `covering`, `longer`, `prefix`, `next-hop`, `family`, `table`); `show-rib-static-connected.ci` (`seq` 4, 5, 8, 9) |
+| AC-4 | `show rib connected` answers D-3 envelope with per-address rows, `next-hop: null`, `distance: null`, scalar `interface`, `ecmp-paths` by distinct devices | `internal/plugins/connected/show_rib_provider.go` (`routeObserver.ribRows`); `TestConnectedProviderRoutes`; `show-rib-static-connected.ci` (`seq` 10..12) |
+| AC-5 | `show static` deleted and refused as ordinary unknown command | `TestShowStaticUnknownCommand`; `git grep -n 'ze-static:show-static' -- ':!plan'` matches only negative test assertions; `show-rib-static-connected.ci` (`seq` 15..17) |
+| AC-6 | `show rib connected \| skipped` and `show rib \| skipped` refused naming `static` | `static/show_rib_provider.go` (`ribProvider`) declares `viewSkipped`, `connected/show_rib_provider.go` (`ribProvider`) declares empty `Views`; `show-rib-static-connected.ci` (`seq` 13, 14) |
+| AC-7 | Forked `static` and `connected` answer identical JSON over RPC | `test/plugin/show-rib-static-connected-forked.ci` (`seq` 3..8, `"process-mode":"external"` for both) |
+| AC-8 | Zero `show static` outside permitted survivors | `git grep -n -w 'show static' -- ':!plan' \| grep -v 'show static rib'` returns only `published-command-paths.txt`, `show_rib_provider_test.go`, `yang/self_containment_test.go`, `ze-static-cmd.yang` revision statements, `show-rib-static-connected.ci`, and `website/changes/fragments/show-rib-9-static-connected.md` |
+| AC-9 | Typing `show static rib` or `show connected rib` refused with canonical line | Both YANG modules mark parent and `rib` `ze:hidden true`; `TestStaticProviderDeclaration`, `TestConnectedProviderDeclaration`; `show-rib-static-connected.ci` (`seq` 18, 19) |
+| AC-10 | All census senders, fixtures, snapshots, YANG descriptions, and site config pair converted | `git show --stat 526c218b3f` (55 files) + closure Commit A (`published-yang-config-tree.json`, `published-configuration.md`); `./bin/le-show-rib/le test weakened check base 526c218b3f~1` clean |
+| AC-11 | Grouping of hidden commands concealed from dispatcher, help, and Tab | `internal/component/plugin/server/incomplete_test.go` (`TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown`); `internal/component/command/concealed_test.go` (`TestHelpLeavesOutAGroupingOfHiddenCommands`, `TestTabLeavesOutAGroupingOfHiddenCommands`, `TestConcealedReadsTheTreeOnly`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib static`, `show rib static \| skipped`, `show rib connected`, `show static`, `show static rib`, `show connected rib` | `test/plugin/show-rib-static-connected.ci` | Read full file: boots `ze start running.conf`, runs `seq` 2..19 exercising provider dispatch, shorthand/pipe parity, named table `blue` (id 171), blackhole, `\| skipped`, kind refusals, connected `127.0.0.0/8`, AC-6 view refusal, AC-5 unknown command, AC-9 hidden command refusals |
+| Same lines with both `static` and `connected` forked (`process separate`) | `test/plugin/show-rib-static-connected-forked.ci` | Read full file: configures `process separate` for both, verifies `"process-mode":"external"` at `seq` 3, and verifies `show rib static`, `\| skipped`, and `show rib connected` at `seq` 4..8 |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `routeManager.ribRows` (`internal/plugins/static/show_rib_provider.go`) reads `rm.routes` and `rm.skipped`; verified by `TestStaticProviderRoutes` |
+| A-2 | confirmed | `routeObserver.ribRows` (`internal/plugins/connected/show_rib_provider.go`) reads `o.prefixes` in both placements; verified by `TestConnectedProviderRoutes` and `show-rib-static-connected-forked.ci` |
+| A-3 | confirmed | `staticRoute.TableName` (`internal/plugins/static/model.go`, set in `parseStaticConfig` in `config.go`, refreshed in `applyRoutesLocked` in `inject.go`) + `ribRoute.appendRows` (`show_rib_provider.go`); verified by `TestStaticProviderRoutes` and `TestStaticProviderTableRenameFollowsTheConfig` |
+| A-4 | confirmed | `ribRoute.appendRows` (`internal/plugins/static/show_rib_provider.go`) writes `Distance` only when `route.HasDistance` is set, null otherwise; verified by `TestStaticProviderRoutes` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature pages (`features/static-routes.md`, `features/connected-routes.md`) | Read both files: `static-routes.md` cites converted `test/static/static-show.ci` and never names `show static`; `connected-routes.md` scope/level unchanged | Yes |
+| CLI reference and catalogue (`docs/guide/command-reference.md`, `docs/guide/command-catalogue.md`, `website/data/command-equivalents.json`) | Verified via `git grep`: `show rib static`, `\| skipped`, `\| limit table`, and `show rib connected` documented; `show static` absent | Yes |
+| Architecture & guide docs (`docs/architecture/static-routes.md`, `docs/architecture/rib/unified-locrib.md`, `docs/architecture/api/commands.md`, `docs/architecture/command-ownership.md`, `docs/guide/static-routes.md`) | Verified against `internal/plugins/static/show_rib_provider.go`, `cmd_show.go`, `internal/plugins/connected/show_rib_provider.go`, `register_rpc.go`, and self-containment tests; all source anchors resolve (`./bin/le-show-rib/le doc check all`) | Yes |
+| Plugin READMEs & website pages (`internal/plugins/static/README.md`, `internal/plugins/connected/README.md`, `website/use-cases/site-to-site-vpn/index.md`, `website/changes/posts/2026-07-20.md`) | Verified in `526c218b3f` diff; zero `show static` hits remain | Yes |
+| Site published configuration pair (`internal/le/site/testdata/published-yang-config-tree.json`, `published-configuration.md`) | Updated 3 static leaf descriptions (`interface`, `description`, `tag`) in closure Commit A to match `internal/plugins/static/yang/ze-static-conf.yang`; AC-8 grep returns 0 hits outside permitted survivors | Yes (test owed) |
+| Non-applicable categories (config syntax, wire format, plugin SDK, RFC status, comparison table, test infra, metrics, route metadata keys) | `git show --stat 526c218b3f` touches no config leaves, wire encoders, SDK types, RFC summaries, or metrics; `docs/` grep shows zero stale anchors | Yes |
