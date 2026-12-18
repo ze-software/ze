@@ -499,9 +499,20 @@ func (s *Server) retryRemovalRecovery(ctx context.Context) error {
 	return result
 }
 
+// removalConnectionFailed reports whether a callback that answered err left
+// no usable connection to proc, so its generation has to be replaced. Only a
+// refusal from a plugin that is still connected answers false.
+//
+// The transport is asked before the error is read. A plugin that closes its
+// connection inside the callback can still hand its refusal over first
+// (DirectBridge.SendCallback prefers a completed reply), and its process may
+// not have ended yet, so neither the error nor Running names that disconnect.
 func removalConnectionFailed(proc *process.Process, err error) bool {
 	conn := proc.Conn()
 	if !proc.Running() || conn == nil {
+		return true
+	}
+	if conn.Err() != nil {
 		return true
 	}
 	if conn.HasBridge() {

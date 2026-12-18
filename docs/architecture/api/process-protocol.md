@@ -2441,8 +2441,10 @@ reload. A pending callback keeps its original acknowledgement waiter until it
 completes or the daemon shuts down. Startup failures before the running stage
 receive no callback. A disconnect or callback panic instead requires replacement
 of the failed generation; the removal owner performs that recovery rather than
-leaving it to the ordinary crash policy.
-<!-- source: internal/component/plugin/server/startup_removal.go -- pluginRemoval, notifyPluginRemoval -->
+leaving it to the ordinary crash policy. A refusal whose plugin has closed its
+connection by the time recovery reads it is a disconnect, even while the
+plugin's process still runs.
+<!-- source: internal/component/plugin/server/startup_removal.go -- pluginRemoval, notifyPluginRemoval, removalConnectionFailed -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- ByeHandler, OnBye -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback, eventLoop -->
 

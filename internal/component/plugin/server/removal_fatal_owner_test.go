@@ -7,8 +7,12 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -93,6 +97,91 @@ func TestFatalRemovalFailurePrecedesGenerationRetirement(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestFatalRemovalRefusalThenDisconnect has the bridge hand over the Bye
+// refusal, and closes the plugin's connection after that, while its engine has
+// not returned. The transaction lock holds the recovery back until the
+// connection is closed, and the engine returns only once the recovery has
+// acted, so neither step is timed.
+//
+// VALIDATES: a refusal from a plugin whose connection is gone is a disconnect:
+// the fatal owner stops the daemon and loses its manager slot.
+// PREVENTS: recovery reading the refusal as one from a live plugin because its
+// process still runs, dropping the removal and leaving the slot to a
+// generation nothing can reach.
+func TestFatalRemovalRefusalThenDisconnect(t *testing.T) {
+	snapshot := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+	const name = "fatal-removal-late-disconnect"
+	var plug atomic.Pointer[sdk.Plugin]
+	release := make(chan struct{})
+	releaseEngine := sync.OnceFunc(func() { close(release) })
+	registerLifecyclePlugin(t, name, nil, func(conn net.Conn) int {
+		p := sdk.NewWithConn(name, conn)
+		plug.Store(p)
+		p.OnBye(func(string) error { return errors.New("cleanup refused") })
+		err := p.Run(context.Background(), &sdk.Registration{FailurePolicy: rpc.FailureFatal})
+		<-release
+		if err != nil {
+			return 1
+		}
+		return 0
+	})
+	s, spawner := newLifecycleStartupServer(t)
+	t.Cleanup(releaseEngine) // before the server's own cleanup joins the engine
+	var original *process.Process
+	shutdown := make(chan bool, 2)
+	s.SetShutdownFunc(func() { shutdown <- spawner.pm.GetProcess(name) == original })
+	if err := s.runPluginPhase([]plugin.PluginConfig{{
+		Name: name, Internal: true, Encoder: plugin.EncodingJSON, Respawn: plugin.RespawnDeclined,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	original = spawner.pm.GetProcess(name)
+	if original == nil {
+		t.Fatal("startup did not publish the fatal owner")
+	}
+
+	if !s.txLock.tryAcquire() {
+		t.Fatal("the transaction lock is held before the test took it")
+	}
+	refusal := s.notifyPluginRemoval(original, true)
+	closeErr := plug.Load().Close()
+	stillRunning := original.Running()
+	s.txLock.release()
+	if refusal == nil {
+		t.Fatal("Bye refusal was acknowledged as successful removal")
+	}
+	if closeErr != nil {
+		t.Fatalf("close the plugin connection: %v", closeErr)
+	}
+	if !stillRunning {
+		t.Fatal("the engine ended before recovery ran, so this run proves nothing")
+	}
+
+	// Recovery either stops the daemon for the fatal owner or, reading the
+	// refusal as a live one, drops the removal.
+	require.Eventually(t, func() bool {
+		return len(shutdown) != 0 || !s.pluginRemovalPending(original)
+	}, lifecycleServerJoinBound, time.Millisecond, "removal recovery did not act")
+	if len(shutdown) == 0 {
+		t.Error("recovery read the refusal of a disconnected plugin as one from a live plugin")
+	}
+	releaseEngine()
+	s.wg.Wait()
+	if spawner.pm.GetProcess(name) != nil {
+		t.Error("removal did not retire its disconnected generation")
+	}
+	select {
+	case owned := <-shutdown:
+		if !owned {
+			t.Error("the disconnect was classified after the fatal owner lost its manager slot")
+		}
+	default:
+		t.Error("the disconnected fatal owner did not stop the daemon")
 	}
 }
 
