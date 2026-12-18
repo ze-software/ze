@@ -9,5 +9,27 @@
     "producer": "internal/plugins/ospf/lsdb/flooding.go::floodExcept",
     "producer-sha": "d265e5f9c9afa49d",
     "break": "line 414: \"\u0026\u0026 !nbr.OpaqueCapable\" -\u003e \"\u0026\u0026 nbr.OpaqueCapable\""
+  },
+  {
+    "rid": "RFC5250-3.1-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5250_virtual_link_flood_test.go::TestRFC5250VirtualLinkFloodsOpaqueToACapableNeighbor",
+    "unit-sha": "460e3dbdabd04938",
+    "claim-sha": "c3e1ad3fadd15e59",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/virtual_link.go::virtualNeighbors",
+    "producer-sha": "6bedb891a37055e2",
+    "break": "line 485: \"OpaqueCapable: n.OpaqueCapable\" -\u003e \"OpaqueCapable: false\""
+  },
+  {
+    "rid": "RFC5250-3.1-4",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5250_virtual_link_flood_test.go::TestRFC5250VirtualLinkKeepsOpaqueFromOtherNeighbors",
+    "unit-sha": "4ef47ea386d25b89",
+    "claim-sha": "a522a2baa85275f4",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/virtual_link.go::virtualNeighbors",
+    "producer-sha": "6bedb891a37055e2",
+    "break": "line 485: \"OpaqueCapable: n.OpaqueCapable\" -\u003e \"OpaqueCapable: true\""
   }
 ]

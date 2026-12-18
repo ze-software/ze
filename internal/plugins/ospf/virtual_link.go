@@ -478,8 +478,11 @@ func (e *engine) virtualNeighbors(name string) []ospflsdb.NeighborInfo {
 	}
 	flood := e.neighbors.FloodNeighbors(name)
 	out := make([]ospflsdb.NeighborInfo, 0, len(flood))
+	// RFC 5250 Section 3.1: "Opaque LSAs MUST be placed on the link-state retransmission lists
+	// of opaque-capable neighbors". A virtual link floods every backbone LSA of area scope, and
+	// the link-scope LSAs of its own interface.
 	for _, n := range flood {
-		out = append(out, ospflsdb.NeighborInfo{RouterID: n.RouterID, Address: n.Address, State: n.State, InterfaceID: n.InterfaceID})
+		out = append(out, ospflsdb.NeighborInfo{RouterID: n.RouterID, Address: n.Address, State: n.State, InterfaceID: n.InterfaceID, OpaqueCapable: n.OpaqueCapable})
 	}
 	// RFC 3623 Section 3: "When helping over a virtual link, the helper must also continue to
 	// set bit V in its router-LSA for the virtual link's transit area (Section 12.4.1 of [1])."

@@ -23,6 +23,13 @@ they are unicast with a TTL or hop limit above 1.
   physical transit interface. Sending them directly to the synthetic interface
   leaves the peer's database stale even after the adjacency reaches Full.
   AS-external and Type-11 opaque LSAs remain excluded from virtual-link flooding.
+  When the far end is opaque-capable, the Type-10 opaque LSAs of the backbone cross the
+  link, because the backbone includes all virtual links (RFC 2328 Section 13.3). So do
+  the Type-9 LSAs of the link's own interface. RFC 5250 binds a Type-9 LSA to one
+  interface and does not exclude a virtual one, and RFC 3623 Section 3 describes the
+  help over a virtual link, which starts with a Grace-LSA received on it.
+  <!-- source: internal/plugins/ospf/virtual_link.go -- virtualNeighbors -->
+  <!-- test: internal/plugins/ospf/rfc5250_virtual_link_flood_test.go TestRFC5250VirtualLinkFloodsOpaqueToACapableNeighbor -->
   <!-- source: internal/plugins/ospf/instance.go -- newEngineWithCodecAF -->
   <!-- source: internal/plugins/ospf/virtual_link.go -- virtualAwareSender.SendPacket -->
   <!-- source: internal/plugins/ospf/lsdb/flooding.go -- eligibleInterface -->
