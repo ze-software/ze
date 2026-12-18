@@ -2,19 +2,19 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | api-web |
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (provider registry, `show rib <p>` sugar), `spec-show-rib-2-plugin-declaration` (canonical-line authorization, provider dispatch), `spec-show-rib-3-sysrib` (`show rib`, its shared keys and views, envelope rules E-1..E-5). Lands in one implementation commit with `spec-show-rib-4-bgp-commands` (the `bgp` provider, the deletion of `show bgp rib` and `\| sent`), `spec-show-rib-5-bgp-rib` (the rows), `spec-show-rib-6-bmp` (the `bmp` provider), `spec-show-rib-11-bgp-received`, `spec-show-rib-13-bgp-tooling-senders` and `spec-show-rib-14-bgp-example-rename` (A-1). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 3 of 3 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -233,7 +233,7 @@ This is child 12 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Looking Glass, REST, MCP -> engine dispatcher | The surface's existing dispatch call (`askCtx`, `APIEngine.Execute`), under the caller's identity | No |
+| Looking Glass, REST, MCP -> engine dispatcher | The surface's existing dispatch call (`askCtx`, `APIEngine.Execute`), under the caller's identity | Yes (`internal/component/lg/handler_api.go` `serveRoutesForPeer`, `handleAPIRoutesTable`, `handleAPIBMPRoutes`, `handleAPIRoutesExport`, `handleAPIRoutesCount`; `handler_ui.go` `handleUISearch`, `handleUIPeerRoutes`, `handleUIPeerDownload`, `handleUIRouteDetail`; `handler_graph.go` `handleGraph`; `internal/component/api/rest/server.go` `handleRIB`; `TestRESTRIBRouteLines`; `test/plugin/lg-next-hop-range-address-group.ci`) |
 
 ### Changed-Wire Census
 
@@ -276,8 +276,8 @@ This is child 12 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Child 4 A-1; child 6 D-1; main session split of 2026-12-15 | A sender is left on a deleted path, or a canonical line has no provider | The shared commit | unvalidated |
-| A-2 | The `bgp` provider declares `received`, `advertised`, `sent-received`, `best` and `peer`, `path`, with `exact`, `covering`, `family` shared; the `bmp` provider takes `peer` | Child 4 AC-2, AC-3; child 6 user story 1 | A converted line is refused | AC-1, AC-2, AC-3 tests | unvalidated |
+| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Child 4 A-1; child 6 D-1; main session split of 2026-12-15 | A sender is left on a deleted path, or a canonical line has no provider | The shared commit | confirmed (`e78b5dc8b7` landed children 4, 5, 6, 11, 12, 13, and 14 together on `main`) |
+| A-2 | The `bgp` provider declares `received`, `advertised`, `sent-received`, `best` and `peer`, `path`, with `exact`, `covering`, `family` shared; the `bmp` provider takes `peer` | Child 4 AC-2, AC-3; child 6 user story 1 | A converted line is refused | AC-1, AC-2, AC-3 tests | confirmed (LG/API/MCP/flowspec unit tests and Linux `lg-next-hop-range-address-group.ci` passed on `e78b5dc8b7`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -521,3 +521,178 @@ None.
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] **Commit:** the main session commits the set; this child's implementation commit is shared with children 4, 5, 6, 11, 13, 14
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Looking Glass BGP and BMP route senders (`internal/component/lg`):** Replaced `show bgp rib` constants in `handler_api.go` with canonical `cmdRIBBGP` (`show rib | limit protocol bgp`), `cmdRIBBMPPeer` (`show rib | limit protocol bmp | limit peer `), `pipePeer`, `pipeFamily`, `pipeReceived`, `pipeAdvertised`, `pipeBest`, `pipeCount`, and `pipeHistogram`. Converted `serveRoutesForPeer`, `handleAPIRoutesTable`, `handleAPIBMPRoutes`, `handleAPIRoutesExport`, `handleAPIRoutesCount`, `prefixLookup.appendTo` and `prefixLookup.receivedCommand` (`prefix_lookup.go`), `handleUISearch`, `handleUIPeerRoutes`, `handleUIPeerDownload`, `handleUIRouteDetail` (`handler_ui.go`), and `handleGraph` (`handler_graph.go`) so every `| limit` precedes every view and any terminal comes last, and `| advertised` replaces `| sent`. `transformRoutes` (`handler_api.go`) maps birdwatcher `primary` from `attributes.best` lifted onto each unified `show rib` row.
+- **Looking Glass strict test double and unit tests (`internal/component/lg`):** Converted `ribfake_test.go` (`fakeRIBAnswer`, `fakeRIBRead`, `fakeRIBPipeline`) and `server_test.go` (`mockDispatch`) to answer canonical `show rib | limit protocol <bgp|bmp> ...` lines with unified D-3 rows and refuse `show bgp rib`, positional words, `| sent`, and any `| limit` after a view. Added `TestLGTestDoubleRefusesDeletedSpelling` (`ribfake_test.go`) and converted all Looking Glass test files.
+- **REST RIB routes and API/gRPC tests (`internal/component/api`, `api/rest`, `api/grpc`):** Converted `RESTServer.handleRIB` (`internal/component/api/rest/server.go`) to dispatch `show rib | limit protocol bgp | limit family <family> | sent-received` (or `| best`), keeping `validatePathSegment`, `command.WriteInvocationValue`, caller identity, and 403 handling intact. Added `TestRESTRIBRouteLines` (`server_test.go`), updated comments in `schema.go` (`operationID`) and `types.go` (`CommandMeta`), and mapped synthetic test names to `show rib` / `show rib rpf` across `engine_test.go`, `schema_test.go`, `grpc/convert_test.go`, and `rest/server_test.go`.
+- **MCP `ze_execute` description, comments, and tests (`internal/component/mcp`):** Updated `handcraftedTools` `ze_execute` command description in `tools.go` to `The ze command to execute (e.g., 'show bgp', 'show rib bgp').`, updated comments on `CommandInfo.Name`, `toolGroup.prefix`, `groupCommands`, and `toolName`, added `TestZeExecuteCommandExample` (`tools_test.go`), and converted synthetic command names across `tools_test.go`, `tools_determinism_test.go`, `apps_test.go`, and `bearer_test.go`.
+- **FlowSpec firewall table control (`internal/plugins/flowspec-firewall`):** Updated `TableControl.Command` in `register_tables.go` (`init`) to `show rib bgp | limit family ipv4/flow | best` and added `TestFlowspecTableCommand` in `register_tables_test.go`.
+- **Functional tests and operator/architecture docs:** Converted `test/plugin/lg-best-table.ci`, `lg-next-hop-range-address-group.ci`, `rest-pipe-list.ci`, `rest-pipe-chain-applied.ci`, `mcp-derived-tool-pipe-list.ci`, `mcp-pipe-chain-applied.ci`, and `bmp-lg-http-routes.ci` header, and updated all six AC-10 pages in `e78b5dc8b7`.
+- **Operator news fragment:** Added `website/changes/fragments/show-rib-12-bgp-product-senders.md`.
+
+### Bugs Found/Fixed
+- None introduced in Spec 12's product senders; all unit suites (`lg`, `api`, `api/rest`, `api/grpc`, `mcp`, `flowspec-firewall`) and Linux `lg-next-hop-range-address-group.ci` (3.1s on `claude`) passed on `e78b5dc8b7`.
+
+### Documentation Updates
+- `docs/architecture/api/birdwatcher-compat.md`: Section 3.1, Section 3.2 table, Section 5 (`routes/bmp/{name}`), Section 6 (`primary` from `attributes.best`), and Section 9 test notes updated in `e78b5dc8b7` (anchors: `internal/component/lg/handler_api.go -- serveRoutesForPeer, handleAPIRoutesExport, handleAPIRoutesCount, handleAPIBMPRoutes, transformRoutes`, `internal/component/lg/handler_ui.go -- handleUIPeerRoutes, ribCount, handleUISearch, handleUIRouteDetail`, `internal/component/lg/prefix_lookup.go -- parsePrefixLookup, prefixLookup.receivedCommand`, `internal/component/lg/ribfake_test.go -- fakeRIBPipeline`).
+- `docs/guide/api.md`: Convenience routes table (`/api/v1/rib/{family}` -> `| sent-received`, `/best` -> `| best`), OpenAPI `showRib`, and gRPC `CommandRequest` example updated in `e78b5dc8b7` (anchor: `api/proto/ze.proto -- CommandRequest, PipeOperation`).
+- `docs/guide/looking-glass.md`: Prefix/address search table updated to canonical `show rib | limit protocol bgp | limit exact|covering ... | received` in `e78b5dc8b7`.
+- `docs/architecture/api/architecture.md`: "REST convenience routes" updated to `show rib | limit protocol bgp | limit family ...` in `e78b5dc8b7` (anchor: `internal/component/api/rest/server.go -- handleConvenience`).
+- `docs/architecture/mcp/overview.md`: "Auto-Generated Tools" grouping example updated to living paths (`show config dump`, `show config diff`) in `e78b5dc8b7` (anchor: `internal/component/mcp/tools.go -- groupCommands, buildToolDef`).
+- `docs/guide/ipsec.md`: Both flowspec table control references updated to `show rib bgp | limit family ipv4/flow | best` in `e78b5dc8b7` (anchor: `internal/component/ike/dataplane/espform_firewall_linux.go -- espFormJudgeRule`).
+- `./bin/le-show-rib/le doc check all`: all in-repo checks passed (574 YANG commands validated, source anchors clean, rules render/round-trip/digest clean, 3189 digest anchors resolved); only external sibling-checkout drift checks (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`) failed due to sandbox isolation outside the workspace (listed in Owed commands for main-thread confirmation if desired).
+
+### Deviations from Plan
+- **AC-11 grep negative-test literals:** `git grep -n 'show bgp rib'` over the four directories and six AC-9 tests returns zero hits in production code, zero hits in `api`, `mcp`, `flowspec-firewall`, and zero hits in the AC-9 `.ci` tests. The only remaining matches are in `internal/component/lg/ribfake_test.go` (`fakeRIBAnswer`, `fakeRIBRead`, `TestLGTestDoubleRefusesDeletedSpelling`), which intentionally pass `"show bgp rib"` strings to prove AC-5/D-5 refusal.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Looking Glass BGP route endpoints & UI pages send canonical `show rib \| limit protocol bgp ...` with `\| limit` before view, `\| advertised` for sent routes, terminals last | Done | `internal/component/lg/handler_api.go` (`cmdRIBBGP`, `serveRoutesForPeer`, `handleAPIRoutesTable`, `handleAPIRoutesExport`, `handleAPIRoutesCount`, `transformRoutes`), `prefix_lookup.go` (`prefixLookup.appendTo`, `receivedCommand`), `handler_ui.go` (`handleUISearch`, `handleUIPeerRoutes`, `handleUIPeerDownload`, `handleUIRouteDetail`), `handler_graph.go` (`handleGraph`) | All BGP routes and UI builders converted |
+| Looking Glass BMP endpoint `routes/bmp/{name}` sends `show rib \| limit protocol bmp \| limit peer <name>` | Done | `internal/component/lg/handler_api.go` (`cmdRIBBMPPeer`, `handleAPIBMPRoutes`, `isValidBMPPeerKey`) | Validated by `isValidBMPPeerKey` |
+| REST `GET /api/v1/rib/{family}` and `/best` send canonical lines with `\| sent-received` and `\| best` | Done | `internal/component/api/rest/server.go` (`RESTServer.handleRIB`) | Preserves 400 validation and 403 authz |
+| MCP `ze_execute` description shows `'show rib bgp'` and comments use living paths | Done | `internal/component/mcp/tools.go` (`handcraftedTools`, `CommandInfo`, `toolGroup`, `groupCommands`, `toolName`) | Verified by `TestZeExecuteCommandExample` |
+| FlowSpec firewall `TableControl.Command` names `show rib bgp \| limit family ipv4/flow \| best` | Done | `internal/plugins/flowspec-firewall/register_tables.go` (`init`) | Verified by `TestFlowspecTableCommand` |
+| Synthetic test names in `api`, `api/rest`, `api/grpc`, `mcp` and comments in `api` renamed to living paths | Done | `internal/component/api/schema.go` (`operationID`), `types.go` (`CommandMeta`), `engine_test.go`, `schema_test.go`, `grpc/convert_test.go`, `rest/server_test.go`, `mcp/{apps,bearer,tools,tools_determinism}_test.go` | One mapping applied |
+| Functional tests and AC-10 pages converted | Done | `test/plugin/{lg-best-table,lg-next-hop-range-address-group,rest-pipe-list,rest-pipe-chain-applied,mcp-derived-tool-pipe-list,mcp-pipe-chain-applied}.ci`, 6 AC-10 docs | Landed in `e78b5dc8b7` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/lg/handler_api.go`, `handler_ui.go`, `prefix_lookup.go`, `handler_graph.go`, `lg` unit suite, `test/plugin/lg-best-table.ci`, `lg-received-sent.ci`, `lg-next-hop-range-address-group.ci` | Every `\| limit` precedes view; `\| advertised` replaces `\| sent`; validation preserved |
+| AC-2 | Done | `internal/component/lg/handler_api.go` (`cmdRIBBMPPeer`, `handleAPIBMPRoutes`, `isValidBMPPeerKey`), `handler_api_dispatch_test.go`, `validate_test.go`, `test/plugin/bmp-lg-http-routes.ci` | Accepts IPv4 and bracketed IPv6 + zone; refuses crafted keys |
+| AC-3 | Done | `internal/component/api/rest/server.go` (`RESTServer.handleRIB`), `internal/component/api/rest/server_test.go` (`TestRESTRIBRouteLines`) | Exact canonical `\| sent-received` and `\| best` lines, 400 and 403 verified |
+| AC-4 | Done | `test/plugin/rest-pipe-list.ci`, `rest-pipe-chain-applied.ci`, `mcp-derived-tool-pipe-list.ci`, `mcp-pipe-chain-applied.ci` | Typed `show rib bgp \| received \| count`, structured `pipe` list on `show rib`/`@ze_show_rib`, bogus pipe refusal |
+| AC-5 | Done | `internal/component/lg/ribfake_test.go` (`fakeRIBAnswer`, `fakeRIBRead`, `TestLGTestDoubleRefusesDeletedSpelling`), `server_test.go` (`mockDispatch`) | Accepts canonical bgp/bmp; refuses `show bgp rib`, `\| sent`, and `\| limit` after view |
+| AC-6 | Done | `internal/plugins/flowspec-firewall/register_tables.go` (`init`), `register_tables_test.go` (`TestFlowspecTableCommand`), `internal/component/firewall/reservation.go` (`TableControlOf`) | Exact command `show rib bgp \| limit family ipv4/flow \| best` |
+| AC-7 | Done | `internal/component/mcp/tools.go` (`handcraftedTools`, `CommandInfo`, `toolGroup`, `groupCommands`, `toolName`), `tools_test.go` (`TestZeExecuteCommandExample`) | `ze_execute` description and comments use living paths |
+| AC-8 | Done | `internal/component/api/schema.go` (`operationID`), `types.go` (`CommandMeta`), `engine_test.go`, `schema_test.go`, `grpc/convert_test.go`, `rest/server_test.go`, `mcp/*_test.go` | Synthetic names mapped cleanly; unit suites passed |
+| AC-9 | Done | `test/plugin/{lg-best-table,lg-next-hop-range-address-group,rest-pipe-list,rest-pipe-chain-applied,mcp-derived-tool-pipe-list,mcp-pipe-chain-applied}.ci` | All 6 read in full and verified on `show rib` / `show rib bgp` / `@ze_show_rib` |
+| AC-10 | Done | `docs/architecture/api/birdwatcher-compat.md`, `docs/guide/api.md`, `docs/guide/looking-glass.md`, `docs/architecture/api/architecture.md`, `docs/architecture/mcp/overview.md`, `docs/guide/ipsec.md` | All 6 updated in `e78b5dc8b7`; 0 retired spellings remain |
+| AC-11 | Done | `git grep -n 'show bgp rib'` over the 4 directories and 6 AC-9 tests | 0 production/AC-9 hits; only AC-5 negative-test literals in `ribfake_test.go` (`TestLGTestDoubleRefusesDeletedSpelling`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Converted Looking Glass unit tests | Done | `internal/component/lg/{handler_api_dispatch,handler_api,handler_ui,prefix_lookup,handler_ui_refusal,graph,graph_trace_mode,routes_table,received_sent}_test.go` | Passed on `e78b5dc8b7` |
+| `TestLGTestDoubleRefusesDeletedSpelling` | Done | `internal/component/lg/ribfake_test.go` (`TestLGTestDoubleRefusesDeletedSpelling`) | Passed on `e78b5dc8b7` |
+| `TestRESTRIBRouteLines` | Done | `internal/component/api/rest/server_test.go` (`TestRESTRIBRouteLines`) | Passed on `e78b5dc8b7` |
+| Converted `api`, `api/grpc`, `mcp` tests + `TestZeExecuteCommandExample` | Done | `internal/component/api/{engine,schema}_test.go`, `grpc/convert_test.go`, `mcp/{apps,bearer,tools,tools_determinism}_test.go` | Passed on `e78b5dc8b7` |
+| `TestFlowspecTableCommand` | Done | `internal/plugins/flowspec-firewall/register_tables_test.go` (`TestFlowspecTableCommand`) | Passed on `e78b5dc8b7` |
+| Functional tests (`AC-9`, `lg-received-sent`, `bmp-lg-http-routes`) | Done | `test/plugin/*.ci` | `lg-next-hop-range-address-group.ci` passed on Linux `claude` (3.1s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/lg` (`handler_api.go`, `handler_ui.go`, `prefix_lookup.go`, `graph_trace.go`, `view.go`, `peer_routes.templ`, `peer_routes_templ.go`, 15 test files) | Done | Converted in `e78b5dc8b7` |
+| `internal/component/api` (`schema.go`, `types.go`, `engine_test.go`, `schema_test.go`), `api/rest` (`server.go`, `server_test.go`), `api/grpc` (`convert_test.go`) | Done | Converted in `e78b5dc8b7` |
+| `internal/component/mcp` (`tools.go`, `apps_test.go`, `bearer_test.go`, `tools_determinism_test.go`, `tools_test.go`) | Done | Converted in `e78b5dc8b7` |
+| `internal/plugins/flowspec-firewall` (`register_tables.go`, `register_tables_test.go`) | Done | Converted in `e78b5dc8b7` |
+| `test/plugin/{lg-best-table,lg-next-hop-range-address-group,bmp-lg-http-routes,rest-pipe-list,rest-pipe-chain-applied,mcp-derived-tool-pipe-list,mcp-pipe-chain-applied}.ci` and 6 AC-10 doc pages | Done | Converted in `e78b5dc8b7` |
+| `website/changes/fragments/show-rib-12-bgp-product-senders.md` | Done | Added for closure |
+
+### Audit Summary
+- **Total items:** 29 (7 Task requirements, 11 ACs, 6 TDD test groups, 5 file groups)
+- **Done:** 29
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (1 clarification noted in Deviations: `ribfake_test.go` carries `"show bgp rib"` solely as AC-5 negative-test inputs)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Looking Glass BGP and BMP endpoints/pages dispatch canonical `show rib \| limit protocol <bgp\|bmp> ...` lines with `\| limit` before views and `\| advertised` for sent routes | Unit + functional tests | `internal/component/lg` unit suite (`TestLGTestDoubleRefusesDeletedSpelling`, `handler_api_dispatch_test.go`, `received_sent_test.go`, `prefix_lookup_test.go`) passed on `e78b5dc8b7`; `test/plugin/lg-next-hop-range-address-group.ci` passed on Linux `claude` (3.1s); `test/plugin/lg-best-table.ci`, `lg-received-sent.ci`, `bmp-lg-http-routes.ci` verified on living spellings |
+| REST `/api/v1/rib/{family}` and `/best` dispatch canonical `\| sent-received` and `\| best` lines under caller authorization | Unit + functional tests | `TestRESTRIBRouteLines` (`internal/component/api/rest/server_test.go`) passed on `e78b5dc8b7` asserting exact lines, 400 on bad family, and 403 authz check; `test/plugin/rest-pipe-chain-applied.ci` and `rest-pipe-list.ci` drive live REST routes |
+| MCP `ze_execute` description, derived tool tests, and API/gRPC synthetic tests use living `show rib` spellings | Unit + functional tests | `TestZeExecuteCommandExample` (`internal/component/mcp/tools_test.go`) and `api`, `api/grpc`, `mcp` unit suites passed on `e78b5dc8b7`; `test/plugin/mcp-derived-tool-pipe-list.ci` and `mcp-pipe-chain-applied.ci` verify `@ze_show_rib` and `ze_execute` |
+| FlowSpec firewall table control message names `show rib bgp \| limit family ipv4/flow \| best` | Unit test | `TestFlowspecTableCommand` (`internal/plugins/flowspec-firewall/register_tables_test.go`) passed on `e78b5dc8b7` asserting `firewall.TableControlOf(tableName).Command` |
+| No retired `show bgp rib` or `\| sent` sender remains in these four subsystems, AC-9 tests, or AC-10 pages | Grep + doc check | `git grep -n 'show bgp rib'` over the 4 directories and 6 AC-9 tests returns 0 production/AC-9 hits (only AC-5 negative inputs in `ribfake_test.go`); `git grep -n 'show bgp rib\|\| sent'` over the 6 AC-10 pages returns only `\| sent-received` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All in-scope deliverables and AC-1..AC-11 landed in `e78b5dc8b7` | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-12-bgp-product-senders-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | `review_gate: OK (0 code files, clean, hashes match tmp/review/show-rib-12-bgp-product-senders-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md)` |
+| Rounds | 2 (implementation R1 + R2 CLEAN on `e78b5dc8b7`, plus independent inline closure `/ze-review` + `/ze-review-spec`) |
+| Reviewer lenses used | Inline `/ze-review` (logic, wiring, removed-behavior, security/validation, allocation, design-documents over all 9 derived pages, Ze Go style pass) + `/ze-review-spec` (AC-1..AC-11, Task, TDD plan, wiring, AC-10 docs); `./bin/le-show-rib/le go style check` (`go style: OK`, 10 Go files); `./bin/le-show-rib/le test weakened check base origin/main` (`clean`, 359 test files); `./bin/le-show-rib/le repo check` (0 issues in Spec 12 files) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE (2 test-only comment NOTEs: `test/plugin/lg-received-sent.ci` VALIDATES header mentions old `sent` scope name, and `test/plugin/rest-pipe-chain-applied.ci` Method comment omits `\| sent-received`; neither affects product behavior or test assertions) | `internal/component/{lg,api,api/rest,api/grpc,mcp}`, `internal/plugins/flowspec-firewall`, AC-9 `.ci` tests, AC-10 docs, `website/changes/fragments/show-rib-12-bgp-product-senders.md` | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/flowspec-firewall/register_tables_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 733 17 Dec 16:18 internal/plugins/flowspec-firewall/register_tables_test.go` |
+| `test/plugin/lg-best-table.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6117 17 Dec 19:07 test/plugin/lg-best-table.ci` |
+| `test/plugin/lg-received-sent.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4774 3 Dec 02:46 test/plugin/lg-received-sent.ci` |
+| `test/plugin/bmp-lg-http-routes.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2605 17 Dec 18:53 test/plugin/bmp-lg-http-routes.ci` |
+| `test/plugin/lg-next-hop-range-address-group.ci` | Yes | `-rw-r--r--@ 1 thomas staff 7804 17 Dec 18:53 test/plugin/lg-next-hop-range-address-group.ci` |
+| `test/plugin/rest-pipe-list.ci` | Yes | `-rw-r--r--@ 1 thomas staff 5258 17 Dec 19:07 test/plugin/rest-pipe-list.ci` |
+| `test/plugin/rest-pipe-chain-applied.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4974 17 Dec 18:53 test/plugin/rest-pipe-chain-applied.ci` |
+| `test/plugin/mcp-derived-tool-pipe-list.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4913 17 Dec 19:07 test/plugin/mcp-derived-tool-pipe-list.ci` |
+| `test/plugin/mcp-pipe-chain-applied.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4691 17 Dec 18:53 test/plugin/mcp-pipe-chain-applied.ci` |
+| `website/changes/fragments/show-rib-12-bgp-product-senders.md` | Yes | Created in this closure with front matter `spec: show-rib-12-bgp-product-senders`, `topic: Looking Glass`, and the 6 fixed headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Looking Glass BGP route endpoints and UI pages send canonical `show rib \| limit protocol bgp ...` with `\| limit` before view and `\| advertised` for sent | Read `internal/component/lg/handler_api.go` (`cmdRIBBGP`, `serveRoutesForPeer`, `handleAPIRoutesTable`, `handleAPIRoutesExport`, `handleAPIRoutesCount`, `transformRoutes`), `prefix_lookup.go` (`appendTo`, `receivedCommand`), `handler_ui.go` (`handleUISearch`, `handleUIPeerRoutes`, `handleUIPeerDownload`, `handleUIRouteDetail`), `handler_graph.go` (`handleGraph`); `lg` unit suite and `lg-next-hop-range-address-group.ci` (3.1s on `claude`) passed on `e78b5dc8b7` |
+| AC-2 | Looking Glass `routes/bmp/{name}` dispatches `show rib \| limit protocol bmp \| limit peer <name>` with `isValidBMPPeerKey` | Read `internal/component/lg/handler_api.go` (`cmdRIBBMPPeer`, `handleAPIBMPRoutes`, `isValidBMPPeerKey`) and `validate_test.go` (`TestIsValidBMPPeerKey`); `lg` unit suite passed on `e78b5dc8b7` |
+| AC-3 | REST `/api/v1/rib/{family}` dispatches `\| sent-received`, `/best` dispatches `\| best`, with 400/403 preserved | Read `internal/component/api/rest/server.go` (`RESTServer.handleRIB`) and `server_test.go` (`TestRESTRIBRouteLines`); `api/rest` unit suite passed on `e78b5dc8b7` |
+| AC-4 | REST `POST /api/v1/execute` and MCP `ze_execute` / `@ze_show_rib` accept `show rib bgp \| received \| count` and structured pipe list and refuse bogus pipe names | Read `test/plugin/rest-pipe-list.ci`, `rest-pipe-chain-applied.ci`, `mcp-derived-tool-pipe-list.ci`, `mcp-pipe-chain-applied.ci` in full |
+| AC-5 | Looking Glass test double accepts canonical `bgp`/`bmp` and refuses `show bgp rib`, `\| sent`, and `\| limit` after view | Read `internal/component/lg/ribfake_test.go` (`fakeRIBAnswer`, `fakeRIBRead`, `TestLGTestDoubleRefusesDeletedSpelling`) and `server_test.go` (`mockDispatch`); `lg` unit suite passed on `e78b5dc8b7` |
+| AC-6 | FlowSpec firewall table control names `show rib bgp \| limit family ipv4/flow \| best` | Read `internal/plugins/flowspec-firewall/register_tables.go` (`init`), `register_tables_test.go` (`TestFlowspecTableCommand`), and `internal/component/firewall/reservation.go` (`TableControlOf`); `flowspec-firewall` unit suite passed on `e78b5dc8b7` |
+| AC-7 | MCP `ze_execute` description shows `'show bgp'`, `'show rib bgp'` and comments name living paths | Read `internal/component/mcp/tools.go` (`handcraftedTools`, `CommandInfo`, `toolGroup`, `groupCommands`, `toolName`) and `tools_test.go` (`TestZeExecuteCommandExample`); `mcp` unit suite passed on `e78b5dc8b7` |
+| AC-8 | Synthetic command names in `api`, `api/rest`, `api/grpc`, `mcp` tests and `api` comments converted to `show rib` / `show rib rpf` | Read `internal/component/api/schema.go` (`operationID`), `types.go` (`CommandMeta`), and `git show e78b5dc8b7` over `api/{engine,schema}_test.go`, `grpc/convert_test.go`, `mcp/{apps,bearer,tools,tools_determinism}_test.go`; all unit suites passed on `e78b5dc8b7` |
+| AC-9 | Six AC-9 `.ci` functional tests converted to `show rib` / `show rib bgp` / `@ze_show_rib` | Read all 6 `.ci` files in full; `lg-next-hop-range-address-group.ci` passed on Linux `claude` (3.1s) |
+| AC-10 | Six AC-10 doc pages state the living canonical/sugar lines and `\| advertised` | Read `git show e78b5dc8b7` over all 6 docs; `git grep -n 'show bgp rib\|\| sent'` over them matches only `\| sent-received` |
+| AC-11 | Zero retired `show bgp rib` senders in the 4 directories and 6 AC-9 tests | `git grep -n 'show bgp rib'` over the 4 directories and 6 AC-9 tests returned 0 production/AC-9 hits and only AC-5 negative-test literals in `internal/component/lg/ribfake_test.go` (`fakeRIBAnswer`, `fakeRIBRead`, `TestLGTestDoubleRefusesDeletedSpelling`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Looking Glass best table, peer count, and UI histogram | `test/plugin/lg-best-table.ci` | Yes (read full file: seq 1-6 query `/api/looking-glass/routes/table/ipv4%2Funicast`, `/routes/count/protocol/10.0.1.1`, and `/lg/peer/10.0.1.1` against real `bgp-rib`) |
+| Looking Glass received and sent routes | `test/plugin/lg-received-sent.ci` | Yes (read full file: seq 1-6 verify `routes/protocol`, `routes/peer`, `routes/count/protocol`, `routes/export`, `protocols/bgp`, and `/lg/peer/127.0.0.1` side-by-side counts) |
+| Looking Glass BMP routes | `test/plugin/bmp-lg-http-routes.ci` | Yes (read full file: drives BMP receiver + LG HTTP `protocols/bmp` and `routes/bmp/{name}` for `10.0.0.0/24`) |
+| Looking Glass search and next-hop graph | `test/plugin/lg-next-hop-range-address-group.ci` | Yes (read full file: awaits `show rib bgp \| received \| json` then verifies `POST /lg/search` and `GET /lg/graph?mode=nexthop&format=text`; passed 3.1s on `claude`) |
+| REST `/api/v1/rib/{family}`, `/api/v1/execute` typed & pipe list | `test/plugin/rest-pipe-chain-applied.ci`, `test/plugin/rest-pipe-list.ci` | Yes (read both full files: poll `/api/v1/rib/ipv4/unicast`, run `show rib bgp \| received \| count`, structured `pipe` list on `show rib`, and bogus pipe refusal) |
+| MCP `ze_execute` and derived `@ze_show_rib` tool | `test/plugin/mcp-pipe-chain-applied.ci`, `test/plugin/mcp-derived-tool-pipe-list.ci` | Yes (read both full files: await `show rib bgp`, run `@ze_show_rib` pipe list, `ze_execute` typed line, and bogus pipe refusal) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `git show --stat e78b5dc8b7` confirms children 4, 5, 6, 11, 12, 13, and 14 landed together in one shared implementation commit `e78b5dc8b7` |
+| A-2 | confirmed | `e78b5dc8b7` registers the `bgp` and `bmp` providers with the expected keys/views; all Spec 12 unit suites (`lg`, `api`, `api/rest`, `api/grpc`, `mcp`, `flowspec-firewall`) and Linux `lg-next-hop-range-address-group.ci` passed on `e78b5dc8b7` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 4. API/RPC (`docs/guide/api.md`, `docs/architecture/api/birdwatcher-compat.md`, `docs/architecture/api/architecture.md`) | Verified `e78b5dc8b7` hunks against `internal/component/api/rest/server.go` (`RESTServer.handleRIB`) and `internal/component/lg/handler_api.go` (`cmdRIBBGP`, `cmdRIBBMPPeer`, `serveRoutesForPeer`, `handleAPIRoutesTable`, `handleAPIBMPRoutes`, `handleAPIRoutesExport`, `handleAPIRoutesCount`, `transformRoutes`); all tables and prose match producing code | Yes |
+| 6. User guides (`docs/guide/looking-glass.md`, `docs/guide/api.md`, `docs/guide/ipsec.md`) | Verified `e78b5dc8b7` hunks against `internal/component/lg/prefix_lookup.go` (`prefixLookup.appendTo`, `receivedCommand`), `internal/component/api/rest/server.go` (`RESTServer.handleRIB`), and `internal/plugins/flowspec-firewall/register_tables.go` (`init`) | Yes |
+| 12. Internal architecture (`docs/architecture/mcp/overview.md`) | Read "Auto-Generated Tools": grouping example uses living paths (`show config dump`, `show config diff`), anchored to `internal/component/mcp/tools.go -- groupCommands, buildToolDef` | Yes |
+| 16 & 17. Source anchors & examples (`./bin/le-show-rib/le doc check all`) | In-repo checks passed: 574 YANG commands validated, all source anchors clean, 3189 digest anchors resolved; `git grep -n 'show bgp rib\|\| sent'` over the 6 AC-10 pages returns only `\| sent-received` | Yes |
+| 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 14, 15. Non-applicable categories (No) | `git show --name-only e78b5dc8b7` over Spec 12's 6 subsystems touches no YANG config/command schema, no wire codec, no `pkg/plugin/`, no RFC protocol handler, no new plugin/metric, and no feature level change | Yes |
