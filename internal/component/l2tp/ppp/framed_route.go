@@ -99,7 +99,7 @@ var errFramedRouteIPv4Refused = errors.New("RADIUS Framed-Route installation")
 // the channel connected, which implies it (reconcileNCPFamily).
 // RFC 2865 Section 5.22: "This Attribute provides routing information to be configured for the user on the NAS."
 func (s *pppSession) installNCPFramedRoutesIPv4Locked() error {
-	if err := checkFramedRoutesLimit(s.authenticatedFramedRoutes); err != nil {
+	if err := s.checkFramedRoutesLimit(); err != nil {
 		return fmt.Errorf("%w: %w", errFramedRouteIPv4Refused, err)
 	}
 	// Framed-IPv6-Route entries go to the IPv6 service, which installs them
@@ -142,9 +142,12 @@ func (s *pppSession) withdrawNCPFramedRoutesIPv4() error {
 // routes, both families counted together, than one session installs. The
 // RADIUS extraction keeps one entry past the limit as an overflow witness, so
 // the whole set is refused here before any route reaches the data plane,
-// rather than serving the subscriber a truncated authorization.
-func checkFramedRoutesLimit(routes []l2tpevents.FramedRoute) error {
-	if len(routes) > l2tpevents.FramedRoutesMax {
+// rather than serving the subscriber a truncated authorization. It records the
+// refused count for EventSessionDown, so the caller MUST end the session
+// through fail when this refuses. Session goroutine only.
+func (s *pppSession) checkFramedRoutesLimit() error {
+	if count := len(s.authenticatedFramedRoutes); count > l2tpevents.FramedRoutesMax {
+		s.framedRoutesRefused = count
 		return fmt.Errorf("the RADIUS authorization carries more than %d framed routes, the most one session installs, so none was installed; "+
 			"reduce the subscriber's Framed-Route and Framed-IPv6-Route list to at most %d entries, then reconnect the subscriber",
 			l2tpevents.FramedRoutesMax, l2tpevents.FramedRoutesMax)

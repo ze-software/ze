@@ -1677,7 +1677,7 @@ func (s *pppSession) onNCPOpened(family AddressFamily) bool {
 		// assignment announces it; installNCPFramedRoutesIPv4Locked checks
 		// the same limit again where the routes reach the data plane.
 		// refuse-by-default: guards pppSession.handleNCPPacket -- false ends NCP after fail publishes the limit error; no IP assignment is published.
-		if err := checkFramedRoutesLimit(s.authenticatedFramedRoutes); err != nil {
+		if err := s.checkFramedRoutesLimit(); err != nil {
 			s.fail(tb.Reset().Err(errFramedRouteIPv4Refused).Str(": ").Err(err).String())
 			return false
 		}
@@ -1710,6 +1710,16 @@ func (s *pppSession) onNCPOpened(family AddressFamily) bool {
 				"tunnel_id", s.tunnelID, "session_id", s.sessionID, "reason", reasonEventUnnegotiated)
 			countIdentifierRefusal(reasonEventUnnegotiated)
 			return true
+		}
+		// RFC 3162 Section 2.5: an over-limit profile is refused before the
+		// assignment announces it, as for IPv4, so the transport learns of it
+		// once, from EventSessionDown; afterLCPOpenIPv6Service checks the same
+		// limit again where the routes reach the data plane.
+		// refuse-by-default: guards pppSession.handleNCPPacket -- false ends NCP after fail publishes the limit error; no IP assignment is published.
+		if err := s.checkFramedRoutesLimit(); err != nil {
+			var tb textbuf.Buffer
+			s.fail(tb.Err(errFramedRouteRefused).Str(": ").Err(err).String())
+			return false
 		}
 		if !s.sendIPAssigned(EventSessionIPAssigned{
 			TunnelID:    s.tunnelID,

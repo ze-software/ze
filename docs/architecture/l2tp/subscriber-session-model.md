@@ -717,6 +717,23 @@ that fails the session; every other one leaves the session IPv4-only. Both
 families count together against one limit, `l2tpevents.FramedRoutesMax`
 (64), which the RADIUS extraction, the route observer and both installers
 read.
+
+PPP refuses an over-limit profile in `onNCPOpened`, for IPCP and for IPv6CP,
+before it publishes an assignment, so the route observer never sees that
+profile. The refusal therefore reaches the operator from the session's end.
+`EventSessionDown.FramedRoutesRefused` carries the route count, and the
+transport raises `doctor-l2tp-framed-route-limit` or
+`doctor-pppoe-framed-route-limit` through `ReportFramedRouteRefusal` before it
+publishes the session-down. L2TP carries the count on the removed session's
+down and reports inside that down's ticket turn (`notifySessionDowns`), so no
+work runs between the unlock and the delivery. PPPoE reports in
+`onSessionDown`. The observer keeps its own check for an assignment that still
+carries an oversized profile.
+<!-- source: internal/component/l2tp/ppp/events.go -- EventSessionDown -->
+<!-- source: internal/component/l2tp/route_source.go -- ReportFramedRouteRefusal -->
+<!-- source: internal/component/l2tp/teardown.go -- notifySessionDowns -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionDown -->
+<!-- source: test/l2tp/radius-framed-route-overflow.ci -->
 <!-- source: internal/component/l2tp/ppp/framed_route.go -- newFramedRouteReceipt, installNCPFramedRoutesIPv4Locked, withdrawNCPFramedRoutesIPv4, checkFramedRoutesLimit, installFramedRoutes, removeFramedRoutes -->
 <!-- source: internal/component/l2tp/ppp/session_run.go -- activateNetwork, afterLCPOpenIPv6Service -->
 <!-- source: internal/plugins/iface/netlink/native_ppp_request_linux.go -- nativePPPRouteRequest -->

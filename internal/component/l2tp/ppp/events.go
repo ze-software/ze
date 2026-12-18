@@ -275,6 +275,13 @@ type EventSessionDown struct {
 	SessionID uint16
 	Reason    string
 	Cause     l2tpevents.TerminateCause
+	// FramedRoutesRefused is how many framed routes the accepted RADIUS
+	// profile held when PPP ended the session because they exceed
+	// l2tpevents.FramedRoutesMax. Zero means another reason ended it. The
+	// extraction keeps one route past the limit, so the server sent at least
+	// this many. No assignment carries a refused profile, so the transport
+	// MUST report this count itself (l2tp.ReportFramedRouteRefusal).
+	FramedRoutesRefused int `json:"framed-routes-refused,omitempty"`
 }
 
 func (EventSessionDown) isPPPEvent() {}

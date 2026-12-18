@@ -168,7 +168,7 @@ func (o *subscriberRouteObserver) assign(session *subscriber.Session, network l2
 		return
 	}
 	if len(framedRoutes) > l2tpevents.FramedRoutesMax {
-		o.reportFramedRouteRefusal(session, len(framedRoutes))
+		ReportFramedRouteRefusal(o.logger, session, len(framedRoutes))
 		return
 	}
 	var prev netip.Addr

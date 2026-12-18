@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 )
 
 // Operator-initiated teardown errors. CLI handlers translate these into
@@ -180,12 +181,21 @@ func (r *l2tpReactor) deliverSessionDowns(downs []sessionDown) {
 }
 
 // notifySessionDowns tells the readers of (l2tp, session-down) about one
-// drain's batch. Runs inside the batch's turn.
+// drain's batch. Runs inside the batch's turn. A session PPP ended for an
+// oversized framed-route profile is reported first, so a reader of its
+// session-down finds the report; no assignment carried that profile to the
+// route observer, which reports every other one.
 func (r *l2tpReactor) notifySessionDowns(batch []sessionDown) {
-	if r.eventBus == nil {
-		return
-	}
 	for _, d := range batch {
+		if d.framedRoutesRefused > 0 {
+			ReportFramedRouteRefusal(r.logger, &subscriber.Session{
+				ID: d.subscriberID, L2TPBirth: d.birth, AccessType: subscriber.AccessL2TP,
+				TunnelID: d.localTID, SessionID: d.localSID,
+			}, d.framedRoutesRefused)
+		}
+		if r.eventBus == nil {
+			continue
+		}
 		// On these L2TP-initiated paths PPP has usually not measured the
 		// network yet, so the payload carries the zero (not captured) sample.
 		// RADIUS accounting does not read it: its per-session task bound a

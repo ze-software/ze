@@ -534,14 +534,16 @@ func generateMagic() (uint32, error) {
 // Every failure routed here is one the NAS detected in its own processing: a
 // negotiation timeout, an auth rejection, an NCP refusal, an ioctl error. RFC
 // 2866 Section 5.10 value 9 covers all of them, and the event reports it as
-// the terminate cause.
+// the terminate cause. A refused framed-route profile also carries its route
+// count (checkFramedRoutesLimit), which the transport reports.
 func (s *pppSession) fail(reason string) {
 	s.logger.Warn("ppp: session failed", "reason", reason)
 	s.sendEvent(EventSessionDown{
-		TunnelID:  s.tunnelID,
-		SessionID: s.sessionID,
-		Reason:    reason,
-		Cause:     l2tpevents.TerminateCauseNASError,
+		TunnelID:            s.tunnelID,
+		SessionID:           s.sessionID,
+		Reason:              reason,
+		Cause:               l2tpevents.TerminateCauseNASError,
+		FramedRoutesRefused: s.framedRoutesRefused,
 	})
 }
 
@@ -830,7 +832,7 @@ func (s *pppSession) afterLCPOpenIPv6Service() error {
 
 	// RFC 3162 Section 2.5: the same limit as the IPv4 routes, both families
 	// counted together, refused before any route reaches the data plane.
-	if err := checkFramedRoutesLimit(s.authenticatedFramedRoutes); err != nil {
+	if err := s.checkFramedRoutesLimit(); err != nil {
 		return fmt.Errorf("%w: %w", errFramedRouteRefused, err)
 	}
 	if !s.beginOwnerService() {

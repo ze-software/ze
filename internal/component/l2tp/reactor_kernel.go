@@ -388,9 +388,11 @@ func (r *l2tpReactor) handlePPPEvent(ev ppp.Event) {
 	var birth subscriberid.L2TPBirth
 	var subscriberID string
 	var event string
+	var framedRoutesRefused int
 	switch e := ev.(type) {
 	case ppp.EventSessionDown:
 		event = l2tpevents.SessionDownEvent
+		framedRoutesRefused = e.FramedRoutesRefused
 		birth, subscriberID = e.Birth, e.SubscriberID
 		tid, sid, reason, cause = e.TunnelID, e.SessionID, e.Reason, e.Cause
 		control = e.Control
@@ -472,6 +474,9 @@ func (r *l2tpReactor) handlePPPEvent(ev ppp.Event) {
 			return
 		}
 	}
+	// removeSession carries the count onto the session's down, whose delivery
+	// reports it (notifySessionDowns).
+	sess.framedRoutesRefused = framedRoutesRefused
 	now := r.params.Clock()
 	outbound := tunnel.teardownSession(sess, cdnResultGeneralError, cause, now, r.logger)
 	teardowns, downs := tunnel.drainPendingTeardowns()

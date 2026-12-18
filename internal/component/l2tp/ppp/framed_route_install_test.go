@@ -183,6 +183,9 @@ func TestFramedRouteRefusedFailsTheSession(t *testing.T) {
 	if !strings.Contains(down.Reason, "Framed-Route") {
 		t.Errorf("session-down reason = %q, want it to name the Framed-Route", down.Reason)
 	}
+	if down.FramedRoutesRefused != 0 {
+		t.Errorf("refused count of a data-plane refusal = %d, want 0", down.FramedRoutesRefused)
+	}
 	closeConn(peer)
 	driver.Stop()
 	if got := backend.RouteRemoveCalls(); !slices.Equal(got, framedRouteWant[:1]) {
@@ -248,8 +251,45 @@ func TestFramedRouteOverLimitFailsTheSession(t *testing.T) {
 	if !strings.Contains(down.Reason, "more than 64 framed routes") {
 		t.Errorf("session-down reason = %q, want it to name the limit", down.Reason)
 	}
+	if down.FramedRoutesRefused != l2tpevents.FramedRoutesMax+1 {
+		t.Errorf("session-down refused count = %d, want %d", down.FramedRoutesRefused, l2tpevents.FramedRoutesMax+1)
+	}
 	if got := backend.RouteAddCalls(); len(got) != 0 {
 		t.Fatalf("routes added for an over-limit profile = %+v, want none", got)
+	}
+}
+
+// Goal: an IPv6CP that opens on an over-limit profile ends the session before
+// its assignment is published, as IPCP does. A published assignment would make
+// the route observer report the same refusal a second time. Method: the real
+// Opened step runs on a session whose profile is one route past the limit; the
+// first event must be session-down with the refused count.
+func TestIPv6FramedRouteOverLimitPublishesNoAssignment(t *testing.T) {
+	session, _, events := newRFC1661Session(LCPStateOpened)
+	session.localInterfaceID = [8]byte{2, 0, 0, 0, 0, 0, 0, 1}
+	session.peerInterfaceID = [8]byte{2, 0, 0, 0, 0, 0, 0, 2}
+	session.peerInterfaceIDNegotiated = true
+	// Bounds the wait for an acknowledgment nobody sends when the assignment
+	// is published, so the missing check fails here rather than blocking.
+	session.ipTimeout = 50 * time.Millisecond
+	for index := range l2tpevents.FramedRoutesMax + 1 {
+		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, 100, byte(index)}), 32)
+		session.authenticatedFramedRoutes = append(session.authenticatedFramedRoutes,
+			l2tpevents.FramedRoute{Prefix: prefix, Gateway: netip.IPv4Unspecified()})
+	}
+	if session.onNCPOpened(AddressFamilyIPv6) {
+		t.Error("IPv6CP continued on an over-limit profile")
+	}
+	event := waitForEvent(t, events, time.Second)
+	down, ok := event.(EventSessionDown)
+	if !ok {
+		t.Fatalf("first event after an over-limit profile = %T, want session-down and no assignment", event)
+	}
+	if down.FramedRoutesRefused != l2tpevents.FramedRoutesMax+1 {
+		t.Errorf("session-down refused count = %d, want %d", down.FramedRoutesRefused, l2tpevents.FramedRoutesMax+1)
+	}
+	if !strings.Contains(down.Reason, "Framed-IPv6-Route") {
+		t.Errorf("session-down reason = %q, want it to name the Framed-IPv6-Route", down.Reason)
 	}
 }
 

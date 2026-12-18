@@ -186,6 +186,10 @@ type pppSession struct {
 	// Immutable copied profile from this LCP lifetime's accepted request.
 	// Goroutine-owned. Each assignment borrows its own copy.
 	authenticatedFramedRoutes []l2tpevents.FramedRoute
+	// framedRoutesRefused is the route count checkFramedRoutesLimit refused,
+	// which fail reports on EventSessionDown; zero means it refused none. A
+	// refusal always ends the session, so nothing clears it. Goroutine-owned.
+	framedRoutesRefused int
 	// RFC 2865 Section 5.12 Framed-MTU from this LCP lifetime's accepted
 	// request, from 68 to 65535; zero means it carried none. Goroutine-owned.
 	authenticatedFramedMTU uint16

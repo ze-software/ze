@@ -2074,8 +2074,10 @@ whose interface identifier is `0200:0000:0000:0002` installs:
 ```
 
 Ze accepts at most 64 framed routes, IPv4 and IPv6 counted together, from
-one Access-Accept. A profile with more takes the session down before any
-route is installed. A route the data plane refuses takes the session down
+one Access-Accept. A profile with more takes the session down before the
+subscriber's address is published and before any route is installed, and
+`ze doctor` reports it under `doctor-l2tp-framed-route-limit`
+([Redistribute](#redistribute)). A route the data plane refuses takes the session down
 too, with the reason `RADIUS Framed-Route installation:` or `RADIUS
 Framed-IPv6-Route installation:`. A subscriber is never served only some of
 the routes Ze accepted. A Framed-Route text Ze cannot parse is skipped and
@@ -2131,10 +2133,11 @@ from the original actor's captured authorization profile.
 <!-- source: internal/component/l2tp/route_observer.go -- records, assign, withdraw, reemitAll -->
 <!-- source: internal/component/l2tp/reactor_kernel.go -- handleSessionIPAssigned -->
 
-One route update accepts at most 64 RADIUS framed routes. An oversized update
-is refused before any route, contribution token or counter changes, including
-when that Birth already has accepted routes. The earlier record and other
-Births remain available for replay. Ze refuses the whole update.
+A subscriber whose RADIUS profile holds more than 64 framed routes gets no
+service: PPP refuses the profile when IPCP or IPv6CP opens, and Ze ends the
+session with a CDN before the session is up. None of its routes is redistributed, and the routes of
+other subscribers stay available for replay.
+<!-- source: internal/component/l2tp/ppp/ncp.go -- onNCPOpened -->
 <!-- source: internal/component/l2tp/route_observer.go -- assign -->
 <!-- source: internal/component/l2tp/events/events.go -- FramedRoutesMax -->
 
@@ -2145,7 +2148,8 @@ Correct the affected subscriber's RADIUS profile to fit the limit. Before
 reconnecting that subscriber, inspect its current session and listener.
 The next command, `ze show l2tp session`, lists current numeric coordinates.
 It does not edit the RADIUS profile. Later updates do not erase the event.
-<!-- source: internal/component/l2tp/route_source.go -- reportFramedRouteRefusal -->
+<!-- source: internal/component/l2tp/route_source.go -- ReportFramedRouteRefusal -->
+<!-- source: internal/component/l2tp/teardown.go -- notifySessionDowns -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents -->
 
 Each record also retains a separate native redistribution contribution token.

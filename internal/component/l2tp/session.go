@@ -176,6 +176,10 @@ type L2TPSession struct {
 	// pppAttempt identifies this exact local PPP handoff. Teardown MUST cancel
 	// it even before admission has delivered a worker Control.
 	pppAttempt ppp.SessionAttempt
+	// framedRoutesRefused is the route count of the RADIUS profile PPP ended
+	// this session for (ppp.EventSessionDown). handlePPPEvent sets it under
+	// tunnelsMu before it removes the session; zero means no such refusal.
+	framedRoutesRefused int
 	// pppConstruction is published under tunnelsMu before the worker transfers
 	// descriptors. A zero attempt cannot certify release while it is pending.
 	pppConstruction *pppConstruction
@@ -362,6 +366,9 @@ type sessionDown struct {
 	// networkWithdrawn is the session's mark at removal: an LCP-down already
 	// published the end of its network lifetime and LCP has not opened since.
 	networkWithdrawn bool
+	// framedRoutesRefused is the session's count at removal: the framed routes
+	// of the RADIUS profile PPP ended it for. Zero means it ended otherwise.
+	framedRoutesRefused int
 	// ticket is the tunnel's order ticket for the drain that returned this
 	// down. Every down of one drain carries the same ticket, and they are
 	// delivered together in its one turn. drainPendingTeardowns sets it; a
@@ -543,7 +550,8 @@ func (t *L2TPTunnel) removeSession(sid uint16, cause l2tpevents.TerminateCause) 
 		cause:          cause,
 		// The LCP-down that withdrew this network lifetime published its
 		// subscriber session-down; the bridge does not publish it again.
-		networkWithdrawn: sess.networkWithdrawn,
+		networkWithdrawn:    sess.networkWithdrawn,
+		framedRoutesRefused: sess.framedRoutesRefused,
 	})
 	delete(t.sessions, sid)
 }

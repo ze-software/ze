@@ -32,6 +32,7 @@ const (
 
 // This is a decoded external event DTO, not a synthetic admission. Birth and
 // SubscriberID are supplied by the real reactor and never reconstructed here.
+// A session-down decodes into it too, with no address and no routes.
 type routeOverflowAssignment struct {
 	Birth        subscriberid.L2TPBirth
 	SubscriberID string
@@ -49,6 +50,7 @@ type routeOverflowAssignment struct {
 type routeOverflowObservation struct {
 	mu          sync.Mutex
 	assignments [2]routeOverflowAssignment
+	downs       []routeOverflowAssignment // session-downs, in arrival order
 	incremental []redistevents.RouteChangeEntry
 	replayed    []redistevents.RouteChangeEntry
 	failure     error
@@ -67,7 +69,7 @@ func routeOverflowDriver(ctx context.Context, args []string) error {
 		return nil
 	}
 	reg := &sdk.Registration{
-		Receives: nsReceiveDecls(namespaceL2TP, []string{"route-change", "session-ip-assigned"}, nil),
+		Receives: nsReceiveDecls(namespaceL2TP, []string{"route-change", "session-ip-assigned", "session-down"}, nil),
 	}
 	return observeConfigured(ctx, "route-overflow-test", reg, setup, func(ctx context.Context, plugin *sdk.Plugin) error {
 		work, cancel := context.WithTimeout(ctx, 120*time.Second)
@@ -105,6 +107,15 @@ func (state *routeOverflowObservation) receive(raw string) (err error) {
 			return errors.New("duplicate IPv4 assignment in the single-family scenario")
 		}
 		state.assignments[index] = assigned
+	case "session-down":
+		var down routeOverflowAssignment
+		if err := json.Unmarshal(envelope.Payload, &down); err != nil {
+			return err
+		}
+		if len(state.downs) == len(state.assignments) {
+			return errors.New("more sessions ended than the scenario has subscribers")
+		}
+		state.downs = append(state.downs, down)
 	case "route-change":
 		var batch redistevents.RouteChangeBatch
 		if err := json.Unmarshal(envelope.Payload, &batch); err != nil {
@@ -151,7 +162,7 @@ func (state *routeOverflowObservation) run(ctx context.Context, plugin *sdk.Plug
 	}
 	firstLink := startSessionClearLink(ctx, first)
 	defer firstLink.stop()
-	neighbor, err := state.waitAssignment(ctx, 0, first, 64)
+	neighbor, err := state.waitNeighborAssignment(ctx, first)
 	if err != nil {
 		return err
 	}
@@ -167,12 +178,19 @@ func (state *routeOverflowObservation) run(ctx context.Context, plugin *sdk.Plug
 		return err
 	}
 	defer second.conn.Close() //nolint:errcheck // owned fixture socket
+	// PPP refuses the 65-route profile when IPCP opens, before any assignment,
+	// so ze's CDN is the expected end of this call and can arrive while the
+	// peer still reads the last IPCP packet.
+	second.cdnAwaited = true
 	if err := second.negotiateIPCP(ctx); err != nil {
 		return err
 	}
-	secondLink := startSessionClearLink(ctx, second)
-	defer secondLink.stop()
-	refused, err := state.waitAssignment(ctx, 1, second, 65)
+	if err := second.serveUntil(ctx, "ze's CDN for the 65-route subscriber", WaitBudget(20, 20*time.Second), func() bool {
+		return second.cdn != nil
+	}); err != nil {
+		return err
+	}
+	refused, err := state.waitRefusal(ctx, second)
 	if err != nil {
 		return err
 	}
@@ -182,10 +200,14 @@ func (state *routeOverflowObservation) run(ctx context.Context, plugin *sdk.Plug
 	if refused.SubscriberID == neighbor.SubscriberID {
 		return errors.New("the two real subscribers share a subscriber ID")
 	}
-	// The actual observer runs before SessionIPAssigned publication. This
-	// registered barrier then joins application of earlier external events
-	// (ProcessManager.DrainEventDelivery), so an absent emit is not a quiet-time guess.
+	// An assignment, had there been one, is published before the session-down
+	// just seen. This registered barrier then joins application of earlier
+	// external events (ProcessManager.DrainEventDelivery), so an absent
+	// assignment or route emit is not a quiet-time guess.
 	if err := routeOverflowQuiesce(ctx, plugin); err != nil {
+		return err
+	}
+	if err := state.refusedAlone(); err != nil {
 		return err
 	}
 	if err := state.unchanged(before, false); err != nil {
@@ -210,10 +232,11 @@ func (state *routeOverflowObservation) run(ctx context.Context, plugin *sdk.Plug
 	if err := state.unchanged(before, true); err != nil {
 		return err
 	}
-	if err := firstLink.failure(); err != nil {
+	// The neighbor must also have survived the diagnostics and the replay.
+	if err := state.refusedAlone(); err != nil {
 		return err
 	}
-	if err := secondLink.failure(); err != nil {
+	if err := firstLink.failure(); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: real RADIUS 65-route refusal preserved the useful 64-route Birth and exact replay tokens; daemon errors and doctor retained original context")
@@ -225,14 +248,70 @@ func routeOverflowQuiesce(ctx context.Context, plugin *sdk.Plugin) error {
 	return err
 }
 
-func (state *routeOverflowObservation) waitAssignment(ctx context.Context, index int, peer *tunnelAccountingPeer, routes int) (routeOverflowAssignment, error) {
+// waitRefusal waits for the session-down of the subscriber whose profile PPP
+// refused. ze publishes it after it raised the refusal, and it names the same
+// Birth, tunnel and session the diagnostics must carry.
+func (state *routeOverflowObservation) waitRefusal(ctx context.Context, peer *tunnelAccountingPeer) (routeOverflowAssignment, error) {
+	var down routeOverflowAssignment
+	var failure error
+	if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		failure = state.failure
+		if failure != nil {
+			return true
+		}
+		if len(state.downs) == 0 {
+			return false
+		}
+		down = state.downs[0]
+		return true
+	}) {
+		return down, errors.New("real daemon did not publish the refused subscriber's session-down")
+	}
+	if failure != nil {
+		return down, failure
+	}
+	if !down.Birth.IsValid() {
+		return down, errors.New("session-down has no original Birth")
+	}
+	if down.SubscriberID == "" {
+		return down, errors.New("session-down has no subscriber ID")
+	}
+	if down.TunnelID != peer.localTID {
+		return down, errors.New("session-down does not name the refused subscriber's negotiated tunnel")
+	}
+	if down.SessionID != peer.zeSID {
+		return down, errors.New("session-down does not name the refused subscriber's negotiated session")
+	}
+	return down, nil
+}
+
+// refusedAlone requires that the refused subscriber never held an address and
+// that its session is the only one that ended.
+func (state *routeOverflowObservation) refusedAlone() error {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.failure != nil {
+		return state.failure
+	}
+	if state.assignments[1].Birth.IsValid() {
+		return fmt.Errorf("ze assigned %s to the subscriber whose 65-route profile it refused", routeOverflowRefused)
+	}
+	if len(state.downs) != 1 {
+		return fmt.Errorf("%d sessions ended, want only the refused one", len(state.downs))
+	}
+	return nil
+}
+
+func (state *routeOverflowObservation) waitNeighborAssignment(ctx context.Context, peer *tunnelAccountingPeer) (routeOverflowAssignment, error) {
 	var assigned routeOverflowAssignment
 	var failure error
 	if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
 		state.mu.Lock()
 		defer state.mu.Unlock()
 		failure = state.failure
-		assigned = state.assignments[index]
+		assigned = state.assignments[0]
 		if failure != nil {
 			return true
 		}
@@ -252,8 +331,8 @@ func (state *routeOverflowObservation) waitAssignment(ctx context.Context, index
 	if assigned.SessionID != peer.zeSID {
 		return assigned, errors.New("assignment does not name the actual negotiated session")
 	}
-	if len(assigned.FramedRoutes) != routes {
-		return assigned, fmt.Errorf("real RADIUS metadata reached the reactor with %d routes, want %d", len(assigned.FramedRoutes), routes)
+	if len(assigned.FramedRoutes) != 64 {
+		return assigned, fmt.Errorf("real RADIUS metadata reached the reactor with %d routes, want 64", len(assigned.FramedRoutes))
 	}
 	return assigned, nil
 }
@@ -288,11 +367,11 @@ func (state *routeOverflowObservation) unchanged(before []redistevents.RouteChan
 		return state.failure
 	}
 	if !slices.Equal(before, state.incremental) {
-		return fmt.Errorf("65-route assignment changed accepted incremental entries: %+v", state.incremental)
+		return fmt.Errorf("65-route refusal changed accepted incremental entries: %+v", state.incremental)
 	}
 	if replay {
 		if !slices.Equal(before, state.replayed) {
-			return fmt.Errorf("65-route assignment changed the complete accepted replay: %+v", state.replayed)
+			return fmt.Errorf("65-route refusal changed the complete accepted replay: %+v", state.replayed)
 		}
 	}
 	return nil

@@ -783,6 +783,15 @@ func (s *Subsystem) onSessionDown(e ppp.EventSessionDown) {
 		cause = recorded
 	}
 	if !server.sessions.publishPPPTerminal(session, e.Control.Attempt(), func() {
+		// PPP refused the whole RADIUS profile, so no assignment carried it to
+		// the route observer. Reported before the session-down, so a reader of
+		// that event finds the report.
+		if e.FramedRoutesRefused > 0 {
+			l2tp.ReportFramedRouteRefusal(s.logger, &subscriber.Session{
+				ID: session.SubscriberID, AccessType: subscriber.AccessPPPoE,
+				PPPoESID: session.SID, AccessIfIndex: session.AccessIfIndex,
+			}, e.FramedRoutesRefused)
+		}
 		if s.realmRelay != nil {
 			s.realmRelay.subscriberGone(e.Control.Attempt())
 		}

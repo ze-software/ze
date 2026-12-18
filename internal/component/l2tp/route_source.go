@@ -6,6 +6,7 @@ package l2tp
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
@@ -92,10 +93,15 @@ func (o *subscriberRouteObserver) reportSourceRefusal(session *subscriber.Sessio
 		map[string]any{reportFieldSubscriberID: session.ID, label: value, reportFieldSessionID: routeSessionLabel(session), reportFieldCause: cause.Error()})
 }
 
-// reportFramedRouteRefusal MUST run without mu or emitMu held. The caller
+// ReportFramedRouteRefusal raises the framed-route-limit code of the session's
+// access type for a RADIUS profile of at least count routes. PPP refuses such
+// a profile before any assignment, so each transport calls this for an
+// EventSessionDown that carries FramedRoutesRefused; the route observer calls
+// it for an assignment that still carries an oversized profile.
+// The caller MUST NOT hold a reactor, session-table or observer lock. It
 // refuses before any route mutation; reporting does not own cleanup or retry.
 // Safe for concurrent use; the bounded error ring retains immutable context.
-func (o *subscriberRouteObserver) reportFramedRouteRefusal(session *subscriber.Session, count int) {
+func ReportFramedRouteRefusal(logger *slog.Logger, session *subscriber.Session, count int) {
 	label, value := routeDiagnosticAttachment(session)
 	location := fmt.Sprintf("L2TP routes refused for subscriber %s (tunnel %d, session %d)", session.ID, session.TunnelID, session.SessionID)
 	fix := framedRouteLimitFix
@@ -115,13 +121,13 @@ func (o *subscriberRouteObserver) reportFramedRouteRefusal(session *subscriber.S
 	}
 	message := report.FitMessage(failure.Problem() + ". " + failure.Why() + ": " + cause.Error())
 	if session.AccessType == subscriber.AccessPPPoE {
-		o.logger.Warn(failure.Problem(), "code", codePPPoEFramedRouteLimit,
+		logger.Warn(failure.Problem(), "code", codePPPoEFramedRouteLimit,
 			reportFieldSubscriberID, session.ID, label, value, reportFieldSessionID, sid,
 			"why", failure.Why(), "error", cause, "fix", failure.Fix())
 		report.RaiseErrorFix(string(subscriber.AccessPPPoE), codePPPoEFramedRouteLimit, session.ID, message, failure.Fix(), detail)
 		return
 	}
-	o.logger.Warn(failure.Problem(), "code", codeL2TPFramedRouteLimit,
+	logger.Warn(failure.Problem(), "code", codeL2TPFramedRouteLimit,
 		reportFieldSubscriberID, session.ID, label, value, reportFieldSessionID, sid,
 		"why", failure.Why(), "error", cause, "fix", failure.Fix())
 	report.RaiseErrorFix(SubsystemName, codeL2TPFramedRouteLimit, session.ID, message, failure.Fix(), detail)
