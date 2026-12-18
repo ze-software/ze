@@ -316,16 +316,27 @@ func TestRecordTreesAreExcludedFromCitationPolicing(t *testing.T) {
 // PREVENTS: broken wiring between doccheck's action table and docwiring.Hierarchy.
 func TestHierarchyActionViaAnswer(t *testing.T) {
 	cleanFiles := map[string]string{
-		"go.mod":               "module fixture\n",
-		"feature-gates.txt":    "",
-		"internal/app/app.go":  "package app\n",
-		"ai/doors/README.md":   "# Doors\n\n- `system.md`\n",
-		"ai/doors/system.md":   "# System\n\n<!-- door-base: internal -->\n",
-		"docs/README.md":       "# Docs\n\n- [Overview](overview.md)\n- `guide/`\n",
-		"docs/overview.md":     "# Overview\n",
-		"docs/guide/README.md": "# Guide\n\n- [Intro](intro.md)\n",
-		"docs/guide/intro.md":  "# Intro\n",
-		"ai/INDEX.md":          "# Index\n\n- `docs/overview.md`\n",
+		"go.mod":              "module fixture\n",
+		"feature-gates.txt":   "",
+		"internal/app/app.go": "package app\n",
+		"internal/app/README.md": "# App (internal/app)\n\n" +
+			"Owns the fixture application.\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `docs/architecture/app.md`\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+			"## Packages here\n\n" +
+			"- `internal/app` -- the fixture application\n",
+		"ai/doors/README.md":          "# Doors\n\n- `system.md`\n",
+		"ai/doors/system.md":          "# System\n\n<!-- door-base: internal -->\n",
+		"docs/README.md":              "# Docs\n\n- [Overview](overview.md)\n- `guide/`\n- `architecture/`\n",
+		"docs/overview.md":            "# Overview\n",
+		"docs/architecture/README.md": "# Architecture\n\n- [App](app.md)\n",
+		"docs/architecture/app.md":    "# App\n",
+		"docs/guide/README.md":        "# Guide\n\n- [Intro](intro.md)\n",
+		"docs/guide/intro.md":         "# Intro\n",
+		"ai/INDEX.md":                 "# Index\n\n- `docs/overview.md`\n",
 	}
 
 	root := t.TempDir()
