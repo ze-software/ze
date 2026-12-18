@@ -15,7 +15,7 @@
 
 ## Task
 
-Enable a Ze router running the Linux kernel data plane to transparently intercept forwarded IPv4 and IPv6 TCP/UDP flows to a local `IP_TRANSPARENT` proxy process — and route reply traffic back through local delivery — using declarative Ze configuration alone, with zero raw `nft` or `ip rule`/`ip route` side-scripts.
+Enable a Ze router running the Linux kernel data plane to transparently intercept forwarded IPv4 and IPv6 TCP/UDP flows to a local `IP_TRANSPARENT` proxy process — and route reply traffic back through local delivery — using declarative Ze configuration alone, with zero raw nft commands or `ip rule`/`ip route` side-scripts.
 
 Transparent proxy interception on Linux requires four composable dataplane capabilities that Ze lacks or partially restricts today:
 
@@ -157,7 +157,7 @@ firewall {
 | `plan/records/ruling-policy-address-group-everywhere.md` | Decision | Umbrella Task and AC-1/AC-2 include `address-pair-group` | "The main session stated its reading back to him and he confirmed it: `policy { address-group <name> }` is Ze's single named address list, and every config place where an operator writes addresses or prefixes to match accepts `@name`, firewall terms included." | departs | Umbrella Task and AC-1/AC-2 coordinate Child 3's proposed `policy { address-pair-group <name> }` beside `address-group` for correlated `(source, destination)` pairs (Child 3 Choice C-1). |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task and AC-1 include `address-pair-group` | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes. Every config leaf where an operator writes addresses or prefixes to match, in every protocol and every other part of the configuration, firewall terms included, accepts a member `@name` that names a group, and gains it by using one shared YANG type that carries the group reference. In Thomas's words (voice-transcribed): "Yes, using a policy statement is a good idea, but it means that we should effectively use it in BGP as well the specification make sure that we are going to reference it from all protocols and other section of the code". The main session stated the reading above back to him and he confirmed it." | departs | Umbrella coordinates Child 3's `policy { address-pair-group <name> }` for 2-tuple `(source, destination)` matching referenced as `@<name>` (Child 3 Choice C-1). |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task includes `address-pair-group` | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`." | departs | Umbrella coordinates Child 3 adding `address-pair-group` under `policy` beside the existing five typed groups (Child 3 Choice C-1). |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task and AC-2 include `external` group source | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`. A placeholder has none. Members of a bracketed match list are alternatives (OR). Different match conditions in one block must all hold (AND)." | departs | Umbrella coordinates Child 3 adding a 6th firewall-augmented `external` membership source for out-of-band netlink sets (Child 3 Choice C-2). |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Umbrella Task and AC-2 include `external` group source | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`. A placeholder has none. Members of a bracketed match list are alternatives (OR). Different match conditions in one block must all hold (AND)." | departs | Umbrella coordinates Child 3 adding a 6th firewall-augmented `external` membership source for sets populated out-of-band over netlink (Child 3 Choice C-2). |
 
 ## Data Flow (MANDATORY)
 
@@ -179,7 +179,7 @@ Operator commits a single Ze configuration combining `routing-table`, standalone
 
 ### Changed-Wire Census
 
-**Search evidence:** Umbrella introduces no new wire of its own beyond the wires declared in Children 1–4. Each child owns its own Changed-Wire Census covering every new YANG node, model struct, netlink expression, and CLI/web display consumer.
+**Search evidence:** Umbrella introduces no new wire of its own beyond the wires declared in Children 1–4. Each child owns its own Changed-Wire Census covering every new YANG node, model struct, nftables expression, and CLI/web display consumer.
 
 | Wire | Role (writer / reader) | Carrier | Source evidence | Migration or preservation disposition |
 |------|------------------------|---------|-----------------|---------------------------------------|
@@ -212,7 +212,7 @@ Operator commits a single Ze configuration combining `routing-table`, standalone
 
 ### What changes
 
-This umbrella coordinates four composable Linux dataplane specs that together enable declarative transparent proxy interception on Ze without raw `nft` or `ip` side-scripts:
+This umbrella coordinates four composable Linux dataplane specs that together enable declarative transparent proxy interception on Ze without raw nft commands or `ip` side-scripts:
 
 1. **Child 1** adds firewall `tproxy` action and `socket-transparent` match (`when { socket-transparent; }`, `then { tproxy { to-port ...; } }`), canonical action ordering (`tproxy` before `mark-set`), IPsec ESP fast-path preservation, and `kernelcap` + appliance kernel pins.
 2. **Child 2** promotes `routing-table` to a top-level list (`routing-table <name> { id ...; static { route ... { local { interface lo; } } } }`), adds `RTN_LOCAL` static routes (`rtproto.Static`), extends `internal/core/iprule` for IPv4/IPv6 + `iif`, and adds standalone mark-based routing rules.
@@ -227,7 +227,7 @@ This umbrella coordinates four composable Linux dataplane specs that together en
 ### Alternatives set aside
 
 - **Single monolithic spec:** Too large across 9 subsystems and mixes independent wave-1 kernel primitives (`tproxy`, `iprule`/`local`) with wave-2 set and FIB features. Splitting into 4 children lets Wave 1 (Children 1 & 2) and Wave 2 (Children 3 & 4) land cleanly with focused reviews.
-- **External shell hook scripts (`nft` + `ip rule`):** Breaks Ze's declarative ownership, drift auditing, atomic reload/rollback, and `ze doctor` kernel capability checks.
+- **External shell hook scripts (nft commands + `ip rule`):** Breaks Ze's declarative ownership, drift auditing, atomic reload/rollback, and `ze doctor` kernel capability checks.
 
 ### Documents departed from
 

@@ -90,8 +90,8 @@ Add two Linux `nf_tables` set capabilities to Ze's policy-group and firewall arc
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | A plugin can run in another process | Policy vs firewall vs nft/vpp separation | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC)." | agrees | `policy` defines `address-pair-group` schema/registry; `firewall` augments `external` and lowers sets via `nft` backend without cross-importing backends. |
-| `docs/architecture/firewall/README.md` | Component vs. backend-plugin boundary | Firewall model vs nft/vpp plugin boundary | "Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly:" | agrees | Abstract pair/external set specs live in `internal/core/policygroup` and `internal/component/firewall`; PIPAPO and netlink preservation live in `internal/plugins/firewall/nft`. |
+| `ai/doors/system.md` | A plugin can run in another process | Policy vs firewall vs kernel/vpp separation | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC)." | agrees | `policy` defines `address-pair-group` schema/registry; `firewall` augments `external` and lowers sets via the `kernel` backend without cross-importing backends. |
+| `docs/architecture/firewall/README.md` | Component vs. backend-plugin boundary | Firewall model vs kernel/vpp plugin boundary | "Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly:" | agrees | Abstract pair/external set specs live in `internal/core/policygroup` and `internal/component/firewall`; PIPAPO lowering and kernel set preservation live in `internal/plugins/firewall/nft`. |
 | `docs/architecture/doctor-and-health-checks.md` | Kernel capabilities: one enrolment, three callers | Enrols behavioral concat+interval probe | "The enrolment is `internal/component/kernelcap`. A subsystem registers from its OWN package, and the registration carries five things: the subsystem name, the kernel feature, the configuration that requires it, the two diagnostic codes, and two functions." | agrees | `internal/plugins/firewall/nft/kernelcap_linux.go` enrols `firewall-concat-interval` with `Kernel: "CONFIG_NF_TABLES"`, `ModuleSource: kernelcap.SourceModules`, `Modules: []string{"nf_tables"}`, dual doctor codes, and a behavioral probe. |
 | `standards/rfc/short/rfc4787.md` | Compliance Checklist | Derived governing standard for `internal/plugins/firewall/nft` | "[RFC4787-4.3-2] [MUST] REQ-6: The NAT mapping Refresh Direction MUST have a "NAT Outbound refresh behavior" of "True"." | agrees | NAT lowering is untouched; concatenated and external sets are match-only filter primitives that do not alter UDP NAT translation behavior. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | Vendored `Conn.AddSet` double-`NFTA_SET_DESC` behavior and `unix` register constants | "Vendored `google/nftables/set.go` `Conn.AddSet` emits a first `NFTA_SET_DESC` attribute when `Set.Constant` is true and a second `NFTA_SET_DESC` when `Set.Size > 0` or `Set.Concatenation` is true; `vendor/golang.org/x/sys/unix/ztypes_linux.go` defines 16-byte `NFT_REG_1..4` (`0x1..0x4`) and 4-byte `NFT_REG32_00..15` (`0x8..0x17`)." | agrees | Concatenated sets keep `Constant: false` (avoiding duplicate `NFTA_SET_DESC`) and pack IPv4 pairs into `NFT_REG32_00`/`NFT_REG32_01` and IPv6 pairs into `NFT_REG_1`/`NFT_REG_2`. |
@@ -274,13 +274,13 @@ Add two Linux `nf_tables` set capabilities to Ze's policy-group and firewall arc
      - Extend `readback_linux.go` (`raiseSetType`, `raiseKernelSet`) to decode concatenated `TypeIPAddr.TypeIPAddr` and `TypeIP6Addr.TypeIP6Addr` sets, and extend `nft/cmd_show.go` (`show firewall group`) to read live kernel elements for `SetFlagExternal` sets alongside `SetFlagDynamic`.
    - **Renderers & Kernelcap:**
      - Update `explain.go`, `cmd/show.go`, and `web/page_firewall.go` (`matchSummary`).
-     - Enrol `firewall-concat-interval` (`Kernel: "CONFIG_NF_TABLES"`, `ModuleSource: kernelcap.SourceModules`, `Modules: []string{"nf_tables"}`, dual doctor codes `doctor-firewall-concat-interval-unavailable` + `doctor-firewall-concat-interval-unknown`) using a behavioral netlink probe (no nonexistent `CONFIG_NFT_SET_PIPAPO` pin).
+     - Enrol `firewall-concat-interval` (`Kernel: "CONFIG_NF_TABLES"`, `ModuleSource: kernelcap.SourceModules`, `Modules: []string{"nf_tables"}`, dual doctor codes `doctor-firewall-concat-interval-unavailable` + `doctor-firewall-concat-interval-unknown`) using a behavioral probe over netlink (no nonexistent `CONFIG_NFT_SET_PIPAPO` pin).
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | `policy` -> `core/policygroup` -> `firewall` | Shared reference source (`policy-address-pair-group`) + `RegisterPacketSetSource("external")` | No (unit tests) |
-| `firewall` -> `nft` / `vpp` | `SetTypeIPv4Pair`/`SetTypeIPv6Pair`, `SetFlagExternal`, `MatchInSet` | No (unit + Linux netns tests) |
+| `firewall` -> `kernel` / `vpp` | `SetTypeIPv4Pair`/`SetTypeIPv6Pair`, `SetFlagExternal`, `MatchInSet` | No (unit + Linux netns tests) |
 | External process -> Linux `nf_tables` set | Deterministic table-scoped set name (`ze_<table>` / `pg4_<name>` / `pg2v4_<name>`) preserved across reload/rollback | No (Linux netns integration test) |
 
 ### Changed-Wire Census
@@ -300,14 +300,14 @@ Add two Linux `nf_tables` set capabilities to Ze's policy-group and firewall arc
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `policy address-pair-group` + `external` group + `firewall` `family inet` term | → | `nft` PIPAPO lowering + external netlink element write + unrelated reload/rollback preservation | `internal/plugins/firewall/nft/concat_external_set_integration_linux_test.go` + `test/firewall/pair-and-external-sets.ci` |
+| `policy address-pair-group` + `external` group + `firewall` `family inet` term | → | `kernel` PIPAPO lowering + external set element write over netlink + unrelated reload/rollback preservation | `internal/plugins/firewall/nft/concat_external_set_integration_linux_test.go` + `test/firewall/pair-and-external-sets.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | `policy address-pair-group` with IPv4 and IPv6 `(source, destination)` CIDR pairs referenced by `when { source-destination-address @pairs; }` in `family inet` | Matches exact paired `(saddr, daddr)` flows for both IPv4 and IPv6; does NOT match cross-paired `(saddr_1, daddr_2)` flows; reads back cleanly via `readback_linux.go` | None |
-| AC-2 | `external` address group and `external` address-pair-group referenced by one firewall table; an external netlink client populates elements, then Ze performs an unrelated firewall reload AND a failed-apply rollback | Externally populated elements survive both reload and rollback intact; `show firewall group` lists the live elements | None |
+| AC-2 | `external` address group and `external` address-pair-group referenced by one firewall table; an external client populates elements over netlink, then Ze performs an unrelated firewall reload AND a failed-apply rollback | Externally populated elements survive both reload and rollback intact; `show firewall group` lists the live elements | None |
 | AC-3 | Invalid configs: `external` with `invert yes`; empty static `address-pair-group` with `invert yes`; `external` referenced by two firewall tables; mixed v4/v6 inside one pair (`source 192.0.2.0/24; destination 2001:db8::/32;`); `external` or `address-pair-group` under VPP; `external` referenced by a service ACL or BGP prefix-list | Refused at verify/commit with clear diagnostic naming the rule and fix | None |
 | AC-4 | Kernel set name prefix isolation | Pair sets use `pg2v4_<name>` / `pg2v6_<name>`, never colliding with `pgp_<name>` port groups | None |
 | AC-5 | `kernelcap` enrolment `firewall-concat-interval` | Behavioral probe succeeds on Linux with PIPAPO; `TestFirewallKernelCapabilitiesAreEnrolled` and `TestEnrolledKernelSymbolsAreInRuntimeRequire` pass without pinning any nonexistent `CONFIG_NFT_SET_PIPAPO` symbol | None |

@@ -76,7 +76,7 @@ Provide the routing half of transparent proxy interception and clean up named-ta
 | `Registration.ConfigNeeds` wildcard auto-load + `WantsConfig` reload | `internal/component/plugin/registry/registry.go` (`Registration.ConfigNeeds`), `internal/component/plugin/registry/config_need.go`, `internal/component/config/transaction/orchestrator.go` (`FilterDiffs`, `participantsWithoutOperations`) | Auto-loads provider plugins on list-entry presence, displays in `\| implied`, and delivers `WantsConfig` diffs to coarse-apply plugins | Extends: declares `ConfigNeeds` on `routing-table`'s own `Registration` (order-independent, no cross-plugin import) and removes unused `static -> routing-table` hard dep so the edge is cycle-free |
 | Unified data-plane compatibility gate | `internal/component/config/dataplane_verdict.go`, `internal/component/plugin/registry/dataplane_decl.go` (`DataPlaneFeature`, `DataPlaneInUsePredicate`, `DisablePaths`), `ze:backend "kernel"` | Enforces kernel-only features across commit, reload, validate, doctor, and boot (`HoldsBoot` / `BootHoldRoots`) | Extends: tags `local` with `ze:backend "kernel"` (`HoldsBoot`/`BootHoldRoots` on `static`) and registers a predicate `DataPlaneFeature` with `DisablePaths: ["routing-rule"]` for `routing-rule` |
 | `show rib static` protocol provider | `internal/plugins/static/show_rib_provider.go` (`appendRows`) | Renders static routes under `show rib static` | Extends: renders `actionLocal` routes with `local` action and `interface` |
-| `internal/core/iprule` netlink helpers | `internal/core/iprule` (`iprule.go`, `iprule_linux.go`) | Holds shared `Mark`, `Source`, `Route`, `ZeTableRanges`, `IPsecSourceGuardPriority` | Extends: adds `Family` and `IifName` to `Mark` plus `Add`, `Delete`, `List` on Linux |
+| `internal/core/iprule` rtnetlink helpers | `internal/core/iprule` (`iprule.go`, `iprule_linux.go`) | Holds shared `Mark`, `Source`, `Route`, `ZeTableRanges`, `IPsecSourceGuardPriority` | Extends: adds `Family` and `IifName` to `Mark` plus `Add`, `Delete`, `List` on Linux |
 
 ## Design documents
 
@@ -217,7 +217,7 @@ Provide the routing half of transparent proxy interception and clean up named-ta
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `routing-table tproxy { id 100; static { route 0.0.0.0/0 { local { interface lo; } } } }` + `routing-rule tproxy-v4` | → | `ConfigNeed` auto-load -> `static` `RTN_LOCAL` + `routingtable` `iprule.Mark` -> kernel netlink + `show rib static` + `show routing-rule` | `internal/plugins/static/local_route_integration_linux_test.go` + `internal/plugins/routingtable/routing_rule_integration_linux_test.go` + `test/static/routing-table-local-and-rule.ci` |
+| `routing-table tproxy { id 100; static { route 0.0.0.0/0 { local { interface lo; } } } }` + `routing-rule tproxy-v4` | → | `ConfigNeed` auto-load -> `static` `RTN_LOCAL` + `routingtable` `iprule.Mark` -> kernel rtnetlink + `show rib static` + `show routing-rule` | `internal/plugins/static/local_route_integration_linux_test.go` + `internal/plugins/routingtable/routing_rule_integration_linux_test.go` + `test/static/routing-table-local-and-rule.ci` |
 
 ## Acceptance Criteria
 
