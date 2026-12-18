@@ -20,7 +20,7 @@ once and then move it; re-running the command mid-walk destroys the
 classification. A re-walk of an already signed stem is the case where a refresh
 carries the walk forward.
 
-Spec: `plan/spec-rfcgate-1-extraction.md`. Rule: `ai/rules/rfc-compliance.md`,
+Spec: `spec-rfcgate-1-extraction` (closed in cb9f726090). Rule: `ai/rules/rfc-compliance.md`,
 "Extraction Completeness".
 
 ## What this artifact is
@@ -155,7 +155,7 @@ the same source text and answers a different question.
 | `source_obligation_keyword_count` | the same occurrences, minus the sentences `_BOILERPLATE_RE` excludes | `check_new_summaries`. It is the only one a gate reads as a NUMBER (`check_enrolment` reads `source_keyword_count`, but only for `is None`: have we got the source text at all) |
 
 The figure above counts sites. The occurrence count gives **22 stems declaring 164 gated
-MUSTs** on the same day, the figure `plan/spec-rfcgate-0-umbrella.md` records as one of its
+MUSTs** on the same day, the figure `spec-rfcgate-0-umbrella` (closed in 7c14eec205) records as one of its
 "three pre-2119 measurements". The whole difference is `rfc5443` (8 gated MUSTs): its only
 four uppercase occurrences sit inside its own "Conventions Used in This Document"
 paragraph, which the site scan correctly refuses to count as an obligation. 164 + 8 = 172.

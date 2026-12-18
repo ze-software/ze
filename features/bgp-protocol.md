@@ -16,7 +16,7 @@
 | Interop | bgp/bgp-update-delay-frr, bgp/bgp-ebgp-ipv4-frr, bgp/bgp-ibgp-frr, bgp/bgp-ebgp-gobgp, bgp/bgp-routes-from-bird, bgp/bgp-rfc8212-default-reject-frr, bgp/bgp-delayopen-frr, bgp/bgp-best-route-transit-frr, bgp/bgp-best-route-transit-bird, bgp/bgp-med-ibgp-ordinary-post-selection-removal-gobgp, bgp/bgp-gr-retention-bird, bgp/bgp-rfc2545-neighbor-condition-flip-frr |
 | RFCs | rfc4271, rfc4760, rfc6793, rfc4724, rfc7606, rfc8654, rfc8212 |
 | Docs | docs/features/bgp-protocol.md |
-| Doc review | 2026-12-17: Verified `show rib bgp` provider registration, unified row/envelope shape, `\| advertised`, `\| limit rpki`, `\| limit stale`, `\| adj-rib-in`, and `\| pre-policy` against `cmd/rib/show_rib_provider.go`, `rib_pipeline_row.go`, `rib_pipeline_filters.go`, and `adj_rib_in/rib_commands.go`; earlier 2026-12-03 review covered export chain, peer FQDN display, MUP locator checks, and Graceful Restart Receiving Speaker retention. |
+| Doc review | 2026-12-17: Verified `show rib bgp` provider registration, unified row/envelope shape, `\| advertised`, `\| limit rpki`, `\| limit stale`, `\| adj-rib-in`, and `\| pre-policy` against `internal/component/bgp/plugins/cmd/rib/show_rib_provider.go`, `rib_pipeline_row.go`, `rib_pipeline_filters.go`, and `adj_rib_in/rib_commands.go`; earlier 2026-12-03 review covered export chain, peer FQDN display, MUP locator checks, and Graceful Restart Receiving Speaker retention. |
 | Defect review | 2026-11-23: RFC 4271 Section 9.1.2.2 iBGP MED post-selection preservation implemented and backed by ordinary-path unit and GoBGP interop proof; spec-rfc-verdict-fix-bgp open; journal helper-bypassed-by-an-open-coded-copy forward-rail rows taken as open |
 
 ## Description

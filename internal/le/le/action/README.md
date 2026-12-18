@@ -16,7 +16,7 @@ does, so every pipe reaches every action) and it does not register areas
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and boundary contracts |
-| `ai/doors/le-tooling.md` | le's registration, path and test rules, and its gates |
+| `docs/architecture/le-tooling.md` | le's registration, path and test rules, and its gates |
 | `docs/architecture/core-design.md`, "Command engine and composition roots" | The keyword grammar, help words and the manifest in full |
 | `ai/META-DECISIONS-SITUATIONAL.md`, "Developer tooling" | Every word le accepts is shown by its help |
 

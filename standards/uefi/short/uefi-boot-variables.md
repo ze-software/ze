@@ -34,7 +34,7 @@ from chapter 10 of the specification, which this summary does not cover.
 ## No requirement rows
 
 A row quotes the specification's own sentence, and `./le rfc check` refuses
-a row whose source text is not under `standards/uefi/full/`. No copy of the text is
+a row whose source text is not under `standards/uefi/full/`. No copy of the text is <!-- doc-links: ignore (no copy of the text is held, so the directory does not exist) -->
 held, so this summary declares no row and allocates no id. What the
 installer's design takes from this chapter is recorded in the `## Facts`
 section of `docs/architecture/appliance/onie-installer.md`, each row with its

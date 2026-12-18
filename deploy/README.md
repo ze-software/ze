@@ -1,6 +1,6 @@
 # Deployment Assets and Kernel Profiles (deploy)
 
-Owns Ze's deployment, appliance packaging, container, kernel build, and lab assets: gokrazy appliance configs (`appliance/`), Dockerfiles and compose configs (`docker/`), sample system config (`etc/`), GitHub notifier systemd units (`github-notifier/`), kernel builder CLI and installer/runtime kernel profiles and patches (`kernel/`), and netlab/containerlab device templates (`netlab/`). Does not own the appliance Go builder libraries (`internal/appliance/`) or target binaries (`cmd/ze-installer`, `cmd/ze-serial-shell`, `cmd/ze-docker-host`).
+Owns Ze's deployment, appliance packaging, container, kernel build, and lab assets: gokrazy appliance configs (`appliance/`), Dockerfiles and compose configs (`deploy/docker/`), sample system config (`etc/`), GitHub notifier systemd units (`github-notifier/`), kernel builder CLI and installer/runtime kernel profiles and patches (`kernel/`), and netlab/containerlab device templates (`netlab/`). Does not own the appliance Go builder libraries (`internal/appliance/`) or target binaries (`cmd/ze-installer`, `cmd/ze-serial-shell`, `cmd/ze-docker-host`).
 
 ## Primary design document (read first)
 

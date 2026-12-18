@@ -22,4 +22,4 @@ Owns the neutral per-entity traffic feature extraction layer subscribed to `obse
 
 - `.` (`internal/component/trafficfeature`) -- `observation.Feed` subscriber, three-axis (`src`, `dst`, `port`) feature aggregator, cardinality bounds, and `Snapshot` API
 - `cmd` -- Daemon `show traffic feature` RPC handler and tabular/JSON output formatting
-- `cmd/yang` -- Compiled `ze-traffic-feature-cmd.yang` command schema registration
+- `internal/component/trafficfeature/cmd/yang` -- Compiled `ze-traffic-feature-cmd.yang` command schema registration

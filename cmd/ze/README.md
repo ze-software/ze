@@ -30,9 +30,9 @@ Owns the main `ze` binary entry point, build-tag flavor wiring (`ze_core`, `ze_s
 | `.` | Main `ze` entry point, build-tag flavor wiring, top-level verb dispatch, health revert, and help formatting |
 | `hub` | Daemon hub coordinator wiring config storage, AAA, API surfaces (REST, gRPC, gNMI, MCP, SSH, web), plugin manager, and live reload |
 | `install` | Action-first dispatcher for `ze install` (binary, systemd service, and remote provisioning) |
-| `internal/cmdutil` | Shared CLI verb tree-walking, local handler lookup, validation, flag extraction, and help utilities |
-| `internal/helpfmt` | Compatibility shim re-exporting `internal/core/helpfmt` for `cmd/ze` callers |
-| `internal/ssh/client` | Compatibility shim re-exporting `internal/component/cli/sshclient` for `cmd/ze` callers |
-| `internal/suggest` | Compatibility shim re-exporting `internal/core/suggest` for `cmd/ze` callers |
+| `cmd/ze/internal/cmdutil` | Shared CLI verb tree-walking, local handler lookup, validation, flag extraction, and help utilities |
+| `cmd/ze/internal/helpfmt` | Compatibility shim re-exporting `internal/core/helpfmt` for `cmd/ze` callers |
+| `cmd/ze/internal/ssh/client` | Compatibility shim re-exporting `internal/component/cli/sshclient` for `cmd/ze` callers |
+| `cmd/ze/internal/suggest` | Compatibility shim re-exporting `internal/core/suggest` for `cmd/ze` callers |
 | `startprep` | Registry of pre-startup steps executed by `ze start` before opening config storage or enumerating interfaces |
 | `uninstall` | Action-first dispatcher for `ze uninstall` (binary and systemd service removal) |

@@ -22,4 +22,4 @@ Owns the shared live traffic aggregation layer between raw collectors and consum
 
 - `.` (`internal/component/trafficstat`) -- Refcounted `Service`, `observation.Feed` subscriber, four-map rolling window aggregator, `Snapshot`, and `SubscribeRates` fan-out
 - `cmd` -- Daemon `show traffic-stat` and `monitor traffic-stat` RPC handlers, display severity derivation, and CLI/TUI rendering
-- `cmd/yang` -- Compiled `ze-traffic-stat-cmd.yang` command schema registration
+- `internal/component/trafficstat/cmd/yang` -- Compiled `ze-traffic-stat-cmd.yang` command schema registration

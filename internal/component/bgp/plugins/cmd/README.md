@@ -12,10 +12,10 @@ Owns the in-daemon BGP command handler packages: on-demand route announcement, r
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture, reactor, policy chain, and wire path |
-| `docs/architecture/bgp/on-demand-origination.md` | Tracked on-demand route announcement and withdrawal (`cmd/announce`) |
-| `docs/architecture/bgp/peeringdb-prefix-update.md` | PeeringDB max-prefix refresh workflow (`cmd/peer`) |
-| `docs/architecture/bgp/replay-cursor.md` | Replay cursor control and batching (`cmd/update`) |
-| `docs/architecture/api/update-syntax.md` | Route announcement text and attribute syntax (`cmd/update`, `cmd/raw`) |
+| `docs/architecture/bgp/on-demand-origination.md` | Tracked on-demand route announcement and withdrawal (`internal/component/bgp/plugins/cmd/announce`) |
+| `docs/architecture/bgp/peeringdb-prefix-update.md` | PeeringDB max-prefix refresh workflow (`internal/component/bgp/plugins/cmd/peer`) |
+| `docs/architecture/bgp/replay-cursor.md` | Replay cursor control and batching (`internal/component/bgp/plugins/cmd/update`) |
+| `docs/architecture/api/update-syntax.md` | Route announcement text and attribute syntax (`internal/component/bgp/plugins/cmd/update`, `internal/component/bgp/plugins/cmd/raw`) |
 | `docs/architecture/api/process-protocol.md` | Plugin RPC framing and command forwarding |
 | `docs/architecture/cli/command-verbs.md` | Verb-first command taxonomy and reset verbs |
 | `docs/architecture/cli/output-and-pipes.md` | Structured output, `limit` keys, and pipe rendering |

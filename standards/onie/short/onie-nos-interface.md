@@ -11,7 +11,7 @@
 | Status | Project documentation of ONIE, an Open Compute Project project; not an IETF or industry standard |
 | Licence | GPL-2.0, from the `SPDX-License-Identifier: GPL-2.0` line each page carries. The licence text is `standards/onie/full/onie-nos-interface.COPYING`, ONIE's `COPYING` file at commit `ac03c31f5ffd93d1a9f213dda8e962dff42b8355`, because the captured branch holds no licence file |
 | Authoritative URL | https://opencomputeproject.github.io/onie/design-spec/nos_interface.html |
-| Source repository | https://github.com/opencomputeproject/onie, branch `docs`, whose README publishes the site with `make publish`. At `master`, commit `ac03c31f5ffd`, `docs/design-spec/x86_nos_interface.rst` answered 404 on 2026-11-29. The published `nos_interface.html`, `x86_nos_interface.html` and `x86_uefi.html` answered on 2026-11-29 and carry the sentences the rows quote |
+| Source repository | https://github.com/opencomputeproject/onie, branch `docs`, whose README publishes the site with `make publish`. At `master`, commit `ac03c31f5ffd`, `docs/design-spec/x86_nos_interface.rst` answered 404 on 2026-11-29. The published `nos_interface.html`, `x86_nos_interface.html` and `x86_uefi.html` answered on 2026-11-29 and carry the sentences the rows quote <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
 | Source revision | 981f952478ef61553be7299afec35e9cb4710eff |
 | Source capture | `cat docs/design-spec/nos_interface.rst docs/design-spec/x86_nos_interface.rst docs/design-spec/x86_boot_loader.rst docs/design-spec/x86_uefi.rst docs/design-spec/discovery.rst docs/cli/index.rst` at the root of a checkout of that revision: the six files joined as they are, nothing added and nothing changed. The summary declares no `Source sections` row, so the text is read as one section, and the prose lines `x86_uefi.rst` opens at column 0 with a dotted number ("2.4 (errata B).", "3.2 of the UEFI specification.", "12.3 of the UEFI specification ...") are not read as RFC section headings |
 | Enrolment | enrolled |
@@ -42,12 +42,12 @@ Each keeps its own copyright lines and its SPDX line.
 
 | Order | File at the source revision | What it holds |
 |-------|-----------------------------|---------------|
-| 1 | `docs/design-spec/nos_interface.rst` | The NOS interface: the installer's duties, reinstall, uninstall, rescue, update and embed |
-| 2 | `docs/design-spec/x86_nos_interface.rst` | The x86 mechanics: `onie-boot-mode`, the GRUB environment in ONIE-BOOT, the diagnostics partition |
-| 3 | `docs/design-spec/x86_boot_loader.rst` | Legacy BIOS: the disk layout, who owns the MBR and ONIE-BOOT, chainloading ONIE |
-| 4 | `docs/design-spec/x86_uefi.rst` | UEFI: the ESP, ONIE-BOOT, the NOS installer's steps, `BootNext`, the diagnostics partition |
-| 5 | `docs/design-spec/discovery.rst` | Installer discovery and the environment ONIE runs an installer in |
-| 6 | `docs/cli/index.rst` | ONIE's commands: `onie-nos-install`, `onie-nos-mode`, `onie-boot-mode` |
+| 1 | `docs/design-spec/nos_interface.rst` | The NOS interface: the installer's duties, reinstall, uninstall, rescue, update and embed <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
+| 2 | `docs/design-spec/x86_nos_interface.rst` | The x86 mechanics: `onie-boot-mode`, the GRUB environment in ONIE-BOOT, the diagnostics partition <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
+| 3 | `docs/design-spec/x86_boot_loader.rst` | Legacy BIOS: the disk layout, who owns the MBR and ONIE-BOOT, chainloading ONIE <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
+| 4 | `docs/design-spec/x86_uefi.rst` | UEFI: the ESP, ONIE-BOOT, the NOS installer's steps, `BootNext`, the diagnostics partition <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
+| 5 | `docs/design-spec/discovery.rst` | Installer discovery and the environment ONIE runs an installer in <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
+| 6 | `docs/cli/index.rst` | ONIE's commands: `onie-nos-install`, `onie-nos-mode`, `onie-boot-mode` <!-- doc-links: ignore (a path in ONIE's own source repository, not in this one) --> |
 
 ## Who implements it
 

@@ -67,7 +67,7 @@ Forum's terms of use in a browser settles it:
 
 - If the terms permit keeping a copy, the kind is no longer
   `source-restricted`. The chapter's text goes under
-  `standards/uefi/full/uefi-gpt.txt`, unchanged or as a named mechanical rendering with
+  `standards/uefi/full/uefi-gpt.txt`, unchanged or as a named mechanical rendering with <!-- doc-links: ignore (where the text goes if its terms of use permit a copy) -->
   its notices, `Source capture` names how, the rows are extracted with ids
   `UEFI-GPT-<section>-<n>`, and an extraction sign-off is owed before
   enrolment. The Facts rows above are then settled from that text, and the

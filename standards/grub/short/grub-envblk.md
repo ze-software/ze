@@ -15,7 +15,7 @@
 | Enrolment | enrolled |
 | Enrolment reason | The contract Ze's ONIE installer and its return command obey when they edit ONIE's GRUB environment block. The 2026-11-29 walk of the five GRUB 2.04 files extracted the reader's refusals, the line format, the escape, the free space and the in-place save. No Ze code reads or writes the block yet, so every MUST-level row is a gap |
 | Implementation | ze |
-| Implementation reason | Ze's own Go is to edit the block: the environment block library `internal/core/grubenv` that `plan/post-release/features/spec-onie-3-installer.md` plans. GRUB 2.04 is the other side of the contract, the reader at boot (`load_env`) and the writer of `reset_onie_mode` (`save_env`), and is not Ze's code |
+| Implementation reason | Ze's own Go is to edit the block: the environment block library `internal/core/grubenv` that `plan/post-release/features/spec-onie-3-installer.md` plans. GRUB 2.04 is the other side of the contract, the reader at boot (`load_env`) and the writer of `reset_onie_mode` (`save_env`), and is not Ze's code <!-- doc-links: ignore (the library that spec plans, not yet written) --> |
 | Support | drafts |
 | Support area | GRUB environment block (ONIE installer) |
 | Use cases | - |

@@ -36,7 +36,7 @@ Owns Ze's subscriber access subsystem (`ze_l2tp`): L2TPv2 (RFC 2661) wire codec,
 | `.` | L2TPv2 wire codec, tunnel/session FSMs, reactor, initiator/responder subsystem, config parsing, redistribution, health, and kernel capability enrollment |
 | `cli` | Local `ze l2tp` CLI subcommand (`decode` offline wire decoder and SSH-forwarded show/teardown verbs) |
 | `cmd` | Daemon operational RPC handlers for `show l2tp`, `clear l2tp`, and L2TP fleet metric samples |
-| `cmd/yang` | Embeds and registers the L2TP operational command YANG schema module |
+| `internal/component/l2tp/cmd/yang` | Embeds and registers the L2TP operational command YANG schema module |
 | `events` | Typed EventBus handles for L2TP route-change and tunnel/session lifecycle events |
 | `plugins/authlocal` | Local subscriber authentication plugin (`AuthPriorityLocal`) verifying PPP credentials |
 | `plugins/authlocal/yang` | Embeds and registers the L2TP local authentication YANG schema module |

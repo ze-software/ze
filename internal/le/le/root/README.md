@@ -17,7 +17,7 @@ action table is `internal/le/le/action`.
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and boundary contracts |
-| `ai/doors/le-tooling.md` | le's registration, path and test rules, and its gates |
+| `docs/architecture/le-tooling.md` | le's registration, path and test rules, and its gates |
 | `docs/architecture/core-design.md`, "Command engine and composition roots" | Dispatch, help words, the manifest, hidden and forwarding areas in full |
 | `ai/META-DECISIONS-SITUATIONAL.md`, "Developer tooling" | Help, completion and `le help ai` cover every word le accepts |
 

@@ -6,7 +6,7 @@ Why: `.claude/rules/memory.md`
 - Each plugin/module has `schema/` subdirectory with `embed.go` + `.yang` file
 - `embed.go` uses `//go:embed` to export YANG content as a string variable
 - Import alias convention when multiple `schema` packages: `grschema`, `hostnameschema`, `bgpschema`
-- Core modules: `internal/component/config/yang/modules/` (ze-types, ze-extensions, ze-hub-conf)
+- Core modules: `internal/component/config/yang/coreyang/` (ze-types, ze-extensions), `internal/component/hub/yang/` (ze-hub-conf)
 - Plugin infra schema: `internal/component/plugin/yang/` (ze-plugin-conf)
 - BGP component schema: `internal/component/bgp/yang/` (ze-bgp-conf, ze-bgp-api)
 - Plugin modules: `internal/plugins/<name>/yang/` (ze-graceful-restart, etc.)

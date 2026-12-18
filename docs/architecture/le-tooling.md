@@ -119,7 +119,7 @@ Claude/agent hook runtime.
 
 On Linux, run `codex --version` and `codex features list`. Use an empty trusted
 project and a fresh CODEX_HOME with a loopback Responses provider. In the
-project's `.codex/hooks.json`, put a synchronous command under each event in
+project's `.codex/hooks.json`, put a synchronous command under each event in <!-- doc-links: ignore (a file of the throwaway probe project, not of this repository) -->
 `hooks`, with an inner `hooks` list. Record its stdin, working directory and
 thread variable.
 

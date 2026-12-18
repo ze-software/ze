@@ -1390,8 +1390,8 @@ The history is derived from git at every build, and nobody records it by hand.
 `collectReleaseHistory` walks the first-parent history from `HEAD` and reads
 the tree of the last commit of each UTC day since the quarter began, with the
 day selection of the size history (`sitehistory.SelectDays`). A release spec
-is a `spec-*.md` file under `plan/release/`, or under `plan/immediate/` and
-`plan/pre-release/`, where the release's specs were before 23 October 2026.
+is a `spec-*.md` file under `plan/release/`, or under `plan/immediate/` and <!-- doc-links: ignore (a directory that held specs before 23 October 2026, read from git history) -->
+`plan/pre-release/`, where the release's specs were before 23 October 2026. <!-- doc-links: ignore (a directory that held specs before 23 October 2026, read from git history) -->
 From one day to the next, a release spec that left the release paths and is
 absent from the whole plan tree closed, one still in the plan tree moved after
 the release, and a new one was added. A spec written at a release path and

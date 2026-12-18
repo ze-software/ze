@@ -1615,7 +1615,7 @@ extension-derived default the code applies.
 
 The CodeQL Go-extraction sentinel of P-17 is not attempted here: it is proven
 only by a GitHub `CodeQL` workflow run on a pushed commit whose Go extraction
-log shows an authored sentinel extracted and a `gokrazy/modcache` sentinel
+log shows an authored sentinel extracted and a `third_party/gokrazy/modcache` sentinel
 absent.
 
 ## P-12 (a): interop checkers (2026-11-09)
@@ -3114,7 +3114,7 @@ Each route needed one finding resolved first:
   Fixed in `f0ad6203a0`: a two-component pin names release x.y.0, in both the
   proof's check and the docker kernel install.
 - **The first gokrazy observer:** it passed the user's Go module cache to the
-  root run. The image build resolves offline from `gokrazy/modcache` only when
+  root run. The image build resolves offline from `gokrazy/modcache` only when <!-- doc-links: ignore (the module cache as it stood at this run; it is third_party/gokrazy/modcache since) -->
   `GOMODCACHE` is unset, so `go get` of `cmd/heartbeat` failed. That was an <!-- doc-links: ignore (a package path given to go get, not a path in this repository) -->
   observer defect, not le's, and the observer no longer sets it.
 - **The l2tp-ppp warm-up:** the warm-up pass ran while the patched toolchain
