@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -54,6 +54,30 @@ the fault before start and the two doors are corrected to state the
 exception; or make each one work forked through the boundaries the doors
 require.
 
+### Today's limit declared, 2026-12-18 (C-1 stays open)
+
+The work that makes GitHub CI green set `Registration.RunsInProcessOnly` on
+plugins whose CLI handler returned at once, so that a forked start ended
+without a word. With the field set, `process separate` is refused with a fix
+line, and `ze doctor` reports an `external` block that runs the plugin. The
+start itself does not refuse `external { run "ze plugin mrt"; }`: a declared
+plugin that keeps its stub handler still exits 1 there with no message.
+
+This states the limit Ze has today. It is not Thomas's answer to C-1: option
+(b) stays open, and a plugin later made to work forked drops its declaration in
+the same work. That work corrects neither door, so option (a) is not complete
+either.
+
+The registrations below were read in the checkout on 2026-12-18. They land with
+that work's own commit, not with this record.
+
+| Plugins | State |
+|---------|-------|
+| anomaly-detect, anomaly-observe, anomaly-shape, ddos-detect, ddos-observe, ddos-local, as112, dhcpserver, flow-export, flowspec-firewall, mrt, traffic-usage | declared; these are 12 of the 18 |
+| bgp, firewall, interface, traffic, policy, iface-dhcp, iface-ra, imageserver, tftpserver | declared in the same work; outside the 18 |
+| ddos-flowtriq | not declared; one of the 18. It gained a real CLI handler, and forked it still has no event bus until `plan/release/fixes/spec-plugin-event-bus-across-the-process-boundary.md` lands |
+| ddos-flowspec, cos, connected, kernel, vrrp | not declared, unchanged by that work; 5 of the 18 |
+
 ## Required Reading
 
 - [ ] `ai/doors/system.md` - a plugin can run in another process
@@ -73,7 +97,7 @@ require.
 - [ ] `internal/plugins/as112/register.go`, `internal/plugins/dhcpserver/register.go`, `internal/plugins/flowexport/register.go`, `internal/plugins/trafficusage/register.go`, `internal/plugins/vrrp/register.go` - each run function refuses to start when `p.IsInternal()` is false
 - [ ] `internal/plugins/cos/register.go`, `internal/plugins/ddos/detect/register.go`, `internal/plugins/static/register.go` - `warnIfExternal` Warns and the plugin runs on
 - [ ] `internal/plugins/ddos/flowspec/register.go` - `loadBus` hands a forked plugin a process-local bus
-- [ ] `internal/component/plugin/registry/registry.go` - `Registration.RunsInProcessOnly`, set today only by `l2tp` `pool` and two test plugins
+- [ ] `internal/component/plugin/registry/registry.go` - `Registration.RunsInProcessOnly`. At 49a304db42 (2026-12-18) `l2tp` `pool`, `bgp-epe`, the BGP-LS export plugin, the firewall WireGuard plugin and two test plugins set it; the registrations added since are under Task, "Today's limit declared"
 - [ ] `internal/component/plugin/doctor/check_external.go` - `checkExternalInProcess` reports `doctor-plugin-external-unsupported` for a forked block whose registration sets the field
 - [ ] `internal/component/plugin/process/process.go` - refuses `process separate` for a registration that sets the field
 
@@ -88,7 +112,7 @@ require.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| In-process-only declaration | `Registration.RunsInProcessOnly` (`internal/component/plugin/registry/registry.go`), read by the `plugin-external-in-process` check (`checkExternalInProcess`, `internal/component/plugin/doctor/check_external.go`, code `doctor-plugin-external-unsupported`) and by the separate-process start (`internal/component/plugin/process/process.go`) | exists since commit 4e7c1d25fa (`spec-doctor-coverage-12-plugin-infra`); only `l2tp` `pool` and two test plugins set it | option (a) extends it: each of the 18 registrations sets the field, and no check of its own is built; option (b) does not use it |
+| In-process-only declaration | `Registration.RunsInProcessOnly` (`internal/component/plugin/registry/registry.go`), read by the `plugin-external-in-process` check (`checkExternalInProcess`, `internal/component/plugin/doctor/check_external.go`, code `doctor-plugin-external-unsupported`) and by the separate-process start (`internal/component/plugin/process/process.go`) | exists since commit 4e7c1d25fa (`spec-doctor-coverage-12-plugin-infra`); the plugins that set it are under Current Behavior and Task, "Today's limit declared" | option (a) extends it: each of the 18 registrations sets the field, and no check of its own is built; option (b) does not use it |
 | Per-plugin `IsInternal()` branches | the run functions in the table under Task | refuse, warn, or fall back to a local bus, each in its own words | option (a) replaces the refusals and warnings with the declared field (`ai/rules/no-layering.md`); option (b) deletes each branch once its plugin works forked |
 | Process-boundary paths | the EventBus, DirectBridge, the text command dispatcher (`plugin-system.md`, "Communication patterns") | carry the same protocol internal and forked | option (b) extends them: each same-process call of the 18 moves onto one of them; option (a) does not apply |
 | Boundary heuristic | `./le plugin boundary check` | flags known same-process calls | option (b) uses it to find each call; option (a) does not apply |
@@ -204,7 +228,7 @@ Skeleton: the two rows below moved from spec 14. The verdicts on the decision ro
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | The 18 plugins that work only in the daemon's process (moved from `spec-doctor-coverage-14-system-plugins` on 2026-11-30) | (a) declare them in-process only through `Registration.RunsInProcessOnly`, so doctor and config validation report an `external` or `process separate` block, and correct both doors (AC-2, Documents departed from); (b) make each one work forked through the bus, DirectBridge or a command, as the doors require, which is a redesign of each plugin (AC-3) | open: Thomas made it a post-release fix on 2026-11-30 and has not chosen between (a) and (b) |
+| C-1 | The 18 plugins that work only in the daemon's process (moved from `spec-doctor-coverage-14-system-plugins` on 2026-11-30) | (a) declare them in-process only through `Registration.RunsInProcessOnly`, so doctor and config validation report an `external` or `process separate` block, and correct both doors (AC-2, Documents departed from); (b) make each one work forked through the bus, DirectBridge or a command, as the doors require, which is a redesign of each plugin (AC-3) | open: Thomas made it a post-release fix on 2026-11-30 and has not chosen between (a) and (b). Declaring today's limit on some of the plugins (Task, "Today's limit declared") does not choose (a) and leaves (b) open |
 
 ## Implementation Steps
 
