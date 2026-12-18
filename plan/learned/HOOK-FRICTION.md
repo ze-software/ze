@@ -2143,7 +2143,7 @@ name and how to disambiguate, rather than guessing.
 ## The design gate read a GitHub check name as a producer path (2026-11-15)
 
 **What happened.** Two Work Not Done amendments of
-`plan/release/fixes/spec-selfupdate-manifest-authenticity.md` could not be
+`plan/release/fixes/spec-selfupdate-manifest-authenticity.md` could not be <!-- doc-links: ignore (spec closed and removed 2026-12-03 by bb3d9d5bc4) -->
 written into the specs that own them. An edit of
 `plan/release/delivery/spec-release-distribution.md` was refused by the design
 source gate (`writeDesignEvidence`), which named `ze/release-evidence-v1` as a

@@ -1208,7 +1208,7 @@ tests. Prometheus metrics at `/metrics`.
 - **Host inventory** (`internal/component/host`): stdlib parsing of
   `/proc/cpuinfo`, `/proc/meminfo`, `/proc/stat`, sysfs. `/proc/meminfo`
   values in kB converted to bytes at parse time.
-- **Gokrazy** (`gokrazy/` + iface-dhcp + ntp): ze owns the appliance
+- **Gokrazy** (`gokrazy/` + iface-dhcp + ntp): ze owns the appliance <!-- doc-links: ignore (moved 2026-12-08 to deploy/appliance by b3554f4db4 and deploy/kernel by dc54bb261f) -->
   clock (ze's NTP), DHCP wiring per-interface. `ExtraFileContents`
   seeds config at build time.
 
