@@ -51,14 +51,18 @@ func captureLSExportLogs(t *testing.T) *lsDoctorLogBuf {
 
 // TestDoctorLSExportRunsInProcessOnly proves AC-38: bgp-ls-export declares
 // RunsInProcessOnly so plugin-external-in-process reports
-// doctor-plugin-external-unsupported when configured external.
+// doctor-plugin-external-unsupported when configured external. It registers no
+// CLI handler, so `ze plugin bgp-ls-export` is refused with the reason and the
+// fix (cli.Run) before any connection.
 //
 // VALIDATES: AC-38 (ls_export/register.go).
-// PREVENTS: bgp-ls-export accepted as an external plugin without a doctor error.
+// PREVENTS: bgp-ls-export accepted as an external plugin without a doctor error,
+// or started as a process that connects first and then ends without the fix.
 func TestDoctorLSExportRunsInProcessOnly(t *testing.T) {
 	reg := registry.Lookup(exporterName)
 	require.NotNil(t, reg, "bgp-ls-export must be registered")
 	assert.True(t, reg.RunsInProcessOnly, "bgp-ls-export must declare RunsInProcessOnly")
+	assert.Nil(t, reg.CLIHandler, "bgp-ls-export must leave the refusal of `ze plugin bgp-ls-export` to cli.Run")
 }
 
 // TestDoctorLSExportCleanAndUnknownCheck proves a healthy exporter reports no

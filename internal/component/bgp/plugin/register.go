@@ -202,9 +202,6 @@ func init() {
 		// The engine is the reactor and the plugin server of the daemon itself
 		// (ConfigurePluginServer above).
 		RunsInProcessOnly: true,
-		CLIHandler: func(_ []string) int {
-			return 1
-		},
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp: registration failed: " + err.Error())

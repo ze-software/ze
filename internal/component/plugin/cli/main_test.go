@@ -321,3 +321,71 @@ func TestRunNormalModeEnablesProfilingBeforeCLIHandler(t *testing.T) {
 	require.Equal(t, pluginMutexProfileFraction, seenMutex)
 	require.Equal(t, pluginBlockProfileRate, seenBlock)
 }
+
+// registerInProcessOnlyFake registers a plugin that declares RunsInProcessOnly
+// and gives no CLI handler, as the shipped ones do. The registry is restored
+// afterwards.
+func registerInProcessOnlyFake(t *testing.T, name string) {
+	t.Helper()
+
+	snap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snap) })
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:              name,
+		Description:       "fake plugin that works only inside the daemon",
+		RunsInProcessOnly: true,
+		RunEngine:         func(net.Conn) int { return 0 },
+	}))
+}
+
+// TestRunRefusesAnInProcessOnlyPluginWithItsFix verifies what the operator reads
+// when `ze plugin <name>` names a plugin that works only inside the daemon.
+//
+// VALIDATES: the refusal exits 1 and writes the problem, the reason and the
+// `internal` block to write. The block is the daemon's endpoint when the
+// daemon started the process, and is named after the plugin otherwise.
+// PREVENTS: an external endpoint whose process exits 1 with nothing in the log.
+func TestRunRefusesAnInProcessOnlyPluginWithItsFix(t *testing.T) {
+	const pluginName = "test-cli-in-process-only"
+	tests := []struct {
+		name     string
+		endpoint string
+		fix      string
+	}{
+		{"typed by an operator", "", "fix: bus { endpoint test-cli-in-process-only { internal test-cli-in-process-only; } }\n"},
+		{"started by the daemon", "probe", "fix: bus { endpoint probe { internal test-cli-in-process-only; } }\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			registerInProcessOnlyFake(t, pluginName)
+			previous := env.Get("ze.plugin.name")
+			require.NoError(t, env.Set("ze.plugin.name", tt.endpoint))
+			t.Cleanup(func() { _ = env.Set("ze.plugin.name", previous) })
+
+			code, stdout, stderr := captureQuery(t, pluginName)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout)
+			assert.Equal(t, "error: plugin 'test-cli-in-process-only' cannot run as a process of its own\n"+
+				"it uses state that only the ze daemon holds, so it works only inside the daemon\n"+
+				tt.fix, stderr)
+		})
+	}
+}
+
+// TestQueryModeAnswersForAnInProcessOnlyPlugin verifies that the refusal does
+// not reach a declaration query, which starts nothing.
+//
+// VALIDATES: query mode answers the registration of a plugin with no CLI
+// handler and exits 0.
+// PREVENTS: `show plugin conformance run` losing the in-process-only plugins.
+func TestQueryModeAnswersForAnInProcessOnlyPlugin(t *testing.T) {
+	registerInProcessOnlyFake(t, "test-cli-in-process-query")
+	requestQueryMode(t)
+
+	code, stdout, stderr := captureQuery(t, "test-cli-in-process-query")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.Empty(t, parseDeclaration(t, stdout).Commands)
+}

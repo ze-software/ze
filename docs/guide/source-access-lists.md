@@ -198,7 +198,7 @@ configuration is verified and swaps the immutable policy atomically on apply:
   `enabled` unset in its config block, Ze still loads and enforces `allow-from`
   and `deny-from` from that block.
 <!-- source: internal/core/sourceaccess/listener.go -- Listener.SetPolicy -->
-<!-- source: cmd/ze/hub/listener_migrate.go -- stageSourceAccessForMigration, applySourceAccess, installSourceAccessPolicies -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- stageSourceAccessForMigration, applySourceAccess, installSourceAccessPoliciesMode -->
 
 ## Commit Lockout Guard
 
@@ -274,11 +274,16 @@ entry gains `allow-from` and `deny-from`:
   `firewall backend kernel` (explicit or default) when any WireGuard interface
   carries a list is refused at commit, reload, `ze config validate`, and
   `ze start`.
+- **Inside the daemon only:** The lists are enforced by the daemon's own
+  firewall tables, so `firewall-wireguard` runs as an `internal` endpoint only.
+  `ze plugin firewall-wireguard`, typed or run by an `external` block, exits 1
+  and prints the `internal` endpoint to write.
 - **Health check:** `ze doctor` runs `wireguard-source-access-table` and
   reports `doctor-wireguard-access-missing` if a configured WireGuard list is
   missing its table, chain, term, or set in the kernel.
 <!-- source: internal/component/firewall/plugins/wireguard/table.go -- buildTables, parseListenPort, checkRegionLimits -->
 <!-- source: internal/component/firewall/plugins/wireguard/register_tables.go -- init -->
+<!-- source: internal/component/firewall/plugins/wireguard/register.go -- init, RunsInProcessOnly with no CLIHandler -->
 <!-- source: internal/component/firewall/plugins/wireguard/doctor.go -- checkWireguardAccessTable, doctorWireguardAccessMissingCode -->
 
 ## Caveats and Security Boundaries

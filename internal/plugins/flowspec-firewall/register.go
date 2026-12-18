@@ -60,9 +60,6 @@ func init() { //nolint:gochecknoinits // plugin registration
 		// (firewall.RegisterTables, firewall.ApplyAll).
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
-	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: flowspec-firewall: registration failed: " + err.Error())
 	}

@@ -253,12 +253,17 @@ func TestAllPluginsHaveRunEngine(t *testing.T) {
 	}
 }
 
-// TestAllPluginsHaveCLIHandler verifies that every registered plugin has a CLI handler.
+// TestAllPluginsHaveCLIHandler verifies that every registered plugin has a CLI
+// handler, or declares that it runs inside the daemon only. cli.Run refuses the
+// second kind with its reason (TestInProcessOnlyPluginsSayWhyTheyStop).
 //
-// VALIDATES: No plugin was registered without a CLI handler.
+// VALIDATES: No plugin was registered without a CLI handler or that declaration.
 // PREVENTS: Nil pointer dereference when dispatching CLI command.
 func TestAllPluginsHaveCLIHandler(t *testing.T) {
 	for _, reg := range registry.All() {
+		if reg.RunsInProcessOnly {
+			continue
+		}
 		if reg.CLIHandler == nil {
 			t.Errorf("plugin %q has nil CLIHandler", reg.Name)
 		}

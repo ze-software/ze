@@ -25,8 +25,11 @@ func TestTrafficUsageRegistration(t *testing.T) {
 	if reg.RunEngine == nil {
 		t.Error("RunEngine is nil")
 	}
-	if reg.CLIHandler == nil {
-		t.Error("CLIHandler is nil (registration would fail)")
+	if !reg.RunsInProcessOnly {
+		t.Error("RunsInProcessOnly is false: the poller reads a subscriber list only the daemon holds")
+	}
+	if reg.CLIHandler != nil {
+		t.Error("CLIHandler is set: a handler hides the reason `ze plugin traffic-usage` gives for refusing")
 	}
 	if len(reg.ConfigRoots) != 1 || reg.ConfigRoots[0] != "traffic/usage" {
 		t.Errorf("ConfigRoots = %v, want [traffic/usage]", reg.ConfigRoots)

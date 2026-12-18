@@ -113,7 +113,6 @@ func init() {
 		// interfaces inside the daemon. A forked copy samples none.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
 
 	if err := config.RegisterServiceBlock(configRoot, "DDoS detection"); err != nil {
 		panic("BUG: ddos-detect: service block registration: " + err.Error())

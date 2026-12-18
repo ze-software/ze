@@ -77,7 +77,6 @@ func init() {
 		// show command from this package's globalResponder.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
 
 	if err := config.RegisterServiceBlock(configRoot, "anomaly shaping"); err != nil {
 		panic("BUG: anomaly-shape: service block registration: " + err.Error())

@@ -62,7 +62,6 @@ func init() {
 		// registry (firewall.RegisterTables, firewall.ApplyAll).
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: ddos-local: registration failed: " + err.Error())
 	}

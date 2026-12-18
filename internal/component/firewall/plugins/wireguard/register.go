@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	wireguardyang "github.com/ze-software/ze/internal/component/firewall/plugins/wireguard/yang"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -86,13 +85,16 @@ func init() {
 	}
 
 	reg := registry.Registration{
-		Name:              pluginName,
-		Description:       "Firewall-enforced source access lists for WireGuard interfaces",
-		Features:          "yang",
-		YANG:              wireguardyang.ZeFirewallWireguardConf,
-		ConfigRoots:       []string{configRoot},
-		ConfigReads:       []string{policy.RootName},
-		Dependencies:      []string{dependencyFirewall},
+		Name:         pluginName,
+		Description:  "Firewall-enforced source access lists for WireGuard interfaces",
+		Features:     "yang",
+		YANG:         wireguardyang.ZeFirewallWireguardConf,
+		ConfigRoots:  []string{configRoot},
+		ConfigReads:  []string{policy.RootName},
+		Dependencies: []string{dependencyFirewall},
+		// The table goes into the daemon's firewall table registry. A forked copy
+		// would program the kernel from a registry of its own, which the daemon
+		// neither reconciles nor flushes.
 		RunsInProcessOnly: true,
 		HoldsBoot:         true,
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
@@ -120,14 +122,6 @@ func init() {
 			Codes:        []string{doctorWireguardAccessMissingCode},
 			Check:        checkWireguardAccessTable,
 		}},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return wireguardyang.ZeFirewallWireguardConf.SourceText() }
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: firewall-wireguard: registration failed: " + err.Error())

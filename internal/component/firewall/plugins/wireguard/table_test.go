@@ -614,7 +614,8 @@ interface {
 // VALIDATES: AC-31 -- firewall-wireguard registers HoldsBoot, RunsInProcessOnly,
 // nested ConfigRoots interface/wireguard, ConfigReads policy, Dependencies
 // firewall, and a predicate DataPlaneFeature following firewall with
-// DisablePaths covering both source-access leaves.
+// DisablePaths covering both source-access leaves. It registers no CLI handler,
+// so `ze plugin firewall-wireguard` is refused (cli.Run).
 // PREVENTS: start-time data-plane exclusion disabling WireGuard lists silently
 // or running the firewall table producer in a forked subprocess.
 func TestWireguardPluginHoldsBoot(t *testing.T) {
@@ -627,6 +628,9 @@ func TestWireguardPluginHoldsBoot(t *testing.T) {
 	}
 	if !reg.RunsInProcessOnly {
 		t.Errorf("%q RunsInProcessOnly = false, want true", pluginName)
+	}
+	if reg.CLIHandler != nil {
+		t.Errorf("%q registers a CLI handler, so `ze plugin %s` would start a second firewall table registry", pluginName, pluginName)
 	}
 	if !slices.Equal(reg.ConfigRoots, []string{configRoot}) {
 		t.Errorf("ConfigRoots = %v, want [%s]", reg.ConfigRoots, configRoot)

@@ -132,7 +132,6 @@ func init() {
 		// reach activeComp of the daemon's process.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: mrt: registration failed: " + err.Error())
 	}

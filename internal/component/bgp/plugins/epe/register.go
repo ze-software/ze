@@ -7,7 +7,6 @@ import (
 	"log/slog"
 
 	epeyang "github.com/ze-software/ze/internal/component/bgp/plugins/epe/yang"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/linkstateevents"
@@ -34,15 +33,13 @@ func epeBusReceives() []rpc.MessageReceiveDecl {
 func init() {
 	reg := registry.Registration{Name: Name, Description: "Native BGP Egress Peer Engineering segments",
 		RFCs: []string{"9086"}, Features: "yang", YANG: epeyang.ZeBGPEpeConf, ConfigRoots: []string{configRoot},
-		NeedsDataPlane: true, RunsInProcessOnly: true, Sends: epeBusSends(), Receives: epeBusReceives(), RunEngine: runEPEProducer,
+		// A SID is advertised only once the FIB owner acknowledges its label, and
+		// that acknowledgement is a Go callback on the daemon's event bus
+		// (mplsfib.EntryBatch.Acknowledge), which no forked process can receive.
+		RunsInProcessOnly: true,
+		NeedsDataPlane:    true, Sends: epeBusSends(), Receives: epeBusReceives(), RunEngine: runEPEProducer,
 		ConfigureEngineLogger:   func(name string) { epeLogger = slogutil.Logger(name) },
 		InProcessConfigVerifier: func(sections []rpc.ConfigSection) error { _, err := ParseConfig(sections); return err }}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return epeyang.ZeBGPEpeConf.SourceText() }
-		cfg.ConfigLogger = func(level string) { epeLogger = slogutil.PluginLogger(reg.Name, level) }
-		return cli.RunPlugin(cfg, args)
-	}
 	if err := registry.Register(reg); err != nil {
 		panic(fmt.Sprintf("BUG: register BGP EPE producer: %v", err))
 	}

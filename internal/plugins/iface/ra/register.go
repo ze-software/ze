@@ -41,7 +41,6 @@ func init() {
 		// factory set above. A forked copy holds no sender.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {
 		if l := slogutil.Logger(loggerName); l != nil {
 			loggerPtr.Store(l)

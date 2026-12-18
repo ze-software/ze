@@ -138,7 +138,8 @@ checkout the failure lists the uncommitted Go files.
 <!-- source: internal/le/plugin/registered/registered.go -- BuildZe, ListPlugins, ParseRows, Compare -->
 <!-- source: internal/le/plugin/registered/registered_linux_test.go -- TestBuiltZeRegistersTheDeclaredPlugins -->
 
-Four fields are required; the rest are optional.
+Four fields are required; the rest are optional. `CLIHandler` is the one with an
+exception: a plugin that declares `RunsInProcessOnly` may leave it nil.
 
 
 | Field | Type | Purpose |
@@ -146,7 +147,7 @@ Four fields are required; the rest are optional.
 | `Name` | `string` | Plugin name, hyphenated (`bgp-gr`) |
 | `Description` | `string` | Human-readable description for help text |
 | `RunEngine` | `func(conn net.Conn) int` | Engine-mode entry point over a single connection |
-| `CLIHandler` | `func(args []string) int` | Handler for `ze plugin <name>` |
+| `CLIHandler` | `func(args []string) int` | Handler for `ze plugin <name>`. `Register` refuses nil (`ErrNilCLIHandler`) unless the plugin declares `RunsInProcessOnly` |
 
 Optional metadata:
 
@@ -175,6 +176,7 @@ Optional metadata:
 | `DataPlaneFeatures` | `[]DataPlaneFeature` | Forwarding-plane requirements (`Planes` or `FollowsSelector`, mutually exclusive) and active-in-config rule (`DataPlaneInUseConfigRoot`, `DataPlaneInUsePredicate`, or `DataPlaneInUseSelectedPlugin`). Subsystems with no plugin registration declare predicate features through `RegisterDataPlaneFeature` |
 | `HostSideDataPlane` | `bool` | Marks that this declaration acts on the Linux host itself, beside the selected data plane; requires `DataPlane` or at least one `DataPlaneFeatures` entry |
 | `NoDataPlaneChoice` | `bool` | Marks a `ProgramsFIB` plugin with empty `DataPlane` as the deliberate choice to program no data plane (`fib-dummy`). `validateDataPlaneDecl` refuses it without `ProgramsFIB` or with a `DataPlane`, and `evaluateDataPlaneVerdict` refuses it alongside any other `ProgramsFIB` plugin in use |
+| `RunsInProcessOnly` | `bool` | The plugin reaches daemon state a forked process does not hold. Config validation refuses `process separate;` for it, the process start refuses it too, and `ze doctor` reports an `external` block that runs it (`doctor-plugin-external-unsupported`). Such a plugin registers no `CLIHandler`: `ze plugin <name>` then exits 1 and prints the problem, the reason and the `internal` endpoint to write (`cli.Run`, `inProcessOnlyError`), while a declaration query (`ZE_PLUGIN_MODE=declare`) is still answered. `l2tp-pool` alone keeps a handler, because its engine refuses a forked start with a reason of its own. A handler that only returns an exit code hides that reason, and `TestInProcessOnlyPluginsSayWhyTheyStop` refuses it over every registered plugin. A plugin that needs only the event bus does not set it. Every other selectable plugin owes a `CLIHandler` that runs it (`TestForkablePluginsHaveARealCLIHandler`) |
 | `PeerUpBarrier` | `bool` | The plugin registers the peer on the peer-up event, so End-of-RIB waits for it |
 | `SignalsSessionReady` | `bool` | The plugin's routes belong to a peer's initial routing update and it reports `plugin session ready` when they are out. The report lowers the replay fence when the plugin also declares `FencesLiveForwards`; the End-of-RIB waits for no report ("Session-ready reports") |
 | `ExitConfirmsCleanup` | `bool` | Exit zero confirms this original engine's native cleanup. The daemon reserves reporting capacity before internal startup or accepted external Stage 1. The live declaration must agree for a compiled internal engine. |

@@ -8,7 +8,6 @@ import (
 
 	exportyang "github.com/ze-software/ze/internal/component/bgp/plugins/ls_export/yang"
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/linkstateevents"
@@ -70,17 +69,14 @@ func init() {
 		ConfigRoots: []string{exporterConfigRoot}, Dependencies: []string{"bgp-nlri-ls"},
 		OptionalDependencies: []string{isisSource, ospfSource},
 		ConfigNeeds:          sourceNeeds,
-		RunsInProcessOnly:    true,
-		Sends:                lsExportBusSends(),
-		Receives:             lsExportBusReceives(),
-		RunEngine:            runTopologyExporter, InProcessConfigVerifier: verifyExporterConfig,
+		// The exporter reads the routing databases its sources publish on the
+		// daemon's event bus. A forked process holds no bus, so it has no route
+		// to export.
+		RunsInProcessOnly: true,
+		Sends:             lsExportBusSends(),
+		Receives:          lsExportBusReceives(),
+		RunEngine:         runTopologyExporter, InProcessConfigVerifier: verifyExporterConfig,
 		ConfigureEngineLogger: func(name string) { exportLogger = slogutil.Logger(name) }}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return exportyang.ZeBGPLsExportConf.SourceText() }
-		cfg.ConfigLogger = func(level string) { exportLogger = slogutil.PluginLogger(reg.Name, level) }
-		return cli.RunPlugin(cfg, args)
-	}
 	// The domain source check runs as an original-tree validator, which every
 	// door reaches: LoadConfig at boot and reload, `ze config validate`, and
 	// the editor commit. The exporter's own verifier does not run at boot.

@@ -29,7 +29,6 @@ func init() {
 		Description:       "Functional test of a stopped FlowSpec responder with a stored announcement",
 		RunsInProcessOnly: true,
 		RunEngine:         run,
-		CLIHandler:        func([]string) int { return 1 },
 	}
 	if err := registry.Register(reg); err != nil {
 		panic(err)

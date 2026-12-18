@@ -146,9 +146,6 @@ func init() { //nolint:gochecknoinits // plugin registration
 		// every other component of the daemon registers into.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
-	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: firewall: registration failed: " + err.Error())
 	}

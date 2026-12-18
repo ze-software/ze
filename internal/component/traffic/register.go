@@ -135,9 +135,6 @@ func init() {
 		// reads through GetBackend.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
-	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: traffic: registration failed: " + err.Error())
 	}

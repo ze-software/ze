@@ -88,9 +88,9 @@ func externalNameRow(name string) diagnostic.Diagnostic {
 
 // checkExternalInProcess reports each separate-process block that runs a
 // compiled-in plugin whose registration declares RunsInProcessOnly. Such a
-// plugin reaches daemon state a forked process does not hold, so the process
-// starts and silently does nothing. The check reads the field of the
-// registration the block resolves to, never a list of plugin names.
+// plugin reaches daemon state a forked process does not hold, so it refuses to
+// start there (cli.Run, or the plugin's own engine). The check reads the field
+// of the registration the block resolves to, never a list of plugin names.
 func checkExternalInProcess(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	var rows []diagnostic.Diagnostic
 	for _, block := range ctx.Plugins {
@@ -144,7 +144,7 @@ func externalInProcessRow(block, plugin string) diagnostic.Diagnostic {
 	var message, fix textbuf.Buffer
 	message.Str("bus endpoint ").Quoted(block).Str(" runs ").Str(plugin).
 		Str(" as a separate process, which works only inside the daemon: a forked process does not hold the daemon state it reaches, ").
-		Str("so it starts and does nothing")
+		Str("so it refuses to start there and never runs")
 	fix.Str("bus { endpoint ").Str(block).Str(" { internal ").Str(plugin).Str("; } }")
 	return diagnostic.Diagnostic{
 		Code:     diagnostic.CodeDoctorPluginExternalUnsupported,

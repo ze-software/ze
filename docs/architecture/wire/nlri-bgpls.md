@@ -489,8 +489,9 @@ native area to an operator-chosen 64-bit `instance-id`. IS-IS uses native instan
 area. Without a mapping, the source's routing-universe identifier is retained.
 The exporter refuses a database replacement above 65536 routes
 (`linkstateevents.RouteMax`) and keeps the
-previous accepted state. It requires the engine event bus and refuses forked
-execution rather than running without native data.
+previous accepted state. It requires the engine event bus, so it runs only
+inside the daemon: `ze plugin bgp-ls-export` exits 1 with the reason and the
+`internal` endpoint to write, rather than running without native data.
 A replacement which gives an existing cross-domain NLRI different attributes is
 also refused before replacing accepted state. The operator can assign distinct
 Instance-IDs when two native domains describe different routing universes.
@@ -545,6 +546,9 @@ Configured EPE sessions feed `bgp-epe` `bgp:state` events by its registered
 participant defaults unless narrowed by a `bus` block. Live BGP
 state supplies both session endpoints' ASNs and BGP identifiers. The connected
 TCP local endpoint is used even when the local IP is configured as `auto`.
+`bgp-epe` runs only inside the daemon, and `ze plugin bgp-epe` is refused the
+same way: the label owner's acknowledgement is a callback that no other process
+can receive (`mplsfib.EntryBatch`).
 The producer submits the computed pop-and-forward label to the native MPLS FIB
 owner. The SID is advertised only after successful installation acknowledgement.
 An index-encoded PeerNode SID
@@ -571,6 +575,9 @@ answers it from its own doctor callback.
 
 <!-- source: internal/component/bgp/plugins/epe/epe_doctor_label.go -- labelEntriesCheckDecl, labelDoctorFindings, forgetSettledLocked -->
 <!-- source: internal/component/bgp/plugins/epe/epe_plugin.go -- OnDoctorCheck, DoctorChecks -->
+<!-- source: internal/component/bgp/plugins/epe/register.go -- init, RunsInProcessOnly with no CLIHandler -->
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
+<!-- source: internal/core/mplsfib/events.go -- EntryBatch -->
 
 The owner selected **Standard origination only** for private-use origination.
 `encodeTopology` produces standard Node, Link, IPv4/IPv6 Prefix, and SRv6 SID

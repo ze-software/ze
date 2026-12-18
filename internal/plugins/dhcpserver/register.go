@@ -88,7 +88,6 @@ func init() {
 		// selector table the interface plugin fills inside the daemon.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {
 		l := slogutil.Logger(loggerName)
 		if l != nil {

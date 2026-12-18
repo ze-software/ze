@@ -10,8 +10,10 @@ import (
 	"runtime"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/flightrec"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -57,8 +59,32 @@ func Run(args []string) int {
 	if sdk.QueryModeRequested() {
 		return answerQuery(os.Stdout, reg)
 	}
+	// Only a plugin that declares RunsInProcessOnly registers no handler
+	// (registry.Register).
+	if reg.CLIHandler == nil {
+		writeError(os.Stderr, "error: %v", inProcessOnlyError(reg.Name))
+		return 1
+	}
 	configurePluginProfiling()
 	return reg.CLIHandler(args[1:])
+}
+
+// inProcessOnlyError explains why `ze plugin <name>` cannot start a plugin that
+// declares RunsInProcessOnly. The daemon gives a process it starts the name of
+// its bus endpoint (ze.plugin.name), so the fix names the block to change. An
+// operator who types the command has no such name, and the fix then names an
+// endpoint after the plugin. `ze doctor` gives the same fix for the same block
+// (externalInProcessRow, internal/component/plugin/doctor/check_external.go).
+func inProcessOnlyError(plugin string) *opererr.Error {
+	endpoint := env.Get("ze.plugin.name")
+	if endpoint == "" {
+		endpoint = plugin
+	}
+	return opererr.New(
+		"plugin '"+plugin+"' cannot run as a process of its own",
+		"it uses state that only the ze daemon holds, so it works only inside the daemon",
+		"bus { endpoint "+endpoint+" { internal "+plugin+"; } }",
+	)
 }
 
 // configurePluginProfiling enables mutex and block contention sampling for a

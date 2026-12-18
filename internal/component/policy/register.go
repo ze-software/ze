@@ -111,8 +111,7 @@ func init() {
 		// own Loc-RIB (locrib.PublishPolicy). A forked copy gates nothing.
 		RunsInProcessOnly: true,
 
-		RunEngine:  runPolicy,
-		CLIHandler: func(_ []string) int { return 0 },
+		RunEngine: runPolicy,
 		// The policy plugin publishes the Loc-RIB import chains, so it owns
 		// the metrics of what they hide (locrib/policy_metrics.go).
 		ConfigureMetrics: locrib.SetPolicyMetricsRegistry,

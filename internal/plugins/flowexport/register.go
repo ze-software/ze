@@ -172,9 +172,6 @@ func init() {
 		// the daemon holds.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
-	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: flow-export: registration failed: " + err.Error())
 	}

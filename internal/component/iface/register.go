@@ -238,9 +238,6 @@ func init() {
 		// address registries every other component of the daemon calls.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
-	}
 	// The registration is a compile-time value, so a refusal (a duplicate
 	// name, a missing handler) is a Ze defect no config can reach.
 	if err := registry.Register(reg); err != nil {

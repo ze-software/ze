@@ -77,14 +77,18 @@ func (p *epeTestPublisher) snapshot() []sdk.Issue {
 
 // TestDoctorEPERunsInProcessOnly proves AC-38: bgp-epe declares
 // RunsInProcessOnly so plugin-external-in-process reports
-// doctor-plugin-external-unsupported when configured external.
+// doctor-plugin-external-unsupported when configured external. It registers no
+// CLI handler, so `ze plugin bgp-epe` is refused with the reason and the fix
+// (cli.Run) before any connection.
 //
 // VALIDATES: AC-38 (epe/register.go).
-// PREVENTS: bgp-epe accepted as an external plugin without a doctor error.
+// PREVENTS: bgp-epe accepted as an external plugin without a doctor error, or
+// started as a process that connects first and then ends without the fix.
 func TestDoctorEPERunsInProcessOnly(t *testing.T) {
 	reg := registry.Lookup(Name)
 	require.NotNil(t, reg, "bgp-epe must be registered")
 	assert.True(t, reg.RunsInProcessOnly, "bgp-epe must declare RunsInProcessOnly")
+	assert.Nil(t, reg.CLIHandler, "bgp-epe must leave the refusal of `ze plugin bgp-epe` to cli.Run")
 }
 
 // TestDoctorEPEReplayFailedRaisesEventAndLogsCode proves AC-39: when EPE

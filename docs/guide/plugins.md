@@ -133,11 +133,15 @@ doctor` lists it under the same code.
 
 A plugin whose registration declares `RunsInProcessOnly` cannot run with
 `process separate;` or as an `external` endpoint: a forked process does not hold
-the daemon state it reaches, so it would start and do nothing. The commit refuses
+the daemon state it reaches. The commit refuses
 `process separate;` for it. `ze doctor` reports an `external` block that runs it
 under `doctor-plugin-external-unsupported`, with the
-in-daemon `internal` endpoint that runs it instead.
+in-daemon `internal` endpoint that runs it instead. `ze plugin <name>`
+exits 1 for such a plugin and prints why, with the same `internal` endpoint as
+its fix, and the daemon log carries those lines when an `external` block runs the
+command. `l2tp-pool` refuses with a log line of its own once it has connected.
 <!-- source: internal/component/plugin/doctor/check_external.go -- checkExternalInProcess, inProcessOnlyRegistration -->
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
 
 ### External Plugins with Their Own YANG Schema and Commands
 

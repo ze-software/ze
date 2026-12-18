@@ -31,7 +31,7 @@ The primary registry. A plugin registration carries everything the core needs.
 | `Name` | Plugin identity (kebab-case) |
 | `Description` | Human-readable |
 | `RunEngine` | Engine-mode entry point `func(net.Conn) int` |
-| `CLIHandler` | CLI dispatch `func([]string) int` |
+| `CLIHandler` | CLI dispatch `func([]string) int`. Leave it nil for a `RunsInProcessOnly` plugin, never a stub |
 | `Families` | Address families `[]string{"ipv4/unicast"}` |
 | `CapabilityCodes` | BGP capability codes `[]uint8{64}` |
 | `ConfigRoots` | Config sections plugin needs `[]string{"bgp"}` |

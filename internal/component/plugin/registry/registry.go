@@ -45,7 +45,11 @@ type Registration struct {
 	Name        string                  // Plugin name (e.g., "flowspec", "gr")
 	Description string                  // Human-readable description for help text
 	RunEngine   func(conn net.Conn) int // Engine mode handler (single-conn RPC)
-	CLIHandler  func(args []string) int // CLI handler for `ze plugin <name>`
+	// CLIHandler answers `ze plugin <name>`. It is nil only with
+	// RunsInProcessOnly: such a plugin has no process to run, and the
+	// `ze plugin` dispatch refuses the start and says why
+	// (internal/component/plugin/cli.Run).
+	CLIHandler func(args []string) int
 	// ExitConfirmsCleanup declares that exit zero follows confirmed cleanup of
 	// this engine's resources. It grants no authority over another lifetime.
 	// An undeclared engine's exit status carries no cleanup guarantee.
@@ -183,9 +187,9 @@ type Registration struct {
 
 	// RunsInProcessOnly declares that this plugin works only as an internal
 	// plugin, a goroutine in the daemon: it reaches daemon state a forked
-	// process does not hold. A config that names it in a `plugin external`
-	// block starts a process that silently does nothing, so the
-	// plugin-external-in-process doctor check reports that block, reading this
+	// process does not hold. `ze plugin <name>` refuses to start it when the
+	// registration holds no CLIHandler, and the plugin-external-in-process
+	// doctor check reports an external endpoint that runs it. Both read this
 	// field and never a list of plugin names.
 	RunsInProcessOnly bool
 
@@ -530,7 +534,8 @@ var (
 	ErrInvalidAttributeDecoder = errors.New("registry: attribute JSON decoder needs a key and a decode function")
 	// ErrNilRunEngine is returned when RunEngine is nil.
 	ErrNilRunEngine = errors.New("registry: RunEngine is nil")
-	// ErrNilCLIHandler is returned when CLIHandler is nil.
+	// ErrNilCLIHandler is returned when CLIHandler is nil and the registration
+	// does not declare RunsInProcessOnly.
 	ErrNilCLIHandler = errors.New("registry: CLIHandler is nil")
 	// ErrInvalidFamily is returned when a family string is malformed.
 	ErrInvalidFamily = errors.New("registry: invalid family format")
@@ -663,8 +668,12 @@ func Register(reg Registration) error { //nolint:gocritic // hugeParam: Registra
 	if reg.RunEngine == nil {
 		return fmt.Errorf("%w: plugin %q", ErrNilRunEngine, reg.Name)
 	}
-	if reg.CLIHandler == nil {
-		return fmt.Errorf("%w: plugin %q", ErrNilCLIHandler, reg.Name)
+	// A plugin that works only in the daemon has no process to run, so
+	// `ze plugin <name>` refuses it and no handler is owed.
+	if !reg.RunsInProcessOnly {
+		if reg.CLIHandler == nil {
+			return fmt.Errorf("%w: plugin %q", ErrNilCLIHandler, reg.Name)
+		}
 	}
 	for _, f := range reg.Families {
 		if !strings.Contains(f, "/") {

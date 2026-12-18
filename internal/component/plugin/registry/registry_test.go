@@ -230,6 +230,34 @@ func TestRegisterNilCLIHandler(t *testing.T) {
 	}
 }
 
+// TestRegisterInProcessOnlyNeedsNoCLIHandler verifies that a plugin which
+// declares RunsInProcessOnly registers with no CLI handler.
+//
+// VALIDATES: a declared registration with a nil CLIHandler is stored, and
+// keeps both facts for the `ze plugin` dispatch that refuses the start.
+// PREVENTS: a stub handler written only to satisfy Register, which exits with
+// no message.
+func TestRegisterInProcessOnlyNeedsNoCLIHandler(t *testing.T) {
+	t.Cleanup(func() { Reset() })
+
+	reg := validReg("daemononly")
+	reg.CLIHandler = nil
+	reg.RunsInProcessOnly = true
+	if err := Register(reg); err != nil {
+		t.Fatalf("a declared plugin needs no CLI handler, got %v", err)
+	}
+	stored := Lookup("daemononly")
+	if stored == nil {
+		t.Fatal("the declared plugin is not registered")
+	}
+	if stored.CLIHandler != nil {
+		t.Error("the registry invented a CLI handler")
+	}
+	if !stored.RunsInProcessOnly {
+		t.Error("the registration lost RunsInProcessOnly")
+	}
+}
+
 // TestRegisterInvalidFamily verifies that malformed family strings are rejected.
 //
 // VALIDATES: Family strings without "/" return ErrInvalidFamily.

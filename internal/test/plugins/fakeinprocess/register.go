@@ -3,8 +3,9 @@
 
 // Package fakeinprocess registers a test-only plugin declared in-process
 // only, so test/plugin/doctor-plugin-external-unsupported.ci can configure it
-// as `plugin external` and see `ze doctor` report the block. It is never
-// started: the doctor check reads the registration alone.
+// as an external endpoint, see `ze doctor` report the block, and see the daemon
+// log why the process stops. The engine never runs: `ze plugin` refuses to
+// start it (internal/component/plugin/cli.Run).
 package fakeinprocess
 
 import (
@@ -18,12 +19,12 @@ const Name = "fake-in-process-only"
 
 func init() {
 	reg := registry.Registration{
-		Name:              Name,
-		Description:       "Test-only plugin declared in-process only (doctor-plugin-external-unsupported)",
-		RunEngine:         runPlugin,
+		Name:        Name,
+		Description: "Test-only plugin declared in-process only (doctor-plugin-external-unsupported)",
+		RunEngine:   runPlugin,
+		// With no CLIHandler, `ze plugin fake-in-process-only` is refused with
+		// its reason, as for the shipped plugins that declare the field.
 		RunsInProcessOnly: true,
-		// This fixture deliberately has no external execution mode.
-		CLIHandler: func(_ []string) int { return 1 },
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + " registration failed: " + err.Error())

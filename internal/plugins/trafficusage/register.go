@@ -37,9 +37,6 @@ func init() {
 		// daemon holds.
 		RunsInProcessOnly: true,
 	}
-	reg.CLIHandler = func(_ []string) int {
-		return 1
-	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: traffic-usage: registration failed: " + err.Error())
 	}

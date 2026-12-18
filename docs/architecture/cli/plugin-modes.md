@@ -147,6 +147,25 @@ which lists the flags the plugin accepts, when it declares none:
 <!-- source: internal/component/plugin/cli/cli.go -- runPlugin, noYANGError -->
 <!-- test: internal/component/plugin/cli/cli_test.go TestRunPlugin_YANGFlagWithoutModuleRefuses, TestRunPlugin_FeaturesFlagPrintsNothingWithoutFeatures, TestRunPlugin_YANGFlagPrintsModule -->
 
+A plugin that works only inside the daemon (`RunsInProcessOnly`) and registers
+no CLI handler refuses every flag and the engine mode the same way:
+
+```bash
+ze plugin mrt
+# stderr: error: plugin 'mrt' cannot run as a process of its own
+#         it uses state that only the ze daemon holds, so it works only inside the daemon
+#         fix: bus { endpoint mrt { internal mrt; } }
+# exit code: 1
+```
+
+When an `external` block runs that command, the fix names the block's own
+endpoint, and the daemon relays the three lines to its log. Query mode
+(`ZE_PLUGIN_MODE=declare`) still answers for such a plugin, because it starts
+nothing.
+<!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
+<!-- test: internal/component/plugin/cli/main_test.go TestRunRefusesAnInProcessOnlyPluginWithItsFix, TestQueryModeAnswersForAnInProcessOnlyPlugin -->
+<!-- test: internal/component/plugin/all/cli_handler_real_test.go TestInProcessOnlyPluginsSayWhyTheyStop -->
+
 ### Output Formats
 
 **JSON (default):**
