@@ -392,11 +392,14 @@ reject=stdout:contains=BGP group peer mixed-group good-sub
 
 # AC-18: bad global bgp/blackhole/prefixes, policy/statement, and
 # policy/prefix-list halt daemon startup (exit 1).
-cmd=foreground:seq=3:exec=ze -:stdin=boot-halt-blackhole:exit=1:timeout=30s
+cmd=foreground:seq=3:exec=ze -:stdin=boot-halt-blackhole:timeout=30s
+expect=exit:code=1
 expect=stderr:contains=bgp blackhole prefixes names @missing-global-bh
 
-cmd=foreground:seq=4:exec=ze -:stdin=boot-halt-statement:exit=1:timeout=30s
+cmd=foreground:seq=4:exec=ze -:stdin=boot-halt-statement:timeout=30s
+expect=exit:code=1
 expect=stderr:contains=policy statement s1 rule r1 when prefix names @missing-stmt
 
-cmd=foreground:seq=5:exec=ze -:stdin=boot-halt-prefix-list:exit=1:timeout=30s
+cmd=foreground:seq=5:exec=ze -:stdin=boot-halt-prefix-list:timeout=30s
+expect=exit:code=1
 expect=stderr:contains=policy prefix-list pl1 entry e1 prefix names @missing-pl

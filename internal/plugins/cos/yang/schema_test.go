@@ -14,11 +14,13 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	ifaceyang "github.com/ze-software/ze/internal/component/iface/yang"
+	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 	_ "github.com/ze-software/ze/internal/plugins/cos/yang" // Register the CoS schema.
 )
 
 // TestCosAddsToTheInterfaceListsItDoesNotRedefine compares the schema with CoS
-// linked to a schema lowered from the interface module alone.
+// linked to a schema lowered from the interface module and the policy module it
+// imports, with no CoS module.
 // VALIDATES: CoS adds profile leaves to the interface lists and units while
 // each list keeps the interface owner's declarations.
 // PREVENTS: CoS winning a schema merge and discarding the interface list's
@@ -26,6 +28,7 @@ import (
 func TestCosAddsToTheInterfaceListsItDoesNotRedefine(t *testing.T) {
 	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	require.NoError(t, loader.AddModuleFromText("ze-policy-conf.yang", policyyang.ZePolicyConf.SourceText()))
 	require.NoError(t, loader.AddModuleFromText("ze-iface-conf.yang", ifaceyang.ZeIfaceConf.SourceText()))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

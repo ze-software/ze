@@ -69,13 +69,12 @@ func ExtractLGNextHopRanges(tree *Tree) (map[netip.Prefix]string, error) {
 
 // ValidateLGNextHopRanges validates the looking-glass-specific rules on
 // environment.looking-glass.next-hop-range during original-tree validation.
-// It leaves missing/wrong-kind/broken `@group` definitions, literal syntax and
-// host-bit errors, literal `none` keys, and all-empty-group lists to the
-// whole-tree reference walk (`referenceFailures`), so startup exclusion
-// preserves left-out definition causes and avoids duplicate refusals. It
-// enforces live-source refusal (not checked by the generic reference source),
-// written and expanded bounds, IPv4-mapped refusal, required names, and
-// duplicate expanded ranges across distinct keys.
+// It leaves missing, wrong-kind, broken, and live-source `@group` references,
+// literal syntax and host-bit errors, literal `none` keys, and all-empty-group
+// lists to the whole-tree reference walk (`referenceFailures`), so startup
+// exclusion preserves left-out definition causes and avoids duplicate refusals.
+// It enforces written and expanded bounds, IPv4-mapped refusal, required names,
+// and duplicate expanded ranges across distinct keys.
 func ValidateLGNextHopRanges(tree *Tree) error {
 	_, err := extractLGNextHopRanges(tree, true)
 	return err
@@ -138,7 +137,7 @@ func extractLGNextHopRanges(tree *Tree, deferReferenceErrors bool) (map[netip.Pr
 		return nil, err
 	}
 	if deferred {
-		// refuse-by-default: guards ValidateLGNextHopRanges -- referenceFailures owns missing/broken @group, literal syntax/host-bits, literal none, and all-empty-group errors on the same walk.
+		// refuse-by-default: guards ValidateLGNextHopRanges -- referenceFailures owns missing/broken/live-source @group, literal syntax/host-bits, literal none, and all-empty-group errors on the same walk.
 		return nil, nil //nolint:nilnil // deferred to whole-tree referenceFailures on the same validation walk
 	}
 
@@ -227,8 +226,9 @@ func lgLiteralOwnedByReferenceWalk(key string) bool {
 
 // lgGroupOwnedByReferenceWalk reports whether @groupName has a reference or
 // definition error owned by the whole-tree reference walk (missing/wrong-kind
-// group, broken source/invert, or invalid cidr member on its own definition),
-// or whether the group is an empty placeholder.
+// group, broken source/invert, a member source other than cidr, or an invalid
+// cidr member on its own definition), or whether the group is an empty
+// placeholder.
 func lgGroupOwnedByReferenceWalk(key, groupName string, lookup policygroup.Lookup) (deferred, empty bool) {
 	group, found := lookup.Group(lgNextHopRangeAddressGroup, groupName)
 	// refuse-by-default: guards ValidateLGNextHopRanges -- referenceFailures reports unknown, wrong-kind, and left-out @group names on the same walk.
@@ -243,11 +243,13 @@ func lgGroupOwnedByReferenceWalk(key, groupName string, lookup policygroup.Looku
 	if sourceNode == "" {
 		return false, true
 	}
-	if sourceNode == lgNextHopRangeCIDRSource {
-		// refuse-by-default: guards ValidateLGNextHopRanges -- referenceFailures owns invalid cidr members on policy/address-group so Pass 0 excludes the definition and Pass 1 propagates LeftOut.
-		if _, defErr := policygroup.ResolveStatic(lgNextHopRangeList, []string{key}, lookup); defErr != nil {
-			return true, false
-		}
+	// refuse-by-default: guards ValidateLGNextHopRanges -- referenceFailures refuses a live-source group on this leaf, which does not declare ze:sourced-address-group-reader, and names the fix.
+	if sourceNode != lgNextHopRangeCIDRSource {
+		return true, false
+	}
+	// refuse-by-default: guards ValidateLGNextHopRanges -- referenceFailures owns invalid cidr members on policy/address-group so Pass 0 excludes the definition and Pass 1 propagates LeftOut.
+	if _, defErr := policygroup.ResolveStatic(lgNextHopRangeList, []string{key}, lookup); defErr != nil {
+		return true, false
 	}
 	return false, false
 }

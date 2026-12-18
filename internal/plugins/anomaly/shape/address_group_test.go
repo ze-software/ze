@@ -671,7 +671,8 @@ anomaly {
 	require.NoError(t, err)
 	assert.NoError(t, validateShapeTree(treeBadLit))
 
-	// Direct check: validateShapeTree refuses a live-source group directly via policygroup.ResolveStatic.
+	// Direct check: a live-source group is deferred too, because the reference walk refuses it on this leaf,
+	// and resolveAllowlist still refuses it on its own via policygroup.ResolveStatic.
 	const testLiveSource = "shape-test-live-source"
 	_ = policygroup.RegisterSource(testLiveSource, func(string, map[string]any) ([]netip.Prefix, error) {
 		return []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, nil
@@ -681,7 +682,7 @@ anomaly {
 			"live": map[string]any{testLiveSource: "example.com"},
 		},
 	})
-	assert.False(t, policy.DeferAddressValidationToReferenceWalk(allowlistLeaf, []string{"@live"}, liveLookup, false))
+	assert.True(t, policy.DeferAddressValidationToReferenceWalk(allowlistLeaf, []string{"@live"}, liveLookup, false))
 	_, err = resolveAllowlist([]string{"@live"}, liveLookup)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "with source "+testLiveSource)

@@ -449,10 +449,11 @@ func TestRSVPTESectionOrderAndRollback(t *testing.T) {
 
 // VALIDATES: AC-15 -- rsvp-te's scoped original-tree validator defers shared
 // member/reference/definition errors (unknown group, host bits, sole empty
-// group, malformed group) to referenceFailures so excludeInvalidServiceBlocks
-// excludes invalid policy/address-group[*] definitions on pass 1 and preserves
-// ExcludedBlock.LeftOut cause propagation on pass 2, while enforcing RSVP-TE's
-// IPv4-only family rule and static-only source rule once ResolveStatic runs.
+// group, malformed group, live-source group) to referenceFailures so
+// excludeInvalidServiceBlocks excludes invalid policy/address-group[*]
+// definitions on pass 1 and preserves ExcludedBlock.LeftOut cause propagation on
+// pass 2, while enforcing RSVP-TE's IPv4-only family rule once ResolveStatic
+// runs. The reservation parser keeps its own refusal of a live-source group.
 // PREVENTS: preemptive consumer errors masking ExcludedBlock.LeftOut causes.
 func TestRSVPTEScopedValidatorDefersReferenceErrors(t *testing.T) {
 	ensureRSVPTELiveTestSource(t)
@@ -514,6 +515,11 @@ func TestRSVPTEScopedValidatorDefersReferenceErrors(t *testing.T) {
 			groups: map[string]map[string]any{"badinv": {"invert": "yes"}},
 			fields: map[string]string{reservationEndpointKey: "@badinv"},
 		},
+		{
+			name:   "live source group",
+			groups: map[string]map[string]any{"live": {rsvpteTestLiveSourceNode: "live-value"}},
+			fields: map[string]string{reservationSenderKey: "@live"},
+		},
 	}
 	for _, tc := range deferredCases {
 		t.Run("defers/"+tc.name, func(t *testing.T) {
@@ -523,8 +529,18 @@ func TestRSVPTEScopedValidatorDefersReferenceErrors(t *testing.T) {
 		})
 	}
 
-	// Consumer-specific errors (IPv6-only, IPv6 empty complement, live source)
-	// MUST be enforced by the scoped validator.
+	// The reservation parser refuses a live-source group on its own.
+	liveLookup := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"live": map[string]any{rsvpteTestLiveSourceNode: "live-value"},
+		},
+	})
+	_, liveErr := parseReservationPolicySide(formatReservationPolicyLeaf("10", reservationSenderKey), "@live", liveLookup)
+	require.Error(t, liveErr)
+	assert.Contains(t, liveErr.Error(), rsvpteTestLiveSourceNode)
+
+	// Consumer-specific errors (IPv6-only, IPv6 empty complement) MUST be
+	// enforced by the scoped validator.
 	enforcedCases := []struct {
 		name        string
 		groups      map[string]map[string]any
@@ -547,12 +563,6 @@ func TestRSVPTEScopedValidatorDefersReferenceErrors(t *testing.T) {
 			groups:      map[string]map[string]any{"empty-v6": {"cidr": []string{"::/0"}, "invert": "yes"}},
 			fields:      map[string]string{reservationEndpointKey: "@empty-v6"},
 			wantContain: "no IPv4 member",
-		},
-		{
-			name:        "live source group",
-			groups:      map[string]map[string]any{"live": {rsvpteTestLiveSourceNode: "live-value"}},
-			fields:      map[string]string{reservationSenderKey: "@live"},
-			wantContain: rsvpteTestLiveSourceNode,
 		},
 	}
 	for _, tc := range enforcedCases {

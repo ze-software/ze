@@ -20,9 +20,11 @@ const statementPrefixBoundsValidator = "policy-statement-prefix-bounds"
 // expansion so a second unscoped error never preempts the scoped startup
 // report or left-out definition cause propagation.
 //
-// A valid registered live-source group is NOT deferred, because the reference
-// walk permits live sources while commit-only consumers refuse them via
-// policygroup.ResolveStatic.
+// A group whose members come from a registered source other than cidr (url,
+// dns, country, dynamic) is deferred too: the reference walk refuses it on
+// every leaf that does not declare it reads such a source, and names the fix.
+// The caller MUST NOT pass a leaf that declares ze:sourced-address-group-reader
+// or ze:packet-set-address-group-reader, because the walk accepts the group there.
 func DeferAddressValidationToReferenceWalk(leaf string, members []string, lookup policygroup.Lookup, isKey bool) bool {
 	if len(members) == 0 {
 		return true
@@ -70,14 +72,16 @@ func DeferAddressValidationToReferenceWalk(leaf string, members []string, lookup
 			continue
 		}
 		allEmpty = false
-		if node == "cidr" {
-			var tb textbuf.Buffer
-			groupLeaf := tb.Str(RootName).Byte(' ').Str(addressGroupList).Byte(' ').
-				Str(configtext.QuoteCommandWord(name)).Str(" cidr").String()
-			// refuse-by-default: guards addressGroupReference -- malformed group cidr entries are reported at the group definition.
-			if _, err := policygroup.ResolveStatic(groupLeaf, []string{token}, lookup); err != nil {
-				return true
-			}
+		// refuse-by-default: guards addressGroupReference -- a sourced or packet-set group on a leaf that reads neither is refused by the reference walk.
+		if node != cidrSourceNode {
+			return true
+		}
+		var tb textbuf.Buffer
+		groupLeaf := tb.Str(RootName).Byte(' ').Str(addressGroupList).Byte(' ').
+			Str(configtext.QuoteCommandWord(name)).Str(" cidr").String()
+		// refuse-by-default: guards addressGroupReference -- malformed group cidr entries are reported at the group definition.
+		if _, err := policygroup.ResolveStatic(groupLeaf, []string{token}, lookup); err != nil {
+			return true
 		}
 	}
 	return allEmpty

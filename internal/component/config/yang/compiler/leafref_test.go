@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	busyang "github.com/ze-software/ze/internal/component/plugin/yang"
+	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 	"github.com/ze-software/ze/internal/test/externalyang"
 )
 
@@ -142,7 +143,7 @@ func TestCrossModuleLeafrefs(t *testing.T) {
 	}
 
 	builtin, err := configyang.Link([]*model.Module{
-		coreyang.ZeExtensions, coreyang.ZeTypes, busyang.ZePluginConf, systemyang.ZeSystemConf,
+		coreyang.ZeExtensions, coreyang.ZeTypes, policyyang.ZePolicyConf, busyang.ZePluginConf, systemyang.ZeSystemConf,
 	})
 	require.NoError(t, err)
 	t.Run("external reference to a built-in leaf", func(t *testing.T) {

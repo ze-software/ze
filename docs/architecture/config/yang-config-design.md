@@ -1608,7 +1608,8 @@ and `vpn/ipsec`) and a scoped original-tree validator. Because
 `excludeInvalidServiceBlocks` and strict `ValidateCustomSections` run
 `validateOriginalTreeAll` before `referenceFailures` on each pass, every scoped
 validator defers shared `policygroup.ResolveStatic` member and reference errors
-(unknown or broken `@group`, host bits, bare `none` keys, all-empty lists) via
+(unknown or broken `@group`, a group whose members come from a source other
+than `cidr`, host bits, bare `none` keys, all-empty lists) via
 `policy.DeferAddressValidationToReferenceWalk` or `ipsec.ErrPolicyGroupResolve`.
 That deferral lets `referenceFailures` isolate an invalid
 `policy/address-group[*]` definition block first, preserving

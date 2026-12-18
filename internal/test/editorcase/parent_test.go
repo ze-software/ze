@@ -393,6 +393,10 @@ func TestEditorParentNormalCleanup(t *testing.T) {
 	}
 }
 
+// blockedLoadFrames are the frames a child blocked in `load file` MUST show: the
+// editor model's load, and the file read it calls.
+var blockedLoadFrames = []string{"cli.(*Model).loadFile(", "cliio.ReadFile("}
+
 // TestEditorParentBlockedIO requires real blocked file/store stacks, then proves
 // reaping and removal precede publication and diagnostics survive the removal.
 // It also proves the case deadline stops the run: Run must return within the
@@ -414,10 +418,10 @@ func TestEditorParentBlockedIO(t *testing.T) {
 				t.Fatal(err)
 			}
 			content := "# child-fixture:storage-lock\noption=mode:value=command\noption=timeout:value=3s\n"
-			frame := "storage.(*store).acquire"
+			frames := []string{"storage.(*store).acquire"}
 			if mode == "file-read" {
 				content = "tmpfs=test.conf:terminator=END\nbgp { router-id 1.2.3.4; }\nEND\noption=file:path=test.conf\noption=timeout:value=3s\ninput=type:text=load file absolute replace " + fifo + "\ninput=enter\n"
-				frame = "cli.readFile"
+				frames = blockedLoadFrames
 			}
 			budget, err := editortest.ContentBudget(content, 1)
 			if err != nil {
@@ -456,8 +460,10 @@ func TestEditorParentBlockedIO(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(stacks), frame) {
-				t.Fatalf("child never reached %s:\n%s", frame, stacks)
+			for _, frame := range frames {
+				if !strings.Contains(string(stacks), frame) {
+					t.Fatalf("child never reached %s:\n%s", frame, stacks)
+				}
 			}
 			if _, err := os.Stat(filepath.Join(artifact, "work")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("work survived: %v", err)

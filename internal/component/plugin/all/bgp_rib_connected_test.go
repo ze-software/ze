@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -125,9 +126,14 @@ func TestBGPRIBPullsConnectedWhereAnInterfaceBackendExists(t *testing.T) {
 	}
 }
 
-// recordingSpawner records every config the daemon's startup asks it to start
-// and starts none: it refuses, so the startup ends at its first phase.
+// recordingSpawner records every config the daemon's startup asks it to start,
+// in every phase, and starts none. It accepts each phase that does not hold the
+// plugin named refuse, so the interface stage that starts first passes, and it
+// refuses the phase that does, so the startup ends there. pm holds no process,
+// because none was started. refuse and pm MUST be set before the server starts.
 type recordingSpawner struct {
+	refuse  string
+	pm      *process.ProcessManager
 	mu      sync.Mutex
 	spawned []plugin.PluginConfig
 }
@@ -136,12 +142,17 @@ func (r *recordingSpawner) SpawnMore(configs []plugin.PluginConfig) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.spawned = append(r.spawned, configs...)
-	return errRecordedOnly
+	for i := range configs {
+		if configs[i].CompiledIdentity() == r.refuse {
+			return errRecordedOnly
+		}
+	}
+	return nil
 }
 
 func (r *recordingSpawner) SealProcessAdmission() func() { return func() {} }
 
-func (r *recordingSpawner) GetProcessManager() any { return nil }
+func (r *recordingSpawner) GetProcessManager() any { return r.pm }
 
 var errRecordedOnly = errors.New("recording spawner: the configs were recorded, none was started")
 
@@ -157,8 +168,9 @@ var errRecordedOnly = errors.New("recording spawner: the configs were recorded, 
 // one proves the startup that builds the process configs from it does too.
 // PREVENTS: a second connected process, which would publish every connected
 // route into the Loc-RIB twice and race the first one on its bus topics.
-// METHOD: pluginserver.NewServer with a spawner that records and refuses, so
-// no plugin starts and the startup error is the spawner's.
+// METHOD: pluginserver.NewServer with a spawner that records every phase and
+// refuses the one that holds connected, so no plugin starts and the startup
+// error is the spawner's.
 func TestWrittenConnectedBlockStartsOneConnectedProcess(t *testing.T) {
 	const provider = "connected"
 	tree := map[string]any{"bgp": map[string]any{}, provider: map[string]any{}}
@@ -169,7 +181,7 @@ func TestWrittenConnectedBlockStartsOneConnectedProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	spawner := &recordingSpawner{}
+	spawner := &recordingSpawner{refuse: provider, pm: process.NewProcessManager(nil)}
 	srv.SetProcessSpawner(spawner)
 	if err := srv.StartWithContext(context.Background()); err != nil {
 		t.Fatalf("StartWithContext: %v", err)

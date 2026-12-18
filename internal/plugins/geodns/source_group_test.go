@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 
@@ -531,17 +532,24 @@ func TestGeoDNSScopedValidatorDefersReferenceErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("valid live-source group refused by validator and parser", func(t *testing.T) {
+	t.Run("live-source group deferred by validator, refused by reference walk and parser", func(t *testing.T) {
 		tree := buildGeoDNSTree(
 			map[string]string{"@live": "eu"},
 			map[string]func(*config.Tree){
 				"live": func(ag *config.Tree) { ag.Set(geodnsTestLiveSourceNode, "active") },
 			},
 		)
-		err := validateGeoDNSSources(tree)
-		require.Error(t, err)
-		require.ErrorContains(t, err, "@live")
-		require.ErrorContains(t, err, geodnsTestLiveSourceNode)
+		require.NoError(t, validateGeoDNSSources(tree),
+			"validateGeoDNSSources must defer a live-source group to referenceFailures")
+		failures, walkErr := config.ValidateCustomSections(tree)
+		require.NoError(t, walkErr, "the refusal must come from the reference walk")
+		messages := make([]string, 0, len(failures))
+		for _, failure := range failures {
+			messages = append(messages, failure.Message())
+		}
+		refusals := strings.Join(messages, "\n")
+		require.Contains(t, refusals, "address group live uses member source "+geodnsTestLiveSourceNode)
+		require.Contains(t, refusals, "@live")
 
 		svc := geodnsMultiSetServiceJSON(`"@live":{"host-set":"eu"}`)
 		pol := `{"policy":{"address-group":{"live":{"` + geodnsTestLiveSourceNode + `":"active"}}}}`

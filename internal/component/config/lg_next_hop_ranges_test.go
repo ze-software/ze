@@ -437,9 +437,8 @@ func TestLGNextHopRangeGroup(t *testing.T) {
 
 // TestLGNextHopRangeUnknownGroup validates AC-12 and AC-18: unknown,
 // wrong-kind, broken, and live-source address groups are refused by
-// ExtractLGNextHopRanges, while ValidateLGNextHopRanges leaves missing,
-// wrong-kind, and broken definitions to the whole-tree reference walk and
-// refuses valid live-source groups directly.
+// ExtractLGNextHopRanges, while ValidateLGNextHopRanges leaves all four to the
+// whole-tree reference walk.
 //
 // PREVENTS: turning an unknown group into an empty label set or preempting the
 // whole-tree reference walk's left-out definition cause.
@@ -490,24 +489,23 @@ func TestLGNextHopRangeUnknownGroup(t *testing.T) {
 		}
 	})
 
-	t.Run("live-source group refused", func(t *testing.T) {
+	t.Run("live-source group deferred to reference walk", func(t *testing.T) {
 		tree := lgRangesTree("", "@live", "Live")
 		live := NewTree()
 		live.Set(lgTestLiveSourceNode, "active")
 		tree.GetOrCreateContainer("policy").AddListEntry("address-group", "live", live)
 
-		for label, err := range map[string]error{
-			"ExtractLGNextHopRanges":  func() error { _, e := ExtractLGNextHopRanges(tree); return e }(),
-			"ValidateLGNextHopRanges": ValidateLGNextHopRanges(tree),
-		} {
-			if err == nil {
-				t.Fatalf("%s accepted live-source group", label)
+		_, err := ExtractLGNextHopRanges(tree)
+		if err == nil {
+			t.Fatal("ExtractLGNextHopRanges accepted live-source group")
+		}
+		for _, want := range []string{"@live", lgTestLiveSourceNode} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("ExtractLGNextHopRanges refusal missing %q: %v", want, err)
 			}
-			for _, want := range []string{"@live", lgTestLiveSourceNode} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("%s refusal missing %q: %v", label, want, err)
-				}
-			}
+		}
+		if err := ValidateLGNextHopRanges(tree); err != nil {
+			t.Errorf("ValidateLGNextHopRanges preempted reference walk on live-source group: %v", err)
 		}
 	})
 }

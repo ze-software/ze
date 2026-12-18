@@ -770,7 +770,8 @@ ddos {
 		assert.NoError(t, validateDetectTree(tree), snippet)
 	}
 
-	// Direct check: live-source group is NOT deferred and is refused by ResolveStatic.
+	// Direct check: a live-source group is deferred too, because the reference walk refuses it on this leaf,
+	// and parsePolicyWithGroups still refuses it on its own via policygroup.ResolveStatic.
 	const testLiveSource = "detect-test-live-source"
 	_ = policygroup.RegisterSource(testLiveSource, func(string, map[string]any) ([]netip.Prefix, error) {
 		return []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}, nil
@@ -780,7 +781,7 @@ ddos {
 			"live": map[string]any{testLiveSource: "example.com"},
 		},
 	})
-	assert.False(t, policy.DeferAddressValidationToReferenceWalk(policyRuleList, []string{"@live"}, liveLookup, true))
+	assert.True(t, policy.DeferAddressValidationToReferenceWalk(policyRuleList, []string{"@live"}, liveLookup, true))
 	_, err = parsePolicyWithGroups(map[string]any{
 		"rule": map[string]any{"@live": map[string]any{"action": "allow"}},
 	}, liveLookup)

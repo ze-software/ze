@@ -1051,12 +1051,15 @@ exit 0
 `
 
 // fakeBuiltBinary stands in for a build of le. It answers the launcher's smoke
-// test (help, spec) with success and records nothing for it, so the record a
-// test reads is the call the test made.
+// test (help, spec, and the hook line ai hooks pretool-bash) with success and
+// records nothing for it, so the record a test reads is the call the test made.
 const fakeBuiltBinary = `#!/bin/sh
 case "${1-}" in
 help | spec) exit 0 ;;
 esac
+if [ "$*" = "ai hooks pretool-bash" ]; then
+	exit 0
+fi
 if [ "${1-}" = signal ]; then
 	kill -TERM "$$"
 fi

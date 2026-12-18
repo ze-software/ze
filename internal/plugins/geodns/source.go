@@ -114,7 +114,7 @@ func validateGeoDNSSources(tree *config.Tree) error {
 		keys[i] = spec.key
 	}
 	lookup := policy.LookupFromPolicyTree(tree.GetContainer(policy.RootName))
-	// refuse-by-default: guards expandGeoDNSSources -- DeferAddressValidationToReferenceWalk defers unknown/broken @group, literal syntax/host bits, bare none keys, and all-empty lists to the whole-tree reference walk.
+	// refuse-by-default: guards expandGeoDNSSources -- DeferAddressValidationToReferenceWalk defers unknown, broken, and live-source @group, literal syntax/host bits, bare none keys, and all-empty lists to the whole-tree reference walk.
 	if policy.DeferAddressValidationToReferenceWalk(geodnsSourceList, keys, lookup, true) {
 		return nil
 	}

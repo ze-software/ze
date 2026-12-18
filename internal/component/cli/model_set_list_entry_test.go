@@ -127,8 +127,8 @@ func TestSetSingleKeyListEntryCreatesEntry(t *testing.T) {
 // with the expected fix line and creates nothing.
 //
 // VALIDATES: `set ospf redistribute bogus` (at root and inside `edit ospf`) and
-// `set policy statement sample rule r1 when prefix not-a-cidr` return typed
-// key refusals whose fix lines replace the bad key and leave the candidate untouched.
+// `set bgp aggregate not-a-cidr` return typed key refusals whose fix lines
+// replace the bad key and leave the candidate untouched.
 // PREVENTS: creating entries with invalid keys or returning raw `set failed` errors
 // without framed corrections.
 func TestSetSingleKeyListEntryRefusesInvalidKey(t *testing.T) {
@@ -153,10 +153,10 @@ func TestSetSingleKeyListEntryRefusesInvalidKey(t *testing.T) {
 			fix:     "set redistribute " + ospfSources,
 		},
 		{
-			name:   "policy prefix union at root",
-			line:   "set policy statement sample rule r1 when prefix not-a-cidr",
-			prefix: `policy statement sample rule r1 when prefix not-a-cidr: "not-a-cidr" is not an accepted value`,
-			fix:    "set policy statement sample rule r1 when prefix <prefix-ipv4|prefix-ipv6>",
+			name:   "aggregate prefix union at root",
+			line:   "set bgp aggregate not-a-cidr",
+			prefix: `bgp aggregate not-a-cidr: "not-a-cidr" is not an accepted value`,
+			fix:    "set bgp aggregate <prefix-ipv4|prefix-ipv6>",
 		},
 	}
 
@@ -178,6 +178,45 @@ func TestSetSingleKeyListEntryRefusesInvalidKey(t *testing.T) {
 			assert.Equal(t, "fix: "+tc.fix, lastLine(err.Error()))
 			assert.NotContains(t, err.Error(), "set failed")
 			assert.Equal(t, before, out.editor.WorkingContent(), "refused key must not mutate candidate")
+		})
+	}
+}
+
+// TestCommitRefusesInvalidAddressMemberKey verifies that a malformed key of a
+// list keyed by `policy:address-member` is refused by the commit. The type
+// admits any member token at entry, because `@group` members are tokens, so
+// the reference walk is what judges the spelling.
+//
+// VALIDATES: `set policy statement sample rule r1 when prefix not-a-cidr` is
+// kept in the candidate, `commit now` is blocked naming the member and the
+// delete that fixes it, and the stored configuration does not change, in file
+// mode and in session mode.
+// PREVENTS: a policy match key that is no address reaching the running config
+// because entry no longer refuses it.
+func TestCommitRefusesInvalidAddressMemberKey(t *testing.T) {
+	for _, user := range []string{"", "alice"} {
+		mode := "file"
+		if user != "" {
+			mode = "session"
+		}
+		t.Run(mode, func(t *testing.T) {
+			m, store, configPath := newCommitGrammarModel(t, user)
+			before, err := store.ReadFile(configPath)
+			require.NoError(t, err)
+
+			_, err = m.dispatchCommand("set policy statement sample rule r1 when prefix not-a-cidr")
+			require.NoError(t, err)
+			assert.Contains(t, m.editor.WorkingContent(), "not-a-cidr")
+
+			res, err := m.dispatchCommand("commit now")
+			require.NoError(t, err)
+			assert.Contains(t, res.statusMessage, "commit blocked")
+			assert.Contains(t, res.output, `when prefix member "not-a-cidr" is not an IPv4 or IPv6 address or prefix`)
+			assert.Contains(t, res.output, "fix: delete policy statement sample rule r1 when prefix not-a-cidr")
+
+			after, err := store.ReadFile(configPath)
+			require.NoError(t, err)
+			assert.Equal(t, string(before), string(after), "a blocked commit must not change the stored config")
 		})
 	}
 }

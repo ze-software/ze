@@ -200,8 +200,10 @@ func nativeBlockedSuite(t *testing.T, executable, root, mode string) {
 	if err != nil {
 		t.Fatalf("reported stacks do not survive cleanup: %v", err)
 	}
-	if !strings.Contains(string(data), "cli.readFile") {
-		t.Fatalf("diagnostic omitted blocked execution:\n%s", data)
+	for _, frame := range blockedLoadFrames {
+		if !strings.Contains(string(data), frame) {
+			t.Fatalf("diagnostic omitted blocked execution %s:\n%s", frame, data)
+		}
 	}
 	if !strings.Contains(string(data), "testing.runTestCaseInContext") {
 		t.Fatalf("diagnostic omitted editor execution:\n%s", data)

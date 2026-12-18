@@ -133,9 +133,10 @@ func runOfflineCapture(t *testing.T, input string) (code int, served bool, stdou
 // bare `show host` skips heavy probes, each branch pipe (`| cpu`..`| platform`,
 // `| get`) runs only its detector, `| nics | where` composes with generic row
 // operators, `| recursive` collects all 9 sections, a word naming no view
-// exits 1 with the dispatcher's refusal and fix (the declared pipe form for
-// the retired `all` and `nic`, the bare command for any other), a lone view word (`cpu`, `platform`) runs as its
-// pipe form (AC-9, Choice B), and `show host trend` is never shadowed.
+// exits 1 with the dispatcher's refusal, which names the word and fixes the line
+// with the command's first view (the retired `all` and `nic` included), a lone
+// view word (`cpu`, `platform`) runs as its pipe form (AC-9, Choice B), and
+// `show host trend` is never shadowed.
 // PREVENTS: online/offline divergence on `show host` or silent positional args.
 func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 	t.Run("bare show host is lazy and emits offline note", func(t *testing.T) {
@@ -199,25 +200,35 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 		assert.Contains(t, doc, "thermal")
 	})
 
-	t.Run("retired positional args exit 1 with pipe fix", func(t *testing.T) {
+	t.Run("a word naming no view exits 1 with the views and a pipe fix", func(t *testing.T) {
 		spy := newSpyOfflineDetector()
 		t.Cleanup(setOfflineDetectorForTest(spy))
 
 		for _, tc := range []struct {
-			input   string
-			wantFix string
+			input       string
+			wantProblem string
+			wantFix     string
 		}{
-			{"show host all", "show host | recursive"},
-			{"show host nic", "show host | nics"},
 			// show host declares no default selector, so the fix of a word
-			// that is none of its views is the command with its first view.
-			{"show host bogus", "show host | cpu"},
+			// that is none of its views is the command with its first view. The
+			// retired all and nic get the same refusal as any other word: no
+			// former spelling is recognized.
+			{"show host all", `"show host all" holds the word all, which show host does not take`, "show host | cpu"},
+			{"show host nic", `"show host nic" holds the word nic, which show host does not take`, "show host | cpu"},
+			{"show host bogus", `"show host bogus" holds the word bogus, which show host does not take`, "show host | cpu"},
 		} {
 			code, served, stdout, stderr := runOfflineCapture(t, tc.input)
 			require.True(t, served, "%s must be served by offline fallback", tc.input)
 			assert.Equal(t, 1, code, "%s must exit 1", tc.input)
 			assert.Empty(t, stdout)
-			assert.Contains(t, stderr, tc.wantFix)
+			assert.Contains(t, stderr, tc.wantProblem)
+			// The refusal lists the views, so the operator who typed a former
+			// spelling reads the view that answers it.
+			_, views, listed := strings.Cut(stderr, "its views, typed after a pipe, are ")
+			assert.True(t, listed, "%s must list the views, got %q", tc.input, stderr)
+			for _, view := range []string{"cpu", "nics", "recursive"} {
+				assert.Contains(t, views, view, "%s must name the view %s", tc.input, view)
+			}
 			// The fix is the last line of the refusal, so the bare command
 			// is told apart from a pipe form that starts with it.
 			assert.True(t, strings.HasSuffix(strings.TrimRight(stderr, "\n"), "fix: "+tc.wantFix),
