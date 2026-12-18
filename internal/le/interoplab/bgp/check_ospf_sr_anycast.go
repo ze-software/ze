@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
-	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 )
 
 const (
@@ -38,7 +37,7 @@ const (
 	// (spf.Computer.TriggerArea, bumpDelayLocked doubles the hold up to that ceiling,
 	// and a run already under way leaves the LSA to the next one). The scenario's ze.conf
 	// sets no SPF timer, so the engine runs the config default ospf.DefaultSPFMaxHoldMS,
-	// which config.go derives from the computer's own default read here. The entry then still
+	// which config.go derives from the computer's own default, copied below. The entry then still
 	// crosses the mpls-fib bus to fib-kernel before netlink writes it. The other two
 	// ceilings cover that run, the bus and the kernel write on a loaded lab host. A single
 	// read cannot work: the read that follows assertion 2 can see the pop Ze installed
@@ -46,7 +45,11 @@ const (
 	// advertiser, and a Ze that ignores a non-originating next hop's flags pops then too.
 	// No `show` command exposes a fact that advances once the SR install consumed the
 	// current LSDB, so the hold is bounded by time, not by state.
-	ospfSRAnycastSettle = 3 * ospfspf.DefaultSPFMaxHold
+	ospfSRAnycastSettle = 3 * ospfSPFMaxHold
+	// ospfSPFMaxHold copies spf.DefaultSPFMaxHold (internal/plugins/ospf/spf). That
+	// package is built under ze_ospf, so this always-built checker cannot import it.
+	// TestOSPFSPFMaxHoldMatchesTheEngine compares the two.
+	ospfSPFMaxHold = 5 * time.Second
 	// ospfSRAnycastDatabase is the Ze command assertion 2 reads, and the hold re-reads.
 	ospfSRAnycastDatabase = "show ospf database | limit type opaque-area"
 )

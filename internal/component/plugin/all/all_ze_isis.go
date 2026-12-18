@@ -10,6 +10,7 @@ package all
 
 import (
 	_ "github.com/ze-software/ze/internal/plugins/isis"
+	_ "github.com/ze-software/ze/internal/plugins/isis/spf"
 	_ "github.com/ze-software/ze/internal/plugins/isis/transport"
 	_ "github.com/ze-software/ze/internal/plugins/isis/yang"
 )
