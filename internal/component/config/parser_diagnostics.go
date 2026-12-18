@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -132,6 +133,65 @@ func containerValueFix(node *ContainerNode, name string) string {
 // names the container's fields as the line to write instead.
 func (p *Parser) containerGivenValue(tok token, name string, node *ContainerNode) error {
 	return &syntaxRefusal{cause: p.errorf(tok, "expected '{' after %s, got %s\n  write: %s", name, tok.kind, containerValueFix(node, name))}
+}
+
+// listFixMembersMax bounds the members a list fix writes out. A longer list is
+// shown by its first members and the count of the others.
+const listFixMembersMax = 8
+
+// unclosedList refuses the bracket list of name at stop, a token that is neither
+// a member nor the list's `]`. A list written over several lines ends here: the
+// tokenizer ends a statement at the end of a line whose last token is a value.
+// The fix is the statement on one line, with the members of the lines below.
+// This refusal ends the parse, so no one else reads the tokens it takes.
+func (p *Parser) unclosedList(stop token, name string, items []string) error {
+	members := p.membersToClose(items)
+	var end, problem, why, fix textbuf.Buffer
+	end.Quoted(stop.value)
+	if stop.kind == tokenSemicolon {
+		end.Reset().Str("the end of the statement")
+	}
+	if stop.kind == tokenEOF {
+		end.Reset().Str("the end of the file")
+	}
+	problem.Str(name).Str(`: the list has no "]" before `).Str(end.String())
+	why.Str(`Ze ends a statement at ";" and at the end of a line that ends with a value, so the members of a list and its "]" are on one line`)
+
+	if p.parsingInactiveStatement() {
+		fix.Str(InactiveLeafName).Str(": ")
+	}
+	fix.Str(name).Str(" [ ")
+	for _, member := range members[:min(len(members), listFixMembersMax)] {
+		fix.Str(QuoteIfNeeded(member)).Byte(' ')
+	}
+	if len(members) == 0 {
+		fix.Str("<member> ")
+	}
+	if len(members) > listFixMembersMax {
+		fix.Str("<the other ").Int(int64(len(members) - listFixMembersMax)).Str(" members> ")
+	}
+	fix.Str("];")
+	return newLineError(stop.line, opererr.New(problem.String(), why.String(), fix.String()))
+}
+
+// membersToClose returns items and the values that follow them up to the `]` of
+// the list, whatever statement ends lie between. It returns items alone when
+// something else comes first, because the list then has no `]` of its own.
+func (p *Parser) membersToClose(items []string) []string {
+	members := slices.Clone(items)
+	for { // Each pass takes one token, and the end of the file ends the loop.
+		tok := p.tok.next()
+		if tok.kind == tokenRBracket {
+			return members
+		}
+		if tok.kind == tokenSemicolon {
+			continue
+		}
+		if tok.kind != tokenWord && tok.kind != tokenString {
+			return items
+		}
+		members = append(members, tok.value)
+	}
 }
 
 // setSyntaxRefusal adds the same schema corrections to set and set-meta errors.

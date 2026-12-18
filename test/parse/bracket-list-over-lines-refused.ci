@@ -1,0 +1,63 @@
+# Test: bracket-list-over-lines-refused
+#
+# QUESTION: what does `ze config validate` tell an operator who writes a bracket
+# list with one member to a line? The unit test drives the parser over a test
+# schema; this drives a shipped leaf-list through the command the operator runs.
+#
+# Leaf: bgp peer <name> bus send to, a plain leaf-list
+#   (internal/component/plugin/yang/ze-plugin-conf.yang).
+# Producer: Parser.unclosedList (internal/component/config/parser_diagnostics.go).
+#
+# VALIDATES: the refusal names the line the list stops on, says why, and prints
+#   the whole list on one line; the same config with that line is valid.
+# PREVENTS: "expected item or ']' in to, got SEMICOLON", which names no line to
+#   write.
+
+stdin=overlines:refused=config-parse:terminator=EOF_OVERLINES
+bgp {
+	router-id 192.0.2.254;
+	session { asn { local 65000; } }
+	peer edge1 {
+		connection { remote { ip 192.0.2.1; } local { ip auto; } }
+		session { asn { remote 65001; } }
+		bus {
+			send {
+				to [
+					/bus/endpoint/bgp-rib
+					/bus/endpoint/bgp-rs
+				];
+			}
+		}
+	}
+}
+bus { endpoint bgp-rs { internal bgp-rs; } }
+EOF_OVERLINES
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=overlines
+expect=exit:code=1
+expect=stdout:contains=line 10: to: the list has no "]" before the end of the statement
+expect=stdout:contains=so the members of a list and its "]" are on one line
+expect=stdout:contains=fix: to [ /bus/endpoint/bgp-rib /bus/endpoint/bgp-rs ];
+reject=stdout:contains=SEMICOLON
+
+# Positive control: the printed line in place of the list.
+stdin=oneline:terminator=EOF_ONELINE
+bgp {
+	router-id 192.0.2.254;
+	session { asn { local 65000; } }
+	peer edge1 {
+		connection { remote { ip 192.0.2.1; } local { ip auto; } }
+		session { asn { remote 65001; } }
+		bus {
+			send {
+				to [ /bus/endpoint/bgp-rib /bus/endpoint/bgp-rs ];
+			}
+		}
+	}
+}
+bus { endpoint bgp-rs { internal bgp-rs; } }
+EOF_ONELINE
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=oneline
+expect=exit:code=0
+expect=stdout:contains=configuration valid

@@ -350,7 +350,12 @@ func (p *Parser) parsingInactiveStatement() bool {
 // semantics: the items replace the leaf content and the leaf itself is
 // marked inactive.
 func (p *Parser) parseInactiveValueOrArray(tree *Tree, name string, node *ValueOrArrayNode, line int) (member string, err error) {
+	// The name is not on p.path here, so the statement sits at len(p.path). Its
+	// depth says that it carries the prefix (parsingInactiveStatement).
+	outer := p.inactiveDepth
+	p.inactiveDepth = len(p.path)
 	items, bracket, tok, err := p.collectValueOrArrayItems(name)
+	p.inactiveDepth = outer
 	if err != nil {
 		return "", err
 	}

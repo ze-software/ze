@@ -491,7 +491,7 @@ func (p *Parser) parseBracketLeafList(tree *Tree, name string, node *BracketLeaf
 			break
 		}
 		if tok.kind != tokenWord && tok.kind != tokenString {
-			return p.errorf(tok, "expected item or ']' in array %s, got %s", name, tok.kind)
+			return p.unclosedList(tok, name, items)
 		}
 
 		items = append(items, tok.value)
@@ -575,7 +575,7 @@ func (p *Parser) collectValueOrArrayItems(name string) (items []string, bracket 
 				break
 			}
 			if tok.kind != tokenWord && tok.kind != tokenString {
-				return nil, bracket, tok, p.errorf(tok, "expected item or ']' in %s, got %s", name, tok.kind)
+				return nil, bracket, tok, p.unclosedList(tok, name, items)
 			}
 
 			items = append(items, tok.value)

@@ -176,6 +176,22 @@ as-path [ 65001 65002 65003 ];                 # bracket list
 
 Both forms are equivalent for a single item: `community 65001:100;` and `community [ 65001:100 ];` produce the same result.
 
+The members of a list and its `]` are on one line, because a statement ends at
+the end of a line that ends with a value. A list that goes on to the next line
+is refused, and the fix is the whole list on one line:
+
+```text
+line 2: community: the list has no "]" before the end of the statement
+Ze ends a statement at ";" and at the end of a line that ends with a value, so the members of a list and its "]" are on one line
+fix: community [ 65001:100 65001:200 ];
+```
+
+The fix writes out at most eight members and counts the others. A long list can
+also be repeated statements, `community 65001:100;` then `community 65001:200;`,
+which add up.
+<!-- source: internal/component/config/parser_diagnostics.go -- unclosedList, membersToClose -->
+<!-- test: internal/component/config/parser_diagnostics_test.go TestUnclosedListSaysWhatToWrite -->
+
 A container written as two blocks merges into one, and a leaf-list both
 blocks set keeps the members of both, as repeated statements in one block do
 (RFC 7950 Section 7.7). A set keeps one copy of each member. An ordered
