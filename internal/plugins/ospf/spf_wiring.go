@@ -27,11 +27,7 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 	// OSPFv2: the neighbor table resolves the next hop across an unnumbered
 	// point-to-point link, whose Router-LSA Link Data is an ifIndex, and across a
 	// numbered link whose far end the Router-LSAs do not name.
-	var adj ospfspf.LinkAdjacency
-	if e.neighbors != nil {
-		adj = e.neighbors
-	}
-	strategy := ospfspf.NewV4Strategy(adj)
+	strategy := ospfspf.NewV4Strategy(engineAdjacency{eng: e})
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
 		// OSPFv3 family: decode the address-free v6 topology LSAs + the v6 prefix model
 		// (Intra-Area-Prefix LSAs) and resolve next-hops from the adjacency table,
@@ -185,8 +181,30 @@ func spfRanges(in []rangeConfig) []ospfspf.AreaRange {
 	return out
 }
 
+// engineAdjacency is the OSPFv2 LinkAdjacency. It reads the engine's neighbor table at each
+// lookup, because setMetrics replaces that table after newEngine built the SPF computer.
+type engineAdjacency struct {
+	eng *engine
+}
+
+func (a engineAdjacency) NextHopOnLink(area types.AreaID, root types.RouterID, localID uint32, id types.RouterID) (netip.Addr, string, bool) {
+	if a.eng.neighbors == nil {
+		return netip.Addr{}, "", false
+	}
+	return a.eng.neighbors.NextHopOnLink(area, root, localID, id)
+}
+
+func (a engineAdjacency) NextHopFromAddress(area types.AreaID, root types.RouterID, local [4]byte, id types.RouterID) (netip.Addr, string, bool) {
+	if a.eng.neighbors == nil {
+		return netip.Addr{}, "", false
+	}
+	return a.eng.neighbors.NextHopFromAddress(area, root, local, id)
+}
+
 type ospfNextHopResolver engine
 
+// ResolveInterface names the interface of the Full neighbor at addr, or of the one Ze helps
+// restart there: its routes stay although it is not Full (RFC 3623 Section 3).
 func (r *ospfNextHopResolver) ResolveInterface(addr netip.Addr) (string, bool) {
 	if !addr.Is4() {
 		return "", false
@@ -200,6 +218,11 @@ func (r *ospfNextHopResolver) ResolveInterface(addr netip.Addr) (string, bool) {
 	for i := range rows {
 		if rows[i].Address == want && rows[i].State == neighborStateFull && !strings.HasPrefix(rows[i].Interface, virtualLinkNamePrefix) {
 			return rows[i].Interface, true
+		}
+	}
+	for _, name := range e.gr.helpedInterfaces(addr) {
+		if e.neighbors.HasInterface(name) {
+			return name, true
 		}
 	}
 	return "", false

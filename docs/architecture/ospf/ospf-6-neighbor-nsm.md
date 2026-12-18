@@ -43,6 +43,13 @@ drain, adjacency events and snapshots.
 
 - The LSDB owner calls `SetLSDB` with lookup, install and summary access before
   LS Request synchronization can request real LSAs.
+- The lookup given to `SetHelped` answers for the neighbors Ze helps restart
+  ([ospf-ext-9-graceful-restart.md](ospf-ext-9-graceful-restart.md)). It runs under
+  the table's lock, so it MUST NOT call the table. `setMetrics` replaces the table, so
+  it installs the lookup again, and a consumer built before that call MUST read the
+  engine's table at each use instead of keeping a pointer to it.
+  <!-- source: internal/plugins/ospf/neighbor/table.go -- SetHelped, HelpedLookup -->
+  <!-- source: internal/plugins/ospf/spf_wiring.go -- engineAdjacency -->
 - A packet-handler test feeds encoded packets through the dispatcher. A test
   that calls `HandleDBDesc` directly proves no registration, checksum, decode,
   area or ifindex lookup.

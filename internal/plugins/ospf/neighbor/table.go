@@ -47,8 +47,22 @@ type Table struct {
 	sender    Sender
 	encoder   Encoder
 	lsdb      LSDB
+	helped    HelpedLookup
 	now       func() time.Time
 }
+
+// HelpedNeighbor is what this router knew of a neighbor when it began to help it through a
+// graceful restart (RFC 3623 Section 3): the address it is reached at and, for OSPFv3, its
+// Interface ID, which the neighbor keeps across the restart (RFC 5187 Section 3.2).
+type HelpedNeighbor struct {
+	Address     netip.Addr
+	InterfaceID uint32
+}
+
+// HelpedLookup returns the neighbor this router helps on an interface, and false when it
+// helps none there with that Router ID. The table calls it while it holds its own lock, so
+// the function MUST NOT call the table, nor wait for a lock a caller of the table holds.
+type HelpedLookup func(interfaceName string, id types.RouterID) (HelpedNeighbor, bool)
 
 func NewTable(m Metrics) *Table {
 	if m.Neighbors == nil || m.AdjacenciesFull == nil || m.NSMEvents == nil {
@@ -92,10 +106,27 @@ func (t *Table) SetLSDB(db LSDB) {
 	t.mu.Unlock()
 }
 
+// SetHelped installs the lookup of the neighbors this router helps restart. Without one,
+// only a Full adjacency has a next hop.
+func (t *Table) SetHelped(fn HelpedLookup) {
+	t.mu.Lock()
+	t.helped = fn
+	t.mu.Unlock()
+}
+
 func (t *Table) ConfigureInterface(cfg InterfaceConfig) {
 	t.mu.Lock()
 	t.cfg[cfg.Name] = cfg
 	t.mu.Unlock()
+}
+
+// HasInterface reports whether interfaceName is configured: ConfigureInterface named it and
+// DeleteInterface has not removed it since.
+func (t *Table) HasInterface(interfaceName string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	_, ok := t.cfg[interfaceName]
+	return ok
 }
 
 func (t *Table) DeleteInterface(name string) {
@@ -391,7 +422,33 @@ func (t *Table) Lookup(interfaceName string, id types.RouterID) (Snapshot, bool)
 	return snapshotOf(n, t.now()), true
 }
 
-// NextHopOnLink resolves a Full adjacency on the advertised local OSPFv3
+// nextHopLocked returns the address of neighbor id on interfaceName: that of the Full
+// adjacency, else the one recorded when this router began to help id restart. The restarted
+// neighbor leaves Full with its first Hello, while this router's Router-LSA still lists the
+// link, so SPF computes paths over it and needs their next hop.
+//
+// RFC 3623 Section 3: "This means that Y's LSAs continue to list an adjacency to X over
+// network segment S, regardless of the adjacency's current synchronization state."
+func (t *Table) nextHopLocked(interfaceName string, id types.RouterID) (netip.Addr, bool) {
+	n := t.neighbors[tableKey{iface: interfaceName, router: id}]
+	if n != nil && n.State == stateFull && n.Address.IsValid() {
+		return n.Address, true
+	}
+	h, ok := t.helpedLocked(interfaceName, id)
+	if !ok {
+		return netip.Addr{}, false
+	}
+	return h.Address, h.Address.IsValid()
+}
+
+func (t *Table) helpedLocked(interfaceName string, id types.RouterID) (HelpedNeighbor, bool) {
+	if t.helped == nil {
+		return HelpedNeighbor{}, false
+	}
+	return t.helped(interfaceName, id)
+}
+
+// NextHopOnLink resolves the adjacency (nextHopLocked) on the advertised local OSPFv3
 // interface. Link-local addresses and Router IDs can both repeat across links.
 func (t *Table) NextHopOnLink(area types.AreaID, root types.RouterID, localID uint32, id types.RouterID) (netip.Addr, string, bool) {
 	t.mu.RLock()
@@ -400,20 +457,19 @@ func (t *Table) NextHopOnLink(area types.AreaID, root types.RouterID, localID ui
 		if cfg.AreaID != area || cfg.RouterID != root || cfg.InterfaceID != localID {
 			continue
 		}
-		n := t.neighbors[tableKey{iface: name, router: id}]
-		if n != nil && n.State == stateFull && n.Address.IsValid() {
-			return n.Address.WithZone(""), name, true
+		if addr, ok := t.nextHopLocked(name, id); ok {
+			return addr.WithZone(""), name, true
 		}
 	}
 	return netip.Addr{}, "", false
 }
 
-// NextHopFromAddress resolves a Full adjacency on the OSPFv2 interface whose own IPv4
-// address is local, the Link Data of a numbered Router-LSA link (RFC 2328 Section
+// NextHopFromAddress resolves the adjacency (nextHopLocked) on the OSPFv2 interface whose
+// own IPv4 address is local, the Link Data of a numbered Router-LSA link (RFC 2328 Section
 // 12.4.1.1). A virtual link's synthetic interface carries the address of its transit
 // interface and is never the answer. When several interfaces borrow one address and
-// each holds a Full adjacency with id, the lowest interface name answers, so the
-// result is stable; the address alone cannot say which of them was meant.
+// each holds an adjacency with id, the lowest interface name answers, so the result is
+// stable; the address alone cannot say which of them was meant.
 func (t *Table) NextHopFromAddress(area types.AreaID, root types.RouterID, local [4]byte, id types.RouterID) (netip.Addr, string, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -435,9 +491,8 @@ func (t *Table) NextHopFromAddress(area types.AreaID, root types.RouterID, local
 		if iface != "" && iface < name {
 			continue
 		}
-		n := t.neighbors[tableKey{iface: name, router: id}]
-		if n != nil && n.State == stateFull && n.Address.IsValid() {
-			addr, iface = n.Address, name
+		if found, ok := t.nextHopLocked(name, id); ok {
+			addr, iface = found, name
 		}
 	}
 	return addr, iface, iface != ""
@@ -460,11 +515,19 @@ func (t *Table) NeighborAddress(interfaceName string, id types.RouterID) (netip.
 
 // NeighborInterfaceID returns the OSPFv3 Interface ID the neighbor identified by
 // (interfaceName, id) advertised in its Hello, which names its Link-LSA on the link
-// (RFC 5340 Section 4.4.3.8). The second return is false when the neighbor is absent.
+// (RFC 5340 Section 4.4.3.8). While this router helps the neighbor restart and the
+// adjacency is not Full, it is the ID recorded when the help began. The second return is
+// false when the neighbor is neither in the table nor helped.
 func (t *Table) NeighborInterfaceID(interfaceName string, id types.RouterID) (uint32, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	n, ok := t.neighbors[tableKey{iface: interfaceName, router: id}]
+	if ok && n.State == stateFull {
+		return n.InterfaceID, true
+	}
+	if h, helped := t.helpedLocked(interfaceName, id); helped {
+		return h.InterfaceID, true
+	}
 	if !ok {
 		return 0, false
 	}

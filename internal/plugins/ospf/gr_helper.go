@@ -8,9 +8,12 @@ package ospf
 
 import (
 	"net/netip"
+	"slices"
+	"strings"
 	"time"
 
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
+	ospfneighbor "github.com/ze-software/ze/internal/plugins/ospf/neighbor"
 	ospfpacket "github.com/ze-software/ze/internal/plugins/ospf/packet"
 	ospftypes "github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -352,9 +355,13 @@ func helperShouldExitOnChange(strict bool, helperAreaType string, changedType os
 
 // wouldFloodToHelper reports whether a changed LSA of lsType in area would have flooded to X on
 // the helper's segment: an area-scoped LSA floods to X only in X's area; an AS-external floods
-// to X in any non-stub/NSSA area.
+// to X in any non-stub/NSSA area, and never over a virtual link.
 func wouldFloodToHelper(lsType ospftypes.LSType, helperAreaType, iface string, area ospftypes.AreaID, e *engine) bool {
 	if lsType.ASExternal() {
+		// RFC 2328 Section 15: "AS-external-LSAs are NEVER flooded over virtual adjacencies."
+		if strings.HasPrefix(iface, virtualLinkNamePrefix) {
+			return false
+		}
 		return helperAreaType != ospftypes.AreaTypeStub && helperAreaType != ospftypes.AreaTypeNSSA
 	}
 	return sameHelperArea(e, iface, area)
@@ -381,6 +388,49 @@ func (m *grManager) isHelping(iface string, router ospftypes.RouterID) bool {
 	defer m.mu.Unlock()
 	_, ok := m.helping[helperKey{iface: iface, router: router}]
 	return ok
+}
+
+// helpedNeighbor is the neighbor table's HelpedLookup: the address and Interface ID router had
+// on iface when its helper session began, so SPF keeps its next hops through X for as long as
+// Ze's Router-LSA keeps the link to X (RFC 3623 sec 3). It answers only while the session
+// stands. It runs under the table's lock and takes m.mu alone; nothing that holds m.mu calls
+// the table.
+func (m *grManager) helpedNeighbor(iface string, router ospftypes.RouterID) (ospfneighbor.HelpedNeighbor, bool) {
+	if m == nil {
+		return ospfneighbor.HelpedNeighbor{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.helping[helperKey{iface: iface, router: router}]
+	if !ok {
+		return ospfneighbor.HelpedNeighbor{}, false
+	}
+	return ospfneighbor.HelpedNeighbor{Address: s.address, InterfaceID: s.ifaceID}, true
+}
+
+// helpedInterfaces returns the interfaces on which Ze helps the neighbor at addr, in name
+// order. A virtual link's synthetic interface is not one: the kernel has none of that name. A
+// session outlives the configuration of its interface, so the caller MUST check that OSPF
+// still runs on the name it takes. That check cannot be made here, because it asks the
+// neighbor table, which calls helpedNeighbor under its own lock.
+func (m *grManager) helpedInterfaces(addr netip.Addr) []string {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var names []string
+	for key, s := range m.helping {
+		if s.address != addr {
+			continue
+		}
+		if strings.HasPrefix(key.iface, virtualLinkNamePrefix) {
+			continue
+		}
+		names = append(names, key.iface)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // helpingNeighbors returns forced-Full NeighborInfo for every helper session on iface, so

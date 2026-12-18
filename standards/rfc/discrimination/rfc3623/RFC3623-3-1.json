@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC3623-3-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc3623_helper_virtual_link_test.go::TestRFC3623BitVNeedsTheHelp",
+    "unit-sha": "d02b9735700c4979",
+    "claim-sha": "d7b9dfc999debba1",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::fullVirtualTransitAreas",
+    "producer-sha": "32d60ff88de8480e",
+    "break": "line 207: \"!virtualLinkFull(ifaces[idx])\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC3623-3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3623_helper_virtual_link_test.go::TestRFC3623HelperKeepsBitVOverAVirtualLink",
+    "unit-sha": "5597d7756401e7df",
+    "claim-sha": "bf90255e5534150b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/virtual_link.go::virtualNeighbors",
+    "producer-sha": "1d43fbc6b5111555",
+    "break": "line 487: \"e.gr.mergeHelpingNeighbors(name, out)\" -\u003e \"out\""
+  }
+]

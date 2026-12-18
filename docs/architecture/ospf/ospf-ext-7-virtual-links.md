@@ -9,8 +9,10 @@ they are unicast with a TTL or hop limit above 1.
 
 - **The V-bit goes in the TRANSIT area's Router-LSA** (RFC 2328 Appendix A.4.2
   and Section 16.3 transit capability). The Type-4 virtual-link RECORD goes in
-  the BACKBONE Router-LSA.
-  <!-- source: internal/plugins/ospf/virtual_link.go -- virtualLinkRuntime, configureVirtualLinks -->
+  the BACKBONE Router-LSA. Both appear when the virtual adjacency is Full, and both stay
+  while Ze helps the neighbor through a graceful restart
+  ([ospf-ext-9-graceful-restart.md](ospf-ext-9-graceful-restart.md)).
+  <!-- source: internal/plugins/ospf/virtual_link.go -- virtualLinkRuntime, configureVirtualLinks, virtualNeighbors -->
 - **A resolved virtual link creates a synthetic virtual interface** with
   point-to-point state, area 0 and MTU-ignore. Its network type remains
   `virtual` through Hello delivery and neighbor configuration, so Database

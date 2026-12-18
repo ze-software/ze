@@ -134,14 +134,38 @@ the adjacency at Full for the grace period.
   matched the same way. Every other segment, and every OSPFv3 Grace-LSA, names
   X by the Advertising Router (RFC 3623 section 3.1; FRR and BIRD do the same).
   <!-- source: internal/plugins/ospf/gr_helper.go -- graceOnReceive, graceRestarterV4 -->
+- **While Ze helps X, SPF keeps the next hops through X.** Ze's Router-LSA keeps the
+  link to X whatever the state of the adjacency (RFC 3623 section 3), so SPF still
+  computes paths over it. X leaves Full with its first Hello after the restart,
+  because that Hello does not list Ze, and it can go Down before the grace period
+  ends. The helper session holds the address and the OSPFv3 Interface ID that X had
+  when the help began, and the next-hop lookup answers from them while X is not Full.
+  This covers OSPFv3 links, OSPFv2 unnumbered links and parallel OSPFv2 links whose
+  far end the Router-LSAs do not name. It also keeps the outgoing interface of a
+  numbered link, unless that interface has left the configuration since. A Full
+  adjacency answers for itself. The answer ends with the session, and the helper exit
+  runs SPF again.
+  <!-- source: internal/plugins/ospf/gr_helper.go -- helpedNeighbor, helpedInterfaces, endHelper -->
+  <!-- source: internal/plugins/ospf/neighbor/table.go -- nextHopLocked, NeighborInterfaceID -->
+  <!-- test: internal/plugins/ospf/gr_helper_nexthop_test.go TestHelpedNeighborKeepsItsRoutes -->
+  <!-- test: internal/plugins/ospf/gr_helper_nexthop_test.go TestHelpedParallelLinkKeepsItsOwnAddress -->
+  <!-- test: internal/plugins/ospf/gr_helper_nexthop_test.go TestHelpedInterfaceNoLongerConfiguredIsNotNamed -->
+- **Help over a virtual link keeps the link and bit V.** The backbone Router-LSA keeps
+  the virtual link to X, and the Router-LSA of the transit area keeps bit V, whatever the
+  state of the adjacency (RFC 3623 section 3). Ze builds both from the neighbor list of
+  the virtual link's synthetic interface, and adds the neighbors it helps to that list,
+  as it does for a real interface.
+  <!-- source: internal/plugins/ospf/virtual_link.go -- virtualNeighbors -->
+  <!-- test: internal/plugins/ospf/rfc3623_helper_virtual_link_test.go TestRFC3623HelperKeepsBitVOverAVirtualLink -->
 - **Strict LSA checking ends the help only on a change of topology contents.** The
   LSA must be of LS type 1 to 5 or 7, or an OSPFv3 LSA of area or AS scope, and
   its contents must differ from the copy it replaces. A periodic refresh does not
   count (RFC 3623 section 3.2). A link-scope LSA does not count either: the
   restarting router sends one Grace-LSA on each interface, and with two links to
-  Ze the second one would end the help on the first. Only a received LSA is
-  judged. A change Ze originates itself, after the loss of another neighbour for
-  example, does not end the help.
+  Ze the second one would end the help on the first. On a virtual link a changed
+  AS-external-LSA does not end the help, because no virtual link carries one (RFC 2328
+  section 15). Only a received LSA is judged. A change Ze originates itself, after the
+  loss of another neighbour for example, does not end the help.
   <!-- source: internal/plugins/ospf/gr_helper.go -- helperShouldExitOnChange -->
   <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- contentChanged -->
   <!-- test: internal/plugins/ospf/gr_helper_two_links_test.go TestGraceLSAOnASecondLinkKeepsTheFirstHelped -->

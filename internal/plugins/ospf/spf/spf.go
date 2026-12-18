@@ -141,9 +141,11 @@ type NextHopSource interface {
 	TransitNextHop(g *Graph, router, root types.RouterID, link packet.RouterLink) (NextHop, bool)
 }
 
-// LinkAdjacency resolves the Full adjacency with router id on the local interface
-// whose Interface ID (the ifIndex for OSPFv2) is localID: its Hello source address
-// and the interface name. The neighbor table implements it.
+// LinkAdjacency resolves the adjacency with router id on the local interface whose
+// Interface ID (the ifIndex for OSPFv2) is localID: its Hello source address and the
+// interface name. The adjacency is Full, or this router helps id through a graceful
+// restart and answers from what it knew before (RFC 3623 Section 3). The neighbor
+// table implements it.
 //
 // NextHopFromAddress is the same answer for an OSPFv2 interface named by its own
 // IPv4 address, the Link Data of a numbered link.
@@ -205,14 +207,12 @@ func listedNextHop(neighbor types.RouterID, end packet.RouterLink) (NextHop, boo
 //
 // RFC 2328 Section 16.1.1: "The outgoing interface in this case is simply the OSPF
 // interface connecting to the destination network/router." The root link carries
-// that interface's address, so the Full adjacency there names the neighbor's end.
+// that interface's address, so the adjacency there names the neighbor's end.
 //
 // Two cases have no such answer, and take the first address the neighbor lists
 // (NextHop.Borrowed), which reaches it:
-//   - No Full adjacency on that interface. This router's Router-LSA still lists the
-//     link while it helps the neighbor restart. RFC 3623 Section 3: "This means that
-//     Y's LSAs continue to list an adjacency to X over network segment S, regardless
-//     of the adjacency's current synchronization state."
+//   - No adjacency answers on that interface. It has just left Full, and this router's
+//     Router-LSA lists the link until it is originated again.
 //   - The neighbor lists every end by address and the adjacency's is not among them.
 //     It took its end down, and the adjacency stands only until its dead timer.
 //
@@ -335,8 +335,9 @@ func linkSubnet(r *RouterVertex, link packet.RouterLink) (netip.Prefix, bool) {
 //
 // The root's own unnumbered link carries its ifIndex (RFC 2328 Section 12.4.1.1),
 // so the outgoing interface is the one with that ifIndex. Ze still names the
-// address the Full neighbor sends its Hellos from (its donor address) as the
-// gateway, installed on-link: a gateway-less route on an Ethernet device would
+// address the Full neighbor sends its Hellos from (its donor address), or the one
+// recorded while this router helps it restart (RFC 3623 Section 3), as the gateway,
+// installed on-link: a gateway-less route on an Ethernet device would
 // need proxy-ARP on the neighbor, and the on-link gateway is the form FRR installs.
 func (n v4NextHop) unnumberedNextHop(g *Graph, neighbor, root types.RouterID, link packet.RouterLink) (NextHop, bool) {
 	if n.adj == nil {

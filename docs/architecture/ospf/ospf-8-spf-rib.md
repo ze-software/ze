@@ -20,7 +20,8 @@
   <!-- source: internal/plugins/ospf/spf/route.go -- BuildRoutes -->
 - **OSPFv3 resolves a first hop by adjacency, not address.** The native graph
   preserves each root link's local Interface ID. `NextHopSource` returns the
-  address, physical interface and Router ID of the Full neighbor on that link.
+  address, physical interface and Router ID of the neighbor on that link, which is
+  Full or which Ze helps restart.
   Parallel links to one router remain distinct; broadcast and LFA resolution use
   the same scoped source. An address-only resolver is used only for OSPFv2.
   <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6RouterLinks, v6NextHop -->
@@ -43,9 +44,11 @@
      and the adjacency's address is not among them (it dropped its end): the
      first address the neighbor lists. The route stays. It reaches the neighbor
      while the link that address belongs to is up, which can be another link than
-     the one the route was computed over. This happens while Ze helps the neighbor through a graceful
-     restart: Ze's own Router-LSA keeps the link although the adjacency is no
-     longer Full (RFC 3623 Section 3).
+     the one the route was computed over. This happens just after an adjacency left
+     Full, until Ze originates its Router-LSA again.
+
+  A neighbor that Ze helps through a graceful restart answers step 3 although it is
+  not Full ([ospf-ext-9-graceful-restart.md](ospf-ext-9-graceful-restart.md)).
 
   The address of step 4 can belong to another link, so fast reroute claims
   nothing from it: it is never an LFA or TI-LFA alternate, and another link to the same

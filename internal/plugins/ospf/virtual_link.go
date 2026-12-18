@@ -408,7 +408,8 @@ func (e *engine) virtualLocalAddrLocked(rt *virtualLinkRuntime) netip.Addr {
 // point-to-point interface for origination (RFC 2328 sec 15: a virtual link belongs to the
 // backbone). Its neighbor list reflects the synthetic interface's adjacency in the neighbor
 // table, so origination emits the Type-4 / RouterLinkTypeVirtual record only once the
-// adjacency is Full. A Down (unreachable) link contributes nothing.
+// adjacency is Full, or while Ze helps the neighbor restart. A Down (unreachable) link
+// contributes nothing.
 func (e *engine) virtualLinkTopology() []ospflsdb.InterfaceInfo {
 	// The runtime map is guarded by e.mu, but the *virtualLinkRuntime objects it holds are
 	// mutated in place under e.mu by onVirtualLinksResolved (cost, localAddr, cfg on
@@ -467,7 +468,8 @@ func (e *engine) virtualLinkTopology() []ospflsdb.InterfaceInfo {
 }
 
 // virtualNeighbors reads the synthetic interface's neighbor adjacency from the neighbor
-// table, so origination sees the neighbor Full only when the routed adjacency has formed.
+// table, so origination sees the neighbor Full only when the routed adjacency has formed. A
+// neighbor Ze helps through a graceful restart stays Full here whatever its adjacency does.
 // It takes the (immutable) synthetic interface name rather than a *virtualLinkRuntime so no
 // runtime pointer escapes e.mu: virtualLinkTopology calls it lock-free from a value snapshot.
 func (e *engine) virtualNeighbors(name string) []ospflsdb.NeighborInfo {
@@ -479,7 +481,10 @@ func (e *engine) virtualNeighbors(name string) []ospflsdb.NeighborInfo {
 	for _, n := range flood {
 		out = append(out, ospflsdb.NeighborInfo{RouterID: n.RouterID, Address: n.Address, State: n.State, InterfaceID: n.InterfaceID})
 	}
-	return out
+	// RFC 3623 Section 3: "When helping over a virtual link, the helper must also continue to
+	// set bit V in its router-LSA for the virtual link's transit area (Section 12.4.1 of [1])."
+	// Both the backbone link and bit V are derived from this list.
+	return e.gr.mergeHelpingNeighbors(name, out)
 }
 
 // registerVirtualLinkMetrics registers the virtual-link metric series (spec-ospf-ext-7). The

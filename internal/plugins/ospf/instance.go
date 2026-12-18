@@ -328,6 +328,7 @@ func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
 	e.extPrefixLSAsGauge = newGaugeVecTracker()
 	e.wireOpaqueDelivery()
 	e.neighbors.SetLSDB(db)
+	e.neighbors.SetHelped(e.gr.helpedNeighbor)
 	e.neighbors.SetEventSink(e.neighborEventSinkValue())
 	if t != nil {
 		// Floods, retransmissions, acknowledgments and database exchange all use
@@ -671,6 +672,7 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.setExtMetrics(reg)
 	e.registerVirtualLinkMetrics(reg)
 	e.neighbors = ospfneighbor.NewTable(e.neighborMetric)
+	e.neighbors.SetHelped(e.gr.helpedNeighbor)
 	if e.lsdb != nil {
 		e.lsdb.SetMetrics(reg)
 		e.neighbors.SetLSDB(e.lsdb)
