@@ -2697,6 +2697,10 @@ from its RIB and report it in `show doctor`, and FRR must lose the prefix. FRR's
 session runs over IPv6 with `next-hop:self`, so no egress gate withholds the route
 and FRR would keep it without the receive check. No router stands between Ze and the
 injector: the scenario proves the verdict on the kernel's route, not a multihop path.
+FRR announces nothing (`prefix-list ANNOUNCE-NONE out`). FRR 10.7.1's
+`subgroup_announce_check` otherwise sends a selected route back to the peer it came
+from, unless that neighbor is `solo`. Ze would relay the copy to the injector, whose
+script takes KEEPALIVEs alone, and the injector's exit would withdraw the subject.
 <!-- source: internal/le/interoplab/bgp/check_linklocal_multihop_receive.go -- checkLinkLocalOnlyMultihopReceive, prepareLinkLocalMultihopReceive -->
 
 A scenario whose `ze.conf` runs the BMP sender (`bgp bmp sender`) and carries
