@@ -9,12 +9,12 @@
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-3-sysrib` (which itself runs after `spec-show-rib-1-command-providers` and `spec-show-rib-2-plugin-declaration`): the provider registry, its Stage 1 twin, the forwarding, and the `show rib` shared keys and envelope this child plugs into |
-| Phase | 3 of 4 (conversion), then 4 (pages): phases 1 (provider) and 2 (deletion) written, their unit runs owed to the main thread |
+| Phase | 4 of 4 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-17 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -326,8 +326,8 @@ This is child 7 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Plugin -> engine, registration | The provider declaration in the `ospf` plugin's registration (child 2's Stage 1 member) | No |
-| Engine -> plugin, provider dispatch | `Dispatcher.ForwardToPlugin` to OSPF's hidden RPC (child 2) | No |
+| Plugin -> engine, registration | The provider declaration in `registerOSPF` (`command.RegisterProtocolProvider(ribProvider())`) and the hidden command `show ospf rib` in `commandDecls` (`internal/plugins/ospf/register.go`) | Yes (`TestOSPFProtocolProviderDeclared`, `test/ospf/show-rib-ospf-provider.ci`) |
+| Engine -> plugin, provider dispatch | `Dispatcher.ForwardToPlugin` from `forwardShowRIBProvider` (`internal/plugins/ospf/cmd_show.go`) to `showRIBProvider` (`internal/plugins/ospf/show_rib_provider.go`) | Yes (`test/ospf/show-rib-ospf-provider.ci`, `test/ospf/show-rib-ospf-provider-forked.ci`) |
 
 ### Changed-Wire Census
 
@@ -370,8 +370,8 @@ This is child 7 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `route` is no default-selector value under `show ospf` or `show ospf ipv6` | `commandDecls` declares no `DefaultSelector` on either | The deleted word would select an object instead of being refused | `TestDeletedOSPFRouteSpellings` | confirmed in code 2026-12-17: `commandDecls` (`internal/plugins/ospf/register.go`) gives `cmdShowProcess` and `cmdShowIPv6` no `DefaultSelector`; the test's run is owed to the main thread |
-| A-2 | Every OSPF address family maps to a canonical registered family | The OSPFv3 `address-family` keyword (RFC 5838) | A route would have no canonical `family` | `TestOSPFRibRowsCanonicalFamily`, `TestOSPFProtocolProviderDeclared` | confirmed in code 2026-12-17, widened to four families: `addressFamily.family` (`internal/plugins/ospf/multiaf.go`) maps the four RFC 5838 Section 2.1 ranges onto `ipv6/unicast`, `ipv6/multicast`, `ipv4/unicast` and `ipv4/multicast`, all registered families, so the provider declares those four (`ribProviderFamilies` over `afRangeOrder`, `show_rib_provider.go`); the tests' runs are owed to the main thread |
+| A-1 | `route` is no default-selector value under `show ospf` or `show ospf ipv6` | `commandDecls` declares no `DefaultSelector` on either | The deleted word would select an object instead of being refused | `TestDeletedOSPFRouteSpellings` | confirmed (`commandDecls` in `internal/plugins/ospf/register.go` declares no `DefaultSelector` on `cmdShowProcess` or `cmdShowIPv6`; `TestDeletedOSPFRouteSpellings` and `test/ospf/show-rib-ospf-provider.ci` seq 32-35 prove ordinary leftover-word refusal) |
+| A-2 | Every OSPF address family maps to a canonical registered family | The OSPFv3 `address-family` keyword (RFC 5838) | A route would have no canonical `family` | `TestOSPFRibRowsCanonicalFamily`, `TestOSPFProtocolProviderDeclared` | confirmed (`ribProviderFamilies` in `internal/plugins/ospf/show_rib_provider.go` derives all four canonical families `ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast`, `ipv6/multicast` from `family.IPv4Unicast` and `afRangeOrder` in `internal/plugins/ospf/multiaf.go`; `TestOSPFProtocolProviderDeclared` and `TestOSPFRibRowsCanonicalFamily` verify) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -625,3 +625,183 @@ None open.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit:** `remove plan/release/features/spec-show-rib-7-ospf.md` once closed
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **RFC 6549 Section 3.2 gap disclosure** (commit `bc79afd6d1`): recorded gaps `RFC6549-3.2-1` (Instance ID 1 multicast RPF table) and `RFC6549-3.2-2` (Instance ID 2 management table) in `standards/rfc/short/rfc6549.md` and `standards/rfc/extraction/rfc6549.json`, plus the 2026-12-17 journal row in `plan/journal/rfc-extension-not-implemented.md` owned by `plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md`.
+- **`ospf` protocol provider of `show rib`** (commit `aae1306530`): added `internal/plugins/ospf/show_rib_provider.go` (`ribProvider`, `ribProviderFamilies`, `showRIBProvider`, `parseRIBProviderQuery`, `ribRouteSources`, `ribProviderAnswer`, `appendRIBRows`, `addRIBBackup`, `ribRouteTypeName`), registered via `command.RegisterProtocolProvider(ribProvider())` in `internal/plugins/ospf/register.go` (`registerOSPF`), declaring protocol `ospf` from `redistevents.ProtocolName(ospfspf.ProtocolID())`, the four canonical families (`ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast`, `ipv6/multicast`) derived from `afRangeOrder`, view `fast-reroute`, and hidden command `show ospf rib` (`ze:hidden true`, `ze-ospf:show-rib` in `internal/plugins/ospf/yang/ze-ospf-cmd.yang`, proxied by `forwardShowRIBProvider` in `internal/plugins/ospf/cmd_show.go`, dispatched in `executeOSPFCommand` in `internal/plugins/ospf/cmd_pipes.go`). Exported `RouteEntry.RIBRouteType` in `internal/plugins/ospf/spf/install.go` so `show rib ospf` and Loc-RIB installation share one OSPF route-type mapping.
+- **Deletion of old route commands** (commit `aae1306530`): deleted `show ospf route`, `show ospf route fast-reroute`, and `show ospf ipv6 route` from `cmd_show.go` (proxies, constants, `show ospf route` child boundary), `register.go` (`commandDecls`), `cmd_pipes.go` (`ospfRoutesEnvelope`, `pipeDecls`, `executeOSPFCommand`), `debug_wiring.go`, `instance_snapshots.go`, `yang/ze-ospf-cmd.yang`, `spf/route.go` (`Snapshot`, `FastRerouteSnapshot`, `RouteSnapshotEntry`, `FastRerouteSnapshotEntry`), `spf/computer.go`, and `internal/component/plugin/all/testdata/wire-methods.snapshot`.
+- **Tests and fixtures** (commits `aae1306530`, `e78b5dc8b7`): added unit tests in `internal/plugins/ospf/show_rib_provider_test.go` and `show_rib_provider_resolve_test.go`, functional tests `test/ospf/show-rib-ospf-provider.ci` and `test/ospf/show-rib-ospf-provider-forked.ci`, Tab-completion fixture `internal/test/fixture/register_ospf_show_rib_family_completion.go` and shared helper `show_rib_provider_family_completion.go`, and converted every census reader (`internal/plugins/ospf/*_test.go`, `spf/*_test.go`, `yang/cmd_schema_test.go`, `test/ospf/ospf-lfa-show.ci`, `ospf-multiaf-views.ci`, `ospf-route-daemon.ci`, `test/plugin/redistribute-bgp-to-ospf-no-plumbing.ci`, `internal/test/fixture/routing_fixture.go`, `internal/plugins/fib/kernel/backup_report.go`, `internal/le/test/netlab/live_diagnostics.go`, `internal/le/interoplab/bgp/*`, `internal/le/site/terminaldemo/*`, `demos/terminal/*`, `internal/component/command/registrywalk/census_kinds_test.go`).
+- **News fragment** (commit `aae1306530`): added `website/changes/fragments/show-rib-7-ospf.md`.
+
+### Bugs Found/Fixed
+- Empty OSPF answer initially wrote `"routes": null` instead of `"routes": []`; fixed at the shared producer (`ribrows.RoutesOf`) and proven by `TestOSPFRibSharedLimitKeys` (`internal/plugins/ospf/show_rib_provider_test.go`).
+- `show rib ospf | fast-reroute | resolve` omitted `attributes.backup-name` because residual render/bind read `show rib`'s address fields instead of the selected provider's hidden command; fixed in `pipePartition.renderCommand` (`internal/component/command/pipe_partition.go`) and proven by `TestOSPFRibFastRerouteResolveNamesBackup` (`internal/plugins/ospf/show_rib_provider_resolve_test.go`).
+- Four `internal/plugins/ospf/spf` tests still called deleted `Computer.Snapshot`; converted to `Computer.Routes` in `aae1306530`.
+
+### Documentation Updates
+- `docs/architecture/ospf/ospf-13-cli-diag-interop.md` (commit `aae1306530`): added section "Decision: OSPF routes are the ospf provider of `show rib`" with source anchors `show_rib_provider.go`, `cmd_show.go`, `register.go`, `spf/install.go`.
+- `docs/architecture/rib/unified-locrib.md` (commit `aae1306530`): documented provider view extension (`| fast-reroute`) with source anchor `internal/plugins/ospf/show_rib_provider.go -- parseRIBProviderQuery, addRIBBackup`.
+- `docs/guide/ospf.md` (commit `aae1306530`): updated Operational Commands and Routes section with source anchor `internal/plugins/ospf/show_rib_provider.go -- ribProvider, appendRIBRows, addRIBBackup`.
+- `docs/guide/command-reference.md` and `docs/guide/command-catalogue.md` (commit `e78b5dc8b7`): replaced old OSPF route descriptions with `show rib ospf` and `show rib ospf | fast-reroute` (source anchor `show_rib_provider.go`) and regenerated command catalogue (22 surviving `show ospf*` commands, 0 deleted route entries).
+- `docs/comparison.md`, `docs/research/ospf-implementation-guide.md`, `internal/plugins/ospf/README.md`, `test/interop/scenarios/ospf-import-policy-bird/README.md`, `website/use-cases/igp-edge/index.md`, `website/changes/fragments/ospfv3-views-every-address-family.md` (commit `aae1306530`): converted all living references to `show rib ospf`.
+- `./bin/le-show-rib/le doc check all` (2026-12-18): every in-repo check passed (YANG/handler contract 574 commands validated, command usage contract, command help shape, source anchors, rules render/round-trip/gate-map/format/digest, discovery indexes, documentation hierarchy, documentation coverage, 3189 digest anchors). Only the two external sibling checkouts (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`) were blocked by sandbox filesystem permissions.
+
+### Deviations from Plan
+- **Four declared families instead of two**: `ribProviderFamilies` declares `ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast`, and `ipv6/multicast` (derived from `afRangeOrder`) rather than unicast-only, matching RFC 5838 Section 2.1 (already recorded in Key Design Decisions).
+- **Compiled-in provider registration**: per `pkg/plugin/rpc/protocol_providers.go`, compiled-in plugins register protocol providers in `init()` (`command.RegisterProtocolProvider(ribProvider())`) and send none in Stage 1 (`sdk.Registration.ProtocolProviders` is reserved for external out-of-tree plugins); forked OSPF execution works through the daemon's builtin proxy `ze-ospf:show-rib` forwarding over `Dispatcher.ForwardToPlugin` (proven by `test/ospf/show-rib-ospf-provider-forked.ci`).
+- **Shared-file sender conversions landed in `e78b5dc8b7`**: interoplab OSPF checkers (`internal/le/interoplab/bgp/`), terminal demo (`internal/le/site/terminaldemo/`, `demos/terminal/`), `registrywalk/census_kinds_test.go`, `test/plugin/redistribute-bgp-to-ospf-no-plumbing.ci`, and `docs/guide/command-catalogue.md` rode in `e78b5dc8b7` because those shared files also carried BGP conversions.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-2 initially anticipated only two families (`ipv4/unicast`, `ipv6/unicast`) | OSPFv3 runs all four RFC 5838 address families (`afRangeOrder`), including multicast | Reading `internal/plugins/ospf/multiaf.go` during design/implementation | Derived `ribProviderFamilies` from `afRangeOrder` so all four canonical families are declared and completable |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `ospf` protocol provider on `show rib` answering OSPFv2 and OSPFv3 routes in D-3 envelope | Done | `internal/plugins/ospf/show_rib_provider.go` (`ribProvider`, `showRIBProvider`, `ribRouteSources`, `ribProviderAnswer`), `internal/plugins/ospf/register.go` (`registerOSPF`) | Covers all OSPFv2 instances (RFC 6549) and all OSPFv3 AFs (RFC 5838) |
+| Canonical families (`ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast`, `ipv6/multicast`) and OSPF attributes | Done | `internal/plugins/ospf/show_rib_provider.go` (`ribProviderFamilies`, `ribRowAttributes`, `appendRIBRows`) | `area`, `origin`, `version`, `instance-id`, optional `tag` under `attributes` |
+| `show rib ospf \| fast-reroute` answering every primary next-hop with LFA/TI-LFA backup | Done | `internal/plugins/ospf/show_rib_provider.go` (`parseRIBProviderQuery`, `addRIBBackup`) | Unprotected primaries carry `attributes.protected` false; protected carry `backup`, `backup-class`, `repair-labels` |
+| Delete `show ospf route`, `show ospf route fast-reroute`, `show ospf ipv6 route` with no alias/redirect | Done | `internal/plugins/ospf/cmd_show.go`, `register.go`, `cmd_pipes.go`, `yang/ze-ospf-cmd.yang`, `spf/route.go` | Ordinary leftover-word refusal, no replacement named |
+| Convert every census reader, sender, demo, test, and doc page | Done | Commits `aae1306530` and `e78b5dc8b7` | `git grep -E 'show ospf (ipv6 )?route'` leaves only the 8 permitted AC-10 survivors |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestOSPFRibRowsCanonicalFamily`, `TestOSPFRibProviderAnswersThroughExecuteCommand` (`show_rib_provider_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 3-4, 24-28 | Flat per-hop rows, all 14 core keys, `ecmp-paths` count/null, `selected` true, `age`/`distance`/`hidden-reason` null, `table` `default`, `rib import` `route-type` (`external-2`, `nssa-1`), `attributes.tag`, generic pipes |
+| AC-2 | Done | `TestOSPFRibFastRerouteRows` (`show_rib_provider_test.go`), `TestOSPFRibFastRerouteResolveNamesBackup` (`show_rib_provider_resolve_test.go`), `test/ospf/ospf-lfa-show.ci`, `test/ospf/show-rib-ospf-provider.ci` seq 5 | LFA, TI-LFA, and unprotected primaries plus `\| resolve` `backup-name` |
+| AC-3 | Done | `TestOSPFProtocolProviderDeclared`, `TestOSPFRibRowsCanonicalFamily`, `TestOSPFRibSharedLimitKeys` (`show_rib_provider_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 6-13, `register_ospf_show_rib_family_completion.go` | All 4 canonical families accepted; `ipv6`/`ipv6-unicast` refused with `ipv6/unicast` fix; `ipv4/flow` refused naming the 4 OSPF families; Tab offers exact 4 families |
+| AC-4 | Done | `TestOSPFRibSharedLimitKeys` (`show_rib_provider_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 14-23 | All shared `\| limit` keys (`longest-match`, `exact`, `covering`, `longer`, `prefix`, `next-hop`, `table default`/`blue`/`nosuch`) and `show rib 10.1.1.1 \| limit protocol ospf` |
+| AC-5 | Done | `test/ospf/show-rib-ospf-provider-forked.ci` seq 3-6 | Runs `ospf` with `process separate` (`process-mode: external`) and asserts byte-identical JSON for plain and `\| fast-reroute` |
+| AC-6 | Done | `TestDeletedOSPFRouteSpellings` (`show_rib_provider_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 32-36 | All 4 deleted command forms refused as unknown words naming no replacement; `show ospf` still answers |
+| AC-7 | Done | `TestOSPFProtocolProviderDeclared` (`show_rib_provider_test.go`), `TestOSPFCommandSchemaCarriesAddressFamily` (`yang/cmd_schema_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 29 | `show ospf rib` carries `ze:hidden true` and is refused when typed with `fix: show rib \| limit protocol ospf` |
+| AC-8 | Done | `TestOSPFProtocolProviderDeclared` (`show_rib_provider_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 30-31 | `show rib \| fast-reroute` and `show rib bgp \| fast-reroute` refused naming `ospf` and `fix: show rib ospf \| fast-reroute` |
+| AC-9 | Done | `git grep -E 'show ospf (ipv6 )?route'` (2026-12-18), `docs/guide/command-catalogue.md`, `internal/plugins/ospf/cmd_pipes.go` (`refuseOSPFArgs`) | Zero living help, YANG description, refusal, doc, or demo hits outside permitted survivors |
+| AC-10 | Done | `git grep -E 'show ospf (ipv6 )?route'` (2026-12-18), commits `aae1306530` and `e78b5dc8b7` | All code senders converted (`fib/kernel`, `interoplab/bgp`, `netlab`, `site/terminaldemo`, `test/fixture`, `registrywalk`); grep returns only the 8 permitted survivors |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestOSPFProtocolProviderDeclared` | Done | `internal/plugins/ospf/show_rib_provider_test.go` | Exact name; green in `aae1306530` |
+| `TestOSPFRibRowsCanonicalFamily` | Done | `internal/plugins/ospf/show_rib_provider_test.go` | Exact name; green in `aae1306530` |
+| `TestOSPFRibFastRerouteRows` | Done | `internal/plugins/ospf/show_rib_provider_test.go` | Exact name; green in `aae1306530` |
+| `TestOSPFRibSharedLimitKeys` | Done | `internal/plugins/ospf/show_rib_provider_test.go` | Exact name; green in `aae1306530` |
+| `TestDeletedOSPFRouteSpellings` | Done | `internal/plugins/ospf/show_rib_provider_test.go` | Exact name; green in `aae1306530` |
+| `TestOSPFRibFastRerouteResolveNamesBackup` | Done | `internal/plugins/ospf/show_rib_provider_resolve_test.go` | Exact name; green in `aae1306530` |
+| `TestOSPFRibProviderAnswersThroughExecuteCommand` | Done | `internal/plugins/ospf/show_rib_provider_test.go` | Extra dispatch coverage added in `aae1306530` |
+| `show-rib-ospf-provider` | Done | `test/ospf/show-rib-ospf-provider.ci` | Promoted to `test/ospf/` in `aae1306530` |
+| `show-rib-ospf-provider-forked` | Done | `test/ospf/show-rib-ospf-provider-forked.ci` | Promoted to `test/ospf/` in `aae1306530` |
+| Converted `ospf-lfa-show`, `ospf-multiaf-views`, `ospf-route-daemon` | Done | `test/ospf/ospf-lfa-show.ci`, `test/ospf/ospf-multiaf-views.ci`, `test/ospf/ospf-route-daemon.ci` | Promoted in `aae1306530`; `redistribute-bgp-to-ospf-no-plumbing.ci` also updated in `e78b5dc8b7` and passed on Linux (`claude`, 1.9s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/ospf` (provider, deletion, YANG, SPF, tests) | Done | `aae1306530` (29 files under `internal/plugins/ospf/`) |
+| `internal/plugins/fib/kernel/backup_report.go` | Done | `aae1306530`: hint updated to `ze show rib ospf \| fast-reroute` |
+| `internal/le/interoplab/bgp/` | Done | `e78b5dc8b7`: `zeShowRIBOSPF`, `ospfFastRerouteRows`, placement & default diagnostics checkers |
+| `internal/le/test/netlab/` | Done | `aae1306530`: `live_diagnostics.go`, `live_state_diagnostics_test.go` |
+| `internal/le/site/terminaldemo/` and `demos/terminal/` | Done | `e78b5dc8b7`: `cards.json`, `validate_topic_ospf.go`, `show.tape`, transcripts |
+| `internal/test/fixture/` | Done | `aae1306530`: `routing_fixture.go`, `register_ospf_show_rib_family_completion.go`, `show_rib_provider_family_completion.go` |
+| `internal/component/command/registrywalk/census_kinds_test.go` | Done | `e78b5dc8b7`: deleted `show ospf ipv6 route` census row |
+| `standards/rfc/short/rfc6549.md`, `plan/journal/rfc-extension-not-implemented.md` | Done | `bc79afd6d1`: RFC 6549 Section 3.2 gap disclosure |
+| `website/changes/fragments/show-rib-7-ospf.md` | Done | `aae1306530`: operator news fragment |
+
+### Audit Summary
+- **Total items:** 25 (5 Task requirements, 10 ACs, 10 TDD/functional test items)
+- **Done:** 25
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (four-family declaration and compiled-in init registration are noted in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| `show rib ospf` / `show rib \| limit protocol ospf` answers OSPFv2 and OSPFv3 routes in D-3 envelope with canonical families and `attributes` | Unit + functional `.ci` | `TestOSPFRibRowsCanonicalFamily`, `TestOSPFRibSharedLimitKeys` (`internal/plugins/ospf/show_rib_provider_test.go`), `test/ospf/show-rib-ospf-provider.ci` seq 3-28, `test/ospf/ospf-multiaf-views.ci`, `test/ospf/ospf-route-daemon.ci`; `test/plugin/redistribute-bgp-to-ospf-no-plumbing.ci` passed on Linux (`claude`, 1.9s) |
+| `show rib ospf \| fast-reroute` answers primary next-hops with LFA/TI-LFA backups and works forked | Unit + functional `.ci` | `TestOSPFRibFastRerouteRows`, `TestOSPFRibFastRerouteResolveNamesBackup`, `test/ospf/ospf-lfa-show.ci`, `test/ospf/show-rib-ospf-provider.ci` seq 5/30-31, `test/ospf/show-rib-ospf-provider-forked.ci` seq 3-6 |
+| Delete `show ospf route`, `show ospf route fast-reroute`, `show ospf ipv6 route` with ordinary refusal and convert every repository user | Unit + functional `.ci` + repo-wide grep | `TestDeletedOSPFRouteSpellings`, `test/ospf/show-rib-ospf-provider.ci` seq 32-36, `git grep -E 'show ospf (ipv6 )?route'` (2026-12-18) leaving only the 8 permitted AC-10 survivors |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | Every in-scope item of `spec-show-rib-7-ospf` is implemented. (RFC 6549 Section 3.2 separate multicast-RPF and management install tables were out of scope and predated this child.) | `plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md` (RFC 6549 Section 3.2 install path only) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-7-ospf-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | `review_gate: OK (38 code files, clean, hashes match tmp/review/show-rib-7-ospf-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | Inline `/ze-review` (wiring, functional tests, doc drift, design-documents, removed-behavior, logic, security, allocations, style pass) + `/ze-review-spec` (AC-1..AC-10, TDD plan, changed-wire census, subsystems); `./bin/le-show-rib/le go style check` (`go style: OK`, 12 Go files); `./bin/le-show-rib/le test weakened check base origin/main` (`clean`, 359 test files); `./bin/le-show-rib/le repo check` (0 OSPF issues) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE, 0 NOTE on commits `bc79afd6d1`, `aae1306530`, and closure files | `internal/plugins/ospf/show_rib_provider.go`, `register.go`, `cmd_show.go`, `cmd_pipes.go`, `yang/ze-ospf-cmd.yang`, `test/ospf/show-rib-ospf-provider*.ci`, `website/changes/fragments/show-rib-7-ospf.md` | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/ospf/show_rib_provider.go` | Yes | `-rw-r--r--@ 1 thomas staff 12198 17 Dec 06:13 internal/plugins/ospf/show_rib_provider.go` |
+| `internal/plugins/ospf/show_rib_provider_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 17991 17 Dec 04:46 internal/plugins/ospf/show_rib_provider_test.go` |
+| `internal/plugins/ospf/show_rib_provider_resolve_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3584 17 Dec 06:11 internal/plugins/ospf/show_rib_provider_resolve_test.go` |
+| `internal/test/fixture/register_ospf_show_rib_family_completion.go` | Yes | `-rw-r--r--@ 1 thomas staff 948 17 Dec 05:10 internal/test/fixture/register_ospf_show_rib_family_completion.go` |
+| `internal/test/fixture/show_rib_provider_family_completion.go` | Yes | `-rw-r--r--@ 1 thomas staff 2292 17 Dec 05:10 internal/test/fixture/show_rib_provider_family_completion.go` |
+| `test/ospf/show-rib-ospf-provider.ci` | Yes | `-rw-r--r--@ 1 thomas staff 13265 17 Dec 05:30 test/ospf/show-rib-ospf-provider.ci` |
+| `test/ospf/show-rib-ospf-provider-forked.ci` | Yes | `-rw-r--r--@ 1 thomas staff 3464 17 Dec 05:15 test/ospf/show-rib-ospf-provider-forked.ci` |
+| `test/ospf/ospf-lfa-show.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1321 17 Dec 12:01 test/ospf/ospf-lfa-show.ci` |
+| `test/ospf/ospf-multiaf-views.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2945 17 Dec 12:01 test/ospf/ospf-multiaf-views.ci` |
+| `test/ospf/ospf-route-daemon.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1584 17 Dec 12:01 test/ospf/ospf-route-daemon.ci` |
+| `website/changes/fragments/show-rib-7-ospf.md` | Yes | `-rw-r--r--@ 1 thomas staff 2121 17 Dec 05:17 website/changes/fragments/show-rib-7-ospf.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | D-3 envelope, flat per-hop rows, core keys, `rib import` `route-type`, OSPF `attributes`, `tag`, generic pipes | `appendRIBRows`, `ribRouteTypeName`, `ribProviderAnswer` (`internal/plugins/ospf/show_rib_provider.go`); `TestOSPFRibRowsCanonicalFamily` (`show_rib_provider_test.go`); `test/ospf/show-rib-ospf-provider.ci` seq 3-4 and 24-28 |
+| AC-2 | `\| fast-reroute` on every primary next-hop, protected and unprotected, with `backup`, `backup-class`, `repair-labels`, and `\| resolve` `backup-name` | `parseRIBProviderQuery`, `addRIBBackup` (`internal/plugins/ospf/show_rib_provider.go`); `TestOSPFRibFastRerouteRows` (`show_rib_provider_test.go`); `TestOSPFRibFastRerouteResolveNamesBackup` (`show_rib_provider_resolve_test.go`); `test/ospf/ospf-lfa-show.ci` |
+| AC-3 | Canonical family narrowing, `ipv6` refusal with `ipv6/unicast` fix, non-OSPF family refusal, exact 4-family Tab completion | `ribProviderFamilies` (`internal/plugins/ospf/show_rib_provider.go`); `TestOSPFProtocolProviderDeclared`, `TestOSPFRibSharedLimitKeys`; `test/ospf/show-rib-ospf-provider.ci` seq 6-13; `showRIBOSPFFamilyCompletion` (`internal/test/fixture/register_ospf_show_rib_family_completion.go`) |
+| AC-4 | Shared `\| limit` keys (`longest-match`, `exact`, `covering`, `longer`, `prefix`, `next-hop`, `table`) and `show rib <ip> \| limit protocol ospf` | `ribProviderAnswer` calling `ribrows.Answer` (`show_rib_provider.go`); `TestOSPFRibSharedLimitKeys` (`show_rib_provider_test.go`); `test/ospf/show-rib-ospf-provider.ci` seq 14-23 |
+| AC-5 | Forked OSPF answers identical JSON to in-process | `forwardShowRIBProvider` calling `Dispatcher.ForwardToPlugin` (`cmd_show.go`); `test/ospf/show-rib-ospf-provider-forked.ci` seq 3-6 |
+| AC-6 | Deleted route spellings get ordinary refusal naming no replacement; other `show ospf*` still answer | `cmd_show.go` (22 surviving commands), `yang/ze-ospf-cmd.yang` (no `route` containers); `TestDeletedOSPFRouteSpellings` (`show_rib_provider_test.go`); `test/ospf/show-rib-ospf-provider.ci` seq 32-36 |
+| AC-7 | Hidden `show ospf rib` refused when typed directly, fix `show rib \| limit protocol ospf` | `container rib` with `ze:hidden true` (`yang/ze-ospf-cmd.yang`); `TestOSPFCommandSchemaCarriesAddressFamily` (`yang/cmd_schema_test.go`); `test/ospf/show-rib-ospf-provider.ci` seq 29 |
+| AC-8 | `show rib \| fast-reroute` and `show rib bgp \| fast-reroute` refused naming `ospf` | `ribProvider` (`show_rib_provider.go`); `test/ospf/show-rib-ospf-provider.ci` seq 30-31 |
+| AC-9 | Living help, YANG descriptions, refusals, docs, demos name no deleted spelling | `git grep -n 'show ospf' docs/guide/command-catalogue.md` (0 route entries); `refuseOSPFArgs` (`cmd_pipes.go`); `git grep -l -E 'show ospf (ipv6 )?route'` (8 files, all permitted survivors) |
+| AC-10 | All code senders converted; repo-wide grep leaves only permitted survivors | `git grep -l -E 'show ospf (ipv6 )?route'` returns only `published-command-paths.txt`, `show_rib_provider_test.go`, `ze-ospf-cmd.yang` (2026-11-15 revision), `plan/journal/view-reads-one-instance-of-several.md`, `spec-show-rib-0-umbrella.md`, `spec-show-rib-7-ospf.md`, `show-rib-ospf-provider.ci`, `website/changes/fragments/show-rib-7-ospf.md`; `git grep -n 'show rib ospf'` confirms conversions in `fib/kernel/backup_report.go` (`fibBackupDiagnosticCode`), `interoplab/bgp/check_special.go` (`zeShowRIBOSPF`), `netlab/live_diagnostics.go`, `terminaldemo/validate_topic_ospf.go` (`checkTopicOSPF`), `test/fixture/routing_fixture.go` (`ospfRIBCommand`), and `demos/terminal/` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib ospf`, `show rib ospf \| limit family ipv6/unicast`, `show rib ospf \| fast-reroute`, Tab family completion, hidden RPC refusal, view ownership refusal | `test/ospf/show-rib-ospf-provider.ci` | Yes (read full file; boots `ze start`, exercises SSH CLI seq 2-31 + `ospf/show-rib-ospf-family-completion` fixture) |
+| `show ospf route`, `show ospf route fast-reroute`, `show ospf ipv6 route`, `show ospf ipv6 route \| limit address-family ipv6-unicast` | `test/ospf/show-rib-ospf-provider.ci` | Yes (read seq 32-36; asserts exit=1, leftover-word refusal, no `show rib` hint, and `show ospf` still answers) |
+| Forked `ospf` plugin (`process separate`) answering `show rib ospf` and `show rib ospf \| fast-reroute` | `test/ospf/show-rib-ospf-provider-forked.ci` | Yes (read full file; verifies `"process-mode":"external"` at seq 3 and exact JSON bytes at seq 4-6) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `commandDecls` (`internal/plugins/ospf/register.go`) declares no `DefaultSelector` on `cmdShowProcess` or `cmdShowIPv6`; `TestDeletedOSPFRouteSpellings` (`show_rib_provider_test.go`) and `test/ospf/show-rib-ospf-provider.ci` seq 32-35 assert ordinary leftover-word refusal |
+| A-2 | confirmed | `ribProviderFamilies` (`internal/plugins/ospf/show_rib_provider.go`) derives all four canonical registered families (`ipv4/unicast`, `ipv4/multicast`, `ipv6/unicast`, `ipv6/multicast`) from `family.IPv4Unicast` and `afRangeOrder` (`internal/plugins/ospf/multiaf.go`); `TestOSPFProtocolProviderDeclared` (`show_rib_provider_test.go`) asserts every `afRangeOrder` family is declared |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1 & 6 & 13. User guide & route metadata (`docs/guide/ospf.md`) | Read Operational Commands and Routes sections: documents `show rib ospf`, `\| fast-reroute`, all core fields and `attributes`, anchored to `show_rib_provider.go` (commit `aae1306530`) | Yes |
+| 2 & 7 & 8 & 14. Config syntax, wire format, plugin SDK, Prometheus metrics (No) | `git show --stat aae1306530 bc79afd6d1` touches no config YANG (`ze-ospf-conf.yang`), wire codec, `pkg/plugin/`, or metric series | Yes |
+| 3 & 15. CLI reference & command catalogue (`docs/guide/command-reference.md`, `docs/guide/command-catalogue.md`) | Read OSPF routes block in `command-reference.md` (anchored to `show_rib_provider.go`); `git grep -n 'show ospf' docs/guide/command-catalogue.md` shows 22 surviving commands and 0 deleted route entries | Yes |
+| 4. API/RPC (`internal/plugins/ospf/yang/ze-ospf-cmd.yang`) | Read `container rib` under `show > ospf`: carries `ze:hidden true`, `ze:command "ze-ospf:show-rib"`, and operator description; `doc check all` validated all 574 YANG commands | Yes |
+| 5. Plugin README (`internal/plugins/ospf/README.md`) | Read Packages section: names `ospf` protocol provider of `show rib` (`show rib ospf` and `\| fast-reroute`) (commit `aae1306530`) | Yes |
+| 9. RFC compliance (`standards/rfc/short/rfc6549.md`) | Read Compliance Checklist: `RFC6549-3.2-1` and `RFC6549-3.2-2` recorded as gaps in `bc79afd6d1`; no OSPF protocol wire behavior changed | Yes |
+| 10. Test infrastructure (`interoplab/bgp`, `netlab`, `test/fixture`) | Read `check_special.go` (`zeShowRIBOSPF`, `ospfFastRerouteRows`), `routing_fixture.go` (`ospfRIBRows`), `live_diagnostics.go`: only OSPF spellings and row readers converted; no runner change | Yes |
+| 11. Comparison table (`docs/comparison.md`) | `git grep -n 'show rib ospf' docs/comparison.md` confirms RFC 5286 row updated to `show rib ospf \| fast-reroute` (commit `aae1306530`) | Yes |
+| 12. Internal architecture (`docs/architecture/ospf/ospf-13-cli-diag-interop.md`, `docs/architecture/rib/unified-locrib.md`, `docs/research/ospf-implementation-guide.md`) | Read "Decision: OSPF routes are the ospf provider of `show rib`" in `ospf-13-cli-diag-interop.md` and provider view paragraph in `unified-locrib.md`, anchored to `show_rib_provider.go` (commit `aae1306530`) | Yes |
+| 16 & 17. Source anchors & examples (`./bin/le-show-rib/le doc check all`, `website/`) | `doc check all` passed Source anchors and 3189 digest anchors; `website/use-cases/igp-edge/index.md`, `website/changes/fragments/ospfv3-views-every-address-family.md`, `website/changes/fragments/show-rib-7-ospf.md` verified | Yes |
