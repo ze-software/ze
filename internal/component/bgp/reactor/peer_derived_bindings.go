@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -1017,6 +1018,13 @@ func (p *Peer) requestRouteRefreshAll(session *Session) error {
 	if err != nil {
 		return err
 	}
+	return p.requestRouteRefresh(session, neg, neg.Families())
+}
+
+// requestRouteRefresh asks the peer, on session, to re-send its routes of
+// families. neg MUST be what session negotiated. The contract is otherwise
+// requestRouteRefreshAll's.
+func (p *Peer) requestRouteRefresh(session *Session, neg *NegotiatedCapabilities, families []family.Family) error {
 	// RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to
 	// its peer only if it has received the Route Refresh Capability from its
 	// peer."
@@ -1026,7 +1034,7 @@ func (p *Peer) requestRouteRefreshAll(session *Session) error {
 	// RFC 2918 Section 3: the ROUTE-REFRESH names one <AFI, SAFI>, and the peer
 	// re-advertises its Adj-RIB-Out for that family, so each negotiated family
 	// is asked for once.
-	for _, fam := range neg.Families() {
+	for _, fam := range families {
 		rr := &message.RouteRefresh{
 			AFI:     fam.AFI,
 			SAFI:    fam.SAFI,
