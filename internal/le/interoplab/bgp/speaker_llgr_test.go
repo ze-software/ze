@@ -62,6 +62,31 @@ func TestLLGRSourceControlledTransportLoss(t *testing.T) {
 	}
 }
 
+// TestLLGRSourceHoldsTheSessionForItsLossDelay drives one source over TCP.
+//
+// VALIDATES: the source closes its transport no sooner than its loss delay after
+// control, and the close is still a bare EOF.
+// PREVENTS: a source that closes at once, whose loss Ze sees before the checker's
+// order has returned, so that the checker never reads the session up.
+func TestLLGRSourceHoldsTheSessionForItsLossDelay(t *testing.T) {
+	const lossDelay = 2 * time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer, control, _ := startDelayedLLGRSourceTest(t, ctx, cancel, 65004, lossDelay)
+	establishLLGRSourceTest(t, peer, 65004)
+	ordered := time.Now()
+	control <- syscall.SIGUSR1
+	var octet [1]byte
+	count, err := peer.Read(octet[:])
+	held := time.Since(ordered)
+	if count != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("controlled loss = %d bytes, %v; want bare EOF without NOTIFICATION", count, err)
+	}
+	if held < lossDelay {
+		t.Fatalf("the source closed %s after control, want %s or more", held, lossDelay)
+	}
+}
+
 // TestLLGRSourceUnexpectedPeerLoss rejects EOF and NOTIFICATION on the same
 // established TCP lifecycle used by the controlled-loss proof.
 func TestLLGRSourceUnexpectedPeerLoss(t *testing.T) {
@@ -128,9 +153,15 @@ func (c *llgrSourceWaitContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-// startLLGRSourceTest transfers its accepted TCP connection to the source and
-// MUST join the source on cleanup, including when a wire assertion fails.
+// startLLGRSourceTest starts a source that closes its transport at once on control.
 func startLLGRSourceTest(t *testing.T, ctx context.Context, cancel context.CancelFunc, asn uint) (net.Conn, chan<- os.Signal, <-chan error) {
+	t.Helper()
+	return startDelayedLLGRSourceTest(t, ctx, cancel, asn, 0)
+}
+
+// startDelayedLLGRSourceTest transfers its accepted TCP connection to the source
+// and MUST join the source on cleanup, including when a wire assertion fails.
+func startDelayedLLGRSourceTest(t *testing.T, ctx context.Context, cancel context.CancelFunc, asn uint, lossDelay time.Duration) (net.Conn, chan<- os.Signal, <-chan error) {
 	t.Helper()
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -177,7 +208,7 @@ func startLLGRSourceTest(t *testing.T, ctx context.Context, cancel context.Cance
 	// close its transport to interrupt reads, and join it before the test ends.
 	go func() {
 		defer close(stopped)
-		result <- runLLGRSourceConnection(ctx, options, connection, control)
+		result <- runLLGRSourceConnection(ctx, options, connection, control, lossDelay)
 	}()
 	t.Cleanup(func() {
 		cancel()

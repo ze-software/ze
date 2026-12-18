@@ -5574,12 +5574,22 @@ One source omits IPv4 from GR while advertising a 40-second IPv4 LLST; its
 IPv6 family has a 20-second GR period followed by the same LLST. The other
 source advertises zero LLST. After fencing initial receipt and bilateral FRR
 LLGR negotiation, the checker sends each native source `USR1` through
-`Lab.Signal`. Only this oracle handles that signal: it closes its BGP socket
-without NOTIFICATION, stops KEEPALIVEs, and keeps PID 1, the container and its
-next-hop interfaces alive until its existing bounded lifetime ends or lab cleanup.
-Unexpected peer closure, NOTIFICATION, or lifetime expiry before control remains
-a failure. The main loss timestamp precedes the signal; the DOWN poll and
-three-second observation margin are unchanged. The checker requires immediate
+`Lab.Signal`. Only this oracle handles that signal: 15 seconds later it closes its
+BGP socket without NOTIFICATION, stops KEEPALIVEs, and keeps PID 1, the container
+and its next-hop interfaces alive until its existing bounded lifetime ends or lab
+cleanup. Unexpected peer closure, NOTIFICATION, or lifetime expiry before control
+remains a failure.
+
+Ze starts its timers when it sees the source go DOWN, so the checker measures
+that moment in Ze's own state. It runs from the last query that still read
+Established to the first answer that did not, and an interval wider than the
+three-second observation margin refuses the run. The 15 seconds give the checker
+an Established reading after its order returned: `docker kill` took more than three
+seconds on a loaded server, and that time is not Ze's.
+<!-- source: internal/le/interoplab/bgp/check_llgr.go -- llgrLoseSource -->
+<!-- source: internal/le/interoplab/bgp/speaker_llgr.go -- llgrLossDelay, runLLGRSourceConnection -->
+
+The checker requires immediate
 removal for zero LLST, immediate IPv4 LLGR_STALE, and IPv6's conventional-to-LLGR
 transition.
 IPv4 must expire at its original DOWN+40 deadline while IPv6 survives until

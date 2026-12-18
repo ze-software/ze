@@ -18,12 +18,19 @@ import (
 
 const llgrSourceOracle = "llgr-omitted-family-source"
 
+// llgrLossDelay is how long a source holds its session after USR1 before it
+// closes the transport. The checker reads Ze's state as soon as its order
+// returns, and it has to read Established once before the close
+// (llgrLoseSource), so this is longer than the order takes on a loaded host: the
+// longest seen returned within 6.4 s.
+const llgrLossDelay = 15 * time.Second
+
 // runLLGRSource sends fixed, asymmetric capabilities, never mirrored OPENs.
 // The checker MUST send USR1 only after Ze and FRR have received its routes.
 // This oracle alone registers USR1 and MUST release that registration on exit.
-// The source MUST close only its BGP transport on control, then stay alive until
-// its bounded lifetime ends. Unexpected close, NOTIFICATION or expiry before
-// control is an error.
+// The source MUST close only its BGP transport, llgrLossDelay after control, then
+// stay alive until its bounded lifetime ends. Until that close it keeps the
+// session up. Unexpected close, NOTIFICATION or expiry before it is an error.
 func runLLGRSource(options speakerOptions, _ io.Writer) error {
 	if options.asn != 65004 && options.asn != 65005 {
 		return errors.New("LLGR source requires ASN 65004 or 65005")
@@ -43,13 +50,15 @@ func runLLGRSource(options speakerOptions, _ io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return runLLGRSourceConnection(ctx, options, connection, control)
+	return runLLGRSourceConnection(ctx, options, connection, control, llgrLossDelay)
 }
 
 // runLLGRSourceConnection owns connection and MUST close it before returning.
 // Its caller MUST supply a bounded context and relinquish the connection.
-// The existing idle read bounds control handling without a second goroutine.
-func runLLGRSourceConnection(ctx context.Context, options speakerOptions, connection net.Conn, control <-chan os.Signal) error {
+// It closes the transport once lossDelay has passed since control, and keeps the
+// session up until then. The existing idle read, one second at most, bounds
+// control handling and that close without a second goroutine.
+func runLLGRSourceConnection(ctx context.Context, options speakerOptions, connection net.Conn, control <-chan os.Signal, lossDelay time.Duration) error {
 	defer connection.Close() //nolint:errcheck // Also closes the transport on pre-control failures.
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -86,6 +95,8 @@ func runLLGRSourceConnection(ctx context.Context, options speakerOptions, connec
 	}
 	opened, established := false, false
 	nextKeepalive := time.Now().Add(10 * time.Second)
+	ordered := false
+	var closeAt time.Time
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("LLGR source ended before transport-loss control: %w", err)
@@ -95,14 +106,22 @@ func runLLGRSourceConnection(ctx context.Context, options speakerOptions, connec
 			if !established {
 				return errors.New("LLGR transport-loss control before establishment")
 			}
-			if err := connection.Close(); err != nil {
-				return fmt.Errorf("LLGR controlled transport close: %w", err)
+			if !ordered {
+				ordered = true
+				closeAt = time.Now().Add(lossDelay)
 			}
-			// No NOTIFICATION, KEEPALIVEs or reconnect after control. PID 1
-			// stays alive so Docker retains the source's next-hop interfaces.
-			<-ctx.Done()
-			return nil
 		default:
+		}
+		if ordered {
+			if !time.Now().Before(closeAt) {
+				if err := connection.Close(); err != nil {
+					return fmt.Errorf("LLGR controlled transport close: %w", err)
+				}
+				// No NOTIFICATION, KEEPALIVEs or reconnect after the close. PID 1
+				// stays alive so Docker retains the source's next-hop interfaces.
+				<-ctx.Done()
+				return nil
+			}
 		}
 		if established {
 			if !time.Now().Before(nextKeepalive) {

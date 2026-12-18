@@ -65,10 +65,7 @@ func checkLLGRIndependentFRR(ctx context.Context, check *interoplab.CheckContext
 	// RFC 9494 Section 4.2: zero GR period and zero LLST retain nothing.
 	// Both sources MUST close only their transport after the receipt fences;
 	// USR1 leaves PID 1 and the advertised next-hop interfaces alive.
-	if err := check.Lab.Signal(ctx, peerSpeaker2, "USR1"); err != nil {
-		return err
-	}
-	if _, err := llgrWaitDown(ctx, check, 11); err != nil {
+	if _, _, err := llgrLoseSource(ctx, check, peerSpeaker2, 11); err != nil {
 		return err
 	}
 	if err := llgrWaitRoute(ctx, check, llgrZeroPrefix, frrIPv4Unicast, "65001 65005", "65005:94", false, false, 5*time.Second); err != nil {
@@ -88,14 +85,13 @@ func checkLLGRIndependentFRR(ctx context.Context, check *interoplab.CheckContext
 	if err := llgrWaitRoute(ctx, check, llgrIPv6Prefix, "ipv6 unicast", zeInjectorASPath, llgrRouteCommunity, true, false, 5*time.Second); err != nil {
 		return err
 	}
-	loss := time.Now()
-	if err := check.Lab.Signal(ctx, peerSpeaker, "USR1"); err != nil {
-		return err
-	}
-	down, err := llgrWaitDown(ctx, check, 10)
+	loss, down, err := llgrLoseSource(ctx, check, peerSpeaker, 10)
 	if err != nil {
 		return err
 	}
+	// Ze starts both timers when it sees the source go DOWN, between loss and
+	// down. llgrCheckWindow judges FRR against the two ends of that interval, so a
+	// wide one would let a route expire early, or late, by its width unseen.
 	if down.Sub(loss) > llgrObservationMargin {
 		return fmt.Errorf("source DOWN fence took %s; cannot establish timer boundaries", down.Sub(loss))
 	}
@@ -340,11 +336,37 @@ func llgrReceivedRoutesPresent(output, peer string, want []llgrReceivedExpectati
 	return true, nil
 }
 
-func llgrWaitDown(ctx context.Context, check *interoplab.CheckContext, host uint8) (time.Time, error) {
-	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: llgrObservationMargin, Interval: 100 * time.Millisecond, Description: "LLGR source TCP DOWN"}, func(probe context.Context) (string, error) {
-		return zePeerState(probe, check.Lab, networkHostAddress(check.Network, host))
+// llgrLoseSource orders the source at host to drop its transport and answers the
+// two ends of the interval in which Ze saw it go DOWN. loss is the moment the
+// last query that still read Established was sent, and down the moment the first
+// one that did not was answered.
+//
+// The order itself is no end of that interval: `docker kill` took more than three
+// seconds to return on a loaded Docker host. The source closes llgrLossDelay after
+// the order reaches it, so this poll reads Established before it reads DOWN. An
+// order that returns later than that leaves loss at the moment it was given,
+// which is still before the close: the interval is then wide, and the caller
+// refuses it.
+func llgrLoseSource(ctx context.Context, check *interoplab.CheckContext, source string, host uint8) (loss, down time.Time, err error) {
+	loss = time.Now()
+	if err := check.Lab.Signal(ctx, source, "USR1"); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	_, _, err = interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: llgrLossDelay + llgrObservationMargin, Interval: 100 * time.Millisecond, Description: "LLGR source TCP DOWN"}, func(probe context.Context) (string, error) {
+		asked := time.Now()
+		state, stateErr := zePeerState(probe, check.Lab, networkHostAddress(check.Network, host))
+		if stateErr != nil {
+			return "", stateErr
+		}
+		if state == peerStateEstablished {
+			loss = asked
+		}
+		return state, nil
 	}, func(state string) bool { return state != "absent" && state != peerStateEstablished })
-	return time.Now(), err
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	return loss, time.Now(), nil
 }
 
 // llgrRouteState reads FRR's detailed per-prefix schema from route_vty_out_detail
