@@ -11,6 +11,7 @@
 package spf
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -147,13 +148,19 @@ func buildTILFA(g *Graph, res *Result, v VertexID, primary NextHop, in fastRerou
 
 // tilfaBackup builds the backup next-hop toward the P-node `to` (S's optimal
 // next-hop, which is in P-space and therefore avoids the protected resource) and
-// attaches the resolved repair label stack.
+// attaches the resolved repair label stack. A borrowed next hop is passed over: the
+// link it goes out of is not known, so no repair can be shown to leave on a link that
+// RFC 5286 Section 3.5 allows. With no other next hop toward `to` there is no backup.
 func tilfaBackup(res *Result, to types.RouterID, labels []uint32, in fastRerouteInput) (Backup, bool) {
 	nr := res.Nodes[routerVertex(to)]
 	if nr == nil || len(nr.NextHops) == 0 || len(labels) == 0 || len(labels) > maxRepairDepth {
 		return Backup{}, false
 	}
-	hop := nr.NextHops[0]
+	first := slices.IndexFunc(nr.NextHops, func(h NextHop) bool { return !h.Borrowed })
+	if first < 0 {
+		return Backup{}, false
+	}
+	hop := nr.NextHops[first]
 	iface := hop.Interface
 	if iface == "" && in.resolver != nil {
 		if name, ok := in.resolver.ResolveInterface(hop.Addr); ok {

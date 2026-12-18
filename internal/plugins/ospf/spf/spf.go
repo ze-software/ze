@@ -32,11 +32,17 @@ const DefaultMaxPaths = 8
 // neighbor across an unnumbered point-to-point link. The FIB installs it with the
 // kernel onlink flag, so the gateway is reached on Interface without a covering
 // connected route.
+//
+// Borrowed marks an OSPFv2 address the neighbor lists, taken for a link whose own far
+// end is not known (v4NextHop.parallelNextHop). It reaches Router, but over which link
+// is open, so fast reroute neither offers it as an alternate nor counts another link to
+// Router as protection for it.
 type NextHop struct {
 	Addr      netip.Addr
 	Interface string
 	Router    types.RouterID
 	OnLink    bool
+	Borrowed  bool
 }
 
 // InterfaceResolver optionally fills an unscoped IPv4 next-hop's outgoing interface.
@@ -138,25 +144,182 @@ type NextHopSource interface {
 // LinkAdjacency resolves the Full adjacency with router id on the local interface
 // whose Interface ID (the ifIndex for OSPFv2) is localID: its Hello source address
 // and the interface name. The neighbor table implements it.
+//
+// NextHopFromAddress is the same answer for an OSPFv2 interface named by its own
+// IPv4 address, the Link Data of a numbered link.
 type LinkAdjacency interface {
 	NextHopOnLink(area types.AreaID, root types.RouterID, localID uint32, id types.RouterID) (netip.Addr, string, bool)
+	NextHopFromAddress(area types.AreaID, root types.RouterID, local [4]byte, id types.RouterID) (netip.Addr, string, bool)
 }
 
 // v4NextHop is the OSPFv2 NextHopSource: the next-hop is the neighbor's IPv4
-// interface address carried in the reciprocal Router-LSA link data. An unnumbered
-// root link names no address, so its next-hop comes from adj; a nil adj resolves
-// no unnumbered next-hop.
+// interface address carried in the reciprocal Router-LSA link data. adj answers
+// where the Router-LSAs do not: an unnumbered root link names no address, and
+// parallel links can leave open which end belongs to which link. With a nil adj the
+// first has no next hop, and the second borrows an address (NextHop.Borrowed).
 type v4NextHop struct {
 	adj LinkAdjacency
 }
 
 func (n v4NextHop) P2PNextHop(g *Graph, neighbor, root types.RouterID, link packet.RouterLink) (NextHop, bool) {
-	if link.Type == packet.RouterLinkTypeP2P && linkDataIsIfIndex(link.LinkData) {
+	// RFC 2328 Section 16.1.1: "If the destination is a router connected to the
+	// calculating router via a virtual link, the setting of the next hop should be
+	// deferred until the calculation in Section 16.3." The address taken here only
+	// marks the virtual neighbor: transitAreaPass replaces it.
+	if link.Type == packet.RouterLinkTypeVirtual {
+		back := linksBack(g, neighbor, root)
+		if len(back) == 0 {
+			return NextHop{}, false
+		}
+		return listedNextHop(neighbor, back[0])
+	}
+	if linkDataIsIfIndex(link.LinkData) {
 		// RFC 2328 Section 16.1.1, Section 12.4.1.1
 		return n.unnumberedNextHop(g, neighbor, root, link)
 	}
-	addr, ok := p2pNeighborAddress(g, neighbor, root)
-	return NextHop{Addr: addr, Router: neighbor}, ok
+	// RFC 2328 Section 16.1.1
+	if end, ok := reciprocalLink(g, root, neighbor, link); ok {
+		// An end that carries an ifIndex names no address: the adjacency does.
+		if !linkDataIsIfIndex(end.LinkData) {
+			return NextHop{Addr: addrFrom4(end.LinkData), Router: neighbor}, true
+		}
+	}
+	// RFC 2328 Section 16.1.1
+	return n.parallelNextHop(g, neighbor, root, link)
+}
+
+// listedNextHop is the next hop at the address the neighbor's link end carries.
+func listedNextHop(neighbor types.RouterID, end packet.RouterLink) (NextHop, bool) {
+	// Guard: RFC 2328 Section 12.4.1.1 puts the MIB-II ifIndex in the Link Data of an
+	// unnumbered link, which names no next-hop address.
+	if end.Type == packet.RouterLinkTypeP2P && linkDataIsIfIndex(end.LinkData) {
+		return NextHop{}, false
+	}
+	return NextHop{Addr: addrFrom4(end.LinkData), Router: neighbor}, true
+}
+
+// parallelNextHop resolves a numbered root link whose far end the Router-LSAs do not
+// name by address: a Point-to-MultiPoint interface advertises a host route and no
+// subnet (RFC 2328 Section 12.4.1.4), two links can share one subnet, and the
+// neighbor's end can be unnumbered or outside this router's subnet.
+//
+// RFC 2328 Section 16.1.1: "The outgoing interface in this case is simply the OSPF
+// interface connecting to the destination network/router." The root link carries
+// that interface's address, so the Full adjacency there names the neighbor's end.
+//
+// Two cases have no such answer, and take the first address the neighbor lists
+// (NextHop.Borrowed), which reaches it:
+//   - No Full adjacency on that interface. This router's Router-LSA still lists the
+//     link while it helps the neighbor restart. RFC 3623 Section 3: "This means that
+//     Y's LSAs continue to list an adjacency to X over network segment S, regardless
+//     of the adjacency's current synchronization state."
+//   - The neighbor lists every end by address and the adjacency's is not among them.
+//     It took its end down, and the adjacency stands only until its dead timer.
+//
+// Two local interfaces that borrow one address are the case left open. Their
+// Router-LSA links carry the same Link Data, which holds no interface identity, so
+// both links resolve to one of the two adjacencies (NextHopFromAddress).
+func (n v4NextHop) parallelNextHop(g *Graph, neighbor, root types.RouterID, link packet.RouterLink) (NextHop, bool) {
+	back := linksBack(g, neighbor, root)
+	if n.adj != nil {
+		addr, iface, ok := n.adj.NextHopFromAddress(g.Area, root, link.LinkData, neighbor)
+		if ok && canEndAt(back, addr) {
+			return NextHop{Addr: addr, Interface: iface, Router: neighbor}, true
+		}
+	}
+	for _, end := range back {
+		if !linkDataIsIfIndex(end.LinkData) {
+			return NextHop{Addr: addrFrom4(end.LinkData), Router: neighbor, Borrowed: true}, true
+		}
+	}
+	return NextHop{}, false
+}
+
+// canEndAt reports whether one of the neighbor's links back can be at addr: it lists
+// addr, or it is unnumbered and carries no address at all.
+func canEndAt(back []packet.RouterLink, addr netip.Addr) bool {
+	return slices.ContainsFunc(back, func(end packet.RouterLink) bool {
+		return linkDataIsIfIndex(end.LinkData) || addrFrom4(end.LinkData) == addr
+	})
+}
+
+// linksBack returns the point-to-point and virtual links router's Router-LSA lists
+// toward to, in LSA order.
+func linksBack(g *Graph, router, to types.RouterID) []packet.RouterLink {
+	r := g.Routers[router]
+	if r == nil {
+		return nil
+	}
+	want := linkStateIDFromRouterID(to)
+	var out []packet.RouterLink
+	for _, l := range r.Links {
+		if (l.Type == packet.RouterLinkTypeP2P || l.Type == packet.RouterLinkTypeVirtual) && l.LinkID == want {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// reciprocalLink returns neighbor's end of link, a numbered point-to-point link
+// that owner's Router-LSA lists toward neighbor. One link back is that end. Among
+// several, it is the one whose address is in the subnet owner advertises for link.
+// ok is false when the two Router-LSAs do not single out one end.
+//
+// RFC 2328 Section 16.1.1: "each link pointing back to the calculating router and
+// having a Link Data field belonging to the Point-to-MultiPoint network provides an
+// IP address of the next hop router." The same test tells parallel numbered
+// point-to-point links apart, each of which has a subnet of its own.
+func reciprocalLink(g *Graph, owner, neighbor types.RouterID, link packet.RouterLink) (packet.RouterLink, bool) {
+	back := linksBack(g, neighbor, owner)
+	if len(back) == 1 {
+		return back[0], true
+	}
+	subnet, ok := linkSubnet(g.Routers[owner], link)
+	if !ok {
+		return packet.RouterLink{}, false
+	}
+	var end packet.RouterLink
+	found := false
+	for _, l := range back {
+		if !subnet.Contains(addrFrom4(l.LinkData)) {
+			continue
+		}
+		if found {
+			return packet.RouterLink{}, false
+		}
+		end, found = l, true
+	}
+	return end, found
+}
+
+// linkSubnet returns the subnet r advertises for its numbered point-to-point link:
+// its longest stub network that holds the link's own address. A host route holds
+// that address alone, so it matches no neighbor.
+//
+// RFC 2328 Section 12.4.1.1: "If a subnet has been assigned to the point-to-point
+// link, set the Link ID of the Type 3 link to the subnet's IP address, the Link Data
+// to the subnet's mask, and the cost to the interface's configured output cost."
+func linkSubnet(r *RouterVertex, link packet.RouterLink) (netip.Prefix, bool) {
+	if r == nil {
+		return netip.Prefix{}, false
+	}
+	var subnet netip.Prefix
+	for _, l := range r.Links {
+		if l.Type != packet.RouterLinkTypeStub {
+			continue
+		}
+		stub, ok := stubPrefix(l.LinkID, l.LinkData)
+		if !ok {
+			continue
+		}
+		if !stub.Contains(addrFrom4(link.LinkData)) {
+			continue
+		}
+		if !subnet.IsValid() || stub.Bits() > subnet.Bits() {
+			subnet = stub
+		}
+	}
+	return subnet, subnet.IsValid()
 }
 
 // RFC 2328 Section 16.1.1: "If there is at least one intervening router in the
@@ -374,7 +537,7 @@ func twoWayRouterNetworkLink(g *Graph, router types.RouterID, network types.Link
 }
 
 // RFC 2328 Section 16.1.1: when the parent is the root, the P2P next-hop is the
-// neighbor's interface address from the neighbor's reciprocal Router-LSA link.
+// neighbor's interface address on that same link (v4NextHop.P2PNextHop for OSPFv2).
 // Deeper vertices inherit the parent's next-hop set.
 func nextHopsForP2P(g *Graph, cur *tent, from, rootID VertexID, to types.RouterID, link packet.RouterLink, nh NextHopSource) []NextHop {
 	if from == rootID {
@@ -418,25 +581,6 @@ func inheritedHops(cur *tent) []NextHop {
 	out := make([]NextHop, len(cur.nextHops))
 	copy(out, cur.nextHops)
 	return out
-}
-
-func p2pNeighborAddress(g *Graph, neighbor, root types.RouterID) (netip.Addr, bool) {
-	r := g.Routers[neighbor]
-	if r == nil {
-		return netip.Addr{}, false
-	}
-	want := linkStateIDFromRouterID(root)
-	for _, l := range r.Links {
-		if (l.Type == packet.RouterLinkTypeP2P || l.Type == packet.RouterLinkTypeVirtual) && l.LinkID == want {
-			// Guard: RFC 2328 Section 12.4.1.1 puts the MIB-II ifIndex in the Link
-			// Data of an unnumbered link, which names no next-hop address.
-			if l.Type == packet.RouterLinkTypeP2P && linkDataIsIfIndex(l.LinkData) {
-				return netip.Addr{}, false
-			}
-			return addrFrom4(l.LinkData), true
-		}
-	}
-	return netip.Addr{}, false
 }
 
 func transitRouterAddress(g *Graph, router types.RouterID, network types.LinkStateID) (netip.Addr, bool) {

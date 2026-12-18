@@ -408,6 +408,41 @@ func (t *Table) NextHopOnLink(area types.AreaID, root types.RouterID, localID ui
 	return netip.Addr{}, "", false
 }
 
+// NextHopFromAddress resolves a Full adjacency on the OSPFv2 interface whose own IPv4
+// address is local, the Link Data of a numbered Router-LSA link (RFC 2328 Section
+// 12.4.1.1). A virtual link's synthetic interface carries the address of its transit
+// interface and is never the answer. When several interfaces borrow one address and
+// each holds a Full adjacency with id, the lowest interface name answers, so the
+// result is stable; the address alone cannot say which of them was meant.
+func (t *Table) NextHopFromAddress(area types.AreaID, root types.RouterID, local [4]byte, id types.RouterID) (netip.Addr, string, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	var addr netip.Addr
+	iface := ""
+	for name, cfg := range t.cfg {
+		if cfg.InterfaceAddress != local {
+			continue
+		}
+		if cfg.AreaID != area {
+			continue
+		}
+		if cfg.RouterID != root {
+			continue
+		}
+		if cfg.NetworkType == types.NetworkVirtual {
+			continue
+		}
+		if iface != "" && iface < name {
+			continue
+		}
+		n := t.neighbors[tableKey{iface: name, router: id}]
+		if n != nil && n.State == stateFull && n.Address.IsValid() {
+			addr, iface = n.Address, name
+		}
+	}
+	return addr, iface, iface != ""
+}
+
 // NeighborAddress returns the raw reachable source address of the neighbor identified by
 // (interfaceName, id): the IPv4 address for OSPFv2, the IPv6 link-local for OSPFv3. It is
 // the BFD session Peer. Unlike Snapshot.Address (a string), this returns the raw netip.Addr

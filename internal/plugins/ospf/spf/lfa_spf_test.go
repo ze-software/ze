@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
@@ -127,5 +128,78 @@ func TestBackupPerPrimaryNextHop(t *testing.T) {
 		if !b.Valid() {
 			t.Fatalf("primary %d (%v) has no backup", i, r.NextHops[i].Addr)
 		}
+	}
+}
+
+// parallelP2PSource builds two numbered point-to-point links between S (1.1.1.1)
+// and one neighbor (2.2.2.2), each with its own /24, and 192.0.2.0/24 (cost 1)
+// behind the neighbor. back is the order the neighbor lists its links in.
+func parallelP2PSource(t *testing.T, cost1, cost2 uint16, back ...packet.RouterLink) Source {
+	t.Helper()
+	links := append([]packet.RouterLink{stubLink(t, "192.0.2.0", 1)}, back...)
+	return testSource(t, testArea(),
+		routerLSA(t, "1.1.1.1",
+			p2pLink(t, "2.2.2.2", "10.111.0.2", cost1), stubLink(t, "10.111.0.0", cost1),
+			p2pLink(t, "2.2.2.2", "10.112.0.2", cost2), stubLink(t, "10.112.0.0", cost2)),
+		routerLSA(t, "2.2.2.2", links...),
+	)
+}
+
+// VALIDATES: RFC 2328 Section 16.1.1 and RFC 5286 Section 3.6 -- with two
+// point-to-point links to one neighbor, each link keeps the neighbor address that
+// is on that link, so the cheaper link is the primary, the other link is its
+// loop-free alternate, and two equal-cost links are two next hops.
+// PREVENTS: both links resolving to the first link the neighbor lists, which hides
+// the alternate, drops one equal-cost path, and can send traffic on the dearer link.
+func TestParallelP2PLinksToOneNeighbor(t *testing.T) {
+	first := p2pLink(t, "1.1.1.1", "10.111.0.3", 10)
+	second := p2pLink(t, "1.1.1.1", "10.112.0.3", 20)
+	addr1, addr2 := netip.MustParseAddr("10.111.0.3"), netip.MustParseAddr("10.112.0.3")
+
+	cases := []struct {
+		name         string
+		cost1, cost2 uint16
+		back         []packet.RouterLink
+		primaries    []netip.Addr
+		backups      []netip.Addr
+	}{
+		{"cheaper link listed first", 10, 20, []packet.RouterLink{first, second}, []netip.Addr{addr1}, []netip.Addr{addr2}},
+		{"cheaper link listed last", 10, 20, []packet.RouterLink{second, first}, []netip.Addr{addr1}, []netip.Addr{addr2}},
+		{"equal cost", 10, 10, []packet.RouterLink{first, second}, []netip.Addr{addr1, addr2}, []netip.Addr{addr2, addr1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := parallelP2PSource(t, tc.cost1, tc.cost2, tc.back...)
+			routes := attachTopo(t, db, FastRerouteConfig{Enabled: true, NodeProtection: true}, nil)
+			r, ok := backupFor(routes, "192.0.2.0/24")
+			if !ok {
+				t.Fatalf("192.0.2.0/24 not in route set: %+v", routes)
+			}
+			if r.Metric != 11 {
+				t.Fatalf("metric = %d, want 11 over the cheaper link", r.Metric)
+			}
+			if len(r.NextHops) != len(tc.primaries) {
+				t.Fatalf("next hops = %+v, want %v", r.NextHops, tc.primaries)
+			}
+			if len(r.Backups) != len(tc.backups) {
+				t.Fatalf("backups = %+v, want %v", r.Backups, tc.backups)
+			}
+			for i := range tc.primaries {
+				if r.NextHops[i].Addr != tc.primaries[i] {
+					t.Fatalf("next hop %d = %s, want %s", i, r.NextHops[i].Addr, tc.primaries[i])
+				}
+				if r.Backups[i].NextHop != tc.backups[i] {
+					t.Fatalf("backup of %s = %s, want %s", tc.primaries[i], r.Backups[i].NextHop, tc.backups[i])
+				}
+				// The neighbor is the destination router, so the other link protects
+				// the link and can never protect the node.
+				if !r.Backups[i].LinkProtect {
+					t.Fatalf("backup of %s is not link-protecting: %+v", tc.primaries[i], r.Backups[i])
+				}
+				if r.Backups[i].NodeProtect {
+					t.Fatalf("backup of %s claims node protection through the same neighbor", tc.primaries[i])
+				}
+			}
+		})
 	}
 }

@@ -54,14 +54,16 @@ type AFPrefixStrategy interface {
 // v4Strategy is the OSPFv2 AFPrefixStrategy. Each method delegates to the package
 // function that already implements the v2 behavior, so routing the Computer
 // through the seam is byte-for-byte identical to the prior direct calls (the v2
-// SPF suite is the proof). adj resolves the next hop across an unnumbered link;
-// the zero value resolves none.
+// SPF suite is the proof). adj resolves the next hop across an unnumbered link, and
+// across a numbered link whose far end the Router-LSAs do not name; without it the
+// first has no next hop and the second takes an address the neighbor lists.
 type v4Strategy struct {
 	adj LinkAdjacency
 }
 
-// NewV4Strategy returns the OSPFv2 strategy whose next hops across unnumbered
-// point-to-point links come from adj (the engine's neighbor table).
+// NewV4Strategy returns the OSPFv2 strategy whose next hops come from adj (the
+// engine's neighbor table) across an unnumbered point-to-point link, and across a
+// numbered link whose far end the Router-LSAs do not name.
 func NewV4Strategy(adj LinkAdjacency) AFPrefixStrategy {
 	return v4Strategy{adj: adj}
 }

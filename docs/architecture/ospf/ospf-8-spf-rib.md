@@ -25,6 +25,47 @@
   the same scoped source. An address-only resolver is used only for OSPFv2.
   <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6RouterLinks, v6NextHop -->
   <!-- source: internal/plugins/ospf/neighbor/table.go -- NextHopOnLink -->
+- **OSPFv2 gives each link to one neighbor the address at the far end of that
+  same link** (RFC 2328 Section 16.1.1). The neighbor's Router-LSA lists one link
+  back per parallel link, and nothing in it names the local link it belongs to.
+  Ze decides in this order:
+  1. One link back that carries an address: that address is the next hop. This
+     also covers the moment after the far end drops a link, before the local dead
+     timer expires.
+  2. Several links back: the one whose address is inside the subnet of the local
+     link. That subnet is the longest stub network in this router's own
+     Router-LSA that holds the local link's address (Section 12.4.1.1, option 2).
+  3. The Router-LSAs do not name the end (a Point-to-MultiPoint interface
+     advertises a host route only, two links share one subnet, the far end is
+     unnumbered or outside the subnet): the Full adjacency on the interface that
+     holds the local address, as for an unnumbered link.
+  4. There is no such adjacency, or the neighbor lists every link back by address
+     and the adjacency's address is not among them (it dropped its end): the
+     first address the neighbor lists. The route stays. It reaches the neighbor
+     while the link that address belongs to is up, which can be another link than
+     the one the route was computed over. This happens while Ze helps the neighbor through a graceful
+     restart: Ze's own Router-LSA keeps the link although the adjacency is no
+     longer Full (RFC 3623 Section 3).
+
+  The address of step 4 can belong to another link, so fast reroute claims
+  nothing from it: it is never an LFA or TI-LFA alternate, and another link to the same
+  neighbor does not protect it. A link to another router still can.
+  <!-- source: internal/plugins/ospf/spf/lfa.go -- neighborLinks, selectLFA -->
+  <!-- test: internal/plugins/ospf/spf/parallel_links_test.go TestParallelLinkWithoutItsAdjacencyKeepsTheRoute -->
+
+  Two cases stay open. With two links in one subnet, of which the neighbor's end
+  of one is unnumbered, step 2 finds one address in the subnet and gives it to
+  both links. And two local interfaces that borrow the same address
+  put the same Link Data in this router's Router-LSA, so the graph cannot say
+  which interface a link came from. Both links then use the adjacency of the
+  interface whose name sorts first: the neighbor is reached, but the two links
+  count as one. Closing that one needs the graph to carry the interface of each of this
+  router's own links.
+
+  A virtual link takes none of these steps. Its next hop is a marker that the
+  Section 16.3 pass replaces.
+  <!-- source: internal/plugins/ospf/spf/spf.go -- v4NextHop.P2PNextHop, reciprocalLink, linkSubnet, v4NextHop.parallelNextHop -->
+  <!-- source: internal/plugins/ospf/neighbor/table.go -- NextHopFromAddress -->
 - **Native reachability is one completed SPF view, not prefix ownership.**
   `Reachability()` captures immutable per-area trees and inter-area border
   candidates under one lock. A router with no advertised prefix can still be

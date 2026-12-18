@@ -25,7 +25,8 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 		return
 	}
 	// OSPFv2: the neighbor table resolves the next hop across an unnumbered
-	// point-to-point link, whose Router-LSA Link Data is an ifIndex.
+	// point-to-point link, whose Router-LSA Link Data is an ifIndex, and across a
+	// numbered link whose far end the Router-LSAs do not name.
 	var adj ospfspf.LinkAdjacency
 	if e.neighbors != nil {
 		adj = e.neighbors

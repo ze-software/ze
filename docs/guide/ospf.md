@@ -162,7 +162,7 @@ with no IPv4 address at all opens no OSPF interface.
 <!-- source: internal/plugins/ospf/interface_addr.go -- interfaceUnnumbered, helloNetworkMask -->
 <!-- source: internal/plugins/ospf/lsdb/origination.go -- p2pLinkData, routerLinks -->
 <!-- source: internal/plugins/ospf/unnumbered.go -- checkUnnumberedNetworkTypes, unnumberedDonorDiagnostics -->
-<!-- source: internal/plugins/ospf/spf/spf.go -- p2pNeighborAddress, unnumberedNextHop -->
+<!-- source: internal/plugins/ospf/spf/spf.go -- v4NextHop.P2PNextHop, unnumberedNextHop -->
 <!-- source: internal/plugins/ospf/spf/install.go -- insert -->
 <!-- source: internal/component/sysrib/ecmp.go -- backupPaths -->
 <!-- source: internal/plugins/ospf/transport/transport.go -- addrWorker -->

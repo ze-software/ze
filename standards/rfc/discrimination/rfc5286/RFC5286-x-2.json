@@ -1,6 +1,17 @@
 [
   {
     "rid": "RFC5286-x-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/spf/parallel_links_test.go::TestParallelLinkReverseCostIsItsOwn",
+    "unit-sha": "fbd1f4eb6c7217ab",
+    "claim-sha": "e94a4c32a60ec79e",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/spf/lfa.go::reverseLinkCost",
+    "producer-sha": "939792aa24578fb6",
+    "break": "body of reverseLinkCost replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC5286-x-2",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric",
     "unit-sha": "9f025b431746b48e",

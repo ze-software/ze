@@ -23,8 +23,12 @@ post-convergence path. This is a COMPUTE, CARRY-THROUGH and INSTALL feature. RFC
 - **TI-LFA computes the post-convergence tree on a graph CLONE with the
   protected edge or vertex removed**, then derives P-space and Q-space. A single
   PQ node gives its Prefix-SID. A disjoint pair gives Prefix-SID(P),
-  Adj-SID(P to q) and Prefix-SID(destination).
+  Adj-SID(P to q) and Prefix-SID(destination). The repair leaves on the first next
+  hop toward the P-node whose link is known. A borrowed address
+  ([ospf-8-spf-rib.md](ospf-8-spf-rib.md), step 4) is never used, because its link can be
+  one that RFC 5286 Section 3.5 bars. If P has no other next hop, there is no repair.
   <!-- source: internal/plugins/ospf/spf/tilfa.go -- buildTILFA, tilfaBackup -->
+  <!-- test: internal/plugins/ospf/spf/parallel_links_test.go TestTILFANeverTakesABorrowedAddress -->
   <!-- source: internal/plugins/ospf/spf/graph.go -- Graph -->
 - **A backup is PER-PRIMARY, never an ECMP sibling.** The route entry carries
   backups parallel to next-hops, the Loc-RIB path carries the backup next-hop
@@ -67,9 +71,24 @@ post-convergence path. This is a COMPUTE, CARRY-THROUGH and INSTALL feature. RFC
 - The Section 3.5 costed-out gate compares against `MaxLinkMetric` (0xffff),
   the 16-bit Router-LSA value RFC 6987 Section 3 defines, never the 24-bit
   summary LSInfinity: a link metric cannot reach 0xffffff, so a gate on it
-  would let every costed-out neighbour through. The reverse cost is the
-  minimum over the neighbour's links back to S, so the neighbour is excluded
-  only when every one of them is costed out.
-  <!-- source: internal/plugins/ospf/spf/lfa.go -- selectLFA, MaxLinkMetric, reverseP2PCost -->
+  would let every costed-out neighbour through. The reverse cost is that of the
+  neighbour's end of the same link, found by the link's subnet, else by the
+  address of the next hop. Where that end is not known, it is the minimum over
+  the neighbour's links back to S, as Section 3.5 says, so the neighbour is then
+  excluded only when every one of them is costed out. An address alone does not
+  name the end while one of the neighbour's ends is unnumbered: the neighbour
+  answers there from an address that its other link can carry.
+  <!-- source: internal/plugins/ospf/spf/lfa.go -- selectLFA, MaxLinkMetric, reverseLinkCost, reverseEnd, reverseP2PCost -->
+- **Gap: an OSPFv3 link always takes that minimum.** The OSPFv3 Router-LSA names
+  the far end of each link by its Neighbor Interface ID (RFC 5340 Section A.4.3),
+  so Section 3.5 asks for that end's own cost. Ze's OSPFv3 graph drops the ID.
+  With parallel links, Ze can therefore use an alternate over a link whose far
+  end is costed out.
+  <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6RouterLinks -->
+- **A second link to the primary's own neighbour is an alternate, and its
+  address does not always differ from the primary's.** An unnumbered neighbour
+  answers from one donor address on every link. The primary is therefore
+  recognized by address and interface together.
+  <!-- source: internal/plugins/ospf/spf/lfa.go -- candLink.isHop -->
 - The Section 3.6 "prefer a primary alternate" rule is inert, because no config
   leaf selects it.

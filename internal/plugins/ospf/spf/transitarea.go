@@ -108,11 +108,26 @@ func virtualEndpointAddress(res *Result, neighbor types.RouterID) netip.Addr {
 				continue
 			}
 			for _, reverse := range router.Links {
-				if reverse.Type == packet.RouterLinkTypeP2P && reverse.LinkID == types.LinkStateID(neighbor) {
-					if parent.Metric+uint64(reverse.Metric) == distance {
-						onPath = true
-						break
-					}
+				if reverse.Type != packet.RouterLinkTypeP2P {
+					continue
+				}
+				if reverse.LinkID != types.LinkStateID(neighbor) {
+					continue
+				}
+				if parent.Metric+uint64(reverse.Metric) != distance {
+					continue
+				}
+				// RFC 2328 Section 16.1.1. With parallel links, only the end of a link on
+				// the shortest path counts. Where the Router-LSAs do not tell the ends
+				// apart, each of the endpoint's addresses toward this parent does.
+				end, known := reciprocalLink(res.Graph, router.ID, neighbor, reverse)
+				if !known {
+					onPath = true
+					break
+				}
+				if end.LinkData == link.LinkData {
+					onPath = true
+					break
 				}
 			}
 		case packet.RouterLinkTypeTransit:

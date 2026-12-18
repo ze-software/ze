@@ -11,6 +11,7 @@ package spf
 
 import (
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
@@ -115,6 +116,23 @@ type candLink struct {
 	network     types.LinkStateID // pseudo-node network id when broadcast
 }
 
+// isHop reports whether c is the link next hop h goes out of. Parallel links to one
+// neighbor can share its address (an unnumbered neighbor answers from one donor
+// address, an IPv6 link-local can repeat), so the interface tells them apart. Where
+// one side has no interface name, the address is the whole identity.
+func (c candLink) isHop(h NextHop) bool {
+	if c.addr != h.Addr {
+		return false
+	}
+	if c.iface == "" {
+		return true
+	}
+	if h.Interface == "" {
+		return true
+	}
+	return c.iface == h.Interface
+}
+
 // candResult is a scored loop-free candidate during Section 3.6 selection.
 type candResult struct {
 	addr        netip.Addr
@@ -180,9 +198,13 @@ func attachAllBackups(routes []RouteEntry, in fastRerouteInput) map[types.AreaID
 func attachAreaBackups(routes []RouteEntry, idxs []int, area types.AreaID, g *Graph, res *Result, in fastRerouteInput) areaFRRStats {
 	st := newAreaFRRStats()
 	cands := neighborLinks(g, in.root, in.nh, in.resolver)
+	// pseudoNodeDist reads this map, and reads its broadcast links alone. A
+	// point-to-point link that borrows a LAN address must not displace that LAN.
 	candByAddr := make(map[netip.Addr]candLink, len(cands))
 	for _, c := range cands {
-		candByAddr[c.addr] = c
+		if c.broadcast {
+			candByAddr[c.addr] = c
+		}
 	}
 	sptByRouter := make(map[types.RouterID]*Result)
 	ensureSPT := func(r types.RouterID) *Result {
@@ -264,14 +286,22 @@ func selectLFA(v VertexID, primary NextHop, primarySet []NextHop, cands []candLi
 	e := primary.Router // the protected primary neighbor E
 	sptE := sptByRouter[e]
 	dEV := vertexDist(sptE, v) // D_opt(E,D)
-	primaryLink, primaryKnown := candByAddr[primary.Addr]
-	primaryBroadcast := primaryKnown && primaryLink.broadcast
+	var primaryLink candLink
+	if i := slices.IndexFunc(cands, func(c candLink) bool { return c.isHop(primary) }); i >= 0 {
+		primaryLink = cands[i]
+	}
 
 	var best candResult
 	found := false
 	for _, c := range cands {
 		// RFC 5286 Section 3.6 step 2: the primary next-hop itself is not an alternate.
-		if c.addr == primary.Addr {
+		// Another link to the same neighbor is one.
+		if c.isHop(primary) {
+			continue
+		}
+		// Which link to its neighbor a borrowed primary goes out of is not known, so no
+		// link to that neighbor is shown to be another one. A link to another router is.
+		if primary.Borrowed && c.neighbor == e {
 			continue
 		}
 		// RFC 5286 Section 3.5: "a router MUST NOT use an alternate next-hop that is
@@ -283,7 +313,8 @@ func selectLFA(v VertexID, primary NextHop, primarySet []NextHop, cands []candLi
 		}
 		// RFC 5286 Section 3.5: "if all links from router S to a neighbor N_i have a
 		// reverse cost of LSInfinity, then router S MUST NOT use N_i as an alternate".
-		// reverseP2PCost carries the minimum over those links.
+		// reverseCost is this link's own cost back, or the minimum over those links
+		// when the link's far end is not known (reverseLinkCost).
 		if c.reverseCost >= MaxLinkMetric {
 			continue
 		}
@@ -298,12 +329,12 @@ func selectLFA(v VertexID, primary NextHop, primarySet []NextHop, cands []candLi
 		if dND >= clampSum(dNS, dSD) {
 			continue
 		}
-		linkProtect := c.addr != primary.Addr
+		linkProtect := true // c is not the primary's own link (isHop, above)
 		// RFC 5286 Section 3.3: on a broadcast/NBMA primary link, an alternate over
 		// the SAME pseudo-node is NOT link-protecting (S's own path to N crosses the
 		// same PN); a different link is link-protecting only if it is loop-free wrt
 		// the PN (Inequality 4).
-		if primaryBroadcast {
+		if primaryLink.broadcast {
 			if c.broadcast && c.network == primaryLink.network {
 				linkProtect = false
 			} else {
@@ -332,7 +363,7 @@ func selectLFA(v VertexID, primary NextHop, primarySet []NextHop, cands []candLi
 			linkProtect: linkProtect,
 			nodeProtect: nodeProtect,
 			downstream:  downstream,
-			isPrimary:   containsAddr(primarySet, c.addr),
+			isPrimary:   slices.ContainsFunc(primarySet, c.isHop),
 			dist:        dND,
 		}
 		if !found || betterCand(cand, best, cfg) {
@@ -407,12 +438,17 @@ func neighborLinks(g *Graph, root types.RouterID, nh NextHopSource, resolver Int
 			if !ok {
 				continue
 			}
+			// A borrowed address can be on a link that RFC 5286 Section 3.5 bars, and the
+			// costs read here are those of link l, so it is no alternate.
+			if hop.Borrowed {
+				continue
+			}
 			out = append(out, candLink{
 				neighbor:    nb,
 				addr:        hop.Addr,
 				iface:       hop.Interface,
 				forwardCost: uint64(l.Metric),
-				reverseCost: reverseP2PCost(g, nb, root),
+				reverseCost: reverseLinkCost(g, nb, root, l, hop.Addr), // RFC 5286 Section 3.5
 			})
 		case rlTransit:
 			nw := l.LinkID
@@ -451,6 +487,53 @@ func neighborLinks(g *Graph, root types.RouterID, nh NextHopSource, resolver Int
 		}
 	}
 	return out
+}
+
+// reverseLinkCost is the cost nb advertises for its end of S's link l, whose next
+// hop is at addr, or the minimum over nb's links back when that end is not known
+// (reverseEnd, and every virtual link).
+//
+// RFC 5286 Section 3.5: "For point-to-point links, if a specific link from the
+// next-hop router cannot be associated with a particular link, then the reverse cost
+// considered is that of the minimum cost link from the next-hop router back to S."
+//
+// An OSPFv3 link takes the minimum too, and that is a gap in Ze, not the RFC's case:
+// the Router-LSA names the far end by its Neighbor Interface ID (RFC 5340 Section
+// A.4.3), which the OSPFv3 graph does not carry.
+func reverseLinkCost(g *Graph, nb, root types.RouterID, l packet.RouterLink, addr netip.Addr) uint64 {
+	if l.Type == rlP2P {
+		if end, ok := reverseEnd(g, nb, root, l, addr); ok {
+			return uint64(end.Metric)
+		}
+	}
+	return reverseP2PCost(g, nb, root)
+}
+
+// reverseEnd returns nb's end of S's point-to-point link l: the one the subnet of a
+// numbered link names (reciprocalLink), else the only one that lists addr, the next
+// hop on l. ok is false while one of nb's ends is unnumbered, because nb answers there
+// from an address that one of its other links can carry.
+func reverseEnd(g *Graph, nb, root types.RouterID, l packet.RouterLink, addr netip.Addr) (packet.RouterLink, bool) {
+	if !linkDataIsIfIndex(l.LinkData) {
+		if end, ok := reciprocalLink(g, root, nb, l); ok {
+			return end, true
+		}
+	}
+	var own packet.RouterLink
+	found := false
+	for _, end := range linksBack(g, nb, root) {
+		if linkDataIsIfIndex(end.LinkData) {
+			return packet.RouterLink{}, false
+		}
+		if addrFrom4(end.LinkData) != addr {
+			continue
+		}
+		if found {
+			return packet.RouterLink{}, false
+		}
+		own, found = end, true
+	}
+	return own, found
 }
 
 func reverseP2PCost(g *Graph, nb, root types.RouterID) uint64 {
@@ -601,13 +684,4 @@ func clampSum(a, b uint64) uint64 {
 		return LSInfinity
 	}
 	return s
-}
-
-func containsAddr(hops []NextHop, addr netip.Addr) bool {
-	for _, h := range hops {
-		if h.Addr == addr {
-			return true
-		}
-	}
-	return false
 }

@@ -9,7 +9,7 @@
 //     a base LFA and buildTILFA is never consulted for that primary.
 //  2. The only way p==S could form is a one-way link (S advertises S->q but q
 //     does not advertise q->S); then q's next-hop address is unresolvable
-//     (p2pNeighborAddress reads q's reverse link), so no repair is emitted.
+//     (reciprocalLink finds no link from q back to S), so no repair is emitted.
 //  3. Therefore every REACHABLE TI-LFA Adj-SID repair uses a REMOTE-node Adj-SID
 //     (p!=S). The production resolver (sr_tilfa.go srRemoteAdjSID) now resolves
 //     this from the P-node's advertised Extended-Link Adj-SID, so a disjoint P/Q

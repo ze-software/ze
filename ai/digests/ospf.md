@@ -225,7 +225,8 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
   cost can hit the SPF ceiling long before any single link metric approaches the LSA ceiling.
 - **OSPFv3's one Dijkstra seam.** `NextHopSource` (`spf/spf.go`) is the only address-family
   branch inside the Dijkstra core: OSPFv2 reads the neighbor's interface address from the reciprocal
-  Router-LSA link data; OSPFv3 Router-LSAs carry no per-link address, so the v6 strategy resolves the
+  Router-LSA link data (parallel links are told apart by subnet, then by the adjacency on the local
+  interface: `docs/architecture/ospf/ospf-8-spf-rib.md`); OSPFv3 Router-LSAs carry no per-link address, so the v6 strategy resolves the
   neighbor's IPv6 link-local from the live adjacency table instead. Everything else in `spf/spf.go` is
   address-family-neutral.
 
