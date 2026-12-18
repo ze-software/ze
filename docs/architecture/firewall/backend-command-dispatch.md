@@ -47,6 +47,15 @@ nothing, so a node without that plugin renders exactly as before.
 <!-- source: internal/plugins/addressgroup/enrich.go -- enrichShow -->
 <!-- source: internal/core/policygroup/setname.go -- SetNames -->
 
+The answer for one table (`| limit name <name>`) draws its own text view. Term
+names, term counters and set elements sit below the depth at which the generic
+text table prints a count, so `drawRulesetText` is registered for the answer's
+four keys and prints one line per term and per element. It draws every field a
+row carries, so what an enricher adds is shown too. `| json`, `| yaml` and
+`| table` keep the structured answer, and the listing of every table keeps the
+generic summary.
+<!-- source: internal/plugins/firewall/nft/ruleset_text.go -- drawRulesetText -->
+
 The alternative was a provenance field on the shared `firewall.SetElement`,
 carried unused by copp, policy-routes, flowspec, vrrp and firewall-irr. That is
 the per-feature edit to a shared field list `ai/rules/principles.md` refuses,

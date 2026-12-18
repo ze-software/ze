@@ -40,10 +40,11 @@ func TestShowFirewall_RegisteredWireMethods(t *testing.T) {
 
 // VALIDATES: show firewall ruleset refuses a missing limit value.
 func TestHandleShowFirewallRuleset_MissingArg(t *testing.T) {
-	line, err := command.ReadDispatchLine("show firewall ruleset | limit name")
-	require.NoError(t, err)
-	require.Error(t, line.ResidualRefusal())
-	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
+	_, err := command.ReadDispatchLine("show firewall ruleset | limit name")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not an operator error: %v", err)
+	assert.Equal(t, "missing name in | limit name", refusal.Problem())
+	assert.Equal(t, "show firewall ruleset | limit name name1", refusal.Fix())
 }
 
 // VALIDATES: both show firewall commands type their | limit name key by the

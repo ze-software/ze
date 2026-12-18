@@ -1583,6 +1583,16 @@ holds, and answers `config-ack {"ok":false}` with the hold text (see "The
 baseline and the hold").
 <!-- source: internal/component/managed/client.go -- fetchAgainstBaselineWithMode, holdFetched -->
 
+A configuration that fails phase 3 is refused with a fixed text in the ack,
+because the validation error can quote the configuration and its secrets. The
+error stays in the client's own log, on a line under
+`doctor-managed-config-refused`. The client also raises a warning under that
+code, which names the refused version and not the error. The warning clears when
+a configuration from the hub next passes validation, or when the hub answers
+`current`.
+<!-- source: internal/component/managed/handler.go -- ValidateRawConfig, ValidateConfig, clearConfigRefused -->
+<!-- source: internal/component/managed/client.go -- applyFullFetched, handleCurrentFetchResponse -->
+
 The client controls timing. A router in the middle of graceful restart or convergence is not forced to reload.
 
 ---

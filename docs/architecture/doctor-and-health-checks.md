@@ -2287,6 +2287,21 @@ disables that report kind for the session without raising a warning).
 <!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedReportFailed -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter, ProjectFleetHealth -->
 
+A configuration from the hub that fails validation on a managed client raises
+the warning `doctor-managed-config-refused` from `managed`, subject
+`hub configuration`. The client applies nothing and keeps its active
+configuration. The validation error can quote the configuration and its secrets,
+so only the client's own log line carries it: the warning names the refused
+version, and its fix is the command that shows that line
+(`ze show log recent | limit level warn | limit component hub.managed`). The
+warning clears when a configuration from the hub next passes validation, or
+when the hub answers `current`, because the hub then holds the configuration
+the client runs.
+<!-- source: internal/component/managed/handler.go -- ValidateRawConfig, clearConfigRefused -->
+<!-- source: internal/component/managed/client.go -- handleCurrentFetchResponse -->
+<!-- source: internal/component/managed/register_doctor_codes.go -- managedEventCodes -->
+<!-- test: internal/component/managed/handler_test.go TestConfigRefusedWarningRaisesAndClears, TestConfigRefusedWarningClearsOnCurrent -->
+
 The managed server authenticates with per-client secrets and no shared
 secret. `AuthenticateWithLookup` refuses an empty expected token, so a name
 with no client entry is refused whatever token it sends; before that guard, an

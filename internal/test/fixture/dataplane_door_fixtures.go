@@ -473,8 +473,10 @@ func runEphemeralEditorPTY(ctx context.Context, env []string, dir string, zeArgs
 //     `interface backend vpp` before caching or booting it.
 //  2. Live push (`managed.Handler.Validate`): a running managed client started
 //     with `--plugin ze.flowspec-firewall` refuses the same pushed candidate
-//     with `ConfigAck.Error` starting with `validate config:`, keeping the
-//     running configuration on `backend kernel` with no lingering candidate.
+//     with the fixed `ConfigAck.Error` text that carries no configuration
+//     back to the hub, logs the reason and the fix on the device itself, and
+//     keeps the running configuration on `backend kernel` with no lingering
+//     candidate.
 func dpDoorManagedPushedDriver(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("managed/dataplane-door-pushed-config", flag.ContinueOnError)
 	hubPort := flags.Int("hub-port", 0, "fake hub listen port")
@@ -640,8 +642,16 @@ func runDPDoorManagedLivePush(ctx context.Context, hubPort, pluginPort int) erro
 	if ack.OK {
 		return errors.New("live pushed mismatch ACK was OK, expected validation refusal")
 	}
-	if err := plugin01RefusalHolds("managed live push ACK", ack.Error,
-		[]string{"validate config:", dpDoorPluginFlagText, dpDoorFixFirewallVPP},
+	// The hub gets a fixed text, so no configuration or secret the parser
+	// quoted leaves the device (managed.Handler.ValidateConfig).
+	const wantAck = "config failed validation"
+	if ack.Error != wantAck {
+		return fmt.Errorf("managed live push ACK error = %q, want the fixed text %q", ack.Error, wantAck)
+	}
+	// The device's own log carries the reason and the fix: they are what tells
+	// this refusal from any other validation failure.
+	if err := plugin01RefusalHolds("managed live push device log", zeOutput.String(),
+		[]string{"configuration from the hub failed validation", dpDoorPluginFlagText, dpDoorFixFirewallVPP},
 		[]string{"reload:"}); err != nil {
 		return err
 	}

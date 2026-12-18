@@ -22,6 +22,11 @@ const (
 	keyName            = "name"
 	keyTable           = "table"
 	keyTables          = "tables"
+	keyFamily          = "family"
+	keyChains          = "chains"
+	keyTerms           = "terms"
+	keySets            = "sets"
+	keyValue           = "value"
 	keyType            = "type"
 	keyElements        = "elements"
 	keyDynamic         = "dynamic"
@@ -62,9 +67,10 @@ var rulesetBackend = func() (firewall.Backend, string) {
 func init() {
 	command.RegisterShape([]string{showFirewallRulesetCommand}, command.ShapeTab)
 	command.RegisterColumns([]string{showFirewallRulesetCommand},
-		command.ColumnOrder{keyTable, "family", "chains", "sets"},
+		command.ColumnOrder{keyTable, keyFamily, keyChains, keySets},
 	)
 	command.RegisterAddressFields([]string{showFirewallRulesetCommand})
+	command.MustRegisterEnvelopeTextRenderer([]string{keyTable, keyFamily, keyChains, keySets}, drawRulesetText)
 
 	command.RegisterShape([]string{showFirewallGroupCommand}, command.ShapeTab)
 	command.RegisterColumns([]string{showFirewallGroupCommand},
@@ -261,7 +267,7 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 			"is-base": ch.IsBase,
 			"hook":    ch.Hook.String(),
 			"policy":  ch.Policy.String(),
-			"terms":   termRows,
+			keyTerms:  termRows,
 		})
 	}
 
@@ -282,7 +288,7 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 			for j := range liveElems {
 				el := &liveElems[j]
 				elementRows = append(elementRows, map[string]any{
-					"value":    el.Value,
+					keyValue:   el.Value,
 					keyExpires: formatRemainingExpires(el.Expires),
 				})
 			}
@@ -304,7 +310,7 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 		elementRows := make([]map[string]any, 0, len(set.Elements))
 		for j := range set.Elements {
 			element := &set.Elements[j]
-			row := map[string]any{"value": element.Value}
+			row := map[string]any{keyValue: element.Value}
 			if element.IntervalEnd {
 				row["interval-end"] = true
 			}
@@ -324,10 +330,10 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 	}
 
 	data := map[string]any{
-		keyTable: bareName,
-		"family": target.Family.String(),
-		"chains": chainRows,
-		"sets":   setRows,
+		keyTable:  bareName,
+		keyFamily: target.Family.String(),
+		keyChains: chainRows,
+		keySets:   setRows,
 	}
 
 	// A registered enricher may now add what only its owner knows: the

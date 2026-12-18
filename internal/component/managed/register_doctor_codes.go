@@ -2,7 +2,10 @@
 
 package managed
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
 	codeDoctorHubClientMissing      = "doctor-hub-client-missing"
@@ -18,6 +21,9 @@ const (
 	// CodeDoctorManagedReportFailed reports a managed client that failed to
 	// collect or push a periodic fleet inventory or health report to its hub.
 	CodeDoctorManagedReportFailed = "doctor-managed-report-failed"
+	// codeDoctorManagedConfigRefused reports a managed client whose hub sent a
+	// configuration that fails validation on this device.
+	codeDoctorManagedConfigRefused = "doctor-managed-config-refused"
 	// CodeDoctorManagedAuditReceiptGap reports overflow loss or unreadable state
 	// in a device's offline fleet mode-change audit receipt outbox.
 	CodeDoctorManagedAuditReceiptGap = "doctor-managed-audit-receipt-gap"
@@ -95,6 +101,16 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		RelatedCodes: []string{codeHubUnreachable, CodeDoctorManagedDiverged},
 	},
 	{
+		Code:  codeDoctorManagedConfigRefused,
+		Title: "Managed client refused its hub's configuration",
+		Description: "The configuration the hub sent this managed client fails validation on this device, so the device applied nothing and keeps its active configuration. " +
+			"The warning names the refused version and never the cause, because the cause can quote the configuration and its secrets: the cause is in this device's log, under component hub.managed. " +
+			"Correct this device's configuration on the hub and commit it there. " +
+			"The warning clears when a configuration from the hub next passes validation, or when the hub answers that this device already runs the configuration it holds.",
+		Examples:     []string{exampleShowDoctor, configRefusedFix, "ze show diagnostic doctor-managed-config-refused"},
+		RelatedCodes: []string{pluginserver.CodeDoctorManagedChainDrift, "doctor-managed-client-rejected"},
+	},
+	{
 		Code:  CodeDoctorManagedAuditReceiptGap,
 		Title: "Managed client offline audit receipt outbox lost entries or cannot be read",
 		Description: "This device's bounded offline fleet mode-change audit receipt outbox (`meta/managed/audit-receipts`) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or the outbox key could not be read or decoded. " +
@@ -104,13 +120,23 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 }
 
+// managedEventCodes are the codes this package raises on the report bus as
+// transient warnings, which the recent-events doctor check reports (see
+// docs/architecture/doctor-and-health-checks.md, "Event codes").
+var managedEventCodes = []diagnostic.EventCode{
+	{Code: CodeDoctorManagedReportFailed},
+	{Code: codeDoctorManagedConfigRefused},
+}
+
 func init() {
 	for _, meta := range doctorDiagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: managed: doctor code registration refused: " + err.Error())
 		}
 	}
-	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorManagedReportFailed}); err != nil {
-		panic("BUG: managed: doctor event code registration refused: " + err.Error())
+	for _, event := range managedEventCodes {
+		if err := diagnostic.RegisterEventCode(event); err != nil {
+			panic("BUG: managed: doctor event code registration refused: " + err.Error())
+		}
 	}
 }

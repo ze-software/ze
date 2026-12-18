@@ -6,7 +6,16 @@ package managed
 import (
 	"encoding/base64"
 
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/fleet"
+)
+
+const (
+	// configRefusedSubject is the report-bus subject of the one warning this
+	// device holds while its hub's configuration fails validation.
+	configRefusedSubject = "hub configuration"
+	// configRefusedFix shows the log line that carries the validation error.
+	configRefusedFix = "ze show log recent | limit level warn | limit component hub.managed"
 )
 
 // Handler processes managed config RPCs on the client side.
@@ -44,6 +53,13 @@ func (h *Handler) ProcessConfig(resp fleet.ConfigFetchResponse) fleet.ConfigAck 
 // ValidateRawConfig runs the configured full YANG validation callback against
 // raw configuration bytes (used for both full configs and diff-reconstructed
 // configs before staging).
+//
+// A refusal is logged here with its cause, because every caller answers the hub
+// with a fixed text: the cause can quote the configuration and its secrets, so
+// it stays on this device, and this line is where its operator reads it. The
+// refusal is also raised on the report bus, without the cause. That warning
+// clears when a configuration passes here, and when the hub answers that this
+// device runs the configuration it holds (handleCurrentFetchResponse).
 func (h *Handler) ValidateRawConfig(data []byte) error {
 	if h == nil {
 		return nil
@@ -51,7 +67,28 @@ func (h *Handler) ValidateRawConfig(data []byte) error {
 	if h.Validate == nil {
 		return nil
 	}
-	return h.Validate(data)
+	err := h.Validate(data)
+	if err != nil {
+		version := fleet.VersionHash(data)
+		logger().Warn("configuration from the hub failed validation; this device keeps its active configuration",
+			"code", codeDoctorManagedConfigRefused,
+			"version", version,
+			"fix", "correct this device's configuration on the hub as the error says, then commit it there",
+			"error", err)
+		report.RaiseWarningFix(doctorComponent, codeDoctorManagedConfigRefused, configRefusedSubject,
+			"configuration version "+version+" from the hub failed validation; this device keeps its active configuration. "+
+				"This device's log names the cause: correct this device's configuration on the hub, then commit it there",
+			configRefusedFix)
+		return err
+	}
+	clearConfigRefused()
+	return nil
+}
+
+// clearConfigRefused drops the warning ValidateRawConfig raised: the hub holds
+// no configuration this device refuses.
+func clearConfigRefused() {
+	report.ClearWarning(doctorComponent, codeDoctorManagedConfigRefused, configRefusedSubject)
 }
 
 // ValidateConfig decodes and validates a config received from the hub.

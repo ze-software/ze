@@ -778,6 +778,9 @@ func handleCurrentFetchResponse(ctx context.Context, mc *rpc.MuxConn, cfg *Clien
 		sampleIntervalSeconds: resp.SampleIntervalSeconds,
 		hasHubReply:           true,
 	}
+	// The hub holds the configuration this device runs, so one this device
+	// refused earlier is no longer the hub's.
+	clearConfigRefused()
 	diverged := Diverged(active, baseline)
 	if resp.ChainHash != "" {
 		clientChain := cfg.currentChainHash()
