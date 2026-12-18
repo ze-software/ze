@@ -218,36 +218,38 @@ func TestReconcileOnReady_PreservesLoWhenNoLoopbackConfigAndNoRegistry(t *testin
 // neither YANG config nor the registry claims "lo" anymore by that point.
 //
 // While the registry actively claims "lo" (steps 1-2 below), declarative
-// reconciliation correctly strips anything not in the desired set -- the
-// same behavior YANG-declared addresses already have (see
-// TestDesiredState_EmptyRegistryUnchanged). The bug this test targets is
-// specifically what happens AFTER the registry lets go: does "lo" revert to
-// "not ze's business," or does it stay permanently managed?
+// reconciliation strips an address not in the desired set -- the same
+// behavior YANG-declared addresses already have (see
+// TestDesiredState_EmptyRegistryUnchanged) -- except the kernel's own
+// 127.0.0.1/8 and ::1/128, which every service on localhost binds. The bug
+// this test targets is specifically what happens AFTER the registry lets go:
+// does "lo" revert to "not ze's business," or does it stay permanently
+// managed?
 //
-// VALIDATES: once staleIfaces is cleared by a clean cleanup pass, a LATER,
-// unrelated reconcile pass must not touch "lo" at all -- an address that
-// reappears there afterward (kernel-native, or externally managed) must
-// survive.
-// PREVENTS: permanent, silent loopback address stripping after any
-// one-time registry use.
+// VALIDATES: the kernel's two loopback addresses survive every pass, while the
+// registry claims lo included; an undeclared address on a claimed lo is
+// stripped; and once staleIfaces is cleared by a clean cleanup pass, a LATER,
+// unrelated reconcile pass must not touch "lo" at all, so an externally
+// managed address that appears there afterward survives.
+// PREVENTS: AS112 registering its anycast addresses on lo taking 127.0.0.1
+// away, and permanent, silent address stripping on lo after any one-time
+// registry use.
 func TestReconcileOnReady_StopsTrackingInterfaceAfterCleanupReconcile(t *testing.T) {
 	resetAddressOwners(t)
 	fb := setupFakeBackendForTest(t)
 	fb.ifaces["lo"] = fakeIface{name: "lo", linkType: "loopback"}
-	fb.addrs = map[string][]string{"lo": {"127.0.0.1/8"}}
+	fb.addrs = map[string][]string{"lo": {"127.0.0.1/8", "::1/128", "192.0.2.53/32"}}
 	cfg := &ifaceConfig{} // no YANG loopback config throughout
 
-	// 1. Register: "lo" becomes registry-managed. Declarative reconcile
-	// correctly strips 127.0.0.1/8 since only the registered address is
-	// desired -- expected, matches existing YANG-driven semantics, not the
-	// regression under test.
+	// 1. Register: "lo" becomes registry-managed. Declarative reconcile strips
+	// 192.0.2.53/32, which nothing declares, and keeps the kernel's own.
 	if err := RegisterOwnedAddresses("lo", "test-owner", []string{"192.175.48.1/32"}); err != nil {
 		t.Fatalf("register: unexpected error: %v", err)
 	}
 	if _, deferred := reconcileOnReady(cfg, fb); deferred {
 		t.Fatal("reconcile deferred unexpectedly")
 	}
-	require.ElementsMatch(t, []string{"192.175.48.1/32"}, fb.addrs["lo"], "only the registered address should be desired while it is the sole claimant of lo")
+	require.ElementsMatch(t, []string{"127.0.0.1/8", "::1/128", "192.175.48.1/32"}, fb.addrs["lo"], "a claimed lo holds the registered address and the kernel's own, and nothing else")
 
 	// 2. Unregister: the cleanup reconcile prunes the registry's own
 	// address and (on a clean pass) clears staleIfaces.
@@ -255,13 +257,13 @@ func TestReconcileOnReady_StopsTrackingInterfaceAfterCleanupReconcile(t *testing
 	if errs, deferred := reconcileOnReady(cfg, fb); len(errs) != 0 || deferred {
 		t.Fatalf("cleanup reconcile = (%v, %v), want (nil, false)", errs, deferred)
 	}
-	require.Empty(t, fb.addrs["lo"], "unregistered address must be pruned")
+	require.ElementsMatch(t, []string{"127.0.0.1/8", "::1/128"}, fb.addrs["lo"], "the unregistered address must be pruned and the kernel's own kept")
 
-	// 3. Something outside ze's registry/YANG config adds an address back
-	// to lo (kernel-native 127.0.0.1/8 reappearing, or any other
-	// externally-managed address) -- represents the "cleanup already
-	// happened, life goes on" state.
-	fb.addrs["lo"] = []string{"127.0.0.1/8"}
+	// 3. Something outside ze's registry/YANG config adds an address to lo --
+	// represents the "cleanup already happened, life goes on" state. It is not
+	// a kernel loopback address: those survive a tracked lo too, so they could
+	// not show that the tracking stopped.
+	fb.addrs["lo"] = []string{"127.0.0.1/8", "192.0.2.53/32"}
 
 	// 4. A LATER, completely unrelated reconcile (e.g. an unrelated config
 	// commit) must leave it alone -- "lo" must no longer be forced into
@@ -269,7 +271,7 @@ func TestReconcileOnReady_StopsTrackingInterfaceAfterCleanupReconcile(t *testing
 	if errs, deferred := reconcileOnReady(cfg, fb); len(errs) != 0 || deferred {
 		t.Fatalf("later unrelated reconcile = (%v, %v), want (nil, false)", errs, deferred)
 	}
-	require.ElementsMatch(t, []string{"127.0.0.1/8"}, fb.addrs["lo"], "a later unrelated reconcile must not strip an address that reappeared on lo after cleanup")
+	require.ElementsMatch(t, []string{"127.0.0.1/8", "192.0.2.53/32"}, fb.addrs["lo"], "a later unrelated reconcile must not strip an address that appeared on lo after cleanup")
 }
 
 // TestApplyLoopbackLCPPairOnVPP verifies AC-6 wiring: applying a loopback under

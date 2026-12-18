@@ -194,20 +194,30 @@ func currentAddrLists(infos []InterfaceInfo) map[string][]string {
 //     config being replaced, does not name. The kernel generates one on every
 //     IPv6 link. One the operator configured and then dropped is in
 //     previousAddrs and is still removed.
+//   - 127.0.0.1/8 and ::1/128 on the loopback device (kernelLoopbackAddr). The
+//     kernel installs both when the device comes up, and every service on
+//     localhost binds them, so they stay even when the replaced config named
+//     them. A plugin that registers an address on lo (RegisterOwnedAddresses)
+//     makes lo a device this pass visits.
 //
 // Every other current address the desired state does not name is removed, as
 // before: an address an operator added by hand, or one a previous run of Ze
 // installed from a config that no longer names it. A backend that reports no
-// lifetime (vpp) leaves only the link-local rule in force.
+// lifetime (vpp) leaves only the link-local and loopback rules in force.
 func learnedAddrSet(infos []InterfaceInfo, previousAddrs map[string][]string) map[string]map[string]bool {
 	result := make(map[string]map[string]bool)
 	for i := range infos {
 		name := infos[i].Name
+		loopback := infoToZeType(&infos[i]) == zeTypeLoopback
 		for j := range infos[i].Addresses {
 			a := &infos[i].Addresses[j]
 			var bCidr textbuf.Buffer
 			cidr := bCidr.Reset().Str(a.Address).Byte('/').Int(int64(a.PrefixLength)).String()
-			if !addrLearned(a, slices.Contains(previousAddrs[name], cidr)) {
+			spared := addrLearned(a, slices.Contains(previousAddrs[name], cidr))
+			if loopback && kernelLoopbackAddr(a) {
+				spared = true
+			}
+			if !spared {
 				continue
 			}
 			if result[name] == nil {
@@ -217,6 +227,23 @@ func learnedAddrSet(infos []InterfaceInfo, previousAddrs map[string][]string) ma
 		}
 	}
 	return result
+}
+
+// kernelLoopbackAddrs are the addresses the kernel gives the loopback device.
+var kernelLoopbackAddrs = [...]netip.Prefix{
+	netip.MustParsePrefix("127.0.0.1/8"),
+	netip.MustParsePrefix("::1/128"),
+}
+
+// kernelLoopbackAddr reports whether a is one of the two addresses the kernel
+// gives the loopback device. Any other address inside 127.0.0.0/8 is an
+// operator's, so it is not one of them.
+func kernelLoopbackAddr(a *AddrInfo) bool {
+	ip, err := netip.ParseAddr(a.Address)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(kernelLoopbackAddrs[:], netip.PrefixFrom(ip, a.PrefixLength))
 }
 
 // addrLearned reports whether a is an address the kernel or a protocol client
