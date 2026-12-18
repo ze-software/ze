@@ -4,6 +4,10 @@
 package bgp
 
 import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,8 +57,8 @@ func TestMPLSRouteVerdict(t *testing.T) {
 // VALIDATES: freeRouter's label entry passes only with Ze's label, through
 // OSPFv3, toward a link-local next hop. The rows follow tabLabelEntry.getShow.
 func TestFreeRtrLabelVerdict(t *testing.T) {
-	const entry = "freertr#show mpls forwarding 30200\r\n" +
-		"category      value\r\n" +
+	const echo = "freertr#show mpls forwarding 30200\r\n"
+	const answer = "category      value\r\n" +
 		"label         30200\r\n" +
 		"key           ospf6srgb-ospf6 segrou gb\r\n" +
 		"working       true\r\n" +
@@ -63,6 +67,7 @@ func TestFreeRtrLabelVerdict(t *testing.T) {
 		"remote label   16200\r\n" +
 		"need local    false\r\n" +
 		"freertr#exit\r\n"
+	const entry = echo + answer
 	for _, row := range []struct {
 		name, old, replacement string
 		passes                 bool
@@ -73,7 +78,7 @@ func TestFreeRtrLabelVerdict(t *testing.T) {
 		{"two labels", "remote label   16200", "remote label   16200 16201", false},
 		{"another protocol", "ospf6srgb-ospf6", "ospf4srgb-ospf4", false},
 		{"no next hop", "fe80::42:acff:fe1e:2", "null", false},
-		{"no such label", entry[strings.Index(entry, "category"):], "no such label\r\n", false},
+		{"no such label", answer, "no such label\r\n", false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			output := entry
@@ -104,6 +109,91 @@ func TestFreeRtrFullWith(t *testing.T) {
 				t.Fatalf("verdict %v, want passes=%v", err, row.passes)
 			}
 		})
+	}
+}
+
+// VALIDATES: a freeRouter query sends the command and `exit` over the
+// connection, prints all that freeRouter answers on its own stdout, and ends when
+// freeRouter closes.
+// PREVENTS: a query that waits on its own input after freeRouter closed, which
+// `timeout` then cut, so no answer was ever read (2026-12-18); and an answer
+// copied to descriptor 3, which nc uses for the connection.
+// METHOD: the real script runs against a stand-in for BusyBox nc, which accepts
+// only `-e`, gives the program the connection as descriptors 0 and 1, and closes
+// 3, as nc_bloaty.c doexec does. The end of the answer file is the close.
+func TestFreeRtrShowReadsTheSessionToItsClose(t *testing.T) {
+	const ncScript = `#!/bin/sh
+if [ "$1 $2 $3" != "127.0.0.1 2323 -e" ]; then exit 64; fi
+shift 3
+exec <"$CONSOLE_ANSWER" >"$CONSOLE_SENT" 3>&-
+exec "$@"
+`
+	const timeoutScript = `#!/bin/sh
+shift
+exec "$@"
+`
+	const answer = "freertr#show ipv6 ospf 1 neighbor\r\nethernet1  0  fe80::2  192.0.2.2  full  00:00:09\r\nfreertr#exit\r\n"
+	directory := t.TempDir()
+	answerPath, sentPath := filepath.Join(directory, "answer"), filepath.Join(directory, "sent")
+	for _, file := range []struct {
+		path, text string
+		mode       os.FileMode
+	}{
+		{filepath.Join(directory, "nc"), ncScript, 0o700},
+		{filepath.Join(directory, "timeout"), timeoutScript, 0o700},
+		{answerPath, answer, 0o600},
+	} {
+		if err := os.WriteFile(file.path, []byte(file.text), file.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	argv := freeRtrShow("show ipv6 ospf 1 neighbor")
+	query := exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // the argv is freeRtrShow's own
+	query.Env = append(os.Environ(), "PATH="+directory+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"CONSOLE_ANSWER="+answerPath, "CONSOLE_SENT="+sentPath)
+	output, err := query.Output()
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if string(output) != answer {
+		t.Errorf("the query printed %q, want %q", output, answer)
+	}
+	sent, err := os.ReadFile(sentPath) //nolint:gosec // a path under this test's own directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "show ipv6 ospf 1 neighbor\nexit\n"; string(sent) != want {
+		t.Errorf("the query sent %q, want %q", sent, want)
+	}
+}
+
+// freeRtrEvidenceLab answers the queries of freeRtrEvidence: the output file is
+// read, and every console session fails with the text it did receive.
+type freeRtrEvidenceLab struct {
+	interoplab.CheckerLab
+}
+
+func (freeRtrEvidenceLab) Query(_ context.Context, _ string, argv []string, _ []interoplab.EnvironmentVariable) (string, error) {
+	if command := argv[len(argv)-1]; strings.HasPrefix(command, "show ") {
+		return "", errors.New("exit 143: stdout: freertr#" + command)
+	}
+	return "0 " + freeRtrConsole + "\n", nil
+}
+
+// VALIDATES: a failed reading reports freeRouter's own output file and the
+// console session of each command that explains the adjacency, failed ones too.
+// PREVENTS: a red that shows Ze's log alone and nothing the peer said.
+func TestFreeRtrEvidenceShowsThePeer(t *testing.T) {
+	evidence := freeRtrEvidence(t.Context(), freeRtrEvidenceLab{})
+	for _, want := range []string{
+		"0 " + freeRtrConsole,
+		"stdout: freertr#show logging",
+		"stdout: freertr#show ipv6 ospf 1 interface",
+		"stdout: freertr#show ipv6 ospf 1 neighbor",
+	} {
+		if !strings.Contains(evidence, want) {
+			t.Errorf("the evidence does not show %q:\n%s", want, evidence)
+		}
 	}
 }
 

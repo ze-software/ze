@@ -68,8 +68,14 @@ const (
 	// slow. Each step now gets twice that whole bound, and every peer start
 	// logs the time of each step (createAndStart), so the next full suite run
 	// measures what the bounds should be.
-	dockerCreateTimeout  = 2 * time.Minute
-	dockerStartTimeout   = 2 * time.Minute
+	dockerCreateTimeout = 2 * time.Minute
+	dockerStartTimeout  = 2 * time.Minute
+	// dockerRemoveTimeout bounds one `docker rm -f` or `docker network rm`, for
+	// the same reason: a loaded Linux server took more than 30 s for one, on
+	// 2026-12-18, and scenarios that had passed were reported failed for
+	// containers the daemon was still removing. A resource still present when it
+	// ends is reported (confirmRemoval).
+	dockerRemoveTimeout  = 2 * time.Minute
 	dockerPullTimeout    = 10 * time.Minute
 	dockerLogsTimeout    = 15 * time.Second
 	dockerStopSecondsMax = 300
@@ -859,7 +865,9 @@ func (d *Docker) CreateNetwork(ctx context.Context, spec NetworkSpec) (Network, 
 // RemoveNetwork removes a network. A name-specific not-found answer is
 // success, and any other failure is settled by confirmRemoval.
 func (d *Docker) RemoveNetwork(ctx context.Context, name string) error {
-	_, err := d.command(ctx, dockerCommandTimeout, DockerExecutable, dockerNetworkObject, "rm", name)
+	var operation textbuf.Buffer
+	_, err := d.commandAs(ctx, dockerRemoveTimeout, operation.Str("docker network rm ").Str(name).String(),
+		DockerExecutable, dockerNetworkObject, "rm", name)
 	if err == nil {
 		return nil
 	}
@@ -1237,7 +1245,9 @@ func (d *Docker) RemoveContainer(ctx context.Context, name string) error {
 // absent answer too. A refusal because the daemon is already removing the
 // container (a --rm whose command ended) waits for it to go (awaitRemoval).
 func (d *Docker) forceRemoveContainer(ctx context.Context, name string) (bool, error) {
-	result, err := d.command(ctx, dockerCommandTimeout, DockerExecutable, "rm", "-f", name)
+	var operation textbuf.Buffer
+	result, err := d.commandAs(ctx, dockerRemoveTimeout, operation.Str("docker rm -f ").Str(name).String(),
+		DockerExecutable, "rm", "-f", name)
 	if err == nil {
 		return strings.TrimSpace(result.Stdout) == "", nil
 	}

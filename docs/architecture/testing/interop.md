@@ -1275,13 +1275,15 @@ that `NO_BUILD=1` reuses are never candidates.
 <!-- source: internal/le/interoplab/orphans.go -- Docker.CleanupOrphans, ownerJudge.judge, Docker.removeResource -->
 <!-- source: internal/le/procscan/procscan.go -- Lookup, parseProcStat, exitedState -->
 
-A removal call that fails, or that outlasts the 30 s client bound while the
-daemon completes it, is not reported failed on its own say. The wrapper
-inspects that exact resource again under the same bound
-(`Docker.confirmRemoval`): gone is "removed", still present is "failed" with
-the removal's error, and an inspect that fails too is "unknown", naming both
-errors.
-<!-- source: internal/le/interoplab/docker.go -- Docker.confirmRemoval -->
+A container or network removal has two minutes (`dockerRemoveTimeout`), because a
+loaded daemon can take more than 30 s for one, and a scenario that passed MUST NOT
+be reported failed for a container that was only slow to go. A removal call that
+fails, or that outlasts its client bound while the daemon completes it, is not
+reported failed on its own say. The wrapper inspects that exact resource again
+under the 30 s command bound (`Docker.confirmRemoval`): gone is "removed", still
+present is "failed" with the removal's error, and an inspect that fails too is
+"unknown", naming both errors.
+<!-- source: internal/le/interoplab/docker.go -- dockerRemoveTimeout, Docker.confirmRemoval -->
 
 A `docker rm -f` the daemon refuses with "removal of container <name> is
 already in progress" is not a failure either: the daemon is already removing
@@ -4785,11 +4787,19 @@ The scenario starts freeRouter because it carries `freertr-sw.txt` and
 upstream pin serve both suites, and it is built only for a run that selects such
 a scenario. The checker queries the jar through `tcp2vrf`, which opens
 127.0.0.1:2323 inside the container toward freeRouter's own telnet server.
+Each query is one session: `nc -e` hands the connection to a shell that sends the
+command and `exit`, then reads until freeRouter closes. BusyBox `nc` fed from its
+stdin cannot do that: it ends the session early once stdin ends, and runs on after
+freeRouter closes while stdin stays open. A session that does not close within 15 s
+exits 143 and its error prints what did arrive. When a reading fails, the report
+adds freeRouter's output file and the whole console session of `show logging`,
+`show ipv6 ospf 1 interface` and `show ipv6 ospf 1 neighbor`.
+
 freeRouter's configuration suppresses the prefix of its Ethernet interface,
 which holds a link-local address alone: it would otherwise advertise `fe80::/64`.
 
-<!-- source: internal/le/interoplab/bgp/prepare_freertr.go -- freeRtrPeers, freeRtrImages, freeRtrShow -->
-<!-- source: internal/le/interoplab/bgp/check_ospfv3_sr_freertr.go -- ospfv3SRReadings, checkOSPFv3SRLabels -->
+<!-- source: internal/le/interoplab/bgp/prepare_freertr.go -- freeRtrPeers, freeRtrImages, freeRtrShow, freeRtrShowScript -->
+<!-- source: internal/le/interoplab/bgp/check_ospfv3_sr_freertr.go -- ospfv3SRReadings, checkOSPFv3SRLabels, freeRtrEvidence -->
 <!-- source: internal/le/interoplab/bgp/prepare_sr_own_sid.go -- prepareZeOwnSID, srOwnSIDEchoVerdict -->
 <!-- source: test/interop-rsvpte/freertr/ze-ospfv3-sr-sid-types.patch -- rtrOspfSr putPref, getPref, putAdj -->
 

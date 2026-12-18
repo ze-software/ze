@@ -47,9 +47,12 @@ const (
 	logLinesMax = 1000
 	// readyInterval is the pause between two ready probes.
 	readyInterval = 500 * time.Millisecond
-	// releaseTimeout bounds the log read and the removal in t.Cleanup, which
-	// run after the test's own context is canceled.
-	releaseTimeout = 60 * time.Second
+	// releaseTimeout bounds the release in t.Cleanup, which runs after the
+	// test's own context is canceled. It covers the steps in turn: the 15 s log
+	// read, the two-minute removal, and the 30 s inspect that settles a removal
+	// cut off by its bound (interoplab dockerLogsTimeout, dockerRemoveTimeout
+	// and dockerCommandTimeout).
+	releaseTimeout = 3 * time.Minute
 	// tcpDialTimeout bounds one TCPReady attempt; Start polls, so this bounds
 	// an attempt and not the wait.
 	tcpDialTimeout = 2 * time.Second

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
@@ -125,7 +126,7 @@ func ospfv3SRReadings() []ospfv3SRReading {
 func checkOSPFv3SRLabels(ctx context.Context, check *interoplab.CheckContext) error {
 	for index, reading := range ospfv3SRReadings() {
 		if err := waitOSPFv3SRReading(ctx, check.Lab, &reading); err != nil {
-			return fmt.Errorf("assertion %d, %s: %w%s", index+1, reading.what, err, freeRtrConsoleTail(ctx, check.Lab))
+			return fmt.Errorf("assertion %d, %s: %w%s", index+1, reading.what, err, freeRtrEvidence(ctx, check.Lab))
 		}
 	}
 	return nil
@@ -155,14 +156,32 @@ func waitOSPFv3SRReading(ctx context.Context, lab interoplab.CheckerLab, reading
 	return nil
 }
 
-// freeRtrConsoleTail is the end of the jar's log for a failure report. The log
-// is a file, so the container logs the engine prints do not hold it.
-func freeRtrConsoleTail(ctx context.Context, lab interoplab.CheckerLab) string {
-	output, err := lab.Query(ctx, peerFreeRtr, []string{"tail", "-n", "40", freeRtrConsole}, nil)
-	if err != nil {
-		return "\n--- freeRouter console unavailable: " + err.Error()
+// freeRtrEvidence is what the peer itself says, for a failure report: the file
+// the jar writes to, which the container logs the engine prints do not hold and
+// whose size is printed so an empty one reads as empty, then the whole console
+// session of the commands that show its log, its OSPFv3 interfaces and its
+// neighbors. A command that fails is reported with what it did print.
+func freeRtrEvidence(ctx context.Context, lab interoplab.CheckerLab) string {
+	var tb textbuf.Buffer
+	for _, source := range []struct {
+		title   string
+		command []string
+	}{
+		{"freeRouter's output file (size in octets, then its last 40 lines)",
+			[]string{"sh", "-c", "wc -c " + freeRtrConsole + " && tail -n 40 " + freeRtrConsole}},
+		{"freeRouter console: show logging", freeRtrShow("show logging")},
+		{"freeRouter console: show ipv6 ospf 1 interface", freeRtrShow("show ipv6 ospf 1 interface")},
+		{"freeRouter console: show ipv6 ospf 1 neighbor", freeRtrShow("show ipv6 ospf 1 neighbor")},
+	} {
+		tb.Str("\n--- ").Str(source.title).Str(" ---\n")
+		output, err := lab.Query(ctx, peerFreeRtr, source.command, nil)
+		if err != nil {
+			tb.Str("unavailable: ").Err(err)
+			continue
+		}
+		tb.Str(output)
 	}
-	return "\n--- freeRouter console (last 40 lines) ---\n" + output
+	return tb.String()
 }
 
 // freeRtrFullWith judges `show ipv6 ospf <process> neighbor`. The Router ID and

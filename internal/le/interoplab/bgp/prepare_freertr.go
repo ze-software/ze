@@ -28,21 +28,26 @@ const (
 	freeRtrConsole = "/run/fr/console.txt"
 )
 
-// freeRtrShowScript runs one freeRouter command and prints its answer. The jar
-// answers on 127.0.0.1:2323, the listener `tcp2vrf 2323 v1 23 127.0.0.1` in
+// freeRtrShowScript runs one freeRouter command and prints the whole console
+// session: the prompt, the echoed command and the answer. The jar answers on
+// 127.0.0.1:2323, the listener `tcp2vrf 2323 v1 23 127.0.0.1` in
 // freeRtrHardwareConfig opens toward the scenario's telnet server.
 //
-// The descriptor is open for reading and writing, so nc never reads end of
-// file on it: freeRouter's prtLocTcpRx closes the session as soon as the client
-// stops sending, which would cut the answer short. The `exit` line ends the
-// session once the answer is complete, and nc returns when freeRouter closes.
+// The image's nc is BusyBox 1.37 (networking/nc_bloaty.c). Fed from its stdin it
+// cannot hold this session. At end of file on stdin it shuts down its sending
+// side, on which freeRouter's prtLocTcpRx closes the session and cuts the
+// answer, and until that end of file its readwrite loop goes on after the
+// router closed. So `-e` hands the connection to a shell instead: it sends the
+// command and `exit`, then cat copies what arrives until freeRouter closes.
+// Descriptor 5 is the script's own stdout, because nc takes 3 for the
+// connection and names 4 for its -o log.
+//
+// Each step execs the next, so `timeout` ends cat itself, which writes nothing
+// to stderr: a session that never closes exits 143 and commandError prints the
+// part of the session that did arrive.
 const freeRtrShowScript = `set -eu
-input="$(mktemp -u)"
-mkfifo "$input"
-exec 3<>"$input"
-rm "$input"
-printf '%s\nexit\n' "$1" >&3
-exec timeout 15 nc 127.0.0.1 2323 <&3`
+exec 5>&1
+exec timeout 15 nc 127.0.0.1 2323 -e sh -c 'printf "%s\nexit\n" "$1"; exec cat >&5' sh "$1"`
 
 // freeRtrShow is the container command that answers one freeRouter `show`.
 func freeRtrShow(command string) []string {
