@@ -198,9 +198,22 @@ func gitFixture(ctx context.Context, root string, files map[string]string) error
 		}
 	}
 	for _, args := range [][]string{{argInit, "-q", "."}, {argConfig, "user.email", "tester@example.com"}, {argConfig, "user.name", "Tester"}, {argConfig, "commit.gpgsign", valueFalse}, {argAdd, "-A"}, {argCommit, "-q", "-m", "base"}} {
-		if output, code, err := rawCommand(ctx, root, os.Environ(), "git", args...); err != nil || code != 0 {
-			return fmt.Errorf("git %s exit=%d: %w\n%s", strings.Join(args, " "), code, err, output)
+		if err := runFixtureGit(ctx, root, args); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// runFixtureGit runs one git command in a scratch checkout. It returns an error
+// when git did not run, and when git exited nonzero.
+func runFixtureGit(ctx context.Context, root string, args []string) error {
+	output, code, err := rawCommand(ctx, root, os.Environ(), "git", args...)
+	if err != nil {
+		return fmt.Errorf("git %s did not run: %w\n%s", strings.Join(args, " "), err, output)
+	}
+	if code != 0 {
+		return fmt.Errorf("git %s exited %d, want 0\n%s", strings.Join(args, " "), code, output)
 	}
 	return nil
 }
@@ -269,8 +282,11 @@ func commitNotRefusedForARedDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		output, code, err := runCreate("aaaa000" + strconv.Itoa(position+1))
-		if err != nil || code != 0 {
-			return fmt.Errorf("%s: a red in the index refused the commit: exit=%d %w %s", recorded.marker, code, err, output)
+		if err != nil {
+			return fmt.Errorf("%s: le commit create did not run: %w\n%s", recorded.marker, err, output)
+		}
+		if code != 0 {
+			return fmt.Errorf("%s: le commit create exited %d over a red in the index, want 0\n%s", recorded.marker, code, output)
 		}
 		fmt.Fprintln(os.Stdout, recorded.marker) //nolint:errcheck // progress output
 	}

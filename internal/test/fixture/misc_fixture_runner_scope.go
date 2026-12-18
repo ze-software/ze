@@ -45,8 +45,12 @@ func verifyScopeFreshnessDriver(ctx context.Context, args []string) error {
 	run := func(arguments ...string) (string, int, error) {
 		return rawCommand(ctx, repo, env, le, leArgv(arguments)...)
 	}
-	if out, code, err := run("verify status", "record", "exit-code", "0", "mode", "full"); err != nil || code != 0 {
-		return fmt.Errorf("record status exit=%d: %w %s", code, err, out)
+	recordOut, recordCode, recordErr := run("verify status", "record", "exit-code", "0", "mode", "full")
+	if recordErr != nil {
+		return fmt.Errorf("the record of a green run did not run: %w\n%s", recordErr, recordOut)
+	}
+	if recordCode != 0 {
+		return fmt.Errorf("the record of a green run exited %d, want 0\n%s", recordCode, recordOut)
 	}
 	fmt.Fprintln(os.Stdout, "scratch-repo-ready") //nolint:errcheck // progress output
 	if err := os.WriteFile(filepath.Join(repo, "theirs.txt"), []byte("theirs\ntheir edit\n"), 0o600); err != nil {
@@ -54,43 +58,51 @@ func verifyScopeFreshnessDriver(ctx context.Context, args []string) error {
 	}
 	mineOut, mineCode, mineErr := run("verify status", "check", "path", fileRunnerMine)
 	if mineErr != nil {
-		return fmt.Errorf("scoped mine check exit=%d: %w %s", mineCode, mineErr, mineOut)
+		return fmt.Errorf("the check of my path did not run: %w\n%s", mineErr, mineOut)
 	}
 	if mineCode != 0 {
-		return fmt.Errorf("scoped mine check exit=%d: %w %s", mineCode, mineErr, mineOut)
+		return fmt.Errorf("the check of my path exited %d, want 0\n%s", mineCode, mineOut)
 	}
 	if !strings.Contains(mineOut, "FRESH") {
-		return fmt.Errorf("scoped mine check exit=%d: %w %s", mineCode, mineErr, mineOut)
+		return fmt.Errorf("the check of my path exited 0 without saying FRESH\n%s", mineOut)
 	}
 	fmt.Fprintln(os.Stdout, "scoped-fresh-for-my-path") //nolint:errcheck // progress output
-	if _, code, err := run("verify status", "check"); err != nil || code == 0 {
-		return fmt.Errorf("unscoped check exit=%d: %w", code, err)
+	wholeOut, wholeCode, wholeErr := run("verify status", "check")
+	if wholeErr != nil {
+		return fmt.Errorf("the check of the whole tree did not run: %w\n%s", wholeErr, wholeOut)
+	}
+	if wholeCode == 0 {
+		return fmt.Errorf("the check of the whole tree exited 0 after their edit\n%s", wholeOut)
 	}
 	fmt.Fprintln(os.Stdout, "unscoped-still-whole-tree") //nolint:errcheck // progress output
-	if _, code, err := run("verify status", "check", "path", "theirs.txt"); err != nil || code == 0 {
-		return fmt.Errorf("theirs scoped check exit=%d: %w", code, err)
+	theirsOut, theirsCode, theirsErr := run("verify status", "check", "path", "theirs.txt")
+	if theirsErr != nil {
+		return fmt.Errorf("the check of their path did not run: %w\n%s", theirsErr, theirsOut)
+	}
+	if theirsCode == 0 {
+		return fmt.Errorf("the check of their path exited 0 after their edit\n%s", theirsOut)
 	}
 	fmt.Fprintln(os.Stdout, "scoped-stale-for-their-path") //nolint:errcheck // progress output
 	if err := os.WriteFile(filepath.Join(repo, fileRunnerMine), []byte("mine\nmy second edit\n"), 0o600); err != nil {
 		return err
 	}
-	_, ownCode, ownErr := run("verify status", "check", "path", fileRunnerMine)
+	ownOut, ownCode, ownErr := run("verify status", "check", "path", fileRunnerMine)
 	if ownErr != nil {
-		return fmt.Errorf("own edit check exit=%d: %w", ownCode, ownErr)
+		return fmt.Errorf("the check of my path after my second edit did not run: %w\n%s", ownErr, ownOut)
 	}
 	if ownCode == 0 {
-		return fmt.Errorf("own edit check exit=%d: %w", ownCode, ownErr)
+		return fmt.Errorf("the check of my path exited 0 after my second edit\n%s", ownOut)
 	}
 	fmt.Fprintln(os.Stdout, "scoped-stale-for-my-own-edit") //nolint:errcheck // progress output
 	if err := os.WriteFile(filepath.Join(repo, fileRunnerMine), []byte("mine\nmy edit\n"), 0o600); err != nil {
 		return err
 	}
-	_, revertedCode, revertedErr := run("verify status", "check", "path", fileRunnerMine)
+	revertedOut, revertedCode, revertedErr := run("verify status", "check", "path", fileRunnerMine)
 	if revertedErr != nil {
-		return fmt.Errorf("reverted edit check exit=%d: %w", revertedCode, revertedErr)
+		return fmt.Errorf("the check of my path with the second edit undone did not run: %w\n%s", revertedErr, revertedOut)
 	}
 	if revertedCode != 0 {
-		return fmt.Errorf("reverted edit check exit=%d: %w", revertedCode, revertedErr)
+		return fmt.Errorf("the check of my path with the second edit undone exited %d, want 0\n%s", revertedCode, revertedOut)
 	}
 	manifest := filepath.Join(repo, "tmp", "ze-verify-manifest.txt")
 	body, err := os.ReadFile(manifest) //nolint:gosec // the path is the fixture's own scratch file
@@ -112,19 +124,29 @@ func verifyScopeFreshnessDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	out, code, err := run("verify status", "check", "path", fileRunnerMine)
-	if err != nil || code == 0 || !strings.Contains(out, "moved while the run was in flight") {
-		return fmt.Errorf("moved check exit=%d: %w %s", code, err, out)
+	if err != nil {
+		return fmt.Errorf("the check of a path that moved during the run did not run: %w\n%s", err, out)
+	}
+	if code == 0 {
+		return fmt.Errorf("the check of a path that moved during the run exited 0\n%s", out)
+	}
+	if !strings.Contains(out, "moved while the run was in flight") {
+		return fmt.Errorf("the check exited %d without saying that the path moved during the run\n%s", code, out)
 	}
 	fmt.Fprintln(os.Stdout, "moved-path-stays-stale") //nolint:errcheck // progress output
-	if out, code, err := run("verify status", "record", "exit-code", "1", "mode", "full"); err != nil || code != 0 {
-		return fmt.Errorf("record red status exit=%d: %w %s", code, err, out)
+	out, code, err = run("verify status", "record", "exit-code", "1", "mode", "full")
+	if err != nil {
+		return fmt.Errorf("the record of a red run did not run: %w\n%s", err, out)
 	}
-	_, redCode, redErr := run("verify status", "check", "path", fileRunnerMine)
+	if code != 0 {
+		return fmt.Errorf("the record of a red run exited %d, want 0\n%s", code, out)
+	}
+	redOut, redCode, redErr := run("verify status", "check", "path", fileRunnerMine)
 	if redErr != nil {
-		return fmt.Errorf("red run scoped check exit=%d: %w", redCode, redErr)
+		return fmt.Errorf("the check of my path after a red run did not run: %w\n%s", redErr, redOut)
 	}
 	if redCode == 0 {
-		return fmt.Errorf("red run scoped check exit=%d: %w", redCode, redErr)
+		return fmt.Errorf("the check of my path exited 0 after a red run\n%s", redOut)
 	}
 	fmt.Fprintln(os.Stdout, "red-run-stale-for-every-scope") //nolint:errcheck // progress output
 	return nil
@@ -160,8 +182,11 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 	// empty, so reporting stdout alone answered "exit=2" with nothing after it.
 	const sshSource = "internal/component/ssh/ssh.go"
 	direct, diagnostics, code, err := run(sshSource, "packages", "depth", "1")
-	if err != nil || code != 0 {
-		return fmt.Errorf("SSH selector at depth 1 exit=%d: %w\n%s%s", code, err, direct, diagnostics)
+	if err != nil {
+		return fmt.Errorf("SSH selector at depth 1 did not run: %w\n%s%s", err, direct, diagnostics)
+	}
+	if code != 0 {
+		return fmt.Errorf("SSH selector at depth 1 exited %d, want 0\n%s%s", code, direct, diagnostics)
 	}
 	// Depth 1 is the package and its direct importers, so the set is exact and
 	// the same on every host. Two link ssh: ./cmd/ze/hub, and the composition
@@ -175,8 +200,11 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("SSH direct importers changed: %s, want %s", got, wantDirect)
 	}
 	out, diagnostics, code, err := run(sshSource, "both")
-	if err != nil || code != 0 {
-		return fmt.Errorf("SSH selector exit=%d: %w\n%s%s", code, err, out, diagnostics)
+	if err != nil {
+		return fmt.Errorf("SSH selector did not run: %w\n%s%s", err, out, diagnostics)
+	}
+	if code != 0 {
+		return fmt.Errorf("SSH selector exited %d, want 0\n%s%s", code, out, diagnostics)
 	}
 	sections := strings.Split(out, "# tags\n")
 	if len(sections) != 2 {
@@ -217,8 +245,11 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stdout, "ssh-reaches-one-feature")        //nolint:errcheck // progress output
 	const unclassified = "demos/terminal/rpki/demo.cast"
 	out, diagnostics, code, err = run(unclassified, "packages")
-	if err != nil || code != 0 {
-		return fmt.Errorf("unclassified selector exit=%d: %w\n%s%s", code, err, out, diagnostics)
+	if err != nil {
+		return fmt.Errorf("unclassified selector did not run: %w\n%s%s", err, out, diagnostics)
+	}
+	if code != 0 {
+		return fmt.Errorf("unclassified selector exited %d, want 0\n%s%s", code, out, diagnostics)
 	}
 	// The stderr line is the whole guarantee for a kind no rule names: the
 	// answer is never silently narrow, and the operator holds the path that
@@ -234,8 +265,14 @@ func verifyScopeSelectorDriver(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stdout, "unclassified-path-narrows-to-its-readers") //nolint:errcheck // progress output
 	for _, path := range []string{fileGoMod, "go.sum", "vendor/example.com/dep/dep.go"} {
 		out, diagnostics, code, err = run(path, "packages")
-		if err != nil || code != 0 || strings.TrimSpace(out) != "./..." {
-			return fmt.Errorf("dependency %s did not widen: exit=%d %w %s", path, code, err, out)
+		if err != nil {
+			return fmt.Errorf("dependency selector for %s did not run: %w\n%s%s", path, err, out, diagnostics)
+		}
+		if code != 0 {
+			return fmt.Errorf("dependency selector for %s exited %d, want 0\n%s%s", path, code, out, diagnostics)
+		}
+		if strings.TrimSpace(out) != "./..." {
+			return fmt.Errorf("dependency %s did not widen to ./...: %s", path, out)
 		}
 		if !strings.Contains(diagnostics, path+" changed, so a dependency moved") {
 			return fmt.Errorf("the selector did not name %s as the move: %s", path, diagnostics)
@@ -394,9 +431,13 @@ func checkSuiteMapScenario(ctx context.Context, le, repo string, scenario suiteM
 	}
 	environment := suiteMapEnvironment(repo, scopeFile, scenario.skipSuites)
 
-	out, _, code, err := rawCommandStreams(ctx, repo, environment, le, "test", "functional", "preview", "|", renderJSON)
-	if err != nil || code != 0 {
-		return fmt.Errorf("%s: le test functional preview exit=%d: %w %s", scenario.name, code, err, out)
+	// Both streams: a refusal from le prints on stderr and leaves stdout empty.
+	out, diagnostics, code, err := rawCommandStreams(ctx, repo, environment, le, "test", "functional", "preview", "|", renderJSON)
+	if err != nil {
+		return fmt.Errorf("%s: le test functional preview did not run: %w\n%s%s", scenario.name, err, out, diagnostics)
+	}
+	if code != 0 {
+		return fmt.Errorf("%s: le test functional preview exited %d, want 0\n%s%s", scenario.name, code, out, diagnostics)
 	}
 
 	var answer struct {
@@ -496,8 +537,8 @@ func headOf(ctx context.Context, repo string) (string, error) {
 // commitFixture commits everything in the scratch checkout under one message.
 func commitFixture(ctx context.Context, repo, message string) error {
 	for _, args := range [][]string{{argAdd, "-A"}, {argCommit, "-q", "-m", message}} {
-		if out, code, err := rawCommand(ctx, repo, os.Environ(), "git", args...); err != nil || code != 0 {
-			return fmt.Errorf("git %s exit=%d: %w %s", strings.Join(args, " "), code, err, out)
+		if err := runFixtureGit(ctx, repo, args); err != nil {
+			return err
 		}
 	}
 	return nil
