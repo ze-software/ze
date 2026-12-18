@@ -625,10 +625,6 @@ func (ps *PeerSession) maintainSA(
 				retransmitDPD(sa, tr, dpd, now, log)
 			}
 
-			if dpd != nil && dpd.shouldSend(now) {
-				sendDPD(sa, tr, dpd, log)
-			}
-
 			if childLT != nil {
 				if childLT.hasVolumeLimits() {
 					// RFC 4301 Section 4.4.2.1
@@ -681,6 +677,24 @@ func (ps *PeerSession) maintainSA(
 				log.Warn("ike-sa: hard lifetime expired", "peer", ps.peerName)
 				ps.cleanupChild(dp, bus, log)
 				return errTimeout
+			}
+
+			// A NEW liveness probe is raised last, after every rekey this tick owed. Ze
+			// holds one request window (RFC 7296 Section 2.3), and a rekey runs against a
+			// hard lifetime while a new probe has no deadline. Raised first, the probe took
+			// the window a link's return had just freed, the overdue rekey waited one more
+			// tick, and the hard lifetime ended the SA in that tick.
+			//
+			// RFC 7296 Section 2.8: "SAs should be rekeyed proactively, i.e., the new SA
+			// should be established before the old one expires and becomes unusable."
+			//
+			// A dead peer is still found. Section 2.4 has the peer failed "when repeated
+			// attempts to contact it have gone unanswered for a timeout period", and an
+			// unanswered rekey is repeated and ends the SA (serviceRekeyRetransmit). A rekey
+			// that did not take the window, because an answer holds it back (rekeyHeld) or
+			// its request could not be built, leaves the window to the probe in this tick.
+			if dpd != nil && dpd.shouldSend(now) {
+				sendDPD(sa, tr, dpd, log)
 			}
 		}
 	}

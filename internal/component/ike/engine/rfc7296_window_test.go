@@ -76,18 +76,18 @@ func winInformationalAnswer(t *testing.T, peer *SA, msgID uint32) []byte {
 	return raw
 }
 
-// VALIDATES: one maintainSA tick that raises a DPD probe and a Child SA rekey writes
-// one request. The second request waits for the answer to the first.
+// VALIDATES: one maintainSA tick that owes a Child SA rekey and a DPD probe writes
+// one request, the rekey. The probe waits for the answer to the rekey.
 // PREVENTS: two uncoupled guards each taking a message id in the same tick, which
 // puts two unanswered requests on the wire.
 //
-// RFC requirement: RFC7296-2.3-2 positive -- one tick runs the DPD branch
-// (established.go:189-191) and then the Child SA rekey branch (established.go:197-208).
-// Both reserve the one window on the SA (sa.go, msgid.go), so the peer reads one
-// request and the rekey is never recorded as outstanding.
+// RFC requirement: RFC7296-2.3-2 positive -- one tick of maintainSA runs the Child SA
+// rekey branch (serviceChildRekeyTrigger) and then the DPD branch (sendDPD). Both
+// reserve the one window on the SA (reserveRequestWindow), so the peer reads one
+// request and the probe is never recorded as awaited.
 //
-// RFC requirement: RFC7296-2.3-2 negative -- the deferred rekey is not a dead producer. Once
-// the peer answers the probe, the same branch sends its request and the peer reads
+// RFC requirement: RFC7296-2.3-2 negative -- the deferred probe is not a dead producer. Once
+// the peer answers the rekey, sendDPD sends its request and the peer reads
 // it. The silence above therefore comes from the wait and not from a broken path.
 func TestWinOneRequestPerTick(t *testing.T) {
 	log := slogutil.DiscardLogger()
@@ -108,9 +108,10 @@ func TestWinOneRequestPerTick(t *testing.T) {
 	ps.stopCh = make(chan struct{})
 	ps.supersede = make(chan struct{}, 1)
 
+	dpd := winDueDPD()
 	done := make(chan struct{})
 	go func() {
-		_ = ps.maintainSA(sa, winDueDPD(), winSoftExpired(), nil,
+		_ = ps.maintainSA(sa, dpd, winSoftExpired(), nil,
 			testIKEGroup(), NewSATable(), dp, myTr, nil, log)
 		close(done)
 	}()
@@ -128,32 +129,46 @@ func TestWinOneRequestPerTick(t *testing.T) {
 	<-done
 
 	hdr := parseMsg(t, first).Header
-	if hdr.ExchangeType != wire.ExchangeInformational {
-		t.Errorf("the first request exchange = %d, want INFORMATIONAL (the DPD probe)", hdr.ExchangeType)
+	if hdr.ExchangeType != wire.ExchangeCreateChildSA {
+		t.Errorf("the first request exchange = %d, want CREATE_CHILD_SA (the Child SA rekey)", hdr.ExchangeType)
 	}
 	if hdr.Flags&wire.FlagResponse != 0 {
 		t.Error("the first datagram carries the Response flag, so it is not a request")
 	}
-	rtxExpectSilence(t, peerTr, myTr, remote, "one tick that raised a probe and a rekey")
-	if ps.pendingRekey != nil {
-		t.Error("the rekey exchange started while the probe was unanswered")
+	rtxExpectSilence(t, peerTr, myTr, remote, "one tick that raised a rekey and a probe")
+	if dpd.awaitingReply() {
+		t.Error("the probe exchange started while the rekey was unanswered")
 	}
-
-	// Negative. The peer answers the probe, which frees the window. The rekey branch
-	// the tick refused now sends its request, and the peer reads it. The stop path
-	// cleared the Child SA, so hand it back before the branch runs.
-	answer := winInformationalAnswer(t, peer, hdr.MessageID)
-	if out := ps.handleOwnedInbound(sa, transport.Packet{Data: answer}, myTr, nil, log); !out.dpdResp {
-		t.Fatalf("the peer answer was not read as a response to the probe: %+v", out)
-	}
-	ps.setChildSA(old)
-	ps.startChildRekey(sa, myTr, log)
 	if ps.pendingRekey == nil {
-		t.Fatal("the rekey branch refused again after the window freed")
+		t.Fatal("the tick recorded no outstanding rekey")
 	}
 	defer ps.pendingRekey.clear()
-	if rtxRecv(t, peerTr) == nil {
-		t.Fatal("the deferred rekey wrote no datagram after the window freed")
+
+	// Negative. The peer answers the rekey, which frees the window. The probe the tick
+	// refused now sends its request, and the peer reads it. The answer is a refusal: an
+	// accepted rekey is followed by the Delete of the old Child SA, which would take the
+	// freed window itself.
+	// The stop path cleared the Child SA, so hand it back before the answer is read.
+	ps.setChildSA(old)
+	answer, err := buildEncryptedMessageEx(peer, refusedNotify(wire.NotifyNoProposalChosen, nil), hdr.MessageID,
+		wire.ExchangeCreateChildSA, initiatorFlag(peer)|wire.FlagResponse)
+	if err != nil {
+		t.Fatalf("build the peer answer to the rekey: %v", err)
+	}
+	ps.handleOwnedInbound(sa, transport.Packet{Data: answer}, myTr, dp, log)
+	if sa.requestOutstanding {
+		t.Fatal("the peer's authenticated answer to the rekey left the window held")
+	}
+	sendDPD(sa, myTr, dpd, log)
+	if !dpd.awaitingReply() {
+		t.Fatal("the probe was refused again after the window freed")
+	}
+	probe := rtxRecv(t, peerTr)
+	if probe == nil {
+		t.Fatal("the deferred probe wrote no datagram after the window freed")
+	}
+	if got := parseMsg(t, probe).Header.ExchangeType; got != wire.ExchangeInformational {
+		t.Errorf("the deferred request exchange = %d, want INFORMATIONAL (the DPD probe)", got)
 	}
 }
 

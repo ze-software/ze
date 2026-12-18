@@ -3249,6 +3249,18 @@ is repeated until it is answered or the SA is deemed failed (Section 2.1):
 | rekey | its own copy (`serviceRekeyRetransmit`) | its retransmit budget |
 | Delete, INVALID_MESSAGE_ID, MOBIKE, path probe | the window's slot, `armRequestRetransmit` then `serviceRequestRetransmit`: 3 repeats, 500 ms doubling to 60 s | `serviceRequestWindow`: `StateDead` once `requestWindowTimeout` (30 s) passes |
 
+A tick raises a NEW liveness probe last, after the rekeys it owes. A rekey runs
+against a hard lifetime and a new probe has no deadline, so a due rekey takes the
+window and the probe waits for a later tick. Raised first, the probe took the
+window that a link's return had just freed, the overdue rekey waited one more
+tick, and the hard lifetime ended the SA in that tick. A dead peer is still found:
+an unanswered rekey ends the SA through its own budget (RFC 7296 Section 2.4,
+"repeated attempts to contact it have gone unanswered"), and a rekey that an
+answer holds back leaves the window to the probe.
+
+<!-- source: internal/component/ike/engine/established.go -- maintainSA, serviceChildRekeyTrigger -->
+<!-- source: internal/component/ike/engine/dpd_rekey_order_test.go -- TestDueRekeyTakesTheWindowBeforeANewProbe -->
+
 `serviceRequestWindow` has two exits and no third: a response, or `StateDead`.
 It releases no window without a response and rewinds no message id. The loop's
 `StateDead` arm then runs `cleanupChild` and returns `errSADeletedByPeer`, so

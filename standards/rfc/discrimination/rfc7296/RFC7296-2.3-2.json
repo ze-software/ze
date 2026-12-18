@@ -3,23 +3,23 @@
     "rid": "RFC7296-2.3-2",
     "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinOneRequestPerTick",
-    "unit-sha": "8d38534938895932",
-    "claim-sha": "ca834884e77efa33",
+    "unit-sha": "d8952f4bd8a92b37",
+    "claim-sha": "06bfcb87dba8d0ff",
     "route": "revert",
     "producer": "internal/component/ike/engine/msgid.go::reserveRequestWindow",
     "producer-sha": "76ca11a30be43bcb",
-    "break": "body of reserveRequestWindow replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of reserveRequestWindow replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7296-2.3-2",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_window_test.go::TestWinOneRequestPerTick",
-    "unit-sha": "8d38534938895932",
-    "claim-sha": "e7ccc25061314995",
+    "unit-sha": "d8952f4bd8a92b37",
+    "claim-sha": "de113e93c814a5d9",
     "route": "revert",
     "producer": "internal/component/ike/engine/msgid.go::reserveRequestWindow",
     "producer-sha": "76ca11a30be43bcb",
-    "break": "body of reserveRequestWindow replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of reserveRequestWindow replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7296-2.3-2",
