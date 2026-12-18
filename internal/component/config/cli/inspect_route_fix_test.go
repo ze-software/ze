@@ -14,7 +14,7 @@ import (
 // producerRefusal is a refusal as the dump producer words one for content it
 // was supplied: it holds no file name, so its fix names standard input.
 const producerRefusal = "Error resolving config\n" +
-	"The supplied configuration could not be resolved; no configuration dump was produced.: missing required bgp { } block\n" +
+	"The supplied configuration could not be resolved; no configuration dump was produced.: duplicate remote IP 10.0.0.1 in peer peer2 (already used by peer peer1)\n" +
 	"fix: ze config validate -"
 
 // TestDiffRevisionFixQuotesFilename checks that the suggested history command

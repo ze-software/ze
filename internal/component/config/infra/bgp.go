@@ -141,10 +141,12 @@ var errNoBGPEngine = errors.New(
 
 // ResolveBGPTree resolves the bgp{} section through the registered engine.
 //
-// With no engine registered it resolves to an EMPTY tree: a BGP-less build has
-// no BGP configuration, so there is nothing to resolve and every caller carries
-// on with the rest of the config. An empty map rather than nil so callers read
-// and range it exactly as they would a real result.
+// A tree with no bgp{} block resolves to an EMPTY tree, whether or not an engine
+// is registered: there is nothing to resolve, and every caller carries on with
+// the rest of the config. The engine is not asked, because its own resolver
+// refuses a missing block, and a caller here may hold a config that runs IS-IS
+// or L2TP alone. An empty map rather than nil so callers read and range it
+// exactly as they would a real result.
 //
 // It FAILS CLOSED on the one combination that should be impossible: a tree that
 // does carry a bgp{} block while no resolver is registered. The bgp{} YANG
@@ -155,11 +157,14 @@ var errNoBGPEngine = errors.New(
 // any of it. The guard lives here, not in each caller, so every consumer of the
 // seam inherits it (ai/rules/evidence.md).
 func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
-	if bgpTreeResolver == nil {
-		if tree != nil && tree.GetContainer("bgp") != nil {
-			return nil, errNoBGPEngine
-		}
+	if tree == nil {
 		return map[string]any{}, nil
+	}
+	if tree.GetContainer("bgp") == nil {
+		return map[string]any{}, nil
+	}
+	if bgpTreeResolver == nil {
+		return nil, errNoBGPEngine
 	}
 	return bgpTreeResolver(tree)
 }

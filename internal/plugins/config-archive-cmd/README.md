@@ -1,6 +1,6 @@
 # Config Archive Command Schema (internal/plugins/config-archive-cmd)
 
-Embeds and registers the `ze-config-archive-cmd` YANG command schema module (`request config archive`) for saving snapshots of the running configuration to the config store. Does not implement the archive trigger RPC handler or archive destination writers (`internal/component/config/archive`).
+Embeds and registers the `ze-config-archive-cmd` YANG command schema module (`request config archive`) for copying the daemon's configuration to the archive block its mandatory `name` argument names (`system archive <name>`). Does not implement the archive trigger RPC handler or archive destination writers (`internal/component/config/archive`).
 
 ## Primary design document (read first)
 

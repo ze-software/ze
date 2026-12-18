@@ -47,6 +47,26 @@ bgp {
 }
 `
 
+// TestDumpConfigWithoutBGPBlock dumps a config that configures no BGP, on a
+// binary that links the BGP engine (all_import_test.go).
+//
+// VALIDATES: the dump is produced, holds the block the config wrote, and holds
+// no bgp block, because the config has none.
+// PREVENTS: an IS-IS-only or L2TP-only config refused with "missing required
+// bgp { } block", and a dump that shows a bgp block nobody wrote.
+func TestDumpConfigWithoutBGPBlock(t *testing.T) {
+	var diag textbuf.Buffer
+	res, refusal := resolveDumpBytes([]byte("environment { log { level debug; } }\n"), false, &diag)
+	if refusal != nil {
+		t.Fatalf("a config with no bgp block was refused: %s", refusal.Error())
+	}
+	environment, ok := res.dumpMap["environment"].(map[string]any)
+	require.True(t, ok, "the dump lost the environment block: %v", res.dumpMap)
+	assert.Contains(t, environment, "log")
+	assert.NotContains(t, res.dumpMap, "bgp")
+	assert.Empty(t, res.bgpTree)
+}
+
 func captureStdoutForDump(t *testing.T, fn func() error) (string, error) {
 	t.Helper()
 	origStdout := os.Stdout

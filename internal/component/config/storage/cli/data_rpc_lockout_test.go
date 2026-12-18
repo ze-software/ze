@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,11 +131,38 @@ func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
 		resp, err := handleDataConfigUpdate(sshCtx, configArgs(t, importOwnName, "environment { ssh {"))
 		require.NoError(t, err)
 		require.Equal(t, zePlugin.StatusError, resp.Status)
+		assert.True(t, strings.HasPrefix(resp.Error, "update data config: "+importOwnName+" was not imported\n"),
+			"the refusal must open with what was not imported: %s", resp.Error)
 		assert.Contains(t, resp.Error, "could not be parsed")
-		assert.Contains(t, resp.Error, "ze config validate")
-		assert.Contains(t, resp.Error, "commit confirmed")
+		// commit confirmed parses the config too, so it is no fix for a config
+		// that does not parse.
+		assert.Equal(t, "fix: ze config validate <file>", lastLine(resp.Error))
 		assert.False(t, reloaded, "unparseable candidate must fail closed before staging or reload")
 		requireActive(t, store, configPath, lockoutRPCBaseConfig)
+	})
+
+	t.Run("unparseable stored revision names the rollback it refuses", func(t *testing.T) {
+		var store storage.Storage
+		var configPath string
+		reloaded := false
+		store, configPath = dataRPCStore(t, func(context.Context) error {
+			reloaded = true
+			return storage.PromoteCandidate(store, configPath)
+		})
+		require.NoError(t, store.WriteVersion(configPath, []byte("environment { ssh {"), time.Now().Add(-time.Hour)))
+
+		sshCtx := &pluginserver.CommandContext{
+			RequestContext: t.Context(),
+			Surface:        audit.SSH,
+			RemoteAddr:     "198.51.100.7:54321",
+		}
+		resp := rollbackDaemonConfig(sshCtx, dataRPC.Load(), importOwnName, 2)
+		require.Equal(t, zePlugin.StatusError, resp.Status)
+		assert.True(t, strings.HasPrefix(resp.Error, "request data config rollback: "+importOwnName+" was not rolled back\n"), resp.Error)
+		assert.Contains(t, resp.Error, "could not be parsed")
+		assert.Equal(t, "fix: show config history "+importOwnName, lastLine(resp.Error))
+		assert.False(t, reloaded, "unparseable revision must not reload")
+		requireActive(t, store, configPath, importActiveText)
 	})
 
 	t.Run("unparseable running config with missing remote identity is refused", func(t *testing.T) {
@@ -158,8 +186,11 @@ func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
 		resp, err := handleDataConfigUpdate(sshNoAddr, configArgs(t, importOwnName, "bgp {\n\trouter-id 10.0.0.1;\n}\n"))
 		require.NoError(t, err)
 		require.Equal(t, zePlugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, importOwnName+" was not imported")
+		assert.Contains(t, resp.Error, "cannot read the running configuration")
 		assert.Contains(t, resp.Error, "could not be parsed")
 		assert.Contains(t, resp.Error, "ze config validate")
+		assert.Contains(t, resp.Error, "commit confirmed")
 		assert.False(t, reloaded, "unparseable running config with missing remote identity must fail closed")
 		requireActive(t, store, configPath, brokenRunning)
 	})

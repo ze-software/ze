@@ -21,6 +21,10 @@ const (
 	stdinConfigPath       = "-"
 	defaultValidateTarget = "ze.conf"
 	msgArchivedPrefix     = "archived "
+
+	// archiveNameLeaf is the leaf of request config archive that names the
+	// archive block (ze-config-archive-cmd.yang).
+	archiveNameLeaf = "name"
 )
 
 // GenerationSnapshot describes the daemon's active archive generation for one
@@ -89,16 +93,14 @@ func init() {
 }
 
 func handleArchiveTrigger(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) == 0 {
+	archiveName, found := validated.Value(archiveNameLeaf)
+	if !found {
 		return plugin.OperatorErrorResponse(opererr.New(
 			"config archive requires an archive block name",
 			"each archive destination is selected by its configured name under system archive",
 			"ze config archive <name>",
 		)), nil
 	}
-
-	archiveName := args[0]
 
 	if ctx == nil {
 		return plugin.OperatorErrorResponse(serverUnavailableError(archiveName)), nil

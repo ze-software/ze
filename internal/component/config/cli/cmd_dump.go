@@ -288,11 +288,11 @@ func resolveDumpBytes(data []byte, stripPrivate bool, diag *textbuf.Buffer) (dum
 		diag.Byte('\n')
 	}
 
-	// Resolve the bgp{} section through the always-on seam. On a binary built
-	// without the BGP engine (//go:build ze_bgp) a config with no bgp{} block
-	// resolves to an empty tree and the dump proceeds from the parsed tree
-	// alone; one WITH a bgp{} block is an error rather than a silently
-	// BGP-less dump (the seam fails closed).
+	// Resolve the bgp{} section through the always-on seam. A config with no
+	// bgp{} block resolves to an empty tree on every build, and the dump
+	// proceeds from the parsed tree alone. On a binary built without the BGP
+	// engine (//go:build ze_bgp) one WITH a bgp{} block is an error rather than
+	// a silently BGP-less dump (the seam fails closed).
 	bgpTree, err := infra.ResolveBGPTree(tree)
 	if err != nil {
 		return dumpResult{}, opererr.Wrap(err, "Error resolving config",
@@ -315,7 +315,11 @@ func resolveDumpBytes(data []byte, stripPrivate bool, diag *textbuf.Buffer) (dum
 	tree = config.MaskBcrypt(tree, schema)
 
 	dumpMap := tree.ToMap()
-	dumpMap["bgp"] = bgpTree
+	// A dump states what the config holds, so a config with no bgp{} block
+	// shows none.
+	if tree.GetContainer(keyBGP) != nil {
+		dumpMap[keyBGP] = bgpTree
+	}
 	if err := maskMapValues(dumpMap, sensitiveKeys, mode); err != nil {
 		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
 			return dumpResult{}, refusal

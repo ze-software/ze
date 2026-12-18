@@ -16,6 +16,11 @@ import (
 // could not be parsed for the management commit lockout guard.
 var ErrLockoutConfigParse = errors.New("lockout check: configuration could not be parsed")
 
+// ErrLockoutRunningConfigParse is the ErrLockoutConfigParse whose unreadable
+// text is the running configuration rather than the candidate, so a caller can
+// tell the operator which of the two to correct.
+var ErrLockoutRunningConfigParse = fmt.Errorf("running configuration: %w", ErrLockoutConfigParse)
+
 // LockoutMapProvider exposes the previous and candidate configuration maps
 // directly for an editor that already holds its parsed trees.
 type LockoutMapProvider interface {
@@ -73,7 +78,7 @@ func CheckCommitLockoutContent(origin sourceaccess.CommitOrigin, schema *Schema,
 	prevTree, prevErr := parseLockoutConfig(previousContent, schema)
 	if prevErr != nil {
 		if !origin.RemoteAddr.IsValid() {
-			return fmt.Errorf("%w: %w", ErrLockoutConfigParse, prevErr)
+			return fmt.Errorf("%w: %w", ErrLockoutRunningConfigParse, prevErr)
 		}
 		prevTree = nil
 	}

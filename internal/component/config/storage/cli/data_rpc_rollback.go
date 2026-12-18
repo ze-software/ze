@@ -101,7 +101,8 @@ func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarge
 				refusalErr = freezeErr
 				return freezeErr
 			}
-			if lockErr := checkDaemonConfigLockout(rollbackCtx, target, data); lockErr != nil {
+			if lockErr := checkDaemonConfigLockout(rollbackCtx, target, data,
+				"request data config rollback: "+name+" was not rolled back", "show config history "+name); lockErr != nil {
 				refusalErr = lockErr
 				return lockErr
 			}

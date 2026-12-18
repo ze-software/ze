@@ -291,7 +291,8 @@ func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget,
 	if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
 		return zePlugin.OperatorErrorResponse(freezeErr)
 	}
-	if lockErr := checkDaemonConfigLockout(ctx, target, selected.Data()); lockErr != nil {
+	if lockErr := checkDaemonConfigLockout(ctx, target, selected.Data(),
+		"request data restore: "+sourceName+" was not restored", fixValidateConfigFile); lockErr != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
 			return zePlugin.OperatorErrorResponse(opErr)
 		}
@@ -659,8 +660,12 @@ func checkDaemonConfigNotFrozen(target *DataRPCTarget) *opererr.Error {
 // checkDaemonConfigLockout runs the management commit lockout guard before a
 // daemon config restore, import, or rollback stages or reloads candidate.
 // Unparseable candidate or running config text fails closed with an operator
-// error rather than bypassing the lockout check.
-func checkDaemonConfigLockout(ctx context.Context, target *DataRPCTarget, candidate []byte) error {
+// error rather than bypassing the lockout check. problem is that error's first
+// line, the command the operator typed and the config it did not change, and
+// candidateFix is the command that helps with a candidate that does not parse.
+// For a remote origin this check is the first reader of the candidate, so a
+// plain syntax error is refused here and never reaches the reload.
+func checkDaemonConfigLockout(ctx context.Context, target *DataRPCTarget, candidate []byte, problem, candidateFix string) error {
 	origin, ok := sourceaccess.CommitOriginFromContext(ctx)
 	if !ok {
 		origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
@@ -681,12 +686,15 @@ func checkDaemonConfigLockout(ctx context.Context, target *DataRPCTarget, candid
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, zeconfig.ErrLockoutRunningConfigParse) {
+		return opererr.Wrap(err, problem,
+			"Ze cannot check that the change keeps your management access, because it cannot read the running configuration, so nothing changed. Correct that file with the command below, or make the change with commit confirmed over SSH or the web editor",
+			"ze config validate")
+	}
 	if errors.Is(err, zeconfig.ErrLockoutConfigParse) {
-		return opererr.Wrap(err,
-			"cannot verify remote management access against the candidate or running configuration because it could not be parsed",
-			"a remote commit, rollback, or restore cannot bypass the management lockout check when configuration parsing fails",
-			"validate the configuration with ze config validate, or apply the change with commit confirmed over SSH or the web editor",
-		)
+		return opererr.Wrap(err, problem,
+			"Ze cannot read the new configuration, so the active config and the running daemon are unchanged",
+			candidateFix)
 	}
 	return err
 }

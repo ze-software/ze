@@ -179,13 +179,18 @@ func undeclaredClientRefusal(problem, name, client string) *opererr.Error {
 		fixAddHubClient)
 }
 
+// fixValidateConfigFile is the fix of a config text Ze refused: the command
+// that shows every error of the file the text came from.
+const fixValidateConfigFile = "ze config validate <file>"
+
 // importDaemonConfig imports content as the daemon's own config, through the
 // reload, inside the confirmed-commit window's worker.
 func importDaemonConfig(ctx context.Context, target *DataRPCTarget, name string, content []byte) *zePlugin.Response {
 	if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
 		return zePlugin.OperatorErrorResponse(freezeErr)
 	}
-	if lockErr := checkDaemonConfigLockout(ctx, target, content); lockErr != nil {
+	if lockErr := checkDaemonConfigLockout(ctx, target, content,
+		pathUpdateDataConfig+": "+name+" was not imported", fixValidateConfigFile); lockErr != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
 			return zePlugin.OperatorErrorResponse(opErr)
 		}

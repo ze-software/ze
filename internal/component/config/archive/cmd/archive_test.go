@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	iconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/archive"
@@ -19,6 +20,20 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
+
+// archiveArgs answers name judged against the one leaf request config archive
+// declares, as the dispatcher hands it to the handler. The shipped model is
+// held to the same leaf by TestArchiveCommandDeclaresItsName
+// (internal/plugins/config-archive-cmd/yang).
+func archiveArgs(t *testing.T, name string) command.ValidatedArgs {
+	t.Helper()
+	defs := []command.ArgDef{
+		commandtest.Must(command.NewStringArg(archiveNameLeaf, nil, nil, command.ArgOptions{Mandatory: true})),
+	}
+	validated, err := command.ValidateArgs([]string{name}, defs, nil)
+	require.NoError(t, err)
+	return validated
+}
 
 func mustSingleArchiveFile(t *testing.T, dir string) []byte {
 	t.Helper()
@@ -119,7 +134,7 @@ func TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings(t *testing.T) {
 			cmdCtx := &pluginserver.CommandContext{Server: srv}
 
 			// Invalid entry returns its own named redacted refusal.
-			badResp, err := handleArchiveTrigger(cmdCtx, commandtest.Args("broken"))
+			badResp, err := handleArchiveTrigger(cmdCtx, archiveArgs(t, "broken"))
 			require.NoError(t, err)
 			require.NotNil(t, badResp)
 			assert.Equal(t, plugin.StatusError, badResp.Status)
@@ -138,7 +153,7 @@ func TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings(t *testing.T) {
 				{name: "omega", dir: omegaDir},
 			} {
 				beforeEvents := len(getEvents())
-				resp, triggerErr := handleArchiveTrigger(cmdCtx, commandtest.Args(sibling.name))
+				resp, triggerErr := handleArchiveTrigger(cmdCtx, archiveArgs(t, sibling.name))
 				require.NoError(t, triggerErr)
 				require.NotNil(t, resp)
 				assert.Equal(t, plugin.StatusDone, resp.Status, "sibling %s failed: %s", sibling.name, resp.Error)
@@ -154,7 +169,7 @@ func TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings(t *testing.T) {
 			}
 
 			// Unknown name lists available healthy archive names.
-			missResp, err := handleArchiveTrigger(cmdCtx, commandtest.Args("nonexistent"))
+			missResp, err := handleArchiveTrigger(cmdCtx, archiveArgs(t, "nonexistent"))
 			require.NoError(t, err)
 			require.NotNil(t, missResp)
 			assert.Equal(t, plugin.StatusError, missResp.Status)
@@ -223,7 +238,7 @@ func TestHandleArchiveTrigger_ExcludedBootSnapshot(t *testing.T) {
 	cmdCtx := &pluginserver.CommandContext{Server: srv}
 
 	// Requesting the excluded archive returns its retained redacted cause.
-	exclResp, err := handleArchiveTrigger(cmdCtx, commandtest.Args("legacy"))
+	exclResp, err := handleArchiveTrigger(cmdCtx, archiveArgs(t, "legacy"))
 	require.NoError(t, err)
 	require.NotNil(t, exclResp)
 	assert.Equal(t, plugin.StatusError, exclResp.Status)
@@ -232,7 +247,7 @@ func TestHandleArchiveTrigger_ExcludedBootSnapshot(t *testing.T) {
 	assert.Empty(t, getEvents())
 
 	// Requesting the healthy sibling delivers the accepted snapshot and names the omitted entry.
-	okResp, err := handleArchiveTrigger(cmdCtx, commandtest.Args("healthy"))
+	okResp, err := handleArchiveTrigger(cmdCtx, archiveArgs(t, "healthy"))
 	require.NoError(t, err)
 	require.NotNil(t, okResp)
 	assert.Equal(t, plugin.StatusDone, okResp.Status, "unexpected error: %s", okResp.Error)
@@ -283,7 +298,7 @@ func TestHandleArchiveTrigger_StdinRefused(t *testing.T) {
 
 	t.Run("standalone fallback", func(t *testing.T) {
 		SetGenerationProvider(nil)
-		resp, triggerErr := handleArchiveTrigger(cmdCtx, commandtest.Args("local"))
+		resp, triggerErr := handleArchiveTrigger(cmdCtx, archiveArgs(t, "local"))
 		require.NoError(t, triggerErr)
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status)
@@ -294,7 +309,7 @@ func TestHandleArchiveTrigger_StdinRefused(t *testing.T) {
 		SetGenerationProvider(func() (GenerationSnapshot, bool) {
 			return GenerationSnapshot{ConfigPath: "-"}, true
 		})
-		resp, triggerErr := handleArchiveTrigger(cmdCtx, commandtest.Args("local"))
+		resp, triggerErr := handleArchiveTrigger(cmdCtx, archiveArgs(t, "local"))
 		require.NoError(t, triggerErr)
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status)
@@ -326,7 +341,7 @@ func TestHandleArchiveTrigger_UnavailableGenerationDoesNotFallBackToDisk(t *test
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{ConfigPath: cfgPath}, nil)
 	require.NoError(t, err)
 
-	resp, err := handleArchiveTrigger(&pluginserver.CommandContext{Server: srv}, commandtest.Args("local"))
+	resp, err := handleArchiveTrigger(&pluginserver.CommandContext{Server: srv}, archiveArgs(t, "local"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)

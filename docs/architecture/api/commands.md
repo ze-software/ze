@@ -232,6 +232,15 @@ in those positions. REST, gRPC, MCP and web forms write their named fields
 into the same positions through `WriteInvocation`.
 <!-- source: internal/component/command/arguments.go -- WriteInvocation; internal/component/command/argbind.go -- bindOrderedArgs -->
 
+A command with one required leaf needs no such mark. `request config archive`
+declares a mandatory `name`, the archive block that receives the copy, and takes
+`request config archive offsite` and `request config archive name offsite`
+alike. Its handler reads the leaf with `Value`, which answers both spellings. A
+leaf the handler reads and the model does not declare is refused by the
+dispatcher as a leftover word, before the handler runs.
+<!-- source: internal/plugins/config-archive-cmd/yang/ze-config-archive-cmd.yang -- request config archive name -->
+<!-- source: internal/component/config/archive/cmd/archive.go -- handleArchiveTrigger -->
+
 The client-side lookup carries the same rule, and the two are separate because they
 read different registries. Neither is derived from the other.
 <!-- source: internal/component/plugin/server/command.go -- matchBuiltinTokens, longerCommandPath, isCommandPath -->
@@ -2348,6 +2357,14 @@ secrets. Live-only plugin queries authorize directly against the active
 delivery graph; configured-only static peers authorize through a request-local
 read-only preview guarded by the non-blocking `appliedGen` counter without
 acquiring `txLock`.
+
+A plugin query made while the applied bus grants can still change is refused
+with `peer inspection refused for now: <activity>`. `Server.ConfigUnsettled`
+names the activity: a config transaction, the restart or retirement of a named
+plugin, a removal recovery, a peer rebuild, or a filter restore. The refusal is
+`ErrReloadInProgress` to a caller that retries.
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- peerInspectionUnsettledError -->
+<!-- source: internal/component/plugin/server/read_preview.go -- Server.ConfigUnsettled -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, addPeerDetailFields -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, collectAuthorizedSessionFacts, buildSessionFactsResponse, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
 <!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
@@ -3755,15 +3772,16 @@ fix. A lone missing cause supplies its explanation and complete correction
 without a count of faults. A refused value (`*command.ValueArgumentError`) reads as the config value
 refusal does: the command path and the argument, the quoted value and its kind
 (`is not an accepted value`, with ` (did you mean X?)` when one value is close,
-`is outside the accepted range`, `is outside the accepted length (N
-characters)`, `is not in the accepted format`), then its why: every accepted
+`is not an unsigned integer`, `is outside the accepted range`, `is outside the
+accepted length (N characters)`, `is not in the accepted format`), then its why: every accepted
 value on a line of its own with its `ze:help`, in the model's order, through the
 same renderer as the config refusal (`suggest.ValueLines`), the enum members of
 a union then its other member types named, the declared bounds, the format in
 words from the nearest typedef (never the regular expression), or the
 `error-message` the restriction declares. In a list it is its problem with its
-why indented under it, and never a fix line of its own. A number that is not a
-number keeps its type refusal (`invalid value "x", expected unsigned integer`).
+why indented under it, and never a fix line of its own. An unsigned integer leaf
+that declares no range names the bounds of its width (`0..4294967295`), both for
+a word that is no number and for a number too large for it.
 The dispatcher asks for an `*command.ArgumentFaults` first. A list that
 holds only missing arguments binds a positional selector as a lone missing
 argument does, because each of them carries the same binding; a list with any
@@ -3833,7 +3851,7 @@ each value it bound out of band by its keyword (`selector 192.0.2.7`); the
 many more it did not list.
 <!-- source: internal/component/command/argbind.go -- ValidateArgs -->
 <!-- source: internal/component/command/argfaults.go -- ArgumentFaults, argumentFaultsMax -->
-<!-- source: internal/component/command/argvalue.go -- ValueArgumentError, enumFault, unionFault, rangeFault, lengthFault, patternFault -->
+<!-- source: internal/component/command/argvalue.go -- ValueArgumentError, enumFault, unionFault, numberFault, rangeFault, uintFault, lengthFault, patternFault -->
 <!-- source: internal/component/plugin/server/command.go -- adoptablePositional, argFaultOutsideSelector, selectorAwaited -->
 <!-- source: internal/component/plugin/server/incomplete.go -- missingSelectorError, selectorKeywordReading -->
 <!-- source: internal/component/command/argfaults.go -- RestatedForLine -->
@@ -4124,7 +4142,7 @@ A `type empty` leaf is a flag (`ArgFlag`): the keyword alone is the argument,
 in any position, and no value follows it. `ValidateArgs` consumes it in
 the keyword phase, and it is never an open definition, so a bare `force` never
 fills a value leaf beside it (`request data backup path <abs> force` once
-answered `invalid value "force", expected unsigned integer` against `spare`).
+was refused as a bad number for `spare`).
 Usage renders it `[force]`, the completer offers the keyword, and help and the
 catalog name its kind `flag`.
 <!-- source: internal/component/command/argvalidate.go -- ValidateArgString -->

@@ -35,9 +35,9 @@ const (
 	storageImportOtherName    = "data-import-other.conf"
 )
 
-// storageImportRefusedRouterID makes a config the reload refuses: it is not an
-// IPv4 address.
-const storageImportRefusedRouterID = "router-id 300.0.0.1"
+// storageImportUnparsedRouterID makes a config that does not parse: it is not
+// an IPv4 address.
+const storageImportUnparsedRouterID = "router-id 300.0.0.1"
 
 // storageLiveImportSeed is the offline half of AC-9, run while ze is stopped:
 // the store holds an active version of the config the first start booted from
@@ -171,24 +171,46 @@ func storageLiveImportLocally(ctx context.Context, args []string) error {
 	return storageLiveOK("data-import-live")
 }
 
-// storageImportRefused imports a config the reload refuses beside the daemon
-// and requires exit 2, the reload's reason, and the active config still the
-// restored one.
+// storageImportRefused imports two refused configs beside the daemon, and
+// requires of each exit 2, a refusal that names the config and the reason, and
+// the active config still the restored one. The first does not parse, so it is
+// refused before anything is staged. The second parses and the reload refuses
+// it, because two peers hold one remote address.
 func storageImportRefused(ctx context.Context, env []string, restored []byte) error {
-	broken := bytes.Replace(restored, []byte(storageLiveRestoredRouterID), []byte(storageImportRefusedRouterID), 1)
-	output, code, err := storageLiveDataImport(ctx, env, storageImportLiveName, broken)
-	if err != nil {
-		return err
-	}
-	if code != 2 {
-		return fmt.Errorf("ze data import of a config the reload refuses exited %d, want 2:\n%s", code, output)
-	}
-	for _, want := range []string{storageImportLiveName + " was not imported", "the reload refused the config"} {
-		if !strings.Contains(output, want) {
-			return fmt.Errorf("the refused import lacks %q:\n%s", want, output)
+	twin := strings.Replace(storageLiveRestoredPeer, "peer restored {", "peer twin {", 1)
+	for _, refused := range []struct {
+		name   string
+		config []byte
+		wants  []string
+	}{
+		{
+			name:   "that does not parse",
+			config: bytes.Replace(restored, []byte(storageLiveRestoredRouterID), []byte(storageImportUnparsedRouterID), 1),
+			wants:  []string{"could not be parsed", "fix: ze config validate"},
+		},
+		{
+			name:   "the reload refuses",
+			config: bytes.Replace(restored, []byte(storageLiveRestoredPeer), []byte(storageLiveRestoredPeer+twin), 1),
+			wants:  []string{"the reload refused the config", "duplicate remote IP"},
+		},
+	} {
+		output, code, err := storageLiveDataImport(ctx, env, storageImportLiveName, refused.config)
+		if err != nil {
+			return err
+		}
+		if code != 2 {
+			return fmt.Errorf("ze data import of a config %s exited %d, want 2:\n%s", refused.name, code, output)
+		}
+		for _, want := range append([]string{storageImportLiveName + " was not imported"}, refused.wants...) {
+			if !strings.Contains(output, want) {
+				return fmt.Errorf("the refused import of a config %s lacks %q:\n%s", refused.name, want, output)
+			}
+		}
+		if err := storageImportActiveHolds(storageImportLiveName, restored); err != nil {
+			return fmt.Errorf("after the refused import of a config %s: %w", refused.name, err)
 		}
 	}
-	return storageImportActiveHolds(storageImportLiveName, restored)
+	return nil
 }
 
 // storageImportOtherOverSSH sends `update data config` over SSH exec, the

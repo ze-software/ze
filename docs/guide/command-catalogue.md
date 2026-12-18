@@ -1576,7 +1576,7 @@ Usage: `plugin session ready`
 | `request cache retain` | daemon | Prevent eviction of a cached message. |
 | `request class-of-service cleanup` | daemon | Retry failed cleanup with the original access owners. |
 | `request commit` | daemon | Group route changes into named atomic commits. |
-| `request config archive` | daemon | Save a snapshot of the current running configuration. |
+| `request config archive` | daemon | Copy the daemon's configuration to a named archive block. |
 | `request config artifact activate` | daemon | Activate an artifact configuration path. |
 | `request config artifact bytes begin` | daemon | Begin a private binary source transfer. |
 | `request config artifact deactivate` | daemon | Deactivate an artifact configuration path. |
@@ -2314,11 +2314,19 @@ Usage: `request commit <list|start|end|eor|rollback|show|withdraw> [name <name>]
 
 ### `request config archive`
 
-Captures the config into the store for later rollback or comparison. Optional
-name labels the snapshot; defaults to a timestamp.
+Ze reads the configuration the daemon runs from and writes one copy to the
+location of the named archive block, whatever trigger that block has. The
+answer names the location, with no credentials in it. A name that matches no
+block under system archive is refused with the names that exist.
 
 Mode: daemon | Wire: `ze-config:archive-trigger`
-Usage: `request config archive`
+Usage: `request config archive <name>`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `name` | `string` | yes |  | Archive block name | The archive block under system archive whose location receives the copy. It does not label the copy: the block's filename format names the file. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

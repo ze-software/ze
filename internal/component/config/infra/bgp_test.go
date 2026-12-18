@@ -64,8 +64,42 @@ func TestResolveBGPTreeWithoutEngineRejectsBGPConfig(t *testing.T) {
 	}
 }
 
+// TestResolveBGPTreeWithEngineAndNoBGPBlockIsEmpty is the engine-linked half of
+// the no-block contract: every shipped ze links the engine, whose own resolver
+// refuses a tree with no bgp{} block.
+//
+// VALIDATES: with a resolver registered that refuses, a tree with no bgp{} block
+// resolves to an empty non-nil map, no error, and the resolver is never asked.
+// PREVENTS: `ze config dump` refusing an IS-IS-only or L2TP-only config with
+// "missing required bgp { } block".
+func TestResolveBGPTreeWithEngineAndNoBGPBlockIsEmpty(t *testing.T) {
+	asked := false
+	restore := swapResolver(func(*config.Tree) (map[string]any, error) {
+		asked = true
+		return nil, errors.New("missing required bgp { } block")
+	})
+	defer restore()
+
+	tree := config.NewTree()
+	tree.SetContainer("environment", config.NewTree())
+
+	got, err := ResolveBGPTree(tree)
+	if err != nil {
+		t.Fatalf("ResolveBGPTree with an engine and no bgp block: %v", err)
+	}
+	if got == nil {
+		t.Fatal("ResolveBGPTree returned a nil map; callers must be able to range it")
+	}
+	if len(got) != 0 {
+		t.Errorf("ResolveBGPTree = %v, want empty", got)
+	}
+	if asked {
+		t.Error("the engine was asked to resolve a bgp block the tree does not hold")
+	}
+}
+
 // TestResolveBGPTreeUsesRegisteredResolver proves the seam actually delegates,
-// so the two tests above are describing a real fallback and not the only path.
+// so the tests above are describing a real fallback and not the only path.
 //
 // VALIDATES: with a resolver registered, ResolveBGPTree returns its result --
 // including for a tree with a bgp{} block, which the no-engine path rejects.

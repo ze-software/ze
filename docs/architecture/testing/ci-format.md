@@ -25,6 +25,12 @@ action=type:key=value:key=value:...
 | `http=` | HTTP endpoint checks and readiness polls |
 <!-- source: internal/test/runner/record_parse.go -- parseAndAdd, CI file parsing -->
 <!-- source: internal/test/tmpfs/tmpfs.go -- Tmpfs, File, Parse -->
+<!-- source: test/plugin -- plugin functional .ci test suite -->
+<!-- source: test/ui -- CLI and UI functional .ci test suite -->
+<!-- source: test/parse -- config and schema parse .ci test suite -->
+<!-- source: test/reload -- live config reload .ci test suite -->
+<!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
+<!-- source: test/draft/ui -- draft UI functional .ci tests -->
 
 ## Key Concepts
 
@@ -2179,11 +2185,10 @@ expect=stdout:pattern="interval": "300"
 
 Two gotchas, both load-bearing:
 
-- **`ze config dump` requires a `bgp { }` block** (it resolves the full BGP tree)
-  where `ze config validate` does not. To keep proving that a subsystem-only config
-  validates, keep the original `validate` step on the subsystem-only stdin block and
-  run the `dump` readback against a second stdin block that prepends a minimal `bgp
-  { router-id ... }`.
+- **`ze config dump` needs no `bgp { }` block.** A config without one dumps what
+  it holds and prints no `bgp` key, so the `validate` step and the `dump`
+  readback can share one subsystem-only stdin block. Older tests carry a second
+  block with a minimal `bgp { router-id ... }`, which they no longer need.
 - **A needle containing `:` followed by something shaped like `key=` must use
   `pattern=`.** ~~Only `json=`/`text=`/`hex=`/`pattern=` preserve colons, and
   `contains=` truncates at the first colon.~~

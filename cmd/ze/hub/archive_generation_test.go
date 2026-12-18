@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/archive"
@@ -22,6 +23,18 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/zefs"
 )
+
+// archiveNameArgs answers name judged against the mandatory name leaf of
+// request config archive, as the dispatcher hands it to the handler.
+func archiveNameArgs(t *testing.T, name string) command.ValidatedArgs {
+	t.Helper()
+	defs := []command.ArgDef{
+		commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
+	}
+	validated, err := command.ValidateArgs([]string{name}, defs, nil)
+	require.NoError(t, err)
+	return validated
+}
 
 func archiveTriggerHandler(t *testing.T) pluginserver.Handler {
 	t.Helper()
@@ -186,14 +199,14 @@ func TestArchiveInvalidEntryKeepsHealthySiblings(t *testing.T) {
 	cmdCtx := &pluginserver.CommandContext{Server: srv}
 
 	// Requesting the excluded entry returns its retained redacted refusal.
-	badResp, err := trigger(cmdCtx, commandtest.Args("legacy"))
+	badResp, err := trigger(cmdCtx, archiveNameArgs(t, "legacy"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, badResp.Status)
 	assert.Contains(t, badResp.Error, "archive.example.com")
 	assert.NotContains(t, badResp.Error, "legacy-topsecret")
 
 	// Manual trigger before reload backs up running-v1 (not unapplied-disk-edit) and names omitted legacy.
-	okResp, err := trigger(cmdCtx, commandtest.Args("alpha"))
+	okResp, err := trigger(cmdCtx, archiveNameArgs(t, "alpha"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, okResp.Status, "alpha failed: %s", okResp.Error)
 	msg := archiveRespMessage(t, okResp)
@@ -238,7 +251,7 @@ func TestArchiveInvalidEntryKeepsHealthySiblings(t *testing.T) {
 	require.Error(t, err, "failed promotion must refuse reload")
 
 	clearArchiveDir(t, alphaDir)
-	afterRefusedResp, err := trigger(cmdCtx, commandtest.Args("alpha"))
+	afterRefusedResp, err := trigger(cmdCtx, archiveNameArgs(t, "alpha"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, afterRefusedResp.Status)
 	afterRefusedMsg := archiveRespMessage(t, afterRefusedResp)
@@ -260,7 +273,7 @@ func TestArchiveInvalidEntryKeepsHealthySiblings(t *testing.T) {
 	require.NoError(t, err)
 
 	clearArchiveDir(t, alphaDir)
-	afterCleanResp, err := trigger(cmdCtx, commandtest.Args("alpha"))
+	afterCleanResp, err := trigger(cmdCtx, archiveNameArgs(t, "alpha"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, afterCleanResp.Status, "alpha after clean reload failed: %s", afterCleanResp.Error)
 	afterCleanMsg := archiveRespMessage(t, afterCleanResp)
@@ -320,7 +333,7 @@ func TestArchiveGenerationStopDrainsManualReader(t *testing.T) {
 	trigger := archiveTriggerHandler(t)
 	manualDone := make(chan *plugin.Response, 1)
 	go func() {
-		resp, _ := trigger(&pluginserver.CommandContext{Server: srv}, commandtest.Args("manual-only"))
+		resp, _ := trigger(&pluginserver.CommandContext{Server: srv}, archiveNameArgs(t, "manual-only"))
 		manualDone <- resp
 	}()
 
@@ -394,7 +407,7 @@ func TestArchiveGenerationSetMetaExclusionPrunesMeta(t *testing.T) {
 	startArchiveGeneration(loadResult.Tree, configPath, nil, srv, []byte(metaRaw), loadResult.ExcludedBlocks)
 
 	trigger := archiveTriggerHandler(t)
-	resp, err := trigger(&pluginserver.CommandContext{Server: srv}, commandtest.Args("alpha"))
+	resp, err := trigger(&pluginserver.CommandContext{Server: srv}, archiveNameArgs(t, "alpha"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status, "alpha failed: %s", resp.Error)
