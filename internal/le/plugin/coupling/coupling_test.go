@@ -6,11 +6,24 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	repoinventory "github.com/ze-software/ze/internal/le/repo/inventory"
 )
+
+// checkoutSnapshot reads this checkout's HEAD once for the test binary. The read
+// resolves every source of the commit and compiles its YANG, minutes under the
+// race detector. A Snapshot is safe to share: it is read only, and each
+// DeclaredPlugins call answers lists of its own.
+var checkoutSnapshot = sync.OnceValues(func() (*repoinventory.Snapshot, error) {
+	root, err := lepath.Root()
+	if err != nil {
+		return nil, err
+	}
+	return repoinventory.ReadCommitted(context.Background(), root)
+})
 
 // VALIDATES: AC-12. The check judges the population the committed source
 // declares, read from one linux/amd64 snapshot whatever the host, so a plugin
@@ -30,7 +43,7 @@ func TestCouplingReadsTheDeclaredPopulation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := repoinventory.ReadCommitted(context.Background(), root)
+	snapshot, err := checkoutSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,11 +77,7 @@ func TestCouplingReadsTheDeclaredPopulation(t *testing.T) {
 // OptionalDependencies in memory.
 // No file is edited, so nothing has to be restored.
 func TestCouplingCheckFlagsUndeclaredSubscriber(t *testing.T) {
-	root, err := lepath.Root()
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := repoinventory.ReadCommitted(context.Background(), root)
+	snapshot, err := checkoutSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}

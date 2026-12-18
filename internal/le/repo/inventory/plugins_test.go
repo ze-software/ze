@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
@@ -23,6 +24,29 @@ func repositoryRoot(t *testing.T) string {
 	return root
 }
 
+// checkoutPlugins reads the plugins this checkout's HEAD declares, once for the
+// test binary. The read resolves every source of the commit and compiles its
+// YANG, which takes minutes under the race detector; four tests of this file ask
+// the same question of the same commit.
+var checkoutPlugins = sync.OnceValues(func() ([]Plugin, error) {
+	root, err := lepath.Root()
+	if err != nil {
+		return nil, err
+	}
+	return DeclaredPlugins(root)
+})
+
+// declaredByCheckout answers checkoutPlugins. Callers MUST NOT change the list
+// or what its entries hold: every test of the file reads the one copy.
+func declaredByCheckout(t *testing.T) []Plugin {
+	t.Helper()
+	plugins, err := checkoutPlugins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plugins
+}
+
 // VALIDATES: the three fields the published plugin catalog shows, and which
 // registry.Registration does not carry, are derived for a real registration.
 //
@@ -32,12 +56,7 @@ func repositoryRoot(t *testing.T) string {
 // every YANG file beside that package, and the optional dependency its own
 // registration declares.
 func TestAPluginCarriesItsSourceDirectoryYANGFilesAndOptionalDependencies(t *testing.T) {
-	root := repositoryRoot(t)
-
-	plugins, err := DeclaredPlugins(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	plugins := declaredByCheckout(t)
 	index := slices.IndexFunc(plugins, func(plugin Plugin) bool { return plugin.Name == "static" })
 	if index < 0 {
 		t.Fatalf("the registry answered %d plugins and none of them is `static`", len(plugins))
@@ -63,10 +82,7 @@ func TestAPluginCarriesItsSourceDirectoryYANGFilesAndOptionalDependencies(t *tes
 // catalog and its JSON/text renderings, so a projection cannot turn an
 // order-only edge back into an auto-activating dependency.
 func TestBFDCatalogKeepsStartupOrderingSeparateFromDependencies(t *testing.T) {
-	plugins, err := DeclaredPlugins(repositoryRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	plugins := declaredByCheckout(t)
 	index := slices.IndexFunc(plugins, func(plugin Plugin) bool { return plugin.Name == "bfd" })
 	if index < 0 {
 		t.Fatal("the catalog has no registered BFD plugin")
@@ -164,12 +180,7 @@ func TestRegisteredBFDOrdersOnlySelectedInterface(t *testing.T) {
 // The method uses `firewall-irr`, whose package holds a yang directory, and
 // `fib-p4`, whose registration names a module.
 func TestAPluginWithNoRegisteredModuleTakesTheYANGBesideItsPackage(t *testing.T) {
-	root := repositoryRoot(t)
-
-	plugins, err := DeclaredPlugins(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	plugins := declaredByCheckout(t)
 	byName := make(map[string]Plugin, len(plugins))
 	for _, plugin := range plugins {
 		byName[plugin.Name] = plugin
@@ -202,10 +213,7 @@ func TestAPluginWithNoRegisteredModuleTakesTheYANGBesideItsPackage(t *testing.T)
 func TestEveryYANGPathAPluginAnswersResolvesUnderTheCheckout(t *testing.T) {
 	root := repositoryRoot(t)
 
-	plugins, err := DeclaredPlugins(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	plugins := declaredByCheckout(t)
 	for _, plugin := range plugins {
 		for _, path := range plugin.YANGFiles {
 			if filepath.IsAbs(path) || filepath.ToSlash(path) != path {
