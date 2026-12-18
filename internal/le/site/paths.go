@@ -126,6 +126,7 @@ var sourceOnlyFiles = map[string]bool{
 	"quality/browser-editor.md": true, "quality/functional-ci.md": true,
 	"quality/qemu-interop-release.md": true, "quality/quality.md": true,
 	"quality/unit-fuzz-mutation.md": true, "quality/verify-debugging.md": true,
+	"serve-website.sh": true,
 }
 
 // isSourceOnly reports whether a source-relative path must not be deployed.
