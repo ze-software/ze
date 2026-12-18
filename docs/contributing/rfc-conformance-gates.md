@@ -144,10 +144,19 @@ the tooling from the same store as an RFC, `standards/rfc/short/` and `standards
 from `standards/rfc/declined/` or `standards/reference/`. A contract added since 2026-11-30 (ONIE's
 NOS interface, GRUB's environment block, the Linux efivarfs, ext4 and
 serial-console documents, the UEFI boot variables and GPT) is kept under
-`standards/<publisher>/` instead, which the tooling does not read yet: its rows
-are not checked until the tooling reads every publisher's folder under
+`standards/<publisher>/` instead, which `./le rfc check` does not read yet: its
+rows are not checked until that check reads every publisher's folder under
 `standards/`, after the first release
-(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). Its summary is `standards/rfc/short/<stem>.md`
+(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). Two readers
+do read every publisher's summaries today: the roadmap's Profiles column and the
+resolver of a spec's `RFC gaps` item. So each summary under
+`standards/<publisher>/short/` carries the Meta rows an RFC's does. One Meta
+table the roadmap cannot read leaves every spec's RFC gaps unjudged, and the
+diagnostic names the file.
+<!-- source: internal/le/rfc/roadmapcorpus.go -- readRoadmapCorpus -->
+<!-- source: internal/le/rfc/priority_export.go -- LoadRequirementStems -->
+
+The summary of a contract the RFC store holds is `standards/rfc/short/<stem>.md`
 under its own stem, `<owner>-<subject>` such as `onie-nos-interface`, and its
 source text is read from `standards/rfc/full/<stem>.txt`, the path an RFC's text is read
 from. Its requirement ids take the stem's own prefix, `ONIE-NOS-INTERFACE-3-1`,

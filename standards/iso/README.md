@@ -15,6 +15,11 @@ Layout mirrors `standards/rfc/`:
 |------|----------|
 | `standards/iso/short/` | Clean-room short summaries (the verified source of truth for implementation), one file per standard |
 
+Each summary opens with the `## Meta` table an RFC summary has, with its
+enrolment, implementation, support and use-case rows. The roadmap reads the
+summaries of every publisher's folder under `standards/`, and one table it
+cannot read leaves the RFC gaps of every spec unjudged.
+
 When implementing standard functionality, code MUST reference the standard and
 clause, for example `// ISO/IEC 10589 clause 7.3.15: "<requirement>"`.
 
