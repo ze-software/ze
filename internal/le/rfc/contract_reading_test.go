@@ -116,7 +116,7 @@ func TestSourceReadingComesFromClassAndMeta(t *testing.T) {
 		{RFC: "example-wrong", RID: Prefix("example-wrong") + "-x-2", Level: "MUST",
 			Text: contractProseQuote + " (§x)", Section: "x"},
 	}
-	if refusals := checkRowQuotes(tree, wrongRows); len(refusals) != 1 ||
+	if refusals := checkRowQuotes(newEvidenceReader(tree), wrongRows); len(refusals) != 1 ||
 		!strings.Contains(refusals[0], metaSourceSections) {
 		t.Errorf("checkRowQuotes over two rows of a text no reading cuts answered %q, want one refusal "+
 			"naming %q", refusals, metaSourceSections)

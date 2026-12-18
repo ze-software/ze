@@ -232,7 +232,7 @@ func TestCheckRefusesUnchangedUnquotedRow(t *testing.T) {
 // text for rfc7777, with one row of each stem.
 func TestCheckNamesStemWithoutRFCTextRefused(t *testing.T) {
 	root := checkFixtureTree(t, nil)
-	refusals := checkRowQuotes(root, []Requirement{*quoteRow(t, "A speaker MUST send the widget", "2"),
+	refusals := checkRowQuotes(newEvidenceReader(root), []Requirement{*quoteRow(t, "A speaker MUST send the widget", "2"),
 		{RFC: "rfc7777", RID: "RFC7777-2-1", Text: "A speaker MUST send the widget (§2)", Section: "2"},
 		{RFC: "rfc7777", RID: "RFC7777-2-2", Text: "A receiver MUST NOT drop the widget (§2)", Section: "2"}})
 	if len(refusals) != 2 {

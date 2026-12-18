@@ -27,11 +27,12 @@ func stemPath(dir, stem, suffix string) string {
 // cited erratum changed under it is refused as well. A stem with no RFC text
 // is refused row by row, each refusal saying where to fetch the text
 // (sourceFetchAdvice): the RFC Editor for an RFC, the URL its summary names
-// for a contract. Each stem's RFC text, and that advice, is read once. A
+// for a contract. Each stem's RFC text is cut once, through the reader every
+// check of one run shares, and that advice is read once. A
 // stem whose text cannot be cut into sections (sourceReadingOf) is refused
 // once, and its rows are judged against nothing.
-func checkRowQuotes(tree string, requirements []Requirement) []string {
-	sources := map[string]*quoteSource{}
+func checkRowQuotes(reader *evidenceReader, requirements []Requirement) []string {
+	judged := map[string]*quoteSource{}
 	fetches := map[string]string{}
 	uncut := map[string]bool{}
 	var errs []string
@@ -40,24 +41,24 @@ func checkRowQuotes(tree string, requirements []Requirement) []string {
 		if uncut[req.RFC] {
 			continue
 		}
-		source, loaded := sources[req.RFC]
+		source, loaded := judged[req.RFC]
 		if !loaded {
-			loadedSource, err := loadQuoteSource(sources, tree, req.RFC)
+			loadedSource, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
 			if err != nil {
 				uncut[req.RFC] = true
 				errs = append(errs, err.Error())
 				continue
 			}
 			if loadedSource != nil {
-				loadedSource = loadedSource.withErrata(treeErrata(tree, req.RFC))
+				loadedSource = loadedSource.withErrata(treeErrata(reader.tree, req.RFC))
 			}
 			source = loadedSource
-			sources[req.RFC] = source
+			judged[req.RFC] = source
 		}
 		if source == nil {
 			fetch, asked := fetches[req.RFC]
 			if !asked {
-				fetch = sourceFetchAdvice(tree, req.RFC)
+				fetch = sourceFetchAdvice(reader.tree, req.RFC)
 				fetches[req.RFC] = fetch
 			}
 			errs = append(errs, absentSourceRefusal(req, fetch))

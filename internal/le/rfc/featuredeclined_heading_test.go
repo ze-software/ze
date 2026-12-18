@@ -181,7 +181,7 @@ func TestCheckFeatureDeclinedOwesAHeadingItsText(t *testing.T) {
 	tree := headingFixtureTree(t)
 	present := conditionalRow(t, "rfc8907", "5.4.2.3", headingChapRow, `feature-declined: heading "CHAP"; `+headingNever)
 	absent := conditionalRow(t, "rfc8906", "5.4.2.3", headingChapRow, `feature-declined: heading "CHAP"; `+headingNever)
-	errs := checkFeatureDeclined(tree, newSourceReader(tree), []Requirement{present, absent})
+	errs := checkFeatureDeclined(newEvidenceReader(tree), newSourceReader(tree), []Requirement{present, absent})
 	if len(errs) != 1 {
 		t.Fatalf("want one refusal, for the RFC with no text, got %d: %q", len(errs), errs)
 	}

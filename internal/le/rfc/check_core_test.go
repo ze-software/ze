@@ -164,7 +164,7 @@ func TestNotApplicableNeedsSectionRoleQuote(t *testing.T) {
 			if !strings.Contains(missing, one.missing) {
 				t.Errorf("the refusal %q does not say %q", missing, one.missing)
 			}
-			errs, _ := checkExclusionEvidence(tree, []Requirement{req}, evidenceBaseline{state: priorRead, prints: map[string]string{}})
+			errs, _ := checkExclusionEvidence(newEvidenceReader(tree), []Requirement{req}, evidenceBaseline{state: priorRead, prints: map[string]string{}})
 			if len(errs) == 0 || !strings.Contains(errs[0], "RFC9999-2-1") || !strings.Contains(errs[0], notApplicableFormat) {
 				t.Errorf("a new row lacking its evidence was not refused by id with the format: %q", errs)
 			}
@@ -231,11 +231,11 @@ func TestFeatureDeclinedQuoteIsSectionScoped(t *testing.T) {
 		}
 	}
 	reader := newTextReader(map[string]string{"internal/x/frame.go": "package x\n\nfunc sendFrame() {}\n"})
-	if errs := checkFeatureDeclined(tree, reader, []Requirement{other}); len(errs) != 0 {
+	if errs := checkFeatureDeclined(newEvidenceReader(tree), reader, []Requirement{other}); len(errs) != 0 {
 		t.Errorf("checkFeatureDeclined refused a quote the RFC carries, which is the ratchet's to judge: %v", errs)
 	}
 	absent := evidenceRow(t, "RFC9999-2-2", "2", `feature-declined: "no section of this RFC says this sentence"; internal/x/frame.go::sendFrame sends one frame`)
-	if errs := checkFeatureDeclined(tree, reader, []Requirement{absent}); len(errs) != 1 || !strings.Contains(errs[0], "is not in standards/rfc/full/rfc9999.txt") {
+	if errs := checkFeatureDeclined(newEvidenceReader(tree), reader, []Requirement{absent}); len(errs) != 1 || !strings.Contains(errs[0], "is not in standards/rfc/full/rfc9999.txt") {
 		t.Errorf("a quote the RFC does not carry was not refused: %v", errs)
 	}
 }

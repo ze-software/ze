@@ -125,13 +125,14 @@ func erratumFields(header string) map[string]string {
 	return fields
 }
 
-// withErrata gives the source the reader of its RFC's stored errata and
-// answers it. It MUST be called before the source is shared, since nothing
-// writes to a source after that. A source without a reader holds no erratum,
-// so a row that cites one is refused.
+// withErrata answers a copy of the source that reads its RFC's stored errata
+// through read. The source itself is not written to, because the checks of one
+// run share it. A source without a reader holds no erratum, so a row that cites
+// one is refused.
 func (q *quoteSource) withErrata(read func(string) (string, bool)) *quoteSource {
-	q.readErratum = read
-	return q
+	own := *q
+	own.readErratum = read
+	return &own
 }
 
 // loadErrata reads each cited erratum. It answers the refusal that names the

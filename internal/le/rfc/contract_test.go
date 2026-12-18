@@ -243,7 +243,7 @@ func TestMissingContractTextNamesItsAuthoritativeURL(t *testing.T) {
 	if len(enrolment) != 1 {
 		t.Fatalf("checkEnrolment answered %d finding(s), want the one missing text: %q", len(enrolment), enrolment)
 	}
-	quotes := checkRowQuotes(tree, []Requirement{{RFC: contractStem, RID: Prefix(contractStem) + "-x-1",
+	quotes := checkRowQuotes(newEvidenceReader(tree), []Requirement{{RFC: contractStem, RID: Prefix(contractStem) + "-x-1",
 		Text: "The agent must send the datagram at once (§x)", Section: "x"}})
 	if len(quotes) != 1 {
 		t.Fatalf("checkRowQuotes answered %d refusal(s), want one: %q", len(quotes), quotes)

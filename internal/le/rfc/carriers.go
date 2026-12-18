@@ -615,6 +615,9 @@ func scanUnscannedDir(tree, dir string, carriers []Carrier) ([]UnscannedTag, err
 func unscannedTagsIn(src, rel string) []UnscannedTag {
 	var out []UnscannedTag
 	for index, line := range strings.Split(src, "\n") {
+		if !strings.Contains(line, tagMarker) {
+			continue
+		}
 		found := goTagRE.FindStringSubmatch(line)
 		if found == nil {
 			continue

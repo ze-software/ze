@@ -252,7 +252,7 @@ func stripPageFurniture(text string) string {
 	state := ""
 	for raw := range strings.SplitSeq(text, "\n") {
 		line := strings.ReplaceAll(raw, "\f", "")
-		if pageFooterRE.MatchString(line) {
+		if pageFooterIn(line) {
 			for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
 				out = out[:len(out)-1]
 			}
@@ -422,6 +422,9 @@ func hasColumnZeroHeading(lines []string) bool {
 func columnZeroHeadings() headingReader {
 	highest := 0
 	return func(lines []string, at int) (string, string, bool) {
+		if !mayBeHeading(lines[at]) {
+			return "", "", false
+		}
 		found := sectionHeadingRE.FindStringSubmatch(lines[at])
 		if found == nil {
 			return "", "", false
@@ -600,8 +603,8 @@ func endsWrappedWord(text string, at int) bool {
 
 // quoteSource is one RFC's text cut into sections, each body already a quote
 // haystack, for the row check that scopes a quote to the section it cites.
-// Safe for concurrent use once built: nothing writes to it after newQuoteSource
-// and withErrata.
+// Safe for concurrent use: nothing writes to it after newQuoteSource, and
+// withErrata and corrected each answer a source of their own.
 type quoteSource struct {
 	sections []sectionBody
 	// sentences holds, for each entry of sections, its whole sentences in
@@ -861,7 +864,7 @@ func splitOffBoilerplate(sentence string) []string {
 	var out []string
 	rest := sentence
 	for {
-		loc := boilerplateRE.FindStringIndex(rest)
+		loc := boilerplateIn(rest)
 		if loc == nil {
 			break
 		}
@@ -946,19 +949,13 @@ func startsASentence(c byte) bool {
 // wrapped it.
 func sentences(body string) []string {
 	var out []string
-	for _, para := range paragraphRE.Split(body, -1) {
-		flat := strings.Join(strings.Fields(para), " ")
-		if flat == "" {
-			continue
-		}
+	for _, flat := range paragraphs(body) {
 		for _, chunk := range splitSentences(flat) {
 			out = append(out, splitOffBoilerplate(chunk)...)
 		}
 	}
 	return out
 }
-
-var paragraphRE = regexp.MustCompile(`\n\s*\n`)
 
 // sitesFor answers every normative sentence, located as <section>:<n> in
 // document order, the text cut under reading (sourceReadingOf).
@@ -986,15 +983,20 @@ func sentencesBySection(bodies []sectionBody) []sectionSentences {
 
 // sitesIn answers every sentence of split that pattern matches and the
 // key-words boilerplate does not, located as <section>:<n> in document order.
+// pattern MUST match only a text mayHoldSite accepts, as siteKeywordRE,
+// siteProseRE and sourceKeywordRE do: a sentence it refuses is never a site.
 func sitesIn(split []sectionSentences, pattern *regexp.Regexp) []Site {
 	var out []Site
 	for _, section := range split {
 		n := 0
 		for _, sentence := range section.sentences {
+			if !mayHoldSite(sentence) {
+				continue
+			}
 			if !pattern.MatchString(sentence) {
 				continue
 			}
-			if boilerplateRE.MatchString(sentence) {
+			if boilerplateIn(sentence) != nil {
 				continue
 			}
 			n++

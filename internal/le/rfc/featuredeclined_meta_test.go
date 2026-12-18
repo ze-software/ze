@@ -94,7 +94,7 @@ func TestTheDeclinedFeaturesAreInTheRFCText(t *testing.T) {
 		"rfc8907": {DeclinedFeatures: []DeclinedFeature{{Words: "CHAP", Source: "owner a"}, {Words: "Widgetry", Source: "owner b"}}},
 		"rfc8906": {DeclinedFeatures: []DeclinedFeature{{Words: "CHAP", Source: "owner a"}}},
 	}
-	errs := checkDeclinedFeaturesInText(tree, metas, []Requirement{row, absent})
+	errs := checkDeclinedFeaturesInText(newEvidenceReader(tree), metas, []Requirement{row, absent})
 	if len(errs) != 2 {
 		t.Fatalf("want two refusals, Widgetry and the absent text, got %d: %q", len(errs), errs)
 	}

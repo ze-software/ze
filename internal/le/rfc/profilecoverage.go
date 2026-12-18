@@ -171,8 +171,13 @@ func StemFiguresOf(in *RenderInput) (map[string]StemFigures, error) {
 // caller that reads rows beside the figures (priorityCorpusOf) takes this one
 // value, so a row and the figure it sits in are judged by one rule.
 func figureEvidenceOf(in *RenderInput) figureEvidence {
+	reader := in.evidence
+	if reader == nil {
+		// An input no NewRenderInput built, which only a fixture hands in.
+		reader = newEvidenceReader(in.Tree)
+	}
 	return figureEvidence{tags: tagsByRID(in.Tags), carriers: in.Carriers, audits: in.Audits,
-		osProofs: osProofsOf(in.Discrimination), exclusions: newEvidenceReader(in.Tree),
+		osProofs: osProofsOf(in.Discrimination), exclusions: reader,
 		byRID: indexRequirements(in.Requirements), successors: in.Successors,
 		implemented: implementedStemsOf(in.Metas)}
 }

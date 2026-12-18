@@ -195,7 +195,7 @@ func auditStampSource(tree, rfcStem, fromPath string, mode stampMode, source str
 		}
 		if verdictValue(verdict) == VerdictPartial {
 			refused = append(refused, checkPartialScopes(reader, []Requirement{req})...)
-			refused = append(refused, checkRowQuotes(tree, []Requirement{req})...)
+			refused = append(refused, checkRowQuotes(newEvidenceReader(tree), []Requirement{req})...)
 			claims, err := partialProofClaims(tree, req, byRID[rid])
 			if err != nil {
 				refused = append(refused, err.Error())

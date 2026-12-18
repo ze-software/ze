@@ -35,6 +35,20 @@ func judgeErratumQuote(t *testing.T, source, text, cite string, store map[string
 	return rowQuoteRefusal(req, newQuoteSource(source, readingNumbered).withErrata(errataStore(store)))
 }
 
+// VALIDATES: withErrata answers a source that reads the stored errata, and the source it was
+// called on still reads none.
+// PREVENTS: one check changing the source every other check of the run reads.
+func TestWithErrataLeavesTheSharedSourceAsItWas(t *testing.T) {
+	shared := newQuoteSource(quoteFixtureSource, readingNumbered)
+	own := shared.withErrata(errataStore(map[string]string{"1234": erratumFixture}))
+	if _, refusal := own.loadErrata(selftestStem, []string{"1234"}); refusal != "" {
+		t.Errorf("the answered source does not read the stored erratum: %s", refusal)
+	}
+	if _, refusal := shared.loadErrata(selftestStem, []string{"1234"}); refusal == "" {
+		t.Error("the shared source reads an erratum, so withErrata wrote to it")
+	}
+}
+
 // VALIDATES: D-11 -- a row that cites an erratum and quotes the erratum's corrected text
 // passes, and the same quote with no erratum cited is refused: the corrected text is not in
 // the RFC as published.

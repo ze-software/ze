@@ -1033,8 +1033,8 @@ const countedRowsNamedMax = 10
 // the counts compare with the newest copy that parses. A HEAD^ git cannot
 // read is refused; only an absent HEAD^ judges every row as untouched, and
 // the notice says so, as it says when the pushed branch is absent.
-func checkExclusionEvidence(tree string, requirements []Requirement, base evidenceBaseline) ([]string, string) {
-	backlog, refusal := readEvidenceBacklog(tree)
+func checkExclusionEvidence(reader *evidenceReader, requirements []Requirement, base evidenceBaseline) ([]string, string) {
+	backlog, refusal := readEvidenceBacklog(reader.tree)
 	if refusal != "" {
 		return []string{refusal}, ""
 	}
@@ -1056,7 +1056,6 @@ func checkExclusionEvidence(tree string, requirements []Requirement, base eviden
 		panic("BUG: unknown HEAD^ state")
 	}
 	var errs []string
-	reader := newEvidenceReader(tree)
 	counted := map[string][]string{}
 	for i := range requirements {
 		req := &requirements[i]
@@ -1130,8 +1129,7 @@ func joinNotices(notices ...string) string {
 // row is judged, since no other row is held against the declaration; and a
 // summary whose RFC text is absent is refused, because the roles cannot be
 // found in a text nobody has.
-func checkZeRolesInText(tree string, metas map[string]Meta, requirements []Requirement) []string {
-	sources := map[string]*quoteSource{}
+func checkZeRolesInText(reader *evidenceReader, metas map[string]Meta, requirements []Requirement) []string {
 	judged := map[string]bool{}
 	var errs []string
 	for i := range requirements {
@@ -1143,7 +1141,7 @@ func checkZeRolesInText(tree string, metas map[string]Meta, requirements []Requi
 			continue
 		}
 		judged[req.RFC] = true
-		source, err := loadQuoteSource(sources, tree, req.RFC)
+		source, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
 		var tb textbuf.Buffer
 		if err != nil {
 			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaZeRoles).

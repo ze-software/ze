@@ -30,7 +30,23 @@ each operation's scope index builds its recorded-key name lookup once per
 distinct source text. It retains every match, so an ambiguous name still refuses
 a fingerprint.
 These indexes hold source structure, not check verdicts, and do not survive the
-operation.
+operation. Within one check, every rule that holds a row to its RFC text or to
+what the shipped `ze` links reads through one `evidenceReader`, so those rules
+share one cut of each text into sections and sentences, and one list of the
+linked packages. The figures of one render share a reader of their own in the
+same way. The inventory of a text's obligation sites (`Deriver`) is a separate
+reader and cuts the text again for itself. A pattern that gives the regexp
+engine no literal to seek to sits behind a guard that skips only a text the
+pattern cannot match, and a test holds each guard in `prefilter.go` to its pattern.
+<!-- source: internal/le/rfc/check.go -- check -->
+<!-- source: internal/le/rfc/prefilter.go -- mayHoldSite, boilerplateIn, mayBeHeading -->
+
+The tests that read this checkout's corpus share one collection and one render
+input per test binary, and each gets its own copy of the parts it may change.
+Three runs still load the corpus themselves, because the load is what they
+prove: the real-checkout check, and the `tree` and `next` actions. The check and
+the two actions run in parallel with each other.
+<!-- source: internal/le/rfc/realcorpus_test.go -- realCollection, realCorpus, realRenderInput -->
 
 The public check still type-checks every package carrying a Go requirement tag.
 Its `go vet` child uses the checked tree's feature tags, Go version pin and cache

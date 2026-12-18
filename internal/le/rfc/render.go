@@ -38,8 +38,12 @@ const ledgerRel = "ai/RFC-REQUIREMENTS.md"
 // rather than paying for a second one, and the bytes are the same either way,
 // which is what keeps the freshness comparison meaningful.
 type RenderInput struct {
-	Tree         string
-	Deriver      *Deriver
+	Tree    string
+	Deriver *Deriver
+	// evidence judges the rows an annotation says are not owed
+	// (figureEvidenceOf). It is here, as Deriver is, so every figure of one
+	// render is judged from one cut of each RFC text.
+	evidence     *evidenceReader
 	Requirements []Requirement
 	Tags         []Tag
 	// Demonstrated is the accepted gap tag of every `{gap}` row a test
@@ -89,6 +93,7 @@ func NewRenderInput(tree string, collected Collected, rows map[string]LedgerRow,
 	in := RenderInput{
 		Tree:         tree,
 		Deriver:      NewDeriver(tree),
+		evidence:     newEvidenceReader(tree),
 		Requirements: collected.Requirements,
 		Tags:         collected.Tags,
 		Demonstrated: demonstratedGaps(collected.Requirements, collected.GapTags),

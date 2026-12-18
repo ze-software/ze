@@ -328,7 +328,7 @@ func TestCheckFeatureDeclinedReadsTheRFCAndTheTree(t *testing.T) {
 					Kind: AnnotationFeatureDeclined, Quote: one.quote,
 					Producer: one.producer, Reason: one.producer + " installs the manual SA",
 				}}}
-			errs := checkFeatureDeclined(featureTree(t, "rfc1", one.rfcText),
+			errs := checkFeatureDeclined(newEvidenceReader(featureTree(t, "rfc1", one.rfcText)),
 				newTextReader(map[string]string{file: source}), requirements)
 			if one.refused == "" {
 				if len(errs) != 0 {

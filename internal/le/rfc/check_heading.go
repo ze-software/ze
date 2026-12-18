@@ -238,8 +238,7 @@ func headingWordLongEnough(words string, entry DeclinedFeature) bool {
 // RFC has, so it declines nothing a reader can find. Every summary declaring
 // the row is judged, once, and one whose RFC text is absent is refused,
 // because the words cannot be found in a text nobody has.
-func checkDeclinedFeaturesInText(tree string, metas map[string]Meta, requirements []Requirement) []string {
-	sources := map[string]*quoteSource{}
+func checkDeclinedFeaturesInText(reader *evidenceReader, metas map[string]Meta, requirements []Requirement) []string {
 	judged := map[string]bool{}
 	var errs []string
 	for i := range requirements {
@@ -252,7 +251,7 @@ func checkDeclinedFeaturesInText(tree string, metas map[string]Meta, requirement
 			continue
 		}
 		judged[req.RFC] = true
-		source, err := loadQuoteSource(sources, tree, req.RFC)
+		source, err := loadQuoteSource(reader.sources, reader.tree, req.RFC)
 		var tb textbuf.Buffer
 		if err != nil {
 			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaDeclinedFeatures).
@@ -262,7 +261,7 @@ func checkDeclinedFeaturesInText(tree string, metas map[string]Meta, requirement
 		if source == nil {
 			errs = append(errs, tb.Str(req.Source).Str(": the Meta `").Str(metaDeclinedFeatures).
 				Str("` row cannot be checked, because standards/rfc/full/").Str(req.RFC).
-				Str(".txt is absent; ").Str(sourceFetchAdvice(tree, req.RFC)).String())
+				Str(".txt is absent; ").Str(sourceFetchAdvice(reader.tree, req.RFC)).String())
 			continue
 		}
 		for _, entry := range declined {

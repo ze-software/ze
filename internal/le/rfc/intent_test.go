@@ -200,7 +200,7 @@ func TestNotEverQuoteIsAWholeSentenceOfItsSection(t *testing.T) {
 	base := evidenceBaseline{state: priorRead, prints: map[string]string{}}
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
-			errs, _ := checkExclusionEvidence(one.tree, []Requirement{intentRow(one.intent)}, base)
+			errs, _ := checkExclusionEvidence(newEvidenceReader(one.tree), []Requirement{intentRow(one.intent)}, base)
 			if one.refused == "" {
 				if len(errs) != 0 {
 					t.Fatalf("the row was refused: %q", errs)

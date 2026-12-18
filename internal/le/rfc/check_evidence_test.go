@@ -102,7 +102,7 @@ func TestExclusionEvidenceRatchet(t *testing.T) {
 				files[evidenceBacklogRel] = one.backlog
 			}
 			writeFixtureFiles(t, tree, files)
-			errs, notice := checkExclusionEvidence(tree, one.rows, one.base)
+			errs, notice := checkExclusionEvidence(newEvidenceReader(tree), one.rows, one.base)
 			// Every refusing case refuses once; its wants are parts of that one message.
 			if refusals := min(len(one.want), 1); len(errs) != refusals {
 				t.Fatalf("got %d refusals, want %d: %q", len(errs), refusals, errs)
@@ -136,7 +136,7 @@ func TestExclusionEvidenceRefusalsNameTheFix(t *testing.T) {
 		evidenceBacklogRel: backlogFile("0")})
 	broken := evidenceRow(t, "RFC9999-2-1", "2",
 		`not-applicable: "`+fixtureScopingSentence+`"; binds relay agents; it relays nothing`)
-	errs, _ := checkExclusionEvidence(tree, []Requirement{broken},
+	errs, _ := checkExclusionEvidence(newEvidenceReader(tree), []Requirement{broken},
 		evidenceBaseline{state: priorRead, prints: map[string]string{broken.RID: evidenceFingerprint(&broken)}, backlog: backlogCounts(0)})
 	if len(errs) != 1 {
 		t.Fatalf("got %d refusals, want the row: %q", len(errs), errs)
@@ -148,7 +148,7 @@ func TestExclusionEvidenceRefusalsNameTheFix(t *testing.T) {
 	}
 	writeFixtureFiles(t, tree, map[string]string{evidenceBacklogRel: backlogFile("1")})
 	legacy := evidenceRow(t, "RFC9999-2-2", "2", "not-applicable: ze sends no widget")
-	swapped, _ := checkExclusionEvidence(tree, []Requirement{broken, legacy},
+	swapped, _ := checkExclusionEvidence(newEvidenceReader(tree), []Requirement{broken, legacy},
 		evidenceBaseline{state: priorRead, prints: map[string]string{broken.RID: evidenceFingerprint(&broken),
 			legacy.RID: evidenceFingerprint(&legacy)}, backlog: backlogCounts(1)})
 	if len(swapped) != 1 {
@@ -335,7 +335,7 @@ func TestPriorRevisionState(t *testing.T) {
 			return
 		}
 		writeFixtureFiles(t, tree, map[string]string{evidenceBacklogRel: backlogFile("0")})
-		errs, _ := checkExclusionEvidence(tree, nil, evidenceBaseline{state: state, reason: reason})
+		errs, _ := checkExclusionEvidence(newEvidenceReader(tree), nil, evidenceBaseline{state: state, reason: reason})
 		if len(errs) != 1 || !strings.Contains(errs[0], fix) || strings.Contains(errs[0], "Repair the checkout until `git cat-file") {
 			t.Errorf("the refusal %q does not end with its own fix %q alone", errs, fix)
 		}
@@ -464,7 +464,7 @@ func TestPriorEvidenceReadsTheNewestCommitHoldingTheBacklog(t *testing.T) {
 		t.Errorf("the pushed branch deleted the file: got counts %v at %q, want 1 at %s", base.pushed, base.pushedAt, holder)
 	}
 	writeFixtureFiles(t, deleted, map[string]string{evidenceBacklogRel: backlogFile("3")})
-	errs, _ := checkExclusionEvidence(deleted, nil, base)
+	errs, _ := checkExclusionEvidence(newEvidenceReader(deleted), nil, base)
 	if joined := strings.Join(errs, "\n"); !strings.Contains(joined, "rose from 1 at "+holder) {
 		t.Errorf("a line restored above the deleted file's count was not refused: %q", errs)
 	}
@@ -483,7 +483,7 @@ func TestPriorEvidenceReadsTheNewestCommitHoldingTheBacklog(t *testing.T) {
 		t.Errorf("a history holding only a malformed copy answered %v, counts %v; want read with nothing to compare", base.state, base.backlog)
 	}
 	writeFixtureFiles(t, malformed, map[string]string{evidenceBacklogRel: backlogFile("0")})
-	if errs, _ := checkExclusionEvidence(malformed, nil, base); len(errs) != 0 {
+	if errs, _ := checkExclusionEvidence(newEvidenceReader(malformed), nil, base); len(errs) != 0 {
 		t.Errorf("the commit repairing a malformed committed file was refused as %q, want no refusal", errs)
 	}
 
@@ -503,7 +503,7 @@ func TestPriorEvidenceReadsTheNewestCommitHoldingTheBacklog(t *testing.T) {
 	writeFixtureFiles(t, fallback, map[string]string{evidenceBacklogRel: backlogFile("3")})
 	added := Requirement{RFC: selftestStem, RID: "RFC9999-2-1", Level: levelMust, Section: "2",
 		Source: selftestSummaryRel, Line: 7, Annotation: &Annotation{Kind: AnnotationNotApplicable, Reason: "ze sends no widget"}}
-	errs, _ = checkExclusionEvidence(fallback, []Requirement{added}, base)
+	errs, _ = checkExclusionEvidence(newEvidenceReader(fallback), []Requirement{added}, base)
 	joined := strings.Join(errs, "\n")
 	for _, want := range []string{"rose from 1 at " + valid, "RFC9999-2-1 is annotated {not-applicable}"} {
 		if !strings.Contains(joined, want) {
@@ -638,7 +638,7 @@ func TestPushedBranchAbsentOrUnreadable(t *testing.T) {
 	if base.state != priorRead || base.pushedRead {
 		t.Fatalf("no pushed branch answered %v, pushed read %v; want read against HEAD^ alone", base.state, base.pushedRead)
 	}
-	if errs, notice := checkExclusionEvidence(tree, nil, base); len(errs) != 0 || !strings.Contains(notice, "no origin/main") {
+	if errs, notice := checkExclusionEvidence(newEvidenceReader(tree), nil, base); len(errs) != 0 || !strings.Contains(notice, "no origin/main") {
 		t.Errorf("no pushed branch answered %q with notice %q, want no refusal and a notice", errs, notice)
 	}
 	blob, failure := gitAnswer(tree, "rev-parse", "HEAD:"+evidenceBacklogRel)
@@ -773,7 +773,7 @@ func TestPushedFingerprintsJudgeASummaryHEADParentCannotParse(t *testing.T) {
 	if !evidenceRowIsNew(rewordedRow, base) {
 		t.Errorf("a row whose reason changed since origin/main was judged untouched")
 	}
-	errs, _ := checkExclusionEvidence(tree, rows, base)
+	errs, _ := checkExclusionEvidence(newEvidenceReader(tree), rows, base)
 	joined := strings.Join(errs, "\n")
 	if !strings.Contains(joined, "RFC9999-2-4 is annotated {not-applicable}") || strings.Contains(joined, "RFC9999-2-3 is annotated") {
 		t.Errorf("refusals %q, want RFC9999-2-4 refused by id and RFC9999-2-3 counted", errs)
@@ -824,7 +824,7 @@ func TestZeRolesAreNamedByTheRFC(t *testing.T) {
 	}
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
-			errs := checkZeRolesInText(tree, map[string]Meta{selftestStem: {ZeRoles: one.roles}}, one.rows)
+			errs := checkZeRolesInText(newEvidenceReader(tree), map[string]Meta{selftestStem: {ZeRoles: one.roles}}, one.rows)
 			if one.refused == "" {
 				if len(errs) != 0 {
 					t.Errorf("refused %q", errs)
@@ -836,7 +836,7 @@ func TestZeRolesAreNamedByTheRFC(t *testing.T) {
 			}
 		})
 	}
-	errs := checkZeRolesInText(t.TempDir(), map[string]Meta{selftestStem: {ZeRoles: []string{"speaker"}}}, []Requirement{quoted})
+	errs := checkZeRolesInText(newEvidenceReader(t.TempDir()), map[string]Meta{selftestStem: {ZeRoles: []string{"speaker"}}}, []Requirement{quoted})
 	if len(errs) != 1 || !strings.Contains(errs[0], "standards/rfc/full/rfc9999.txt is absent") || !strings.Contains(errs[0], "curl -o standards/rfc/full/rfc9999.txt") {
 		t.Errorf("an absent RFC text answered %q, want a refusal naming the fetch", errs)
 	}
@@ -862,12 +862,12 @@ func TestHistoricalBacklogSkipsRetiredKinds(t *testing.T) {
 			base.state, base.backlog, base.historyNotice)
 	}
 	writeFixtureFiles(t, root, map[string]string{evidenceBacklogRel: backlogFile("2")})
-	errs, _ := checkExclusionEvidence(root, nil, base)
+	errs, _ := checkExclusionEvidence(newEvidenceReader(root), nil, base)
 	if joined := strings.Join(errs, "\n"); !strings.Contains(joined, "the {not-applicable} count rose from 1 at HEAD^ to 2") {
 		t.Errorf("a rise above a HEAD^ copy holding a retired kind was not refused: %q", errs)
 	}
 	writeFixtureFiles(t, root, map[string]string{evidenceBacklogRel: backlogFile("1") + "feature-declined 0\n"})
-	if errs, _ := checkExclusionEvidence(root, nil, base); len(errs) != 1 || !strings.Contains(errs[0], "'feature-declined' is not a kind this ratchet counts") {
+	if errs, _ := checkExclusionEvidence(newEvidenceReader(root), nil, base); len(errs) != 1 || !strings.Contains(errs[0], "'feature-declined' is not a kind this ratchet counts") {
 		t.Errorf("a working-tree copy holding a retired kind answered %q, want it refused", errs)
 	}
 
@@ -882,7 +882,7 @@ func TestHistoricalBacklogSkipsRetiredKinds(t *testing.T) {
 		t.Fatalf("a history without the file answered %v, pushed read %v; want both read", base.state, base.pushedRead)
 	}
 	writeFixtureFiles(t, never, map[string]string{evidenceBacklogRel: backlogFile("0")})
-	_, notice := checkExclusionEvidence(never, nil, base)
+	_, notice := checkExclusionEvidence(newEvidenceReader(never), nil, base)
 	for _, want := range []string{"no commit at or before HEAD^ holds a copy", "no commit at or before origin/main holds a copy"} {
 		if !strings.Contains(notice, want) {
 			t.Errorf("the notice %q does not say %q", notice, want)

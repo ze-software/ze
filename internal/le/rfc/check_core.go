@@ -826,8 +826,7 @@ func rollupRowVerdict(rid string, state RollupState) rollupVerdict {
 // An RFC whose text this repository does not hold is REFUSED rather than
 // skipped. A quote nobody can check is the assertion this kind exists not to
 // be, and enrolment already requires the text (checkEnrolment).
-func checkFeatureDeclined(tree string, reader *sourceReader, requirements []Requirement) []string {
-	sources := map[string]*quoteSource{}
+func checkFeatureDeclined(quotes *evidenceReader, reader *sourceReader, requirements []Requirement) []string {
 	var errs []string
 	for reqIndex := range requirements {
 		req := &requirements[reqIndex]
@@ -835,7 +834,7 @@ func checkFeatureDeclined(tree string, reader *sourceReader, requirements []Requ
 			continue
 		}
 		where := requirementWhere(*req)
-		errs = append(errs, featureDeclinedQuote(where, *req, sources, tree)...)
+		errs = append(errs, featureDeclinedQuote(where, *req, quotes.sources, quotes.tree)...)
 		state, unresolved := resolveProducer(reader, req.Annotation.Producer)
 		switch state {
 		case producerFound:

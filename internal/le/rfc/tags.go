@@ -18,18 +18,18 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
-	goTagRE           = regexp.MustCompile(`^\s*//\s*RFC requirement:\s*(?P<rest>.*)$`)
-	ciTagRE           = regexp.MustCompile(`^#\s*RFC requirement:\s*(?P<rest>.*)$`)
-	terminatorRE      = regexp.MustCompile(`terminator=(?P<name>[A-Za-z0-9_]+)`)
-	changedTagRE      = regexp.MustCompile(`RFC requirement:\s*[A-Za-z0-9][A-Za-z0-9.-]*-\d+`)
-	hashLineCommentRE = regexp.MustCompile(`(?m)^[ \t]*#.*$`)
-	goImportLineRE    = regexp.MustCompile(`^(?:import\s*\(|\)|import\s+)?(?:[A-Za-z_.][A-Za-z0-9_.]*\s+)?"[^"]+"$`)
-	goImportDelimRE   = regexp.MustCompile(`^(?:import\s*\(|\))$`)
+	goTagRE         = regexp.MustCompile(`^\s*//\s*RFC requirement:\s*(?P<rest>.*)$`)
+	ciTagRE         = regexp.MustCompile(`^#\s*RFC requirement:\s*(?P<rest>.*)$`)
+	terminatorRE    = regexp.MustCompile(`terminator=(?P<name>[A-Za-z0-9_]+)`)
+	changedTagRE    = regexp.MustCompile(`RFC requirement:\s*[A-Za-z0-9][A-Za-z0-9.-]*-\d+`)
+	goImportLineRE  = regexp.MustCompile(`^(?:import\s*\(|\)|import\s+)?(?:[A-Za-z_.][A-Za-z0-9_.]*\s+)?"[^"]+"$`)
+	goImportDelimRE = regexp.MustCompile(`^(?:import\s*\(|\))$`)
 )
 
 // The two comment markers a tag can open a line with. A carrier's shape
@@ -135,6 +135,11 @@ func scanGoTags(src, path string) ([]Tag, error) {
 	lines := strings.Split(src, "\n")
 	var out []Tag
 	for i, line := range lines {
+		// The pattern holds this literal, and most lines of a tagged file
+		// hold no tag.
+		if !strings.Contains(line, tagMarker) {
+			continue
+		}
 		found := goTagRE.FindStringSubmatch(line)
 		if found == nil {
 			continue
@@ -363,14 +368,59 @@ func behaviorBytes(path, text string) string {
 	if strings.HasSuffix(path, ciSuffix) || strings.HasSuffix(path, etSuffix) ||
 		strings.HasSuffix(path, ".py") {
 		text = dropCarrierBlocks(text)
-		text = hashLineCommentRE.ReplaceAllString(text, "")
+		text = dropHashComments(text)
 	} else {
 		text = dropGoLineComments(text)
 	}
-	return strings.Map(func(char rune) rune {
-		if unicode.IsSpace(char) {
-			return -1
+	return dropSpace(text)
+}
+
+// dropHashComments empties every line that opens on `#` after blanks and tabs,
+// keeping its newline: what `(?m)^[ \t]*#.*$` replaced with nothing.
+func dropHashComments(text string) string {
+	if !strings.Contains(text, hashComment) {
+		return text
+	}
+	var kept strings.Builder
+	kept.Grow(len(text))
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		if !strings.HasPrefix(strings.TrimLeft(line, " \t"), hashComment) {
+			kept.WriteString(line)
+			continue
 		}
-		return char
-	}, text)
+		if strings.HasSuffix(line, "\n") {
+			kept.WriteByte('\n')
+		}
+	}
+	return kept.String()
+}
+
+// dropSpace removes every rune unicode.IsSpace accepts and writes U+FFFD for a
+// byte that is not UTF-8, as strings.Map answers for the same text. A recorded
+// fingerprint is taken over this answer. It is read by hand because it runs
+// over every tagged unit a check fingerprints, and copying the bytes between
+// two blanks at once spares a call for each rune.
+func dropSpace(text string) string {
+	var kept strings.Builder
+	kept.Grow(len(text))
+	start := 0
+	for at := 0; at < len(text); {
+		char, size := rune(text[at]), 1
+		if char >= utf8.RuneSelf {
+			char, size = utf8.DecodeRuneInString(text[at:])
+		}
+		if unicode.IsSpace(char) {
+			kept.WriteString(text[start:at])
+			start = at + size
+		}
+		if char == utf8.RuneError {
+			// A valid U+FFFD is three bytes and is written back as it was.
+			kept.WriteString(text[start:at])
+			kept.WriteRune(utf8.RuneError)
+			start = at + size
+		}
+		at += size
+	}
+	kept.WriteString(text[start:])
+	return kept.String()
 }

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -246,7 +247,7 @@ func referenceSection(lines []string) (string, bool) {
 			inNormative = normativeHeadingRE.MatchString(line) && !nonNormativeHeadingRE.MatchString(line)
 			// A combined section runs on through its own subsections, which
 			// all name references; any other heading ends it.
-			inCombined = combinedHeadingRE.MatchString(strings.TrimSpace(line)) ||
+			inCombined = isReferencesHeading(strings.TrimSpace(line)) ||
 				(inCombined && strings.Contains(strings.ToLower(line), "reference"))
 			foundNormative = foundNormative || inNormative
 			foundCombined = foundCombined || inCombined
@@ -256,7 +257,7 @@ func referenceSection(lines []string) (string, bool) {
 		// so an indented line that is only a References heading opens a
 		// combined section too. It then runs to the next column-0 heading,
 		// which over-reaches rather than misses (the spec's accepted error).
-		if trimmed := strings.TrimSpace(line); combinedHeadingRE.MatchString(trimmed) && !tocLeaderRE.MatchString(trimmed) {
+		if trimmed := strings.TrimSpace(line); isReferencesHeading(trimmed) && !tocLeaderRE.MatchString(trimmed) {
 			inCombined, foundCombined = true, true
 			continue
 		}
@@ -271,6 +272,33 @@ func referenceSection(lines []string) (string, bool) {
 		return normative.String(), true
 	}
 	return combined.String(), foundCombined
+}
+
+// isReferencesHeading answers whether combinedHeadingRE matches trimmed, a line
+// with no blank at either end. The pattern ends in "references" or
+// "bibliography", so a line that ends in neither is told apart by its last
+// word: the pattern opens on optional parts, which give the regexp engine
+// nothing to seek to, and this runs over every line of every text. The last
+// letter is left to the pattern, because `(?i)s` also matches U+017F.
+func isReferencesHeading(trimmed string) bool {
+	_, last := utf8.DecodeLastRuneInString(trimmed)
+	stem := trimmed[:len(trimmed)-last]
+	if hasSuffixFold(stem, "reference") {
+		return combinedHeadingRE.MatchString(trimmed)
+	}
+	if hasSuffixFold(stem, "bibliograph") {
+		return combinedHeadingRE.MatchString(trimmed)
+	}
+	return false
+}
+
+// hasSuffixFold answers whether text ends in suffix in any case. suffix MUST be
+// ASCII letters other than `k` and `s`, which non-ASCII letters fold onto.
+func hasSuffixFold(text, suffix string) bool {
+	if len(text) < len(suffix) {
+		return false
+	}
+	return strings.EqualFold(text[len(text)-len(suffix):], suffix)
 }
 
 // isHeading answers whether a line is a heading: text at column 0 that is not

@@ -4,6 +4,8 @@ package graph
 // PREVENTS: a missed edge shrinking a profile closure.
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -207,5 +209,39 @@ func TestRFCNumberBounds(t *testing.T) {
 	}
 	if !strings.HasPrefix(DraftStem("draft-a-b-16"), "draft-a-b") || DraftStem("draft-a-b-16") != "draft-a-b" {
 		t.Errorf("DraftStem kept the version: %q", DraftStem("draft-a-b-16"))
+	}
+}
+
+// TestIsReferencesHeadingAnswersThePattern holds isReferencesHeading to
+// combinedHeadingRE over the headings it was written for, near misses, and
+// every line of four corpus texts, one of them indenting its heading.
+//
+// VALIDATES: the same references sections, so the same graph edges.
+// PREVENTS: a heading the suffix test skips, which would drop every normative
+// citation of that text.
+func TestIsReferencesHeadingAnswersThePattern(t *testing.T) {
+	lines := []string{"", "s", "References", "REFERENCES", "reference", "11. References", "Appendix A. References",
+		"7 - Bibliography", "References and Bibliography", "bibliographies", "reference\u017f", "Reference\xff",
+		"Normative References", "12.1.  references", "preferences", "Security"}
+	for _, stem := range []string{"rfc791", "rfc905", "rfc2845", "rfc7606"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "standards", "rfc", "full", stem+".txt")) //nolint:gosec // a path under the checkout
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, strings.Split(string(raw), "\n")...)
+	}
+	matched := 0
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		want := combinedHeadingRE.MatchString(trimmed)
+		if want {
+			matched++
+		}
+		if got := isReferencesHeading(trimmed); got != want {
+			t.Errorf("isReferencesHeading(%q) = %v, the pattern answers %v", trimmed, got, want)
+		}
+	}
+	if matched < 8 {
+		t.Errorf("only %d line(s) matched the pattern, so the comparison proves little", matched)
 	}
 }

@@ -488,10 +488,14 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 	findings = append(findings, inGroup(CheckRequirementLists, notes(declinedErrors))...)
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkIDAllocation(collected.Requirements, ids, unreadableLevels, retired, levelsKnown)))...)
 	findings = append(findings, inGroup(CheckTestEvidence, evaluate(collected.Requirements, collected.Tags, collected.Enrolled))...)
+	// One reader for every check that holds a row to its RFC text or to what the
+	// shipped ze links: cutting a text into sections and sentences, and listing
+	// the linked packages, are the same answers each time.
+	evidence := newEvidenceReader(tree)
 	// An {intent} marker on a row Ze does not owe, or on a proven row, says
 	// nothing true, so it is refused beside the coverage findings. Not owed is
 	// judged on the row's evidence, as the figures judge it.
-	findings = append(findings, inGroup(CheckTestEvidence, evaluateIntent(collected.Requirements, provenRequirements(discrimination), newEvidenceReader(tree)))...)
+	findings = append(findings, inGroup(CheckTestEvidence, evaluateIntent(collected.Requirements, provenRequirements(discrimination), evidence))...)
 	findings = append(findings, inGroup(CheckTestEvidence, evaluateGapTags(collected.Requirements, collected.GapTags))...)
 	successors := successorsFrom(collected.Metas)
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkSuperseded(tree, collected.Requirements, successors, stems)))...)
@@ -527,15 +531,15 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 	findings = append(findings, inGroup(CheckTestEvidence, notes(compileErrors))...)
 	findings = append(findings, inGroup(CheckAnnotations, notes(checkLowerLayerProducer(discriminationSources, collected.Requirements)))...)
 	findings = append(findings, inGroup(CheckAnnotations, notes(checkPartialScopes(discriminationSources, collected.Requirements)))...)
-	findings = append(findings, inGroup(CheckAnnotations, notes(checkFeatureDeclined(tree, discriminationSources, collected.Requirements)))...)
-	evidenceRefusals, evidenceNotice := checkExclusionEvidence(tree, collected.Requirements,
+	findings = append(findings, inGroup(CheckAnnotations, notes(checkFeatureDeclined(evidence, discriminationSources, collected.Requirements)))...)
+	evidenceRefusals, evidenceNotice := checkExclusionEvidence(evidence, collected.Requirements,
 		priorEvidence(tree, evidencePrints, unreadableLevels, levelsKnown))
 	findings = append(findings, inGroup(CheckAnnotations, notes(evidenceRefusals))...)
-	findings = append(findings, inGroup(CheckAnnotations, notes(checkZeRolesInText(tree, collected.Metas, collected.Requirements)))...)
-	findings = append(findings, inGroup(CheckAnnotations, notes(checkDeclinedFeaturesInText(tree, collected.Metas, collected.Requirements)))...)
+	findings = append(findings, inGroup(CheckAnnotations, notes(checkZeRolesInText(evidence, collected.Metas, collected.Requirements)))...)
+	findings = append(findings, inGroup(CheckAnnotations, notes(checkDeclinedFeaturesInText(evidence, collected.Metas, collected.Requirements)))...)
 	linuxLimitFindings, linuxLimitCandidates := checkLinuxLimit(tree, collected.Requirements)
 	findings = append(findings, inGroup(CheckAnnotations, linuxLimitFindings)...)
-	findings = append(findings, inGroup(CheckRequirementLists, notes(checkRowQuotes(tree, collected.Requirements)))...)
+	findings = append(findings, inGroup(CheckRequirementLists, notes(checkRowQuotes(evidence, collected.Requirements)))...)
 	findings = append(findings, inGroup(CheckRequirementLists, notes(checkRollupTargets(collected.Requirements, collected.Enrolled)))...)
 	findings = append(findings, inGroup(CheckPublicStatus, notes(checkStatusAgreement(collected.Requirements, rows, collected.Enrolled)))...)
 	findings = append(findings, inGroup(CheckPublicStatus, notes(checkSummaryDisposition(tree, collected.Metas, collected.Requirements)))...)
