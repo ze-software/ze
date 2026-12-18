@@ -70,17 +70,26 @@ expect=bgp:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 action=send:conn=1:seq=9:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEC400304AC1E0009400504000000C8180A3602
 
 # The distinct non-subject FIFO fence follows the third, post-EOR subject in
-# a separate full UPDATE. The transparent destination relay seals only after
+# a separate full UPDATE, two KEEPALIVEs later for the reason given at (2).
+# bgp-rib holds the selected routes it still owes a destination in a map
+# (pendingItemsLocked, plugins/rib/rib_selected_dispatch.go), and RFC 4271
+# orders no two UPDATEs for different prefixes. Sent back to back, the third
+# subject and the fence could be owed together and leave Ze in either order,
+# and a fence that goes first ends the relay's session. The second KEEPALIVE
+# is a full interval after the third subject, so Ze has relayed that subject
+# before the fence reaches it.
+# The transparent destination relay seals only after
 # forwarding all three subjects and this fence on the original connection.
 # This defines the captured interval; later connection traffic is not claimed.
-action=send:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEC400304AC1E0009400504000000C8180A36FF
+expect=bgp:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
+expect=bgp:conn=1:seq=11:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
+action=send:conn=1:seq=12:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEC400304AC1E0009400504000000C8180A36FF
 
 # Hold the session open while the internal/le/interoplab/bgp checker polls both daemons. A peer
 # whose script
 # is exhausted exits, and its session dropping makes Ze withdraw the relayed
 # routes before the check runs. Twenty KEEPALIVEs at 5 s give the check 100 s,
 # and the runner tears the lab down as soon as the check returns.
-expect=bgp:conn=1:seq=12:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=13:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=14:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=15:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
@@ -100,3 +109,4 @@ expect=bgp:conn=1:seq=28:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=29:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=30:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=31:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
+expect=bgp:conn=1:seq=32:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304

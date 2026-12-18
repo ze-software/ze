@@ -12,10 +12,12 @@ import (
 const imageOwner = "interop-rsvpte"
 
 // The images this suite builds, named by their tag, which no other suite
-// shares, so a topology scenario names one without a collision.
+// shares, so a topology scenario names one without a collision. FreeRtrImage is
+// exported for the shared suite, whose OSPFv3 Segment Routing scenario runs the
+// same patched freeRouter (internal/le/interoplab/bgp/prepare_freertr.go).
 const (
 	imageZe      = "ze-rsvpte-interop"
-	imageFreeRtr = "ze-rsvpte-freertr"
+	FreeRtrImage = "ze-rsvpte-freertr"
 )
 
 // rsvpteImage registers one image built from test/interop-rsvpte. labContext
@@ -36,5 +38,5 @@ func rsvpteImage(tag, dockerfile string, labContext bool) interoplab.RegisteredI
 
 func init() {
 	interoplab.RegisterImage(rsvpteImage(imageZe, "Dockerfile.ze", false))
-	interoplab.RegisterImage(rsvpteImage(imageFreeRtr, "Dockerfile.freertr", true))
+	interoplab.RegisterImage(rsvpteImage(FreeRtrImage, "Dockerfile.freertr", true))
 }

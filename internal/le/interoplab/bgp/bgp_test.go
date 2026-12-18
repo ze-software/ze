@@ -725,6 +725,21 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if _, err := frrGTSMHops(""); err == nil {
 			t.Fatal("an empty neighbor answer passed as armed")
 		}
+		ports, err := frrSessionPorts(`{"fd00:1e:2c::2":{"remoteAs":65001,"portLocal":47016,"portForeign":179}}`)
+		if err != nil {
+			t.Fatalf("the ports of a connected session were refused: %v", err)
+		}
+		if ports.local != 47016 || ports.foreign != 179 {
+			t.Fatalf("ports = %+v, want local 47016, foreign 179", ports)
+		}
+		for _, answer := range []string{
+			"", "{}", `{"fd00:1e:2c::2":{"remoteAs":65001}}`,
+			`{"fd00:1e:2c::2":{"portForeign":179}}`, `{"fd00:1e:2c::2":{"portLocal":47016}}`,
+		} {
+			if _, err := frrSessionPorts(answer); err == nil {
+				t.Fatalf("%q passed as a session with two ports", answer)
+			}
+		}
 	})
 
 	t.Run("no-family-peer-eor-frr", func(t *testing.T) {
@@ -1575,15 +1590,18 @@ func TestBespokeCheckerBranches(t *testing.T) {
 
 	t.Run("ospf-lfa-frr", func(t *testing.T) {
 		rows, err := ospfFastRerouteRows(`{"routes": [{"prefix": "172.30.255.3/32", "protocol": "ospf", "next-hop": "172.30.0.2",
-			"attributes": {"protected": true, "backup": "172.30.0.3", "repair-labels": ["not-a-label"]}}]}`)
+			"attributes": {"protected": true, "backup": "10.112.0.3", "repair-labels": ["not-a-label"]}}]}`)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !fastRerouteProtected(rows, false) {
+		if !fastRerouteProtected(rows, "10.112.0.3", false) {
 			t.Fatal("base LFA rejected a protected backup because of unused repair metadata")
 		}
+		if fastRerouteProtected(rows, "10.111.0.3", false) {
+			t.Fatal("a backup over another link passed as the declared one")
+		}
 		unprotected := []map[string]any{{"prefix": "172.30.255.3/32", "attributes": map[string]any{"protected": false}}}
-		if fastRerouteProtected(unprotected, false) {
+		if fastRerouteProtected(unprotected, "10.112.0.3", false) {
 			t.Fatal("an unprotected primary passed as protected")
 		}
 		for _, output := range []string{`[]`, `{"routes-count": 0}`, `not json`} {
@@ -1607,13 +1625,13 @@ func TestBespokeCheckerBranches(t *testing.T) {
 			t.Fatal("disabled SR state passed")
 		}
 		rows := []map[string]any{{"prefix": "172.30.255.3/32", "attributes": map[string]any{
-			"protected": true, "backup": "172.30.0.3", "repair-labels": []any{float64(16000)},
+			"protected": true, "backup": "10.112.0.3", "repair-labels": []any{float64(16000)},
 		}}}
-		if !fastRerouteProtected(rows, true) {
+		if !fastRerouteProtected(rows, "10.112.0.3", true) {
 			t.Fatal("protected TI-LFA backup was rejected")
 		}
-		rows[0]["attributes"] = map[string]any{"protected": true, "backup": "172.30.0.3", "repair-labels": []any{float64(0x100000)}}
-		if fastRerouteProtected(rows, true) {
+		rows[0]["attributes"] = map[string]any{"protected": true, "backup": "10.112.0.3", "repair-labels": []any{float64(0x100000)}}
+		if fastRerouteProtected(rows, "10.112.0.3", true) {
 			t.Fatal("repair label wider than 20 bits passed")
 		}
 	})

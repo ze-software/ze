@@ -113,7 +113,7 @@ func TestScenarioPlanRolesFromFiles(t *testing.T) {
 	for _, peer := range plan.Peers {
 		got = append(got, peer.Name+"="+peer.Image)
 	}
-	want := []string{"egress=" + imageZe, "relay=" + imageFreeRtr, "ingress=" + imageZe}
+	want := []string{"egress=" + imageZe, "relay=" + FreeRtrImage, "ingress=" + imageZe}
 	if !slices.Equal(got, want) {
 		t.Fatalf("peers %q, want %q", got, want)
 	}

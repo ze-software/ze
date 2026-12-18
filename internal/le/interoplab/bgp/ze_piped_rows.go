@@ -110,8 +110,9 @@ func decodeZePipedRows(output, envelope, operation string, rows any) error {
 // zeBGPRouteRow is what the checkers judge of one row of `show rib bgp`:
 // received, advertised, sent-received and best rows alike (showRow,
 // internal/component/bgp/plugins/rib). The core keys of a show rib row sit at
-// the top, and BGP's own facts under `attributes`. The `| adj-rib-in` view is
-// not this row: the bgp-adj-rib-in plugin answers it with rows of its own.
+// the top, and BGP's own facts under `attributes`. The `| adj-rib-in` view
+// prints the same core keys, but its `attributes` are the bgp-adj-rib-in
+// plugin's own and carry no direction, so its rows are not decoded here.
 //
 // Every row MUST pass requireZeBGPRouteRows before a checker reads it. A
 // pointer field is nil when the row lacks the key.

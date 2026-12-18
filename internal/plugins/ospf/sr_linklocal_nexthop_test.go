@@ -18,7 +18,7 @@ import (
 
 // VALIDATES: an OSPFv3 neighbor that reaches Full gets an Adjacency-SID pop whose
 // link-local next hop names the interface the neighbor is on.
-// PREVENTS: the refusal seen in the ospfv3-sr-frr interop log, "mpls: link-local next hop
+// PREVENTS: the refusal an OSPFv3 SR interop log showed, "mpls: link-local next hop
 // requires an interface zone", which left every OSPFv3 Adjacency-SID advertised with no
 // forwarding entry behind it. The method drives the engine's own neighbor state machine.
 func TestSRAdjSIDLinkLocalNextHopNamesItsInterface(t *testing.T) {

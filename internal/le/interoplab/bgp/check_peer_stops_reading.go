@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- a peer that stops reading, judged against a frozen BIRD.
 // Related: register_peer_stops_reading.go -- specialCheckers registry entry.
-// Related: check_special.go -- checkHoldtimeDeadPeer, the same freeze with nothing for ze to write.
+// Related: check_special.go -- checkHoldtimeDeadPeer, the same expiry with nothing for ze to write.
 // Related: check_rpki_reload.go -- applyZeReload, the reload this checker starts and does not wait for.
 package bgp
 

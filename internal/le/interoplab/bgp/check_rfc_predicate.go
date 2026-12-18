@@ -1087,3 +1087,36 @@ func frrGTSMHops(neighborJSON string) (uint64, error) {
 	}
 	return 0, errors.New("FRR neighbor JSON carries no externalBgpNbrMaxHopsAway, so ttl-security is not applied")
 }
+
+// frrPortPair is the TCP ports of FRR's connection with one neighbor: its own,
+// and the neighbor's.
+type frrPortPair struct {
+	local, foreign uint16
+}
+
+// frrSessionPorts reads the ports of FRR's current connection out of its own
+// neighbor JSON. A missing or zero port is an error: a packet rule built on it
+// would match no segment of the session.
+func frrSessionPorts(neighborJSON string) (frrPortPair, error) {
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(neighborJSON), &document); err != nil {
+		return frrPortPair{}, fmt.Errorf("decode FRR neighbor JSON: %w", err)
+	}
+	for _, raw := range document {
+		var neighbor struct {
+			Local   uint16 `json:"portLocal"`
+			Foreign uint16 `json:"portForeign"`
+		}
+		if err := json.Unmarshal(raw, &neighbor); err != nil {
+			continue
+		}
+		if neighbor.Local == 0 {
+			continue
+		}
+		if neighbor.Foreign == 0 {
+			continue
+		}
+		return frrPortPair{local: neighbor.Local, foreign: neighbor.Foreign}, nil
+	}
+	return frrPortPair{}, errors.New("FRR neighbor JSON carries no portLocal and portForeign pair, so it names no TCP connection")
+}

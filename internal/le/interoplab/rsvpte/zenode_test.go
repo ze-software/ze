@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/interop.md -- the freeRouter RSVP-TE suite
-// Related: zenode.go -- readZeNodeNet, zeNodeScript, freeRtrScript
+// Related: zenode.go -- readZeNodeNet, zeNodeScript, FreeRtrScript
 // Related: rsvpte.go -- labLinks, linkDevices
 
 package rsvpte
@@ -143,13 +143,13 @@ func TestReadZeNodeNetRefusesMalformedLines(t *testing.T) {
 // PREVENTS: rawInt exiting on ICMP port-unreachable because it started first.
 func TestFreeRtrPeerRunsTheStartScript(t *testing.T) {
 	peer := freeRtrPeer("egress", 4, "t", t.TempDir())
-	if len(peer.Command) != 3 || peer.Command[2] != freeRtrScript {
-		t.Fatalf("command %q does not run freeRtrScript", peer.Command)
+	if len(peer.Command) != 3 || peer.Command[2] != FreeRtrScript {
+		t.Fatalf("command %q does not run FreeRtrScript", peer.Command)
 	}
-	wait := strings.Index(freeRtrScript, "0100007F:6591")
-	raw := strings.Index(freeRtrScript, "exec /peer/rawInt.bin")
+	wait := strings.Index(FreeRtrScript, "0100007F:6591")
+	raw := strings.Index(FreeRtrScript, "exec /peer/rawInt.bin")
 	if wait < 0 || raw < wait {
-		t.Fatalf("rawInt does not start after the jar's socket is bound:\n%s", freeRtrScript)
+		t.Fatalf("rawInt does not start after the jar's socket is bound:\n%s", FreeRtrScript)
 	}
 }
 

@@ -79,7 +79,38 @@ func checkEnhancedRefreshCountFRR(ctx context.Context, check *interoplab.CheckCo
 	ze := networkHostAddress(check.Network, 2)
 	frr := networkHostAddress(check.Network, 3)
 	stages := runEnhancedRefreshCountStages(ctx, check, ze, frr)
+	if stages == nil {
+		stages = waitEnhancedRefreshExchange(ctx, func(probe context.Context) ([]*delayOpenConnection, error) {
+			return readEnhancedRefreshHistory(probe, check.Lab, ze, frr)
+		})
+	}
 	return errors.Join(stages, judgeEnhancedRefreshCountCapture(ctx, check.Lab, ze, frr))
+}
+
+// waitEnhancedRefreshExchange waits until the capture that read answers holds
+// the whole exchange the judge requires. Ze counting a route does not mean the
+// capture holds its UPDATE: the kernel hands tcpdump its packets up to a second
+// late, and stopping tcpdump before that leaves them out of the file. This
+// proves presence only: the stopped capture decides what FRR did not send.
+func waitEnhancedRefreshExchange(ctx context.Context, read func(context.Context) ([]*delayOpenConnection, error)) error {
+	var verdict error
+	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 20 * time.Second, Interval: 500 * time.Millisecond, Description: "the whole refresh exchange captured"},
+		func(probe context.Context) (bool, error) {
+			history, err := read(probe)
+			if err != nil {
+				return false, err
+			}
+			verdict = requireEnhancedRefreshCountExchange(history[0].Ze, history[0].FRR)
+			return verdict == nil, nil
+		},
+		func(whole bool) bool { return whole })
+	if err == nil {
+		return nil
+	}
+	if verdict == nil {
+		return err
+	}
+	return fmt.Errorf("%w: %w", err, verdict)
 }
 
 func runEnhancedRefreshCountStages(ctx context.Context, check *interoplab.CheckContext, ze, frr string) error {

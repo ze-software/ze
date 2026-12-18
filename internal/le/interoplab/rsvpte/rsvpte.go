@@ -5,7 +5,7 @@
 // decides which implementation fills each role by the files it carries:
 // <role>.conf makes the role a Ze node, <role>-sw.txt a freeRouter node. Each
 // freeRouter owns its own IPv4 stack and MAC, reached through rawInt.bin on
-// its container's eth0 (freeRtrScript in zenode.go), so no host root,
+// its container's eth0 (FreeRtrScript in zenode.go), so no host root,
 // TAP device or network namespace is needed, and no container runs privileged.
 // A Ze node holds NET_ADMIN to program MPLS labels and VLANs, and writes its
 // MPLS sysctls at run time under the generic net sysctl profile.
@@ -263,14 +263,14 @@ func freeRtrPeer(role string, host uint8, suffix, directory string) interoplab.P
 	return interoplab.PeerConfig{
 		Name:      role,
 		Container: containerName(role, suffix),
-		Image:     imageFreeRtr,
+		Image:     FreeRtrImage,
 		Host:      host,
 		Mounts: []interoplab.Mount{
 			{Source: filepath.Join(directory, role+"-hw.txt"), Target: "/etc/freertr/rtr-hw.txt", ReadOnly: true},
 			{Source: filepath.Join(directory, role+"-sw.txt"), Target: "/etc/freertr/rtr-sw.txt", ReadOnly: true},
 		},
 		Capabilities: []string{"NET_ADMIN", "NET_RAW"},
-		Command:      []string{"sh", "-c", freeRtrScript},
+		Command:      []string{"sh", "-c", FreeRtrScript},
 		Ready: &interoplab.ReadyProbe{
 			Command:  []string{"sh", "-c", "pgrep -f rawInt.bin > /dev/null"},
 			Timeout:  90 * time.Second,

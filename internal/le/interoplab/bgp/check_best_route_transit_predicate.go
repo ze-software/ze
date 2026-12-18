@@ -11,14 +11,16 @@ import (
 	"strings"
 )
 
-// requireBestRouteTransitInputs reads `show rib bgp | adj-rib-in`, which the
-// bgp-adj-rib-in plugin answers with rows of its own (address, key), never the
-// route row of bgp-rib.
+// requireBestRouteTransitInputs reads `show rib bgp | adj-rib-in`: show rib rows
+// whose `attributes` the bgp-adj-rib-in plugin fills with the neighbor address
+// and the key of the route it stores.
 func requireBestRouteTransitInputs(output string, source, backup netip.Addr) error {
 	var document struct {
 		Routes []struct {
-			Address string `json:"address"`
-			Key     string `json:"key"`
+			Attributes struct {
+				Address string `json:"address"`
+				Key     string `json:"key"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(output), &document); err != nil {
@@ -28,7 +30,10 @@ func requireBestRouteTransitInputs(output string, source, backup netip.Addr) err
 		peerAddr := peer.String()
 		found := false
 		for _, route := range document.Routes {
-			if route.Address == peerAddr && route.Key == "ipv4/unicast:"+bestRouteTransitSubject {
+			if route.Attributes.Address != peerAddr {
+				continue
+			}
+			if route.Attributes.Key == "ipv4/unicast:"+bestRouteTransitSubject {
 				found = true
 			}
 		}

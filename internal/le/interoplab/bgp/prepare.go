@@ -73,7 +73,7 @@ environment {
 var containerRoles = []string{
 	"ze", peerFRR, peerBIRD, peerGoBGP, peerBMP, peerRPKI, peerInject, peerSpeaker,
 	peerSpeaker2, peerKeepalived, peerStayRTR, peerStayRTRStandby, peerPMACCT, peerFRRTransit, peerFRRSink,
-	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer,
+	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer, peerFreeRtr,
 }
 
 // scenarioKernelCapabilities declares the kernel capabilities needed by
@@ -554,7 +554,7 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 		if err != nil {
 			return nil, err
 		}
-		command := append([]string{leTestWord, "rpki", "--bind", "0.0.0.0"}, arguments...)
+		command := append([]string{leMockWord, peerRPKI, "--bind", "0.0.0.0"}, arguments...)
 		peers = append(peers, interoplab.PeerConfig{Name: peerRPKI, Container: containerName(peerRPKI, suffix), Image: "ze", Host: 7,
 			Arguments: []string{dockerEntrypointFlag, leBinary}, Command: command})
 	}
@@ -838,6 +838,11 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 		peers = append(peers, interoplab.PeerConfig{Name: peerGoBGP, Container: containerName(peerGoBGP, suffix), Image: peerGoBGP, Host: gobgpHostNumber,
 			Mounts: []interoplab.Mount{mount(path, "/etc/gobgp/gobgp.toml")}, Capabilities: []string{capabilityNetAdmin}})
 	}
+	freeRtr, freeRtrErr := freeRtrPeers(scenario, suffix)
+	if freeRtrErr != nil {
+		return nil, freeRtrErr
+	}
+	peers = append(peers, freeRtr...)
 	if relayCount > 0 {
 		// MUST install native configuration barriers before appending the relays.
 		var err error

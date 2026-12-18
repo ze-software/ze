@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
 	"github.com/ze-software/ze/internal/le/linuxle"
@@ -114,6 +115,10 @@ func suiteFor(root string, options Options) (interoplab.Suite, error) {
 	if err != nil {
 		return interoplab.Suite{}, err
 	}
+	freeRtr, err := freeRtrImages(root, sources)
+	if err != nil {
+		return interoplab.Suite{}, err
+	}
 	return interoplab.Suite{
 		SuffixVariable:     environment.SuffixVariable,
 		Docker:             interoplab.NewDocker(),
@@ -121,9 +126,10 @@ func suiteFor(root string, options Options) (interoplab.Suite, error) {
 		StagedZe:           interoplab.StagedZePath(root, LabBinaries()),
 		KernelCapabilities: interoplab.KernelCapabilitiesNone(),
 		// The registered images (register_images.go), then the FRR this run
-		// names and each FRR release a selected scenario pins.
-		Images: append(append(interoplab.SuiteImages(imageOwner, interoplab.ImageContext{Root: root}),
-			interoplab.ImageBuild{Name: peerFRR, Tag: environment.Image, Pull: true, Required: true}), pinned...),
+		// names, each FRR release a selected scenario pins, and freeRouter
+		// when a selected scenario runs it.
+		Images: slices.Concat(interoplab.SuiteImages(imageOwner, interoplab.ImageContext{Root: root}),
+			[]interoplab.ImageBuild{{Name: peerFRR, Tag: environment.Image, Pull: true, Required: true}}, pinned, freeRtr),
 		Scenarios:      plans,
 		NoBuild:        options.NoBuild,
 		ImagesOnDemand: options.Scenario != "",

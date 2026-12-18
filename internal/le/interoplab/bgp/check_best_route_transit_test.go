@@ -101,12 +101,18 @@ func bestRouteTransitBIRDCheckerBranches(t *testing.T) {
 // in for a candidate that the initial setup never delivered.
 func TestBestRouteTransitSourcePopulationRequiresBothOriginals(t *testing.T) {
 	source, backup := netip.MustParseAddr("172.30.0.3"), netip.MustParseAddr("172.30.0.14")
-	good := `{"routes":[{"address":"172.30.0.3","key":"ipv4/unicast:10.245.0.0/24"},{"address":"172.30.0.14","key":"ipv4/unicast:10.245.0.0/24"}]}`
+	// The keys the daemon printed for each row in the 18 December nightly.
+	good := `{"pipe":[{"arg":"protocol bgp","op":"limit"},{"op":"adj-rib-in"}],"routes":[` +
+		`{"family":"ipv4/unicast","prefix":"10.245.0.0/24","attributes":{"address":"172.30.0.3","key":"ipv4/unicast:10.245.0.0/24","peer":"source"}},` +
+		`{"family":"ipv4/unicast","prefix":"10.245.0.0/24","attributes":{"address":"172.30.0.14","key":"ipv4/unicast:10.245.0.0/24","peer":"backup"}}]}`
 	for _, question := range []struct {
 		output string
 		valid  bool
 	}{
 		{good, true}, {"{}", false}, {strings.Replace(good, `"172.30.0.14"`, `"172.30.0.9"`, 1), false}, {strings.ReplaceAll(good, "10.245.0.0/24", "10.245.9.0/24"), false},
+		// The retired row, with its keys beside the route rather than under
+		// attributes, names no candidate.
+		{`{"routes":[{"address":"172.30.0.3","key":"ipv4/unicast:10.245.0.0/24"},{"address":"172.30.0.14","key":"ipv4/unicast:10.245.0.0/24"}]}`, false},
 	} {
 		if err := requireBestRouteTransitInputs(question.output, source, backup); (err == nil) != question.valid {
 			t.Fatalf("source verdict=%v,valid=%t", err, question.valid)

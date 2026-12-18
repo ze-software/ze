@@ -211,7 +211,9 @@ func readRPKIReloadPhase(ctx context.Context, check *interoplab.CheckContext, ac
 	var received struct {
 		Routes []rpkiReloadRoute `json:"routes"`
 	}
-	// bgp-adj-rib-in answers this view with rows of its own (rpkiReloadRoute).
+	// bgp-adj-rib-in answers this view with `show rib` rows: its own facts (the
+	// source address, the route key, the validation state) are under
+	// `attributes`, which is where rpkiReloadRoute reads them.
 	if err := queryRPKIReloadJSON(ctx, check.Lab, "show rib bgp | adj-rib-in", &received); err != nil {
 		return nil, err
 	}

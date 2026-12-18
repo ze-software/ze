@@ -47,6 +47,7 @@ This page is the infrastructure it is owed against.
 | FRR 10.7.1 adds no AS of its own to the AS_PATH it sends a neighbor configured `route-server-client` in that address family. It treats a relay as transparent only when both the source and the destination neighbor carry the flag, which keeps the community filter, the MED removal and the next-hop rewrite off. The outbound route-map still runs toward such a neighbor, and `set as-path prepend` writes its ASNs in front of the path. | https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_attr.c bgp_packet_attribute, https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_route.c subgroup_announce_check, https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_routemap.c route_set_aspath_prepend | verified: read the `!CHECK_FLAG(peer->af_flags[afi][safi], PEER_FLAG_RSERVER_CLIENT)` term guarding every local-AS `aspath_add_seq` in bgp_packet_attribute, the `transparent` computation from both peers' flags and its uses in subgroup_announce_check (community filter, MED removal, next-hop handling), the `route_map_apply(ROUTE_MAP_OUT(filter), ...)` call that no transparency test gates, and the `aspath_prepend` call in route_set_aspath_prepend. Not yet observed in a lab run | 2026-12-11 |
 | FRR 10.7.1 starts every neighbour's received Role at ROLE_UNDEFINED, changes it only on a received Role capability, and prints it in `show bgp neighbor <x> json` as `remoteRole`, with `undefined` for no Role. | https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgpd.c peer_new and bgp_get_name_by_role, https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_open.c bgp_capability_role, https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_vty.c (the `remoteRole` key in the neighbour show) | verified: read `peer->remote_role = ROLE_UNDEFINED` in peer_new, `peer->remote_role = role` in bgp_capability_role, the ROLE_UNDEFINED case returning "undefined", and the json_object_string_add of `remoteRole` | 2026-12-11 |
 | nginx 1.30.9 static delivery emits a strong quoted `ETag` (`"%xT-%xO"` from mtime and file size via `ngx_http_set_etag` when `etag on`) alongside `Last-Modified`, and `ngx_http_not_modified_header_filter` returns `304 Not Modified` only when both `ngx_http_test_if_match` (`If-None-Match`) and `ngx_http_test_if_modified` (`If-Modified-Since` under `NGX_HTTP_IMS_EXACT` when `if_modified_since exact`) match; changing both file size and mtime produces a `200` with new validators, and `log_format ... escape=json` exposes `$http_if_none_match`, `$http_if_modified_since`, `$sent_http_etag`, and `$sent_http_last_modified` (via `ngx_http_variable_sent_last_modified`). | https://github.com/nginx/nginx release-1.30.9 src/http/ngx_http_core_module.c, https://github.com/nginx/nginx release-1.30.9 src/http/modules/ngx_http_not_modified_filter_module.c, https://github.com/nginx/nginx release-1.30.9 src/http/ngx_http_variables.c, test/interop/Dockerfile.nginx, test/interop/scenarios/address-group-url-nginx/nginx.conf | verified: checked nginx 1.30.9 stable release (`nginx:1.30.9-alpine`) and verified live via `INTEROP_SCENARIO=address-group-url-nginx ./le test integration interop` (200 ETag+Last-Modified, 304 conditional match, 200 replacement, nftables set swap) | 2026-12-15 |
+| freeRouter at the lab's pin numbers the OSPFv3 Prefix-SID and Adj-SID sub-TLVs 2, where RFC 8666 Sections 6 and 7.1 assign 4 and 5. It keeps legacy LSAs for SPF and reads SIDs from E-Intra-Area-Prefix-LSAs, and it has no Adj-SID reader. | https://github.com/mc36/freeRtr e7ba334378 src/org/freertr/rtr/rtrOspfSr.java putPref getPref putAdj, https://github.com/mc36/freeRtr e7ba334378 src/org/freertr/rtr/rtrOspf6area.java createErtrLsa createEprfLsas calculateSpf | verified: read the two type constants, their writers and their one reader, and the LSA types calculateSpf takes connections, prefixes and SIDs from. The adjacency with Ze is not yet observed in a lab run | 2026-12-18 |
 
 ## The suites, one per protocol area
 
@@ -391,7 +392,9 @@ completes the three subjects, in either NLRI order inside it. The whole UPDATE
 is validated before its subjects and fence count. A fence in an UPDATE that
 leaves a subject outstanding, a second fence, and a subject in an UPDATE after
 the fence's are refused, and the attribute checks apply to every NLRI an
-UPDATE carries. Only after forwarding and recording that full fence
+UPDATE carries. The injector sends the fence two of Ze's KEEPALIVEs after the
+third subject: bgp-rib keeps the routes it still owes a destination in a map, so
+two routes owed together can leave in either order. Only after forwarding and recording that full fence
 can the reverse worker begin reading its subsequent KEEPALIVE barrier. Each
 closed capture ends with its actual source/target endpoints, exact frame count
 and declared boundary. Timeout, EOF, truncation or the 256-frame limit cannot
@@ -2055,6 +2058,7 @@ what it holds, a socket included, reaches the container unread.
 | pmacct `pmbmpd` | 172.30.0.13 | `ze-iop-pmacct-<pid>` |
 | StayRTR standby cache | 172.30.0.14 | `ze-iop-stayrtr-standby-<pid>` |
 | Second FRR (`frr-sink.conf`) | 172.30.0.15 | `ze-iop-frr-sink-<pid>` |
+| freeRouter (`freertr-sw.txt`) | The addresses its own configuration names, on its own MAC | `ze-iop-freertr-<pid>` |
 
 Container names include the runner PID, which prevents name collisions.
 Runs that share a fixed subnet or staged binary paths must run serially.
@@ -2383,6 +2387,35 @@ a proof target until its live run and discrimination results are retained.
 <!-- source: internal/le/test/qemu/dockerlab.go -- dockerLab, dockerLabEnviron, runHostLe -->
 <!-- source: le -- ZE_LE_BUILD_NAME, named working-tree build -->
 
+`isis-dualstack-frr` proves that FRR installs an IPv6 route from Ze's IS-IS.
+Both routers hold the lab's own IPv6 prefix as a connected route, so FRR can
+never install an IS-IS route for it. Ze's loopback therefore carries
+`2001:db8:d5::1/128`, added before Ze starts, and the checker requires that
+prefix in FRR's `show ipv6 route isis`.
+<!-- source: internal/le/interoplab/bgp/prepare_isis_dualstack.go -- prepareISISDualStackPeers, isisDualStackZePrefix -->
+
+`ospf-lfa-frr` and `ospf-ti-lfa-frr` declare two links between Ze and FRR: the
+primary on VLAN 111 (`10.111.0.0/24`, `eth1`, OSPF cost 10) and the backup on
+VLAN 112 (`10.112.0.0/24`, `eth2`, cost 20). OSPF does not run on `eth0`, the
+parent of both. FRR's loopback holds `172.30.255.3/32`. The checker requires
+that prefix in Ze's `show rib ospf | fast-reroute` with FRR's address on the
+backup link as its backup, takes FRR's primary device down, and requires Ze to
+ping the loopback again. A pass proves the computed backup and OSPF's
+reconvergence, and it proves no local repair: no FIB writer activates a backup yet.
+FRR 10.7.1's ospfd computes TI-LFA alone (`fast-reroute ti-lfa`), so
+`ospf-lfa-frr` proves Ze's computation and not an agreement between the two.
+<!-- source: internal/le/interoplab/bgp/register_ospf_fast_reroute.go -- the linkDeclarations entries -->
+<!-- source: internal/le/interoplab/bgp/check_special.go -- checkOSPFFastReroute, fastRerouteProtected -->
+
+`bgp-holdtime-deadpeer-frr` proves that Ze ends a session whose peer went
+silent. Both ends use one Hold Time, so FRR must keep hearing Ze while Ze hears
+nothing, or FRR's own timer can expire first. An nft table in Ze's container
+therefore sets the receive window Ze advertises to zero: FRR's kernel holds its
+KEEPALIVEs and still acknowledges Ze's. Ze must log Hold Timer Expired 6 s to
+13.5 s later, and FRR must report `BGP Notification receive` with that reason,
+which it records only for a NOTIFICATION it read. The session must then return.
+<!-- source: internal/le/interoplab/bgp/check_special.go -- checkHoldtimeDeadPeer, frrReceivedHoldExpiry -->
+
 ### IGP export-policy scenarios
 
 `isis-export-policy-frr` and `ospf-export-policy-frr` read an IGP export
@@ -2638,8 +2671,8 @@ A scenario may carry a `ze-sysctls` file: whitespace-separated `key=value`
 assignments, each passed as `--sysctl` to Ze's container, so the runtime writes it
 into the container's own network namespace before ze starts. Docker mounts
 `/proc/sys` read-only, so a value ze would otherwise write itself is refused
-there. `ospf-sr-anycast-nexthop-frr` and `ospf-sr-frr` use it for
-`net.mpls.platform_labels`, which fib-kernel needs non-zero before it can
+there. `ospf-sr-anycast-nexthop-frr`, `ospf-sr-frr`, `ospf-ti-lfa-frr` and
+`ospfv3-sr-labels-freertr` use it for `net.mpls.platform_labels`, which fib-kernel needs non-zero before it can
 install a label route. Only `net.*`
 keys are accepted; any other key, a token without `=` or an empty value refuses
 the scenario before a container starts.
@@ -4328,6 +4361,11 @@ than one request.
 | `radius-admin-pap-unsigned-freeradius` | BlastRADIUS (CVE-2024-3596) on a default server row: the PAP login through the relay twice. With the relay passing the signed Access-Accept, the login completes. With the relay removing its Message-Authenticator, the login fails, ze logs `radius: discarding an answer without Message-Authenticator`, `ze_radius_unsigned_response_discards_total` is above 0, and the RADIUS login count does not move | `verdict=accept` for both requests: the server accepted, and only ze refused. The relay records an Access-Accept with no EAP-Message and the signature `present`, then the same with the signature `stripped` |
 | `radius-admin-pap-unsigned-legacy-freeradius` | The same stripped Access-Accept on a server row with `require-message-authenticator false`: the login completes with `source=radius`, and ze logs no BlastRADIUS discard | `verdict=accept`, and the relay records the Access-Accept it carried with the signature `stripped`, so the login cannot have ridden a signed answer |
 
+The scenarios that prove the Filter-Id profile run `show bgp` twice: refused
+for the RADIUS user, then allowed for `localop`. Ze refuses that command on a
+router that runs no BGP, so their `ze.conf` carries a `bgp` block with no peer.
+<!-- source: internal/le/interoplab/radius/checkers.go -- assertFilterIDProfile, deniedCommand -->
+
 Both lab `clients.conf` files set `require_message_authenticator = yes`, so
 FreeRADIUS discards any Access-Request without a valid Message-Authenticator.
 Ze signs every Access-Request (draft-ietf-radext-deprecating-radius-10 Section
@@ -4594,7 +4632,7 @@ because freeRouter's `packRsvp.parseDatPatReq` refuses a PATH without
 SESSION_ATTRIBUTE and Ze emits that object only for a protected tunnel and a
 bypass. A third shape puts Ze at the point of local repair: Ze ingress, Ze
 PLR, freeRouter relay on the bypass, freeRouter egress as the merge point. Each freeRouter owns its own IPv4 stack
-and MAC: its container command (`freeRtrScript`) makes the container's `eth0`
+and MAC: its container command (`FreeRtrScript`) makes the container's `eth0`
 promiscuous and joins it to the jar through the upstream `rawInt.bin`, so the
 suite needs Docker alone, never host root, a TAP device or a network namespace,
 and no container runs privileged: a freeRouter holds `NET_ADMIN` and `NET_RAW`.
@@ -4655,7 +4693,10 @@ the next Ze node: the evidence is that freeRouter accepts and relays what Ze
 originates, not that freeRouter enforces strict hops or originates ResvErr,
 ResvTear or PathErr itself.
 
-The image is built with one patch, `test/interop-rsvpte/freertr/ze-interop-resv.patch`,
+The image is built with two patches. The second, `ze-ospfv3-sr-sid-types.patch`,
+touches OSPFv3 Segment Routing alone and no scenario of this suite runs that
+code ("OSPFv3 Segment Routing against freeRouter" below). The first is
+`test/interop-rsvpte/freertr/ze-interop-resv.patch`,
 because the pinned jar can neither raise a reservation in place, name a
 sender it has no path for, nor distribute Implicit NULL as an egress
 (`rtrRsvpIface` always sends the label it allocated). The patch adds three knobs to the RESV a freeRouter
@@ -4682,9 +4723,50 @@ capture held Ze's message and freeRouter never relayed it.
 
 <!-- source: internal/le/interoplab/rsvpte/rsvpte.go -- the suite, its topology, labLinks, linkDevices and its MPLS preflight -->
 <!-- source: internal/le/interoplab/rsvpte/checkers.go -- every observation, read from a peer's capture -->
-<!-- source: internal/le/interoplab/rsvpte/zenode.go -- freeRtrScript, zeNodeScript, readZeNodeNet -->
+<!-- source: internal/le/interoplab/rsvpte/zenode.go -- FreeRtrScript, zeNodeScript, readZeNodeNet -->
 <!-- source: test/interop-rsvpte/freertr/ze-interop-resv.patch -- the three test-only RESV knobs -->
 <!-- source: internal/le/interoplab/rsvpte/rsvpte.go -- freeRtrEnvironment reads <role>-env.txt -->
+
+### OSPFv3 Segment Routing against freeRouter
+
+`ospfv3-sr-labels-freertr`, in the shared suite, has Ze and freeRouter exchange
+RFC 8666 Prefix-SIDs over one point-to-point OSPFv3 adjacency. FRR cannot be the
+peer, because its `ospf6d` has no Segment Routing. freeRouter runs the RFC 8362
+sparse mode Ze runs: the legacy LSAs carry the topology and the Extended LSAs
+carry the SIDs.
+
+The two label blocks have different bases, so each label names the router that
+asked for it. Every label is read where the receiver programs it:
+
+| Reading | Where | Proves |
+|---------|-------|--------|
+| `16100 as to 30100`, out of `eth0` | Ze's kernel label table | Ze read freeRouter's Prefix-SID (index 100) and its SRGB (base 30000) |
+| `30200`, remote label `16200` | freeRouter's `show mpls forwarding` | freeRouter read Ze's Prefix-SID (index 200) and its SRGB (base 16000) |
+| `15000` popped toward `fe80::14`, out of `eth0` | Ze's kernel label table | Ze's own Adjacency-SID reaches the kernel with its interface |
+
+A router installs only its own Adjacency-SID, so the last row needs the Full
+adjacency and nothing from the peer's Segment Routing. The scenario does not
+prove that freeRouter reads an Adjacency-SID, because it has no reader for one,
+and it sends no labelled traffic.
+
+freeRouter writes and reads the OSPFv3 Prefix-SID, and writes the OSPFv3
+Adj-SID, as sub-TLV type 2, the OSPFv2 number. RFC 8666 Sections 6 and 7.1
+assign 4 and 5, so Ze ignores the first and freeRouter ignores Ze's.
+`test/interop-rsvpte/freertr/ze-ospfv3-sr-sid-types.patch` corrects the numbers
+and leaves OSPFv2 alone. It stays in the lab: no line of it is in Ze, and it has
+not been submitted upstream.
+
+The scenario starts freeRouter because it carries `freertr-sw.txt` and
+`freertr-hw.txt`. The image is the RSVP-TE suite's, so one Dockerfile and one
+upstream pin serve both suites, and it is built only for a run that selects such
+a scenario. The checker queries the jar through `tcp2vrf`, which opens
+127.0.0.1:2323 inside the container toward freeRouter's own telnet server.
+freeRouter's configuration suppresses the prefix of its Ethernet interface,
+which holds a link-local address alone: it would otherwise advertise `fe80::/64`.
+
+<!-- source: internal/le/interoplab/bgp/prepare_freertr.go -- freeRtrPeers, freeRtrImages, freeRtrShow -->
+<!-- source: internal/le/interoplab/bgp/check_ospfv3_sr_freertr.go -- ospfv3SRReadings, checkOSPFv3SRLabels -->
+<!-- source: test/interop-rsvpte/freertr/ze-ospfv3-sr-sid-types.patch -- rtrOspfSr putPref, getPref, putAdj -->
 
 ### The topology suite
 
@@ -5386,17 +5468,19 @@ preserves LSAs and routes during prepared shutdown, and
 drive the supervised restart.
 <!-- source: internal/le/interoplab/bgp/check_extras.go -- scenarioExtras, ospfGRSignalPrepared, ospfGRReplacementNeighbor -->
 
-`ospf-sr-frr` and `ospfv3-sr-frr` read the kernel label table with the installed
+`ospf-sr-frr` reads the kernel label table with the installed
 iproute2 command `ip -f mpls route show 16100`, not the absent `mpls -ls`
 utility. The destination filter selects label 16100; the existing content
 assertion still requires that label, so an empty successful query fails.
-Their 60-second label deadlines and adjacency assertions are unchanged.
-In `ospf-sr-frr`, FRR's Prefix-SID prefix 10.255.255.3/32 sits on FRR's
+FRR's Prefix-SID prefix 10.255.255.3/32 sits on FRR's
 loopback: FRR's `sr_prefix_sid` looks the prefix up on an interface and, when
 none holds it, defers the Prefix-SID without an error, so no label 16100 would
 reach Ze.
 <!-- source: internal/le/interoplab/bgp/check_extras.go -- scenarioExtras -->
 <!-- source: test/interop/scenarios/ospf-sr-frr/frr.conf -- interface lo, segment-routing prefix -->
+
+`ospfv3-sr-labels-freertr` runs the same exchange for OSPFv3 (RFC 8666) against
+freeRouter; "OSPFv3 Segment Routing against freeRouter" describes it.
 
 `ospf-sr-anycast-nexthop-frr` proves RFC 8665 Section 5's rule that a router
 "MUST take into account ... the E-, NP-, and M-Flags advertised by the next-hop
@@ -5608,7 +5692,7 @@ is not packet-forwarding evidence.
 | 32 | bgp-multihop-ebgp-gobgp | Ze, GoBGP | Multi-hop eBGP with outgoing-ttl |
 | 33 | bfd-frr | Ze, FRR | BFD opt-in and BFD-triggered BGP teardown |
 | 34 | bgp-ecmp-frr | Ze (bgp-rib, rib, fib-kernel, connected, interface), FRR 10.7.1, FRR-sink 10.7.1, GoBGP 4.11.0 | Symmetric eBGP ECMP FIB parity and member withdrawal (`spec-fib-depth` AC-3, AC-14): both Ze (`.2`, AS 65001, `multipath { maximum-paths 2; relax-as-path true; }`) and FRR (`.3`, AS 65002, `bgp bestpath as-path multipath-relax`, `maximum-paths 2`) peer with `frr-sink` (`.15`, AS 65003) and GoBGP (`.5`, AS 65004). Equal-cost `10.100.0.0/24` must land in both FRR (`show ip route 10.100.0.0/24 json`, active+fib) and Ze's kernel FIB (`ip -4 -j -N route show exact 10.100.0.0/24`, proto 250) with exact nexthop set `{.5, .15}`, and appear in `show rib \| ecmp`. Unequal-cost control `10.100.2.0/24` (`frr-sink` prepends 65003) must install sole nexthop `{.5}` on both. Withdrawing `10.100.0.0/24` on GoBGP must transition both kernel FIBs to sole nexthop `{.15}`. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): PASS (5m37s, ze image `sha256:d682d3a20001`); discriminated RED when `sysRIB.ecmpGroup` skips `winner.ecmpNextHops` (`sha256:ffaf84805df2`, assertion 8: Ze's equal-cost group read back as `null`) |
-| 35 | bgp-srv6-frr | Ze, FRR | SRv6 VPNv6 route exchange and Prefix-SID handling |
+| 35 | bgp-srv6-frr | Ze, FRR | Ze receives the IPv6 VPN route FRR exports from its default instance with an SRv6 SID |
 | 36 | bgp-remove-private-as-frr | Ze, FRR, GoBGP | remove-private-as export policy to FRR |
 | 37 | bgp-remove-private-as-as4path-frr | Ze, FRR, BIRD | remove-private-as handling for AS4_PATH private ASNs |
 | 38 | bgp-vpn-addpath-frr | Ze, FRR | ipv4/mpls-vpn over ADD-PATH with no path-information: FRR holds the exact RD, prefix and label, so ze wrote Path Identifier 0 (RFC 7911 Section 3) |
@@ -5928,8 +6012,8 @@ also reads:
   that moves it: `./le lab pin update dockerfile <Dockerfile>`. Bump asks the
   GitHub API for the newest commit of the default branch and rewrites
   `ZE_SOURCE_COMMIT` and `ZE_SOURCE_DATE`. The next image build is the proof
-  that the new source still builds and that a Ze patch, such as
-  `freertr/ze-interop-resv.patch`, still applies.
+  that the new source still builds and that a Ze patch, such as the two under
+  `test/interop-rsvpte/freertr/`, still applies.
 - A followed checkout (the perf DUT's `freertr` context, `FREERTR_DIR`,
   default `../rtr`) whose HEAD commit is more than one month old is updated
   first: `git fetch`, then `git merge --ff-only @{upstream}`. A checkout holding

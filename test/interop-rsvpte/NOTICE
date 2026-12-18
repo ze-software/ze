@@ -1,16 +1,24 @@
-freeRouter independent RSVP-TE peer
+freeRouter independent RSVP-TE and OSPFv3 Segment Routing peer
 
 Upstream: https://github.com/mc36/freeRtr
 Revision: the commit in /peer/REVISION (ZE_SOURCE_COMMIT in Dockerfile.freertr)
 Project: http://www.freertr.org/
 License: https://creativecommons.org/licenses/by-sa/4.0/
 
-The build modifies the upstream Java sources with one patch,
-freertr/ze-interop-resv.patch (exported as /peer/ze-interop-resv.patch). It
-changes src/org/freertr/pack/packRsvp.java and
+The build modifies the upstream Java sources with two patches, exported under
+/peer with the same file names.
+
+freertr/ze-interop-resv.patch changes src/org/freertr/pack/packRsvp.java and
 src/org/freertr/rtr/rtrRsvpIface.java to add three test-only RESV knobs, each
-inactive unless its environment variable is set. misc/iface/tapInt.c and
-misc/iface/rawInt.c are unmodified. The compiler and packaging commands are in
+inactive unless its environment variable is set.
+
+freertr/ze-ospfv3-sr-sid-types.patch changes rtrOspfSr.java, rtrOspf4area.java
+and rtrOspf6area.java in src/org/freertr/rtr so the OSPFv3 Prefix-SID and
+Adj-SID use the sub-TLV types RFC 8666 assigns, 4 and 5. Upstream uses the
+OSPFv2 type, 2, for both. It is a correction upstream could take as it is, and
+it has not been submitted there.
+
+misc/iface/tapInt.c and misc/iface/rawInt.c are unmodified. The compiler and packaging commands are in
 Dockerfile.freertr. The exported source.tar.gz contains the original,
 unpatched source and attribution; upstream-version.java preserves the original
 license text.

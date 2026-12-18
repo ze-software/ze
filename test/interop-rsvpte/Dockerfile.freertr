@@ -5,15 +5,18 @@
 # is more than one month old (internal/le/interoplab/sourcepin.go), and
 # `./le lab pin update dockerfile test/interop-rsvpte/Dockerfile.freertr` moves
 # ZE_SOURCE_COMMIT and ZE_SOURCE_DATE to upstream's latest master commit; the
-# build then proves freertr/ze-interop-resv.patch still applies.
+# build then proves the two patches under freertr/ still apply.
 #
 # The default (last) stage is the peer image of the `rsvpte` interop suite
 # (internal/le/interoplab/rsvpte): Java 21, the jar, rawInt.bin bound to the
-# container's eth0, and tcpdump, which records the RSVP the peer receives.
+# container's eth0, and tcpdump, which records the RSVP the peer receives. The
+# ospfv3-sr-labels-freertr scenario of the shared suite runs the same image
+# (internal/le/interoplab/bgp/prepare_freertr.go).
 # `--target export` writes /peer for the root-only guest carrier instead.
-# freeRouter, patched by freertr/ze-interop-resv.patch, and its unchanged
-# interface helpers are CC BY-SA 4.0; retain /peer/NOTICE, /peer/source.tar.gz
-# and /peer/ze-interop-resv.patch when redistributing these artifacts.
+# freeRouter, patched by freertr/ze-interop-resv.patch and
+# freertr/ze-ospfv3-sr-sid-types.patch, and its unchanged interface helpers are
+# CC BY-SA 4.0; retain /peer/NOTICE, /peer/source.tar.gz and both patches in
+# /peer when redistributing these artifacts.
 FROM alpine:3.24.3 AS build
 ARG ZE_SOURCE_REPOSITORY=mc36/freeRtr
 ARG ZE_SOURCE_COMMIT=e7ba3343782412bfe2d315165d12114bbddebfde
@@ -23,7 +26,7 @@ WORKDIR /src/freertr
 RUN curl --fail --location --output /tmp/source.tar.gz \
     "https://codeload.github.com/${ZE_SOURCE_REPOSITORY}/tar.gz/${ZE_SOURCE_COMMIT}" \
     && tar -xzf /tmp/source.tar.gz --strip-components=1
-# The one source change: freertr/ze-interop-resv.patch adds three test knobs to
+# The first source change: freertr/ze-interop-resv.patch adds three test knobs to
 # the RESV an egress originates, each off unless its environment variable is
 # set (FREERTR_ZE_RESV_RATE_AT, FREERTR_ZE_RESV_FF_EXTRA_SENDER,
 # FREERTR_ZE_RESV_IMPLICIT_NULL). The unpatched jar has no way to raise a
@@ -31,6 +34,12 @@ RUN curl --fail --location --output /tmp/source.tar.gz \
 # Implicit NULL, which the scenarios proving Ze's reaction to each need.
 COPY freertr/ze-interop-resv.patch /tmp/ze-interop-resv.patch
 RUN patch -p1 < /tmp/ze-interop-resv.patch
+# The second source change corrects freeRouter rather than adding a knob, so it
+# is always on. Upstream's rtrOspfSr writes and reads the OSPFv3 Prefix-SID, and
+# writes the OSPFv3 Adj-SID, as sub-TLV type 2, the OSPFv2 number of RFC 8665.
+# RFC 8666 Sections 6 and 7.1 number them 4 and 5. OSPFv2 is unchanged.
+COPY freertr/ze-ospfv3-sr-sid-types.patch /tmp/ze-ospfv3-sr-sid-types.patch
+RUN patch -p1 < /tmp/ze-ospfv3-sr-sid-types.patch
 # Upstream src/compiler.txt selects --release 21 and compiles router.java's
 # dependencies. src/cp.sh packages binOut with the upstream manifest.
 WORKDIR /src/freertr/src
@@ -44,6 +53,7 @@ RUN mkdir -p /peer \
     && cp src/rtr.jar /peer/rtr.jar \
     && cp /tmp/source.tar.gz /peer/source.tar.gz \
     && cp /tmp/ze-interop-resv.patch /peer/ze-interop-resv.patch \
+    && cp /tmp/ze-ospfv3-sr-sid-types.patch /peer/ze-ospfv3-sr-sid-types.patch \
     && cp readme.md /peer/upstream-readme.md \
     && cp src/org/freertr/util/version.java /peer/upstream-version.java \
     && printf '%s\n' "${ZE_SOURCE_COMMIT}" > /peer/REVISION
@@ -55,6 +65,6 @@ COPY --from=build /peer /peer
 FROM alpine:3.24.3
 RUN apk add --no-cache openjdk21-jre-headless iproute2 tcpdump tini
 COPY --from=build /peer /peer
-# The suite passes the start command (freeRtrScript in
+# Each suite passes the start command (FreeRtrScript in
 # internal/le/interoplab/rsvpte/zenode.go) as the container command.
 ENTRYPOINT ["tini", "--"]

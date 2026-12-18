@@ -1,0 +1,165 @@
+diff -ru a/src/org/freertr/rtr/rtrOspf4area.java b/src/org/freertr/rtr/rtrOspf4area.java
+--- a/src/org/freertr/rtr/rtrOspf4area.java
++++ b/src/org/freertr/rtr/rtrOspf4area.java
+@@ -625,7 +625,7 @@
+             if (tlv.getBytes(pck)) {
+                 break;
+             }
+-            rtrOspfSr.getPref(tlv, ntry);
++            rtrOspfSr.getPref(rtrOspfSr.prfPrfSid, tlv, ntry);
+             rtrOspfBr.getPref(tlv, ntry);
+         }
+         return ntry;
+@@ -808,7 +808,7 @@
+                 if (nei.segrouLab == null) {
+                     continue;
+                 }
+-                byte[] buf = rtrOspfSr.putAdj(nei.segrouLab.label);
++                byte[] buf = rtrOspfSr.putAdj(rtrOspfSr.lnkAdjSid, nei.segrouLab.label);
+                 buf = bits.byteConcat(buf, rtrOspfSr.putRem(nei.peer));
+                 createLnkLsa(seq++, rtrOspf4lsa.lnkP2p, nei.rtrID, ifc.iface.addr.toIPv4(), buf);
+             }
+@@ -830,7 +830,7 @@
+             }
+             byte[] buf = new byte[0];
+             if (ifc.srIndex > 0) {
+-                buf = rtrOspfSr.putPref(ifc.srIndex, ifc.srPop);
++                buf = rtrOspfSr.putPref(rtrOspfSr.prfPrfSid, ifc.srIndex, ifc.srPop);
+             }
+             if (ifc.brIndex > 0) {
+                 buf = bits.byteConcat(buf, rtrOspfBr.putPref(lower.bierLab, lower.bierLen, ifc.brIndex, ifc.brSub));
+@@ -863,7 +863,7 @@
+             }
+             byte[] buf = new byte[0];
+             if (ntry.best.segrouIdx > 0) {
+-                buf = rtrOspfSr.putPref(ntry.best.segrouIdx, false);
++                buf = rtrOspfSr.putPref(rtrOspfSr.prfPrfSid, ntry.best.segrouIdx, false);
+             }
+             if (ntry.best.bierIdx > 0) {
+                 buf = bits.byteConcat(buf, rtrOspfBr.putPref(lower.bierLab, lower.bierLen, ntry.best.bierIdx, ntry.best.bierSub));
+diff -ru a/src/org/freertr/rtr/rtrOspf6area.java b/src/org/freertr/rtr/rtrOspf6area.java
+--- a/src/org/freertr/rtr/rtrOspf6area.java
++++ b/src/org/freertr/rtr/rtrOspf6area.java
+@@ -668,7 +668,7 @@
+                 }
+                 byte[] buf = new byte[0];
+                 if (nei.segrouLab != null) {
+-                    buf = rtrOspfSr.putAdj(nei.segrouLab.label);
++                    buf = rtrOspfSr.putAdj(rtrOspfSr.lnkAdjSid6, nei.segrouLab.label);
+                 }
+                 putLink2ertrLsa(pck, rtrOspf6lsa.lnkP2p, ifc.locInt, nei.rtrInt, nei.rtrID, nei.getMetric(), buf);
+             }
+@@ -725,7 +725,7 @@
+             if (tlv.getBytes(pck)) {
+                 break;
+             }
+-            rtrOspfSr.getPref(tlv, ntry);
++            rtrOspfSr.getPref(rtrOspfSr.prfPrfSid6, tlv, ntry);
+             rtrOspfBr.getPref(tlv, ntry);
+         }
+         return ntry;
+@@ -928,7 +928,7 @@
+             }
+             byte[] buf = new byte[0];
+             if (ifc.srIndex > 0) {
+-                buf = rtrOspfSr.putPref(ifc.srIndex, ifc.srPop);
++                buf = rtrOspfSr.putPref(rtrOspfSr.prfPrfSid6, ifc.srIndex, ifc.srPop);
+             }
+             if (ifc.brIndex > 0) {
+                 buf = bits.byteConcat(buf, rtrOspfBr.putPref(lower.bierLab, lower.bierLen, ifc.brIndex, ifc.brSub));
+@@ -967,7 +967,7 @@
+             }
+             byte[] buf = new byte[0];
+             if (ntry.best.segrouIdx > 0) {
+-                buf = rtrOspfSr.putPref(ntry.best.segrouIdx, false);
++                buf = rtrOspfSr.putPref(rtrOspfSr.prfPrfSid6, ntry.best.segrouIdx, false);
+             }
+             if (ntry.best.bierIdx > 0) {
+                 buf = bits.byteConcat(buf, rtrOspfBr.putPref(lower.bierLab, lower.bierLen, ntry.best.bierIdx, ntry.best.bierSub));
+diff -ru a/src/org/freertr/rtr/rtrOspfSr.java b/src/org/freertr/rtr/rtrOspfSr.java
+--- a/src/org/freertr/rtr/rtrOspfSr.java
++++ b/src/org/freertr/rtr/rtrOspfSr.java
+@@ -34,6 +34,11 @@
+     public final static int prfPrfSid = 2;
+ 
+     /**
++     * ospfv3 prefix sid, rfc8666 section 6
++     */
++    public final static int prfPrfSid6 = 4;
++
++    /**
+      * sid/label
+      */
+     public final static int lnkSidLab = 1;
+@@ -49,6 +54,11 @@
+     public final static int lnkLanAdjSid = 3;
+ 
+     /**
++     * ospfv3 adj sid, rfc8666 section 7.1
++     */
++    public final static int lnkAdjSid6 = 5;
++
++    /**
+      * remote
+      */
+     public final static int lnkRemote = 0x8000;
+@@ -124,11 +134,12 @@
+     /**
+      * generate sr prefix
+      *
++     * @param typ prefix sid type
+      * @param pop php
+      * @param idx index
+      * @return bytes generated
+      */
+-    protected static byte[] putPref(int idx, boolean pop) {
++    protected static byte[] putPref(int typ, int idx, boolean pop) {
+         packHolder pck = new packHolder(true, true);
+         encTlv tlv = rtrOspfTe.getTlvHandler();
+         tlv.valDat[0] = 0;
+@@ -139,7 +150,7 @@
+         tlv.valDat[2] = 0; // mtid
+         tlv.valDat[3] = 0; // algorithm
+         bits.msbPutD(tlv.valDat, 4, idx); // index
+-        tlv.valTyp = prfPrfSid;
++        tlv.valTyp = typ;
+         tlv.valSiz = 8;
+         tlv.putThis(pck);
+         pck.merge2beg();
+@@ -149,11 +160,12 @@
+     /**
+      * read sr prefix
+      *
++     * @param typ prefix sid type
+      * @param tlv data
+      * @param prf prefix
+      */
+-    protected static void getPref(encTlv tlv, tabRouteEntry<addrIP> prf) {
+-        if (tlv.valTyp != prfPrfSid) {
++    protected static void getPref(int typ, encTlv tlv, tabRouteEntry<addrIP> prf) {
++        if (tlv.valTyp != typ) {
+             return;
+         }
+         if ((tlv.valDat[0] & 0x04) != 0) { // local
+@@ -174,10 +186,11 @@
+     /**
+      * generate sr adjacency
+      *
++     * @param typ adj sid type
+      * @param lab label
+      * @return bytes generated
+      */
+-    protected static byte[] putAdj(int lab) {
++    protected static byte[] putAdj(int typ, int lab) {
+         packHolder pck = new packHolder(true, true);
+         encTlv tlv = rtrOspfTe.getTlvHandler();
+         tlv.valDat[0] = 0x60; // local value
+@@ -185,7 +198,7 @@
+         tlv.valDat[2] = 0; // mtid
+         tlv.valDat[3] = 0; // weight
+         bits.msbPutD(tlv.valDat, 4, lab << 8); // label
+-        tlv.valTyp = lnkAdjSid;
++        tlv.valTyp = typ;
+         tlv.valSiz = 7;
+         tlv.putThis(pck);
+         pck.merge2beg();

@@ -256,8 +256,16 @@ var scenarioExtras = map[string][]operation{
 	},
 	"bgp-srv6-frr": {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{"ipv6Vpn", frrCapabilityNegotiated}},
-		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}, contains: []string{"2001:db8:customer::/48"}, timeout: 30 * time.Second},
+		// FRR 10.7.1 never exports the default instance's route on its own
+		// (srv6IneligibleReexport): the first re-export requests the SID, the
+		// second exports the route.
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", srv6IneligibleBGPState}, contains: []string{srv6IneligibleLocatorHeld}, timeout: 60 * time.Second},
+		{kind: opExec, peer: peerFRR, command: srv6IneligibleReexport},
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", srv6IneligibleBGPState}, contains: []string{srv6IneligibleSIDHeld}, timeout: 60 * time.Second},
+		{kind: opExec, peer: peerFRR, command: srv6IneligibleReexport},
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}, contains: []string{srv6ExportedPrefix}, timeout: 30 * time.Second},
 		{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show rib bgp | sent-received | count"), minimum: map[string]int{"count": 1}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib bgp | received"), contains: []string{srv6ExportedPrefix}, timeout: 30 * time.Second},
 		{kind: opFRRSession, argument: zeLabAddress},
 	},
 	// GoBGP 3.31 was recorded keeping one Multiprotocol capability per AFI, so
@@ -292,7 +300,7 @@ var scenarioExtras = map[string][]operation{
 	},
 	"isis-dualstack-frr": {
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowISISDatabase}, contains: []string{"ze-ds"}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 route isis"}, contains: []string{"I"}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 route isis"}, contains: []string{isisDualStackZePrefix}, timeout: 60 * time.Second},
 	},
 	"isis-redist-frr": {
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ip route isis"}, contains: []string{peerPrefixFirst}, timeout: 60 * time.Second},
@@ -479,7 +487,12 @@ var scenarioExtras = map[string][]operation{
 		{kind: opExec, peer: "ze", command: zeCommand("debug ipv6 ospf inject lsa scope area type 0x2009 id 1 hex 0001200100000000ac1e00024000000a20010db800990000")},
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database"}, contains: []string{"2001:db8:99::/64"}, timeout: 60 * time.Second},
 		{kind: opExec, peer: "ze", command: zeCommand("debug ipv6 ospf inject lsa scope area type 0x2009 id 1 withdraw")},
-		{kind: opWaitAbsent, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database"}, absent: []string{"2001:db8:99::/64"}, proof: []string{"Area Scoped Link State Database"}, timeout: 60 * time.Second},
+		// FRR keeps a flushed LSA in its database at age 3600 and removes it from
+		// a timer it starts on receipt, 60 s, and starts again while a neighbor is
+		// in Exchange or Loading or the LSA is still held (ospf6_maxage_remove and
+		// ospf6_maxage_remover, ospf6d/ospf6_top.c, FRR 10.7.1). The wait covers
+		// two of those periods.
+		{kind: opWaitAbsent, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database"}, absent: []string{"2001:db8:99::/64"}, proof: []string{"Area Scoped Link State Database"}, timeout: 130 * time.Second},
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPF6Neighbor}, contains: []string{ospfStateFull}, timeout: 30 * time.Second},
 	},
 	"ospfv3-debug-decode-frr": {
@@ -517,7 +530,11 @@ var scenarioExtras = map[string][]operation{
 		{kind: opDelayRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPF6Neighbor}, contains: []string{ospfStateFull}, delay: 5 * time.Second},
 	},
 	"ospfv3-broadcast-frr": {
-		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database network"}, contains: []string{zeLabAddress}},
+		// RFC 5340 Section 4.4.3.3: a network-LSA is originated for a link whose
+		// Designated Router "is fully adjacent with at least one other router on
+		// the link". FRR can therefore show its own side Full before Ze's LSA
+		// reaches it, so this waits instead of reading once.
+		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database network"}, contains: []string{zeLabAddress}, timeout: 60 * time.Second},
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database link"}, contains: []string{zeLabAddress}},
 	},
 	"ospfv3-nssa-redist-frr": {
@@ -551,11 +568,6 @@ var scenarioExtras = map[string][]operation{
 	"ospfv3-ri-frr": {
 		{kind: opRequireContains, peer: "ze", command: zeCommand("show ospf database router-information"), contains: []string{zeLabAddress}},
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", "show ipv6 ospf6 database adv-router * " + zeLabAddress + " detail"}, contains: []string{"Type: 0xa00c", "Type: 0xc00c"}, timeout: 60 * time.Second},
-		{kind: opDelayRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPF6Neighbor}, contains: []string{ospfStateFull}, delay: 5 * time.Second},
-	},
-	"ospfv3-sr-frr": {
-		{kind: opRequireContains, peer: "ze", command: zeCommand("show ospf ipv6 segment-routing | limit address-family ipv6-unicast"), contains: []string{"16000"}},
-		{kind: opWaitContains, peer: "ze", command: []string{"ip", "-f", ipFamilyMPLS, ipObjectRoute, ipActionShow, "16100"}, contains: []string{"16100"}, timeout: 60 * time.Second},
 		{kind: opDelayRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPF6Neighbor}, contains: []string{ospfStateFull}, delay: 5 * time.Second},
 	},
 	scenarioRPKIFRR: {

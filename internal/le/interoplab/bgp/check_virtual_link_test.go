@@ -48,6 +48,49 @@ ze_ospf_nsm_events_total{event="exchange-done"} 2
 	}
 }
 
+// VALIDATES: the virtual-link checker reads the neighbor rows of both answers
+// Ze prints: the document with its recorded chain for the OSPFv3 query, which
+// carries a `| limit`, and the bare array for the OSPFv2 query, which does not.
+// The OSPFv3 document is cut from the evidence-nightly run of 18 December 2026.
+// PREVENTS: ospfv3-vlink-frr failing on a Full virtual link it cannot decode,
+// and passing on rows that no address-family scope narrowed.
+func TestVirtualLinkNeighborsDecodeBothAnswers(t *testing.T) {
+	t.Parallel()
+	const row = `{"address":"2001:db8:200::2","address-family":"ipv6-unicast","area":"0.0.0.0",` +
+		`"dd-sequence":4232239,"interface":"*vlink-0.0.0.1-172.30.0.3","router-id":"172.30.0.3","state":"full"}`
+	const scoped = `{"neighbors":[` + row + `],"pipe":[{"arg":"address-family ipv6-unicast","op":"limit"}]}`
+	want := virtualLinkNeighbor{
+		Area: "0.0.0.0", RouterID: "172.30.0.3", Interface: "*vlink-0.0.0.1-172.30.0.3",
+		Address: "2001:db8:200::2", State: "full", DDSequence: 4232239,
+	}
+	for _, test := range []struct {
+		name   string
+		answer string
+		v6     bool
+		valid  bool
+	}{
+		{"OSPFv3 document", scoped, true, true},
+		{"OSPFv3 rows with no recorded scope", `[` + row + `]`, true, false},
+		{"OSPFv3 rows of another scope", strings.ReplaceAll(scoped, `"arg":"address-family ipv6-unicast"`, `"arg":"address-family ipv4-unicast"`), true, false},
+		{"OSPFv2 array", `[` + row + `]`, false, true},
+		{"OSPFv2 no answer", ``, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			neighbors, err := decodeVirtualLinkNeighbors(test.answer, test.v6)
+			if (err == nil) != test.valid {
+				t.Fatalf("decode error = %v, valid = %v", err, test.valid)
+			}
+			if !test.valid {
+				return
+			}
+			if len(neighbors) != 1 || neighbors[0] != want {
+				t.Fatalf("neighbors = %+v, want %+v", neighbors, want)
+			}
+		})
+	}
+}
+
 func TestVirtualLinkContinuityRejectsRecoveredFlap(t *testing.T) {
 	t.Parallel()
 	before := virtualLinkObservation{Cost: 20, Up: 1, Changes: 1, Events: [4]float64{2}, Neighbor: virtualLinkNeighbor{Interface: "virtual", DDSequence: 42}}

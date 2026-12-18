@@ -167,22 +167,42 @@ func waitVirtualLink(ctx context.Context, lab interoplab.CheckerLab, remote stri
 	return observation, nil
 }
 
+// virtualLinkV6Scope is the row operation the OSPFv3 neighbor query types, and
+// the one decodeVirtualLinkNeighbors requires in the recorded chain.
+const virtualLinkV6Scope = "limit address-family ipv6-unicast"
+
+// decodeVirtualLinkNeighbors reads the neighbor rows of one query answer. The
+// OSPFv3 query carries `| limit`, so its rows sit under "neighbors" beside the
+// recorded chain. The OSPFv2 query shapes no row, so `| json` unwraps its
+// one-key document into a bare array.
+func decodeVirtualLinkNeighbors(answer string, v6 bool) ([]virtualLinkNeighbor, error) {
+	var neighbors []virtualLinkNeighbor
+	if v6 {
+		if err := decodeZePipedRows(answer, "neighbors", virtualLinkV6Scope, &neighbors); err != nil {
+			return nil, err
+		}
+		return neighbors, nil
+	}
+	if err := json.Unmarshal([]byte(answer), &neighbors); err != nil {
+		return nil, err
+	}
+	return neighbors, nil
+}
+
 func readVirtualLink(ctx context.Context, lab interoplab.CheckerLab, remote string, v6 bool) (virtualLinkObservation, error) {
 	neighborCommand := "show ospf neighbor | recursive"
 	if v6 {
 		// The virtual link is the IPv6-unicast instance's; another address family's row
 		// for the same router would be a second backbone neighbor below.
-		neighborCommand = "show ospf ipv6 neighbor | limit address-family ipv6-unicast | recursive"
+		neighborCommand = "show ospf ipv6 neighbor | " + virtualLinkV6Scope + " | recursive"
 	}
 	command := zeCommand(neighborCommand)
 	answer, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return virtualLinkObservation{}, fmt.Errorf("query %s: %w", neighborCommand, err)
 	}
-	// zeCommand passes --format json, so applyJSON unwraps the single-key
-	// {"neighbors": [...]} envelope into a JSON array.
-	var neighbors []virtualLinkNeighbor
-	if err := json.Unmarshal([]byte(answer), &neighbors); err != nil {
+	neighbors, err := decodeVirtualLinkNeighbors(answer, v6)
+	if err != nil {
 		return virtualLinkObservation{}, fmt.Errorf("decode %s reply %q: %w", neighborCommand, answer, err)
 	}
 	var selected virtualLinkNeighbor

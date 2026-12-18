@@ -10,6 +10,7 @@
 package bgp
 
 import (
+	"context"
 	"net/netip"
 	"slices"
 	"strings"
@@ -118,5 +119,24 @@ func TestEnhancedRefreshCountWireDiscrimination(t *testing.T) {
 	sent, err = enhancedRefreshEoRRSent(frr[:7])
 	if err != nil || sent {
 		t.Fatalf("a session cut before the EoRR read as sent=%v, %v", sent, err)
+	}
+
+	// tcpdump holds the added routes' UPDATE back for the first read, as it did
+	// in the 18 December nightly. The wait reads again rather than let the
+	// caller stop the capture there.
+	reads := 0
+	err = waitEnhancedRefreshExchange(t.Context(), func(context.Context) ([]*delayOpenConnection, error) {
+		reads++
+		captured := frr
+		if reads == 1 {
+			captured = frr[:8]
+		}
+		return []*delayOpenConnection{{Ze: ze, FRR: captured}}, nil
+	})
+	if err != nil {
+		t.Fatalf("a capture that filled on its second read was refused: %v", err)
+	}
+	if reads != 2 {
+		t.Fatalf("the wait read the capture %d times, want 2", reads)
 	}
 }

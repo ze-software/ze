@@ -65,10 +65,12 @@ const (
 	// frrConfigPath where an FRR container reads its rendered config.
 	zeBinaryPath  = "/usr/local/bin/ze"
 	frrConfigPath = "/etc/frr/frr.conf"
-	// leBinary is the entrypoint of a harness peer, and leTestWord the first
-	// word of its command: every harness command answers as `le test <name>`.
+	// leBinary is the entrypoint of a harness peer. leTestWord or leMockWord is
+	// the first word of its command: a harness program answers as
+	// `le test <name>`, and a mock server as `le mock <name>`.
 	leBinary   = linuxle.Name
 	leTestWord = "test"
+	leMockWord = "mock"
 )
 
 // signalTERM is the graceful-shutdown signal an opSignal step sends a peer. It
@@ -939,6 +941,10 @@ const (
 	// srv6IneligiblePrefix is the network frr.conf's default instance leaks
 	// into IPv6 VPN (export vpn), which needs no Linux VRF device.
 	srv6IneligiblePrefix = "2001:db8:9252:1::/64"
+
+	// srv6ExportedPrefix is the network bgp-srv6-frr's default instance leaks
+	// into IPv6 VPN the same way.
+	srv6ExportedPrefix = "2001:db8:c057::/48"
 
 	// srv6IneligibleBGPState is the FRR command that shows whether bgpd
 	// holds the LOC1 locator and the default instance's IPv6 VPN export SID.

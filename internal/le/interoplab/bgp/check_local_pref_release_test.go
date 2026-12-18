@@ -74,6 +74,40 @@ func mustReadInjectMsg(t *testing.T) []byte {
 	return body
 }
 
+// TestLocalPrefFenceIsHeldBehindTheThirdSubject pins the order inject.msg owes
+// the relay.
+// VALIDATES: the injector sends the fence only after two KEEPALIVEs from Ze
+// follow the third subject.
+// Method: the directives of the committed inject.msg between the two sends.
+// PREVENTS: the third subject and the fence owed to the relay together, which
+// bgp-rib's pending map may hand over in either order; a fence that went first
+// closed the relay's session (evidence-nightly, 2026-12-17).
+func TestLocalPrefFenceIsHeldBehindTheThirdSubject(t *testing.T) {
+	const keepalive = "hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304"
+	keepalives, subject, fence := 0, false, false
+	for line := range strings.Lines(string(mustReadInjectMsg(t))) {
+		directive := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(directive, "action=send:") && strings.HasSuffix(directive, "180A3602"):
+			subject = true
+			keepalives = 0
+		case strings.HasPrefix(directive, "action=send:") && strings.HasSuffix(directive, "180A36FF"):
+			fence = true
+			if !subject {
+				t.Fatal("inject.msg sends the fence before the third subject")
+			}
+			if keepalives < 2 {
+				t.Fatalf("inject.msg sends the fence %d KEEPALIVEs after the third subject, want at least 2", keepalives)
+			}
+		case strings.HasPrefix(directive, "expect=bgp:") && strings.HasSuffix(directive, keepalive):
+			keepalives++
+		}
+	}
+	if !fence {
+		t.Fatal("inject.msg sends no 10.54.255.0/24 fence")
+	}
+}
+
 // TestReleaseLocalPrefInjectorWaitsForBothDestinations proves the injector of
 // bgp-local-pref-strip-gobgp is released only once Ze holds BOTH destination
 // peers Established, and that the release is the file its inject.msg awaits.

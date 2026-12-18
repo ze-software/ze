@@ -142,7 +142,7 @@ func zeNodeScript(network zeNodeNet, devices []string) string {
 	return tb.String()
 }
 
-// freeRtrScript is the shell a freeRouter node's container runs. freeRouter
+// FreeRtrScript is the shell a freeRouter node's container runs. freeRouter
 // owns its own IPv4 stack and MAC on the shared segment, so eth0 is promiscuous
 // and rawInt.bin carries every frame between eth0 and the jar over loopback
 // UDP. tcpdump records the RSVP this peer sends and receives, with MPLS frames
@@ -151,7 +151,7 @@ func zeNodeScript(network zeNodeNet, devices []string) string {
 //
 // rawInt's connected UDP reader exits on ICMP port-unreachable, so the jar's
 // socket on 127.0.0.1:26001 (0x6591) MUST be bound before rawInt starts.
-const freeRtrScript = "set -eu\n" +
+const FreeRtrScript = "set -eu\n" +
 	"mkdir -p /run/fr\n" +
 	"ip link set eth0 promisc on\n" +
 	"tcpdump -i eth0 -nn -l -vvv 'ip proto 46 or mpls' > " + captureFile + " 2> /run/fr/tcpdump.err &\n" +

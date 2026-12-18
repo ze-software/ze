@@ -554,6 +554,36 @@ func maxPrefixWarnOnlyDecision(line string) bool {
 		strings.Contains(line, "teardown=false")
 }
 
+// The nft table, chain and rule that silence FRR toward ze: every segment ze
+// sends FRR advertises a zero receive window. nftables fixes the TCP checksum,
+// and the nft tool joins its arguments into one rule.
+const (
+	deadPeerLabTable   = "bgplab"
+	deadPeerLabChain   = "output"
+	deadPeerChainSpec  = "{ type filter hook output priority -300; policy accept; }"
+	deadPeerZeroWindow = "tcp window set 0"
+)
+
+// checkHoldtimeDeadPeer brings the session up, silences FRR toward ze, and
+// requires ze's hold timer to expire, ze to say so, FRR to record a RECEIVED
+// Hold Timer Expired NOTIFICATION, and the session to come back.
+//
+// Why a zero window and not a frozen FRR: the two ends share one Hold Time (RFC
+// 4271 Section 4.2 takes the smaller proposal), so an FRR frozen until ze's
+// timer expired can be past its own when it wakes. Two of its threads then
+// race. The I/O thread queues ze's unread KEEPALIVEs and NOTIFICATION, and the
+// main thread runs the expired timer: FRR 10.7.1's bgp_holdtime_timer restarts
+// the timer when the input queue holds a message, and otherwise ends in
+// bgp_fsm_holdtime_expire, which sends FRR's own NOTIFICATION and records "BGP
+// Notification send" without reading ze's. The frozen form passed on 2026-12-17
+// and recorded "send" on 2026-12-18.
+//
+// A zero window advertised by ze leaves FRR's kernel holding its KEEPALIVEs
+// while it still acknowledges ze's segments, which is what ze sees of a peer
+// whose daemon died. FRR keeps reading ze's KEEPALIVEs and each restarts FRR's
+// timer, so only ze's can expire and "BGP Notification receive" proves that ze
+// tore the session down. checkLDPKeepaliveExpiry breaks an LDP session the same
+// way, and says why dropping FRR's segments does not work.
 func checkHoldtimeDeadPeer(ctx context.Context, check *interoplab.CheckContext) (resultErr error) {
 	if !check.Network.IPv4.IsValid() {
 		return errors.New("holdtime scenario has no selected IPv4 network")
@@ -575,20 +605,30 @@ func checkHoldtimeDeadPeer(ctx context.Context, check *interoplab.CheckContext) 
 	); err != nil {
 		return err
 	}
-	if err := check.Lab.Pause(ctx, peerFRR); err != nil {
-		return fmt.Errorf("freeze FRR: %w", err)
+	for _, argv := range [][]string{
+		{cmdNft, nftActionAdd, nftObjectTable, nftFamilyInet, deadPeerLabTable},
+		{cmdNft, nftActionAdd, nftObjectChain, nftFamilyInet, deadPeerLabTable, deadPeerLabChain, deadPeerChainSpec},
+		{cmdNft, nftActionAdd, nftObjectRule, nftFamilyInet, deadPeerLabTable, deadPeerLabChain, "ip", "daddr", networkHostAddress(check.Network, frrHostNumber), deadPeerZeroWindow},
+	} {
+		if _, err := check.Lab.Exec(ctx, "ze", argv, nil); err != nil {
+			return fmt.Errorf("silence FRR toward ze: %w", err)
+		}
 	}
-	thawed := false
+	restore := []string{cmdNft, nftActionDelete, nftObjectTable, nftFamilyInet, deadPeerLabTable}
+	restored := false
 	defer func() {
-		if thawed {
+		if restored {
 			return
 		}
-		thawErr := check.Lab.Unpause(context.WithoutCancel(ctx), peerFRR)
-		if thawErr != nil && resultErr == nil {
-			resultErr = fmt.Errorf("thaw FRR during cleanup: %w", thawErr)
+		_, restoreErr := check.Lab.Exec(context.WithoutCancel(ctx), "ze", restore, nil)
+		if restoreErr != nil && resultErr == nil {
+			resultErr = fmt.Errorf("let FRR speak to ze again during cleanup: %w", restoreErr)
 		}
 	}()
-	_, report, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 90 * time.Second, Interval: time.Second, Description: "Hold Timer Expired NOTIFICATION"}, func(probeCtx context.Context) (string, error) {
+	// The short interval keeps the elapsed time judged below close to the
+	// expiry: FRR can land one more KEEPALIVE before ze's next segment closes
+	// the window, which already spends up to 3 s of the bound.
+	_, report, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 90 * time.Second, Interval: 250 * time.Millisecond, Description: "Hold Timer Expired NOTIFICATION"}, func(probeCtx context.Context) (string, error) {
 		logs, logErr := check.Lab.Logs(probeCtx, "ze", 400)
 		if logErr != nil {
 			return "", logErr
@@ -598,10 +638,10 @@ func checkHoldtimeDeadPeer(ctx context.Context, check *interoplab.CheckContext) 
 		}
 		return logs.Text, nil
 	}, holdNotificationSeen)
-	if thawErr := check.Lab.Unpause(context.WithoutCancel(ctx), peerFRR); thawErr != nil {
-		return fmt.Errorf("thaw FRR: %w", thawErr)
+	if _, restoreErr := check.Lab.Exec(context.WithoutCancel(ctx), "ze", restore, nil); restoreErr != nil {
+		return fmt.Errorf("let FRR speak to ze again: %w", restoreErr)
 	}
-	thawed = true
+	restored = true
 	if err != nil {
 		return err
 	}
@@ -744,6 +784,10 @@ func queryISISLSP(ctx context.Context, lab interoplab.CheckerLab) (isisLSPRow, e
 	return isisLSPRow{}, errors.New("FRR database has no parseable Ze LSP row")
 }
 
+// checkOSPFLFA and checkOSPFTILFA prove that Ze pre-computes a backup over the
+// second link, and that it reaches FRR's loopback again once the first is cut.
+// That recovery is OSPF's reconvergence, not local repair: no FIB writer
+// activates a backup yet (spec-fib-lfa-backup-takeover).
 func checkOSPFLFA(ctx context.Context, check *interoplab.CheckContext) error {
 	return checkOSPFFastReroute(ctx, check, false)
 }
@@ -756,6 +800,16 @@ func checkOSPFFastReroute(ctx context.Context, check *interoplab.CheckContext, t
 	if !check.Network.IPv4.IsValid() {
 		return errors.New("LFA scenario has no selected IPv4 network")
 	}
+	primary, err := check.Member(peerFRR, ospfFastReroutePrimaryLink)
+	if err != nil {
+		return err
+	}
+	backup, err := check.Member(peerFRR, ospfFastRerouteBackupLink)
+	if err != nil {
+		return err
+	}
+	var backupText textbuf.Buffer
+	backupAddress := backupText.Addr(backup.IPv4).String()
 	if err := waitContains(ctx, check.Lab, peerFRR, []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, 90*time.Second, ospfStateFull); err != nil {
 		return err
 	}
@@ -787,11 +841,13 @@ func checkOSPFFastReroute(ctx context.Context, check *interoplab.CheckContext, t
 		}
 		return ospfFastRerouteRows(output)
 	}, func(rows []map[string]any) bool {
-		return fastRerouteProtected(rows, tiLFA)
+		return fastRerouteProtected(rows, backupAddress, tiLFA)
 	}); err != nil {
 		return err
 	}
-	if _, err := check.Lab.Exec(ctx, peerFRR, []string{"ip", ipObjectLink, ipActionSet, containerInterface, linkDown}, nil); err != nil {
+	// The cut is the declared primary alone. Both links are VLANs over eth0, so
+	// taking eth0 down would cut the backup with it.
+	if _, err := check.Lab.Exec(ctx, peerFRR, []string{"ip", ipObjectLink, ipActionSet, primary.Device, linkDown}, nil); err != nil {
 		return err
 	}
 	restored := false
@@ -799,7 +855,7 @@ func checkOSPFFastReroute(ctx context.Context, check *interoplab.CheckContext, t
 		if restored {
 			return
 		}
-		_, restoreErr := check.Lab.Exec(context.WithoutCancel(ctx), peerFRR, []string{"ip", ipObjectLink, ipActionSet, containerInterface, "up"}, nil)
+		_, restoreErr := check.Lab.Exec(context.WithoutCancel(ctx), peerFRR, []string{"ip", ipObjectLink, ipActionSet, primary.Device, "up"}, nil)
 		if restoreErr != nil && resultErr == nil {
 			resultErr = fmt.Errorf("restore LFA primary link: %w", restoreErr)
 		}
@@ -814,7 +870,7 @@ func checkOSPFFastReroute(ctx context.Context, check *interoplab.CheckContext, t
 	if err := waitPingSuccess(ctx, check.Lab, "172.30.255.3", 12*time.Second); err != nil {
 		return err
 	}
-	if _, err := check.Lab.Exec(ctx, peerFRR, []string{"ip", ipObjectLink, ipActionSet, containerInterface, "up"}, nil); err != nil {
+	if _, err := check.Lab.Exec(ctx, peerFRR, []string{"ip", ipObjectLink, ipActionSet, primary.Device, "up"}, nil); err != nil {
 		return err
 	}
 	restored = true
@@ -885,10 +941,10 @@ func ospfFastRerouteRows(output string) ([]map[string]any, error) {
 }
 
 // fastRerouteProtected answers whether a row of 172.30.255.3/32, one primary
-// next hop of that route, is protected by a backup next hop, and, when
+// next hop of that route, is protected by the next hop backupAddress, and, when
 // validateRepairLabels is set, whether every repair label of that backup is a
 // 20-bit MPLS label (RFC 3032 Section 2.1).
-func fastRerouteProtected(rows []map[string]any, validateRepairLabels bool) bool {
+func fastRerouteProtected(rows []map[string]any, backupAddress string, validateRepairLabels bool) bool {
 	for _, row := range rows {
 		if row["prefix"] != "172.30.255.3/32" {
 			continue
@@ -896,7 +952,10 @@ func fastRerouteProtected(rows []map[string]any, validateRepairLabels bool) bool
 		attributes, _ := row["attributes"].(map[string]any)
 		protected, _ := attributes["protected"].(bool)
 		backup, _ := attributes["backup"].(string)
-		if !protected || backup == "" {
+		if !protected {
+			continue
+		}
+		if backup != backupAddress {
 			continue
 		}
 		if validateRepairLabels {
