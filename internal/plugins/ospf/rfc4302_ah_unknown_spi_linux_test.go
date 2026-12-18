@@ -26,6 +26,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/vishvananda/netlink"
 
@@ -39,6 +40,8 @@ const (
 	ahProbeStat     = "XfrmInNoStates"
 	ahProbeICVStat  = "XfrmInStateProtoError"
 	ahProbeProtoAH  = 51
+	// ahProbeRouteWaitMax only ends the wait for a local route the kernel never publishes.
+	ahProbeRouteWaitMax = 10 * time.Second
 )
 
 var ahProbeLocal = netip.MustParseAddr("fe80::1")
@@ -108,6 +111,7 @@ func ahProbeSetup(t *testing.T) int {
 		t.Fatalf("add %s: %v", ahProbeLocal, err)
 	}
 	ifindex := link.Attrs().Index
+	ahProbeAwaitLocalRoute(t, ifindex, ahProbeLocal)
 
 	inst := newIPsecInstaller(nil, nil)
 	t.Cleanup(func() {
@@ -132,6 +136,41 @@ func ahProbeSetup(t *testing.T) int {
 	}
 	t.Fatalf("no AH state for SPI %d to %s among %d installed states", ahProbeSPI, ahProbeLocal, len(states))
 	return 0
+}
+
+// ahProbeAwaitLocalRoute returns once the kernel delivers packets for local to this host: the
+// local table holds its /128 route on the link. The add-address call returns before that. Linux
+// inserts the route from a work item even under IFA_F_NODAD (net/ipv6/addrconf.c:
+// inet6_addr_add, addrconf_dad_start, addrconf_dad_work, addrconf_dad_completed,
+// __ipv6_ifa_notify). Until the item runs, the link's fe80::/64 route takes a packet for local
+// out of the dummy link, which discards it, so it never reaches XFRM and moves no counter.
+func ahProbeAwaitLocalRoute(t *testing.T, ifindex int, local netip.Addr) {
+	t.Helper()
+	deadline := time.Now().Add(ahProbeRouteWaitMax)
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	filter := &netlink.Route{Table: syscall.RT_TABLE_LOCAL, LinkIndex: ifindex}
+	for {
+		routes, err := netlink.RouteListFiltered(netlink.FAMILY_V6, filter, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_OIF)
+		// A dump the insertion interrupted may miss the route; the next one reads it again.
+		if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
+			t.Fatalf("list local routes: %v", err)
+		}
+		for index := range routes {
+			route := &routes[index]
+			if route.Type != syscall.RTN_LOCAL || route.Dst == nil {
+				continue
+			}
+			if ones, bits := route.Dst.Mask.Size(); ones == 128 && bits == 128 && route.Dst.IP.Equal(local.AsSlice()) {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no local route for %s on link %d within %s, so the kernel delivers nothing sent to it; local routes: %v",
+				local, ifindex, ahProbeRouteWaitMax, routes)
+		}
+		<-ticker.C
+	}
 }
 
 // ahProbeSend sends one AH packet to fe80::1 under spi, carrying an OSPF (89) payload and

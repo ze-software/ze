@@ -76,6 +76,9 @@ func espProbeSetup(t *testing.T, block ipsecInterfaceConfig) int {
 		}
 	}
 	ifindex := link.Attrs().Index
+	for _, local := range []netip.Addr{espProbeLocal, espProbeOther} {
+		ahProbeAwaitLocalRoute(t, ifindex, local)
+	}
 
 	inst := newIPsecInstaller(nil, nil)
 	t.Cleanup(func() {

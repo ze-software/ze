@@ -152,5 +152,13 @@ This path is Linux-only.
   looks replayed until the receiving SA is reinstalled. Nothing rekeys a manual SA, which
   is the reason RFC 4302 §5 advises against anti-replay here and the reason the leaf
   defaults to zero.
+- **An added IPv6 address does not receive at once, even with IFA_F_NODAD.** Linux
+  7.3 answers the request first and inserts the address's local /128 route later,
+  from a work item (`net/ipv6/addrconf.c`: `addrconf_dad_start`,
+  `addrconf_dad_work`, `addrconf_dad_completed`, `__ipv6_ifa_notify`). A packet
+  sent to that address before then leaves by the link's fe80::/64 route. It never
+  reaches XFRM, so no XFRM counter moves. The kernel probes wait for the route
+  before they send.
+  <!-- test: internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go -- ahProbeAwaitLocalRoute -->
 - A null encryption name maps to `ecb(cipher_null)`, and some kernels expect
   `cipher_null`. Verify against the target kernel.
