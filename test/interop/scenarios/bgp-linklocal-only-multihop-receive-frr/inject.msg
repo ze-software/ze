@@ -44,9 +44,10 @@ action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C40010
 # on the same session. Ze holding it proves Ze has judged generation 2.
 action=send:conn=1:seq=7:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C0002011020010DB8000900000000000000000009003020010DB85702
 
-# Hold the session open while the checker finishes, 90s of Ze's KEEPALIVEs. A peer
-# whose script is exhausted exits, and its session dropping would make Ze
-# withdraw the subject for the wrong reason.
+# Hold the session open while the checker finishes: three of Ze's KEEPALIVEs, 67
+# to 90s, because Ze sends each one after 0.75 to 1.0 of 30s. A peer whose script
+# is exhausted exits, and its session dropping would make Ze withdraw the subject
+# for the wrong reason.
 expect=bgp:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=9:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 expect=bgp:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304

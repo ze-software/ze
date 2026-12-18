@@ -28,9 +28,13 @@ var errUnbackedClaim = errors.New("plugin startup: exclusive role claimed by a p
 // default behavior down for another plugin has to know BEFORE it can receive
 // its first runtime event. The post-startup callback cannot carry that: it is
 // fanned out on detached goroutines and deliberately not waited on
-// (sendPostStartupToAll in startup.go, which records why waiting deadlocks), and
-// signalStartupComplete calls SignalPluginStartupComplete -> StartPeers right
-// after. So a decision taken there races the first session establishment. Stage
+// (sendPostStartupToAll in poststartup.go, which records why waiting
+// deadlocks), and signalStartupComplete fans it out only after
+// activateBootRoutingPlugins, whose dispatch runs the BGP plugin's
+// OnRoutingActivate handler, which starts the peers (Reactor.StartPeers).
+// SignalPluginStartupComplete starts none: it only releases the reactor's wait
+// for the plugin phases. So a decision taken there races the first session
+// establishment. Stage
 // 2 is part of the sequential handshake driven by runStartupHandshake: it has
 // returned before the plugin sends Stage 5 ready, which is before the phase
 // completes, which is before peers start. There is no window.

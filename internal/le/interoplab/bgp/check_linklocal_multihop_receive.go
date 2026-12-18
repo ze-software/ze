@@ -36,9 +36,10 @@ const (
 	receivedRouteRefusedCode = "doctor-bgp-received-route-refused"
 )
 
-// multihopReceiveSettle bounds the wait for each consequence of the refusal. The
-// three together stay inside the 90s for which inject.msg holds its session open
-// after the control, because the end of that session withdraws the subject too.
+// multihopReceiveSettle bounds the wait for the control at FRR and for each of the
+// three consequences of the refusal. The four together are 60s, inside the 67 to
+// 90s for which inject.msg holds its session open after the control (three of Ze's
+// KEEPALIVEs), because the end of that session withdraws the subject too.
 const multihopReceiveSettle = 15 * time.Second
 
 // prepareLinkLocalMultihopReceive puts the injector's session address on its

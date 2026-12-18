@@ -254,13 +254,13 @@ adopted one could keep a view of before an address change, in both cases until a
 address changes.
 
 <!-- source: internal/core/network/attachment.go -- ReadAttachment, RegisterAttachmentReader -->
-<!-- source: internal/plugins/iface/netlink/attachment_linux.go -- readKernelAttachment, routeAttachment -->
+<!-- source: internal/plugins/iface/netlink/attachment_linux.go -- readKernelAttachment, askAttachment, routeAttachment -->
 <!-- source: internal/component/bgp/reactor/session_next_hop.go -- readSenderDistance, linkLocalUsable, takeLinkTablesLocked, refreshNextHopScope, rereadNextHopScope -->
 <!-- source: internal/core/network/neighbors.go -- NeighborLinkLocals.Binds -->
 <!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- senderRecheck, recheckSender, sendOwedRouteRefresh -->
 <!-- source: internal/component/bgp/reactor/incoming_candidate.go -- adoptIncoming -->
 <!-- test: internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_receive_offlink_test.go TestRefusedOffLinkRoutesAreAskedForAgain, TestWatchEventsLookUpTheRouteOnlyWhenOwed, TestSessionRereadsTheInterfaceTableOnceConnected, TestUnreadableInterfaceTableEndsTheConnection, TestAdoptedCandidateRereadsTheInterfaceTable, TestOlderTableReadDoesNotReplaceANewerOne, TestFailedLookupIsRepeatedWithNoEvent, TestStricterRouteJudgesAcceptedRoutesAgain, TestChangedGatewayAsksForKeptLinkLocalRoutesAlone -->
-<!-- test: internal/plugins/iface/netlink/attachment_linux_test.go TestRouteAttachment, TestAttachmentOptions -->
+<!-- test: internal/plugins/iface/netlink/attachment_linux_test.go TestRouteAttachment, TestAttachmentOfAnUndescribedPath, TestAttachmentOptions -->
 
 **The reactor watches the kernel neighbor table too, for the same reason and
 by the same route.** RFC 2545 Section 3 asks for the link-local address of the
