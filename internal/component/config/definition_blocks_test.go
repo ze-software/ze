@@ -29,6 +29,18 @@ func RegisterTreeValidatorForTest(t *testing.T, name string, fn func(*Tree) erro
 	require.NoError(t, RegisterTreeValidator(name, fn))
 }
 
+// EmptyServiceBlocksForTest empties the block registry for a test that
+// registers production paths itself, and restores it on cleanup. The external
+// test package links bgp/plugin, which links plugin/server, whose init
+// registers bus/hub in this same binary.
+func EmptyServiceBlocksForTest(t *testing.T) {
+	t.Helper()
+	t.Cleanup(snapshotServiceBlocks())
+	serviceBlocks.Lock()
+	serviceBlocks.entries = nil
+	serviceBlocks.Unlock()
+}
+
 // RegisterFixtureBlocks installs the service blocks for the external tests,
 // which load the production policy registrations alongside the config package.
 func RegisterFixtureBlocks(t *testing.T) {

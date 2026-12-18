@@ -38,7 +38,7 @@ func TestOfflineValidateAsksProgramInQueryMode(t *testing.T) {
 	// the run-loop marker file.
 	script := `#!/bin/sh
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
-  printf '#1 ze-plugin-engine:declare-registration {"protocol_version":1,"families":[{"name":"ipv4/acme-private","afi":1,"safi":246,"mode":"encode"}],"sends":[{"message":"acme:ping"}],"receives":[{"message":"acme:pong"}]}\n'
+  printf '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/acme-private","afi":1,"safi":246,"mode":"encode"}],"sends":[{"message":"acme:ping"}],"receives":[{"message":"acme:pong"}]}\n'
   exit 0
 fi
 echo "ran" > "` + marker + `"

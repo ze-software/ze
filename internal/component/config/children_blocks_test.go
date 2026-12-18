@@ -82,6 +82,7 @@ func childrenFixtureSchema(t *testing.T) string {
 // PREVENTS: a service access list sitting under a block that leaves its listener
 // running when the list is excluded at startup.
 func TestServiceBlockRemoves(t *testing.T) {
+	config.EmptyServiceBlocksForTest(t)
 	config.RegisterFixtureBlocks(t)
 
 	const (

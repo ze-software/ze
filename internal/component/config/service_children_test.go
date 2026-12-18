@@ -67,7 +67,7 @@ func TestChildrenBlockRemovesItsChildrenOnly(t *testing.T) {
 // VALIDATES: A narrower entry wins, and only covered failures merge into the block.
 // PREVENTS: a server failure stopping healthy servers or hiding a client failure.
 func TestChildrenBlockEntryPrecedence(t *testing.T) {
-	t.Cleanup(snapshotServiceBlocks())
+	EmptyServiceBlocksForTest(t)
 	const hub = "bus/hub"
 	require.NoError(t, RegisterServiceChildren(hub, "hub", "server", "allow-from", "deny-from"))
 	for _, path := range []string{"server[bad]/certificate", "deny-from", "allow-from[0]"} {

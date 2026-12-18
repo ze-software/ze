@@ -372,7 +372,7 @@ func TestOfflineImpliedRefusesUnknownDeclaration(t *testing.T) {
 		scriptPath := filepath.Join(dir, "acme-declare.sh")
 		script := `#!/bin/sh
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
-  printf '#1 ze-plugin-engine:declare-registration {"protocol_version":1,"sends":[{"message":"acme:ping"}],"receives":[{"message":"acme:pong"}]}\n'
+  printf '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"sends":[{"message":"acme:ping"}],"receives":[{"message":"acme:pong"}]}\n'
   exit 0
 fi
 echo "started" > "` + marker + `"
