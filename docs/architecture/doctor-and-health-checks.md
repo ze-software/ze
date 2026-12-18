@@ -311,8 +311,8 @@ ownership-restore behavior behind `doctor-fib-vpp-srv6-refused` is in
 <!-- source: internal/component/ike/engine/doctor_ike_socket_bypass.go -- ikeSocketBypassCheckDecl -->
 <!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks -->
 
-The `l2tp-shaper` findings are report-bus warnings the plugin raises in its own
-process, so its callback reads them where they live, internal or forked. A
+The `l2tp-shaper` findings are report-bus warnings the running plugin raises, so
+its callback reads them. A
 session's not-applied warning, its subject the subscriber ID, is cleared by a
 later applied rate (a rate-change event or a confirmed CoA transaction) or by
 the session's session-down, which clears it even for a session the shaper never

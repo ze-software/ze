@@ -163,8 +163,11 @@ auto tables they lead to, and `replaceRules` moves from them as it moves from an
 earlier commit. A rule with a mark in that range and any other selector belongs
 to somebody else and is left alone. An unused auto table loses its route.
 
-The option is read in process, like the table registry. A forked policy routing
-process reads its own default, true, and withdraws at every stop.
+The option is read in process, like the table registry, so policy-routes
+declares `RunsInProcessOnly`: config validation refuses `process separate;` for
+it, and `ze plugin policy-routes` says why it stops.
+<!-- source: internal/plugins/policyroute/register.go -- init -->
+<!-- test: internal/plugins/policyroute/register_process_test.go TestPolicyRoutesRunsInProcessOnly -->
 
 ### Reserved ranges by construction
 

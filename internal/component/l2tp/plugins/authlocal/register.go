@@ -11,7 +11,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/authlocal/yang"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -31,17 +30,15 @@ func init() {
 		YANG:                    yang.ZeL2TPAuthLocalConf,
 		ConfigRoots:             []string{configRootL2TP},
 		InProcessConfigVerifier: verifyLocalAuthConfig,
-		RunEngine:               runPlugin,
+		// The daemon's L2TP and PPPoE servers call the handler init registers
+		// above, over the user table of their own process. A process of its own
+		// loads the users into a table no server reads, and the daemon then
+		// refuses every login that carries a password.
+		RunsInProcessOnly: true,
+		RunEngine:         runPlugin,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())

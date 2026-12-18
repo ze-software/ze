@@ -10,7 +10,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -38,6 +37,11 @@ func init() {
 		ConfigRoots:  []string{configRoot},
 		ConfigReads:  []string{bgpConfigRoot, policy.RootName},
 		Dependencies: []string{firewallPluginName},
+		// The table goes into the daemon's firewall table registry
+		// (firewall.RegisterTables, firewall.ApplyAll). A process of its own
+		// would program the kernel from a registry of its own, which the daemon
+		// neither reconciles nor flushes.
+		RunsInProcessOnly: true,
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
 			ConfigPath:      configRoot,
 			Why:             "control-plane protection registers firewall tables",
@@ -58,13 +62,6 @@ func init() {
 			Codes:        []string{"doctor-copp-missing"},
 			Check:        checkCoppInputChain,
 		}},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: copp: registration failed: " + err.Error())

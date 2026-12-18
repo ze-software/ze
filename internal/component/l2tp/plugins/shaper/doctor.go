@@ -79,8 +79,8 @@ func registerDoctorCodes() {
 }
 
 // shaperHealthDeclaration is the runtime check the plugin declares at Stage 1.
-// The warnings live in the plugin's own process, so only its doctor callback
-// can read them, whether the plugin runs internal or forked.
+// The running shaper raises the warnings itself, so its doctor callback reads
+// them.
 func shaperHealthDeclaration() rpc.DoctorCheckDecl {
 	return rpc.DoctorCheckDecl{
 		Name: shaperHealthCheckName, Phase: rpc.DoctorPhaseRuntime, Order: 713,

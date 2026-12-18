@@ -926,6 +926,8 @@ before you enforce it. Neither setting admits an unknown source. Without the
 `control-plane-protection bgp` container Ze builds no access list. The chain
 policy stays `accept`, so SSH, ICMP and every port the table does not name stay
 reachable. `ze doctor` names any part of `ze_copp` the kernel does not hold.
+The `copp` plugin runs inside the daemon only, because it writes to the daemon's
+firewall table registry: a commit refuses `process separate;` for it.
 Design: [CoPP for BGP](../architecture/traffic/cp-survival-2-copp-port179.md).
 
 Changed from earlier builds, for a configuration you carry forward:
@@ -987,7 +989,9 @@ lists. The `firewall-irr` plugin fetches nothing. The `irr` plugin fetches,
 schedules and stores every list a consumer enforces, under the settings of
 `system irr` (`docs/guide/irr-filtering.md`); `firewall-irr` tells it which
 lists the firewall rules name, reads what it stored, and populates nftables
-interval sets. BGP and the firewall naming the same AS-SET share one stored
+interval sets. `firewall-irr` runs inside the daemon only, because its sets join
+the tables the daemon holds: a commit refuses `process separate;` for it. BGP
+and the firewall naming the same AS-SET share one stored
 copy, and the stored copy survives a restart: the firewall programs it at start
 without asking the IRR server again.
 

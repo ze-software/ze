@@ -264,7 +264,7 @@ func TestShaperRateChangeForEndedSessionRaisesNothing(t *testing.T) {
 
 // VALIDATES: the l2tp-shaper-apply runtime check answers a retained warning
 // as a finding with its code, cause and fix.
-// PREVENTS: a warning ze show doctor never reports for a forked shaper.
+// PREVENTS: a retained warning ze show doctor never reports.
 func TestShaperDoctorCheckAnswersRetainedWarning(t *testing.T) {
 	owner, backend := newDoctorOwner(t)
 	backend.failApply.Store(true)

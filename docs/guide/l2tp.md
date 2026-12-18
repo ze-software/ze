@@ -950,6 +950,14 @@ PAP and CHAP-MD5 require a configured user. Without one, the local handler
 rejects authentication. Explicit no-auth sessions need no user entry;
 `allow-no-auth true` must permit them.
 
+`l2tp-auth-local` runs inside the daemon only: the L2TP and PPPoE servers check
+a login against the users the daemon holds, and a process of its own would load
+them where no server reads them. A commit refuses `process separate;` for it,
+`ze doctor` reports an `external` block that runs it, and
+`ze plugin l2tp-auth-local` says why it stops. Each gives the endpoint to write:
+`bus { endpoint l2tp-auth-local { internal l2tp-auth-local; } }`.
+<!-- source: internal/component/l2tp/plugins/authlocal/register.go -- init -->
+
 ### l2tp-auth-radius
 
 RADIUS client plugin providing:
@@ -1694,6 +1702,13 @@ pools and subscriber assignments.
 The `l2tp-shaper` plugin applies TC (traffic control) rules on `pppN`
 interfaces. Session establishment uses the configured default rate.
 RADIUS CoA can update the rate dynamically after the session is up.
+
+`l2tp-shaper` runs inside the daemon only, because it programs the interfaces
+through the traffic backend the daemon loaded. A commit refuses
+`process separate;` for it, `ze doctor` reports an `external` block that runs it,
+and `ze plugin l2tp-shaper` says why it stops. Each gives the endpoint to write:
+`bus { endpoint l2tp-shaper { internal l2tp-shaper; } }`.
+<!-- source: internal/component/l2tp/plugins/shaper/register.go -- init -->
 
 A subscriber session is shaped in both directions, and each direction uses a
 different mechanism.

@@ -8,9 +8,10 @@
 // after config and reads the irr plugin's stored copies through the daemon's
 // store: a reference with nothing stored, a stored list too long for a set, a
 // stale list. firewall-irr-stored-copies is a runtime check answered by the
-// plugin's doctor callback, because the plugin may run forked and only it
-// knows its live state: a stored value it could not use, a generation it has
-// not applied, an interest key it could not save, tables it could not program.
+// plugin's doctor callback, because only the running plugin knows its live
+// state, which a ze doctor run outside the daemon cannot read: a stored value
+// it could not use, a generation it has not applied, an interest key it could
+// not save, tables it could not program.
 
 package irr
 

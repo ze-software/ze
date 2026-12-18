@@ -9,7 +9,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -37,21 +36,18 @@ func init() {
 		// without it (./le plugin coupling check).
 		StartAfter:              []string{"l2tp-auth-radius"},
 		InProcessConfigVerifier: verifyShaperConfig,
-		RunEngine:               runPlugin,
-		Commands:                commandDecls(),
+		// Every rate goes through the traffic backend the daemon loaded
+		// (traffic.GetBackend). A process of its own loads none, so it would
+		// shape no session.
+		RunsInProcessOnly: true,
+		RunEngine:         runPlugin,
+		Commands:          commandDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
 		ConfigureEventBus: func(eb ze.EventBus) {
 			shaperInstance.setEventBus(eb)
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
@@ -87,8 +83,8 @@ func runPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(Name, conn)
 	defer func() { _ = p.Close() }()
 
-	// The shaper's warnings live in this process, internal or forked, so its
-	// runtime check is answered here (doctor.go, checkShaperHealth).
+	// The running shaper raises its warnings itself, so its runtime check is
+	// answered here (doctor.go, checkShaperHealth).
 	p.OnDoctorCheck(checkShaperHealth)
 	p.OnConfigVerify(verifyShaperConfig)
 

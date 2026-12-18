@@ -8,7 +8,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -41,6 +40,12 @@ func init() {
 		// Read policy so policy group definitions arrive beside policy/route.
 		ConfigReads:  []string{configRootPolicy},
 		Dependencies: []string{"firewall"},
+		// The table goes into the daemon's firewall table registry
+		// (firewall.RegisterTables, firewall.ApplyAll), and a stop reads the
+		// daemon's flush-on-shutdown option beside it. A process of its own
+		// would program the kernel from a registry of its own, which the daemon
+		// neither reconciles nor flushes.
+		RunsInProcessOnly: true,
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
 			ConfigPath: "policy route",
 			Why:        "policy routing programs Linux kernel ip rule entries and nftables marks",
@@ -53,13 +58,6 @@ func init() {
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: policy-routes: registration failed: " + err.Error())

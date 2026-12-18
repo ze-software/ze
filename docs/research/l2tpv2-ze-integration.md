@@ -462,6 +462,14 @@ plugin's locks, so an assignment cannot fall between the old and new bitmaps.
 
 ### 6.3 l2tp-shaper (traffic shaping)
 
+The registration below is an early sketch. The current plugin consumes root
+`l2tp` and declares `RunsInProcessOnly`, with no `CLIHandler`: it programs every
+rate through the traffic backend the daemon loaded, and a process of its own
+loads none. `l2tp-auth-local` declares it too: its login handler reads the user
+table of the process the L2TP and PPPoE servers run in.
+<!-- source: internal/component/l2tp/plugins/shaper/register.go -- init, runPlugin -->
+<!-- source: internal/component/l2tp/plugins/authlocal/register.go -- init, runPlugin -->
+
 ```go
 registry.Register(registry.Registration{
     Name:        "l2tp-shaper",

@@ -73,6 +73,15 @@ The original spec design did not anticipate this. Any future firewall plugin tha
 needs to register sets on the engine's table uses `RegisterTables` with the same
 table name and gets the merge.
 
+The merge is why firewall-irr declares `RunsInProcessOnly`. In a process of its
+own the registry holds the sets and no table of the operator's, so its
+`ApplyAll` would replace the operator's table in the kernel with one that holds
+the sets and no rule, and the traffic it filtered would pass. Config validation
+refuses `process separate;` for it, and `ze plugin firewall-irr` says why it
+stops.
+<!-- source: internal/component/firewall/plugins/irr/register.go -- init -->
+<!-- test: internal/component/firewall/plugins/irr/register_process_test.go TestFirewallIRRRunsInProcessOnly -->
+
 ### A term states the type of the set another owner provides
 
 <!-- source: internal/component/firewall/config.go -- irrSetMatch -->

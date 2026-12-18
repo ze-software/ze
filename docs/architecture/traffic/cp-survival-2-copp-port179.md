@@ -31,6 +31,15 @@ refused with the verifier's message before any plugin starts. The rules that
 keep those owners' tables visible, verified and reconciled are in
 [firewall table ownership](../firewall/table-ownership-and-shutdown-flush.md).
 
+copp declares `RunsInProcessOnly`, because it calls that registry directly. A
+copp process of its own would fill a registry of its own and program the kernel
+from it, under the operating system's default backend whatever
+`firewall { backend ...; }` says. The daemon would neither reconcile `ze_copp`
+nor flush it at a clean stop, and copp leaves that flush to the daemon. Config
+validation therefore refuses `process separate;` for copp, and `ze plugin copp`
+says why it stops.
+<!-- test: internal/plugins/copp/register_process_test.go TestCoppRunsInProcessOnly -->
+
 ### The neighbors come from the bgp root copp reads
 
 <!-- source: internal/plugins/copp/register.go -- bgpConfigRoot, ConfigReads -->
@@ -39,9 +48,8 @@ keep those owners' tables visible, verified and reconciled are in
 
 RFC 7454 Section 4 asks for an ACL that discards traffic to port 179 "sourced
 from an address not known or permitted to become a BGP neighbor". copp learns
-those addresses from the configuration, never from the reactor, so it works the
-same when it runs in another process. It lists `bgp` under `ConfigReads`, not
-`ConfigRoots`: the engine delivers the `bgp` section beside
+those addresses from the configuration, never from the reactor. It lists `bgp`
+under `ConfigReads`, not `ConfigRoots`: the engine delivers the `bgp` section beside
 `control-plane-protection` at start and whole on every reload that changes
 either root, and a configuration that holds only `bgp` does not load copp, so
 CoPP stays opt-in.

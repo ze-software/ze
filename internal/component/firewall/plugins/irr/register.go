@@ -5,7 +5,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/firewall"
 	irryang "github.com/ze-software/ze/internal/component/firewall/plugins/irr/yang"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -70,11 +69,12 @@ func init() {
 		Receives:     firewallIRRReceives(),
 		RunEngine:    runFirewallIRR,
 		Commands:     commandDecls(),
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return irryang.ZeFirewallIrr.SourceText() }
-		return cli.RunPlugin(cfg, args)
+		// The tables go into the daemon's firewall table registry
+		// (firewall.RegisterTables, firewall.ApplyAll). A process of its own
+		// would program the kernel from a registry of its own, which the daemon
+		// neither reconciles nor flushes, and it would replace the operator's
+		// table with one that holds the sets alone.
+		RunsInProcessOnly: true,
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: firewall-irr: registration failed: " + err.Error())

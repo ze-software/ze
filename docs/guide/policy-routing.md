@@ -369,6 +369,8 @@ neither policy routing nor the firewall.
 The policy-routes plugin depends on the firewall plugin. Both must be
 available for policy routing to function. The kernel firewall backend is
 loaded by the firewall plugin; policy routing registers its tables with
-the shared firewall table registry.
+the shared firewall table registry. The daemon holds that registry, so
+policy-routes runs inside the daemon only: a commit refuses
+`process separate;` for it.
 
 Auto-managed routes use protocol `ze-policy-route` (RTPROT 252).
