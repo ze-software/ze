@@ -1,6 +1,6 @@
 module github.com/ze-software/ze
 
-go 1.27.4
+go 1.27.5
 
 // The patch-qualified Go directive is the standard-library security floor.
 // Every workflow reads this file through actions/setup-go, and Go's toolchain
@@ -60,9 +60,9 @@ require (
 	github.com/vishvananda/netns v0.0.5
 	github.com/yuin/goldmark v1.8.7
 	go.fd.io/govpp v0.13.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
