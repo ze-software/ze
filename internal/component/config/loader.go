@@ -44,9 +44,10 @@ type LoadConfigResult struct {
 	// publishes a recovered rollback re-stamped with this binary's release, so
 	// only this field still says which release saved the rollback.
 	StampRelease string
-	// ExcludedBlocks records each service or definition block LoadConfigForStart
-	// dropped from the in-memory Tree because its configuration failed
-	// validation. Always nil for LoadConfig and ReadConfig.
+	// ExcludedBlocks records each block LoadConfigForStart found refused by
+	// validation: a service or definition block it dropped from the in-memory
+	// Tree, or a closed block it kept there (ExcludedBlock.KeptEffect). Always
+	// nil for LoadConfig and ReadConfig.
 	ExcludedBlocks []ExcludedBlock
 	// ExcludedDataPlane records every data-plane-mismatched feature
 	// LoadConfigForStart left off in memory so the daemon starts on its active
@@ -79,9 +80,11 @@ func LoadReloadConfig(input, configPath string, cliPlugins []string, running map
 // LoadConfigForStart parses and validates config for daemon startup. Unlike
 // LoadConfig, a validation failure scoped to a service or definition block drops
 // only that block from the returned in-memory tree and records it in
-// LoadConfigResult.ExcludedBlocks, and a data-plane-mismatched feature is left
-// off in memory and recorded in LoadConfigResult.ExcludedDataPlane, so the
-// daemon starts its remaining services and reports the excluded ones. Unscoped
+// LoadConfigResult.ExcludedBlocks. One scoped to a closed block
+// (RegisterClosedBlock) is recorded there too, and the block stays in the tree. A
+// data-plane-mismatched feature is left off in memory and recorded in
+// LoadConfigResult.ExcludedDataPlane. The daemon therefore starts its remaining
+// services and reports the refused blocks. Unscoped
 // validation failures and hard data-plane refusals (unreadable or retired
 // selectors, fib dummy conflicts, empty-backend host verdicts) still refuse
 // the load with the same error LoadConfig returns.
@@ -133,8 +136,8 @@ func LoadRunningConfig(running map[string]any, configPath string, cliPlugins []s
 // publish is called with the validated tree at the point where refusal by the
 // validators is no longer possible; nil publishes nothing, which is
 // ReadConfig's whole difference. When startMode is true, failures scoped to a
-// registered service block drop that block from the in-memory tree instead of
-// refusing the whole load.
+// registered block drop that block from the in-memory tree, or keep it there when
+// it is a closed block, instead of refusing the whole load.
 func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tree), startMode bool, hash passwordHasher) (*LoadConfigResult, error) {
 	// Keep the schema used to parse the tree for later transformations.
 	tree, schema, err := parseTreeWithYANG(input, nil)
@@ -156,7 +159,8 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 	//
 	// When startMode is true (LoadConfigForStart), failures scoped to a
 	// service or definition block drop only that block from the in-memory tree and
-	// record it in ExcludedBlocks; unscoped failures still refuse identically.
+	// record it in ExcludedBlocks. A closed block is recorded and stays in the
+	// tree. Unscoped failures still refuse identically.
 	var excluded []ExcludedBlock
 	if startMode {
 		excluded, err = excludeInvalidServiceBlocks(tree)

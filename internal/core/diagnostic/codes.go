@@ -59,6 +59,7 @@ const (
 	CodeDoctorCLIHistoryWrite          = "doctor-cli-history-write"
 	CodeDoctorTLSMissing               = "doctor-tls-missing"
 	CodeDoctorTLSReference             = "doctor-tls-reference"
+	CodeConfigAuthzProfile             = "config-authz-profile"
 	CodeConfigBGPPeer                  = "config-bgp-peer"
 	CodeConfigBGPResolve               = "config-bgp-resolve"
 	CodeConfigGNMIInvalid              = "config-gnmi-invalid"
@@ -171,14 +172,15 @@ var builtinCodes = append([]CodeMeta{
 		Examples:    []string{exampleConfigValidate, "ze show diagnostic config-lg-invalid"},
 	},
 	{
+		Code:        CodeConfigAuthzProfile,
+		Title:       "Authorization profile entry that cannot decide",
+		Description: "An entry of an authorization profile cannot decide about a command as it is written. The finding names the profile, the run or edit section, the entry and the command that corrects it. Such an entry would not do what its author meant, so a commit and a reload refuse the profile.",
+		Examples:    []string{exampleConfigValidate, "ze show diagnostic config-authz-profile"},
+	},
+	{
 		Code:        CodeConfigBGPResolve,
 		Title:       "BGP config resolution failure",
 		Description: "Template or BGP tree resolution failed during config validation.",
-	},
-	{
-		Code:        "config-bgp-authz",
-		Title:       "BGP authz profile reference failure",
-		Description: "An authorization profile referenced in BGP config does not exist.",
 	},
 	{
 		Code:        CodeConfigBGPPeer,

@@ -130,7 +130,7 @@ func sessionFixRefusal(refusal *configyang.ValidationError) *configyang.Validati
 const findingDetailIndent = "    "
 
 // repairFixPeerReference is the repair ID of every finding whose fix is a
-// corrected peer setting or cross-reference (an authz profile name included).
+// corrected peer setting or cross-reference.
 const repairFixPeerReference = "fix-peer-reference"
 
 // writeFindingDetail writes, after the message already in b, why the finding
@@ -781,12 +781,6 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		}
 
 		addSemanticWarnings(result, bgpTree)
-
-		if authzErr := infra.ValidateAuthzConfig(tree); authzErr != nil {
-			result.addErrorWithRepair("config-bgp-authz", authzErr.Error(),
-				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct the authz profile reference"}, diagnostic.SafetyRequiresHumanReview)
-			return result
-		}
 
 		// The peer walk explains both external RFC8212 rejection and ordinary
 		// internal learned-export rejection. The graph, not a plugin name,

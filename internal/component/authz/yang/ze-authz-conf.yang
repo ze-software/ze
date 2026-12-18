@@ -162,24 +162,24 @@ module ze-authz-conf {
                             type string;
                             description "Command path prefix, or a regular expression when regex is true. A prefix
                                 comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
-                                'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. An entry with no
-                                match cannot be compared with a command: a deny entry then denies every command that
-                                reaches it, and an allow entry grants nothing. A prefix that names no command Ze knows,
-                                or leaves out a selector that stands between the words of one, is logged as a warning
-                                and kept, because a plugin can register its commands later. The line holds a mandatory
-                                selector in its place, so 'request peer 192.0.2.9 pause' matches and
-                                'request peer pause' does not.";
+                                'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
+                                an entry with no match at commit and at reload. When it starts on one, a deny entry
+                                denies every command that reaches it, and an allow entry grants nothing. A prefix that
+                                names no command Ze knows, or leaves out a selector that stands between the words of
+                                one, is logged as a warning and kept, because a plugin can register its commands
+                                later. The line holds a mandatory selector in its place, so 'request peer 192.0.2.9
+                                pause' matches and 'request peer pause' does not.";
                             ze:help "Command path prefix or regex pattern";
                         }
 
                         leaf regex {
                             type boolean;
-                            description "If true, match is a regular expression. A pattern that does not compile cannot
-                                be compared with a command: a deny entry then denies every command that reaches it,
-                                and an allow entry grants nothing. The pattern is not anchored, so it matches anywhere
-                                inside the command text. Write ^ and $ where the whole command has to match. A regex
-                                entry ignores case, as a prefix entry does. A group such as (?-i:Edge-A) compares its
-                                own letters exactly.";
+                            description "If true, match is a regular expression. Ze refuses a pattern that does not
+                                compile at commit and at reload. When it starts on one, a deny entry denies every
+                                command that reaches it, and an allow entry grants nothing. The pattern is not
+                                anchored, so it matches anywhere inside the command text. Write ^ and $ where the
+                                whole command has to match. A regex entry ignores case, as a prefix entry does. A
+                                group such as (?-i:Edge-A) compares its own letters exactly.";
                             ze:help "If true, match is a regular expression";
                         }
                     }
@@ -233,24 +233,24 @@ module ze-authz-conf {
                             type string;
                             description "Command path prefix, or a regular expression when regex is true. A prefix
                                 comparison ignores case and stops at a word boundary. 'show bgp' therefore matches
-                                'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. An entry with no
-                                match cannot be compared with a command: a deny entry then denies every command that
-                                reaches it, and an allow entry grants nothing. A prefix that names no command Ze knows,
-                                or leaves out a selector that stands between the words of one, is logged as a warning
-                                and kept, because a plugin can register its commands later. The line holds a mandatory
-                                selector in its place, so 'request peer 192.0.2.9 pause' matches and
-                                'request peer pause' does not.";
+                                'show bgp' and 'show bgp summary', and it does not match 'show bgpx'. Ze refuses
+                                an entry with no match at commit and at reload. When it starts on one, a deny entry
+                                denies every command that reaches it, and an allow entry grants nothing. A prefix that
+                                names no command Ze knows, or leaves out a selector that stands between the words of
+                                one, is logged as a warning and kept, because a plugin can register its commands
+                                later. The line holds a mandatory selector in its place, so 'request peer 192.0.2.9
+                                pause' matches and 'request peer pause' does not.";
                             ze:help "Command path prefix or regex pattern";
                         }
 
                         leaf regex {
                             type boolean;
-                            description "If true, match is a regular expression. A pattern that does not compile cannot
-                                be compared with a command: a deny entry then denies every command that reaches it,
-                                and an allow entry grants nothing. The pattern is not anchored, so it matches anywhere
-                                inside the command text. Write ^ and $ where the whole command has to match. A regex
-                                entry ignores case, as a prefix entry does. A group such as (?-i:Edge-A) compares its
-                                own letters exactly.";
+                            description "If true, match is a regular expression. Ze refuses a pattern that does not
+                                compile at commit and at reload. When it starts on one, a deny entry denies every
+                                command that reaches it, and an allow entry grants nothing. The pattern is not
+                                anchored, so it matches anywhere inside the command text. Write ^ and $ where the
+                                whole command has to match. A regex entry ignores case, as a prefix entry does. A
+                                group such as (?-i:Edge-A) compares its own letters exactly.";
                             ze:help "If true, match is a regular expression";
                         }
                     }

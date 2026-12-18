@@ -222,7 +222,17 @@ func configBlockDisplay(path string) string {
 // Both reports must direct the operator to the definition's repair. When a
 // block also carries independent sibling failures, keep both the left-out
 // definition explanation and every sibling cause.
+//
+// A block the start kept is in force, so its report says what it does instead
+// (zeconfig.RegisterClosedBlock).
 func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) serviceNotStarted {
+	if block.KeptEffect != "" {
+		return serviceNotStarted{
+			service: block.Service,
+			effect:  block.KeptEffect + keepsRunning,
+			problem: keptBlockRefusal(block, configPath),
+		}
+	}
 	if block.Definition {
 		return serviceNotStarted{
 			service: block.Service,
@@ -242,6 +252,17 @@ func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) servic
 		}
 	}
 	return notStarted(block.Service, serviceBlockRefusal(block, path, configPath))
+}
+
+// keptBlockRefusal answers the operator error of a block the start kept although
+// validation refuses it. The fix ends in a commit and names no restart: the block
+// is in force, so nothing has to be started.
+func keptBlockRefusal(block zeconfig.ExcludedBlock, configPath string) *opererr.Error {
+	if refusal, ok := errors.AsType[*opererr.Error](block.Cause); ok {
+		return opererr.New(refusal.Problem(), refusal.Why(), refusal.Fix()+", then commit")
+	}
+	return opererr.New("The "+block.Service+" cannot be used as written.", block.Cause.Error(),
+		"Correct `"+configBlockDisplay(block.Path)+"` as `ze config validate "+configPath+"` reports, then commit.")
 }
 
 func splitExclusionCauses(cause error) []error {

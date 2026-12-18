@@ -1,0 +1,71 @@
+# Test: a profile entry no command can be compared with is refused
+#
+# Question: does `ze config validate` refuse an authorization entry that has no
+# match, or a pattern that does not compile, in a configuration with no bgp block?
+#
+# VALIDATES: the authorization-profile tree validator (config/infra/register.go)
+#            runs in `ze config validate`, names the profile, the section, the
+#            entry and the correction, and accepts the corrected profile.
+# PREVENTS: a deny entry that cannot be read being called valid, because the
+#           check ran only in a configuration that has a bgp block.
+
+stdin=pattern:refused=config-authz-profile:terminator=EOF_PATTERN
+system {
+	authorization {
+		profile noc {
+			edit {
+				default-action allow
+				entry 10 {
+					action deny
+					match "^request (peer"
+					regex true
+				}
+			}
+		}
+	}
+}
+EOF_PATTERN
+
+stdin=nomatch:refused=config-authz-profile:terminator=EOF_NOMATCH
+system {
+	authorization {
+		profile noc {
+			run {
+				default-action allow
+				entry 20 {
+					action deny
+				}
+			}
+		}
+	}
+}
+EOF_NOMATCH
+
+stdin=correct:terminator=EOF_CORRECT
+system {
+	authorization {
+		profile noc {
+			edit {
+				default-action allow
+				entry 10 {
+					action deny
+					match "^request peer .+ disable( |$)"
+					regex true
+				}
+			}
+		}
+	}
+}
+EOF_CORRECT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=pattern
+expect=exit:code=1
+expect=stdout:contains=authorization profile "noc", edit entry 10
+expect=stdout:contains=is not a regular expression Ze can read
+expect=stdout:contains=set system authorization profile noc edit entry 10 match
+cmd=foreground:seq=2:exec=ze config validate -:stdin=nomatch
+expect=exit:code=1
+expect=stdout:contains=authorization profile "noc", run entry 20 has no match
+cmd=foreground:seq=3:exec=ze config validate -:stdin=correct
+expect=exit:code=0
+expect=stdout:contains=configuration valid

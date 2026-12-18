@@ -5,7 +5,9 @@
 package infra
 
 import (
+	"errors"
 	"fmt"
+	"regexp/syntax"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,7 +18,11 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // infraLogger is the daemon-startup config-extraction logger (lazy init).
@@ -118,14 +124,59 @@ func leafListValues(raw any) []string {
 	return nil
 }
 
-// ValidateAuthzConfig validates authorization config in the parsed tree.
-// Checks: profile entry regex syntax (hard error), and that no profile,
-// login-service set, user, tacacs-profile, or radius entry names a reserved
-// identifier. A login-service name no set defines is refused by the YANG leafref
-// on each referring leaf, and a profile name that is neither defined nor
-// built-in by the authz-profile ze:reference source of each referring leaf
-// (Validator.ValidateReferences), each naming the entries it accepts. Exported
-// so ze config validate can also call it.
+// validateAuthorizationProfile refuses a profile that holds an entry no command
+// can be compared with, because it has no match or its pattern does not compile.
+// register.go gives it to config, so validation, a commit and a reload refuse the
+// profile, and a start keeps it and reports it. A pushed configuration is refused
+// too, unless an external plugin is declared: the start then judges it
+// (judgeConfigBeforeBoot, cmd/ze/pushed_config.go).
+func validateAuthorizationProfile(profile *config.Tree, name string) error {
+	for _, section := range []string{"run", "edit"} {
+		container := profile.GetContainer(section)
+		if container == nil {
+			continue
+		}
+		entries := extractAuthzSection(container).Entries
+		for i := range entries {
+			if err := entries[i].Validate(); err != nil {
+				return &config.CodedError{
+					Code: diagnostic.CodeConfigAuthzProfile,
+					Err:  uncomparableEntry(name, section, &entries[i], err),
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// uncomparableEntry answers the operator error of an entry authz.Entry.Validate
+// refused with cause.
+func uncomparableEntry(profile, section string, entry *authz.Entry, cause error) error {
+	var tb textbuf.Buffer
+	tb.Str("authorization profile \"").Str(profile).Str("\", ").Str(section).Str(" entry ").Uint32(entry.Number)
+	value := "\"<a regular expression>\""
+	if entry.Match == "" {
+		tb.Str(" has no match")
+		value = "\"<command>\""
+	} else {
+		tb.Str(": \"").Str(entry.Match).Str("\" is not a regular expression Ze can read")
+		if fault, ok := errors.AsType[*syntax.Error](cause); ok {
+			tb.Str(" (").Str(fault.Code.String()).Byte(')')
+		}
+	}
+	problem := tb.String()
+	fix := tb.Reset().Str("set system authorization profile ").Str(configtext.QuoteToken(profile)).Byte(' ').Str(section).
+		Str(" entry ").Uint32(entry.Number).Str(" match ").Str(value).String()
+	return opererr.New(problem, "no command can be compared with it, so the entry cannot decide anything; Ze names one such entry at a time", fix)
+}
+
+// ValidateAuthzConfig checks that no profile, login-service set, user,
+// tacacs-profile, or radius entry names a reserved identifier. register.go gives
+// it to config as a tree validator. A login-service name no set defines is
+// refused by the YANG leafref on each referring leaf, and a profile name that is
+// neither defined nor built-in by the authz-profile ze:reference source of each
+// referring leaf (Validator.ValidateReferences), each naming the entries it
+// accepts. The entries of a profile are validateAuthorizationProfile's.
 func ValidateAuthzConfig(tree *config.Tree) error {
 	sys := tree.GetContainer("system")
 	if sys == nil {
@@ -133,8 +184,7 @@ func ValidateAuthzConfig(tree *config.Tree) error {
 	}
 
 	if authzContainer := sys.GetContainer("authorization"); authzContainer != nil {
-		// Validate each profile's entries (regex syntax, empty match).
-		for name, profileTree := range authzContainer.GetList("profile") {
+		for name := range authzContainer.GetList("profile") {
 			// Fail closed: reserved names live outside the config namespace (the
 			// break-glass recovery profile and the trusted internal identity). They are
 			// un-typeable by construction, so this only fires on a hand-crafted tree,
@@ -142,16 +192,6 @@ func ValidateAuthzConfig(tree *config.Tree) error {
 			// collides with a reserved allow-all name (spec R-8).
 			if aaa.IsReservedName(name) {
 				return fmt.Errorf("authorization profile %q uses a reserved name", name)
-			}
-			p := authz.Profile{Name: name}
-			if runContainer := profileTree.GetContainer("run"); runContainer != nil {
-				p.Run = extractAuthzSection(runContainer)
-			}
-			if editContainer := profileTree.GetContainer("edit"); editContainer != nil {
-				p.Edit = extractAuthzSection(editContainer)
-			}
-			if err := p.Validate(); err != nil {
-				return fmt.Errorf("authorization profile: %w", err)
 			}
 		}
 
@@ -296,8 +336,9 @@ func extractAuthzConfig(tree *config.Tree) (*authz.Store, error) {
 			p.Edit = extractAuthzSection(editContainer)
 		}
 
-		// Nothing on the way here refuses an entry with no match or with a pattern
-		// that does not compile. The store keeps it, and it refuses by its action.
+		// validateAuthorizationProfile refuses an entry nothing can be compared
+		// with everywhere but at start, where the profile is kept and the entry
+		// refuses by its action.
 		store.AddProfile(p)
 	}
 

@@ -1598,6 +1598,22 @@ remaining tree again. The reference source can ask `ReferenceContext.LeftOut`
 for a definition's original refusal by data path. When a service names that
 definition, its `ExcludedBlock.LeftOut` points to the definition and its fix.
 This distinguishes a bad definition from a name the operator never defined.
+
+`RegisterClosedBlock` identifies a block whose reader refuses whatever it
+cannot decide, so dropping it would permit more than keeping it. Startup leaves
+such a block in the tree, does not judge it again, and records an
+`ExcludedBlock` whose `KeptEffect` is the clause the registration gave: what the
+block does until it is corrected. The key of a closed list entry is the
+operator's text and is read as data, never as a path, so an entry named `a][b`
+is kept too. Each authorization profile is a closed block. One that holds an
+entry no command can be compared with, such as a pattern that does not compile,
+is refused by validation, commit and reload. A start keeps it, its broken deny
+entry denies every command that reaches it, and the log and `ze doctor` report
+the profile under `doctor-service-not-started`.
+<!-- source: internal/component/config/service_blocks.go -- RegisterClosedBlock, matchTreeFailure, keptBlocks -->
+<!-- source: internal/component/config/infra/register.go -- init -->
+<!-- source: cmd/ze/hub/service_not_started.go -- excludedBlockReport, keptBlockRefusal -->
+
 For a service's own validation failure, startup preserves the public problem,
 reason and fix from the validator so `ze doctor` can show them. For a sensitive
 leaf, startup keeps only the message that passed through redaction.

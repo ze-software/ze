@@ -37,7 +37,8 @@ func RegisterTreeValidator(name string, validate func(*Tree) error) error {
 // specific service config block path (e.g. "environment/looking-glass/next-hop-range"
 // or "l2tp"). Any leading "/" on blockPath is stripped. Strict callers
 // (LoadConfig, ReadConfig, validate, commit, reload) refuse on failure;
-// LoadConfigForStart drops blockPath from the in-memory tree instead.
+// LoadConfigForStart drops blockPath from the in-memory tree instead, or keeps it
+// there when it is a closed block (RegisterClosedBlock).
 // Callers MUST register during init. Safe for concurrent use.
 func RegisterScopedTreeValidator(name, blockPath string, validate func(*Tree) error) error {
 	normalized := strings.TrimLeft(blockPath, PathSep)
@@ -62,7 +63,8 @@ func registerTreeValidator(name, blockPath string, validate func(*Tree) error) e
 // RegisterEntryTreeValidator checks each entry beneath a list path ending
 // in "[*]". Callers MUST register during init. The callback receives the
 // entry and its key, MUST be safe for concurrent use and MUST NOT edit it.
-// Startup can exclude each failed entry separately, including an empty one.
+// Startup can exclude each failed entry separately, including an empty one, and
+// keeps a failed entry of a closed block (RegisterClosedBlock).
 func RegisterEntryTreeValidator(name, blockPath string, validate func(*Tree, string) error) error {
 	if validate == nil {
 		return fmt.Errorf("tree validator %q has no validation function", name)

@@ -1,0 +1,41 @@
+# Test: an SSH editor commit refuses an authorization entry it cannot compare
+# VALIDATES: `commit now` in an SSH session runs the authorization-profile tree
+# validator (config/infra/register.go), shows the entry in the viewport and
+# applies nothing, and the corrected entry commits.
+# PREVENTS: a deny entry whose pattern does not compile committed with no word
+# said, which then denied nothing.
+
+tmpfs=test.conf:terminator=EOF_CONF
+system { authorization { profile noc { edit { default-action allow; } } } }
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+session=alice:user=alice,origin=ssh
+
+input=type:text=set system authorization profile noc edit entry 10 action deny
+input=enter
+expect=error:none
+input=type:text=set system authorization profile noc edit entry 10 regex true
+input=enter
+expect=error:none
+input=type:text=set system authorization profile noc edit entry 10 match "^request (peer"
+input=enter
+expect=error:none
+expect=dirty:true
+
+input=type:text=commit now
+input=enter
+expect=status:contains=commit blocked:
+expect=viewport:contains=is not a regular expression Ze can read
+expect=dirty:true
+
+input=type:text=set system authorization profile noc edit entry 10 match "^request peer"
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=status:contains=committed
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=^request peer

@@ -626,9 +626,9 @@ system {
 	tree, err := config.ParseTreeWithYANG(input, nil)
 	require.NoError(t, err)
 
-	err = infra.ValidateAuthzConfig(tree)
-	require.Error(t, err, "invalid regex should produce config error")
-	assert.Contains(t, err.Error(), "invalid regex")
+	_, err = config.ValidateCustomSections(tree)
+	require.ErrorIs(t, err, config.ErrCustomValidation, "invalid regex should produce config error")
+	assert.Contains(t, err.Error(), `authorization profile "broken", run entry 10: "[invalid" is not a regular expression Ze can read`)
 }
 
 // TestValidateAuthzConfigRejectsUndefinedTacacsProfile verifies that a

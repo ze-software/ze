@@ -50,7 +50,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Ze left out a service or a named definition at startup",
 		Description: "Ze could not use a definition or start a service. A listener can fail to start if its address is invalid. " +
 			"A service can also name a definition that Ze left out. In that case, both findings give the same fix. " +
-			"A reload with the same error is refused. Apply the fix, then restart ze.",
+			"Ze can also keep a block that it cannot use as written. The finding then says what the block does. " +
+			"A reload with the same error is refused. Apply the fix, then restart ze, or commit where the fix says so.",
 		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
 	},
 	{

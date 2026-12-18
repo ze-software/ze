@@ -593,6 +593,10 @@ func prepareExcludedArchiveSnapshot(tree *zeconfig.Tree, rawSource []byte, exclu
 			return nil, fmt.Errorf("parse metadata: %w", parseErr)
 		}
 		for _, eb := range excludedBlocks {
+			// A block the start kept is still in tree, and so is its metadata.
+			if eb.KeptEffect != "" {
+				continue
+			}
 			pruneMetaPath(parsedMeta, eb.Path)
 		}
 		meta = parsedMeta

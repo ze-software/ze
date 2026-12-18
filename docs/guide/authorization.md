@@ -137,9 +137,16 @@ Examples:
 An entry whose regular expression does not compile, or whose `match` is empty,
 cannot be compared with a command. A `deny` entry then denies every command that
 reaches it, and an `allow` entry grants nothing. The entries before it keep
-deciding. `ze config validate` refuses such an entry in a configuration that has
-a `bgp` block; a commit accepts it.
+deciding. You meet this only when Ze starts on such a configuration: it starts,
+and the log and `ze doctor` name the entry and the command that corrects it.
+`ze config validate`, a commit and a reload refuse the configuration.
+
+When the broken `deny` entry is in the `edit` section of your own profile, it can
+also refuse the correction, because `config set` and `config commit` reach it.
+Log in with [the recovery account](operator-access-rbac.md#the-recovery-account)
+and type the correction there, or correct the configuration file and reload Ze.
 <!-- source: internal/component/authz/authz.go -- Entry.matches -->
+<!-- source: internal/component/config/infra/register.go -- init -->
 
 **Use prefix matching when you can.** It is simpler, faster, and covers
 most real-world policies. Use regex only when you need to restrict which
@@ -272,8 +279,9 @@ one of these permission strings, such as a misspelled `confg set`. The check
 covers the words of the command and a selector between them, so `request peer
 192.0.2.9 pause` is known, and `request peer pause`, which leaves out the
 selector, is reported. It does not judge the words after the command, so an
-entry `show rib bgp` logs nothing although no line begins with it. An entry `config`, `config commit` or `config commit client-edge.conf`
-is known and logs nothing.
+entry `show rib bgp` logs nothing although no line begins with it. An entry
+`config`, `config commit` or `config commit client-edge.conf` is known and logs
+nothing.
 <!-- source: internal/component/config/infra/authz.go -- unknownMatchEntries, matchesConfigPermission -->
 <!-- source: internal/component/config/infra/authz_match.go -- commandForms, entryReaches -->
 
@@ -753,8 +761,8 @@ only to local explicit-grant evaluation.
 `ze config validate` checks that:
 
 - Every profile has a non-empty name
-- Every entry has a non-empty `match` string and every regex entry compiles, when
-  the configuration has a `bgp` block
+- Every entry has a non-empty `match` string
+- Regex entries compile without errors
 - Every profile a user's `profile`, a `tacacs-profile`'s `profile` or the
   RADIUS `default-profile` names is defined under `system authorization` or
   built in (`admin`, `read-only`)
@@ -764,12 +772,18 @@ $ ze config validate myconfig.conf
 configuration valid
 ```
 
-An invalid regex pattern causes a validation error:
+A commit and a reload run the same checks. An invalid regex pattern is refused
+with the entry, the reason and the correction:
 
 ```
-$ ze config validate bad.conf
-profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: missing closing ]: `[broken`
+authorization profile "test", run entry 10: "[broken" is not a regular expression Ze can read (missing closing ])
+no command can be compared with it, so the entry cannot decide anything; Ze names one such entry at a time
+fix: set system authorization profile test run entry 10 match "<a regular expression>"
 ```
+
+`show config validation <file> | json` reports it under the code
+`config-authz-profile`, with the reason in `help` and the correction in `fix`.
+<!-- source: internal/component/config/infra/authz.go -- validateAuthorizationProfile, uncomparableEntry -->
 
 ## Things that do NOT work
 

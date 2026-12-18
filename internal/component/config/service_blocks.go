@@ -18,9 +18,14 @@ import (
 
 const serviceBlockWildcardSuffix = "[*]"
 
-// ExcludedBlock records one block LoadConfigForStart dropped from memory.
+// ExcludedBlock records one block LoadConfigForStart dropped from memory, or
+// one it kept there although validation refuses it (KeptEffect).
 // A service that names an excluded definition retains the original refusal.
 type ExcludedBlock struct {
+	// KeptEffect says what a block that stays in the tree does until it is
+	// corrected (RegisterClosedBlock). It is empty for a block the tree lost.
+	KeptEffect string
+
 	Path       string         // concrete block path, or the shared container for a set of children
 	Service    string         // human name, including the key for a list entry
 	Cause      error          // the validation refusal that excluded the block
@@ -37,6 +42,7 @@ type serviceBlock struct {
 	service       string
 	definition    bool
 	children      []string
+	keptEffect    string // not empty for a block that stays in the tree
 }
 
 var serviceBlocks struct {
@@ -54,7 +60,22 @@ var serviceBlocks struct {
 // service is the human-readable service name reported in ExcludedBlock.Service.
 // Safe for concurrent use.
 func RegisterServiceBlock(path, service string) error {
-	return registerBlock(path, service, false, nil)
+	return registerBlock(serviceBlock{path: path, service: service})
+}
+
+// RegisterClosedBlock registers a block whose reader refuses whatever it cannot
+// decide, so that dropping the block would permit more than keeping it. When
+// validation fails beneath it, LoadConfigForStart leaves the block in the tree
+// and records an ExcludedBlock whose KeptEffect is effect: one clause that says
+// what the block does until it is corrected. Every other loader refuses the
+// configuration. path is a fixed subtree or a list entry, as for
+// RegisterServiceBlock. Callers MUST register during init.
+// Safe for concurrent use.
+func RegisterClosedBlock(path, service, effect string) error {
+	if strings.TrimSpace(effect) == "" {
+		return fmt.Errorf("closed block %q registration requires the effect of keeping it", path)
+	}
+	return registerBlock(serviceBlock{path: path, service: service, keptEffect: effect})
 }
 
 // RegisterServiceChildren declares one service under a shared container.
@@ -77,7 +98,7 @@ func RegisterServiceChildren(path, service string, children ...string) error {
 			return fmt.Errorf("service block %q repeats child %q", path, name)
 		}
 	}
-	return registerBlock(path, service, false, slices.Clone(children))
+	return registerBlock(serviceBlock{path: path, service: service, children: slices.Clone(children)})
 }
 
 func blockChildName(name string) bool {
@@ -91,7 +112,7 @@ func blockChildName(name string) bool {
 // Callers MUST register during init with a list path ending in "[*]".
 // Safe for concurrent use.
 func RegisterDefinitionBlock(path, service string) error {
-	return registerBlock(path, service, true, nil)
+	return registerBlock(serviceBlock{path: path, service: service, definition: true})
 }
 
 func entryBlockPrefix(path string, allowNested bool) (string, error) {
@@ -135,28 +156,29 @@ func entryBlockList(tree *Tree, prefix string) (*Tree, string) {
 	return tree.GetContainerPath(parent), name
 }
 
-func registerBlock(path, service string, definition bool, children []string) error {
-	normalized := strings.TrimLeft(path, PathSep)
+// registerBlock stores block, whose caller sets the path as registered, the
+// service and the kind of block it is. The path facts are worked out here.
+func registerBlock(block serviceBlock) error {
+	normalized := strings.TrimLeft(block.path, PathSep)
 	if normalized == "" {
 		return errors.New("service block registration requires a non-empty path")
 	}
-	if strings.TrimSpace(service) == "" {
+	if strings.TrimSpace(block.service) == "" {
 		return fmt.Errorf("service block %q registration requires a non-empty service name", normalized)
 	}
 
-	wildcard := strings.HasSuffix(normalized, serviceBlockWildcardSuffix)
-	prefix := normalized
-	var wildcardParts []string
+	block.path, block.prefix = normalized, normalized
+	block.wildcard = strings.HasSuffix(normalized, serviceBlockWildcardSuffix)
 	hasWildcardChars := strings.ContainsAny(normalized, "[]*")
-	if definition || wildcard || hasWildcardChars {
+	if block.definition || block.wildcard || hasWildcardChars {
 		var err error
-		prefix, err = entryBlockPrefix(normalized, !definition)
+		block.prefix, err = entryBlockPrefix(normalized, !block.definition)
 		if err != nil {
 			return err
 		}
-		if wildcard {
+		if block.wildcard {
 			parts := strings.Split(normalized, serviceBlockWildcardSuffix)
-			wildcardParts = parts[:len(parts)-1]
+			block.wildcardParts = parts[:len(parts)-1]
 		}
 	}
 
@@ -167,15 +189,7 @@ func registerBlock(path, service string, definition bool, children []string) err
 			return fmt.Errorf("service block %q is already registered", normalized)
 		}
 	}
-	serviceBlocks.entries = append(serviceBlocks.entries, serviceBlock{
-		path:          normalized,
-		prefix:        prefix,
-		wildcardParts: wildcardParts,
-		wildcard:      wildcard,
-		service:       service,
-		definition:    definition,
-		children:      children,
-	})
+	serviceBlocks.entries = append(serviceBlocks.entries, block)
 	return nil
 }
 
@@ -210,6 +224,9 @@ func ServiceBlockRemoves(errPath, targetPath string) bool {
 }
 
 func blockRemovesPath(block serviceBlock, targetPath string) bool {
+	if block.keptEffect != "" {
+		return false
+	}
 	if !strings.HasPrefix(targetPath, block.path) {
 		return false
 	}
@@ -473,6 +490,47 @@ func definitionBlock(prefix string) (serviceBlock, bool) {
 	return serviceBlock{}, false
 }
 
+// closedList answers the closed block registered for the entries of the list at
+// prefix.
+func closedList(prefix string) (serviceBlock, bool) {
+	serviceBlocks.RLock()
+	defer serviceBlocks.RUnlock()
+	for _, reg := range serviceBlocks.entries {
+		if reg.keptEffect == "" {
+			continue
+		}
+		if !reg.wildcard {
+			continue
+		}
+		if reg.prefix == prefix {
+			return reg, true
+		}
+	}
+	return serviceBlock{}, false
+}
+
+// matchTreeFailure answers the block a failure of a tree validator belongs to.
+// For an entry of a closed list, blockPath is the list, a bracket, the key and a
+// bracket. The key is the operator's and can hold brackets or slashes, so all
+// that stands between the two brackets is the key, never a path.
+func matchTreeFailure(blockPath string) (serviceBlock, bool) {
+	prefix, rest, entry := strings.Cut(blockPath, "[")
+	if !entry {
+		return matchServiceBlock(blockPath)
+	}
+	block, closed := closedList(prefix)
+	if !closed {
+		return matchServiceBlock(blockPath)
+	}
+	key, whole := strings.CutSuffix(rest, "]")
+	if !whole {
+		return matchServiceBlock(blockPath)
+	}
+	block.path = blockPath
+	block.service += " " + key
+	return block, true
+}
+
 // A refused definition key can contain path delimiters. Exclude those entries
 // by the concrete keys the tree validator saw before the schema walk builds
 // paths for their members. The next pass checks all remaining sections.
@@ -486,15 +544,47 @@ func validateStartSections(tree *Tree, failures []treeValidatorFailure, definiti
 	return validateCustomSectionsSchema(tree, definitions.lookup)
 }
 
+// keptBlocks holds the concrete path of each closed block this start recorded.
+// Such a block stays in the tree, so every later pass finds its failures again.
+type keptBlocks map[string]bool
+
+// holds reports whether block, matched for a failure, is already recorded.
+func (kept keptBlocks) holds(block serviceBlock, matched bool) bool {
+	if !matched {
+		return false
+	}
+	return kept[block.path]
+}
+
+// unreported answers the failures that belong to no block already recorded. An
+// external plugin's failure is never a block's, so it always stays.
+func (kept keptBlocks) unreported(tree []treeValidatorFailure, sections []SectionValidationError) ([]treeValidatorFailure, []SectionValidationError) {
+	if len(kept) == 0 {
+		return tree, sections
+	}
+	tree = slices.DeleteFunc(tree, func(failure treeValidatorFailure) bool {
+		return kept.holds(matchTreeFailure(failure.blockPath))
+	})
+	sections = slices.DeleteFunc(sections, func(failure SectionValidationError) bool {
+		if failure.Err.ExternalEndpoint != "" {
+			return false
+		}
+		return kept.holds(matchServiceBlock(failure.Err.Path))
+	})
+	return tree, sections
+}
+
 // excludeInvalidServiceBlocks validates tree for daemon startup. Every failure
 // scoped to a registered block (or a scoped original-tree validator)
 // removes only that concrete block from tree and records it in ExcludedBlock.
+// A closed block is recorded and stays in tree (RegisterClosedBlock).
 // Any unscoped failure, a block whose path cannot be removed, or a tree that
 // still fails after maxPrunePasses returns the original strict validation error.
 func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 	var excluded []ExcludedBlock
 	var originalErr error
 	definitions := make(excludedDefinitions)
+	kept := make(keptBlocks)
 
 	for pass := 0; pass <= maxPrunePasses; pass++ {
 		treeFailures := validateOriginalTreeAll(tree)
@@ -502,6 +592,7 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 		if err != nil {
 			return nil, err
 		}
+		treeFailures, sectionFailures = kept.unreported(treeFailures, sectionFailures)
 		if len(treeFailures) == 0 {
 			if len(sectionFailures) == 0 {
 				return excluded, nil
@@ -530,6 +621,12 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 			}
 			if def, ok := soleLeftOutDefinition(entry.causes); ok {
 				block.LeftOut = def
+			}
+			if entry.keptEffect != "" {
+				block.KeptEffect = entry.keptEffect
+				kept[entry.path] = true
+				excluded = append(excluded, block)
+				continue
 			}
 			if !entry.remove(tree, &block, definitions) {
 				return nil, originalErr
@@ -564,14 +661,17 @@ func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []
 		if f.blockPath == "" {
 			return nil, false
 		}
-		block, matched := matchServiceBlock(f.blockPath)
+		block, matched := matchTreeFailure(f.blockPath)
 		if !matched {
 			block.service = f.name
 		}
 		// An ordinary scoped validator names the exact subtree to remove.
-		// Named children instead share a single exclusion and report.
+		// Named children instead share a single exclusion and report, and a
+		// closed block is recorded under its own path, because nothing is removed.
 		if len(block.children) == 0 {
-			block.path = f.blockPath
+			if block.keptEffect == "" {
+				block.path = f.blockPath
+			}
 		}
 		add(block, f.err)
 	}
@@ -632,8 +732,8 @@ func exclusionCause(path string, ve SectionValidationError) error {
 // The shortest matching prefix subsumes all deeper failures, including a
 // failing keyed parent such as bgp/group[g] subsuming bgp/group[g]/peer[p].
 // Bracket depth is tracked so slashes inside CIDR keys are never mistaken for
-// path boundaries. A definition is one entry, so no part of its key can
-// identify a second block.
+// path boundaries. A definition is one entry, and so is an entry of a closed
+// list, so no part of its key can identify a second block.
 func excludedAncestor(path string, pending map[string]*pendingExclusion) *pendingExclusion {
 	depth := 0
 	for i := range len(path) {
@@ -648,6 +748,9 @@ func excludedAncestor(path string, pending map[string]*pendingExclusion) *pendin
 					}
 				}
 				if _, ok := definitionBlock(path[:i]); ok {
+					return nil
+				}
+				if _, ok := closedList(path[:i]); ok {
 					return nil
 				}
 			}
