@@ -66,8 +66,10 @@ func (b *countingFIBBus) Subscribe(_, _ string, _ func(any)) func() {
 // 1 abort, and opens/closes its backend cleanly across normal startup and
 // Stage 2 configure redelivery.
 //
-// VALIDATES: AC-1, AC-2 -- Stage 1 abort (internal bridged and external pipe)
-// returns 1 without calling newFIBBackend or backend.close and leaks zero
+// VALIDATES: AC-1, AC-2 -- a Stage 1 abort over the internal bridge, and an
+// external pipe, which the engine refuses before Stage 1
+// (TestFIBKernelEngineRefusesASeparateProcess), each return 1 without calling
+// newFIBBackend or backend.close and leak zero
 // goroutines; normal startup opens the backend once in OnStarted, survives
 // post-Stage-5 configure redelivery without reopening, serves show fib kernel,
 // and closes the backend and unsubscribes all EventBus handlers on shutdown.

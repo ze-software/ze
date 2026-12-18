@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
@@ -253,7 +252,12 @@ func init() {
 		InProcessConfigVerifier:  verifyFIBConfig,
 		Sends:                    fibKernelSends(),
 		RunEngine:                runFIBKernelPlugin,
-		Commands:                 commandDecls(),
+		// A next hop that names an interface is resolved through the backend
+		// the interface plugin loads in the daemon (iface.GetBackend), and a
+		// label source learns that its entry is installed through a Go callback
+		// (mplsfib.EntryBatch.Acknowledge). A forked process holds neither.
+		RunsInProcessOnly: true,
+		Commands:          commandDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -263,13 +267,6 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			setEventBus(eb)
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-kernel: registration failed: " + err.Error())
@@ -296,11 +293,26 @@ func verifyFIBConfig(sections []sdk.ConfigSection) error {
 // kernel netlink handle.
 var newFIBBackend = newBackend
 
+// runFIBKernelPlugin is the engine-mode entry point.
+//
+// The plugin MUST run in the daemon, for the two reasons the registration
+// gives. Config validation, the process start and `ze plugin fib-kernel` all
+// refuse a separate process from RunsInProcessOnly, so this guard answers only
+// a caller that runs the engine over a plain connection itself. It refuses
+// before Stage 1, so such a process opens no route backend.
 func runFIBKernelPlugin(conn net.Conn) int {
 	logger().Debug("fib-kernel plugin starting (RPC)")
 
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
+
+	if !p.IsInternal() {
+		logger().Error("plugin 'fib-kernel' cannot run as a process of its own, so it programs no route",
+			"code", diagnostic.CodeDoctorPluginExternalUnsupported,
+			"reason", "it uses state that only the ze daemon holds: ze's interface names, and the callback that tells a label source its entry is installed",
+			"fix", "bus { endpoint "+pluginName+" { internal "+pluginName+"; } }")
+		return 1
+	}
 
 	var (
 		backendMu   sync.Mutex

@@ -110,11 +110,17 @@ address can repeat on every link. The zone is the Ze interface name, or an
 ifindex: the kernel writer resolves the name through the interface resolver, as
 it does for an IP route's interface, writes the address without its zone in
 `RTA_VIA` and the link as the route's device, and refuses a link-local next hop
-that carries no zone. The interface resolver answers inside the daemon only, so
-`fib-kernel` warns at start when it runs as a separate process.
+that carries no zone. The interface resolver answers inside the daemon only, and
+a label source learns through a Go callback (`EntryBatch.Acknowledge`) that its
+entry is installed. `fib-kernel` therefore declares `RunsInProcessOnly`: config
+validation refuses `process separate;` for it, and `ze plugin fib-kernel` exits
+1 with the `internal` endpoint to write
+([registration fields](../plugin/plugin-system.md#registration-fields)).
 
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- resolveMPLSNextHop, mplsZoneIndex -->
-<!-- source: internal/plugins/fib/kernel/register.go -- warnIfExternal -->
+<!-- source: internal/plugins/fib/kernel/register.go -- init, runFIBKernelPlugin -->
+<!-- source: internal/core/mplsfib/events.go -- EntryBatch.Acknowledge -->
+<!-- test: internal/plugins/fib/kernel/register_external_test.go TestFIBKernelRunsInProcessOnly, TestFIBKernelEngineRefusesASeparateProcess -->
 
 `mplsfib.Apply` waits for the data plane's writer to accept the batch
 synchronously. Publishing a batch without an accepting writer is an error, as

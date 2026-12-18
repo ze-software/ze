@@ -25,7 +25,7 @@ Owns the dataplane FIB writer plugins that subscribe to `(system-rib, best-chang
 
 - `dummy` -- `fib-dummy` plugin (`NoDataPlaneChoice`): holds selected unicast routes in memory without programming a dataplane, refuses addressed MPLS label batches, and serves `show fib dummy` and doctor checks.
 - `dummy/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-dummy-conf.yang`, `ze-fib-dummy-cmd.yang`).
-- `kernel` -- `fib-kernel` plugin: programs Linux IPv4/IPv6 routes, SRv6 encap, and AF_MPLS entries via netlink, monitors external kernel route changes, runs drift/recovery/retry loops, and serves `show fib kernel` and doctor/kernelcap checks.
+- `kernel` -- `fib-kernel` plugin: programs Linux IPv4/IPv6 routes, SRv6 encap, and AF_MPLS entries via netlink, monitors external kernel route changes, runs drift/recovery/retry loops, and serves `show fib kernel` and doctor/kernelcap checks. Runs inside the daemon only (`RunsInProcessOnly`).
 - `kernel/events` -- Leaf event namespace and topic constants (`fib:external-change`) published by `fib-kernel`.
 - `kernel/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-conf.yang`, `ze-fib-kernel-cmd.yang`).
 - `p4` -- `fib-p4` plugin: P4Runtime FIB writer skeleton and noop backend abstraction with `show fib p4`.
