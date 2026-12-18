@@ -2,19 +2,19 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P2 |
 | Subsystem | config-cli |
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (the provider registry, `show rib <p>` sugar, the completer and registry walk over providers), `spec-show-rib-2-plugin-declaration` (provider dispatch), `spec-show-rib-3-sysrib` (`show rib`, its default selector, `show rib rpf`). Lands in one implementation commit with `spec-show-rib-4-bgp-commands` (the `bgp` provider and the deletion of `show bgp rib`, `show bgp rib rpf` and `\| sent`), `spec-show-rib-5-bgp-rib` (`bgp-rib`'s plugin command renamed to `request bgp rib query-routes`), `spec-show-rib-6-bmp`, `spec-show-rib-11-bgp-received`, `spec-show-rib-12-bgp-product-senders` and `spec-show-rib-13-bgp-tooling-senders` (A-1). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 4 of 4 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -302,7 +302,7 @@ This is child 14 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 | Boundary | How | Verified |
 |----------|-----|----------|
 | None in product code | Comments only | N-A |
-| Test -> real registry, completer, dispatcher, `bgp-rib` | As today, with the living names | No |
+| Test -> real registry, completer, dispatcher, `bgp-rib` | As today, with the living names (`show rib`, `show rib rpf`, `show rib bgp`, `request bgp rib provider-query`, `request bgp rib query-routes`) | Yes (`registrywalk`, `cli/client`, `completion`, `config/yang`, `config/yang/cli`, `plugin/server`, `cmdutil`, `gr` unit tests green on `e78b5dc8b7`) |
 
 ### Changed-Wire Census
 
@@ -340,9 +340,9 @@ This is child 14 of the `show-rib` spec set, whose umbrella is `plan/release/fea
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Child 4 A-1; main session split of 2026-12-15 | A test here names a node or plugin command that does not exist yet, or no longer | The shared commit | unvalidated |
-| A-2 | Child 1's registry walk reports a provider's `\| limit` keys so the census can key them by provider | Broken against the code (design judge, 2026-12-15): `registryWalk.limitsAt` and `allLimits` (`registry_walk_test.go`) read only a path's own `\| limit` set and the plugin `Pipes`, and child 1's walk extension judges a provider's protocol, hidden command, redirect and families, never its keys | The census test cannot see the `bgp` provider's keys | Resolved by the main session's decision of 2026-12-15: this child widens the walk (D-5, AC-11); child 1 is not changed | resolved |
-| A-3 | The census of 2026-12-15 found every occurrence in these directories | `git grep` | A stale mention stays | AC-1 grep | unvalidated |
+| A-1 | Children 4, 5, 6, 11, 12, 13 and 14 land in one implementation commit | Child 4 A-1; main session split of 2026-12-15 | A test here names a node or plugin command that does not exist yet, or no longer | Shared commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`) landed children 4, 5, 6, 11, 12, 13, and 14 together (with `registry_walk_test.go` provider walk prepared in `a99b3c4bb1`) | confirmed |
+| A-2 | Child 1's registry walk reports a provider's `\| limit` keys so the census can key them by provider | Broken against the code (design judge, 2026-12-15): `registryWalk.limitsAt` and `allLimits` (`registry_walk_test.go`) read only a path's own `\| limit` set and the plugin `Pipes`, and child 1's walk extension judges a provider's protocol, hidden command, redirect and families, never its keys | The census test cannot see the `bgp` provider's keys | Resolved by D-5 / AC-11: `providerLimits` + `channelProvider` (`registry_walk_test.go`, `a99b3c4bb1`) and `TestRegistryWalkReportsProviderKeys` (`provider_keys_test.go`, `e78b5dc8b7`) | broken (resolved by D-5, AC-11) |
+| A-3 | The census of 2026-12-15 found every occurrence in these directories | `git grep` | A stale mention stays | AC-1 `git grep -n -w -e 'show bgp rib' -e 'show bgp rib rpf' -e 'show rib bgp rpf'` across all 22 directories + `internal/core/bgp/README.md` returned 0 hits on 2026-12-18 | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -615,3 +615,163 @@ None open.
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] **Commit:** the main session commits the set; this child's implementation commit is shared with children 4, 5, 6, 11, 12, 13
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Ordered scripted rename and overrides (D-1, D-2, D-3, AC-1..AC-3):** Landed in shared commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`) with the D-1 ordered map (`show bgp rib rpf` -> `show rib rpf`, `show bgp rib | sent` -> `show rib bgp | advertised`, `show bgp rib` -> `show rib bgp`) and D-3 overrides recorded verbatim in `e78b5dc8b7`'s commit body. Converted every comment, doc comment, YANG comment (`internal/component/cmd/show/yang/ze-cli-show-cmd.yang`), synthetic unit-test name, and `internal/core/bgp/README.md` across all 22 declared directories.
+- **Registry walk provider-key widening and census migration (D-5, AC-7, AC-11):** `registryWalk.allLimits` (`internal/component/command/registrywalk/registry_walk_test.go`, `a99b3c4bb1`) appends `providerLimits()` (`channelProvider`, `keyedLimit.protocol`) read directly from `command.ProtocolProviders()`, while `limitsAt` excludes provider keys; `TestRegistryWalkReportsProviderKeys` (`internal/component/command/registrywalk/provider_keys_test.go`, `e78b5dc8b7`) enforces complete provider-key reporting and non-collision with command-own keys; `censusTable` and `censusKey` (`internal/component/command/registrywalk/census_kinds_test.go`, `e78b5dc8b7`) move all 7 BGP-only keys (`peer`, `asn`, `path`, `regexp`, `community`, `community-list`, `as-path-list`) and add `origin`, `rpki`, and `stale` under `show rib | limit protocol bgp | <key>`.
+- **Live unit tests converted to living subjects (D-4, AC-4..AC-6, AC-8, AC-9):**
+  - `internal/component/cli/client/main_test.go` (`TestBuildCommandTree`, `TestBuildCommandTreeFamilyValueHints`): asserts `show bgp` holds `peer` and no `rib`, `show rib` holds `rpf` and no `ValueHints`/`status`/`best`, and `show rib bgp | limit family ` completes registered families.
+  - `internal/plugins/completion/words_test.go` (`TestWordsDeepPath`, `TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily`): asserts `show rib rpf` keywords, `show rib` child `rpf` without views or positional families, and `show rib bgp | limit family ` + `l2vpn/` narrowing.
+  - `internal/component/config/yang/command_test.go` (`TestRibCmdModule`, `TestBuildCommandTreeCommandNodes`) and `internal/component/config/yang/cli/doc_test.go` (`TestDocList`, `TestDocCommandCaseInsensitive`): asserts `ze-rib-cmd.yang` adds no `show bgp` node, `show rib` (`ze-sysrib:show-rib`) and `show rib rpf` (`ze-sysrib:show-rib-rpf`) exist with `ze-sysrib-cmd.yang`, hidden `request bgp rib provider-query` (`ze-bgp:rib-provider-query`) and `request bgp rib query-routes` (`ze-bgp:rib-query-routes`) exist, and doc output lists `show rib`.
+  - `internal/component/plugin/server/peer_rib_scope_test.go` (`TestShowRibBGPRefusesScopeArgument`, `TestShowRibBGPHandsItsOperationsPastTheSelector`), `usage_model_test.go` (`TestUsageRendersTheDeclaredValues`, `TestCommandsThatTakeNoInheritedValueKeepTheirBareForm`), `rfc8907_command_test.go` (`TestBuiltinPathsResolveToTheirOwnHandler`), and `cmd/ze/internal/cmdutil/cmdutil_test.go` (`TestInteropHarnessCommandsResolve`): asserts `show rib bgp` refusals/fixes, provider dispatch, bare `show rib` usage, builtin resolution (`show rib`, `show rib nexthop`, `show rib bgp` -> `show rib` + `["bgp"]`), and shell argv resolution (`show rib`, `show bgp`, `show isis neighbor`).
+  - `internal/component/bgp/plugins/gr/real_rib_test.go` (`realGRRIB.routes`, `realGRRIB.requireStale`) and `gr_eor_complete_test.go` (`realRIBStatus`): queries `request bgp rib query-routes` with `limit prefix <p>` before `received`, reading `stale` and `stale-level` under `attributes`.
+
+### Bugs Found/Fixed
+- None in Spec 14's scope. All live-test rewrites and comments verified clean against `e78b5dc8b7` and `a99b3c4bb1`.
+
+### Documentation Updates
+- `internal/core/bgp/README.md`: updated `aspathmatch` and `attrmatch` bullets to name `show rib bgp` (landed in `e78b5dc8b7`; no source anchors in this directory README).
+- `internal/component/cmd/show/yang/ze-cli-show-cmd.yang`: updated the NOTE comment under `container show` to name `internal/component/bgp/plugins/cmd/peer/yang` for `show bgp` and `internal/component/bgp/plugins/cmd/rib/yang` for `clear bgp rib` and `request bgp rib` (landed in `e78b5dc8b7`).
+- `./bin/le-show-rib/le doc check all`: all in-repo checks passed — YANG/handler contract (574 YANG commands validated), Command usage contract, Command help shape, Source anchors, Rules render/round-trip/gate-map/format/digest, Discovery indexes, Documentation hierarchy/coverage, and Digest anchors (3189 anchors across 23 digests resolve). The only 2 errors reported were macOS sandbox `operation not permitted` stats on sibling external checkouts (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`).
+
+### Deviations from Plan
+- **AC-6 wire method name on `request bgp rib provider-query`:** Spec 14's AC-6 text (written on 2026-12-15 before child 4's final schema) wrote `ze-bgp:rib-routes` as the wire method of `request bgp rib provider-query`. Child 4's `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang` (`e78b5dc8b7`) named the two hidden RPC wire methods `ze-bgp:rib-provider-query` (on `request bgp rib provider-query`) and `ze-bgp:rib-query-routes` (on `request bgp rib query-routes`), and `TestRibCmdModule` / `TestBuildCommandTreeCommandNodes` (`internal/component/config/yang/command_test.go`) assert both living wire methods and `ze:hidden true`.
+- **A-2 resolved via D-5 in two commits:** `providerLimits` and `channelProvider` (`internal/component/command/registrywalk/registry_walk_test.go`) were added in `a99b3c4bb1` ahead of `e78b5dc8b7`, which added `TestRegistryWalkReportsProviderKeys` (`provider_keys_test.go`) and migrated `censusTable` (`census_kinds_test.go`).
+- **Two post-split Design decisions rows:** Added `agrees` verdicts in `## Design documents` for `docs/architecture/api/commands.md` (2026-12-17 lowercase kebab-case headings) and `docs/architecture/rib/unified-locrib.md` (2026-12-16 same-commit families), both added after 2026-12-15 and unaffected by Spec 14's comment/unit-test scope.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-2 assumed child 1's registry walk already reported each protocol provider's `\| limit` keys for the census | `registryWalk.limitsAt` and `allLimits` read only a path's own `\| limit` set and plugin `Pipes`, never `command.ProtocolProviders()` | Design judge review (2026-12-15) | Resolved before implementation by D-5 / AC-11: `providerLimits()` added to `registry_walk_test.go` (`a99b3c4bb1`) and pinned by `TestRegistryWalkReportsProviderKeys` (`provider_keys_test.go`, `e78b5dc8b7`) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Ordered scripted rename of `show bgp rib rpf` -> `show rib rpf` and `show bgp rib` -> `show rib bgp` across all 22 directories + `internal/core/bgp/README.md` | Done | Commit `e78b5dc8b7` (commit body records D-1 map + D-3 overrides) | AC-1 grep prints 0 hits |
+| Override D-3 sentences (`show rib` selector, `request bgp rib query-routes` in `gr`, `column_order.go`, `ze-cli-show-cmd.yang`, `cmdutil_test.go`, `rfc8907_command_test.go`) | Done | `pkg/plugin/rpc/command_declarations.go` (`KeyValueDecl`), `pkg/plugin/rpc/types.go` (`CommandDecl`), `internal/component/command/command_scope.go` (`SelectorChoice`, `SelectByFirstAccepting`), `column_order.go` (`commandMatchesPrefix`), `tail_judgment.go` (`writeChoiceFix`), `internal/component/cmd/show/yang/ze-cli-show-cmd.yang` (`container show`), `internal/component/bgp/plugins/gr/real_rib_test.go` (`realGRRIB.routes`), `gr_eor_complete_test.go` (`realRIBStatus`), `cmd/ze/internal/cmdutil/cmdutil_test.go` (`TestInteropHarnessCommandsResolve`), `internal/component/plugin/server/rfc8907_command_test.go` (`TestForwardToPluginBuiltinConflict`) | Every changed sentence verified true of its living subject |
+| Widen registry walk to report each protocol provider's extra `\| limit` keys with kinds (D-5) | Done | `internal/component/command/registrywalk/registry_walk_test.go` (`channelProvider`, `keyedLimit.protocol`, `registryWalk.allLimits`, `providerLimits`) and `provider_keys_test.go` (`TestRegistryWalkReportsProviderKeys`) | Derived from `command.ProtocolProviders()`, zero hardcoded key lists |
+| Convert live tests asserting real tree, completion, census, dispatch, usage, builtin resolution, and `bgp-rib` | Done | `cli/client/main_test.go`, `completion/words_test.go`, `config/yang/command_test.go`, `config/yang/cli/doc_test.go`, `registrywalk/census_kinds_test.go`, `plugin/server/{peer_rib_scope,usage_model,rfc8907_command}_test.go`, `cmdutil/cmdutil_test.go`, `gr/{real_rib,gr_eor_complete}_test.go` | Clean under `./bin/le-show-rib/le test weakened check base origin/main` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `git grep -n -w -e 'show bgp rib' -e 'show bgp rib rpf' -e 'show rib bgp rpf'` over all 22 directories + `internal/core/bgp/README.md` (0 hits); D-1 map + D-3 overrides in `e78b5dc8b7` commit body | Verified 2026-12-18 |
+| AC-2 | Done | Inspected all changed comments in `e78b5dc8b7`: `command_scope.go` (`SelectorChoice`, `SelectByFirstAccepting`), `column_order.go` (`commandMatchesPrefix`), `tail_judgment.go` (`writeChoiceFix`), `declared.go` (`Declared`), `pipe_records.go` (package doc), `pipe_partition_test.go` (`TestPartitionStopsClaimingAfterAView`), `ze-cli-show-cmd.yang` (`container show` NOTE), `pkg/plugin/rpc/command_declarations.go` (`KeyValueDecl`), `pkg/plugin/rpc/types.go` (`CommandDecl`), `importobserve/receive.go` (`Session`), `cmdutil_test.go` (`declaredCommandPaths`), `rfc8907_command_test.go` (`TestForwardToPluginBuiltinConflict`) | Every comment accurate against living commands; D-2 order preserved |
+| AC-3 | Done | Synthetic tests in `cmd/ze/command_help_page_test.go`, `cmd/ze/hub/{service_mcp,rfc8907_aaa_lifecycle}_test.go`, `internal/component/authz/{authz,register}_test.go`, `internal/component/command/{alias,failure,pipe}_test.go`, `internal/component/plugin/server/{benchmark,command_registry,plugin_rpc,rfc8907_command,startup}_test.go`, `internal/core/helpfmt/helpfmt_test.go`, `internal/core/ipc/dispatch_test.go`, `pkg/plugin/rpc/types_test.go` | Assertions unchanged except renamed literal |
+| AC-4 | Done | `internal/component/cli/client/main_test.go` (`TestBuildCommandTree`, `TestBuildCommandTreeFamilyValueHints`) | Main thread unit run green on `e78b5dc8b7` |
+| AC-5 | Done | `internal/plugins/completion/words_test.go` (`TestWordsDeepPath`, `TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily`) | Main thread unit run + `ui/completion-words-values.ci` green on `e78b5dc8b7` |
+| AC-6 | Changed | `internal/component/config/yang/command_test.go` (`TestRibCmdModule`, `TestBuildCommandTreeCommandNodes`), `internal/component/config/yang/cli/doc_test.go` (`TestDocList`, `TestDocCommandCaseInsensitive`) | Wire method is `ze-bgp:rib-provider-query` per child 4 `ze-rib-cmd.yang` (recorded in Deviations) |
+| AC-7 | Done | `internal/component/command/registrywalk/census_kinds_test.go` (`censusTable`, `censusKey`, `TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey`) | All 10 BGP provider keys covered under `show rib \| limit protocol bgp \| <key>` |
+| AC-8 | Done | `internal/component/plugin/server/peer_rib_scope_test.go` (`TestShowRibBGPRefusesScopeArgument`, `TestShowRibBGPHandsItsOperationsPastTheSelector`), `usage_model_test.go` (`TestUsageRendersTheDeclaredValues`, `TestCommandsThatTakeNoInheritedValueKeepTheirBareForm`), `rfc8907_command_test.go` (`TestBuiltinPathsResolveToTheirOwnHandler`), `cmd/ze/internal/cmdutil/cmdutil_test.go` (`TestInteropHarnessCommandsResolve`) | Main thread unit runs green on `e78b5dc8b7`; `test weakened check` clean |
+| AC-9 | Done | `internal/component/bgp/plugins/gr/real_rib_test.go` (`realGRRIB.routes`, `realGRRIB.requireStale`), `gr_eor_complete_test.go` (`realRIBStatus`) | Sends `request bgp rib query-routes` with `limit prefix` before `received`; reads `attributes["stale"]` / `attributes["stale-level"]` |
+| AC-10 | Done | `cmd/ze/hub/rfc8907_aaa_lifecycle_test.go` (RFC8907-8.3-4 tagged units untouched; only untagged `TestLiveLocalAuthorizerNilStoreAllows` edited) and `internal/component/plugin/server/rfc8907_command_test.go` (RFC8907-8.3-4 tagged units untouched) | `./bin/le-show-rib/le rfc check` owed to main thread before commit |
+| AC-11 | Done | `internal/component/command/registrywalk/registry_walk_test.go` (`channelProvider`, `keyedLimit.protocol`, `registryWalk.allLimits`, `providerLimits`) and `provider_keys_test.go` (`TestRegistryWalkReportsProviderKeys`) | Main thread `command/registrywalk` unit run green on `e78b5dc8b7` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Census synthetic tests (`cmd/ze`, `cmd/ze/hub`, `authz`, `command`, `plugin/server`, `helpfmt`, `ipc`, `pkg/plugin/rpc`) | Done | Existing files in each directory (`e78b5dc8b7`) | Verified green on `e78b5dc8b7` |
+| `internal/component/cli/client` command tree and family completion tests | Done | `internal/component/cli/client/main_test.go` (`TestBuildCommandTree`, `TestBuildCommandTreeFamilyValueHints`) | Verified green on `e78b5dc8b7` |
+| `internal/plugins/completion` `words_test.go` | Done | `internal/plugins/completion/words_test.go` (`TestWordsDeepPath`, `TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily`) | Verified green on `e78b5dc8b7` |
+| `internal/component/config/yang` `command_test.go`, `config/yang/cli` `doc_test.go` | Done | `internal/component/config/yang/command_test.go` (`TestRibCmdModule`, `TestBuildCommandTreeCommandNodes`), `internal/component/config/yang/cli/doc_test.go` (`TestDocList`, `TestDocCommandCaseInsensitive`) | Verified green on `e78b5dc8b7` |
+| `TestCensusKindsTableCoversEveryKey`, `TestCensusKindsJudgeAsTheirHandlers` | Done | `internal/component/command/registrywalk/census_kinds_test.go` | Verified green on `e78b5dc8b7` |
+| `TestRegistryWalkReportsProviderKeys` | Done | `internal/component/command/registrywalk/provider_keys_test.go` | Verified green on `e78b5dc8b7` |
+| `TestShowRibBGPRefusesScopeArgument`, `TestShowRibBGPHandsItsOperationsPastTheSelector`, usage model test, `TestBuiltinPathsResolveToTheirOwnHandler`, `TestInteropHarnessCommandsResolve` | Done | `internal/component/plugin/server/{peer_rib_scope,usage_model,rfc8907_command}_test.go`, `cmd/ze/internal/cmdutil/cmdutil_test.go` | Renamed from `TestPeerRib*` per TDD plan; verified green on `e78b5dc8b7` |
+| `internal/component/bgp/plugins/gr` real-RIB tests | Done | `internal/component/bgp/plugins/gr/{real_rib,gr_eor_complete}_test.go` | Verified green on `e78b5dc8b7` |
+| `show-rib-bgp-provider` (child 4) | Done | `test/plugin/show-rib-bgp-provider.ci` | Added in `e78b5dc8b7`, read in full |
+| `show-rib-bgp-deleted-spellings` (child 4) | Done | `test/ui/show-rib-bgp-deleted-spellings.ci` | Added in `e78b5dc8b7`, read in full |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 22 directories under `## Subsystems changed` + `internal/core/bgp/README.md` | Done | Every file touched for Spec 14 in `e78b5dc8b7` and `a99b3c4bb1` sits within the 22 declared directories or `internal/core/bgp/README.md` |
+| `internal/component/command/registrywalk/provider_keys_test.go` | Done | Added in `e78b5dc8b7` for AC-11 |
+| `test/plugin/show-rib-bgp-provider.ci`, `test/ui/show-rib-bgp-deleted-spellings.ci` | Done | Child 4 functional tests referenced in Wiring Test; added in `e78b5dc8b7` |
+
+### Audit Summary
+- **Total items:** 11 ACs + 4 Task requirements + 10 TDD Plan entries
+- **Done:** 10 ACs Done, 1 AC Changed (AC-6 wire method name matches child 4), 4/4 Task requirements Done, 10/10 TDD Plan entries Done
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (AC-6: `ze-bgp:rib-provider-query` in place of `ze-bgp:rib-routes`, matching child 4 `ze-rib-cmd.yang`, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Convert every remaining comment, doc comment, YANG comment, and synthetic test name in the 22 directories + `internal/core/bgp/README.md` by ordered script with no deleted spelling left | Source grep + commit record | `git grep -n -w -e 'show bgp rib' -e 'show bgp rib rpf' -e 'show rib bgp rpf'` across all 22 directories + `internal/core/bgp/README.md` returned 0 hits (2026-12-18); D-1 map + D-3 overrides recorded in `e78b5dc8b7`; `test weakened check base origin/main` clean across 359 test files |
+| Retarget every renamed sentence whose behavior moved elsewhere so every comment states truth of its living command | Source inspection | Verified `pkg/plugin/rpc/command_declarations.go` (`KeyValueDecl`), `pkg/plugin/rpc/types.go` (`CommandDecl`), `command_scope.go` (`SelectorChoice`, `SelectByFirstAccepting`) (`show rib` selector), `column_order.go` (`commandMatchesPrefix`, `show rib` vs `show ribbon`), `ze-cli-show-cmd.yang` (`container show` NOTE), `cmdutil_test.go` (`declaredCommandPaths`), `rfc8907_command_test.go` (`TestForwardToPluginBuiltinConflict`), `importobserve/receive.go` (`Session`, D-2 limit-before-view), and `pipe_partition_test.go` (`TestPartitionStopsClaimingAfterAView`, D-2 wrong-order refusal) |
+| Widen the registry walk so every protocol provider's extra `\| limit` keys and kinds are covered by the key census | Unit tests | `registryWalk.allLimits` -> `providerLimits()` (`registry_walk_test.go`), `TestRegistryWalkReportsProviderKeys` (`provider_keys_test.go`), `TestCensusKindsTableCoversEveryKey` + `TestCensusKindsJudgeAsTheirHandlers` (`census_kinds_test.go`, all 10 BGP provider keys present); `command/registrywalk` green on `e78b5dc8b7` |
+| Convert live tests (tree, completion, YANG, dispatcher, usage, builtin resolution, `gr`) to prove their original properties on living subjects | Unit + functional `.ci` tests | `cli/client/main_test.go`, `completion/words_test.go`, `config/yang/command_test.go`, `config/yang/cli/doc_test.go`, `plugin/server/{peer_rib_scope,usage_model,rfc8907_command}_test.go`, `cmdutil/cmdutil_test.go`, `gr/{real_rib,gr_eor_complete}_test.go` + `ui/completion-words-values.ci` green on `e78b5dc8b7`; end-to-end daemon paths covered by `test/plugin/show-rib-bgp-provider.ci` and `test/ui/show-rib-bgp-deleted-spellings.ci` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | Every in-scope item of `spec-show-rib-14-bgp-example-rename` (AC-1..AC-11, D-1..D-5) is complete in `e78b5dc8b7` and `a99b3c4bb1`. | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-14-bgp-example-rename-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | `review_gate: OK (0 code files, clean, hashes match tmp/review/show-rib-14-bgp-example-rename-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md)` |
+| Rounds | 2 (implementation review gate R1 + R2 CLEAN on `e78b5dc8b7`, plus independent inline closure `/ze-review` + `/ze-review-spec` CLEAN) |
+| Reviewer lenses used | Inline `/ze-review` (size, test shape, wiring, functional tests, doc drift, design-documents, removed-behavior, test-rewrite, comments, security, allocations, logic, 7-question Go style pass) + `/ze-review-spec` (AC-1..AC-11, TDD plan, changed-wire census, subsystems); `./bin/le-show-rib/le test weakened check base origin/main` (`clean`, 359 test files); `./bin/le-show-rib/le repo check` (0 issues in Spec 14 files; 3 unrelated pre-existing allowlist issues in `firewall`/`addressgroup`); `./bin/le-show-rib/le doc check all` (in-repo checks green; 2 sandbox EPERM stats on external `../wiki` and `../gh-pages`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE, 0 NOTE on Spec 14 files in `e78b5dc8b7` and `a99b3c4bb1` (implementation R2 CLEAN; independent inline closure review CLEAN; 2 post-2026-12-15 Design decisions rows synced in `## Design documents`) | `plan/release/features/spec-show-rib-14-bgp-example-rename.md`, `internal/component/command/registrywalk/{registry_walk,provider_keys,census_kinds}_test.go`, `internal/component/{cli/client,config/yang,plugin/server,bgp/plugins/gr,cmd/show/yang,command,authz,aaa}`, `internal/plugins/completion`, `cmd/ze`, `internal/core`, `pkg/plugin/rpc` | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/command/registrywalk/provider_keys_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 4174 17 Dec 08:31 internal/component/command/registrywalk/provider_keys_test.go` |
+| `test/plugin/show-rib-bgp-provider.ci` | Yes | `-rw-r--r--@ 1 thomas staff 10138 17 Dec 20:45 test/plugin/show-rib-bgp-provider.ci` |
+| `test/ui/show-rib-bgp-deleted-spellings.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6490 17 Dec 20:50 test/ui/show-rib-bgp-deleted-spellings.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | 0 hits for deleted spellings across all 22 directories + `internal/core/bgp/README.md`; script map + overrides recorded in commit body | `git grep -n -w -e 'show bgp rib' -e 'show bgp rib rpf' -e 'show rib bgp rpf' -- <22 dirs> internal/core/bgp/README.md` -> `ZERO_HITS` (2026-12-18); `git show --stat e78b5dc8b7` prints full D-1 ordered map and D-3 override list |
+| AC-2 | Every changed comment states truth of its living subject (selector on `show rib`, redirects on `show rib bgp`, `column_order.go`, `ze-cli-show-cmd.yang`, `cmdutil_test.go`, `rfc8907_command_test.go`, D-2 pipe order) | Verified directly in `git show e78b5dc8b7`: `pkg/plugin/rpc/command_declarations.go` (`KeyValueDecl`), `pkg/plugin/rpc/types.go` (`CommandDecl`), `command_scope.go` (`SelectorChoice`, `SelectByFirstAccepting`), `tail_judgment.go` (`writeChoiceFix`), `column_order.go` (`commandMatchesPrefix`, `show rib` vs `show ribbon`), `ze-cli-show-cmd.yang` (`container show` NOTE; both `peer/yang` and `rib/yang` verified via `ls -d`), `cmdutil_test.go` (`declaredCommandPaths`), `rfc8907_command_test.go` (`TestForwardToPluginBuiltinConflict`), `importobserve/receive.go` (`Session`), `pipe_partition_test.go` (`TestPartitionStopsClaimingAfterAView`) |
+| AC-3 | Synthetic-name tests keep assertions unchanged with renamed literals | Inspected `git show e78b5dc8b7` for `command_help_page_test.go`, `service_mcp_test.go`, `rfc8907_aaa_lifecycle_test.go`, `authz/{authz,register}_test.go`, `command/{alias,failure,pipe}_test.go`, `plugin/server/{benchmark,command_registry,plugin_rpc,rfc8907_command,startup}_test.go`, `helpfmt_test.go`, `ipc/dispatch_test.go`, `pkg/plugin/rpc/types_test.go`; `./bin/le-show-rib/le test weakened check base origin/main` -> `clean (359 changed test files)` |
+| AC-4 | `cli/client/main_test.go` asserts `show bgp` holds `peer` and no `rib`, `show rib` holds `rpf` and nil `ValueHints`, `show rib bgp \| limit family ` completes registered families | Read `internal/component/cli/client/main_test.go` (`TestBuildCommandTree`, `TestBuildCommandTreeFamilyValueHints`); `cli/client` unit test green on `e78b5dc8b7` |
+| AC-5 | `completion/words_test.go` asserts `show rib rpf` keywords, `show rib` child `rpf` without views or positional families, `show rib bgp \| limit family ` + `l2vpn/` narrowing | Read `internal/plugins/completion/words_test.go` (`TestWordsDeepPath`, `TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily`); `completion` unit test and `ui/completion-words-values.ci` green on `e78b5dc8b7` |
+| AC-6 | `config/yang/command_test.go` and `config/yang/cli/doc_test.go` assert no `show bgp` in `ze-rib-cmd.yang`, `show rib` + `rpf` with `ze-sysrib-cmd.yang`, hidden `provider-query` (`ze-bgp:rib-provider-query`) and `query-routes` (`ze-bgp:rib-query-routes`), doc output `show rib` | Read `command_test.go` (`TestRibCmdModule`, `TestBuildCommandTreeCommandNodes`) and `doc_test.go` (`TestDocList`, `TestDocCommandCaseInsensitive`); `config/yang` and `config/yang/cli` unit tests green on `e78b5dc8b7` |
+| AC-7 | `census_kinds_test.go` covers all 10 BGP provider keys (`peer`, `asn`, `path`, `regexp`, `community`, `community-list`, `as-path-list`, `origin`, `rpki`, `stale`) under `show rib \| limit protocol bgp \| <key>` | Read `internal/component/command/registrywalk/census_kinds_test.go` (`censusTable`, `censusKey`, `TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey`); `command/registrywalk` unit test green on `e78b5dc8b7` |
+| AC-8 | `peer_rib_scope_test.go`, `usage_model_test.go`, `rfc8907_command_test.go`, `cmdutil_test.go` assert `show rib bgp` refusals/dispatch, bare `show rib` usage, builtin `show rib` resolution, and shell argv resolution | Read `peer_rib_scope_test.go` (`TestShowRibBGPRefusesScopeArgument`, `TestShowRibBGPHandsItsOperationsPastTheSelector`), `usage_model_test.go` (`TestUsageRendersTheDeclaredValues`, `TestCommandsThatTakeNoInheritedValueKeepTheirBareForm`), `rfc8907_command_test.go` (`TestBuiltinPathsResolveToTheirOwnHandler`), `cmdutil_test.go` (`TestInteropHarnessCommandsResolve`); `plugin/server` and `cmdutil` unit tests green on `e78b5dc8b7` |
+| AC-9 | `gr` real-RIB tests call `ExecutePeerPipe` with `request bgp rib query-routes`, `limit prefix` before `received`, reading `stale`/`stale-level` under `attributes` | Read `git show e78b5dc8b7` for `internal/component/bgp/plugins/gr/real_rib_test.go` (`realGRRIB.routes`, `realGRRIB.requireStale`) and `gr_eor_complete_test.go` (`realRIBStatus`); `gr` unit test green on `e78b5dc8b7` |
+| AC-10 | RFC8907-8.3-4 tagged units in `cmd/ze/hub` and `plugin/server` untouched and discrimination records fresh | `grep -n 'RFC requirement:'` + `git show e78b5dc8b7 -U3` confirmed all four RFC8907-8.3-4 tagged functions in `rfc8907_aaa_lifecycle_test.go` and `rfc8907_command_test.go` had 0 diff hunks; `./bin/le-show-rib/le rfc check` owed to main thread |
+| AC-11 | `registry_walk_test.go` reports provider keys from `command.ProtocolProviders()` under `(command, protocol)` and never in `limitsAt`, verified by `TestRegistryWalkReportsProviderKeys` | Read `registry_walk_test.go` (`channelProvider`, `keyedLimit.protocol`, `registryWalk.allLimits`, `providerLimits`) and `provider_keys_test.go` (`TestRegistryWalkReportsProviderKeys`); `command/registrywalk` unit test green on `e78b5dc8b7` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib bgp \| limit peer peer1 \| received \| count`, `\| advertised`, shorthand vs `\| limit protocol bgp`, unified row/envelope, `\| table`, `\| resolve`, `\| adj-rib-in` | `test/plugin/show-rib-bgp-provider.ci` | Yes (read in full; boots `ze start`, connects peer sending 3 prefixes, exercises seq 4-30 over `ze cli -c`) |
+| Deleted `show bgp rib`, `show bgp rib rpf`, `show rib bgp \| sent`, `show bgp` completion omitting `rib`, `show rib bgp` leftover-word/view refusals and hidden RPC refusal | `test/ui/show-rib-bgp-deleted-spellings.ci` | Yes (read in full; boots `ze start`, exercises seq 3-20 over `ze cli -c` asserting exit=1 and exact refusal/fix lines) |
+| Tab family completion, YANG command tree, registry walk over composition root, `gr` real-RIB `ExecutePeerPipe` | Unit wiring tests (`words_test.go`, `command_test.go`, `main_test.go`, `provider_keys_test.go`, `census_kinds_test.go`, `peer_rib_scope_test.go`, `real_rib_test.go`) + `test/ui/completion-words-values.ci` | Yes (all unit tests + `ui/completion-words-values.ci` verified green by main thread on `e78b5dc8b7`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Shared commit `e78b5dc8b7` (`bgp, bmp, rib: move BGP, BMP, and Adj-RIB-In onto show rib`) landed children 4, 5, 6, 11, 12, 13, and 14 together (with `registry_walk_test.go` provider walk prepared in `a99b3c4bb1`) |
+| A-2 | broken | Broken during design review (2026-12-15) and resolved by D-5 / AC-11: `providerLimits()` added to `internal/component/command/registrywalk/registry_walk_test.go` (`a99b3c4bb1`) and verified by `TestRegistryWalkReportsProviderKeys` (`provider_keys_test.go`, `e78b5dc8b7`); recorded in Mistake Log and Deviations |
+| A-3 | confirmed | AC-1 `git grep -n -w -e 'show bgp rib' -e 'show bgp rib rpf' -e 'show rib bgp rpf'` across all 22 directories + `internal/core/bgp/README.md` returned 0 hits (`ZERO_HITS`) on 2026-12-18 |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1-11, 13-15, 17. Feature list, config syntax, CLI/API/RPC, plugins, user guide, wire format, SDK, RFC, test infra, comparison, route metadata, metrics, inventory, examples (No) | Spec 14 changes only comments, synthetic/live unit tests, and `internal/core/bgp/README.md` in `e78b5dc8b7` (no product behavior, YANG command/config definition, wire codec, metric, or public SDK signature changed); operator-facing doc/website updates belonged to child 4 (`e78b5dc8b7`) | Yes |
+| 12. Internal architecture (`internal/core/bgp/README.md`) | Read `internal/core/bgp/README.md` (`Packages here`): `aspathmatch` and `attrmatch` bullets name `show rib bgp` (updated in `e78b5dc8b7`) | Yes |
+| 16. Source anchors (`./bin/le-show-rib/le spec citation anchors`, `./bin/le-show-rib/le doc check all`) | Ran `./bin/le-show-rib/le spec citation anchors spec plan/release/features/spec-show-rib-14-bgp-example-rename.md` (exit 0) and `./bin/le-show-rib/le doc check all`: Source anchors check passed, YANG/handler contract validated 574 commands, and all 3189 digest anchors resolved (only 2 sandbox EPERM stats on external `../wiki` and `../gh-pages`) | Yes |
