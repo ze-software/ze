@@ -12,6 +12,8 @@ import (
 // SelectRefresh writes one marker for the captured selected-output destination.
 // Callers MUST await Begin before replay and await every route's final receipt
 // before End. A successful End MUST NOT be treated as settling unrelated work.
+// A destination session that has ended returns the output carrying that cause
+// beside an error answering errors.Is(err, rpc.ErrSelectedSessionEnded).
 func (p *Plugin) SelectRefresh(ctx context.Context, input rpc.SelectRefreshInput) (*rpc.SelectRefreshOutput, error) {
 	ctx, cancel := rpc.SelectRefreshCallContext(ctx, &input)
 	defer cancel()
@@ -25,5 +27,5 @@ func (p *Plugin) SelectRefresh(ctx context.Context, input rpc.SelectRefreshInput
 	if err := output.Validate(input); err != nil {
 		return nil, err
 	}
-	return output, nil
+	return output, output.Err()
 }

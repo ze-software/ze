@@ -126,16 +126,33 @@ type SelectedRouteResult struct {
 	Outcome         SelectedRouteOutcome `json:"outcome"`
 }
 
-// SelectRoutesOutput contains exactly one ordered final receipt per request.
+// SelectRoutesOutput contains exactly one ordered final receipt per request,
+// or no receipt and the FailureCause that says why.
 type SelectRoutesOutput struct {
-	Results []SelectedRouteResult `json:"results"`
+	Results      []SelectedRouteResult `json:"results"`
+	FailureCause SelectedFailureCause  `json:"failure-cause,omitempty"`
 }
 
+// Err answers the failure of a validated output: ErrSelectedSessionEnded for a
+// destination session that has ended, and nil for a complete set of receipts.
+func (out *SelectRoutesOutput) Err() error { return out.FailureCause.err() }
+
 // Validate checks result completeness on both transports. An empty/missing
-// result never means that a requested write or retirement completed.
+// result never means that a requested write or retirement completed. A typed
+// failure cause is valid without receipts; Err then reports it.
 func (out *SelectRoutesOutput) Validate(input SelectRoutesInput) error {
 	if out == nil {
 		return errors.New("select-routes: final result is missing")
+	}
+	ended, err := out.FailureCause.sessionEnded()
+	if err != nil {
+		return fmt.Errorf("select-routes: %w", err)
+	}
+	if ended {
+		if len(out.Results) != 0 {
+			return errors.New("select-routes: an ended session cannot return route receipts")
+		}
+		return nil
 	}
 	if len(out.Results) != len(input.Routes) {
 		return fmt.Errorf("select-routes: got %d final results for %d routes", len(out.Results), len(input.Routes))

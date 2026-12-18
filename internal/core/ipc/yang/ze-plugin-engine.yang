@@ -2335,7 +2335,12 @@ matching namespace and event-type.";
             leaf destination-session { type uint64 { range "1..max"; } mandatory true; ze:help "Settled destination session"; }
             leaf family { type string { length "1..64"; } mandatory true; ze:help "Settled negotiated family"; }
             leaf action { type uint8 { range "1..2"; } mandatory true; ze:help "Settled marker action"; }
-            leaf outcome { type uint8 { range "1..2"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated."; ze:help "Final marker outcome"; }
+            leaf outcome { type uint8 { range "0..2"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated. 0 only beside failure-cause 1."; ze:help "Final marker outcome."; }
+            leaf failure-cause {
+                type uint8 { range "0..1"; }
+                description "Why no marker outcome exists. 1: no established session carries the requested destination and session token any more, so nothing was written and the destination is owed nothing. 0 or absent: the outcome stands.";
+                ze:help "Failure classification: 1 ended destination session.";
+            }
         }
     }
 
@@ -2533,6 +2538,11 @@ matching namespace and event-type.";
                     description "1 written, 2 suppressed, 3 absent, 4 stale revision, 5 unchanged, 6 held back by a direct route. Unchanged retains an ordinary local origin at the requested revision without another announcement; held back leaves the standing direct route in place until it is withdrawn.";
                     ze:help "Final selected-output outcome";
                 }
+            }
+            leaf failure-cause {
+                type uint8 { range "0..1"; }
+                description "Why results is empty. 1: no established session carries the requested destination and session token any more, so nothing of the batch was delivered and the destination is owed nothing. 0 or absent: every requested route has its receipt.";
+                ze:help "Failure classification: 1 ended destination session.";
             }
         }
     }

@@ -12,6 +12,8 @@ import (
 // SelectRoutes submits one bounded destination batch. The caller MUST keep its
 // input unchanged until return. Success means every route has a final writer
 // receipt; sent-event delivery is independent and cannot complete this call.
+// A destination session that has ended returns the output carrying that cause
+// beside an error answering errors.Is(err, rpc.ErrSelectedSessionEnded).
 func (p *Plugin) SelectRoutes(ctx context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
 	ctx, cancel := rpc.SelectedCallContext(ctx, &input)
 	defer cancel()
@@ -37,5 +39,5 @@ func (p *Plugin) SelectRoutes(ctx context.Context, input rpc.SelectRoutesInput) 
 	if err := output.Validate(input); err != nil {
 		return nil, err
 	}
-	return output, nil
+	return output, output.Err()
 }

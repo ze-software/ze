@@ -110,8 +110,9 @@ type selectedDestination struct {
 	refreshOrder    []family.Family
 	refreshActive   *selectedRefreshRun
 	// retired is the engine's definite refusal of a request bound to this
-	// Session (settleRetiredLocked). Nil while the Session may still be live.
-	// Once set, the worker sends this Session nothing more and waits for DOWN.
+	// Session (settleRetiredLocked), and nil before one. Once set, the worker
+	// sends this Session nothing more and waits for DOWN. It does not always
+	// prove that the Session is over: sessionEnded answers that.
 	retired error
 }
 
@@ -557,6 +558,9 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 			err := d.sendBatch(destination, batch, items)
 			if err == nil {
 				continue
+			}
+			if _, retired := errors.AsType[*sessionRetiredRefusal](err); retired {
+				continue // sendBatch settled it: the guard above parks the worker.
 			}
 			// One bounded retry timer belongs to this worker. Publication can
 			// wake it sooner; healthy recipients have independent workers.

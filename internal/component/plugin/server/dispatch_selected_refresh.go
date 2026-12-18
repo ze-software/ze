@@ -53,6 +53,13 @@ func (s *Server) selectRefresh(ctx context.Context, proc *process.Process, input
 		return nil, errors.New("select-refresh reactor is unavailable; start the BGP subsystem before replay")
 	}
 	output, err := reactor.SelectRefresh(ctx, request, owner)
+	if errors.Is(err, rpc.ErrSelectedSessionEnded) {
+		// As in selectRoutes: the cause crosses the transport as a typed field.
+		output = &rpc.SelectRefreshOutput{Destination: input.Destination, PeerOwner: input.PeerOwner,
+			DestinationSession: input.DestinationSession, Family: input.Family, Action: input.Action,
+			FailureCause: rpc.SelectedFailureSessionEnded}
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}

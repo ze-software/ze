@@ -474,6 +474,9 @@ func (d *selectedDispatch) originBarrier(ctx context.Context, scope originScope,
 			if destination.peer != scope.peer {
 				continue
 			}
+			if destination.sessionEnded() {
+				continue // Its Session ended with its Adj-RIB-Out: nothing settles there any more.
+			}
 			waiting := false
 			for i := range destination.inFlight {
 				if destination.inFlight[i].key == key {

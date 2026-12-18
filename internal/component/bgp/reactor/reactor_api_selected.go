@@ -11,6 +11,7 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -59,6 +60,17 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 	return output, nil
 }
 
+// selectedDestination answers the established destination a selected call names.
+// It returns rpc.ErrSelectedSessionEnded when that exact session is over, and
+// only then: the deciding process stops using the destination for good on it.
+// The matched session's own FSM decides that. It never becomes Established
+// twice, and it leaves that state before Peer.leaveSession runs and so before
+// the DOWN is announced, so this answer is already available to a caller that a
+// DOWN handler waits for. The peer's state is not that fact: the teardown of an
+// earlier session can still write it after this one established
+// (Peer.teardownOf). The later errAdjOutSession refusals of SelectRoutes and
+// SelectRefresh are not it either, because a reload can change the owner
+// snapshot of a session that is still established.
 func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint64, owner plugin.SelectedOwner) (*Peer, *Session, error) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
@@ -75,6 +87,9 @@ func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint
 		if session.initialReplay.Load() != receipt {
 			continue
 		}
+		if session.fsm.State() != fsm.StateEstablished {
+			return nil, nil, rpc.ErrSelectedSessionEnded
+		}
 		if peer.State() != PeerStateEstablished {
 			return nil, nil, errAdjOutSession
 		}
@@ -84,7 +99,7 @@ func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint
 		}
 		return peers[0], session, nil
 	}
-	return nil, nil, errAdjOutSession
+	return nil, nil, rpc.ErrSelectedSessionEnded
 }
 
 func selectedExportKind(peer *Peer, session *Session, owner plugin.SelectedOwner) (*disseminationSnapshot, filterapi.ExportKind, error) {

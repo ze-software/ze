@@ -1,54 +1,35 @@
 // Design: docs/architecture/api/process-protocol.md -- selected-output settlement.
 // Related: rib_selected_dispatch.go -- one final writer request per destination.
+// Related: rib_selected_retired.go -- a destination whose Session the engine ended.
 package rib
 
 import (
 	"context"
 	"errors"
-	"net/netip"
-	"slices"
 )
 
-// barrier joins the currently owed output of the specified destination set.
-// An empty set means all currently admitted destinations. It never waits for
-// another destination's worker while holding the publication mutex.
-func (d *selectedDispatch) barrier(ctx context.Context, peers ...netip.Addr) error {
+// admittedDestinations captures the worker incarnation of every admitted
+// destination.
+func (d *selectedDispatch) admittedDestinations() []*selectedDestination {
 	if d == nil {
 		return nil
 	}
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	active := make([]*selectedDestination, 0, len(d.destinations))
 	for _, destination := range d.destinations {
-		if len(peers) > 0 {
-			if !selectedPeerIn(destination.peer, peers) {
-				continue
-			}
-		}
 		active = append(active, destination)
 	}
-	d.mu.Unlock()
-	return d.barrierDestinations(ctx, active)
-}
-
-func selectedPeerIn(peer netip.Addr, peers []netip.Addr) bool {
-	return slices.Contains(peers, peer)
-}
-
-// barrierSource includes output from a source that has already been replaced
-// in current desired state. Its actual/uncertain acknowledged or in-flight
-// source identity still names the affected destination until retirement ends.
-func (d *selectedDispatch) barrierSource(ctx context.Context, receipts []uint64) error {
-	active, err := d.sourceDestinations(receipts)
-	if err != nil {
-		return err
-	}
-	return d.barrierDestinations(ctx, active)
+	return active
 }
 
 // sourceDestinations MUST be captured before mutating a source as well as read
 // afterwards. An unsent old winner can disappear without leaving an output
 // receipt; its replacement still owes the destinations captured here. Callers
 // MUST join these exact worker incarnations after publishing the replacement.
+// It includes output from a source that has already been replaced in current
+// desired state: its actual/uncertain acknowledged or in-flight source identity
+// still names the affected destination until retirement ends.
 func (d *selectedDispatch) sourceDestinations(receipts []uint64) ([]*selectedDestination, error) {
 	if d == nil {
 		return nil, nil
@@ -71,6 +52,9 @@ func (d *selectedDispatch) sourceDestinations(receipts []uint64) ([]*selectedDes
 }
 
 func (d *selectedDispatch) sourcePendingLocked(destination *selectedDestination, receipts []uint64) bool {
+	if destination.sessionEnded() {
+		return false // Its Session ended with its Adj-RIB-Out, the source's routes included.
+	}
 	for key := range d.current {
 		current := d.currentForLocked(destination, key)
 		if selectedReceiptIn(current.wire.SourceReceipt, receipts) {
@@ -111,31 +95,79 @@ func (d *selectedDispatch) sourcePendingLocked(destination *selectedDestination,
 	return false
 }
 
+// selectedRefusal names one destination whose worker the engine's refusal
+// retired. owed answers whether what the caller asks for can still be on that
+// Session's wire: not when the Session ended, and not when its DOWN already
+// joined the worker.
+type selectedRefusal struct {
+	err  error
+	owed bool
+}
+
+// barrierDestinations joins destinations whose output the caller asked for, as a
+// refresh does. A retired destination did not get that output, so the caller
+// reads it as refused, also when its DOWN arrived before the caller woke.
 func (d *selectedDispatch) barrierDestinations(ctx context.Context, active []*selectedDestination) error {
+	refused, err := d.awaitDestinations(ctx, active, d.settledLocked)
+	for _, refusal := range refused {
+		err = errors.Join(err, refusal.err)
+	}
+	return err
+}
+
+// settleSourceDestinations joins what destinations still owe a changed source:
+// its withdrawal or its replacement.
+func (d *selectedDispatch) settleSourceDestinations(ctx context.Context, active []*selectedDestination) error {
+	return d.settleOwed(ctx, active, d.outputSettledLocked)
+}
+
+// settleOwed joins destinations for a caller that asks only what is still owed.
+// A destination whose Session the engine ended owes nothing, because its
+// Adj-RIB-Out ended with the Session. One retired by a refusal that does not
+// prove this still owes its output, and nothing can settle it before DOWN: it is
+// an error at once, never a wait.
+func (d *selectedDispatch) settleOwed(ctx context.Context, active []*selectedDestination, settled func(*selectedDestination) bool) error {
+	refused, err := d.awaitDestinations(ctx, active, settled)
+	for _, refusal := range refused {
+		if refusal.owed {
+			err = errors.Join(err, refusal.err)
+		}
+	}
+	return err
+}
+
+// awaitDestinations waits until settled holds for every destination that is
+// still admitted and whose worker is not retired. It never waits for a retired
+// one: it names each in the first result, and the caller decides what that
+// refusal means to it. The settled predicate runs with d.mu held.
+func (d *selectedDispatch) awaitDestinations(ctx context.Context, active []*selectedDestination, settled func(*selectedDestination) bool) ([]selectedRefusal, error) {
 	if d == nil {
-		return nil
+		return nil, nil
 	}
 	for {
 		d.mu.Lock()
 		if d.fatal != nil {
 			err := d.fatal
 			d.mu.Unlock()
-			return err
+			return nil, err
 		}
 		var unresolved []selectedUnsettled
-		var refused []error
+		var refused []selectedRefusal
 		for _, destination := range active {
 			id := selectedDestinationID{peer: destination.peer, session: destination.session}
-			if d.destinations[id] != destination {
-				continue // Its old Session's DOWN already joined the worker.
-			}
+			admitted := d.destinations[id] == destination
 			if destination.retired != nil {
-				// A retired Session's refusal is definite and nothing owed to it
-				// can settle any more: report it refused instead of waiting.
-				refused = append(refused, selectedRetiredError(id, destination.retired))
+				// A retired worker sends nothing more, so nothing asked of it can
+				// settle: name it instead of waiting. This test precedes the
+				// admission one, because DOWN does not turn a refusal into success.
+				refused = append(refused, selectedRefusal{err: selectedRetiredError(id, destination.retired),
+					owed: admitted && !destination.sessionEnded()})
 				continue
 			}
-			if d.settledLocked(destination) {
+			if !admitted {
+				continue // Its old Session's DOWN already joined the worker.
+			}
+			if settled(destination) {
 				continue
 			}
 			cause := destination.failure
@@ -147,17 +179,34 @@ func (d *selectedDispatch) barrierDestinations(ctx context.Context, active []*se
 		changed := d.changed
 		d.mu.Unlock()
 		if len(unresolved) == 0 {
-			return errors.Join(refused...)
+			return refused, nil
 		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return errors.Join(selectedBarrierError(ctx.Err(), unresolved), errors.Join(refused...))
+			return refused, selectedBarrierError(ctx.Err(), unresolved)
 		}
 	}
 }
 
+// settledLocked answers whether the destination has finished everything: its
+// route output and the report that its initial sync is out.
 func (d *selectedDispatch) settledLocked(destination *selectedDestination) bool {
+	if destination.failure != nil {
+		return false
+	}
+	if !destination.ready {
+		return false
+	}
+	return d.outputSettledLocked(destination)
+}
+
+// outputSettledLocked answers whether no route output is owed, queued or in
+// flight. A failed write keeps its key pending and a failed marker keeps its
+// refresh active, so neither reads as settled. What it leaves out is the
+// readiness report, which carries no route: the engine refuses that report for
+// a Session that is tearing down, and no source cleanup may wait for it.
+func (d *selectedDispatch) outputSettledLocked(destination *selectedDestination) bool {
 	if destination.refreshActive != nil || len(destination.refreshOrder) != 0 {
 		return false
 	}
@@ -171,12 +220,6 @@ func (d *selectedDispatch) settledLocked(destination *selectedDestination) bool 
 		return false
 	}
 	if len(destination.inFlight) > 0 {
-		return false
-	}
-	if destination.failure != nil {
-		return false
-	}
-	if !destination.ready {
 		return false
 	}
 	return len(destination.pending) == 0
@@ -216,6 +259,17 @@ func (d *selectedDispatch) sourceReleaseReady(active []*selectedDestination) err
 			return
 		default:
 		}
+		if destination.sessionEnded() {
+			return // Its Session ended with its Adj-RIB-Out, before its DOWN.
+		}
+		if destination.retired != nil {
+			// The refusal does not prove the Session ended, so the source's route
+			// can still be on its wire, and the worker sends nothing more. The
+			// source stays held until DOWN joins the worker.
+			allConverging = false
+			pending = append(pending, selectedUnsettled{id: id, cause: destination.retired})
+			return
+		}
 		if destination.ctx.Err() != nil {
 			allConverging = false
 			cause := destination.failure
@@ -234,7 +288,7 @@ func (d *selectedDispatch) sourceReleaseReady(active []*selectedDestination) err
 			pending = append(pending, selectedUnsettled{id: id, cause: cause})
 			return
 		}
-		if !d.settledLocked(destination) {
+		if !d.outputSettledLocked(destination) {
 			cause := destination.failure
 			if cause != nil {
 				allConverging = false

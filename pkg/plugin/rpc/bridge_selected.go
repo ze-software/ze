@@ -44,5 +44,5 @@ func (b *DirectBridge) SelectRoutes(ctx context.Context, input SelectRoutesInput
 	if err := output.Validate(input); err != nil {
 		return nil, err
 	}
-	return output, nil
+	return output, output.Err()
 }

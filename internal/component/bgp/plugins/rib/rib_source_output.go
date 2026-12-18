@@ -13,14 +13,17 @@ import (
 // lease release. Captured workers cover an old winner that had no wire receipt;
 // the post-mutation source barrier also covers newly admitted output. No RIB or
 // election lock may be held. A refused join MUST retain the release obligation.
+// A destination whose Session the engine ended is no refusal: the GR plugin runs
+// this inside its DOWN handler, and the RIB's own DOWN, which ends that worker,
+// is delivered only after that handler returns.
 func (r *RIBManager) settleSourceOutput(ctx context.Context, active []*selectedDestination, receipts []uint64, release func()) error {
-	err := r.selectedDispatch.barrierDestinations(ctx, active)
+	err := r.selectedDispatch.settleSourceDestinations(ctx, active)
 	post, captureErr := r.selectedDispatch.sourceDestinations(receipts)
 	releasePost := r.sourceLeases.holdSourceOutput(receipts, post)
 	defer releasePost()
 	err = errors.Join(err, captureErr)
 	if err == nil {
-		err = r.selectedDispatch.barrierDestinations(ctx, post)
+		err = r.selectedDispatch.settleSourceDestinations(ctx, post)
 	}
 	releasePost()
 	release()

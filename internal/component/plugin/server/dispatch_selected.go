@@ -43,6 +43,12 @@ func (s *Server) selectRoutes(ctx context.Context, proc *process.Process, input 
 		return nil, errors.New("select-routes: reactor does not support selected output")
 	}
 	output, err := reactor.SelectRoutes(ctx, batch, owner)
+	if errors.Is(err, rpc.ErrSelectedSessionEnded) {
+		// The error text does not survive a socket, so the cause crosses as a
+		// typed field and a plugin on either transport reads the same fact.
+		output = &rpc.SelectRoutesOutput{Results: []rpc.SelectedRouteResult{}, FailureCause: rpc.SelectedFailureSessionEnded}
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}

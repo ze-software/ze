@@ -7,8 +7,10 @@ import "context"
 // this callback independently of event application and current-selection RPCs,
 // so selected output and its nested receipts can finish while it waits. No
 // peer, election, publication or storage lock is held across either barrier.
+// A destination whose Session the engine ended owes the events nothing more.
 func (r *RIBManager) settleEvents(ctx context.Context) error {
-	if err := r.selectedDispatch.barrier(ctx); err != nil {
+	d := r.selectedDispatch
+	if err := d.settleOwed(ctx, d.admittedDestinations(), d.settledLocked); err != nil {
 		return err
 	}
 	// A selected write can release its final original-source reference. Join

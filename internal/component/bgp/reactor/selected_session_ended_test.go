@@ -1,0 +1,99 @@
+// Design: docs/architecture/api/process-protocol.md -- the ended-session cause of a selected call.
+// Related: reactor_api_selected.go -- selectedDestination, the one producer of that cause.
+package reactor
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+// selectedEndedCalls submits one route batch and one refresh marker for the
+// fixture's captured session, and returns what each answered.
+func selectedEndedCalls(t *testing.T, fixture *selectedWriterFixture, input rpc.SelectRefreshInput) map[string]error {
+	t.Helper()
+	route := fixture.route(t, 1, "192.0.2.79", 0, false)
+	fixture.mu.Lock()
+	fixture.cut = route.Revision
+	fixture.current[string(route.KeyNLRI)] = route.Revision
+	fixture.mu.Unlock()
+	batch, err := plugin.NewSelectedBatch(rpc.SelectRoutesInput{Destination: input.Destination,
+		DestinationSession: input.DestinationSession, Routes: []rpc.SelectedRoute{route}})
+	require.NoError(t, err)
+	_, routesErr := fixture.api.SelectRoutes(t.Context(), batch, fixture.owner)
+	request, err := plugin.NewSelectedRefresh(input)
+	require.NoError(t, err)
+	_, refreshErr := fixture.api.SelectRefresh(t.Context(), request, fixture.owner)
+	return map[string]error{"select-routes": routesErr, "select-refresh": refreshErr}
+}
+
+// VALIDATES: both selected operations name the ended-session cause when no
+// established session carries the captured token: the session's FSM left
+// Established, before and after the peer published that (its DOWN is announced
+// after both), the session is gone, or a successor replaced it.
+// PREVENTS: a deciding process that cannot tell an ended destination from a
+// refusal worth retrying, and waits for a DOWN queued behind its own work.
+func TestSelectedCallsNameAnEndedDestinationSession(t *testing.T) {
+	for name, end := range map[string]func(*selectedWriterFixture) error{
+		"session left Established": func(f *selectedWriterFixture) error {
+			return f.peer.session.fsm.Event(fsm.EventManualStop)
+		},
+		"peer published the end": func(f *selectedWriterFixture) error {
+			err := f.peer.session.fsm.Event(fsm.EventManualStop)
+			f.peer.state.Store(int32(PeerStateConnecting))
+			return err
+		},
+		"session detached": func(f *selectedWriterFixture) error {
+			f.peer.session = nil
+			return nil
+		},
+		"successor took the key": func(f *selectedWriterFixture) error {
+			f.peer.session.initialReplay.Store(72)
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture, input := selectedRefreshFixture(t)
+			require.NoError(t, end(fixture))
+			for operation, err := range selectedEndedCalls(t, fixture, input) {
+				require.ErrorIs(t, err, rpc.ErrSelectedSessionEnded, operation)
+				require.ErrorIs(t, err, rpc.ErrTargetSessionRetired, operation)
+			}
+			require.Empty(t, fixture.conn.written())
+		})
+	}
+}
+
+// VALIDATES: a peer state other than Established refuses both operations without
+// the ended-session cause while the matched session's own FSM is Established.
+// PREVENTS: the late state write of an earlier session's teardown
+// (Peer.teardownOf) retiring the deciding process's worker for the session that
+// established after it, which would release the sources of routes it holds.
+func TestSelectedCallsDoNotCallAnEstablishedSessionEndedByPeerState(t *testing.T) {
+	fixture, input := selectedRefreshFixture(t)
+	fixture.peer.state.Store(int32(PeerStateConnecting))
+	require.Equal(t, fsm.StateEstablished, fixture.peer.session.fsm.State())
+	for operation, err := range selectedEndedCalls(t, fixture, input) {
+		require.ErrorIs(t, err, errAdjOutSession, operation)
+		require.NotErrorIs(t, err, rpc.ErrSelectedSessionEnded, operation)
+	}
+	require.Empty(t, fixture.conn.written())
+}
+
+// VALIDATES: a changed owner snapshot refuses both operations without the
+// ended-session cause, because the captured session is still established.
+// PREVENTS: a reload that republishes the snapshot retiring the deciding
+// process's worker for a live session, whose later routes would never be sent.
+func TestSelectedCallsDoNotCallAChangedOwnerSnapshotEnded(t *testing.T) {
+	fixture, input := selectedRefreshFixture(t)
+	fixture.peer.selectedOwnerSnapshot().session = &Session{}
+	for operation, err := range selectedEndedCalls(t, fixture, input) {
+		require.ErrorIs(t, err, errAdjOutSession, operation)
+		require.NotErrorIs(t, err, rpc.ErrSelectedSessionEnded, operation)
+	}
+	require.Empty(t, fixture.conn.written())
+}

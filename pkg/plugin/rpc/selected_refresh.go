@@ -5,6 +5,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -78,6 +79,7 @@ const (
 
 // SelectRefreshOutput echoes the entire requested marker identity. Written
 // MUST follow final socket completion; queue admission MUST NOT produce it.
+// A FailureCause replaces the outcome and leaves it unspecified.
 type SelectRefreshOutput struct {
 	Destination        string                 `json:"destination"`
 	PeerOwner          uint64                 `json:"peer-owner"`
@@ -85,7 +87,12 @@ type SelectRefreshOutput struct {
 	Family             string                 `json:"family"`
 	Action             SelectedRefreshAction  `json:"action"`
 	Outcome            SelectedRefreshOutcome `json:"outcome"`
+	FailureCause       SelectedFailureCause   `json:"failure-cause,omitempty"`
 }
+
+// Err answers the failure of a validated output: ErrSelectedSessionEnded for a
+// destination session that has ended, and nil for a final marker outcome.
+func (output *SelectRefreshOutput) Err() error { return output.FailureCause.err() }
 
 func (output *SelectRefreshOutput) Validate(input SelectRefreshInput) error {
 	if output == nil {
@@ -112,6 +119,16 @@ func (output *SelectRefreshOutput) Validate(input SelectRefreshInput) error {
 		return errors.New("select-refresh receipt has no action; request a complete receipt")
 	default:
 		return errors.New("select-refresh receipt has an unknown action; request a complete receipt")
+	}
+	ended, err := output.FailureCause.sessionEnded()
+	if err != nil {
+		return fmt.Errorf("select-refresh receipt: %w", err)
+	}
+	if ended {
+		if output.Outcome != SelectedRefreshOutcomeUnspecified {
+			return errors.New("select-refresh receipt names both an ended session and a marker outcome; request a complete receipt")
+		}
+		return nil
 	}
 	switch output.Outcome {
 	case SelectedRefreshWritten, SelectedRefreshNotNegotiated:

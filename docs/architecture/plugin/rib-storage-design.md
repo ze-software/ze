@@ -396,6 +396,48 @@ established.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- settleReplaySessionRetired, buildReplayBaseInput -->
 <!-- test: internal/component/bgp/plugins/rib/rib_selected_retired_test.go TestReplayRetiredSessionCauseSettlesAsNonDelivery -->
 
+An ordinary batch and a refresh marker settle the same way when the engine
+answers the ended-session `failure-cause` of `select-routes` or
+`select-refresh`. The engine's other refusals of a selected call stay an unknown
+outcome and are retried each second, because the Session can still be
+established.
+
+Two kinds of caller join a destination, and they read a retired one differently.
+A refresh asked that destination for output, so `barrierDestinations` reports it
+refused, also when the Session's DOWN removed the worker before the caller woke.
+A source cleanup, an event settlement, an origin join and the lease release guard
+ask only what is still owed, and a Session whose Adj-RIB-Out ended is owed
+nothing, so `settleSourceDestinations`, `settleEvents`, `originBarrier` and
+`sourceReleaseReady` pass over it. A source cleanup also does not wait for a
+destination's readiness report, which carries no route of the source.
+
+Only the ended-session cause lets them pass over a destination
+(`selectedDestination.sessionEnded`), and the engine gives it from the FSM of the
+Session that carries the token. The `update-route` cause of a bound replay is
+wider and does not prove that the Session ended. A worker it retired sends
+nothing more but keeps its obligations until DOWN. A source cleanup and an event
+settlement read its refusal at once, without a wait, the source lease stays
+held, and the doctor reports the destination. An origin join waits for the DOWN
+within its caller's deadline, so an announcement, a withdrawal or an
+origin-distance change is not refused because one session is ending.
+
+The cleanup needs this because it runs inside another plugin's DOWN handler. The
+engine delivers a DOWN to one plugin at a time, `bgp-gr` before `bgp-rib`, and
+`bgp-gr` sends its source commands from that handler. The source peer is usually
+a destination too, and a second peer can drop with it. If the cleanup waited for
+such a destination, only the RIB's own DOWN could end the wait, and that DOWN is
+delivered after the handler returns: the RIB command loop would stay blocked,
+every `show` command that asks the RIB with it, until the thirty-second command
+budget ended.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_retired.go -- classifyEndedSession, sessionEnded -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- barrierDestinations, settleSourceDestinations, settleOwed, awaitDestinations, sourceReleaseReady -->
+<!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- originBarrier -->
+<!-- source: internal/component/bgp/reactor/reactor_api_selected.go -- selectedDestination -->
+<!-- source: internal/component/bgp/server/events.go -- deliverPeerState -->
+<!-- test: internal/component/bgp/plugins/rib/rib_source_output_ended_test.go TestGRSourceCleanupSkipsEndedDestination -->
+<!-- test: internal/component/bgp/plugins/rib/rib_source_output_ended_test.go TestGRSourceCleanupKeepsDestinationRetiredByWiderCause -->
+<!-- test: internal/component/bgp/plugins/gr/llgr_ended_destination_test.go TestLLGREntryCompletesWhileItsSourceIsAnEndedDestination -->
+
 The initial cut bounds keys and source receipt identities. Replacement writes
 outside that cut retain one conservative uncertainty bit until End rather than
 growing source history. Initial readiness and event/source settlement include
@@ -459,7 +501,7 @@ leave that list; retrying quiesce must still join the actual writers.
 
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- selectedDispatch, currentSelection -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_batch.go -- selectedItemSize, newSelectedBatchEnvelope, selectedDispatchBatch, pack -->
-<!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- barrier, barrierSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- barrierDestinations, settleSourceDestinations, settleOwed -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_diagnostic.go -- doctorFailures -->
 
 ### Route-server physical actors

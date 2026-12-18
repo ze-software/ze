@@ -1359,6 +1359,15 @@ completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor
 returns an error.
 
+When the destination's session has ended, `SelectRoutes` and `SelectRefresh`
+answer `failure-cause` `1` in place of their receipts. The Go SDK also returns
+an error that answers `errors.Is(err, rpc.ErrSelectedSessionEnded)`. Nothing
+reached that session and you owe it nothing more, so send it no retry. Do not
+wait for the peer's DOWN event either: the engine can end a session before that
+event reaches you, and the event can be waiting for the work you are doing.
+Retry any other refusal, because the session can still be established.
+<!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureSessionEnded, ErrSelectedSessionEnded -->
+
 Use `SelectRefresh` to bracket a selected replay on that same owner's stream.
 Preserve the captured address, `peer-owner` and `destination-session`, and name
 one negotiated family. Action `1` begins and action `2` ends the replay. Await

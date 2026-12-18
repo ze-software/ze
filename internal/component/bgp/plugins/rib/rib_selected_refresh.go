@@ -417,6 +417,12 @@ func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refre
 	if err == nil {
 		err = output.Validate(input)
 	}
+	if err == nil {
+		err = output.Err()
+	}
+	if output != nil {
+		err = classifyEndedSession(output.FailureCause, err)
+	}
 	return err
 }
 
@@ -493,10 +499,18 @@ func (d *selectedDispatch) admitBatchLocked(destination *selectedDestination, it
 
 // sendBatch MUST follow admitBatchLocked with the same destination and items,
 // with d.mu released. It cancels the admitted context and completes its join.
+// When the engine answers that the Session has ended, it retires the
+// destination under the same lock, before any joiner can read the failure.
 func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc.SelectRoutesInput, items []selectedDispatchItem) error {
 	output, err := d.send(destination.batchContext, batch)
 	if err == nil {
 		err = output.Validate(batch)
+	}
+	if err == nil {
+		err = output.Err()
+	}
+	if output != nil {
+		err = classifyEndedSession(output.FailureCause, err)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -547,6 +561,9 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 	}
 	recordSelectedBatch(err)
 	destination.failure = err
+	if _, retired := errors.AsType[*sessionRetiredRefusal](err); retired {
+		d.settleRetiredLocked(destination, err)
+	}
 	d.signalChangeLocked()
 	d.signalReportLocked()
 	return err

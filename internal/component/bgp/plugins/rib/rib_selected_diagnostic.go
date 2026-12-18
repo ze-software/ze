@@ -23,6 +23,9 @@ func (d *selectedDispatch) doctorFailures() []rpc.DoctorCheckDiagnostic {
 		if destination.failure == nil {
 			continue
 		}
+		if destination.sessionEnded() {
+			continue // Nothing remains owed to an ended Session, and no operator action restores it.
+		}
 		findings = append(findings, rpc.DoctorCheckDiagnostic{Code: codeDoctorBGPSelectedOutput,
 			Severity: "error", Message: selectedDestinationFailure(selectedDestinationID{peer: destination.peer, session: destination.session}, destination.failure), Fix: fixShowBGPPeerRows})
 	}
@@ -79,6 +82,9 @@ func (d *selectedDispatch) reportCauseLocked() error {
 	for _, destination := range d.destinations {
 		if destination.failure == nil {
 			continue
+		}
+		if destination.sessionEnded() {
+			continue // As in doctorFailures: an ordinary close is not a fault.
 		}
 		count++
 		if first == nil {
