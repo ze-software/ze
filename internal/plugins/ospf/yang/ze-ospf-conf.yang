@@ -8,6 +8,7 @@ module ze-ospf-conf {
     description
         "Native OSPFv2 link-state IGP configuration (RFC 2328, RFC 9129 shape).
          Presence of the ospf container enables the component.";
+    revision 2026-12-18 { description "strict-lsa-checking: only a changed topology LSA ends helper mode (RFC 3623 section 3.2)."; }
     revision 2026-07-02 { description "Add per-interface instance-id leaf-list for OSPFv2 Multi-Instance (RFC 6549, spec-ospf-ext-12)."; }
     revision 2026-06-24 { description "RFC 5838 multiple address families (spec-ospf-ext-15)."; }
     revision 2026-06-20 { description "Initial revision (spec-ospf-4)."; }
@@ -840,8 +841,9 @@ drops the adjacency.";
                     default true;
                     description "RFC 3623 Appendix B.2 names this value
 RestartHelperStrictLSAChecking, and section 3.2 states the rule. Ze stops helper mode
-when it installs a changed LSA that would flood to the restarting router.";
-                    ze:help "Stop helper mode when a changed LSA would flood to the restarting router.";
+when it installs a changed topology LSA that would flood to the restarting router. A
+topology LSA has LS type 1 to 5 or 7, or is an OSPFv3 LSA of area or AS scope.";
+                    ze:help "Stop helper mode when a changed topology LSA would flood to the restarting router.";
                 }
             }
         }

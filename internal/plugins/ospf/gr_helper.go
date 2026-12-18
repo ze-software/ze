@@ -329,8 +329,19 @@ func (m *grManager) onContentChange(area ospftypes.AreaID, lsType ospftypes.LSTy
 // when strict checking is on AND the changed LSA would have flooded to X. A changed
 // AS-external LSA in a stub/NSSA area never floods to X, so it does not terminate helping
 // (the stub-area exception, AC-20).
+//
+// RFC 3623 Section 3.2: "if router Y installs a new LSA in its database with LS types 1-5,7
+// and having the following two properties, it should cease helping X." A link-scope LSA and
+// an opaque LSA are neither. X sends one Grace-LSA on each of its interfaces, so counting
+// them would end the help on one link as soon as X asks for it on the next.
 func helperShouldExitOnChange(strict bool, helperAreaType string, changedType ospftypes.LSType, wouldFlood bool) bool {
 	if !strict {
+		return false
+	}
+	if changedType.LinkLocal() {
+		return false
+	}
+	if changedType.IsOpaque() {
 		return false
 	}
 	if changedType.ASExternal() && (helperAreaType == ospftypes.AreaTypeStub || helperAreaType == ospftypes.AreaTypeNSSA) {

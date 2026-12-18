@@ -134,6 +134,17 @@ the adjacency at Full for the grace period.
   matched the same way. Every other segment, and every OSPFv3 Grace-LSA, names
   X by the Advertising Router (RFC 3623 section 3.1; FRR and BIRD do the same).
   <!-- source: internal/plugins/ospf/gr_helper.go -- graceOnReceive, graceRestarterV4 -->
+- **Strict LSA checking ends the help only on a change of topology contents.** The
+  LSA must be of LS type 1 to 5 or 7, or an OSPFv3 LSA of area or AS scope, and
+  its contents must differ from the copy it replaces. A periodic refresh does not
+  count (RFC 3623 section 3.2). A link-scope LSA does not count either: the
+  restarting router sends one Grace-LSA on each interface, and with two links to
+  Ze the second one would end the help on the first. Only a received LSA is
+  judged. A change Ze originates itself, after the loss of another neighbour for
+  example, does not end the help.
+  <!-- source: internal/plugins/ospf/gr_helper.go -- helperShouldExitOnChange -->
+  <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- contentChanged -->
+  <!-- test: internal/plugins/ospf/gr_helper_two_links_test.go TestGraceLSAOnASecondLinkKeepsTheFirstHelped -->
 - **The grace period is measured from the Grace-LSA LS age against the Grace
   Period TLV.** The age starts at zero, is not reset on retransmit, and DoNotAge
   is clear.

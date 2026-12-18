@@ -218,9 +218,11 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 				d.removeFromAllRetransmit(in.AreaID, lsa.Header.Key())
 				d.ackForReceive(in, lsa.Header, false, false, false)
 				d.notifyChange(in.AreaID)
-				// OSPF Graceful Restart (RFC 3623 sec 3.2): surface the content change to the
-				// helper's strict-LSA-checking exit.
-				d.notifyContentChange(in.AreaID, lsa.Header.Type)
+				// OSPF Graceful Restart: surface a content change to the helper's
+				// strict-LSA-checking exit (RFC 3623 Section 3.2).
+				if d.contentChanged(res) {
+					d.notifyContentChange(in.AreaID, lsa.Header.Type)
+				}
 				// RFC 5250 Section 3: deliver a Type-9 opaque LSA to its consumer on a
 				// newer install only; the store + flood above already ran for every LSA.
 				d.deliverOpaqueOnNewer(in, lsa)
@@ -265,9 +267,11 @@ func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
 			floodedBack := d.floodExcept(in.Interface, in.RouterID, in.AreaID, lsa.Header.Key())
 			d.ackForReceive(in, lsa.Header, false, false, floodedBack)
 			d.notifyChange(in.AreaID)
-			// OSPF Graceful Restart (RFC 3623 sec 3.2): surface the content change to the
-			// helper's strict-LSA-checking exit.
-			d.notifyContentChange(in.AreaID, lsa.Header.Type)
+			// OSPF Graceful Restart: surface a content change to the helper's
+			// strict-LSA-checking exit (RFC 3623 Section 3.2).
+			if d.contentChanged(res) {
+				d.notifyContentChange(in.AreaID, lsa.Header.Type)
+			}
 			// RFC 5250 Section 3: deliver a Type-10/11 opaque LSA to its consumer on a
 			// newer install only; the store + flood above already ran for every LSA.
 			d.deliverOpaqueOnNewer(in, lsa)

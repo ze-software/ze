@@ -4,6 +4,7 @@
 package lsdb
 
 import (
+	"bytes"
 	"slices"
 	"sort"
 	"sync"
@@ -292,9 +293,10 @@ func (d *LSDB) selfFlushSuppressed() bool {
 	return fn != nil && fn()
 }
 
-// SetContentChangeObserver wires an observer invoked (outside the lock) on every content-
-// changing (Newer) LSA install with the changed LSA's area and type. OSPF Graceful Restart
-// uses it to drive the helper's RFC 3623 sec 3.2 strict-LSA-checking exit.
+// SetContentChangeObserver wires an observer invoked (outside the lock) on every received
+// LSA whose install changes the database contents (contentChanged), with the LSA's area and
+// type. OSPF Graceful Restart uses it to drive the helper's RFC 3623 sec 3.2
+// strict-LSA-checking exit.
 func (d *LSDB) SetContentChangeObserver(fn func(types.AreaID, types.LSType)) {
 	d.mu.Lock()
 	d.contentChangeObserver = fn
@@ -407,6 +409,33 @@ type installResult struct {
 	// LSA (without acknowledging it)", so the receive path treats it as neither a
 	// duplicate (no direct ack) nor a newer instance (no flood).
 	TooSoon bool
+}
+
+// contentChanged reports whether the Newer install res changed the contents of the database.
+// A periodic refresh differs from the instance it replaces in LS age, LS sequence number and
+// LS checksum alone, and is no change.
+//
+// RFC 3623 Section 3.2: "the contents of the LSA have changed; this includes LSAs with no
+// previous link-state database instance and the flushing of LSAs from the database, but
+// excludes periodic LSA refreshes". RFC 2328 Section 13.2 lists the differences: "The LSA's
+// Options field has changed.", "One of the LSA instances has LS age set to MaxAge, and the
+// other does not.", "The length field in the LSA header has changed." and "The body of the LSA
+// (i.e., anything outside the 20-byte LSA header) has changed."
+func (d *LSDB) contentChanged(res installResult) bool {
+	if res.Previous == nil {
+		return true
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	now := d.now()
+	before, after := res.Previous.Header(now), res.Entry.Header(now)
+	if before.Options != after.Options {
+		return true
+	}
+	if before.Age.IsMaxAge() != after.Age.IsMaxAge() {
+		return true
+	}
+	return !bytes.Equal(res.Previous.raw[types.LSAHeaderLen:], res.Entry.raw[types.LSAHeaderLen:])
 }
 
 func (d *LSDB) install(area types.AreaID, lsa packet.LSA, self, enforceMinArrival bool) (installResult, bool) {
