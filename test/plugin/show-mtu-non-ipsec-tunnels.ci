@@ -17,7 +17,9 @@
 # the daemon runs in the sender namespace, the router clamps the far link to
 # 1400, and the far namespace answers.
 
-option=needs-linux:caps=net-admin,net-raw
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
 option=timeout:value=90s
 
 tmpfs=mtu-non-ipsec.conf:terminator=EOF_CONF

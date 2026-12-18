@@ -39,7 +39,24 @@ var pluginNamespaceNeeds = []struct {
 		path: "test/plugin/storage-ntp-restart.ci", rootDaemon: true,
 		why: "its fixture starts ze as root to set the clock (caps=sys-time), a capability the dropped daemon's grant lacks",
 	},
+	{path: "test/plugin/doctor-icmp-probe-missing.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/ping-do-not-fragment-reports-mtu.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/ping-do-not-fragment-unprivileged.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/linklocal-only-multihop-withdraw.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-host.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-json.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-exhaustive.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-ike-probe.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-oversized-tunnels.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-no-ipsec-component.ci", rootDaemon: true, why: clampedPathNeedsRoot},
+	{path: "test/plugin/show-mtu-non-ipsec-tunnels.ci", rootDaemon: true, why: clampedPathNeedsRoot},
 }
+
+// clampedPathNeedsRoot is why the tests of the plugin/clamped-path and
+// plugin/isolated-netns fixtures keep the runner's root: the fixture creates
+// named network namespaces (CAP_SYS_ADMIN and a bind mount under /var/run/netns)
+// and then starts ze in one of them, and a helper dropped to ZE_TEST_UID can do neither.
+const clampedPathNeedsRoot = "its fixture creates named network namespaces and starts ze in them, which needs root"
 
 // VALIDATES: the plugin suite runs per test, and each plugin test that needed
 // the guest root namespace declares, through the runner's own parser, what its

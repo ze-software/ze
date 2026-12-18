@@ -1814,9 +1814,10 @@ requires of a tracked `.ci`. The three tests are
 `test/plugin/ping-do-not-fragment-reports-mtu.ci`,
 `ping-do-not-fragment-unprivileged.ci` and `doctor-icmp-probe-missing.ci`,
 which run in the QEMU guest. The ping tests declare
-`option=needs-linux:caps=net-admin,net-raw`. The doctor test declares
-`option=needs-linux:caps=net-admin,sys-admin:daemon=root` so its helper can
-create the namespace and bring loopback up.
+`option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root` and the
+doctor test `option=needs-linux:caps=net-admin,sys-admin:daemon=root`, so the
+fixture runs as root and can create its namespaces and bring loopback up; a
+fixture dropped to the test user cannot.
 <!-- source: internal/test/fixture/plugin_fixture_clamped_path_linux.go -- clampedPathDriver, isolatedNetnsDriver, withoutFileCaps, runInNetns, confirmNetRawDropped -->
 <!-- source: internal/le/le/root/leroot.go -- splitChain -->
 <!-- source: internal/test/fixture/fixture.go -- Run -->

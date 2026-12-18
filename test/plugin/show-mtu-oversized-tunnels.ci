@@ -25,7 +25,9 @@
 # a cgroup BPF program, so it needs CAP_BPF too. The
 # fixture removes the namespaces when the daemon exits, whatever its exit code.
 
-option=needs-linux:caps=net-admin,net-raw,bpf
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,net-raw,bpf,sys-admin:daemon=root
 
 option=exclusive:group=ipsec-xfrm
 option=env:var=ze_test_ike_port:value=$PORT2

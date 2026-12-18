@@ -22,7 +22,9 @@
 # name-server (10.99.2.1, the far namespace): the fixture checks the reference
 # row names it. resolv-conf-path is empty so the test writes no resolv.conf.
 
-option=needs-linux:caps=net-admin,net-raw
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
 
 tmpfs=mtu-none.conf:terminator=EOF_CONF
 bus {

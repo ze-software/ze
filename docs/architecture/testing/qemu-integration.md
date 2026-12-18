@@ -620,6 +620,17 @@ it: each declares what its own namespace must give it.
   does not scope credentials (the test's namespace belongs to the initial user
   namespace), so root inside it holds every capability and can drop to `sshd`,
   and the system clock is not per network namespace either.
+- The tests of the `plugin/clamped-path` and `plugin/isolated-netns`
+  fixtures (the `show-mtu-*` tests, the two `ping-do-not-fragment-*` tests,
+  `linklocal-only-multihop-withdraw` and `doctor-icmp-probe-missing`) build
+  named network namespaces of their own inside the test's, then start `ze` in
+  one of them. Creating a named namespace needs CAP_SYS_ADMIN and a bind mount
+  under `/var/run/netns`, which a fixture dropped to uid 1000 holds neither of,
+  so the fixture failed with "create network namespace ... (needs
+  CAP_SYS_ADMIN): operation not permitted". Each declares
+  `caps=...,sys-admin:daemon=root`, so the fixture and the `ze` it starts run
+  as root, as they did before every child of a per-test namespace test was
+  dropped to the test user.
 <!-- source: internal/plugins/flowexport/conntrack_setup_appliance_linux.go -- ensureConntrackTracking -->
 <!-- source: internal/le/test/qemu/alltests_conntrack.go -- allTestsRun.prepareConntrack -->
 <!-- source: internal/le/test/qemu/alltests.go -- vmSuites -->

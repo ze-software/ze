@@ -3,51 +3,51 @@
   "runs": [
     {
       "test": "test/plugin/show-mtu-host.ci",
-      "test-blob": "e250fd85b32b95909e9b933f4b06a66c365e7253",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "ed71620062b2f631ba376c3dc12f5d892f016fd8",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "test": "test/plugin/show-mtu-json.ci",
-      "test-blob": "6b47492712673d9910aae20932118edf5e56426c",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "a6950f676c4d3ef9b685f835287009a0782480c8",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "test": "test/plugin/show-mtu-exhaustive.ci",
-      "test-blob": "db98e5f13830bb800f5b20c39d4cef7375ea9833",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "d96f6441f7fa787bd9846e48271e512cbea9dd9d",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "test": "test/plugin/show-mtu-ike-probe.ci",
-      "test-blob": "bbc9f323f7a8daae6c6e740b6333110c39453ceb",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "89d68dd86e3e48a66be4c6493ad2a37b15c02f3f",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "test": "test/plugin/show-mtu-oversized-tunnels.ci",
-      "test-blob": "9477726f294481b10fd73453b2fad85023b2e51b",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "9be9af5a7d44157393b04e61a2ad5e177a8f8c7b",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "test": "test/plugin/show-mtu-no-ipsec-component.ci",
-      "test-blob": "c4aada510fcc4987eaee1b69e89176d874b17959",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "3deb53ef29181d55ef3872569199377850b1e513",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "test": "test/plugin/show-mtu-non-ipsec-tunnels.ci",
-      "test-blob": "29dfb0f90fee8e43fd1f5bc67b18e280c97d6791",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "test-blob": "8c821c1dab3d19642bf4a0e2114a3ccfcc19c049",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     }
   ],
@@ -55,22 +55,22 @@
     {
       "scenario": "ipsec/mtu-tunnel-sizing-strongswan",
       "scenario-tree": "1e6b7a3d0ca69d7b202bb5a1a5b256edb38c1100",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "scenario": "ipsec/mtu-negotiated-transform",
       "scenario-tree": "c3b86412ed6d8c2c33514ca65bdc207792f12b39",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     },
     {
       "scenario": "ipsec/mtu-nat-installed-endpoint",
       "scenario-tree": "b363fb563e40790eae6b3fe8398731b43f6167ee",
-      "commit": "7288609a448b548cb6218e0c51414d98ffa438b5",
-      "date": "2026-11-29",
+      "commit": "464d2246245a3692838c5c7f5eb338ff02fe592e",
+      "date": "2026-12-18",
       "result": "pass"
     }
   ]

@@ -18,7 +18,9 @@
 # come from a daemon that kept the privilege. Same topology and same reasons
 # for the markers as the privileged test: QEMU guest as root.
 
-option=needs-linux:caps=net-admin,net-raw
+# daemon=root: the fixture creates its named namespaces, which needs root with
+# CAP_SYS_ADMIN; a helper dropped to the test user holds neither.
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
 
 tmpfs=probe.conf:terminator=EOF_CONF
 bus {
