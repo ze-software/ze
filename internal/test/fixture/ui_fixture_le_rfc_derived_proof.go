@@ -1,5 +1,5 @@
 // Design: docs/contributing/rfc-conformance-gates.md -- the public ledger publishes derived proof only.
-// Related: ui_fixture_le_rfc_answers.go -- the scoped export driver these fixtures run in.
+// Related: ui_fixture_le_rfc_answers.go -- the private-tree driver these fixtures run in.
 
 package fixture
 
@@ -36,9 +36,10 @@ const (
 // and gives the fix: delete the row.
 //
 // Method: a summary whose Meta table is otherwise in the derived shape gains
-// one `Support status` row; the JSON answer must exit 1 and hold one string
-// carrying every one of those facts.
+// one `Support status` row, in a tree that passes the check without it; the
+// JSON answer must exit 1 and hold one string carrying every one of those facts.
 func leRFCRetiredSupportCell(t leRFCPartialTree) string {
+	t.baseline()
 	t.write(leRFCRetiredSummary, leRFCRetiredMeta+"| "+leRFCRetiredLabel+" | Partial |\n\n## Compliance Checklist\n\n")
 	code, report := t.checkJSON("retired cell check")
 	leRFCAnswersRequire(code == 1, "a summary carrying %q was not refused: exit %d", leRFCRetiredLabel, code)

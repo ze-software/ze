@@ -27,16 +27,21 @@
 // The suite measured 469s alone on 2026-10-16, and the 600s shared budget had killed it.
 // The calculation is 469 * 1.40 / 0.80 = 821s, rounded up to a whole minute.
 //
-// The `ui` suite has a 1080s budget. Its four le-rfc-partial-proof tests each
-// declare a 900s timeout, because each runs `le rfc check` over a private HEAD
-// export, so the shared 600s cap could never let them reach their own bound.
-// In verify run 41071626530 on GitHub's 4-vCPU runner they started 85s in, the
-// suite's other 304 tests had finished by 590s, and the four were still
-// running at 510s when the 600s cap killed them. 600s is therefore a lower
-// bound on the suite, and the derivation over it gives 600 * 1.40 / 0.80 =
-// 1050s, rounded up to 1080s, which also admits a test that starts at 85s and
-// runs to its declared 900s. Replace it with the derivation over a complete
-// measured run once one exists.
+// The `ui` suite has a 1080s budget. Five of its tests each ran `le rfc check`
+// over a private HEAD export and none finished on GitHub's 4-vCPU runner; they
+// run it over a tree of one or two RFCs now. In verify run 50208795881 every
+// other test had finished 711s in, with those five holding five of the eight
+// slots, so 711s is an upper bound on the suite without them. The budget is
+// kept, not derived. Replace it with the derivation over a complete measured
+// run once one exists.
+//
+// The `smoke` suite has a 1260s budget, from arithmetic and not from a run. In
+// run 50208795881 the race build took about 230s, and 185 cases then ran one
+// after another at about 8s, 3s of it the hold. Six run at once now. Taking two
+// of the runner's four cores for the other 5s of a case gives 185 * 5 * 2 / 4 =
+// 463s, so about 693s in all, and 693 * 1.40 / 0.80 = 1213s, rounded up to a
+// whole minute. It also admits a host where those 5s do not overlap at all,
+// which is 230 + 925 = 1155s. Replace it with a measured run.
 //
 // A report and `timeout` that use different budgets are worse than no budget.
 // A mismatched report says 1500s while the kill occurs at 600s.
@@ -100,7 +105,7 @@ const sharedBudgetVar = "ZE_SUITE_TIMEOUT"
 // Each name uses its own variable for the timeout, runtime, warning, and suggested adjustment.
 // Lower a value after its suite becomes faster or is split.
 // First, read the derivation in this file's header.
-var budgetDefaults = map[string]string{suitePlugin: "1500s", suiteAppliance: "840s", suiteUi: "1080s"}
+var budgetDefaults = map[string]string{suitePlugin: "1500s", suiteAppliance: "840s", suiteUi: "1080s", suiteSmoke: "1260s"}
 
 var (
 	_ = env.MustRegister(env.EnvEntry{

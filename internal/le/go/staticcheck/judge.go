@@ -54,23 +54,25 @@ const DeadlineKey = "ze.staticcheck.deadline"
 // to be slow and still calls a stuck Staticcheck stuck.
 const deadlinePerRow = 90 * time.Second
 
-// coldMatrixMeasured is the widest cold run measured in CI: the whole 38-row
-// matrix from an empty Staticcheck cache, CI run 33450825487.
-const coldMatrixMeasured = 23*time.Minute + 36*time.Second
-
 // deadlineCold is the floor a run gets when it starts from a cold Staticcheck
-// cache (CacheCold): two and a half times coldMatrixMeasured, the same margin
-// deadlinePerRow keeps over its measurement.
+// cache (CacheCold).
 //
 // deadlinePerRow holds only for a cache that already answers the packages
 // every row shares. Each row loads the same dependency closure under other
 // tags, so a cold run pays for analyzing that closure once, whatever its row
-// count: the 38-row measurement amortized it, and a 6-row CI piece pays it
+// count: a 38-row measurement amortized it, and a 6-row CI piece pays it
 // alone. Verify run 41071626530 started every piece on a runner with an empty
-// cache, and each one exceeded its 9m0s or 10m30s bound. A piece judges a
-// subset of the matrix, so the whole matrix's cold cost bounds it, and a run
-// past that bound is still hung.
-const deadlineCold = coldMatrixMeasured * 5 / 2
+// cache, and each one exceeded its 9m0s or 10m30s bound.
+//
+// The floor was 59m until 2026-12-18, two and a half times the 23m36s the whole
+// matrix took in CI run 33450825487. A piece costs more than that now: over the
+// verify runs of 17 and 18 December 2026 a 6 or 7-row piece that reached its
+// verdict took 43 to 67 minutes with the compile of warmBuildCache, and piece 2
+// of run 50208795881 was killed at 59m, a red that named no defect. 85 minutes
+// clears the slowest of them, and with compileDeadline in front of it a hung
+// piece still ends inside the 150 minutes a verify shard gives its stages
+// (.github/workflows/verify.yml).
+const deadlineCold = 85 * time.Minute
 
 var deadlineEntry = env.MustRegister(env.EnvEntry{
 	Key:  DeadlineKey,
@@ -78,7 +80,7 @@ var deadlineEntry = env.MustRegister(env.EnvEntry{
 	// No default value: an unset key derives the bound from the number of rows
 	// the run judges, which a fixed string cannot state.
 	Default:     "",
-	Description: "an absolute bound on one Staticcheck run over the feature matrix; unset allows 90s per judged row, and at least 59m from a cache no earlier verdict over the same inputs and rows marked, before the matrix is declared unjudgeable",
+	Description: "an absolute bound on one Staticcheck run over the feature matrix; unset allows 90s per judged row, and at least 1h25m from a cache no earlier verdict over the same inputs and rows marked, before the matrix is declared unjudgeable",
 	// Private keeps the key out of `ze env list`. It bounds a build-host tool
 	// and an operator has nothing to do with it.
 	Private: true,
@@ -199,8 +201,8 @@ type Scope string
 // job.LintLabel): Staticcheck loads the same Go packages lint does, so the
 // trees lint never reads hold nothing this verdict reads either, and a journal
 // row another session writes does not cool the cache. The rows are part of the
-// digest because a verdict over one piece says nothing of another: CI falls
-// back to a cache another piece saved (verify.yml, its last restore key).
+// digest because a verdict over one piece says nothing of another, and every
+// piece run on one machine shares this cache.
 //
 // An error means the checkout's inputs could not be named, and the run is not
 // judged on a guess.

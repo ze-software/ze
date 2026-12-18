@@ -142,11 +142,40 @@ type catalogCancellationProbe struct {
 	done                         <-chan struct{}
 }
 
+// catalogDaemonCompiled holds the one compile of the daemon this test process
+// makes before a probe waits on it.
+var catalogDaemonCompiled struct {
+	once sync.Once
+	err  error
+}
+
+// compileCatalogDaemon fills the Go build cache with the daemon a run-stage
+// probe is about to build, through the same BuildDaemon, tags and environment.
+// The probe's own build then finds every package compiled, so the bound on its
+// readiness covers the action and not a cold compile, which outlasted five
+// minutes on a 4-core CI runner. BuildDaemon bounds this compile itself, and
+// the test process compiles once however many probes ask. Safe for concurrent
+// use.
+func compileCatalogDaemon(t *testing.T, root string) {
+	t.Helper()
+	catalogDaemonCompiled.once.Do(func() {
+		_, catalogDaemonCompiled.err = BuildDaemon(t.Context(), root, t.TempDir())
+	})
+	if catalogDaemonCompiled.err != nil {
+		t.Fatalf("compile the daemon before the probe waits on it: %v", catalogDaemonCompiled.err)
+	}
+}
+
 func newCatalogCancellationProbe(t *testing.T, stage string) *catalogCancellationProbe {
 	t.Helper()
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The build stage gates the first compiler it starts and never finishes a
+	// compile, so only the run stage has one to pay for up front.
+	if stage == "run" {
+		compileCatalogDaemon(t, root)
 	}
 	goBinary, err := exec.LookPath("go")
 	if err != nil {

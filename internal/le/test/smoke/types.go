@@ -80,6 +80,9 @@ const (
 	CasePassed
 	CaseFailed
 	CaseSkipped
+	// CaseNotRun is a case the run never started, because the run was stopped
+	// first. It says nothing about the plugin, and the run did not pass.
+	CaseNotRun
 )
 
 // String renders the human-readable status label for a smoke case.
@@ -93,6 +96,8 @@ func (s CaseStatus) String() string {
 		return "FAIL"
 	case CaseSkipped:
 		return "SKIP"
+	case CaseNotRun:
+		return "NOT RUN"
 	default:
 		panic("BUG: testsmoke: unknown CaseStatus")
 	}
@@ -242,6 +247,9 @@ type CaseOptions struct {
 	ExtraEnv    []string
 	HostOS      string
 	KeepScratch bool
+	// Headroom multiplies the case budget and the stop bound when cases share
+	// the host (caseHeadroom). Zero and one both leave them as authored.
+	Headroom int
 }
 
 // CaseResult is the full outcome of executing one smoke case.
@@ -351,10 +359,11 @@ type RunReport struct {
 	PassedCount     int            `json:"passed-count"`
 	FailedCount     int            `json:"failed-count"`
 	SkippedCount    int            `json:"skipped-count"`
+	NotRunCount     int            `json:"not-run-count"`
 }
 
 // ExitCode returns 0 when the smoke run passed (including an empty change-set
-// intersection), and 1 when any case failed.
+// intersection), and 1 when any case failed or was never run.
 func (r RunReport) ExitCode() int {
 	if r.Passed {
 		return 0
@@ -383,7 +392,11 @@ func (r RunReport) Text() string {
 	tb.Str("smoke run: ").Str(status).Str(" (").
 		Int(int64(r.PassedCount)).Str(" passed, ").
 		Int(int64(r.FailedCount)).Str(" failed, ").
-		Int(int64(r.SkippedCount)).Str(" skipped)")
+		Int(int64(r.SkippedCount)).Str(" skipped")
+	if r.NotRunCount > 0 {
+		tb.Str(", ").Int(int64(r.NotRunCount)).Str(" not run")
+	}
+	tb.Byte(')')
 	if r.SelectionReason != "" {
 		tb.Str(" — ").Str(r.SelectionReason)
 	}
@@ -416,7 +429,7 @@ func renderCaseLine(tb *textbuf.Buffer, c CaseResult) {
 		if c.Duration > 0 {
 			tb.Str(" (").Str(c.Duration.Round(time.Millisecond).String()).Byte(')')
 		}
-	case CaseSkipped:
+	case CaseSkipped, CaseNotRun:
 		if c.SkipReason != "" {
 			tb.Str(": ").Str(c.SkipReason)
 		}

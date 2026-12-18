@@ -95,7 +95,7 @@ reason beside it.
 
 The `doc-drift` action builds a native daemon before reading its command catalog.
 SIGINT or SIGTERM cancels that invocation's build or catalog command. The caller's
-context bounds both phases: the five-minute build bound and two-minute catalog
+context bounds both phases: the fifteen-minute build bound and two-minute catalog
 bound never detach them from a caller that stopped. Each process group is stopped
 and joined before its temporary daemon directory is removed. A canceled build
 starts no catalog command, and a canceled invocation returns a failure verdict.

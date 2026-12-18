@@ -82,8 +82,15 @@ func pluginStageStall(testBudget time.Duration) time.Duration {
 // applying the parallel headroom -- the same order await_stderr.go uses, so a
 // concurrent run widens it exactly once rather than squaring it.
 func (r *Runner) pluginStageStallEnv(testBudget time.Duration) string {
+	return PluginStageStallEntry(testBudget, r.parallelFactor())
+}
+
+// PluginStageStallEntry renders the same entry for a harness that starts its
+// daemons outside Runner (the plugin smoke run). factor is that harness's
+// parallel headroom, applied once here.
+func PluginStageStallEntry(testBudget time.Duration, factor int) string {
 	var tb textbuf.Buffer
 	return tb.Str("ze_plugin_stage_timeout=").
-		Str(r.withParallelHeadroom(pluginStageStall(testBudget)).String()).
+		Str((pluginStageStall(testBudget) * time.Duration(factor)).String()).
 		String()
 }

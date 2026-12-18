@@ -293,7 +293,7 @@ func TestChangedPopulationReadsScope(t *testing.T) {
 			t.Errorf("the changed population holds %s, which does not read the published scope", current.Identity.Name)
 		}
 	}
-	for _, wholeTree := range []string{"go lint/run", "repo compiles/check", "verify deps/unit-cached", "verify deps/alloc"} {
+	for _, wholeTree := range []string{"go lint/run", "repo compiles/check", "verify deps/unit-cached/part/1/of/2", "verify deps/alloc"} {
 		for _, current := range population {
 			if current.Identity.Name == wholeTree {
 				t.Errorf("the changed population holds the whole-tree stage %s", wholeTree)

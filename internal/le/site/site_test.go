@@ -860,7 +860,8 @@ func TestASecondBuildChangesNothing(t *testing.T) {
 // Method: `Build` runs over this checkout into a scratch output, seeded from
 // the sibling gh-pages the way a publish is, with every live input real except
 // the star count, which reaches the network and is stated failing so the build
-// takes its no-network path. The RFC gate snapshot and the test-health render
+// takes its no-network path, and except the RFC gate's verdict, which is stated
+// beside the counts of the live corpus. Those counts and the test-health render
 // are the live derivations the other real-checkout tests share
 // (checkout_test.go), computed once for the process rather than again here.
 // The coverage the build reports is the end-user answer `./le site build`

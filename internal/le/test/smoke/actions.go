@@ -316,26 +316,22 @@ func RunSmoke(ctx context.Context, root string, opts RunOptions) (RunReport, err
 		KeepScratch: opts.KeepScratch,
 	}
 
-	for _, item := range prechecked {
-		if !item.runnable {
-			if item.preResult != nil {
-				report.Cases = append(report.Cases, *item.preResult)
-			}
-			continue
-		}
-		for _, mode := range []string{ProcessModeInternal, ProcessModeExternal} {
-			res := RunCase(ctx, CaseSpec{
-				Plugin:      item.entry,
-				ProcessMode: mode,
-			}, caseOpts)
-			report.Cases = append(report.Cases, res)
-		}
-	}
+	workers := caseWorkers(runnableCount)
+	caseOpts.Headroom = caseHeadroom(workers)
+	report.Cases = runPluginCases(ctx, prechecked, workers, func(caseCtx context.Context, spec CaseSpec) CaseResult {
+		return RunCase(caseCtx, spec, caseOpts)
+	})
 
 	if sel.IncludeCombined {
-		combRes, combSkipped := RunCombinedCase(ctx, sel.Plugins, caseOpts)
-		report.Combined = &combRes
-		report.CombinedSkipped = combSkipped
+		if stopped := context.Cause(ctx); stopped != nil {
+			combined := notRunResult(CaseResult{Plugin: combinedCaseName, ProcessMode: ProcessModeInternal}, stopped)
+			report.Combined = &combined
+		} else {
+			combRes, combSkipped := RunCombinedCase(ctx, sel.Plugins, caseOpts)
+			blameStoppedRun(ctx, &combRes)
+			report.Combined = &combRes
+			report.CombinedSkipped = combSkipped
+		}
 	}
 
 	tallyRunReport(&report)
@@ -445,6 +441,7 @@ func tallyRunReport(report *RunReport) {
 	report.PassedCount = 0
 	report.FailedCount = 0
 	report.SkippedCount = 0
+	report.NotRunCount = 0
 	countOne := func(c CaseResult) {
 		switch c.Status {
 		case CasePassed:
@@ -453,6 +450,8 @@ func tallyRunReport(report *RunReport) {
 			report.FailedCount++
 		case CaseSkipped:
 			report.SkippedCount++
+		case CaseNotRun:
+			report.NotRunCount++
 		case CaseStatusUnspecified:
 			report.FailedCount++
 		}
@@ -463,5 +462,6 @@ func tallyRunReport(report *RunReport) {
 	if report.Combined != nil {
 		countOne(*report.Combined)
 	}
-	report.Passed = report.FailedCount == 0
+	// A stopped run judged only part of its selection, so it never passes.
+	report.Passed = report.FailedCount+report.NotRunCount == 0
 }

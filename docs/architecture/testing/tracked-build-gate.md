@@ -52,9 +52,12 @@ every row shares. A run that starts from an empty cache (`CacheCold`) analyses
 that shared closure once, whatever its row count: the 38-row measurement
 amortized it, and a 6-row CI piece pays it alone, so every piece of verify run
 41071626530 exceeded its 9m0s or 10m30s bound on a fresh runner. A cold run is
-therefore bounded at no less than `deadlineCold`, two and a half times that
-23m36s whole-matrix measurement (59m). A piece judges a subset of the matrix,
-so the whole matrix's cold cost bounds it.
+therefore bounded at no less than `deadlineCold`, 85 minutes. It was 59m, two
+and a half times that 23m36s whole-matrix measurement, until a piece came to
+cost more than the whole matrix had: the pieces of the verify runs of 17 and 18
+December 2026 that reached a verdict took 43 to 67 minutes, the compile below
+included, and piece 2 of run 50208795881 was killed at 59m, which reported a
+slow run as an unjudgeable one.
 
 A cache is warm only when the last run over it reached a verdict, not when it
 merely holds entries. Staticcheck writes each package's result as it finishes

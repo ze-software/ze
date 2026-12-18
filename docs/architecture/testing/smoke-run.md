@@ -100,10 +100,30 @@ does not run").
   config-root autoload.
 
 When a registration declares `RunsInProcessOnly: true`, `RunCase` runs the
-in-daemon case and reports separate-process as `SKIP` (`RunsInProcessOnly`).
-Each case leases ports through `runner.LeaseTestPorts` and starts background
+in-daemon case and reports separate-process as `SKIP` (`RunsInProcessOnly`):
+config validation refuses `process separate;` for that plugin, so there is no
+forked run to judge. A plugin that does not declare it and exits without a word
+fails as `absent-plugin` or `startup-refusal`. Each case leases ports through `runner.LeaseTestPorts` and starts background
 helpers and the daemon through `runner.StartServerProcess`. The daemon's
 `ZE_CRASH_DIR` stays isolated from the CLI probe's `cli-crashes` directory.
+
+Up to `runner.DefaultParallelConcurrent` (6) plugins run at once, and one
+worker runs both modes of its plugin in turn, because the two share that
+plugin's fixed ports and host state. The combined case runs alone, after them.
+When more than one worker runs, the case budget and the stop bound are
+multiplied by `runner.ParallelTimeoutHeadroom`, and every process of the case
+receives that factor and a plugin startup stall window derived from the case
+budget. The hold window is never widened or shortened. It is the time a
+background worker is observed, and no state marks its end: a crash in a timer or
+a goroutine can come at any moment after `Running`.
+
+When the run is stopped (`SIGTERM` from the suite budget, or `SIGINT`), each
+case it had not started reports `NOT RUN` with the cause and is counted apart
+from the failures. A case that was running keeps its failure, with the stop
+named before the detail, because a crash it already recorded is real. A run with
+a case not run never passes.
+<!-- source: internal/le/test/smoke/cases.go -- notRunResult, blameStoppedRun -->
+<!-- source: internal/le/test/smoke/cases.go -- runPluginCases, caseWorkers, caseHeadroom, concurrencyEnv -->
 <!-- source: internal/le/test/smoke/actions.go -- RunSmoke -->
 <!-- source: internal/le/test/smoke/runner.go -- RunCase, executeLiveCase, materializeCaseTmpfs, runDaemonLifecycle -->
 <!-- source: internal/le/test/smoke/config_inject.go -- InjectSeparateProcessConfig, ExtractEndpointName -->

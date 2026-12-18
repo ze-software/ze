@@ -78,8 +78,8 @@ type Plan struct {
 	Action   string                 `json:"action"`
 	Packages []string               `json:"packages,omitempty"`
 	Changed  *repochanged.Selection `json:"changed,omitempty"`
-	// Part is the piece of the population this invocation runs. Only
-	// unit-race-changed accepts a cut; every other verb runs part 1 of 1.
+	// Part is the piece of the population this invocation runs. unit-cached
+	// and unit-race-changed accept a cut; every other verb runs part 1 of 1.
 	Part         verifyengine.Part `json:"part"`
 	Benchtime    string            `json:"benchtime,omitempty"`
 	BenchmarkLog string            `json:"benchmark-log,omitempty"`
@@ -260,21 +260,38 @@ func dispatch(ctx context.Context, root, verb string, part verifyengine.Part, de
 }
 
 func runUnitCached(ctx context.Context, plan Plan, report Report, execute commandExecutor) (Report, int) {
-	report, ok := requireCommands(plan, report, 2)
+	want := pieceCommandCount(plan.Part, len(plan.Packages))
+	// Only a piece of several may hold less than the whole stage, because the
+	// other pieces carry the rest. An uncut pass, or a plan that names no part
+	// (Part.Cut answers true for that one), owes the full pass and the core
+	// check, whatever it lists.
+	if plan.Part.Of <= 1 {
+		want = 2
+	}
+	if want == 0 {
+		return skipEmptyPiece(plan, report)
+	}
+	report, ok := requireCommands(plan, report, want)
 	if !ok {
 		return report, report.Code
 	}
 
-	gaterun.Note("Unit tests: full pass (cacheable, no -race)...")
-	_, child := execute(ctx, plan.Commands[0], os.Stdout)
-	report.Children = append(report.Children, child)
-	report.Code = child.Code
-
-	gaterun.Note("Unit tests: bare ze_core compile-out checks...")
-	_, child = execute(ctx, plan.Commands[1], os.Stdout)
-	report.Children = append(report.Children, child)
-	if report.Code == 0 {
-		report.Code = child.Code
+	for _, command := range plan.Commands {
+		if command.Name == planName(actionUnitCached, "core") {
+			gaterun.Note("Unit tests: bare ze_core compile-out checks...")
+		} else {
+			var text textbuf.Buffer
+			text.Str("Unit tests: full pass (cacheable, no -race)")
+			if plan.Part.Cut() {
+				text.Str(", part ").Int(int64(plan.Part.Index)).Str(" of ").Int(int64(plan.Part.Of))
+			}
+			gaterun.Note(text.Str("...").Slice())
+		}
+		_, child := execute(ctx, command, os.Stdout)
+		report.Children = append(report.Children, child)
+		if report.Code == 0 {
+			report.Code = child.Code
+		}
 	}
 	return report, report.Code
 }
@@ -296,9 +313,9 @@ func runUnitRaceChanged(ctx context.Context, plan Plan, report Report, execute c
 	if plan.Changed.Empty() {
 		return skipUnitRaceChanged(plan, report)
 	}
-	want := raceCommandCount(plan.Part, len(plan.Packages))
+	want := pieceCommandCount(plan.Part, len(plan.Packages))
 	if want == 0 {
-		return skipEmptyRacePiece(plan, report)
+		return skipEmptyPiece(plan, report)
 	}
 	report, ok := requireCommands(plan, report, want)
 	if !ok {
@@ -344,26 +361,26 @@ func skipUnitRaceChanged(plan Plan, report Report) (Report, int) {
 	return report, 0
 }
 
-// skipEmptyRacePiece answers a piece other than piece 1 that the hash deal
+// skipEmptyPiece answers a piece other than piece 1 that the hash deal
 // left with no package, which any small population can produce. The piece
 // ran nothing and says so: the other pieces over the same tree carry every
 // package, and piece 1 always runs the core check even when its own share is
 // empty, so an empty piece is never the only evidence for the population.
-func skipEmptyRacePiece(plan Plan, report Report) (Report, int) {
+func skipEmptyPiece(plan Plan, report Report) (Report, int) {
 	var text textbuf.Buffer
 	report.Skipped = true
 	report.Reason = text.Str("part ").Int(int64(plan.Part.Index)).Str(" of ").Int(int64(plan.Part.Of)).
-		Str(" holds no package: the hash deal gave every changed package to another piece").String()
+		Str(" holds no package: the hash deal gave every package to another piece").String()
 	gaterun.Note(report.Reason)
 	return report, 0
 }
 
-// raceCommandCount answers how many commands a piece of the race pass runs:
-// one over its share of packages when the share holds any, plus the bare
+// pieceCommandCount answers how many commands a piece of the cached or the race
+// pass runs: one over its share of packages when the share holds any, plus the bare
 // ze_core check in piece 1. That check is one command over one package, so it
 // runs once, in piece 1, rather than once per piece, and it runs there even
 // when the hash deal gave piece 1 no package, because no other piece owes it.
-func raceCommandCount(part verifyengine.Part, packages int) int {
+func pieceCommandCount(part verifyengine.Part, packages int) int {
 	count := 0
 	if packages > 0 {
 		count++
@@ -452,8 +469,9 @@ func runCommands(ctx context.Context, plan Plan, report Report, execute commandE
 // runner executes. Such a stage runs nothing and answers 0, which reads exactly
 // like a pass over its whole population
 // (plan/journal/gate-excludes-part-of-its-population.md). The changed-group
-// pass is the one stage entitled to execute nothing, and it says so on its
-// report through skipUnitRaceChanged rather than through this guard.
+// pass over an empty change set, and a piece of a cut pass the deal left empty,
+// are the only stages entitled to execute nothing, and each says so on its
+// report (skipUnitRaceChanged, skipEmptyPiece) rather than through this guard.
 func requireCommands(plan Plan, report Report, want int) (Report, bool) {
 	if len(plan.Commands) >= want {
 		return report, true
@@ -487,9 +505,10 @@ func planFor(ctx context.Context, root, verb string, part verifyengine.Part, dep
 	if err := part.Valid(); err != nil {
 		return plan, nil, 2, err
 	}
-	// Only the race pass has a population a deal can cut; a cut of any other
-	// verb would judge a subset while its report named the whole stage.
-	if part.Cut() && verb != VerbUnitRaceChanged {
+	// Only the two unit passes that list packages have a population a deal can
+	// cut; a cut of any other verb would judge a subset while its report named
+	// the whole stage.
+	if part.Cut() && verb != VerbUnitCached && verb != VerbUnitRaceChanged {
 		return plan, nil, 2, fmt.Errorf("%s %s runs whole and takes no part <index> of <count>", Area, verb)
 	}
 	if root == "" {
@@ -607,10 +626,17 @@ func planUnitCached(ctx context.Context, root string, chain gotoolchain.Toolchai
 	if err != nil {
 		return plan, children, code, err
 	}
-	plan.Packages = packages
-	plan.Commands = []CommandPlan{
-		commandPlan(planName(actionUnitCached, "full"), chain.GoTest(gotoolchain.TestOptions{}, packages...), chain, gotoolchain.EnvOptions{Test: true, Procs: true}),
-		commandPlan(planName(actionUnitCached, "core"), chain.GoTest(gotoolchain.TestOptions{Core: true}, "./cmd/ze/hub"), chain, gotoolchain.EnvOptions{Test: true, Procs: true}),
+	// Each piece lists the packages itself and keeps its share by import path
+	// alone, for the reason dealPackages gives.
+	plan.Packages = shareOf(packages, plan.Part)
+	options := gotoolchain.EnvOptions{Test: true, Procs: true}
+	if len(plan.Packages) > 0 {
+		plan.Commands = append(plan.Commands,
+			commandPlan(planName(actionUnitCached, "full"), chain.GoTest(gotoolchain.TestOptions{}, plan.Packages...), chain, options))
+	}
+	if plan.Part.Index == 1 {
+		plan.Commands = append(plan.Commands,
+			commandPlan(planName(actionUnitCached, "core"), chain.GoTest(gotoolchain.TestOptions{Core: true}, "./cmd/ze/hub"), chain, options))
 	}
 	return plan, children, 0, nil
 }
@@ -630,7 +656,7 @@ func planUnitRaceChanged(ctx context.Context, root string, chain gotoolchain.Too
 		return plan, children, 0, nil
 	}
 	if plan.Part.Cut() {
-		packages, code, err := dealRacePackages(ctx, chain, plan.Packages, plan.Part, deps.execute, &children)
+		packages, code, err := dealPackages(ctx, chain, plan.Packages, plan.Part, deps.execute, &children)
 		if err != nil {
 			return plan, children, code, err
 		}
@@ -648,21 +674,21 @@ func planUnitRaceChanged(ctx context.Context, root string, chain gotoolchain.Too
 	return plan, children, 0, nil
 }
 
-// dealRacePackages answers the packages one piece of a cut race pass runs.
+// dealPackages answers the packages one piece of a cut race pass runs.
 //
 // The selection is a list of PATTERNS, and with no green baseline it is the
 // single pattern ./..., so a deal over the patterns would hand the whole tree
 // to piece 1. The patterns are therefore expanded by `go list -e` under the
 // same tag set and race constraint the race command builds with.
 //
-// Each package is dealt by a hash of its import path (racePieceOf), never by
+// Each package is dealt by a hash of its import path (pieceOf), never by
 // its position in the list. Each piece derives the selection itself, at its
 // own moment, and another session can change the tree between two pieces: a
 // positional deal then shifts every later package by one, so a package can be
 // raced by no piece or by two. A hashed package lands in the same piece
 // whatever else the list holds, so every package both pieces saw is raced
 // exactly once. A list that cannot be read is a refusal, never an empty piece.
-func dealRacePackages(ctx context.Context, chain gotoolchain.Toolchain, patterns []string, part verifyengine.Part, execute commandExecutor, children *[]ChildReport) ([]string, int, error) {
+func dealPackages(ctx context.Context, chain gotoolchain.Toolchain, patterns []string, part verifyengine.Part, execute commandExecutor, children *[]ChildReport) ([]string, int, error) {
 	listing := chain.GoList(gotoolchain.TestOptions{Race: true}, patterns...)
 	step := commandPlan("race-package-population", listing, chain, gotoolchain.EnvOptions{Test: true, CGO: true})
 	output, child := execute(ctx, step, nil)
@@ -673,31 +699,33 @@ func dealRacePackages(ctx context.Context, chain gotoolchain.Toolchain, patterns
 			"its stderr above names the cause. Fix it, then rerun: %s",
 			strings.Join(patterns, " "), strings.Join(listing, " "), child.Code, rerun)
 	}
-	var dealt []string
-	listed := 0
-	for line := range strings.SplitSeq(output, "\n") {
-		pkg := strings.TrimSpace(line)
-		if pkg == "" {
-			continue
-		}
-		listed++
-		if racePieceOf(pkg, part.Of) == part.Index {
-			dealt = append(dealt, pkg)
-		}
-	}
-	if listed == 0 {
+	// An import path holds no space, so every field is one package.
+	listed := strings.Fields(output)
+	if len(listed) == 0 {
 		return nil, 1, fmt.Errorf("the race population %s names no package: `%s` printed nothing, so a pattern matches no directory of this module; "+
 			"check that the changed directories still exist, then rerun: %s",
 			strings.Join(patterns, " "), strings.Join(listing, " "), rerun)
 	}
-	return dealt, 0, nil
+	return shareOf(listed, part), 0, nil
 }
 
-// racePieceOf answers the piece, counted from one, that races pkg when the
+// shareOf answers the packages one piece runs, in the order listed. An uncut
+// pass, part 1 of 1, holds every one.
+func shareOf(packages []string, part verifyengine.Part) []string {
+	share := make([]string, 0, len(packages)/part.Of+1)
+	for _, pkg := range packages {
+		if pieceOf(pkg, part.Of) == part.Index {
+			share = append(share, pkg)
+		}
+	}
+	return share
+}
+
+// pieceOf answers the piece, counted from one, that runs pkg when the
 // population is cut into count pieces: the FNV-1a hash of the import path
 // modulo count. It depends on nothing but the path, so the answer cannot move
 // when the rest of the list does.
-func racePieceOf(pkg string, count int) int {
+func pieceOf(pkg string, count int) int {
 	hash := fnv.New32a()
 	//nolint:errcheck // hash.Hash.Write is documented never to return an error
 	hash.Write([]byte(pkg))

@@ -36,9 +36,12 @@ const (
 	maxCapturedOutputBytes = 4 << 20
 	readyFilePollInterval  = 25 * time.Millisecond
 	runningSetPollInterval = 100 * time.Millisecond
-	runningSetPollTimeout  = 12 * time.Second
-	cliQueryTimeout        = 5 * time.Second
-	backgroundReadyTimeout = 10 * time.Second
+	// Each bound below covers the start of a race-built process on a host that
+	// runs other cases. It decides only when a failure is reported, and the case
+	// budget bounds the sum.
+	runningSetPollTimeout  = 25 * time.Second
+	cliQueryTimeout        = 15 * time.Second
+	backgroundReadyTimeout = 20 * time.Second
 	childWaitDelay         = 2 * time.Second
 
 	subsystemListCommand = "show system subsystem list | json"
@@ -51,6 +54,9 @@ const (
 // daemon through `runner.StartServerProcess`. It verifies the plugin with
 // `show system subsystem list | json` before and after the hold window. It then
 // stops the daemon with SIGTERM and classifies the outcome with JudgeCase.
+//
+// A case that ctx ends before its daemon starts answers `CaseNotRun`. One that
+// ctx ends while it runs keeps its verdict, with the stop named first.
 func RunCase(ctx context.Context, spec CaseSpec, opts CaseOptions) CaseResult {
 	start := time.Now()
 	result := CaseResult{
@@ -163,7 +169,12 @@ func RunCase(ctx context.Context, spec CaseSpec, opts CaseOptions) CaseResult {
 		return result
 	}
 
-	return executeLiveCase(ctx, spec, opts, rec, caseBudget, stopBound, holdTime, start)
+	if stopped := context.Cause(ctx); stopped != nil {
+		return notRunResult(result, stopped)
+	}
+	result = executeLiveCase(ctx, spec, opts, rec, caseBudget, stopBound, holdTime, start)
+	blameStoppedRun(ctx, &result)
+	return result
 }
 
 func resolveCaseTimings(rec *runner.Record, dirs FixtureDirectives, opts CaseOptions) (caseBudget, stopBound, holdTime time.Duration, err error) {
@@ -286,14 +297,15 @@ func executeLiveCase(
 		return result
 	}
 
-	baseEnv := buildCaseEnv(caseDirs, opts, rec.EnvVars, portLease.Start)
+	baseEnv := append(buildCaseEnv(caseDirs, opts, rec.EnvVars, portLease.Start), concurrencyEnv(&opts, caseBudget)...)
 	daemonEnv := append(slices.Clone(baseEnv),
 		"ZE_CRASH_DIR="+caseDirs.crashes,
 		"ZE_READY_FILE="+filepath.Join(caseDirs.work, daemonReadyFileName),
 	)
 	probeEnv := append(slices.Clone(baseEnv), "ZE_CRASH_DIR="+caseDirs.cliCrashes)
 
-	caseCtx, cancelCase := context.WithTimeout(ctx, caseBudget)
+	stopBound = opts.widen(stopBound)
+	caseCtx, cancelCase := context.WithTimeout(ctx, opts.widen(caseBudget))
 	defer cancelCase()
 
 	bgProcs, bgErr := startBackgroundHelpers(caseCtx, bgSteps, portLease.Start, caseDirs.work, probeEnv, opts.ZeBin, caseDirs.leBin)
@@ -846,7 +858,8 @@ func verifyRunningSetOnce(
 }
 
 func querySubsystemList(ctx context.Context, zeBin, workDir string, probeEnv []string) (SubsystemListPayload, error) {
-	queryCtx, cancel := context.WithTimeout(ctx, cliQueryTimeout)
+	queryCtx, cancel := context.WithTimeoutCause(ctx, cliQueryTimeout,
+		errors.New("no answer within "+cliQueryTimeout.String()))
 	defer cancel()
 
 	cmd := exec.CommandContext(queryCtx, zeBin, "cli", "-c", subsystemListCommand) //nolint:gosec // fixed ze cli query against local smoke daemon
@@ -860,19 +873,12 @@ func querySubsystemList(ctx context.Context, zeBin, workDir string, probeEnv []s
 
 	owner, startErr := runner.StartServerProcess(cmd)
 	if startErr != nil {
-		return SubsystemListPayload{}, startErr
+		return SubsystemListPayload{}, subsystemQueryFailure(context.Cause(queryCtx), startErr, "", "")
 	}
 	defer owner.Close() //nolint:errcheck // Wait captures command error; Close ensures cleanup
 
 	if waitErr := owner.Wait(); waitErr != nil {
-		detail := strings.TrimSpace(stderr.String())
-		if detail == "" {
-			detail = strings.TrimSpace(stdout.String())
-		}
-		if detail == "" {
-			detail = waitErr.Error()
-		}
-		return SubsystemListPayload{}, errors.New(detail)
+		return SubsystemListPayload{}, subsystemQueryFailure(context.Cause(queryCtx), waitErr, stderr.String(), stdout.String())
 	}
 
 	var payload SubsystemListPayload
@@ -880,6 +886,26 @@ func querySubsystemList(ctx context.Context, zeBin, workDir string, probeEnv []s
 		return SubsystemListPayload{}, errors.New("decode subsystem list JSON: " + unmarshalErr.Error())
 	}
 	return payload, nil
+}
+
+// subsystemQueryFailure states why the subsystem query answered nothing. stopped
+// is the cause its context ended with, or nil when the command ended by itself
+// with failure. The cause comes first: what a stopped command had printed by
+// then is a partial answer, never the reason there is no whole one.
+func subsystemQueryFailure(stopped, failure error, stderr, stdout string) error {
+	var detail textbuf.Buffer
+	if stopped != nil {
+		detail.Str("the query was stopped before it answered: ").Err(stopped)
+	} else {
+		detail.Err(failure)
+	}
+	if printed := strings.TrimSpace(stderr); printed != "" {
+		detail.Str("; stderr: ").Str(printed)
+	}
+	if printed := strings.TrimSpace(stdout); printed != "" {
+		detail.Str("; stdout: ").Str(printed)
+	}
+	return errors.New(detail.String())
 }
 
 func waitHoldWindow(ctx context.Context, daemonDone <-chan struct{}, hold time.Duration) (expired, exited bool) {

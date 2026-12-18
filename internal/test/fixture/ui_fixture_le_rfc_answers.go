@@ -23,12 +23,12 @@ import (
 
 func init() {
 	Register("ui/le-rfc-answers", uiDriver(leRFCAnswers))
-	Register("ui/le-rfc-partial-proof", uiDriver(leRFCPartialDriver("partial", leRFCPartialProof)))
-	Register("ui/le-rfc-partial-proof-render", uiDriver(leRFCPartialDriver("partial-render", leRFCPartialProofRender)))
-	Register("ui/le-rfc-partial-proof-selector", uiDriver(leRFCPartialDriver("partial-selector", leRFCPartialProofSelector)))
-	Register("ui/le-rfc-partial-proof-malformed", uiDriver(leRFCPartialDriver("partial-malformed", leRFCPartialProofMalformed)))
-	Register("ui/le-rfc-retired-support-cell", uiDriver(leRFCPartialDriver("retired-cell", leRFCRetiredSupportCell)))
-	Register("ui/le-rfc-derived-proof-render", uiDriver(leRFCPartialDriver("derived-render", leRFCDerivedProofRender)))
+	Register("ui/le-rfc-partial-proof", uiDriver(leRFCPartialDriver("partial", leRFCScopedTree, leRFCPartialProof)))
+	Register("ui/le-rfc-partial-proof-render", uiDriver(leRFCPartialDriver("partial-render", leRFCScopedTree, leRFCPartialProofRender)))
+	Register("ui/le-rfc-partial-proof-selector", uiDriver(leRFCPartialDriver("partial-selector", leRFCScopedTree, leRFCPartialProofSelector)))
+	Register("ui/le-rfc-partial-proof-malformed", uiDriver(leRFCPartialDriver("partial-malformed", leRFCScopedTree, leRFCPartialProofMalformed)))
+	Register("ui/le-rfc-retired-support-cell", uiDriver(leRFCPartialDriver("retired-cell", leRFCScopedTree, leRFCRetiredSupportCell)))
+	Register("ui/le-rfc-derived-proof-render", uiDriver(leRFCPartialDriver("derived-render", leRFCCorpusTree, leRFCDerivedProofRender)))
 }
 
 type leRFCAnswersFailure struct {
@@ -976,12 +976,13 @@ func leRFCAnswersSymmetricDifference(a, b []string) []string {
 	return difference
 }
 
-// The partial-proof fixture seeds one scoped row into a private HEAD export.
-// Every `le rfc check` it runs walks that whole corpus, so its proofs are four
-// fixtures rather than one: run as one, its ten passes, the first over a cold
-// private build cache, took 554s on a loaded CI runner and the ui suite's 600s
-// budget killed it. Each fixture seeds its own export, so they run in parallel
-// and none reads another's tree; they share only the build cache.
+// The partial-proof fixtures seed one scoped row into a private tree that holds
+// one other RFC (leRFCScopedTree). Each has a tree of its own, so they run in
+// parallel and none reads another's. Over an export of HEAD every
+// `le rfc check` also vetted each package that carries an RFC tag, at
+// GOMAXPROCS=1, and on GitHub's 4-vCPU runner none of the five fixtures
+// finished in 860s. No assertion here reads that corpus; the `rfc check` stage
+// of the verification judges it.
 const (
 	leRFCPartialStem     = "rfc99999"
 	leRFCPartialRID      = "RFC99999-2-1"
@@ -1001,14 +1002,14 @@ const (
 	leRFCPartialRow = "- [ ] [" + leRFCPartialRID + "] [MUST] " + leRFCPartialSentence + " (§2) " + leRFCPartialMarker + "\n"
 )
 
-// leRFCPartialTree is one fixture's private HEAD export and the shipped CLI
-// that runs over it.
+// leRFCPartialTree is one fixture's private tree and the shipped CLI that runs
+// over it.
 type leRFCPartialTree struct {
 	tree  string
 	runLE func(args ...string) leRFCAnswersResult
 }
 
-// write replaces one file of the export.
+// write replaces one file of the tree.
 func (t leRFCPartialTree) write(rel, text string) {
 	path := filepath.Join(t.tree, filepath.FromSlash(rel))
 	leRFCAnswersRequireNoError(os.MkdirAll(filepath.Dir(path), 0o750), "create fixture parent")
@@ -1058,10 +1059,14 @@ func (t leRFCPartialTree) refuses(shard []byte, row, refusal string) {
 }
 
 // leRFCPartialDriver turns a failure panic into the fixture's error and hands
-// the body a fresh private export of HEAD. The body exercises the shipped CLI,
-// never the shared checkout's authored summaries or audits, so ambient corpus
-// debt cannot satisfy the seeded RID.
-func leRFCPartialDriver(name string, body func(leRFCPartialTree) string) func(context.Context) error {
+// the body the private tree build lays out under the fixture's own directory.
+// The body exercises the shipped CLI, never the shared checkout's authored
+// summaries or audits, so ambient corpus debt cannot satisfy the seeded RID.
+func leRFCPartialDriver(
+	name string,
+	build func(ctx context.Context, root, parent string) string,
+	body func(leRFCPartialTree) string,
+) func(context.Context) error {
 	return func(ctx context.Context) (err error) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -1079,25 +1084,66 @@ func leRFCPartialDriver(name string, body func(leRFCPartialTree) string) func(co
 		defer os.RemoveAll(here) //nolint:errcheck // fixture cleanup
 		binary, err := nativeLEBinary()
 		leRFCAnswersRequireNoError(err, "locate native le binary")
-		tree := leRFCAnswersExportHEAD(ctx, root, here, "scoped")
-		// Share Go's content-addressed build artifacts, as leRFCAnswersTree
-		// does. `le rfc check` vets every tagged package, and a private cache
-		// builds a patched GOROOT and the whole tree cold in every export:
-		// four exports did that at GOMAXPROCS=1 and none finished in 675s.
-		cache, err := filepath.Abs(filepath.Join(root, "cache"))
-		leRFCAnswersRequireNoError(err, "resolve native build cache")
-		leRFCAnswersRequireNoError(os.Symlink(cache, filepath.Join(tree, "cache")), "link native build cache")
+		tree := build(ctx, root, here)
+		// The tree has no history of its own. The ceiling stops git from finding
+		// the checkout a scratch directory can sit in, and comparing the tree's
+		// RFCs with that checkout's HEAD^.
+		environment := map[string]string{envRepoRoot: tree, "GIT_CEILING_DIRECTORIES": here}
 		fmt.Println(body(leRFCPartialTree{tree: tree, runLE: func(args ...string) leRFCAnswersResult {
-			return leRFCAnswersRun(ctx, here, map[string]string{envRepoRoot: tree}, binary, args...)
+			return leRFCAnswersRun(ctx, here, environment, binary, args...)
 		}}))
 		return nil
 	}
 }
 
+// leRFCScopedTree lays out the smallest checkout `le rfc` judges clean: the
+// synthetic RFC of rfc.FixtureFiles, signed off, with its one MUST tagged in
+// both polarities by a .ci file. No Go file carries a tag, so the check
+// compiles no package.
+func leRFCScopedTree(_ context.Context, _, parent string) string {
+	t := leRFCPartialTree{tree: filepath.Join(parent, "scoped")}
+	for rel, text := range rfc.FixtureFiles() {
+		t.write(rel, text)
+	}
+	t.write(fileGoMod, "module fixture.invalid/rfc\n\ngo 1.26\n")
+	t.write(fileFeatureGates, "ze_probe\tinternal/widget\n")
+	// The sign-off maps a site by its section number, and the shared one-line
+	// text has no section.
+	t.write("standards/rfc/full/"+rfc.FixtureStem+".txt", "Test RFC 9999\n\n2.  Widgets\n\n    A speaker MUST send the widget.\n")
+	t.write("test/plugin/ui-widget.ci", "# RFC requirement: "+rfc.FixtureRequirement+" positive -- sends the widget\n"+
+		"# RFC requirement: "+rfc.FixtureRequirement+" negative -- refuses a missing widget\nexpect=stdout:contains=OK\n")
+	leRFCAnswersRequireNoError(leFixtureStdpatch(t.tree), "give the scoped tree the standard-library patch set")
+	leRFCAnswersRequireNoError(
+		rfc.FixtureProof(t.tree, rfc.FixtureStem, map[string]string{"2:1": rfc.FixtureRequirement}),
+		"sign off the scoped tree's RFC")
+	return t.tree
+}
+
+// leRFCCorpusTree exports HEAD, for the one fixture that reads properties of
+// the real corpus. It shares Go's content-addressed build artifacts, as
+// leRFCAnswersTree does, and never an RFC answer.
+func leRFCCorpusTree(ctx context.Context, root, parent string) string {
+	tree := leRFCAnswersExportHEAD(ctx, root, parent, "scoped")
+	cache, err := filepath.Abs(filepath.Join(root, "cache"))
+	leRFCAnswersRequireNoError(err, "resolve native build cache")
+	leRFCAnswersRequireNoError(os.Symlink(cache, filepath.Join(tree, "cache")), "link native build cache")
+	return tree
+}
+
+// baseline requires the unseeded tree to pass `le rfc check` and answers its
+// report, so what the fixture then seeds is the only cause of a refusal.
+func (t leRFCPartialTree) baseline() map[string]any {
+	code, report := t.checkJSON("baseline check")
+	leRFCAnswersRequire(code == 0,
+		"the unseeded tree is not clean, so a refusal of the seeded row proves nothing: exit %d violations=%v",
+		code, report["violations"])
+	return report
+}
+
 // leRFCPartialProof proves the seeded row adds exactly one partial scope, is
 // not refused, and discloses every fact of its scope in the JSON answer.
 func leRFCPartialProof(t leRFCPartialTree) string {
-	_, baselineReport := t.checkJSON("baseline scoped count")
+	baselineReport := t.baseline()
 	beforePartial := leRFCAnswersJSONInt(baselineReport["partial"], "baseline partial count")
 	t.seed()
 	_, report := t.checkJSON("scoped check")

@@ -218,18 +218,99 @@ func TestTheRacePassIsNeverSwept(t *testing.T) {
 	}
 }
 
-// TestOnlyTheRacePassAcceptsACut asks the cached pass for a piece.
+// TestOnlyTheListedPassesAcceptACut asks every verb but the cached and the race
+// pass for a piece.
 // VALIDATES: a cut of a verb with no dealt population is refused with code 2.
 // PREVENTS: a stage that judged a subset reporting under the whole stage name.
-func TestOnlyTheRacePassAcceptsACut(t *testing.T) {
+func TestOnlyTheListedPassesAcceptACut(t *testing.T) {
+	for _, verb := range []string{VerbEvidenceVet, VerbVulnerability, VerbUnitChanged, VerbAlloc} {
+		var executed [][]string
+		root, deps := racePieceDeps(t, nil, &executed)
+		_, code := run(context.Background(), root, verb, verifyengine.Part{Index: 1, Of: 2}, deps)
+		if code != 2 {
+			t.Fatalf("a cut %s answered %d, want 2", verb, code)
+		}
+		if len(executed) != 0 {
+			t.Fatalf("a refused cut of %s executed %v", verb, executed)
+		}
+	}
+}
+
+// TestCachedPiecesRunEveryPackageExactlyOnce cuts the cacheable pass into two
+// pieces over thirty packages and collects what each piece executes.
+// VALIDATES: the pieces together test every listed package exactly once, never
+// with the race detector, the module root stays out, and only piece 1 runs the
+// core check. PREVENTS: a cut whose pieces each rerun the whole tree, or drop a
+// package and report green over less than the tree.
+func TestCachedPiecesRunEveryPackageExactlyOnce(t *testing.T) {
+	packages := make([]string, 0, 31)
+	packages = append(packages, testModulePath)
+	for index := range 30 {
+		packages = append(packages, testModulePath+"/p"+strconv.Itoa(index))
+	}
+	tested := map[string]int{}
+	coreRuns := 0
+	for index := 1; index <= 2; index++ {
+		var executed [][]string
+		root, deps := racePieceDeps(t, packages, &executed)
+		part := verifyengine.Part{Index: index, Of: 2}
+		report, code := run(context.Background(), root, VerbUnitCached, part, deps)
+		if code != 0 || report.Skipped {
+			t.Fatalf("piece %d answered %d skipped=%v: %s", index, code, report.Skipped, report.Error)
+		}
+		if report.Part != part {
+			t.Errorf("piece %d reported part %+v", index, report.Part)
+		}
+		for _, command := range executed {
+			if slices.Contains(command, "-race") {
+				t.Errorf("piece %d of the cached pass raced: %v", index, command)
+			}
+			if slices.Contains(command, "./cmd/ze/hub") {
+				coreRuns++
+				continue
+			}
+			for _, pkg := range packages {
+				if slices.Contains(command, pkg) {
+					tested[pkg]++
+				}
+			}
+		}
+	}
+	if tested[testModulePath] != 0 {
+		t.Errorf("the module root was tested %d times, want 0", tested[testModulePath])
+	}
+	for _, pkg := range packages[1:] {
+		if tested[pkg] != 1 {
+			t.Errorf("package %s tested %d times across the pieces, want 1", pkg, tested[pkg])
+		}
+	}
+	if coreRuns != 1 {
+		t.Errorf("the core check ran %d times across the pieces, want 1", coreRuns)
+	}
+}
+
+// TestAnEmptyCachedPieceSaysItRanNothing lists only a package that hashes to
+// piece 1 of two, then runs piece 2.
+// VALIDATES: the empty piece executes nothing, answers 0 and states a skip.
+// PREVENTS: an empty piece reading as a pass over tests that ran.
+func TestAnEmptyCachedPieceSaysItRanNothing(t *testing.T) {
+	var packages []string
+	for index := 0; len(packages) == 0 && index < 40; index++ {
+		if pkg := testModulePath + "/p" + strconv.Itoa(index); pieceOf(pkg, 2) == 1 {
+			packages = append(packages, pkg)
+		}
+	}
+	if len(packages) == 0 {
+		t.Fatal("no candidate hashes to piece 1")
+	}
 	var executed [][]string
-	root, deps := racePieceDeps(t, nil, &executed)
-	_, code := run(context.Background(), root, VerbUnitCached, verifyengine.Part{Index: 1, Of: 2}, deps)
-	if code != 2 {
-		t.Fatalf("a cut unit-cached answered %d, want 2", code)
+	root, deps := racePieceDeps(t, packages, &executed)
+	report, code := run(context.Background(), root, VerbUnitCached, verifyengine.Part{Index: 2, Of: 2}, deps)
+	if code != 0 || !report.Skipped || report.Reason == "" {
+		t.Fatalf("the empty piece answered %d skipped=%v reason=%q: %s", code, report.Skipped, report.Reason, report.Error)
 	}
 	if len(executed) != 0 {
-		t.Fatalf("a refused cut executed %v", executed)
+		t.Fatalf("the empty piece executed %v", executed)
 	}
 }
 
@@ -251,7 +332,7 @@ func TestPartKeywordsArePairedAndCounted(t *testing.T) {
 		{leaction.Arguments{"part": {"x"}, "of": {"3"}}, verifyengine.Part{}, false},
 	}
 	for _, testCase := range cases {
-		got, err := partFrom(testCase.args)
+		got, err := partFrom(VerbUnitRaceChanged, testCase.args)
 		if (err == nil) != testCase.ok {
 			t.Errorf("partFrom(%v) error = %v, want ok=%v", testCase.args, err, testCase.ok)
 			continue
@@ -271,7 +352,7 @@ func TestTheCoreCheckRunsWhenPieceOneHoldsNoPackage(t *testing.T) {
 	var packages []string
 	for index := range 40 {
 		pkg := "m/p" + strconv.Itoa(index)
-		if racePieceOf(pkg, 3) != 1 {
+		if pieceOf(pkg, 3) != 1 {
 			packages = append(packages, pkg)
 		}
 	}

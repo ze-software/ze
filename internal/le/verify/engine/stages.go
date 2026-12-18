@@ -19,27 +19,34 @@ import (
 // 23m36s in CI (run 33450825487) against its own 25-minute bound and hit that
 // bound on nearly every other run. Six pieces put 6 or 7 rows in a stage.
 //
-// Six is the shard count `.github/workflows/verify.yml` runs. That workflow
-// deals this list round robin, so six CONSECUTIVE stages always land on six
-// different shards. Coverage does not depend on the two numbers agreeing: every
-// piece runs exactly once whatever the shard count is, and only the balance
-// does.
+// Each piece is a heavy stage (HeavyStages), so CI gives each a shard of its
+// own. Coverage does not depend on that: every piece runs exactly once whatever
+// the shard count is, and only the balance does.
 const staticcheckParts = 6
 
 // raceParts is the number of pieces the race pass over the changed packages
 // is cut into, one stage per piece.
 //
-// With no green baseline, which is every CI clone, the changed population is
-// the whole tree, and the undivided `verify deps unit-race-changed` reached the
-// 120-minute job bound of `.github/workflows/verify.yml` on shard 2 of run
-// 2026-10-17 before it finished. The packages are dealt by a hash of their
-// import path (verifydeps.dealRacePackages), so three pieces each race about a
-// third of the tree. The three stages are consecutive and follow unit-cached,
-// so a six-shard round robin puts each on a shard of its own, none beside the
-// cached pass. The tail after them is ordered exabgp, gating, alloc so the
-// short alloc stage, not a functional suite, is the one that wraps onto
-// unit-cached's shard. Coverage does not depend on any of this, only balance.
+// The pass races the change set, which is the whole tree when a push moves
+// go.mod and when a full run published the whole tree. The undivided `verify
+// deps unit-race-changed` reached what was then a 120-minute job bound of
+// `.github/workflows/verify.yml` before it finished (2026-10-17). The packages
+// are dealt by a hash of their import path (verifydeps.dealPackages), so three
+// pieces each hold about a third of the packages. Their times differ: 97, 33
+// and over 67 minutes in verify run 50208795881.
 const raceParts = 3
+
+// cachedParts is the number of pieces the cacheable unit pass is cut into, one
+// stage per piece, dealt by the same hash as the race pass.
+//
+// The undivided `verify deps unit-cached` never finished on a hosted runner: it
+// was still testing packages 45 minutes in when verify run 50208795881 reached
+// its stage bound, behind lint and a Staticcheck piece on the same shard.
+const cachedParts = 2
+
+// unitCachedVerb names the cacheable unit pass, which fastStages leaves out
+// whatever number of pieces it is cut into.
+const unitCachedVerb = "unit-cached"
 
 // Identity names one native root/action invocation.
 type Identity struct {
@@ -159,6 +166,19 @@ func staticcheckStages() []Stage {
 	return stages
 }
 
+// cachedStages returns one stage per piece of the cacheable unit pass. Each
+// piece lists every package itself and tests its share, so a package added to
+// the tree needs nothing here. The pass reads no change scope, so it is
+// declared Whole.
+func cachedStages() []Stage {
+	stages := make([]Stage, 0, cachedParts)
+	for part := 1; part <= cachedParts; part++ {
+		stages = append(stages, stage("verify deps", unitCachedVerb,
+			"part", strconv.Itoa(part), "of", strconv.Itoa(cachedParts)))
+	}
+	return whole(stages...)
+}
+
 // raceStages returns one stage per piece of the race pass. Each piece lists
 // the changed population itself and runs its share, so a package added to the
 // tree needs nothing here. A piece selects its groups from the anchor through
@@ -173,7 +193,34 @@ func raceStages() []Stage {
 	return whole(stages...)
 }
 
-// fullStages returns the native verification actions in execution order.
+// HeavyStages returns the stages that each take a large part of an hour or more
+// on a hosted CI runner. They open the full population as one block, and
+// `.github/workflows/verify.yml` deals that population round robin over at least
+// as many shards as there are stages here, so shard <i> runs heavy stage <i> and
+// no shard runs two. TestEachHeavyStageHasAShardOfItsOwn
+// (internal/le/workflowcheck) refuses a shard count below the length of this
+// list. The block is first, not last, so a light stage added to the population
+// moves no heavy stage to another shard, whose caches hold another stage's work.
+//
+// Measured on 4 cores over the verify runs of 17 and 18 December 2026: lint 68
+// minutes, a Staticcheck piece 43 to 67 when it reached a verdict, the undivided
+// cached pass over 45 and unfinished, a race piece 33 to 97, the gating suites
+// 63 with ui and smoke cut off at their budgets. Every other stage took 11
+// minutes or less. A stage that grows past that belongs here, with one more
+// shard in the workflow.
+func HeavyStages() []Stage {
+	return slices.Concat(
+		whole(stage("go lint", "run")),
+		staticcheckStages(),
+		cachedStages(),
+		raceStages(),
+		// The gating suites read the published scope, so they declare nothing.
+		[]Stage{stage(FunctionalCommand, "gating")},
+	)
+}
+
+// fullStages returns the native verification actions in declared order: the
+// heavy stages (HeavyStages), then every other one.
 //
 // Every stage whose action judges its whole subject whatever scope the run
 // published is declared so through whole (Stage.Whole). The Staticcheck parts,
@@ -182,8 +229,7 @@ func raceStages() []Stage {
 // partial one. A stage added here without whole is judged in part by any
 // partial population that shares it, which is the safe answer.
 func fullStages() []Stage {
-	stages := whole(
-		stage("go lint", "run"),
+	light := whole(
 		stage("arch tier", "check"),
 		stage("rfc", "check"),
 		stage("arch iface-resolution"),
@@ -200,7 +246,7 @@ func fullStages() []Stage {
 		stage("config claims"),
 		stage("test sensitivity", "check"),
 	)
-	return slices.Concat(stages, staticcheckStages(), whole(
+	return slices.Concat(HeavyStages(), light, whole(
 		stage("repo compiles", "check"),
 		stage("doc wiring"),
 		stage("doc check", "all"),
@@ -281,12 +327,7 @@ func fullStages() []Stage {
 		stage("verify deps", "evidence-vet"),
 		stage("ai hooks", "unit"),
 		stage("verify deps", "vulnerability"),
-		stage("verify deps", "unit-cached"),
-	), raceStages(), whole(
 		stage(FunctionalCommand, "exabgp"),
-	), []Stage{
-		stage(FunctionalCommand, "gating"),
-	}, whole(
 		stage("verify deps", "alloc"),
 	))
 }
@@ -309,16 +350,24 @@ func fullStages() []Stage {
 // refused until it drops it (TestAWholeStageReachesNoChangeScopeReader).
 func fastStages() []Stage {
 	full := fullStages()
-	stages := make([]Stage, 0, len(full)-3)
+	stages := make([]Stage, 0, len(full))
 	for _, current := range full {
-		switch current.Identity.Name {
-		case "verify deps/evidence-vet", "verify deps/unit-cached", "verify deps/alloc":
+		if wholeTreeOnly(current.Identity) {
 			continue
-		default:
-			stages = append(stages, current)
 		}
+		stages = append(stages, current)
 	}
 	return stages
+}
+
+// wholeTreeOnly reports whether a stage judges a population no edit narrows,
+// which fastStages leaves out. A piece of the cached pass is one of them
+// however many pieces the pass is cut into.
+func wholeTreeOnly(identity Identity) bool {
+	if identity.Command != "verify deps" {
+		return false
+	}
+	return slices.Contains([]string{"evidence-vet", unitCachedVerb, "alloc"}, identity.Args[0])
 }
 
 // changedStages returns the population of `./le verify changed`: the tests and

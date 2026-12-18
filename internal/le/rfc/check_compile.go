@@ -157,9 +157,9 @@ func checkTagPackagesCompile(tree string, tags []Tag, carriers []Carrier) ([]str
 	defer cancel()
 	// The built-in YANG glue is generated and untracked, and the tagged
 	// packages import it, so a tree that never generated it (a `git archive`
-	// export, as the le-rfc-partial-proof fixtures check) fails every package
-	// with "cannot find module providing package". This vet is a compile, so
-	// it prepares the tree the way every le compile does.
+	// export) fails every package with "cannot find module providing package".
+	// This vet is a compile, so it prepares the tree the way every le compile
+	// does.
 	if _, err := yangglue.EnsureBuildCache(ctx, tree); err != nil {
 		var tb textbuf.Buffer
 		return nil, baselineParseError(tb.Str("cannot prepare the built-in YANG glue the ").Int(int64(len(packages))).Str(" package(s) that hold RFC requirement tags import, so whether those tests compile is unknown: ").Err(err).Str(". Fix: run `go run ./internal/le/yang/glue/gen ensure` from the repository root and correct the error it names").String())

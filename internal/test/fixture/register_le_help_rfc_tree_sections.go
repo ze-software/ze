@@ -11,5 +11,5 @@ package fixture
 //
 // Related: ui_fixture_le_help_rfc_tree_sections.go -- the driver body.
 func init() {
-	Register("ui/le-help-rfc-tree-sections", uiDriver(leRFCPartialDriver("tree-sections", leHelpRFCTreeSections)))
+	Register("ui/le-help-rfc-tree-sections", uiDriver(leRFCPartialDriver("tree-sections", leRFCCorpusTree, leHelpRFCTreeSections)))
 }

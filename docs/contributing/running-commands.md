@@ -755,7 +755,7 @@ all. A CI red names the piece it came from, and that command reproduces it:
 A piece dealt no row says so and passes: its rows are judged by a sibling piece
 of the same run. One run is bounded at 90 seconds for each row it judges, so the
 bound follows the size of the piece. A run that starts from an empty
-Staticcheck cache is bounded at no less than 59 minutes, because it analyses
+Staticcheck cache is bounded at no less than 85 minutes, because it analyses
 the whole dependency closure once, whatever its row count.
 
 Suite selection narrows only where the recorded suite map answers.
@@ -1415,8 +1415,8 @@ only once a day and keeps five days of entries, so it held 9.3G on 2026-10-23.
 A CI runner starts with none of them, so `.github/workflows/verify.yml` restores
 `~/.cache/ze/staticcheck-matrix` before the shard's actions and saves it after
 them whatever their verdict, keyed on the Go version, the vendored Staticcheck
-version, `go.sum`, the matrix piece the shard judges and the commit, falling back
-to the newest entry for the same piece. Without it every piece ran cold and past
+version, `go.sum`, the shard and the commit, falling back to the newest entry of
+the same shard. Without it every piece ran cold and past
 its deadline (verify run 41071626530).
 The ambient cache is the one a bare `go` command writes, and the bootstrap
 cache `tmp/go-cache` is the `le` launcher's fallback where `cache/` cannot be
@@ -2073,7 +2073,7 @@ has no time for first, in declared order, so a new stage is measured the first
 time it exists, then the rest from cheapest to dearest, a tie keeping declared
 order. The combined log's `Order:` line says which order the run used. A cut
 run (`part <i> of <n>`) keeps the dealt declared order, and `./le verify list`
-always prints the declared order, because CI deals its six shards from that
+always prints the declared order, because CI deals its shards from that
 list.
 <!-- source: internal/le/verify/engine/run.go -- planOrder -->
 <!-- source: internal/le/verify/engine/stagetimes.go -- costOrder -->

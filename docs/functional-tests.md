@@ -850,7 +850,7 @@ not treat a read timeout as an acknowledgement or a message boundary.
 
 ### A fixture a config runs as an endpoint answers the declaration query
 
-`ze config validate` starts every program a config names under `external { run ...; }` in declare mode (`ZE_PLUGIN_MODE=declare`) and refuses the config when one writes no Stage 1 declaration. A compiled fixture run that way answers before it connects: it builds the registration it passes to `Run` (through `mergeObserverSends` when it runs through `runObserver`), hands it to `answerQuery`, which writes it through `sdk.RunOrDeclare` and connects nothing, and only then calls `newObserver`. `Observe` does this for every observer built on it. Because `sdk.Plugin.Run` derives `DrainHandler` from `OnDrain`, and no plugin exists under a query, a fixture that registers a drain handler sets `DrainHandler: true` in its registration. Under a query `newObserver` refuses, naming the fix. `TestEndpointFixturesAnswerDeclarationQuery` walks the fixture registry, finds every run string a `.ci` config under `test/` starts a registered fixture with (ports expanded by the runner, endpoints read by the config first pass), and queries each one through `plugin.QueryDeclaration`, the fork validate uses. It requires a declaration and a clean exit 0 within the query budget. A registered fixture that no config runs as an endpoint is only ever an `exec=` step, and validate never queries it.
+`ze config validate` starts every program a config names under `external { run ...; }` in declare mode (`ZE_PLUGIN_MODE=declare`) and refuses the config when one writes no Stage 1 declaration. A compiled fixture run that way answers before it connects: it builds the registration it passes to `Run` (through `mergeObserverSends` when it runs through `runObserver`), hands it to `answerQuery`, which writes it through `sdk.RunOrDeclare` and connects nothing, and only then calls `newObserver`. `Observe` does this for every observer built on it. Because `sdk.Plugin.Run` derives `DrainHandler` from `OnDrain`, and no plugin exists under a query, a fixture that registers a drain handler sets `DrainHandler: true` in its registration. Under a query `newObserver` refuses, naming the fix. `TestEndpointFixturesAnswerDeclarationQuery` walks the fixture registry, finds every run string a `.ci` config under `test/` starts a registered fixture with (ports expanded by the runner, endpoints read by the config first pass), and queries each one through `plugin.QueryDeclaration`, the fork validate uses. It requires a declaration and a clean exit 0 within the query budget. One worker process runs every fixture in declare mode first, and the query replays what the fixture wrote, because a start of the race-built test binary costs seconds and the corpus holds over a thousand run strings. The worker reads a fixture through a pipe, as the query does, so a fixture that leaves a child holding its stdout has no answer there. One whose body takes a tenth of the budget or more has none either, because the budget also covers the start of its process. A fixture with no answer, or whose replay is not a clean declaration, is queried again in a process of its own, and that query is the verdict. The first run string always takes the second route. A registered fixture that no config runs as an endpoint is only ever an `exec=` step, and validate never queries it.
 <!-- source: internal/test/fixture/fixture.go -- answerQuery, newObserver, observeConfigured -->
 <!-- test: internal/test/fixture/endpoint_declaration_query_test.go -- TestEndpointFixturesAnswerDeclarationQuery -->
 
@@ -1342,6 +1342,7 @@ which kills leaked `ze` daemons and mock servers with it.
 | `ZE_SUITE_TIMEOUT_PLUGIN` | `1500s` | The `plugin` suite's own budget |
 | `ZE_SUITE_TIMEOUT_APPLIANCE` | `840s` | The `appliance` suite's own budget |
 | `ZE_SUITE_TIMEOUT_UI` | `1080s` | The `ui` suite's own budget |
+| `ZE_SUITE_TIMEOUT_SMOKE` | `1260s` | The `smoke` suite's own budget |
 | `ZE_SUITE_KILL_AFTER` | `10s` | How long after SIGTERM the group gets SIGKILL |
 | `ZE_SUITE_WARN_PERCENT` | `80` | The percentage of the budget that makes a green suite print a warning |
 | `ZE_COVER` | unset | Builds the subjects with `-cover` and gives each suite its own `GOCOVERDIR`, then reduces it to the packages the suite reached once the suite ends. It applies to a single suite and to `gating` alike, because both take the directory from one producer (`suiteCoverage`, `internal/le/test/functional/run.go`). Only a whole `gating` run publishes `tmp/ze-suite-map.json` |
@@ -1361,7 +1362,7 @@ it for all of them. A suite that needs more wall clock gets a
 that budget everywhere: the `timeout` that kills the suite, the runtime line,
 the warning arithmetic, and the variable name the reports tell you to raise.
 
-Three suites have such a budget today, `plugin`, `appliance` and `ui`. `plugin` holds 663
+Four suites have such a budget today, `plugin`, `appliance`, `ui` and `smoke`. `plugin` holds 663
 `.ci` tests, and it measured 855s on 2026-08-19 against the 600s shared cap that
 had been killing it. The budget is derived from that measurement: the warning
 point (80% of the budget) must sit 40% above 855s, or a busy box warns on every
@@ -1373,14 +1374,17 @@ The `appliance` suite's four QEMU proofs build and boot a real image. The suite
 measured 469s alone on 2026-10-16, after the 600s shared cap had killed it. The
 same derivation gives 469 * 1.40 / 0.80 = 821s, rounded up to 840s.
 
-The `ui` suite's four `le-rfc-partial-proof` tests each run `le rfc check` over
-a private export of HEAD and declare a 900s timeout, which the shared 600s cap
-never let them reach. In verify run 41071626530 on GitHub's 4-vCPU runner they
-were still running at 510s, after every other `ui` test had finished, when the
-cap killed the suite. That makes 600s a lower bound, and the same derivation
-over it gives 600 * 1.40 / 0.80 = 1050s, rounded up to 1080s. It also admits a
-test that starts 85s in and runs to its declared 900s. A complete measured run
-replaces the lower bound when one exists.
+The `ui` suite keeps the 1080s it was given when five of its tests each ran
+`le rfc check` over a private export of HEAD. They run it over a tree of one or
+two RFCs now. In verify run 50208795881 on GitHub's 4-vCPU runner every other
+`ui` test had finished after 711s, beside those five, so the suite should need
+less than that. A complete measured run replaces the figure when one exists.
+
+The `smoke` suite's 1260s is arithmetic, not a measurement. In the same run its
+race build took about 230s and its 185 cases then ran one at a time at about 8s,
+3s of it the hold. Six plugins run at once now, and a case that takes two of the
+four cores for its other 5s gives 463s of cases, 693s in all, and
+693 * 1.40 / 0.80 = 1213s, rounded up to the whole minute.
 
 Adding a suite to that family is one line: a `budgetDefaults` entry in
 `internal/le/test/functional/budget.go`. Setting `ZE_SUITE_TIMEOUT_<SUITE>` in
@@ -5503,6 +5507,7 @@ Additional dataplane integration packages:
 |------|--------|-------|
 | `internal/plugins/fib/kernel/integration_linux_test.go` | FIB route add/remove/replace, restart sweep, producer protocol isolation, flush-on-stop, metric ranking against a competing owner. Each test reads the kernel's forwarding decision for a destination (`RTM_GETROUTE` with `RTM_F_FIB_MATCH`, as `ip route get fibmatch`) beside the netlink route read-back, so a route the kernel holds but never selects fails | 9 tests |
 | `internal/plugins/firewall/nft/integration_linux_test.go` | nft table ownership, same-instance cleanup, restart reapply preservation | 2 tests |
+| `internal/component/firewall/plugins/wireguard/kernel_integration_linux_test.go` | WireGuard `allow-from` and `deny-from` lists against real WireGuard peers: an allowed peer passes tunnel traffic, a denied peer is dropped although its flow was already tracked, an unlisted host meets the default drop, and withdrawing the lists removes the table. Runs in the QEMU guest (`./le test qemu all`), not under `./le test integration firewall` | 1 test |
 | `internal/plugins/traffic/netlink/integration_linux_test.go` | real tc qdisc snapshot, persisted restore after backend restart | 1 test |
 | `internal/plugins/iface/netlink/vlanqoslab_integration_linux_test.go` | VLAN QoS wire-level: egress PCP on wire, ingress PCP classification, DSCP-to-PCP full chain | 3 tests |
 | `internal/plugins/trafficusage/program_test.go` | Pure-Go eBPF programs via BPF_PROG_TEST_RUN and veth TCX: IPv4 and IPv6 per-IP and per-(port, protocol) accounting, ICMP/ICMPv6 and extension-header port-0, non-IP/truncated pass-through, accumulation | 23 tests |

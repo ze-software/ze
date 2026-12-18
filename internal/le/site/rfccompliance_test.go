@@ -706,23 +706,121 @@ func TestEveryAnnotationKindHasABucket(t *testing.T) {
 // somebody edits, so the collector is held against its own arithmetic instead:
 // the buckets have to account for every gated requirement, the gap count has to
 // be the gap bucket, and a verdict is either counted or missing.
+//
+// The gate's report is stated (complianceOfThisCheckout), so nothing here
+// judges this checkout's conformance: the `rfc check` stage does.
 func TestTheGateSnapshotAgreesWithItself(t *testing.T) {
 	snapshot := complianceOfThisCheckout(t)
+	if snapshot.Gaps.RFCs == 0 || snapshot.Gate.Enrolled == 0 || snapshot.Gate.TestTags == 0 {
+		t.Errorf("the snapshot states %d gap RFCs, %d enrolled and %d tags; a zero here is a reader that found nothing",
+			snapshot.Gaps.RFCs, snapshot.Gate.Enrolled, snapshot.Gate.TestTags)
+	}
+	requireSnapshotAgrees(t, &snapshot)
+}
 
-	counted := 0
+// VALIDATES: the collector carries the gate's own report: its verdict, its
+// violations, its first line, and the scale that line states.
+// PREVENTS: a snapshot that counts the corpus and publishes a verdict no run of
+// the gate gave.
+//
+// METHOD: collectRFCCompliance runs whole, the gate included, over a tree that
+// holds one signed-off RFC with one MUST. The MUST is tagged in both polarities,
+// then not tagged at all, then declared a gap, and each tree's snapshot also has
+// to agree with itself.
+func TestTheGateSnapshotCarriesTheGatesOwnReport(t *testing.T) {
+	const tags = "# RFC requirement: " + rfc.FixtureRequirement + " positive\n" +
+		"# RFC requirement: " + rfc.FixtureRequirement + " negative\n"
+	summary := "standards/rfc/short/" + rfc.FixtureStem + ".md"
+	for _, tree := range []struct {
+		name    string
+		files   map[string]string
+		bucket  string
+		tags    int
+		ok      bool
+		message string
+	}{
+		{name: "proven", files: map[string]string{"test/plugin/widget.ci": tags},
+			bucket: rfcBothBucket, tags: 2, ok: true,
+			message: "rfc-requirements OK: 1 gated MUST-level requirement(s) across 1 enrolled RFC(s); 2 test tag(s) resolved."},
+		{name: "untested", bucket: rfcMissingBucket,
+			message: "rfc-requirements: 1 violation(s)"},
+		{name: "gap", files: map[string]string{summary: strings.TrimSuffix(rfc.FixtureFiles()[summary], "\n") +
+			" {gap: native sending absent}\n"},
+			bucket: rfcGapBucket, ok: true,
+			message: "rfc-requirements OK: 1 gated MUST-level requirement(s) across 1 enrolled RFC(s); 0 test tag(s) resolved."},
+	} {
+		t.Run(tree.name, func(t *testing.T) {
+			snapshot, err := collectRFCCompliance(gateFixtureTree(t, tree.files))
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireSnapshotAgrees(t, &snapshot)
+			if snapshot.Gate.OK != tree.ok || (snapshot.Gate.ErrorCount == 0) != tree.ok ||
+				len(snapshot.Gate.Violations) != snapshot.Gate.ErrorCount {
+				t.Errorf("the snapshot states ok=%v with %d errors and the violations %q, want ok=%v",
+					snapshot.Gate.OK, snapshot.Gate.ErrorCount, snapshot.Gate.Violations, tree.ok)
+			}
+			if !tree.ok && !slices.ContainsFunc(snapshot.Gate.Violations, func(violation string) bool {
+				return strings.Contains(violation, rfc.FixtureRequirement)
+			}) {
+				t.Errorf("no violation names %s: %q", rfc.FixtureRequirement, snapshot.Gate.Violations)
+			}
+			if !strings.HasPrefix(snapshot.Gate.Message, tree.message) {
+				t.Errorf("the gate message is %q, want it to open with %q", snapshot.Gate.Message, tree.message)
+			}
+			if snapshot.Gate.GatedMust != 1 || snapshot.Gate.Enrolled != 1 || snapshot.Gate.TestTags != tree.tags {
+				t.Errorf("the snapshot counts %d gated, %d enrolled and %d tags, want 1, 1 and %d",
+					snapshot.Gate.GatedMust, snapshot.Gate.Enrolled, snapshot.Gate.TestTags, tree.tags)
+			}
+			for _, bucket := range snapshot.Satisfaction {
+				want := 0
+				if bucket.Key == tree.bucket {
+					want = 1
+				}
+				if bucket.Count != want {
+					t.Errorf("bucket %s counts %d, want %d", bucket.Key, bucket.Count, want)
+				}
+			}
+		})
+	}
+}
+
+// gateFixtureTree lays out the smallest checkout the gate judges, with files
+// added to it or replacing its own, and signs its one RFC off.
+func gateFixtureTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	// The tree has no history. Git MUST NOT find the checkout a temporary
+	// directory can sit in, and compare the tree with that checkout's HEAD^.
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
+	for path, body := range rfc.FixtureFiles() {
+		writePartialPublicationFile(t, root, path, body)
+	}
+	// The sign-off maps a site by its section number, and the shared one-line
+	// text has no section.
+	writePartialPublicationFile(t, root, "standards/rfc/full/"+rfc.FixtureStem+".txt",
+		"Test RFC 9999\n\n2.  Widgets\n\n    A speaker MUST send the widget.\n")
+	writePartialPublicationFile(t, root, "feature-gates.txt", "ze_widget  internal/widget\n")
+	for path, body := range files {
+		writePartialPublicationFile(t, root, path, body)
+	}
+	if err := rfc.FixtureProof(root, rfc.FixtureStem, map[string]string{"2:1": rfc.FixtureRequirement}); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// requireSnapshotAgrees holds one snapshot against its own arithmetic.
+func requireSnapshotAgrees(t *testing.T, snapshot *rfcCompliance) {
+	t.Helper()
 	gaps := 0
 	for _, bucket := range snapshot.Satisfaction {
-		counted += bucket.Count
-		if bucket.Key == "gap" {
+		if bucket.Key == rfcGapBucket {
 			gaps = bucket.Count
 		}
 	}
 	if gaps != snapshot.Gaps.Requirements {
 		t.Errorf("the gap bucket counts %d, the gap disclosure counts %d", gaps, snapshot.Gaps.Requirements)
-	}
-	if snapshot.Gaps.RFCs == 0 || snapshot.Gate.Enrolled == 0 || snapshot.Gate.TestTags == 0 {
-		t.Errorf("the snapshot states %d gap RFCs, %d enrolled and %d tags; a zero here is a reader that found nothing",
-			snapshot.Gaps.RFCs, snapshot.Gate.Enrolled, snapshot.Gate.TestTags)
 	}
 	if snapshot.Audit.Verdicts+snapshot.Audit.Missing != snapshot.Gate.GatedMust {
 		t.Errorf("the audit counts %d verdicts and %d missing, against %d gated",

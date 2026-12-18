@@ -170,7 +170,7 @@ read permissions and does not check out contributed code.
 
 Superseded PR runs share a concurrency group and cancel their older PR run.
 Every other event has a group keyed by its run ID, so newer main pushes and
-manual dispatches cannot cancel or displace earlier evidence. The six shards
+manual dispatches cannot cancel or displace earlier evidence. The shards
 still read the full native stage list and retain `fail-fast: false`.
 <!-- source: .github/workflows/verify.yml -- concurrency, Select the verification event -->
 
@@ -189,68 +189,157 @@ the nightly before comparison; it asks the owner to run
 <!-- source: internal/le/perf/bench.go -- Bench.HistoryRecord, Bench.EvidenceRecord, Bench.historyFile -->
 <!-- source: .github/workflows/perf-nightly.yml -- Perf regression check -->
 
+## Which shard runs what
+
+`verify.yml` runs thirteen shards, one for each heavy stage. A heavy stage takes
+a large part of an hour or more (`HeavyStages`,
+[verify-freshness-scope.md](verify-freshness-scope.md), "The heavy stages open
+the population"), and those stages open the list the shards are dealt from:
+
+| Shard | Heavy stage | Measured, 17 and 18 December 2026 |
+|-------|-------------|-----------------------------------|
+| 1 | `go lint run` | 68 min |
+| 2 to 7 | Staticcheck pieces 1 to 6 | 43 to 67 min with a verdict; one killed at its bound after 84 |
+| 8, 9 | the cached unit pass, pieces 1 and 2 | undivided: cut off after 45 and 47 min, unfinished |
+| 10 to 12 | the race unit pass, pieces 1 to 3 | 97 and 33 min; the third cut off after 67 |
+| 13 | the gating functional suites | 63 min, with ui and smoke cut off at their budgets |
+
+Every other stage took 11 minutes or less, and each shard takes three or four
+of them. A shard runs its share in reverse, so those have reported before its
+heavy stage starts.
+
+Until 2026-12-18 six shards shared all of this: shard 1 ran lint, a Staticcheck
+piece and the whole cached pass in turn, and the third never finished.
+
+GitHub runs at most 20 jobs at once for a public repository. One push uses 16:
+the shards, the selection job and CodeQL's two. A second push close behind
+waits for part of its runners.
+
+The gating suites stay one stage. They fit their shard with an hour to spare
+now that no Staticcheck piece runs before them, and a run of every gating suite
+is what may publish the suite map. What has lost their runner is not known: if
+the memory lines below show that suites which fit alone do not fit after one
+another, that is the evidence for cutting the stage.
+<!-- source: .github/workflows/verify.yml -- strategy, Run this shard's native verify actions -->
+
 ## What every verify shard prepares
 
-Any stage can land on any shard, so each of the six `verify` jobs prepares the
-runner the same way before it reads its stage list:
+Any stage can land on any shard, so each `verify` job prepares the runner the
+same way before it reads its stage list:
 
 | Step | Why |
 |------|-----|
 | `git archive` of `origin/gh-pages` into `../gh-pages` | A site build seeds itself from the last published artifact beside the main checkout, and the recorded terminal demos exist only there: a render needs the recorder image, which is built locally and published to no registry. Without the tree, `TestBuildRendersEveryPublishedRoute` refuses with "this checkout holds no rendered terminal demonstrations" |
 | `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, when the kernel has the key | Ubuntu 24.04 lets AppArmor restrict unprivileged user namespaces. Every test that calls `userns.Enter` (`internal/test/userns`) builds its own user, network and mount namespace, and most kernel-touching tests do: links, routes, XFRM, nftables, raw sockets, named network namespaces. Under the restriction the child holds no capability, its first setup step fails with `operation not permitted`, and `Enter` fails the test rather than skipping it. Owner decision, 2026-10-17 |
-| `linux-modules-extra-$(uname -r)` installed when the archive publishes one, then `sudo modprobe` of `l2tp_core`, `l2tp_netlink`, `pppox` and `l2tp_ppp` | The l2tp kernel capability probes the l2tp generic netlink family (`CONFIG_L2TP`) and the PPPoL2TP socket (`CONFIG_PPPOL2TP`); up to 6.17 the hosted azure kernel ships `l2tp_core`, `l2tp_netlink` and `l2tp_ppp` only in its `linux-modules-extra` package (`pppox` is in the base package), unloaded. From 7.0 Ubuntu publishes no extra package for the azure kernel, so the install is skipped there rather than failing every shard at setup. A module the image lacks fails the job with its name |
+| `linux-modules-extra-$(uname -r)` installed when the archive publishes one, then `sudo modprobe` of every module an enrolled kernel capability declares (`kernelcap.Capability.Modules`) | `ze config validate`, a daemon start and a reload refuse a configuration whose kernel capability is absent, and the tests run ze unprivileged, so it cannot load a module itself. With only the L2TP modules loaded, eleven functional tests failed for `act_police`, `cls_matchall`, `sch_tbf` and seven others. `TestVerifyLoadsEveryEnrolledKernelModule` compares the step's list with the enrolments, on Linux, where they register. Ubuntu's `linux-modules-7.0.0-1024-azure` package, the hosted kernel of 18 December 2026, holds every one of them. Up to 6.17 the azure kernel ships some only in `linux-modules-extra`; from 7.0 Ubuntu publishes no extra package for it, so the install is skipped there rather than failing every shard at setup. Every module the image lacks is named, and the job fails |
 | Ubuntu's `llvm` package, in the "Install system packages" step | `TestNightlySiteLayout`, `TestNightlyZeRefusesWithoutStrip` and `TestNightlyZeRefusesAnAlteredStrip`, untagged tests of `internal/le/site`, run `nightly.py publish-ze`, which strips the router lab's copy of the arm64 binary with the `llvm-strip` in the `--bindir` of the `llvm-config` on `PATH`. The package installs `/usr/bin/llvm-config` and `/usr/bin/llvm-strip`; without them the tests fail rather than skip. Any LLVM's `llvm-strip` writes the same file as the pinned 22.1.8 the nightly strips with (`third_party/unkernel/README.md`, Facts) |
 | `go install -mod=vendor` of golangci-lint, staticcheck and govulncheck | All three build from `vendor/`, so CI runs the release `go.mod` requires (`govulncheck.yml` installs govulncheck the same way). An `@version` pin is a second copy of that fact, and it drifted twice: golangci-lint v2.13.1 against `go.mod`'s v2.14.0 cannot read Go 1.27 export data, and govulncheck v1.4.0 against v1.7.0 panicked in its x/tools v0.46.0 SSA builder (`ForEachElement called on type containing *types.TypeParam`, run 40867375691) |
 
-The race pass is three stages rather than one (`verify-freshness-scope.md`),
-because on a CI clone it races the whole tree, and the undivided stage outran
-what was then a 120-minute job bound.
+The race pass is three stages and the cached pass two (`verify-freshness-scope.md`),
+because neither finished undivided: the race pass outran what was then a
+120-minute job bound, and the cached pass was cut off in every run that reached
+it.
 
 ## What a verify shard keeps between runs
 
 le builds through `~/.cache/ze/go-cache` and lints through
 `~/.cache/ze/golangci-lint-cache` (`gotoolchain.GoCache`, `LintCache`; the
 launcher links `cache/` to `~/.cache/ze`). setup-go caches `~/.cache/go-build`,
-which le never uses, so until each shard kept its own, every shard compiled and
-linted from nothing: about 9 minutes of compile before each Staticcheck piece,
-and on shard 1 of run 41295105997 a 79-minute `go lint run` that ended in a
-cancellation at the 120-minute bound. The job bound is now 180 minutes, so
+which le never uses, so until the workflow kept le's own, every shard compiled
+and linted from nothing: about 9 minutes of compile before each Staticcheck
+piece, and on shard 1 of run 41295105997 a 79-minute `go lint run` that ended
+in a cancellation at the 120-minute bound. The job bound is now 180 minutes, so
 the first run after a key change, which starts cold, can finish and save.
+
+Every shard restores. Only a push to the default branch saves, and only what
+its stages earn:
+
+| Shard | Saves | Why |
+|-------|-------|-----|
+| 1 | a build cache | Its lint results are in no other entry |
+| 2 | a build cache and its Staticcheck matrix cache | Its Staticcheck piece compiles every package and test variant under the full tag set, so the other shards start from this entry |
+| 3 to 7 | its Staticcheck matrix cache | Each judges a piece of its own |
+| 8 to 13 | nothing | The build caches of the unit, race and gating stages compressed to 1.4 to 5.6 GB in the runs of 17 and 18 December 2026 |
+
+The shard numbers follow from the stages: the workflow reads them from the list
+the shard ran, not from a list of shards.
 
 | Step | What it does |
 |------|--------------|
-| Restore | Both directories, keyed `ze-go-build-<os>-go<version>-<hash of go.sum and both patch sets>-shard<n>of<count>-<commit>`, falling back to the shard's latest entry, then to any entry of the same toolchain. Both caches are content-addressed, so an entry from an older tree is reused or ignored, never wrong |
+| Restore | Both directories, keyed `ze-go-build-<os>-go<version>-<hash of go.sum and both patch sets>-shard<n>of<count>-<commit>`, falling back to the shard's latest entry, then to shard 2's, then to any entry of the same toolchain. Both caches are content-addressed, so an entry from an older tree is reused or ignored, never wrong. The Staticcheck matrix cache, `~/.cache/ze/staticcheck-matrix`, is restored under a key of its own that names the shard first and falls back to that shard's entries alone |
 | Mark unused | Every restored entry is set two hours back, then a stamp is taken. Go and golangci-lint refresh an entry's mtime when they use one an hour old or more, so at the end an entry newer than the stamp is one the run wrote or used |
-| Drop unused | After the stage loop, every entry no newer than the stamp is deleted, so the entry saved holds what this shard's stages used and nothing older |
-| Measure | The two directories are compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (1024). A shard past it saves nothing and says so |
-| Replace | A push to the default branch deletes the shard's previous entry, then saves the new one. An entry the API answers 404 for is already gone, which is the end the delete exists to reach, so the save goes ahead; any other refusal fails the step and nothing is saved. Any other run restores the default branch's entries and saves none |
+| Decide | After the stage loop, a push to the default branch reads the list of stages the shard ran and answers which of the two kinds it keeps, as in the table above. An entry restored under this very commit (a rerun) is already this run's, so it is not saved again |
+| Drop unused | On a shard that keeps a build cache, every entry no newer than the stamp is deleted, so the entry saved holds what this shard's stages used and nothing older |
+| Measure | On the same shard, the two directories are compressed with zstd, as the cache action does, and compared with `GO_CACHE_SAVE_LIMIT_MIB` (2048). A shard past it saves no build cache and says so |
+| Replace | For each kind it is about to save, the shard deletes every earlier entry it saved of that kind on this branch, whatever toolchain or `go.sum` it was saved under, then saves the new one. An entry the API answers 404 for is already gone, which is the end the delete exists to reach, so the save goes ahead; any other refusal fails the step and nothing is saved |
 
-Two runs of one shard overlap when pushes land close together. Both restore the
-same entry, the first to finish deletes it, and the second is answered 404
+Two runs of one shard overlap when pushes land close together. Both can list
+the same entry, the first to finish deletes it, and the second is answered 404
 (shards 4, 5 and 6 of run 47314763648, which then saved nothing until the 404
-counted as done). Both runs then hold an entry for that shard until its next
-run deletes the newer, and GitHub evicts the older after seven days unread.
+counted as done). If both delete before either saves, the shard holds two
+entries until its next push, which deletes both.
 
-The limit is not raised. One entry per shard at the limit is 6 GiB, one set of
-the six Staticcheck pieces about 3.2 GB (484 to 595 MB each in run
-47314763648), and the nightly kernel and CodeQL caches about 0.8 GB: about
-10.4 GB against the repository's 10 GB, before the Staticcheck set each run
-saves under its own commit. A shard past the limit, shard 3 at 1311 MiB in that
-run, saves nothing and restores another shard's entry; it finished in 88
-minutes, so it is slowed, not starved. The trim is shell in the workflow,
-not `./le scratch clean`: verify.yml runs no native action but `verify list`
-(`TestVerifyWorkflowIsTheFastMergeGate`).
-<!-- source: .github/workflows/verify.yml -- Restore le's Go build and lint caches, Remove this shard's previous build cache entry -->
+The repository may hold 10 GB, and the caches are sized to stay inside it:
+
+| Cache | At most |
+|-------|---------|
+| Six Staticcheck matrix entries, 595 MB each, the largest measured | 3.6 GB |
+| Two build cache entries at the 2048 MiB limit | 4.3 GB |
+| The nightly kernel, CodeQL and setup-go caches | about 0.9 GB |
+| Total | 8.8 GB |
+
+The trim is shell in the workflow, not `./le scratch clean`: verify.yml runs no
+native action but `verify list` (`TestVerifyWorkflowIsTheFastMergeGate`).
+<!-- source: .github/workflows/verify.yml -- Restore the Staticcheck matrix cache, Restore le's Go build and lint caches, Decide which caches this shard keeps, Measure the build caches against the save limit, Remove this shard's previous cache entries -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyKeepsCachesOfTheShardsThatEarnThem -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyReplacesTheShardsOwnCacheEntries -->
 
 ### The stage loop stops inside the job bound
 
-A job that reaches its 180-minute bound is cancelled, and a cancelled job runs
-none of the `!cancelled()` cache steps. Shard 1 runs `go lint run`; it never
-finished, so it never saved, so every run restored another shard's entry,
-which holds no lint results (each shard keeps only what its own stages used),
-and was cancelled again. The stage loop therefore carries its own 160-minute
-bound: a step that reaches it fails rather than cancels, and the cache steps
-after it still run in the 20 minutes left.
+Three bounds sit one inside the next:
+
+| Bound | Minutes | What happens there |
+|-------|---------|--------------------|
+| The stage loop (`STAGE_MINUTES`) | 150 | The loop stops the stage still running, starts no other, prints its table and fails |
+| The step | 160 | The step fails, and the cache steps after it still run |
+| The job | 180 | The job is cancelled, and a cancelled job runs none of the `!cancelled()` cache steps |
+
+Shard 1 runs `go lint run`. While only the job had a bound it never finished,
+so it never saved, so every run restored another shard's entry, which holds no
+lint results (each entry keeps only what its own shard's stages used), and was
+cancelled again. The step's bound fixed that and left the stage's `go`
+processes running: they were still writing when shard 1 of run 50208795881 read
+the caches, and its save failed ("file changed as we read it"). So the loop
+stops the stage itself, with `timeout`, which signals the stage's whole process
+group and kills what is left a minute later.
+
+#### What the log says about each stage
+
+When a stage ends, the loop prints one line: the verdict, the time, the least
+memory that was available during the stage, the disk left, and the command. It
+prints all the lines again at the end of the step and on the run's summary page.
+
+| Verdict | Meaning |
+|---------|---------|
+| `pass` | The stage exited 0 |
+| `FAIL (exit <n>)` | The stage exited `<n>` before the shard ran out of time |
+| `STOPPED (shard out of time)` | The stage was still running at 150 minutes |
+| `NOT RUN (no time left)` | The 150 minutes were spent before the stage's turn |
+
+A memory figure of `?` means no sample was taken while the stage ran: memory is
+sampled every 10 seconds, so a shorter stage can fall between two samples.
+
+Runners have been lost 70 to 100 minutes into the gating shard with nothing in
+the log that says why, and a lost runner prints no table. So the sampler also
+writes a `low memory:` line as soon as less than 2048 MiB is available, and
+again each time a further quarter is gone. The line gives the memory and disk
+left and the five largest processes. A shard that never runs short prints none.
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyStageLoopReportsEveryStage -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyStageLoopNamesWhatUsesTheMemory -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyStageLoopNamesTheStagesItHadNoTimeFor -->
+<!-- test: internal/le/workflowcheck/verify_shard_test.go TestVerifyStageLoopStopsBeforeItsStep -->
+
+#### Lint uses the whole runner
 
 golangci-lint sets its `GOMAXPROCS` to its `-j`, which le derives as one job's
 share of a machine several sessions use: a quarter of the cores
@@ -263,6 +352,8 @@ the stage loop exports `ZE_LINT_JOBS` as the runner's cores and
 `LintMemLimit`). A development machine leaves both unset.
 <!-- source: .github/workflows/verify.yml -- Run this shard's native verify actions -->
 <!-- source: internal/le/go/toolchain/gotoolchain.go -- lintJobsFrom, lintJobsEntry -->
+
+### What a lab and a nightly report
 
 A Docker lab prints one progress line as each scenario starts and ends
 (`Suite.Progress`), and under `docker-lab` the host le running the lab streams it as it
@@ -361,7 +452,8 @@ direct native action is `verify list`, that a shard splits each listed stage
 name on spaces and slashes into exactly the command words and arguments the
 stage declares (a multi-word command such as `go lint` handed over as one word
 is an unknown command to le), that every verify shard lifts the
-user-namespace restriction and loads the L2TP modules before its first stage,
+user-namespace restriction and loads the kernel modules, the three L2TP ones
+among them, before its first stage,
 that every shard installs `llvm` for the strip tests of `internal/le/site`,
 that a shard keeps le's build caches as described above (a 404 on the delete
 of its previous entry passing, any other refusal failing), that the stage loop
@@ -373,7 +465,16 @@ every vendor patch back and a verify run on the result, that the four Docker lab
 reach their labs through `docker-lab` on the cached runtime kernel, that every `./le` action a workflow names is registered
 in the Go action tables, and that a capability-gated `.ci` test has a VM home.
 
+`verify_shard_test.go`, beside it, pins the shards: no shard runs two heavy
+stages, only the shards that earn a cache save one, and the stage loop, run as
+the shell the workflow holds, prints the report described above.
+`verify_kernel_modules_linux_test.go` compares the modules the shards load with
+every enrolled kernel module. It builds on Linux only, where the capabilities
+register.
+
 <!-- source: .github/workflows/verify.yml -- the merge gate -->
+<!-- source: internal/le/workflowcheck/verify_shard_test.go -- TestEachHeavyStageHasAShardOfItsOwn, TestVerifyKeepsCachesOfTheShardsThatEarnThem, TestVerifyStageLoopReportsEveryStage -->
+<!-- source: internal/le/workflowcheck/verify_kernel_modules_linux_test.go -- TestVerifyLoadsEveryEnrolledKernelModule -->
 <!-- source: internal/le/interoplab/lab.go -- Suite.Run, Suite.progress, scenarioLine -->
 <!-- source: internal/le/test/qemu/run_exec.go -- Run.sshRun -->
 <!-- source: internal/component/l2tp/kernelcap_linux.go -- l2tpKernelCapabilities -->

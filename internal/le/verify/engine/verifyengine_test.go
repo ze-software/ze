@@ -16,16 +16,20 @@ import (
 
 func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 	want := []string{
-		"go lint/run", "arch tier/check", "rfc/check", "arch iface-resolution",
-		"plugin boundary/check", "config coercion/check", "deps/check", "arch fs-persistence/check",
-		"cli stdio/check", "config ports/check", "go version-pin/check", "go patch-stamps/check", "config claims",
-		"test sensitivity/check",
+		"go lint/run",
 		"go staticcheck/check/part/1/of/6",
 		"go staticcheck/check/part/2/of/6",
 		"go staticcheck/check/part/3/of/6",
 		"go staticcheck/check/part/4/of/6",
 		"go staticcheck/check/part/5/of/6",
 		"go staticcheck/check/part/6/of/6",
+		"verify deps/unit-cached/part/1/of/2", "verify deps/unit-cached/part/2/of/2",
+		"verify deps/unit-race-changed/part/1/of/3", "verify deps/unit-race-changed/part/2/of/3",
+		"verify deps/unit-race-changed/part/3/of/3", "test functional/gating",
+		"arch tier/check", "rfc/check", "arch iface-resolution",
+		"plugin boundary/check", "config coercion/check", "deps/check", "arch fs-persistence/check",
+		"cli stdio/check", "config ports/check", "go version-pin/check", "go patch-stamps/check", "config claims",
+		"test sensitivity/check",
 		"repo compiles/check", "doc wiring",
 		"doc check/all", "doc check/links", "doc check/retired-commands", "doc check/retired-selector-values", "repo/check/tree",
 		"plugin imports/check", "plugin gated-table/check", "plugin coupling/check", "plugin declarations/check", "plugin registration-sites/check", "arch enumeration/check",
@@ -37,10 +41,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"ai rules/check/condensed", "ai rules/check/metadata", "repo arch-map/check",
 		"test health/check", "site facts/check", "site history/check",
 		"web htmx/check", "verify deps/evidence-vet", "ai hooks/unit",
-		"verify deps/vulnerability", "verify deps/unit-cached",
-		"verify deps/unit-race-changed/part/1/of/3", "verify deps/unit-race-changed/part/2/of/3",
-		"verify deps/unit-race-changed/part/3/of/3", "test functional/exabgp",
-		"test functional/gating", "verify deps/alloc",
+		"verify deps/vulnerability", "test functional/exabgp", "verify deps/alloc",
 	}
 	stages := fullStages()
 	if len(stages) != len(want) {
@@ -165,7 +166,7 @@ func TestAStageFailureIsStructuredLoggedAndDoesNotHideLaterStages(t *testing.T) 
 	if !strings.Contains(string(content), "output from "+failed.Identity.Name) {
 		t.Fatalf("stage log did not preserve runner output: %s", content)
 	}
-	if !strings.Contains(string(content), "Command: arch tier check") {
+	if !strings.Contains(string(content), "Command: go staticcheck check part 1 of 6") {
 		t.Fatalf("stage log omitted native action args: %s", content)
 	}
 }

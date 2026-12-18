@@ -460,7 +460,14 @@ func collectRFCCompliance(tree string) (rfcCompliance, error) {
 	if report.CannotRun != "" {
 		return rfcCompliance{}, fmt.Errorf("the RFC gate cannot run: %s", report.CannotRun)
 	}
+	return rfcComplianceFrom(&collected, input.States, &report), nil
+}
 
+// rfcComplianceFrom counts one collected checkout and quotes the gate's report
+// on it. It reads no file and runs no check, so a test can count the real
+// corpus without paying for the gate, which compiles every package that carries
+// an RFC tag.
+func rfcComplianceFrom(collected *rfc.Collected, states map[string]rfc.Freshness, report *rfc.CheckReport) rfcCompliance {
 	// TWO populations, and every figure below names which one it is over.
 	//
 	// inspected is what the GATE holds: every gated MUST of an enrolled
@@ -506,10 +513,10 @@ func collectRFCCompliance(tree string) (rfcCompliance, error) {
 		},
 		Verify: rfcGateStages(),
 	}
-	snapshot.Gate.Message = rfcGateSummary(&report)
+	snapshot.Gate.Message = rfcGateSummary(report)
 	snapshot.Satisfaction, snapshot.Gaps, _ = rfcBuckets(implemented, collected.Tags)
-	snapshot.Audit = rfcAuditCounts(inspected, input.States, len(inspected))
-	return snapshot, nil
+	snapshot.Audit = rfcAuditCounts(inspected, states, len(inspected))
+	return snapshot
 }
 
 // rfcGateSummary answers the gate's own first line, which is its verdict and

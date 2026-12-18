@@ -502,9 +502,10 @@ func TestVerifyShardsCoverEveryNativeStage(t *testing.T) {
 	}
 }
 
-// TestEachShardRunsOnePieceOfTheStaticcheckMatrix holds the two counts that were
-// chosen for each other in agreement: the pieces the matrix is cut into
-// (verifyengine.staticcheckParts) and the shards this workflow runs.
+// TestEachShardRunsOnePieceOfTheStaticcheckMatrix holds two counts in agreement:
+// the pieces the matrix is cut into (verifyengine.staticcheckParts) and the
+// shards this workflow runs. TestEachHeavyStageHasAShardOfItsOwn asks the same of
+// every heavy stage, of which the pieces are six.
 //
 // One Staticcheck run type-checks the whole module once per matrix row, and the
 // undivided stage took 23m36s of a job. Two pieces on one shard put most of that
@@ -561,7 +562,8 @@ func TestVerifyShardSplitsEachStageIntoItsCommandWords(t *testing.T) {
 func TestVerifyShardRunsNativeActionsAndContinuesAfterFailures(t *testing.T) {
 	source := workflowSource(t, "verify.yml")
 	for _, required := range []string{
-		`./le "${action[@]}" || status=$?`,
+		`./le "${action[@]}" || code=$?`,
+		`status="$code"`,
 		`exit "$status"`,
 		`ZE_VERIFY_MODE: "1"`,
 	} {
@@ -586,10 +588,12 @@ func TestVerifyProvisionsLoopbackBeforeReadingStages(t *testing.T) {
 // TestVerifyPreparesTheRunnerKernelBeforeReadingStages pins the two host
 // preparations every shard owes before its first stage, because any stage can
 // land on any shard. VALIDATES: the AppArmor user-namespace restriction is
-// lifted, and each L2TP module is loaded by a step that exits non-zero when
-// one is missing. PREVENTS: the netns unit tests failing "lo up: operation not
-// permitted", and the L2TP functional groups being refused for a kernel
-// capability the hosted kernel can load (owner decision, 2026-10-17).
+// lifted, and the kernel modules, the L2TP ones among them, are loaded by a step
+// that exits non-zero when one is missing. PREVENTS: the netns unit tests failing
+// "lo up: operation not permitted", and the functional groups being refused for
+// a kernel capability the hosted kernel can load (owner decision, 2026-10-17).
+// Which modules the step owes is TestVerifyLoadsEveryEnrolledKernelModule's
+// question, which only a Linux build can answer.
 func TestVerifyPreparesTheRunnerKernelBeforeReadingStages(t *testing.T) {
 	source := stripComments(workflowSource(t, "verify.yml"))
 	stages := strings.Index(source, "./le verify list full")
@@ -599,7 +603,8 @@ func TestVerifyPreparesTheRunnerKernelBeforeReadingStages(t *testing.T) {
 	for _, required := range []string{
 		"if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then",
 		"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0",
-		"for module in l2tp_core l2tp_netlink pppox l2tp_ppp; do",
+		kernelModuleLoop,
+		"l2tp_core l2tp_netlink l2tp_ppp",
 		`if ! sudo modprobe "$module"; then`,
 	} {
 		index := strings.Index(source, required)
@@ -611,14 +616,18 @@ func TestVerifyPreparesTheRunnerKernelBeforeReadingStages(t *testing.T) {
 			t.Errorf("verify.yml runs %q after it reads the stage list", required)
 		}
 	}
-	start := strings.Index(source, "for module in l2tp_core")
-	if start < 0 || start > stages {
-		return
-	}
-	if !strings.Contains(source[start:stages], "exit 1") {
+	step := verifyStepBlock(t, source, "name: "+kernelModuleStep)
+	if !strings.Contains(step, "exit 1") {
 		t.Error("the module step must fail the job when a module is missing, not continue")
 	}
 }
+
+const (
+	// kernelModuleStep is the verify.yml step that loads the kernel modules.
+	kernelModuleStep = "Load the kernel modules Ze's capabilities name"
+	// kernelModuleLoop opens that step's list, which runs to "; do".
+	kernelModuleLoop = "for module in \\\n"
+)
 
 // TestVerifyKeepsLeBuildCachesBetweenRuns pins how a shard keeps le's Go build
 // and golangci-lint caches. le builds through ~/.cache/ze/go-cache and lints
@@ -633,9 +642,11 @@ func TestVerifyPreparesTheRunnerKernelBeforeReadingStages(t *testing.T) {
 // mtime (Go and golangci-lint refresh an entry older than an hour when they
 // use it); after the stage loop deletes every entry no newer than the stamp
 // taken after that backdating, so what is saved is what the run used, with no
-// native action of its own (TestVerifyWorkflowIsTheFastMergeGate); saves only from a push to the default branch and only within
-// the byte limit; and deletes the shard's previous entry before saving, so
-// the repository holds one entry per shard rather than one per push.
+// native action of its own (TestVerifyWorkflowIsTheFastMergeGate); saves only
+// from a push to the default branch and only within the byte limit; and deletes
+// the shard's previous entries before saving, the Staticcheck one included, so
+// the repository holds one entry per saving shard rather than one per push.
+// What a shard keeps and deletes is run, not read, in verify_shard_test.go.
 // METHOD: read verify.yml with its comments stripped and order the steps.
 func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 	source := stripComments(workflowSource(t, "verify.yml"))
@@ -656,9 +667,11 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 		"name: Restore le's Go build and lint caches",
 		"name: Mark the restored build cache entries unused",
 		`exit "$status"`,
+		"name: Decide which caches this shard keeps",
 		`-mindepth 2 -type f ! -newer "$STAMP" -delete`,
 		"name: Measure the build caches against the save limit",
-		"name: Remove this shard's previous build cache entry",
+		"name: Remove this shard's previous cache entries",
+		"name: Save the Staticcheck matrix cache",
 		"name: Save le's Go build and lint caches",
 	}
 	last := -1
@@ -674,19 +687,15 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 		last = index
 	}
 	defaultBranch := "github.ref_name == github.event.repository.default_branch"
-	for _, step := range []string{
-		"name: Remove this shard's previous build cache entry",
-		"name: Save le's Go build and lint caches",
-	} {
-		start := strings.Index(source, step)
-		if start < 0 {
-			continue
-		}
-		block := source[start:]
-		if next := strings.Index(block[1:], "- name:"); next >= 0 {
-			block = block[:next+1]
-		}
-		for _, guard := range []string{"github.event_name == 'push'", defaultBranch, "steps.go-cache-size.outputs.fits == 'yes'"} {
+	guards := map[string][]string{
+		"name: Decide which caches this shard keeps":       nil,
+		"name: Remove this shard's previous cache entries": {"steps.keeps.outputs.staticcheck == 'yes'", "steps.go-cache-size.outputs.fits == 'yes'"},
+		"name: Save the Staticcheck matrix cache":          {"steps.keeps.outputs.staticcheck == 'yes'", "steps.cache-prune.outcome == 'success'"},
+		"name: Save le's Go build and lint caches":         {"steps.go-cache-size.outputs.fits == 'yes'", "steps.cache-prune.outcome == 'success'"},
+	}
+	for step, own := range guards {
+		block := verifyStepBlock(t, source, step)
+		for _, guard := range append([]string{"github.event_name == 'push'", defaultBranch}, own...) {
 			if !strings.Contains(block, guard) {
 				t.Errorf("verify.yml step %q is not guarded by %q", step, guard)
 			}
@@ -694,7 +703,7 @@ func TestVerifyKeepsLeBuildCachesBetweenRuns(t *testing.T) {
 	}
 	// An entry an overlapping run already deleted is answered 404, which is the
 	// end the delete exists to reach; any other refusal still fails the step.
-	prune := verifyStepBlock(t, source, "name: Remove this shard's previous build cache entry")
+	prune := verifyStepBlock(t, source, "name: Remove this shard's previous cache entries")
 	for _, required := range []string{`*"(HTTP 404)"*)`, "exit 1"} {
 		if !strings.Contains(prune, required) {
 			t.Errorf("verify.yml's previous-entry delete lacks %q: a 404 must pass and any other refusal must fail", required)

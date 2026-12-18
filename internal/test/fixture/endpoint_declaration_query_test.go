@@ -6,36 +6,62 @@ package fixture
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/fixturedecl"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/tmpfs"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// declarationQueryMarker starts this test binary as one fixture under a
-// declaration query: the words after it are `le test fixture`'s arguments.
-const declarationQueryMarker = "--fixture-declaration-query"
+const (
+	// declarationQueryMarker starts this test binary as one fixture under a
+	// declaration query: the words after it are `le test fixture`'s arguments.
+	declarationQueryMarker = "--fixture-declaration-query"
+	// declarationBatchMarker starts this test binary as the batch worker: the
+	// words after it are the batch directory and the first request to answer.
+	declarationBatchMarker = "--fixture-declaration-batch"
+	// declarationBatchRequests is the batch's argument lists, in a JSON file of
+	// the batch directory.
+	declarationBatchRequests = "requests.json"
+)
 
 // declarationQueryTest is the test the child process names, by its whole name.
-// TestMain answers the child as the fixture before any test runs.
+// TestMain answers the child before any test runs.
 const declarationQueryTest = "^TestEndpointFixturesAnswerDeclarationQuery$"
 
 // TestMain starts this test binary as one fixture when the declaration query
-// shim launched it, and runs the tests otherwise.
+// shim launched it, as the batch worker when declarationBatch did, and runs the
+// tests otherwise.
 func TestMain(m *testing.M) {
 	if marker := slices.Index(os.Args, declarationQueryMarker); marker >= 0 {
 		os.Exit(Run(os.Args[marker+1:]))
+	}
+	if marker := slices.Index(os.Args, declarationBatchMarker); marker >= 0 {
+		if err := answerDeclarationBatch(os.Args[marker+1:]); err != nil {
+			fmt.Fprintf(os.Stderr, "declaration batch: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -71,6 +97,17 @@ type endpointRun struct {
 // config naming it fails with "declaration query failed", and only the QEMU
 // nightly noticed one.
 //
+// METHOD: the fixture needs a process because its answer is its stdout and its
+// exit status, and it needs no process of its own: starting this binary costs
+// seconds under the race detector, and over a thousand starts outran the race
+// stage's 20 minutes. So one worker process runs every fixture in turn under
+// the mode (declarationBatch), and each run string then goes through
+// QueryDeclaration and its shell with an `le` that replays what its fixture
+// wrote. A replay can only confirm. A fixture the worker saw fail, hang, end
+// the process, leave a child holding its stdout or take a tenth of the budget is
+// queried again in a process of its own, and that query is the verdict. The first run string always takes that route, so the launch itself
+// stays proven.
+//
 // A fixture is an endpoint because a config runs it as one: that run string is
 // what validate queries, and it carries the arguments the fixture parses before
 // its declaration. A registered fixture no config runs as an endpoint is only
@@ -93,7 +130,8 @@ func TestEndpointFixturesAnswerDeclarationQuery(t *testing.T) {
 	runs := corpusEndpointRuns(t, root)
 
 	names := Names()
-	fixtures, queries := 0, 0
+	fixtures := 0
+	var queries []endpointRun
 	for _, name := range names {
 		held := runs[name]
 		delete(runs, name)
@@ -101,18 +139,24 @@ func TestEndpointFixturesAnswerDeclarationQuery(t *testing.T) {
 			continue
 		}
 		fixtures++
-		for _, run := range held {
-			queries++
-			t.Run(strings.Join(run.argv, " "), func(t *testing.T) {
-				t.Parallel()
-				queryEndpointFixture(t, shimDir, budget, run)
-			})
-		}
+		queries = append(queries, held...)
 	}
-	if queries == 0 {
+	if len(queries) == 0 {
 		t.Fatalf("no repository config runs any of the %d registered fixtures as an endpoint: the corpus walk under %s/test found nothing to query", len(names), root)
 	}
-	t.Logf("queried %d endpoint run strings of %d of the %d registered fixtures", queries, fixtures, len(names))
+	batch := declarationBatch(t, executable, queries)
+	for index, run := range queries {
+		t.Run(strings.Join(run.argv, " "), func(t *testing.T) {
+			t.Parallel()
+			if index > 0 {
+				if confirmsBatchAnswer(t, batch, index, budget, run) {
+					return
+				}
+			}
+			queryEndpointFixture(t, shimDir, budget, run)
+		})
+	}
+	t.Logf("queried %d endpoint run strings of %d of the %d registered fixtures", len(queries), fixtures, len(names))
 
 	for name, held := range runs {
 		for _, run := range held {
@@ -136,7 +180,6 @@ func TestEndpointFixturesAnswerDeclarationQuery(t *testing.T) {
 // launcher it finds on PATH differs.
 func writeLauncherShim(t *testing.T, executable string) string {
 	t.Helper()
-	dir := t.TempDir()
 	var script textbuf.Buffer
 	script.Str("#!/bin/sh\n").
 		Str("if [ \"$1\" != test ] || [ \"$2\" != fixture ]; then\n").
@@ -146,11 +189,379 @@ func writeLauncherShim(t *testing.T, executable string) string {
 		Str("shift 2\n").
 		Str("exec ").Str(shellWord(executable)).Str(" -test.run=").Str(shellWord(declarationQueryTest)).
 		Str(" -- ").Str(declarationQueryMarker).Str(" \"$@\"\n")
+	return writeShim(t, script.String())
+}
+
+// writeShim writes script as the `le` a run string finds first on PATH, and
+// answers its directory.
+func writeShim(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
 	//nolint:gosec // the shim is a launcher: it must be executable, and it lives in this test's own temp directory
-	if err := os.WriteFile(filepath.Join(dir, fixturedecl.Command[:strings.IndexByte(fixturedecl.Command, ' ')]), []byte(script.String()), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, fixturedecl.Command[:strings.IndexByte(fixturedecl.Command, ' ')]), []byte(script), 0o700); err != nil {
 		t.Fatalf("write the le shim: %v", err)
 	}
 	return dir
+}
+
+// declarationBatch runs the fixture of every run in queries under one worker
+// process and answers the directory that holds what each wrote (batchOutput)
+// and the status it ended with (batchStatus). A fixture that ended the worker,
+// or that outlived the query budget, has no status, and the next worker starts
+// at the request after it.
+func declarationBatch(t *testing.T, executable string, queries []endpointRun) string {
+	t.Helper()
+	dir := t.TempDir()
+	requests := make([][]string, 0, len(queries))
+	for _, run := range queries {
+		requests = append(requests, run.argv)
+	}
+	raw, err := json.Marshal(requests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, declarationBatchRequests), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The worker's environment is the one QueryDeclaration gives a queried
+	// plugin: the mode, and no other variable of the plugin namespace.
+	environment := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return env.InNamespace(name, "ze.plugin.")
+	})
+	environment = append(environment,
+		strings.ToUpper(strings.ReplaceAll(sdk.EnvPluginMode, ".", "_"))+"="+sdk.ModeDeclare)
+	for next := 0; next < len(queries); next++ {
+		worker := exec.CommandContext(t.Context(), executable, "-test.run="+declarationQueryTest, //nolint:gosec // this test binary
+			"--", declarationBatchMarker, dir, strconv.Itoa(next))
+		worker.Dir = dir
+		worker.Env = environment
+		output, runErr := worker.CombinedOutput()
+		if _, err := os.Stat(batchOutput(dir, next)); err != nil {
+			t.Fatalf("the declaration batch worker ended before it ran request %d (%v): %v; output: %s",
+				next, queries[next].argv, runErr, output)
+		}
+		for next < len(queries) {
+			if _, err := os.Stat(batchStatus(dir, next)); err != nil {
+				break
+			}
+			next++
+		}
+	}
+	return dir
+}
+
+// batchOutput is the file that holds what request index wrote to stdout. It
+// exists once the worker has started that request.
+func batchOutput(dir string, index int) string {
+	return filepath.Join(dir, strconv.Itoa(index)+".out")
+}
+
+// batchStatus is the file that holds the status request index ended with. It
+// exists only for a request whose fixture returned within the query budget.
+func batchStatus(dir string, index int) string {
+	return filepath.Join(dir, strconv.Itoa(index)+".status")
+}
+
+// answerDeclarationBatch is the worker: it runs every request from the first
+// one named, in order, as `le test fixture` would, and records each answer.
+func answerDeclarationBatch(args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("want the batch directory and the first request, got %q", args)
+	}
+	dir := args[0]
+	first, err := strconv.Atoi(args[1])
+	if err != nil {
+		return fmt.Errorf("read the first request: %w", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, declarationBatchRequests)) //nolint:gosec // the test's own batch directory
+	if err != nil {
+		return err
+	}
+	var requests [][]string
+	if err := json.Unmarshal(raw, &requests); err != nil {
+		return fmt.Errorf("decode the requests: %w", err)
+	}
+	budget, err := plugin.QueryBudget()
+	if err != nil {
+		return err
+	}
+	registerBatchProbes(budget)
+	for index := first; index < len(requests); index++ {
+		if err := answerBatchRequest(dir, index, budget, requests[index]); err != nil {
+			return fmt.Errorf("request %d %q: %w", index, requests[index], err)
+		}
+	}
+	return nil
+}
+
+const (
+	// batchDrainBound is how long the worker waits for the last writer of a
+	// fixture's stdout to go once the fixture returned. QueryDeclaration gives a
+	// program the same time after it exits (queryDrainDelay, declarations.go).
+	batchDrainBound = 200 * time.Millisecond
+	// batchStatusOverran is the status of a fixture whose body took longer than
+	// its share of the budget (batchBodyShare). It is no exit status, so it
+	// confirms nothing.
+	batchStatusOverran = "overran"
+)
+
+// errBatchOutlived ends the worker at a fixture that returned while a process
+// it started still held its stdout. The request then has no status, and the
+// next fixture runs in a worker that started none of those processes.
+var errBatchOutlived = errors.New("the fixture returned and a process it started still holds its stdout")
+
+// batchBodyShare is the part of the query budget a fixture's body may take for
+// the batch to speak for it. The budget also covers the start of the fixture's
+// process, which the batch does not pay, so a slower body is measured with its
+// start, in a process of its own.
+func batchBodyShare(budget time.Duration) time.Duration { return budget / 10 }
+
+// answerBatchRequest runs one fixture in a working directory of its own, with a
+// pipe as os.Stdout, and records what it wrote and its status. The query reads
+// a program through a pipe too, and a pipe ends only when the last holder of
+// its write end is gone, the fixture's children included. A fixture that is
+// still running at the budget, or whose stdout a child still holds at
+// batchDrainBound, ends the worker, which leaves the request with no status.
+func answerBatchRequest(dir string, index int, budget time.Duration, args []string) error {
+	work := filepath.Join(dir, strconv.Itoa(index))
+	if err := os.Mkdir(work, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chdir(work); err != nil {
+		return err
+	}
+	output, err := os.Create(batchOutput(dir, index)) //nolint:gosec // the test's own batch directory
+	if err != nil {
+		return err
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	drained := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(output, reader)
+		drained <- copyErr
+	}()
+	stdout := os.Stdout
+	os.Stdout = writer
+	overdue := time.AfterFunc(budget, func() { os.Exit(1) })
+	started := time.Now()
+	status := strconv.Itoa(Run(args))
+	if time.Since(started) >= batchBodyShare(budget) {
+		status = batchStatusOverran
+	}
+	overdue.Stop()
+	os.Stdout = stdout
+	// The next request is a run of its own, and reports its own first failure.
+	reportedOnce.Store(false)
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	select {
+	case copyErr := <-drained:
+		if copyErr != nil {
+			return copyErr
+		}
+	case <-time.After(batchDrainBound):
+		return errBatchOutlived
+	}
+	if err := errors.Join(reader.Close(), output.Close()); err != nil {
+		return err
+	}
+	return os.WriteFile(batchStatus(dir, index), []byte(status), 0o600)
+}
+
+// The fixtures registerBatchProbes adds. Each writes a declaration the decoder
+// accepts and returns nil, so only what its name says keeps it from being
+// confirmed.
+const (
+	batchProbeClean    = "test/batch-probe-clean"
+	batchProbeOutlived = "test/batch-probe-outlived"
+	batchProbeSlow     = "test/batch-probe-slow"
+)
+
+// batchProbeChild keeps the outlived probe's child reachable: its stdin closes
+// with the worker, and that is what ends it.
+var batchProbeChild *exec.Cmd
+
+// registerBatchProbes registers the probes in the worker process alone, so no
+// test that reads the fixture registry meets them.
+func registerBatchProbes(budget time.Duration) {
+	declare := func() error {
+		return rpc.WriteDeclaration(os.Stdout, &sdk.Registration{
+			ProtocolVersion: rpc.ProtocolVersion, Sends: defaultObserverSends,
+		})
+	}
+	Register(batchProbeClean, func(context.Context, []string) error { return declare() })
+	Register(batchProbeOutlived, func(ctx context.Context, _ []string) error {
+		if err := declare(); err != nil {
+			return err
+		}
+		// Run cancels ctx when this driver returns, which would end the child.
+		child := exec.CommandContext(context.WithoutCancel(ctx), "cat")
+		child.Stdout = os.Stdout
+		if _, err := child.StdinPipe(); err != nil {
+			return err
+		}
+		batchProbeChild = child
+		return child.Start()
+	})
+	Register(batchProbeSlow, func(context.Context, []string) error {
+		<-time.After(batchBodyShare(budget))
+		return declare()
+	})
+}
+
+// confirmsBatchAnswer reports whether request index of the batch is a clean
+// answer to the declaration query, as QueryDeclaration reads it through the
+// config's own run string. Anything else is no verdict: false sends the caller
+// to a process of the fixture's own.
+func confirmsBatchAnswer(t *testing.T, batch string, index int, budget time.Duration, run endpointRun) bool {
+	t.Helper()
+	status, err := os.ReadFile(batchStatus(batch, index))
+	if err != nil {
+		return false
+	}
+	if string(status) != "0" {
+		return false
+	}
+	query := plugin.QueryDeclaration(t.Context(), shimmedQuery(t, writeReplayShim(t, batchOutput(batch, index), run.argv), run), budget)
+	if !query.Declared {
+		return false
+	}
+	if query.Refusal != nil {
+		return false
+	}
+	return query.Exit == plugin.QueryExitClean
+}
+
+// VALIDATES: a batch answer confirms a run string only when its fixture ended
+// with status 0, wrote a declaration the decoder accepts, and was run with the
+// words the shell hands `le`.
+// PREVENTS: the batch deciding for a fixture that failed, hung or ran with
+// other arguments, which would hide it from the query in its own process.
+// METHOD: the real worker runs a fixture no build registers; then a declaration
+// and a status are written by hand and changed one at a time.
+func TestBatchAnswerConfirmsOnlyACleanDeclaration(t *testing.T) {
+	t.Parallel()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget, err := plugin.QueryBudget()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "test/no-such-fixture"
+	run := endpointRun{source: "none", endpoint: "batch", run: fixtureStep + name + " one;", argv: []string{name, "one"}}
+
+	batch := declarationBatch(t, executable, []endpointRun{run, run})
+	for index := range 2 {
+		status, err := os.ReadFile(batchStatus(batch, index))
+		if err != nil {
+			t.Fatalf("the worker recorded no status for request %d: %v", index, err)
+		}
+		if string(status) != "2" {
+			t.Errorf("an unregistered fixture ended request %d with status %s, want 2", index, status)
+		}
+		if confirmsBatchAnswer(t, batch, index, budget, run) {
+			t.Errorf("request %d was confirmed for an unregistered fixture", index)
+		}
+	}
+
+	probe := func(name string) endpointRun {
+		return endpointRun{source: "none", endpoint: "batch", run: fixtureStep + name + ";", argv: []string{name}}
+	}
+	probes := []endpointRun{probe(batchProbeClean), probe(batchProbeOutlived), probe(batchProbeSlow), probe(batchProbeClean)}
+	batch = declarationBatch(t, executable, probes)
+	written, err := os.ReadFile(batchOutput(batch, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, want := range []struct {
+		name, status string
+		confirmed    bool
+	}{
+		{"declared and left nothing behind", "0", true},
+		{"a child still holds its stdout", "", false},
+		{"its body took more than its share of the budget", batchStatusOverran, false},
+		{"declared after a worker ended", "0", true},
+	} {
+		t.Run(want.name, func(t *testing.T) {
+			// Every probe wrote the same declaration, so the status alone
+			// decides between them.
+			output, err := os.ReadFile(batchOutput(batch, index))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(output) == 0 || !bytes.Equal(output, written) {
+				t.Errorf("the probe wrote %q, want the declaration %q", output, written)
+			}
+			status, err := os.ReadFile(batchStatus(batch, index))
+			if want.status == "" {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("the worker recorded status %q (%v), want none", status, err)
+				}
+			} else if string(status) != want.status {
+				t.Errorf("the worker recorded status %q (%v), want %q", status, err, want.status)
+			}
+			if got := confirmsBatchAnswer(t, batch, index, budget, probes[index]); got != want.confirmed {
+				t.Errorf("confirmed %v, want %v", got, want.confirmed)
+			}
+		})
+	}
+
+	var declaration bytes.Buffer
+	if err := rpc.WriteDeclaration(&declaration, &sdk.Registration{
+		ProtocolVersion: rpc.ProtocolVersion, Sends: defaultObserverSends,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	other := run
+	other.argv = []string{name, "two"}
+	for _, answer := range []struct {
+		name, output, status string
+		run                  endpointRun
+		want                 bool
+	}{
+		{"declared and exited 0", declaration.String(), "0", run, true},
+		{"declared and exited 1", declaration.String(), "1", run, false},
+		{"declared nothing", "", "0", run, false},
+		{"declared and recorded no status", declaration.String(), "", run, false},
+		{"ran with other arguments", declaration.String(), "0", other, false},
+	} {
+		t.Run(answer.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(batchOutput(dir, 0), []byte(answer.output), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if answer.status != "" {
+				if err := os.WriteFile(batchStatus(dir, 0), []byte(answer.status), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := confirmsBatchAnswer(t, dir, 0, budget, answer.run); got != answer.want {
+				t.Errorf("confirmed %v, want %v", got, answer.want)
+			}
+		})
+	}
+}
+
+// writeReplayShim writes an `le` that replays output when the shell hands it
+// the fixture and the arguments the batch ran, and refuses any other words, and
+// answers its directory.
+func writeReplayShim(t *testing.T, output string, argv []string) string {
+	t.Helper()
+	words := append(strings.Fields(fixturedecl.Command)[1:], argv...)
+	var script textbuf.Buffer
+	script.Str("#!/bin/sh\n[ $# -eq ").Int(int64(len(words))).Str(" ] || exit 2\n")
+	for position, word := range words {
+		script.Str("[ \"${").Int(int64(position + 1)).Str("}\" = ").Str(shellWord(word)).Str(" ] || exit 2\n")
+	}
+	script.Str("exec cat ").Str(shellWord(output)).Byte('\n')
+	return writeShim(t, script.String())
 }
 
 // corpusEndpointRuns answers, by fixture name, each distinct run string a .ci
@@ -263,14 +674,20 @@ func firstShellCommand(words []string) []string {
 	return words
 }
 
-// queryEndpointFixture runs the config's run string, under the declare-mode
-// fork validate uses, with the le shim first on PATH, and requires its
-// declaration.
-func queryEndpointFixture(t *testing.T, shimDir string, budget time.Duration, run endpointRun) {
+// shimmedQuery is the endpoint as validate queries it, with the `le` of shimDir
+// first on the PATH its run string sees.
+func shimmedQuery(t *testing.T, shimDir string, run endpointRun) plugin.PluginConfig {
+	t.Helper()
 	var command textbuf.Buffer
 	command.Str("PATH=").Str(shellWord(shimDir)).Str(":\"$PATH\"; export PATH; ").Str(run.run)
-	configured := plugin.PluginConfig{Name: run.endpoint, Run: command.String(), WorkDir: t.TempDir()}
-	query := plugin.QueryDeclaration(t.Context(), configured, budget)
+	return plugin.PluginConfig{Name: run.endpoint, Run: command.String(), WorkDir: t.TempDir()}
+}
+
+// queryEndpointFixture runs the config's run string in a process of the
+// fixture's own, under the declare-mode fork validate uses, and requires its
+// declaration.
+func queryEndpointFixture(t *testing.T, shimDir string, budget time.Duration, run endpointRun) {
+	query := plugin.QueryDeclaration(t.Context(), shimmedQuery(t, shimDir, run), budget)
 	if !query.Declared {
 		// A child that ran out of the budget is reported as that, so a slow
 		// start on a loaded machine is not read as a fixture that cannot answer.

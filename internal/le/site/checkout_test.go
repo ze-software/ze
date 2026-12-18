@@ -10,46 +10,30 @@ import (
 )
 
 // The real-checkout tests each ask the same questions of one unchanged tree:
-// the RFC gate's snapshot, the test-health render and the RFC status page. Each
-// answer takes minutes under the race detector and a whole build asks each one
-// again, so one process derived the same answer up to seven times and the
-// package outran its race-stage bound. They are derived once here and handed
-// to every real-checkout test, the build included.
+// the RFC corpus, the test-health render and the RFC status page. Each answer
+// takes minutes under the race detector and a whole build asks each one again,
+// so one process derived the same answer up to seven times and the package
+// outran its race-stage bound. They are derived once here and handed to every
+// real-checkout test, the build included.
 //
 // Only the real checkout is shared. A fixture tree is written by its own test
 // and may change between two of its reads, so every other root goes to the
 // live derivation. Callers MUST NOT mutate what these return.
 
-// checkoutComplianceSnapshot is the RFC gate snapshot of this checkout.
-var checkoutComplianceSnapshot struct {
-	once     sync.Once
-	root     string
-	snapshot rfcCompliance
-	err      error
-}
-
-// complianceOfThisCheckout answers collectRFCCompliance over this checkout,
-// derived once per process. Safe for concurrent use.
+// complianceOfThisCheckout counts the shared corpus of this checkout through
+// the production counter, beside a stated gate report. Safe for concurrent use.
+//
+// The gate itself is not run here. `rfc.Check` compiles every package that
+// carries an RFC tag and had taken 13 minutes of this package's 20 when the
+// race stage killed it. Its verdict on this checkout is the `rfc check`
+// verification stage's, and TestTheGateSnapshotCarriesTheGatesOwnReport drives
+// the gate through collectRFCCompliance over a tree small enough to run it.
 func complianceOfThisCheckout(t *testing.T) rfcCompliance {
 	t.Helper()
-	snapshot, err := sharedCompliance(repositoryRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return snapshot
-}
-
-// sharedCompliance answers the shared snapshot for the real checkout and a
-// fresh one for any other root.
-func sharedCompliance(root string) (rfcCompliance, error) {
-	checkoutComplianceSnapshot.once.Do(func() {
-		checkoutComplianceSnapshot.root = root
-		checkoutComplianceSnapshot.snapshot, checkoutComplianceSnapshot.err = collectRFCCompliance(root)
-	})
-	if checkoutComplianceSnapshot.root != root {
-		return collectRFCCompliance(root)
-	}
-	return checkoutComplianceSnapshot.snapshot, checkoutComplianceSnapshot.err
+	publishedLedgerOfThisCheckout(t)
+	collected := collectedRFCsOfThisCheckout(t)
+	report := rfc.CheckReport{Enrolled: len(collected.Enrolled), Tags: len(collected.Tags)}
+	return rfcComplianceFrom(&collected, checkoutLedgerSnapshot.input.States, &report)
 }
 
 // checkoutHealthRender is the test-health render of this checkout.
@@ -95,9 +79,10 @@ func sharedStatusPage(root string) (string, error) {
 }
 
 // shareCheckoutDerivations points the build's live seams at the shared
-// derivations for the rest of one test: the RFC gate, the test-health render,
-// the RFC status page, and the RFC collection and requirement ledger the
-// corpus tests already share (rfcdetail_test.go).
+// derivations for the rest of one test: the RFC compliance counts beside a
+// stated gate report, the test-health render, the RFC status page, and the RFC
+// collection and requirement ledger the corpus tests already share
+// (rfcdetail_test.go).
 func shareCheckoutDerivations(t *testing.T) {
 	t.Helper()
 	root := repositoryRoot(t)
@@ -113,7 +98,12 @@ func shareCheckoutDerivations(t *testing.T) {
 		liveDocSources[rfcStatusSource] = previousStatus
 		liveRFCData = previousRFCData
 	})
-	liveRFCCompliance = sharedCompliance
+	liveRFCCompliance = func(tree string) (rfcCompliance, error) {
+		if tree != root {
+			return collectRFCCompliance(tree)
+		}
+		return complianceOfThisCheckout(t), nil
+	}
 	liveTestHealth = sharedTestHealth
 	liveDocSources[rfcStatusSource] = sharedStatusPage
 	liveRFCLedger = func(tree string) (rfc.Collected, error) {
