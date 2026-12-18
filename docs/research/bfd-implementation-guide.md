@@ -251,7 +251,7 @@ When a control packet arrives, the receiver must find the right session to feed 
 
 On the **very first packet** of a session, the local end has not yet learned the peer's My Discriminator, so its transmitted Your Discriminator is zero. When the peer receives this packet, it knows "this is for me" only via the address-tuple lookup. The peer then stores `remote_discriminator = packet.my_discriminator` in its session, and from the next packet onward, Your Discriminator is non-zero and direct lookup works.
 
-RFC 5880 §6.8.6 imposes an important constraint: if a packet arrives with `Your Discriminator == 0` and the local session is **not** in Down or AdminDown, the packet is rejected. This prevents a malicious or confused peer from resetting a working session by sending a zero-discriminator packet.
+RFC 5880 §6.8.6 sets a rule for these packets: "If the Your Discriminator field is zero and the State field is not Down or AdminDown, the packet MUST be discarded." The State field is the one in the packet. The local state does not matter: a neighbor that restarted sends Your Discriminator zero and State Down, and that packet takes a working session Down.
 
 ### Multiple Sessions to the Same Peer
 
@@ -729,7 +729,7 @@ Both projects encode real wisdom, and ze should borrow the best of each:
 
 1. **Packet codec.** Round-trip every control-packet field, every flag combination, every auth type. Use RFC 5880 Appendix A test vectors where available.
 2. **State machine.** Assert every cell of the RFC 5880 §6.8.6 transition table. Also test the timer-driven transitions (detection timer fires, echo detection timer fires, administrative toggles).
-3. **Discriminator lookup.** Test both fast-path (Your Discriminator non-zero) and slow-path (zero) lookup. Test first-packet handling, including the rule that non-Down sessions reject zero-discriminator packets.
+3. **Discriminator lookup.** Test both fast-path (Your Discriminator non-zero) and slow-path (zero) lookup. Test first-packet handling, including the rule that a zero-discriminator packet is discarded when its State field is Init or Up.
 4. **Timer negotiation.** Drive a Poll/Final exchange, verify the new intervals are committed after F arrives, and verify the detect time updates correctly.
 5. **Slow start.** Verify that sessions start at 1 second and transition to configured intervals only after Up.
 6. **Refcount.** Assert that multiple `EnsureSession` calls on the same key coalesce into one session with a correct refcount.
@@ -771,7 +771,7 @@ A common mistake is to use the local multiplier. This produces sessions that fai
 
 ### 3. First-Packet Zero Discriminator
 
-RFC 5880 §6.8.6 says to reject a packet with Your Discriminator zero if the local session is not in Down or AdminDown. Ignoring this rule creates a trivial DoS: an attacker (or a confused peer) can reset any session by sending a single zero-discriminator packet.
+RFC 5880 §6.8.6 says to discard a packet with Your Discriminator zero when the State field of the packet is not Down or AdminDown. Two mistakes are common. Without the rule, a packet with State Init or Up and no discriminator can bring a session up. With the rule applied to the local state instead, a neighbor that restarted is not heard until the Detection Time ends.
 
 ### 4. Poll/Final Race
 

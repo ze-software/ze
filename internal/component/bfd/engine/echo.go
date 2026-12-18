@@ -44,7 +44,7 @@ func (l *Loop) echoTickLocked(now time.Time) {
 	if l.echoTransport == nil {
 		return
 	}
-	for _, entry := range l.sessions {
+	for _, entry := range l.entries {
 		m := entry.machine
 		if m.State() != packet.StateUp || !m.EchoEnabled() {
 			m.ClearEchoSchedule()
@@ -162,7 +162,7 @@ func (l *Loop) handleEchoInbound(in transport.Inbound) {
 //
 // Caller MUST hold l.mu.
 func (l *Loop) findSessionByPeerLocked(peer netip.Addr) *sessionEntry {
-	for _, entry := range l.sessions {
+	for _, entry := range l.entries {
 		if entry.machine.PeerAddr() == peer {
 			return entry
 		}

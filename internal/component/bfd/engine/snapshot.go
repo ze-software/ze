@@ -24,8 +24,8 @@ import (
 // session map, then builds the result outside the lock.
 func (l *Loop) Snapshot() []api.SessionState {
 	l.mu.Lock()
-	out := make([]api.SessionState, 0, len(l.sessions))
-	for _, entry := range l.sessions {
+	out := make([]api.SessionState, 0, len(l.entries))
+	for _, entry := range l.entries {
 		out = append(out, entry.snapshot())
 	}
 	l.mu.Unlock()
@@ -53,8 +53,8 @@ func (l *Loop) SessionDetail(peer string) (api.SessionState, bool) {
 	target := strings.ToLower(peer)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for key, entry := range l.sessions {
-		if strings.ToLower(key.Peer.String()) == target {
+	for _, entry := range l.entries {
+		if strings.ToLower(entry.machine.PeerAddr().String()) == target {
 			return entry.snapshot(), true
 		}
 	}
@@ -86,8 +86,8 @@ func (e *sessionEntry) snapshot() api.SessionState {
 		TxPackets:         e.txPackets,
 		RxPackets:         e.rxPackets,
 	}
-	if key.Local.IsValid() {
-		s.Local = key.Local.String()
+	if local := e.localInUse(); local.IsValid() {
+		s.Local = local.String()
 	}
 	if len(e.transitions) > 0 {
 		s.Transitions = make([]api.TransitionRecord, len(e.transitions))

@@ -215,6 +215,10 @@ const (
 	sendKindControl
 	sendKindEcho
 	sendKindEchoReflect
+	// sendKindSource is a Control packet refused from the best local address
+	// of its session and then sent from another (transmitLocked). It is a kind
+	// of its own, so the send that lands does not clear its warning.
+	sendKindSource
 )
 
 // sendKinds holds, per sendKind, the packet label of the log line, of the
@@ -242,6 +246,11 @@ var sendKinds = [...]struct{ label, problem string }{
 		problem: "bfd could not return an Echo packet the peer sent, so the peer's echo function fails " +
 			"and the peer takes the session Down with Echo Function Failed",
 	},
+	sendKindSource: {
+		label: "control-source",
+		problem: "bfd could not send from the session's preferred local address, which a client named or ze " +
+			"derived from the link, so the Control packets leave from another address of this router",
+	},
 }
 
 // sendRecord is what a session keeps about the refused sends of one packet
@@ -254,6 +263,15 @@ type sendRecord struct {
 	// raisedAt is when the SendFailedCode warning was raised, the zero time
 	// while none is raised.
 	raisedAt time.Time
+}
+
+// warnDue reports whether a send refused at now is logged at Warn and raised:
+// the first of its kind, and the first after each sendWarnInterval.
+func (r *sendRecord) warnDue(now time.Time) bool {
+	if r.warnAt.IsZero() {
+		return true
+	}
+	return now.Sub(r.warnAt) >= sendWarnInterval
 }
 
 // warnSendFailedLocked reports a packet of kind the transport refused to send
@@ -277,12 +295,10 @@ func (l *Loop) warnSendFailedLocked(entry *sessionEntry, kind sendKind, err erro
 	now := l.clk.Now()
 	record := &entry.sends[kind]
 	record.failedAt = now
-	if !record.warnAt.IsZero() {
-		if now.Sub(record.warnAt) < sendWarnInterval {
-			engineLog().Debug("bfd send failed", "packet", label, "peer", key.Peer,
-				"interface", key.Interface, "vrf", key.VRF, "mode", key.Mode.String(), "err", err)
-			return
-		}
+	if !record.warnDue(now) {
+		engineLog().Debug("bfd send failed", "packet", label, "peer", key.Peer,
+			"interface", key.Interface, "vrf", key.VRF, "mode", key.Mode.String(), "err", err)
+		return
 	}
 	record.warnAt = now
 	problem := sendKinds[kind].problem

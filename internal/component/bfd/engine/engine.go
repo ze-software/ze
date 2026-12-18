@@ -99,9 +99,13 @@ type MetricsHook interface {
 	OnRxPacket(mode string)
 	OnAuthFailure(mode string)
 	// OnSendFailure counts one packet the transport refused to send.
-	// packetKind is the label of its sendKind: "control", "echo" or
-	// "echo-reflect" (warnSendFailedLocked).
+	// packetKind is the label of its sendKind: "control", "echo",
+	// "echo-reflect" or "control-source" (warnSendFailedLocked).
 	OnSendFailure(mode, packetKind string)
+	// OnFirstPacketIgnored counts one packet with Your Discriminator zero
+	// dropped because another session of the neighbor sent it
+	// (fromAnotherRemoteSession).
+	OnFirstPacketIgnored(mode string)
 	OnEchoTx(mode string)
 	OnEchoRx(mode string)
 	OnEchoRTT(mode string, rtt time.Duration)
@@ -183,9 +187,18 @@ type Loop struct {
 	echoTransport transport.Transport
 	clk           clock.Clock
 
-	mu        sync.Mutex
-	sessions  map[api.Key]*sessionEntry
-	byDiscr   map[uint32]*sessionEntry
+	mu sync.Mutex
+	// entries holds every session of the loop, in creation order.
+	entries []*sessionEntry
+	// sessions finds a session by the identity its creator named
+	// (sessionEntry.named). Two live sessions can carry one such identity:
+	// a client that pinned an address can leave a session that a client
+	// pinned elsewhere then joins, and come back for a session of its own.
+	// The map then names the newer session, and entries still holds both.
+	sessions map[api.Key]*sessionEntry
+	byDiscr  map[uint32]*sessionEntry
+	// byKey selects the session of a first packet. reindexLocked rebuilds it
+	// from the indexes of every entry.
 	byKey     map[firstPacketKey]*sessionEntry
 	nextDiscr uint32
 	// profileAuth resolves a profile name in the config applied now, for
@@ -194,7 +207,7 @@ type Loop struct {
 	profileAuth ProfileAuth
 
 	subsMu      sync.Mutex
-	subscribers map[api.Key][]chan api.StateChange
+	subscribers map[*sessionEntry][]chan api.StateChange
 
 	metricsHook atomic.Pointer[MetricsHook]
 
@@ -286,14 +299,29 @@ type sessionEntry struct {
 	// length is the machine's refcount: attachClientLocked and
 	// detachClientLocked are the only writers of either, and move both.
 	clients []*sessionClient
+	// named is the identity the creating request stated (api.NamedKey): the
+	// session's map key, without a local address Canonical derived.
+	named api.Key
 	// joined is the identity the session answers for while its current
-	// clients hold it: the session's map key with every field it left unset
-	// taken from a client that named it (joinedKey). A later client naming a
-	// DIFFERENT value is told apart from it and gets its own session. It is
-	// recomputed whenever a client attaches or detaches, so the narrowing a
-	// client brought leaves with that client, and a session with no client
-	// left answers for its map key alone.
+	// clients hold it (joinedKey). A later client naming a DIFFERENT value is
+	// told apart from it and gets its own session. settleClientsLocked
+	// computes it, with sources and indexes, from the clients present, so
+	// what a client brought leaves with that client. A released session keeps
+	// the three its last client left it.
 	joined api.Key
+	// sources is the local addresses the session's Control packets may leave
+	// from, best first (sourceChoices), and sourceAt the one the last packet
+	// that was sent left from.
+	sources  []netip.Addr
+	sourceAt int
+	// indexes is the first-packet keys that select the session
+	// (firstPacketIndexes).
+	indexes []firstPacketKey
+	// remoteSendsTo is the local address the last accepted packet was sent
+	// to, invalid until one arrived or where the transport reports none. It
+	// tells the remote session this one runs with from another the same
+	// neighbor runs (fromAnotherRemoteSession).
+	remoteSendsTo netip.Addr
 	// released is true while the session has no client but is kept, in
 	// AdminDown, for one Detection Time after its last received packet
 	// (ReleaseSession). tick removes it once that time has passed, and a
@@ -534,7 +562,7 @@ func NewLoop(t transport.Transport, clk clock.Clock) *Loop {
 		sessions:    make(map[api.Key]*sessionEntry),
 		byDiscr:     make(map[uint32]*sessionEntry),
 		byKey:       make(map[firstPacketKey]*sessionEntry),
-		subscribers: make(map[api.Key][]chan api.StateChange),
+		subscribers: make(map[*sessionEntry][]chan api.StateChange),
 		stopCh:      make(chan struct{}),
 		doneCh:      make(chan struct{}),
 		nextDiscr:   1, // start at 1 because zero is reserved by RFC 5880
@@ -635,7 +663,7 @@ func (l *Loop) Stop() error {
 	}
 
 	l.mu.Lock()
-	for _, entry := range l.sessions {
+	for _, entry := range l.entries {
 		closeAuth(entry)
 		resetAuthWarning(entry)
 		clearSendWarnings(entry)
@@ -660,11 +688,10 @@ func (l *Loop) Stop() error {
 	return stopErr
 }
 
-// EnsureSession is the public api.Service entry point. If a session with
-// the same Key already exists, or exactly one session the request cannot be
-// told apart from (sharedEntryLocked), its refcount is bumped and the handle
-// names that session's key, which can carry fewer fields than the request's.
-// A request whose authentication differs from that live session's is refused
+// EnsureSession is the public api.Service entry point. If a session the
+// request shares already exists (sharedEntryLocked), its refcount is bumped
+// and the handle names the key that session was created with, which can carry
+// fewer fields than the request's. A request whose authentication differs from that live session's is refused
 // with ErrAuthMismatch (joinAuthCheck): one session carries one
 // authentication configuration. Otherwise the
 // engine creates the session, allocates a unique discriminator, and the
@@ -673,47 +700,48 @@ func (l *Loop) Stop() error {
 // session with this request's parameters (reviveReleasedLocked), so the state
 // learned from the peer survives.
 func (l *Loop) EnsureSession(req api.SessionRequest) (api.SessionHandle, error) {
-	key := req.Key()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if entry, ok := l.sessions[key]; ok {
-		if entry.released {
-			return l.reviveReleasedLocked(req, key, entry)
-		}
-		if err := joinAuthCheck(entry, req, key, l.profileAuth); err != nil {
-			return nil, err
-		}
-		// RFC 5882 Section 4.4
-		return l.attachClientLocked(entry, key, req), nil
+	// RFC 5882 Section 4.4
+	if entry, ok := l.sharedEntryLocked(req.NamedKey()); ok {
+		return l.joinSessionLocked(entry, req)
 	}
-	// RFC 5882 Section 4.4: a client that named less joins the one session
-	// it cannot be told apart from.
-	if sessionKey, entry, ok := l.sharedEntryLocked(key); ok {
-		if err := l.sharedAuthLocked(entry, req, sessionKey); err != nil {
-			return nil, err
-		}
-		l.reviveLocked(entry)
-		h := l.attachClientLocked(entry, sessionKey, req)
+	discr, err := l.allocateDiscriminatorLocked()
+	if err != nil {
+		return nil, err
+	}
+	return l.createSessionLocked(req, discr)
+}
+
+// joinSessionLocked gives the client making req a hold on entry, the session
+// it shares (sharedEntryLocked), reviving a released one first. The caller
+// MUST hold l.mu.
+func (l *Loop) joinSessionLocked(entry *sessionEntry, req api.SessionRequest) (api.SessionHandle, error) {
+	sessionKey := entry.machine.Key()
+	if entry.released && entry.named == req.NamedKey() {
+		return l.reviveReleasedLocked(req, sessionKey, entry)
+	}
+	if err := l.sharedAuthLocked(entry, req, sessionKey); err != nil {
+		return nil, err
+	}
+	l.reviveLocked(entry)
+	h := l.attachClientLocked(entry, sessionKey, req)
+	if key := req.Key(); key != sessionKey {
 		engineLog().Info("bfd session shared",
 			"peer", key.Peer.String(),
 			"mode", key.Mode.String(),
 			"vrf", key.VRF,
 			"request-local", key.Local.String(),
-			"session-local", sessionKey.Local.String())
-		return h, nil
+			"session-local", entry.localInUse().String())
 	}
-
-	discr, err := l.allocateDiscriminatorLocked()
-	if err != nil {
-		return nil, err
-	}
-	return l.createSessionLocked(req, key, discr)
+	return h, nil
 }
 
-// reviveReleasedLocked answers a request for the key of a released session
-// (ReleaseSession) that tick has not yet removed. The session is revived, as
-// the shared-join path revives one, and takes the new request's parameters.
+// reviveReleasedLocked answers a request naming the identity a released
+// session (ReleaseSession) was created with, while tick has not yet removed
+// it. The session is revived, as the shared-join path revives one, and takes
+// the new request's parameters. key is the key the session was created with.
 //
 // RFC 5880 Section 6.8.1: "This preserves timing parameters in case the
 // session flaps." A new session in its place would discard bfd.RemoteDiscr and
@@ -732,10 +760,12 @@ func (l *Loop) reviveReleasedLocked(req api.SessionRequest, key api.Key, release
 }
 
 // createSessionLocked builds the session for req on discriminator discr and
-// installs it in the session map and both lookup indexes, replacing whatever
-// they held for that key and discriminator. Nothing is installed when the
-// authentication pair cannot be built. The caller MUST hold l.mu.
-func (l *Loop) createSessionLocked(req api.SessionRequest, key api.Key, discr uint32) (api.SessionHandle, error) {
+// installs it in the loop's list and every lookup index. The session map then
+// names it for req's identity, whatever session it named before. Nothing is
+// installed when the authentication pair cannot be built. The caller MUST hold
+// l.mu.
+func (l *Loop) createSessionLocked(req api.SessionRequest, discr uint32) (api.SessionHandle, error) {
+	key := req.Key()
 	m := &session.Machine{}
 	entry := &sessionEntry{
 		machine:   m,
@@ -743,7 +773,7 @@ func (l *Loop) createSessionLocked(req api.SessionRequest, key api.Key, discr ui
 		authFrom:  req.Profile,
 		createdAt: l.clk.Now(),
 		lastState: packet.StateDown,
-		joined:    key,
+		named:     req.NamedKey(),
 		issues:    &l.issues,
 	}
 	notify := l.makeNotify(key, entry)
@@ -763,9 +793,9 @@ func (l *Loop) createSessionLocked(req api.SessionRequest, key api.Key, discr ui
 		entry.auth = cloneAuth(req.Auth)
 	}
 
-	l.sessions[key] = entry
+	l.entries = append(l.entries, entry)
+	l.sessions[entry.named] = entry
 	l.byDiscr[discr] = entry
-	l.byKey[firstPacketIndex(key)] = entry
 	return l.addClientLocked(entry, key, req), nil
 }
 
@@ -859,23 +889,24 @@ func (l *Loop) ReleaseSession(h api.SessionHandle) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	entry, ok := l.sessions[hh.key]
-	if !ok {
+	entry := hh.sessionLocked()
+	if entry == nil {
 		return nil
 	}
 	// RFC 5882 Section 4.4
-	left, held := detachClientLocked(entry, hh.key, hh.client)
+	left, held := l.detachClientLocked(entry, hh.client)
 	if !held {
 		return nil
 	}
 	if left > 0 {
 		return nil
 	}
-	l.closeSubscribersLocked(hh.key)
+	l.closeSubscribersLocked(entry)
 	if entry.machine.LastReceived().IsZero() {
 		// Nothing has arrived from the remote end, so RFC 5880 Section 6.8.1
 		// asks nothing of this session and it goes at once.
-		l.removeEntryLocked(hh.key, entry)
+		l.removeEntryLocked(entry.named, entry)
+		l.reindexLocked()
 		return nil
 	}
 	// RFC 5880 Section 6.8.1: "Once session state is created, and at least
@@ -885,6 +916,8 @@ func (l *Loop) ReleaseSession(h api.SessionHandle) error {
 	// the session state." The entry stays in every index, in AdminDown with no
 	// subscriber, and tick removes it once that Detection Time has passed.
 	entry.released = true
+	// A live session comes first for a packet both could take.
+	l.reindexLocked()
 	entry.machine.AdminDown(packet.DiagAdminDown)
 	return nil
 }
@@ -894,8 +927,9 @@ func (l *Loop) ReleaseSession(h api.SessionHandle) error {
 // and not before its AdminDown Control packets are due to stop (Section
 // 6.8.16), so a released session still tells its peer it went AdminDown. The
 // deadline is read at each tick, so a packet that still arrives restarts it.
-// It reports whether the entry was removed. The caller MUST hold l.mu.
-func (l *Loop) retireReleasedLocked(key api.Key, entry *sessionEntry, now time.Time) bool {
+// It reports whether the entry was removed, and the caller then owes the
+// reindexLocked of removeEntryLocked. The caller MUST hold l.mu.
+func (l *Loop) retireReleasedLocked(entry *sessionEntry, now time.Time) bool {
 	// RFC 5880 Section 6.8.1
 	deadline := entry.machine.LastReceived().Add(entry.machine.DetectionInterval())
 	if now.Before(deadline) {
@@ -905,40 +939,44 @@ func (l *Loop) retireReleasedLocked(key api.Key, entry *sessionEntry, now time.T
 	if now.Before(entry.machine.AdminDownTransmitEnd()) {
 		return false
 	}
-	l.removeEntryLocked(key, entry)
+	l.removeEntryLocked(entry.named, entry)
 	return true
 }
 
-// removeEntryLocked drops entry from the session map and both lookup indexes,
-// closes its authentication persister and closes any subscriber still
-// registered, and withdraws the warnings it raised. The caller MUST hold
-// l.mu.
+// removeEntryLocked drops entry from the loop's list, the session map, where
+// it is found under key, and the discriminator index, closes its
+// authentication persister and any subscriber still registered, and withdraws
+// the warnings it raised. The first-packet index still names entry afterwards,
+// so one rebuild can serve every entry removed under one hold of l.mu: the
+// caller MUST hold l.mu, and MUST call reindexLocked before it releases it.
 func (l *Loop) removeEntryLocked(key api.Key, entry *sessionEntry) {
 	closeAuth(entry)
 	resetAuthWarning(entry)
 	clearSendWarnings(entry)
-	delete(l.sessions, key)
+	if l.sessions[key] == entry {
+		delete(l.sessions, key)
+	}
+	l.entries = slices.DeleteFunc(l.entries, func(held *sessionEntry) bool { return held == entry })
 	delete(l.byDiscr, entry.machine.LocalDiscriminator())
-	delete(l.byKey, firstPacketIndex(key))
-	l.closeSubscribersLocked(key)
+	l.closeSubscribersLocked(entry)
 }
 
-// closeSubscribersLocked closes and forgets every subscriber channel for key.
+// closeSubscribersLocked closes and forgets every subscriber channel of entry.
 // The caller MUST hold l.mu, which is taken before subsMu (makeNotify's order).
-func (l *Loop) closeSubscribersLocked(key api.Key) {
+func (l *Loop) closeSubscribersLocked(entry *sessionEntry) {
 	l.subsMu.Lock()
 	defer l.subsMu.Unlock()
-	for _, ch := range l.subscribers[key] {
+	for _, ch := range l.subscribers[entry] {
 		close(ch)
 	}
-	delete(l.subscribers, key)
+	delete(l.subscribers, entry)
 }
 
-// subscribe registers a channel for key and seeds it with the session's current
-// state, as ONE critical section.
+// subscribe registers a channel for the session h names and seeds it with that
+// session's current state, as ONE critical section.
 //
 // The two steps cannot be split. makeNotify writes entry.lastState under l.mu
-// and then copies l.subscribers[key] under subsMu, so a transition that lands
+// and then copies the entry's subscribers under subsMu, so a transition that lands
 // between a released snapshot and the append is written to a subscriber list
 // that does not yet hold this channel: the subscriber keeps a stale snapshot
 // and never learns it was superseded. For a BGP peer running
@@ -955,10 +993,10 @@ func (l *Loop) closeSubscribersLocked(key api.Key) {
 // been Up, and answering "now" would restart every hold-down interval on each
 // new subscription.
 //
-// A key with no session gets a registered channel and NO snapshot: there is no
+// A removed session gets a registered channel and NO snapshot: there is no
 // state to report, and inventing one would be a value a caller cannot tell from
 // a fact (ai/rules/principles.md).
-func (l *Loop) subscribe(key api.Key) chan api.StateChange {
+func (l *Loop) subscribe(h *handle) chan api.StateChange {
 	ch := make(chan api.StateChange, SubscribeBuffer)
 
 	l.mu.Lock()
@@ -966,7 +1004,7 @@ func (l *Loop) subscribe(key api.Key) chan api.StateChange {
 	l.subsMu.Lock()
 	defer l.subsMu.Unlock()
 
-	if entry, ok := l.sessions[key]; ok {
+	if entry := h.sessionLocked(); entry != nil {
 		when := entry.lastChange
 		if when.IsZero() {
 			when = entry.createdAt
@@ -975,7 +1013,7 @@ func (l *Loop) subscribe(key api.Key) chan api.StateChange {
 		// transition can precede it: makeNotify cannot reach this channel
 		// until the append below, and it cannot run at all while l.mu is held.
 		ch <- api.StateChange{
-			Key:             key,
+			Key:             h.key,
 			State:           entry.lastState,
 			Diag:            entry.lastDiag,
 			When:            when,
@@ -984,7 +1022,7 @@ func (l *Loop) subscribe(key api.Key) chan api.StateChange {
 		}
 	}
 
-	l.subscribers[key] = append(l.subscribers[key], ch)
+	l.subscribers[h.entry] = append(l.subscribers[h.entry], ch)
 	return ch
 }
 
@@ -1023,7 +1061,7 @@ func (l *Loop) makeNotify(key api.Key, entry *sessionEntry) func(packet.State, p
 			RemoteAdminDown: entry.machine.RemoteState() == packet.StateAdminDown,
 		}
 		l.subsMu.Lock()
-		subs := append([]chan api.StateChange(nil), l.subscribers[key]...)
+		subs := append([]chan api.StateChange(nil), l.subscribers[entry]...)
 		l.subsMu.Unlock()
 		for _, ch := range subs {
 			// Non-blocking send: a slow subscriber must never stall

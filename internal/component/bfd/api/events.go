@@ -71,10 +71,11 @@ func (h HopMode) String() string {
 // Two requests with the same Key tuple coalesce into one session via
 // refcounting (see RFC 5882 Section 4.4), and so does a request that left a
 // Key field unset with the one session it cannot be told apart from
-// (engine.Loop.EnsureSession). The session keeps the timers of the request
-// that created it: a later client joins it as it is. A request whose Auth
-// differs from the live session's is refused with engine.ErrAuthMismatch,
-// because one session carries one authentication configuration.
+// (engine.Loop.EnsureSession). The session runs the timers of the client whose
+// request gives the shortest Detection Time, chosen again whenever a client
+// joins or leaves. A request whose Auth differs from the live session's is
+// refused with engine.ErrAuthMismatch, because one session carries one
+// authentication configuration.
 type SessionRequest struct {
 	// Peer is the remote address. For single-hop sessions this is the
 	// peer's address on the directly-connected link; for multi-hop it
@@ -85,6 +86,13 @@ type SessionRequest struct {
 	// derive this from the interface; multi-hop sessions may leave it
 	// zero to let the routing table choose.
 	Local netip.Addr
+
+	// LocalDerived is true when the client named no local address and
+	// Canonical chose Local from the link table. A client MUST leave it false:
+	// Canonical alone sets it. The session sends from a derived address while
+	// no client that shares it pins another, but the address is not the
+	// client's statement, so it never tells two sessions apart (NamedKey).
+	LocalDerived bool
 
 	// Interface is the logical egress interface name supplied by a client
 	// (single-hop only). The BFD service binds it to a kernel device before

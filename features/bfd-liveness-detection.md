@@ -12,7 +12,7 @@
 | Level | experimental |
 | Components | internal/component/bfd, internal/core/bgp/capability |
 | Real-path tests | test/bfd/bfd-detection-interval.ci, test/bfd/bfd-first-packet-pktinfo.ci, test/bfd/bfd-first-packet-pktinfo-v6.ci, test/reload/bgp-bfd-added-live.ci, test/reload/bgp-bfd-removed-live.ci, test/reload/bgp-bfd-profile-edit-live.ci, test/reload/bgp-bfd-dynamic-toggle-live.ci, test/reload/bgp-bfd-shared-session-widens.ci |
-| Interop | bgp/bfd-frr, bgp/bfd-simple-password-bird, bgp/bfd-simple-password-hex-bird, bgp/bgp-bfd-strict-frr, bgp/bgp-bfd-profile-edit-live-frr, bgp/bgp-bfd-enable-live-frr, bgp/bgp-bfd-dynamic-enable-live-frr, bgp/bfd-link-local-frr, bgp/bfd-link-local-two-links-frr |
+| Interop | bgp/bfd-frr, bgp/bfd-simple-password-bird, bgp/bfd-simple-password-hex-bird, bgp/bgp-bfd-strict-frr, bgp/bgp-bfd-profile-edit-live-frr, bgp/bgp-bfd-enable-live-frr, bgp/bgp-bfd-dynamic-enable-live-frr, bgp/bfd-link-local-frr, bgp/bfd-link-local-two-links-frr, bgp/bfd-shared-two-addresses-frr |
 | RFCs | rfc5880, rfc5881, rfc5883, rfc5882, rfc9384 |
 | Docs | docs/guide/bfd.md |
 | Doc review | 2026-11-28: `loopFor` opens the single-hop echo transport and engine/echo.go sends and reflects packets. `parseAuthConfig` accepts Simple Password and keyed authentication. The BFD guide describes both strict OPEN paths. |

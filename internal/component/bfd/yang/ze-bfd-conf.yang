@@ -237,10 +237,13 @@ module ze-bfd-conf {
             }
             leaf local {
                 type string;
-                description "While the leaf is absent, the kernel selects the source address. The address
-                    is part of the session key. A change to it therefore releases the running session,
-                    and creates a new one at the next config load. An address written with a zone is
-                    refused: the link is written in interface.";
+                description "While the leaf is absent, Ze uses the address the link holds in the subnet of
+                    the peer, and the kernel selects one when no single link holds such an address. A
+                    protocol that shares the session and names an address replaces that choice for as
+                    long as it uses the session. The address is part of the session key. A change to
+                    it therefore releases the running session, and creates a new one at the next
+                    config load. An address written with a zone is refused: the link is written in
+                    interface.";
                 ze:help "Local source address (optional).";
             }
             leaf interface {

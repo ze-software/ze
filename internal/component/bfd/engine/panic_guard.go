@@ -32,7 +32,12 @@ func SetPanicMetrics(reg metrics.Registry) { expressGuard.SetMetricsRegistry(reg
 // describeExpress names the unit a contained express-loop panic ended: the
 // session the loop was serving, or the loop itself when the panic came before
 // any session was selected (a packet that matched none, the echo timer pass).
-// It runs on the express-loop goroutine, the only writer of l.serving.
+// It runs on the express-loop goroutine, the only writer of l.serving, once the
+// failing frames have released l.mu. It MUST NOT block (taskguard.Contain), so
+// it does not take that lock again, and names the session by the key it was
+// created with, which never changes. The addresses the session sends from
+// (sessionEntry.localInUse) are not read here: a client that joins or leaves
+// rewrites them from its own goroutine.
 func (l *Loop) describeExpress() taskguard.Context {
 	entry := l.serving
 	if entry == nil {
@@ -70,7 +75,7 @@ func (l *Loop) endServedSession() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.sessions[entry.machine.Key()] != entry {
+	if l.byDiscr[entry.machine.LocalDiscriminator()] != entry {
 		return
 	}
 	entry.machine.DefectDown()

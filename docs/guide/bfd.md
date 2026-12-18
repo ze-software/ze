@@ -562,10 +562,24 @@ react to via the event stream.
 
 `local` is the source address of every Control packet the session sends,
 and it must be an address the host holds: on Linux a send from any other
-address is refused and logged. Two sessions to the same peer from two local
+address is refused and logged. On a single-hop session that names an interface
+it must also be in a subnet of that interface that holds the peer (RFC 5881
+§6), or, on a loopback interface, in any subnet of it. Two sessions to the same peer from two local
 addresses stay two sessions (RFC 5883 §4.1), and each sends from its own
-address, so the peer can tell them apart. Off Linux the kernel chooses the
-source address, and ze logs that once.
+address, so the peer can tell them apart. A client that names no local address
+shares the one session to its peer, whatever address that session names; the
+shared session then sends from the `local` a client did name, for as long as
+that client holds it. While that address is refused (a typing error, or a VRRP
+address another router holds), the shared session sends from the address the
+other client would have used, and `show warnings` names the refused one. Off
+Linux the kernel chooses the source address, and ze logs that once.
+
+One shared session answers one session of the neighbor. If the neighbor is
+configured with a BFD session to each of two Ze addresses, and Ze's clients
+share one session, one of the neighbor's two stays Down, and
+`ze_bfd_first_packets_ignored_total` counts its packets. Configure the neighbor
+with one session, to the address `show bfd` prints as `local`, or name a
+different `local` on each of Ze's clients.
 
 ## Administrative shutdown
 
@@ -593,10 +607,10 @@ three-way handshake normally.
 
 When multiple clients ask for the same path, the BFD plugin creates one
 underlying session and refcounts subscribers. The session runs with the
-timers of the request that created it: a later client joins it as it is,
-and its own timers do not change the session. For example, if BGP asks
-for a 50 ms session and OSPF later asks for a 300 ms session to the same
-peer, they share the 50 ms session.
+timers of the client that asks for the shortest Detection Time, whichever
+client came first, and they are chosen again when a client joins or leaves.
+For example, if BGP asks for a 50 ms session and OSPF asks for a 300 ms
+session to the same peer, they share the 50 ms session.
 
 One session carries one authentication configuration. A client whose
 profile resolves to a different authentication (another Auth Type, Key ID
@@ -841,9 +855,11 @@ what the refusal does to the session:
 | `control` | The peer hears nothing and takes the session Down when its Detection Time passes |
 | `echo` | No Echo packet returns, and this router takes the session Down with Echo Function Failed |
 | `echo-reflect` | The peer's echo function fails, and the peer takes the session Down with Echo Function Failed |
+| `control-source` | The packet was refused from the preferred local address of the session, which a client names as `local` or Ze derived from the link, and left from another address of this router. The session keeps running, and the warning stays until that address is accepted |
 
-The transport refuses a single-hop packet whose interface no longer resolves
-or whose peer is on none of that interface's subnets (RFC 5881 §6). The fix of
+The transport refuses a single-hop packet whose interface no longer resolves,
+or whose peer is on none of that interface's subnets, or whose local address is
+in no such subnet that holds the peer (RFC 5881 §6). The fix of
 a session bound to an interface is therefore
 `ze cli -c "show interface | limit name <interface> | extensive"`, which shows the addresses the
 peer must share a subnet with; the fix of any other session is
@@ -857,7 +873,7 @@ minutes.
 
 ### Prometheus metrics
 
-The plugin registers five metric families via
+The plugin registers the metric families below via
 `internal/component/bfd/metrics.go`. The families appear on the
 telemetry endpoint when `telemetry { prometheus { enabled true } }`
 is set.
@@ -871,7 +887,8 @@ is set.
 | `ze_bfd_tx_packets_total` | counter | mode | Control packets transmitted |
 | `ze_bfd_rx_packets_total` | counter | mode | Control packets received (after the TTL gate) |
 | `ze_bfd_auth_failures_total` | counter | mode | Received Control packets dropped because they failed authentication |
-| `ze_bfd_send_failures_total` | counter | mode, packet | Packets the transport refused to send; `packet` is `control`, `echo` or `echo-reflect` (an echo of the peer's that Ze could not send back) |
+| `ze_bfd_send_failures_total` | counter | mode, packet | Packets the transport refused to send; `packet` is `control`, `echo`, `echo-reflect` (an echo of the peer's that Ze could not send back) or `control-source` (a Control packet refused from the preferred local address of the session, then sent from another) |
+| `ze_bfd_first_packets_ignored_total` | counter | mode | Received Control packets with Your Discriminator zero that Ze dropped because another session of the same neighbor sent them. A count that keeps rising means the neighbor has a BFD session to each of two Ze addresses, and one of them stays Down ("Standalone sessions") |
 | `ze_bfd_echo_tx_packets_total` | counter | mode | Echo packets transmitted |
 | `ze_bfd_echo_rx_packets_total` | counter | mode | Echo packets received |
 | `ze_bfd_echo_rtt_us` | histogram | mode | Echo round-trip time in microseconds |

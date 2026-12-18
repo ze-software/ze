@@ -35,6 +35,7 @@ type bfdMetrics struct {
 	rxPackets        metrics.CounterVec   // labels: mode
 	authFailures     metrics.CounterVec   // labels: mode
 	sendFailures     metrics.CounterVec   // labels: mode, packet
+	firstIgnored     metrics.CounterVec   // labels: mode
 	echoTxPackets    metrics.CounterVec   // labels: mode (single-hop only)
 	echoRxPackets    metrics.CounterVec   // labels: mode
 	echoRTTUs        metrics.HistogramVec // labels: mode; RTT microseconds
@@ -76,8 +77,11 @@ func bindMetricsRegistry(reg metrics.Registry) {
 		rxPackets:    reg.CounterVec("ze_bfd_rx_packets_total", "BFD Control packets received (after TTL gate).", []string{labelMode}),
 		authFailures: reg.CounterVec("ze_bfd_auth_failures_total", "BFD authentication verify failures.", []string{labelMode}),
 		sendFailures: reg.CounterVec("ze_bfd_send_failures_total",
-			"BFD packets the transport refused to send, by packet (control, echo, echo-reflect).",
+			"BFD packets the transport refused to send, by packet (control, echo, echo-reflect, control-source).",
 			[]string{labelMode, "packet"}),
+		firstIgnored: reg.CounterVec("ze_bfd_first_packets_ignored_total",
+			"BFD Control packets with Your Discriminator zero dropped because another session of the neighbor sent them.",
+			[]string{labelMode}),
 		echoTxPackets: reg.CounterVec("ze_bfd_echo_tx_packets_total", "BFD Echo packets transmitted (RFC 5880 Section 6.4).", []string{labelMode}),
 		echoRxPackets: reg.CounterVec("ze_bfd_echo_rx_packets_total", "BFD Echo packets received on UDP port 3785.", []string{labelMode}),
 		echoRTTUs: reg.HistogramVec("ze_bfd_echo_rtt_us",
@@ -148,6 +152,17 @@ func (metricsHook) OnSendFailure(mode, packetKind string) {
 		return
 	}
 	m.sendFailures.With(mode, packetKind).Inc()
+}
+
+// OnFirstPacketIgnored increments the ignored first-packet counter for mode.
+// Called from engine.handleInbound for a packet another session of the neighbor
+// sent while the shared session is Up with the first one.
+func (metricsHook) OnFirstPacketIgnored(mode string) {
+	m := bfdMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	m.firstIgnored.With(mode).Inc()
 }
 
 // OnEchoTx increments the echo TX counter. Single-hop only.

@@ -290,6 +290,10 @@ func (u *UDP) Send(out Outbound) error {
 		if !link.reaches(out.To) {
 			return fmt.Errorf("%w: peer %s, interface %q", errUDPOffSubnet, out.To, out.Interface)
 		}
+		// RFC 5881 Section 6, the source half of the same sentence.
+		if !link.sources(out.Local, out.To) {
+			return &sourceOffSubnetError{local: out.Local, peer: out.To, device: out.Interface}
+		}
 		if u.pinsToLink(out, to) {
 			// RFC 5881 Section 6: "Implementations MUST ensure that all BFD
 			// Control packets are transmitted over the one-hop path being
@@ -694,13 +698,14 @@ func (u *UDP) ingressInterface(ifindex int) string {
 
 // egressLink is one cached answer about the interface a single-hop session
 // names: its index, which Send pins a packet to, the subnets its addresses sit
-// in, whether it is a point-to-point link, and the moment it was resolved.
-// Every field is read-only once cached, so Send shares the slices without a
-// lock and without an allocation per packet.
+// in, whether it is a point-to-point link or a loopback, and the moment it was
+// resolved. Every field is read-only once cached, so Send shares the slices
+// without a lock and without an allocation per packet.
 type egressLink struct {
 	index       int
 	subnets     []netip.Prefix
 	pointToLink bool
+	loopback    bool
 	at          time.Time
 }
 
@@ -735,6 +740,69 @@ func (l *egressLink) reaches(peer netip.Addr) bool {
 	}
 	return false
 }
+
+// sources answers whether RFC 5881 Section 6 lets a single-hop Control packet
+// to peer leave this interface from local: an address in a subnet of the
+// interface that holds the peer too. It is asked after reaches and takes the
+// same exemptions: a point-to-point interface, where the subnet rule does not
+// hold, and an IPv6 link-local address, which is on the link by its scope and
+// is in no subnet a global one is. A loopback interface is no multiaccess
+// network either, and its addresses are often a /32 or a /128 each, so there the
+// peer may sit in another subnet of the interface than the one that holds local;
+// a local address in none of them is still refused. An invalid local leaves the
+// choice to the kernel, which takes it from the interface the packet is pinned
+// to.
+func (l *egressLink) sources(local, peer netip.Addr) bool {
+	if !local.IsValid() {
+		return true
+	}
+	if l.pointToLink {
+		return true
+	}
+	from, target := local.Unmap(), peer.Unmap()
+	if from.Is6() && from.IsLinkLocalUnicast() {
+		return true
+	}
+	for _, subnet := range l.subnets {
+		if !subnet.Contains(from) {
+			continue
+		}
+		if l.loopback {
+			return true
+		}
+		if target.Is6() && target.IsLinkLocalUnicast() {
+			return true
+		}
+		if subnet.Contains(target) {
+			return true
+		}
+	}
+	return false
+}
+
+// errUDPSourceOffSubnet is returned by Send when a single-hop session's local
+// address is in no subnet of its interface that holds the peer (RFC 5881
+// Section 6).
+var errUDPSourceOffSubnet = errors.New("bfd: single-hop local address is on no subnet the session interface shares with the peer")
+
+// sourceOffSubnetError is errUDPSourceOffSubnet with the packet it refused. A
+// session can keep such an address for as long as it runs. The engine then asks
+// again on every packet and reads the text once a minute, so the text is built
+// when it is read.
+type sourceOffSubnetError struct {
+	local, peer netip.Addr
+	device      string
+}
+
+// Error names the local address, the peer and the interface.
+func (e *sourceOffSubnetError) Error() string {
+	var text textbuf.Buffer
+	return text.Str(errUDPSourceOffSubnet.Error()).Str(": local ").Addr(e.local).Str(", peer ").Addr(e.peer).
+		Str(", interface ").Str(e.device).String()
+}
+
+// Unwrap answers the sentinel a caller compares with.
+func (e *sourceOffSubnetError) Unwrap() error { return errUDPSourceOffSubnet }
 
 // errUDPEgressUnknown is returned by Send when the interface a single-hop
 // session names cannot be resolved to an index.
@@ -776,6 +844,7 @@ func (u *UDP) egressLinkOf(name string) (*egressLink, error) {
 		index:       link.Index,
 		subnets:     subnets,
 		pointToLink: link.Flags&net.FlagPointToPoint != 0,
+		loopback:    link.Flags&net.FlagLoopback != 0,
 		at:          now,
 	}
 	u.egressPinsMu.Lock()

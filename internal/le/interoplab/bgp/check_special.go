@@ -961,7 +961,13 @@ func fastRerouteProtected(rows []map[string]any, backupAddress string, validateR
 		if validateRepairLabels {
 			for _, label := range anyValues(attributes["repair-labels"]) {
 				number, ok := label.(float64)
-				if !ok || number < 0 || number > 0xfffff {
+				if !ok {
+					return false
+				}
+				if number < 0 {
+					return false
+				}
+				if number > 0xfffff {
 					return false
 				}
 			}

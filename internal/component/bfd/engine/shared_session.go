@@ -7,6 +7,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 
@@ -29,11 +30,28 @@ type sessionClient struct {
 func (l *Loop) addClientLocked(entry *sessionEntry, sessionKey api.Key, req api.SessionRequest) *handle {
 	client := &sessionClient{key: req.Key(), req: req}
 	entry.clients = append(entry.clients, client)
+	l.settleClientsLocked(entry)
+	return &handle{loop: l, key: sessionKey, entry: entry, client: client}
+}
+
+// settleClientsLocked recomputes everything entry owes to the clients holding
+// it: the identity it answers for, the local addresses it sends from, the first
+// packets that select it, and its timers. It runs whenever a client joins,
+// leaves or edits its request, so none of them outlives the client it came
+// from. A session with no client left keeps what it has: it is released, and
+// still tells its peer it is in AdminDown. The caller MUST hold l.mu.
+func (l *Loop) settleClientsLocked(entry *sessionEntry) {
+	if len(entry.clients) == 0 {
+		return
+	}
 	// RFC 5882 Section 4.4
-	entry.joined = joinedKey(sessionKey, entry.clients)
+	entry.joined = joinedKey(entry.named, entry.clients)
+	entry.sources, entry.sourceAt = sourceChoices(entry.clients), 0
+	// RFC 5881 Section 3
+	entry.indexes = firstPacketIndexes(entry.named, entry.clients)
+	l.reindexLocked()
 	// RFC 5882 Section 4.1
 	retimeLocked(entry)
-	return &handle{loop: l, key: sessionKey, client: client}
 }
 
 // attachClientLocked adds one more client to a live entry: it counts the hold
@@ -48,7 +66,7 @@ func (l *Loop) attachClientLocked(entry *sessionEntry, sessionKey api.Key, req a
 // of holds left. It answers false when entry does not hold client: a handle
 // released twice, or one that never held anything, releases nothing the
 // second time. The caller MUST hold l.mu.
-func detachClientLocked(entry *sessionEntry, sessionKey api.Key, client *sessionClient) (int, bool) {
+func (l *Loop) detachClientLocked(entry *sessionEntry, client *sessionClient) (int, bool) {
 	at := -1
 	for i, held := range entry.clients {
 		if held == client {
@@ -60,12 +78,15 @@ func detachClientLocked(entry *sessionEntry, sessionKey api.Key, client *session
 		return 0, false
 	}
 	entry.clients = append(entry.clients[:at], entry.clients[at+1:]...)
-	// RFC 5882 Section 4.4
-	entry.joined = joinedKey(sessionKey, entry.clients)
-	// RFC 5882 Section 4.1
-	retimeLocked(entry)
+	l.settleClientsLocked(entry)
 	return entry.machine.Release(), true
 }
+
+// ErrSessionMoves is returned by UpdateSession when the edited request names
+// another session than the one its client holds: the client pinned, or stopped
+// pinning, a local address, and the session or a sibling of it already serves
+// the clients that tells it apart from, or that it now shares with.
+var ErrSessionMoves = errors.New("bfd: the edited request names another session")
 
 // UpdateSession gives the client holding h the request req in place: a
 // profile edit reaching a live session. The session keeps its discriminator,
@@ -78,6 +99,9 @@ func detachClientLocked(entry *sessionEntry, sessionKey api.Key, client *session
 // that moves a client to another remote system is a release and a new
 // request. A change of authentication is refused with ErrAuthMismatch while
 // another client of the session relies on the current one (updateAuthLocked).
+// An edit that pins the local address the request derived, or unpins it, keeps
+// req's key and can still name another session (editMovesLocked): it is refused
+// with ErrSessionMoves, and the caller releases h and asks again.
 // Safe for concurrent use: it takes l.mu.
 func (l *Loop) UpdateSession(h api.SessionHandle, req api.SessionRequest) error {
 	hh, ok := h.(*handle)
@@ -92,15 +116,40 @@ func (l *Loop) UpdateSession(h api.SessionHandle, req api.SessionRequest) error 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	entry, ok := l.sessions[hh.key]
-	if !ok {
+	entry := hh.sessionLocked()
+	if entry == nil {
 		return ErrUnknownSession
 	}
 	// A handle released before the edit holds nothing to edit.
 	if !slices.Contains(entry.clients, hh.client) {
 		return ErrUnknownSession
 	}
-	return updateClientLocked(entry, hh.client, req, hh.key)
+	if l.editMovesLocked(entry, hh.client, req.NamedKey()) {
+		return ErrSessionMoves
+	}
+	return l.updateClientLocked(entry, hh.client, req, hh.key)
+}
+
+// editMovesLocked reports whether client's edited request, which names edited,
+// belongs on another session than entry: entry's other clients name another
+// local address, or another live session already holds a client naming edited
+// (RFC 5882 Section 4.4). The caller MUST hold l.mu.
+func (l *Loop) editMovesLocked(entry *sessionEntry, client *sessionClient, edited api.Key) bool {
+	if client.req.NamedKey() == edited {
+		return false
+	}
+	others := slices.DeleteFunc(slices.Clone(entry.clients), func(held *sessionClient) bool { return held == client })
+	if !sharesSession(edited, joinedKey(entry.named, others)) {
+		return true
+	}
+	return slices.ContainsFunc(l.entries, func(other *sessionEntry) bool {
+		return other != entry && !other.released && other.holds(edited)
+	})
+}
+
+// holds reports whether a client of e named exactly key (api.NamedKey).
+func (e *sessionEntry) holds(key api.Key) bool {
+	return slices.ContainsFunc(e.clients, func(client *sessionClient) bool { return client.req.NamedKey() == key })
 }
 
 // Reprofile gives every client of the loop that named a bfd profile the
@@ -122,9 +171,9 @@ func (l *Loop) Reprofile(resolve func(api.SessionRequest) (api.SessionRequest, e
 	defer l.mu.Unlock()
 
 	var errs []error
-	for sessionKey, entry := range l.sessions {
+	for _, entry := range l.entries {
 		// RFC 5882 Section 4.1
-		if err := reprofileEntryLocked(entry, sessionKey, resolve); err != nil {
+		if err := reprofileEntryLocked(entry, entry.machine.Key(), resolve); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -203,13 +252,12 @@ func authRequest(requests []api.SessionRequest) api.SessionRequest {
 // authentication first, refused while another client relies on the current
 // one (updateAuthLocked), then the timers of the fastest client
 // (retimeLocked). The caller MUST hold l.mu.
-func updateClientLocked(entry *sessionEntry, client *sessionClient, req api.SessionRequest, sessionKey api.Key) error {
+func (l *Loop) updateClientLocked(entry *sessionEntry, client *sessionClient, req api.SessionRequest, sessionKey api.Key) error {
 	if err := updateAuthLocked(entry, client, req, sessionKey); err != nil {
 		return err
 	}
 	client.req = req
-	// RFC 5882 Section 4.1
-	retimeLocked(entry)
+	l.settleClientsLocked(entry)
 	return nil
 }
 
@@ -424,10 +472,13 @@ func (l *Loop) reviveLocked(entry *sessionEntry) {
 	entry.machine.AdminEnable()
 }
 
-// joinedKey answers the identity a session answers for while clients hold it:
-// sessionKey, with every field it left unset taken from a client that named
-// it. sharesSession refused any client naming a field differently from the
-// session or from another client, so the order of clients changes nothing.
+// joinedKey answers the identity a session answers for while clients hold it.
+// The local address is the one a client pinned, unset while none did: one that
+// Canonical derived is named by no one (api.NamedKey), and one that only the
+// creator pinned leaves with it. The interface is named's, the link the
+// session's packets leave by for its whole life, or the one a client named
+// where the creator named none. sharesSession refused any client naming a field
+// differently from the session or from another client.
 //
 // RFC 5882 Section 4.4: "If multiple control protocols wish to establish BFD
 // sessions with the same remote system for the same data protocol, all MUST
@@ -441,21 +492,23 @@ func (l *Loop) reviveLocked(entry *sessionEntry) {
 // open a second session to the same remote system for the next client pinned
 // elsewhere. The loop is bounded by the session's clients, one per protocol
 // instance that asked for this remote system.
-func joinedKey(sessionKey api.Key, clients []*sessionClient) api.Key {
-	joined := sessionKey
+func joinedKey(named api.Key, clients []*sessionClient) api.Key {
+	joined := named
+	joined.Local = netip.Addr{}
 	for _, client := range clients {
+		clientKey := client.req.NamedKey()
 		if !joined.Local.IsValid() {
-			joined.Local = client.key.Local
+			joined.Local = clientKey.Local
 		}
 		if joined.Interface == "" {
-			joined.Interface = client.key.Interface
+			joined.Interface = clientKey.Interface
 		}
 	}
 	return joined
 }
 
-// sharedEntryLocked answers the one live session a request shares, when its
-// key is not one the engine already holds exactly. The caller MUST hold l.mu.
+// sharedEntryLocked answers the session a request naming key (api.NamedKey)
+// shares, false when it gets its own. The caller MUST hold l.mu.
 //
 // RFC 5882 Section 4.4: "If multiple control protocols wish to establish BFD
 // sessions with the same remote system for the same data protocol, all MUST
@@ -467,59 +520,60 @@ func joinedKey(sessionKey api.Key, clients []*sessionClient) api.Key {
 // peer with no `connection local ip`, which Canonical never derives, and the
 // link and address of a single-hop peer on two links, on no connected prefix,
 // or on a daemon with no interface backend. An unset field says the client
-// does not care, so it matches any value (sharesSession). ok is false when no
-// session matches, and also when more than one does: a request that could
-// mean either of two sessions is not merged onto one of them by a guess, and
-// gets its own.
+// does not care, so it matches any value (sharesSession). Where more than one
+// session matches, the one that already holds a client naming exactly key is
+// the answer: two clients that state one identity never run on two sessions.
+// With no such client the request could mean either session, is not merged onto
+// one of them by a guess, and gets its own.
 //
-// A released session (ReleaseSession) has no client left to share with, so it
-// is matched only when no live session is: the live sessions are counted
-// first, and the released ones decide only when none of them matches. Counted
-// together, a released session kept for its Detection Time would make a
-// request that matches one live session ambiguous, and open a second session
-// to the same remote system.
+// A released session (ReleaseSession) has no client left to share with, so a
+// live one always comes first. Counted together, a released session kept for
+// its Detection Time would make a request that matches one live session
+// ambiguous, and open a second session to the same remote system. A request
+// that shares no live session takes the released one created under its own
+// identity, and, only when no live session matches at all, the one released
+// session that does.
 //
 // The scan is linear in the loop's sessions. EnsureSession runs once per
 // client per session lifetime, never per packet.
-func (l *Loop) sharedEntryLocked(key api.Key) (api.Key, *sessionEntry, bool) {
+func (l *Loop) sharedEntryLocked(key api.Key) (*sessionEntry, bool) {
 	var live, released sharedMatch
-	for k, entry := range l.sessions {
+	for _, entry := range l.entries {
 		if !sharesSession(key, entry.joined) {
 			continue
 		}
 		if entry.released {
-			released.add(k, entry)
+			released.add(entry)
 			continue
 		}
-		live.add(k, entry)
+		if entry.holds(key) {
+			return entry, true
+		}
+		live.add(entry)
 	}
-	if live.count > 0 {
-		return live.only()
+	if live.count == 1 {
+		return live.entry, true
 	}
-	return released.only()
+	if kept := l.sessions[key]; kept != nil && kept.released && sharesSession(key, kept.joined) {
+		return kept, true
+	}
+	if live.count > 1 {
+		return nil, false
+	}
+	return released.entry, released.count == 1
 }
 
 // sharedMatch counts the sessions sharedEntryLocked matched in one class, live
 // or released, and remembers the last one.
 type sharedMatch struct {
-	key   api.Key
 	entry *sessionEntry
 	count int
 }
 
 // add records one more matching session.
-func (s *sharedMatch) add(key api.Key, entry *sessionEntry) {
-	s.key, s.entry = key, entry
+func (s *sharedMatch) add(entry *sessionEntry) {
+	s.entry = entry
 	s.count++
-}
-
-// only answers the matched session when exactly one matched; none, or more
-// than one, is no answer.
-func (s *sharedMatch) only() (api.Key, *sessionEntry, bool) {
-	if s.count != 1 {
-		return api.Key{}, nil, false
-	}
-	return s.key, s.entry, true
 }
 
 // sharesSession reports whether two keys can name one session: the same peer,

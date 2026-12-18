@@ -197,6 +197,16 @@ link-local peer is the standing example, because every link carries
 OSPF families name their own interface and address, so they never reach the
 derivation at all.
 
+A derived local address is Canonical's choice, never the client's statement,
+because a link can hold several addresses. `Canonical` marks it
+(`SessionRequest.LocalDerived`), and the engine compares requests by
+`SessionRequest.NamedKey`, which leaves it out. A client that names no local
+address therefore shares the session of a client that pinned another address
+of the link, in either arrival order, as RFC 5881 §3 expects: "there will be
+only a single BFD session between two systems over a given interface". Until
+2026-12-18 the derived address was read as a pin: the second client got a
+session of its own, and one whose authentication differed was not refused.
+
 The engine finishes the key. `Loop.EnsureSession` joins a request that left a
 field unset to the one live session it cannot be told apart from
 (`sharedEntryLocked`): the same peer, VRF and mode, and no field that both name
@@ -204,14 +214,60 @@ with different values (`sharesSession`). The join works in either arrival
 order, because the session records the most specific identity its current
 clients reached it with, so a later client naming a different local address or
 link is told apart from it. That identity belongs to the clients, not to the
-session's history: each handle carries its client's hold, and every join and
-every release recomputes it from the clients still attached (`joinedKey`). A
-pinned client that releases takes its narrowing with it, so the next client
+session's history: each handle carries its client's hold, and every join,
+release and edit recomputes it from the clients still attached
+(`settleClientsLocked`, `joinedKey`). A pinned client that releases takes its
+address with it, the one that created the session included, so the next client
 pinned elsewhere shares the session instead of opening a second one to the same
-remote system (RFC 5882 §4.4). A BGP multi-hop peer with no local address therefore shares the
-pinned `multi-hop-session` to the same peer in any VRF, and a BGP peer with no
+remote system (RFC 5882 §4.4). A BGP multi-hop peer with no local address
+therefore shares the pinned `multi-hop-session` to the same peer in any VRF, and a BGP peer with no
 interface leaf shares the OSPF session to a global neighbor that `Canonical`
 could not place on one link.
+
+The same recompute gives a session shared over several local addresses the
+rest of what it owes its current clients:
+
+| What | Rule |
+|------|------|
+| First packets it takes | One index per address a client pinned, and one with no local address while any client named none, whoever created the session: the neighbor of such a client can send to any address of the link (`firstPacketIndexes`, RFC 5881 §3) |
+| Address it sends from | The best of: the address a client pinned; the newest one derived for a client that named none; none, where a client named none, and the kernel chooses (`sourceChoices`). Never an address only a departed client brought. `show bfd` prints the one the last packet left from |
+| A refused address | `transmitLocked` sends the same bytes from the next choice, and warns under the packet kind `control-source` until the best one is accepted. Each packet tries the best one first. A session whose every client pinned has no other choice, so the send fails: from another address the neighbor could take the packet for another session's (RFC 5883 §4.1) |
+
+The source can change while the session is Up. RFC 5880 §6.3 says "the source
+address field can change" once the discriminators are known, and FRR 10.5.3
+(`ptm_bfd_sess_find`) and BIRD (`bfd_rx_hook`) look such a packet up by Your
+Discriminator alone.
+
+A neighbor that runs one session per address of ours, as FRR and BIRD do, then
+has two sessions to the one Ze shares. Only one of them can come Up. The other
+keeps sending Down with Your Discriminator zero, which must not take the session
+Down: while Up, a first packet whose My Discriminator is not the known one, and
+which was sent to another local address than the known session sends to, is
+dropped (`fromAnotherRemoteSession`) and counted in
+`ze_bfd_first_packets_ignored_total`. This departs from RFC 5881 §3, which
+associates every such packet with the session: `standards/rfc/short/rfc5881.md`,
+"First-Packet Rule", gives the reason and the cost. The same packet sent to
+the same address is a neighbor that restarted, and is taken. One that restarted
+and also moved to another address of ours is heard after a Detection Time, which
+the dropped packets do not extend. FRR
+drops every first packet of a session that is not Down, and BIRD every one with
+another My Discriminator while Up, so Ze drops less than either.
+
+The rule acts only while Up. Before that Ze takes the packets of both of the
+neighbor's sessions, so both can learn Ze's discriminator and come Up. Ze then
+answers the one it heard last, because RFC 5880 §6.8.6 selects a session by a
+nonzero Your Discriminator whatever its sender, until one of the two times out.
+If that one was also the last one heard, its Down packet takes the shared session
+Down once and the handshake starts again. The interop scenario
+`bfd-shared-two-addresses-frr` counts those transitions over several starts.
+
+A session is keyed by what its creator named (`NamedKey`). `Loop.entries` holds
+them all, and `Loop.sessions` finds one by that key. Where several live sessions
+match a request, the one already holding a client that named exactly the same
+is chosen, so two clients naming no address are never split over two sessions.
+An edit that pins the derived address of a `single-hop-session`, or unpins it,
+keeps its full key and can name another session: `UpdateSession` then answers
+`ErrSessionMoves`, and `applyPinned` releases the session and asks again.
 
 Two cases are not joined, and each gives the under-specified client its own
 session. A link-local peer with no link matches only a session that names no
@@ -303,10 +359,17 @@ use it (`permitsMode`), may a refusal name it; once it is edited, removed, or
 made one the mode refuses, every refusal names the release. No fix a refusal names edits a profile, because an edit reaches
 every client naming that profile, on any neighbor.
 
-<!-- source: internal/component/bfd/api/session_identity.go -- Canonical, canonicalMultiHop -->
+<!-- source: internal/component/bfd/api/session_identity.go -- Canonical, canonicalMultiHop, NamedKey -->
 <!-- source: internal/component/bfd/transport/udp.go -- ingressInterface -->
 <!-- source: internal/component/bfd/session_identity.go -- connectedLinks, vrfMembership -->
-<!-- source: internal/component/bfd/engine/shared_session.go -- sharedEntryLocked, sharesSession, joinedKey -->
+<!-- source: internal/component/bfd/engine/shared_session.go -- sharedEntryLocked, sharesSession, joinedKey, settleClientsLocked, editMovesLocked -->
+<!-- source: internal/component/bfd/engine/local_address.go -- sourceChoices, transmitLocked, firstPacketIndexes, reindexLocked, fromAnotherRemoteSession -->
+<!-- test: internal/component/bfd/engine/derived_local_test.go TestDerivedLocalSharesThePinnedSession, TestDerivedLocalTakesAFirstPacketToThePinnedAddress -->
+<!-- test: internal/component/bfd/engine/local_address_test.go TestFirstPacketToTheDerivedAddressOfAJoiningClient, TestRefusedPinFallsBackToTheAddressOfAnotherClient, TestUpSessionIgnoresTheFirstPacketOfAnotherSessionOfThePeer, TestNextPinSharesTheSessionItsCreatorLeft -->
+<!-- test: internal/component/bfd/engine/local_address_limits_test.go TestNeighborThatMovedIsHeardAfterADetectionTime, TestRefusedAddressIsPutInWordsOnlyForTheLoggedRefusal, TestSessionsRemovedInOneTickLeaveTheFirstPacketIndex, TestContainedPanicNamesTheSessionByItsFixedKey -->
+<!-- source: internal/le/interoplab/bgp/check_bfd_shared_addresses.go -- checkBFDSharedAddresses -->
+<!-- test: internal/component/bfd/pinned_local_edit_test.go TestPinningTheDerivedLocalLeavesASharedSession -->
+<!-- test: internal/component/bfd/derived_local_auth_test.go TestAuthJoinRefusedWhenAnotherLocalIsDerived -->
 <!-- source: internal/component/bfd/engine/shared_session.go -- retimeLocked, fastestRequest, fasterTie, UpdateSession, Reprofile, reprofileEntryLocked -->
 <!-- source: internal/component/bfd/bfd.go -- reprofileClients -->
 <!-- source: internal/component/bfd/config_tx.go -- commitConfig, rollbackConfig, committedConfig, settleDeferredStop -->
@@ -594,14 +657,14 @@ Stage 2 (transport hardening) are all merged. The production path is now:
 | Jitter | `internal/component/bfd/engine/engine.go` -- `applyJitter` | RFC 5880 §6.8.7 [0, 25%) reduction, clamped [10%, 25%) when `detect-multiplier=1`. |
 | Device choice | `internal/component/bfd/bfd.go` -- `resolveLoopDevices` | Per-loop `SO_BINDTODEVICE` target derived from pinned sessions. |
 | Subnet check | `internal/component/bfd/transport/udp.go` -- `Send`, `egressLink.reaches`, `egressLinkOf` | RFC 5881 §6 addressing. Every single-hop packet whose session names an interface, on any socket, is checked against the subnets of that interface's addresses: a peer on none of them fails the send with `errUDPOffSubnet` and nothing is written. A point-to-point interface (`IFF_POINTOPOINT`) and an IPv6 link-local peer (fe80::/10) pass, the first because the rule is stated for a multiaccess network, the second because it is on the link by its scope. An IPv4 link-local peer (169.254.0.0/16) gets no exemption: it carries no zone, the interface need not hold a 169.254 address, and a gateway route can take it off the link, so it must sit in one of the interface's subnets like any IPv4 peer. The subnets are cached per interface name and re-read after `ifNameTTL` (30 s), so an address change is seen within that window. The config is not checked at verify: the peer is refused at send time only. |
-| Send failure report | `internal/component/bfd/engine/problems.go` -- `warnSendFailedLocked`, `clearSendWarning`, `clearSendWarnings`, `sendFailedFix` | A packet the transport refuses (off-subnet peer, unresolvable interface, a source address the host does not hold) is counted in `ze_bfd_send_failures_total{mode,packet}` and recorded per packet kind (`sendKind`: `control` from `sendLocked`, `echo` from `sendEchoLocked`, `echo-reflect` from `reflectEchoLocked`, an echo of the peer's the echo transport could not send back). The first refusal of each kind, and the first after each `sendWarnInterval` (1 min), is logged at Warn under `doctor-bfd-send-failed` with the kind's problem (the peer's Detection Time passes; Echo Function Failed here; the peer's echo function fails), the peer, interface, VRF, mode, local discriminator, reason and fix, and raised as a warning on the report bus under a subject naming the session and the kind; the rest go to Debug. The fix is `ze show interface | limit name <interface> | extensive` for a session bound to an interface, else `ze show bfd \| limit address <peer>`. A send of the same kind that lands clears that kind's raise and keeps its window (`sendRecord`: `warnAt`, `failedAt`, `raisedAt`), and the entry's removal and its loop's stop clear every kind. |
+| Send failure report | `internal/component/bfd/engine/problems.go` -- `warnSendFailedLocked`, `clearSendWarning`, `clearSendWarnings`, `sendFailedFix` | A packet the transport refuses (off-subnet peer, unresolvable interface, a source address the host does not hold) is counted in `ze_bfd_send_failures_total{mode,packet}` and recorded per packet kind (`sendKind`: `control` from `sendLocked`, `echo` from `sendEchoLocked`, `echo-reflect` from `reflectEchoLocked`, an echo of the peer's the echo transport could not send back, and `control-source` from `transmitLocked`, a Control packet refused from the session's best local address and then sent from another). The first refusal of each kind, and the first after each `sendWarnInterval` (1 min), is logged at Warn under `doctor-bfd-send-failed` with the kind's problem (the peer's Detection Time passes; Echo Function Failed here; the peer's echo function fails), the peer, interface, VRF, mode, local discriminator, reason and fix, and raised as a warning on the report bus under a subject naming the session and the kind; the rest go to Debug. The fix is `ze show interface | limit name <interface> | extensive` for a session bound to an interface, else `ze show bfd \| limit address <peer>`. A send of the same kind that lands clears that kind's raise and keeps its window (`sendRecord`: `warnAt`, `failedAt`, `raisedAt`), and the entry's removal and its loop's stop clear every kind. |
 | Quiet expiry | `internal/component/bfd/engine/problems.go` -- `expireQuietWarnings`; `internal/component/bfd/engine/loop.go` -- `tick`, `warningQuiet` | A raised warning whose failures stopped has nothing left to clear it: a peer that failed authentication and fell silent sends nothing that verifies, an echo that stopped when the session left Up never lands, a peer that stopped echoing leaves no reflection. The existing periodic `tick` therefore calls `expireQuietWarnings` for every session, which withdraws the authentication raise once `authFailedAt`, and a send kind's raise once its `failedAt`, is `warningQuiet` (two windows, 2 min) old. A failure that goes on refreshes that time on every packet, so it stays raised. No timer or goroutine is added. |
 | Auth failure log | `internal/component/bfd/engine/problems.go` -- `warnAuthFailedLocked`, `clearAuthWarning`, `resetAuthWarning` | A received Control packet that fails authentication is dropped (RFC 5880 §6.8.6) and counted in `ze_bfd_auth_failures_total`. Anyone who knows the discriminator can send one, so the first failure of a session, and the first after each `sendWarnInterval`, is logged at Warn under `doctor-bfd-auth-failed` (peer, interface, VRF, mode, local discriminator, the check that failed, and the profile whose auth must match the peer's) and raised as a warning on the report bus; the rest go to Debug. The secret is never logged. A packet that verifies clears the raise and keeps the window (`authWarnAt`; the raise is tracked apart, in `authRaisedAt`), so bad packets interleaved with the peer's good ones give one Warn, one raise and one clear per window, never one per packet. `replaceAuth` changing the session's authentication, the entry's removal and its loop's stop clear the raise and restart the window, and the quiet expiry below withdraws a raise whose failures stopped. |
 | Unsaved auth sequence | `internal/component/bfd/auth/persist.go` -- `SeqPersister.flushIfChanged`, `Close`; `internal/component/bfd/engine/problems.go` -- `closeAuth`, `reportSeqUnsaved` | A Meticulous session that persists its TX sequence (RFC 5880 §6.7.3) writes it to the state store from the persister's writer goroutine. The first failed write of each run of failed writes is logged at Warn under `doctor-bfd-auth-seq-unsaved` (peer, VRF, mode, the store's error, the effect on a restart, fix `ze doctor`) and raised as an error event; the failure stays latched until a write lands. `Close` answers the latched failure, and `closeAuth`, the one close path of `Loop.Stop`, `removeEntryLocked` and `replaceAuth`, logs and raises it the same way. |
 | Report bus | `internal/component/bfd/engine/engine.go` -- `IssueReporter`, `SetIssueReporter`; `internal/component/plugin/issuequeue/queue.go` -- `Queue` | The engine raises and clears through the loop's `IssueReporter`, never `internal/core/report`, because the plugin may run forked and a forked process's bus is a copy the daemon never reads. `runBFDPlugin` starts one plugin report queue (`issuequeue.Start`) over the SDK plugin (`RaiseIssue`, `ClearIssue`) and `loopFor` installs it on every loop, so the plugin in the daemon and the forked plugin report alike; the queue's method set is `IssueReporter`'s, so no adapter sits between them. The express loop never waits for the daemon: each report enters a queue of 256 that one worker drains, a full or stopped queue refuses the report, and the Warn line carries `report=queued` or the `report-error`. A report the daemon refuses is logged at Warn under its code by the engine's callback. The queue stops after every loop, sending what was queued within one three-second deadline (`docs/architecture/doctor-and-health-checks.md`, "Recent events"). |
 | Failed loop start | `internal/component/bfd/engine/engine.go` -- `Loop.Start`; `internal/component/bfd/bfd.go` -- `loopFor` | When the echo transport fails to bind, `Loop.Start` stops the control transport it started and returns both failures joined, so `loopFor`'s caller sees a control socket that failed to close. `loopFor` stops nothing itself: a failed Start leaves no socket open. |
 | Egress link | `internal/component/bfd/transport/udp.go` -- `Send`, `pinsToLink`, `egressLinkOf` | RFC 5881 §6 one-hop path. A single-hop socket bound to no device (the loop's default-VRF sessions name several interfaces, or one names none) sends each packet with an `IP_PKTINFO` / `IPV6_PKTINFO` control message carrying the session interface's ifindex (`pktinfoPin`, `udp_linux.go`), so a more specific route to the peer over another link is not taken. A device-bound socket, a multi-hop socket, a zoned link-local destination and a session naming no interface carry no ifindex. An interface that does not resolve fails the send rather than routing it. Off Linux no control message is built. |
-| Source address | `internal/component/bfd/engine/loop.go` -- `sendLocked`; `internal/component/bfd/transport/udp.go` -- `Send`, `sendControl` | RFC 5883 §4.1: two sessions to one peer are told apart by a local address, so a Control packet whose session key carries one (a pinned `local` leaf, or the address a single-hop request derived from its link) leaves with it as its source. `sendLocked` copies the key's local address into `Outbound.Local`, and `Send` puts it in the same `IP_PKTINFO` / `IPV6_PKTINFO` control message as the ifindex (`ipi_spec_dst` for IPv4, `ipi6_addr` for IPv6), on the single-hop and the multi-hop socket alike. The kernel refuses the send when the address is not one of the host's own, and an address of the other family than the socket fails with `errUDPSourceFamily`; either reaches `warnSendFailedLocked`. A session whose key carries no local address, and every Echo packet, sends with no source, so the kernel chooses it as it routes. The messages are cached per (ifindex, source) pair, at most `sendPinsMax` (1024) entries. Off Linux no control message is built, so a pinned session leaves from the kernel's choice and the transport logs that once (`warnSourceUnpinned`). |
+| Source address | `internal/component/bfd/engine/loop.go` -- `sendLocked`; `internal/component/bfd/transport/udp.go` -- `Send`, `sendControl` | RFC 5883 §4.1: two sessions to one peer are told apart by a local address, so a Control packet leaves with its session's local address as its source. `transmitLocked` (`internal/component/bfd/engine/local_address.go`) tries the session's choices in order, as "One session per neighbor" above lists them, through `Outbound.Local`. On a single-hop socket `Send` first checks it against the subnets of the session's interface (`egressLink.sources`, RFC 5881 §6): an address in no subnet that also holds the peer fails with `errUDPSourceOffSubnet`, with the exemptions of the destination check and one more: on a loopback interface, which is no multiaccess network and often holds a /32 or /128 per address, any subnet of the interface will do. `Send` then puts it in the same `IP_PKTINFO` / `IPV6_PKTINFO` control message as the ifindex (`ipi_spec_dst` for IPv4, `ipi6_addr` for IPv6), on the single-hop and the multi-hop socket alike. The kernel refuses the send when the address is not one of the host's own, and an address of the other family than the socket fails with `errUDPSourceFamily`; either reaches `warnSendFailedLocked`. A session with neither, and every Echo packet, sends with no source, so the kernel chooses it as it routes. The messages are cached per (ifindex, source) pair, at most `sendPinsMax` (1024) entries. Off Linux no control message is built, so a pinned session leaves from the kernel's choice and the transport logs that once (`warnSourceUnpinned`). |
 
 Both pinned configuration and runtime clients bind a supplied single-hop
 interface through `iface.ResolveDevice` before canonicalizing the session key.
@@ -627,7 +690,7 @@ platforms without a default interface backend.
 ## Stage 4 complete (operator UX)
 
 Stage 4 adds the operator-facing surface on top of the engine Snapshot:
-two `show bfd` commands (`show bfd` and `show bfd profile`) and five `ze_bfd_*` Prometheus metrics.
+two `show bfd` commands (`show bfd` and `show bfd profile`) and the `ze_bfd_*` Prometheus metrics.
 <!-- source: internal/component/bfd/engine/snapshot.go — Loop.Snapshot, Loop.SessionDetail -->
 <!-- source: internal/component/bfd/cmd/bfd.go — handleShowBFD, handleShowProfile -->
 <!-- source: internal/component/bfd/metrics.go — bfdMetrics, metricsHook, refreshSessionsGauge -->

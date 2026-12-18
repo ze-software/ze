@@ -2673,7 +2673,7 @@ into the container's own network namespace before ze starts. Docker mounts
 `/proc/sys` read-only, so a value ze would otherwise write itself is refused
 there. `ospf-sr-anycast-nexthop-frr`, `ospf-sr-frr`, `ospf-ti-lfa-frr` and
 `ospfv3-sr-labels-freertr` use it for `net.mpls.platform_labels`, which fib-kernel needs non-zero before it can
-install a label route. Only `net.*`
+install a label route. `ospf-sr-frr` also sets `rp_filter` to 0 with it. Only `net.*`
 keys are accepted; any other key, a token without `=` or an empty value refuses
 the scenario before a container starts.
 <!-- source: internal/le/interoplab/bgp/prepare_ze_sysctls.go -- zeSysctlArguments -->
@@ -2687,6 +2687,17 @@ gate and FRR's received withdrawal, not a physically multihop path.
 IPv6-hop proof through a transit namespace. Ze's link scope reads the interface
 table, not the configured BGP TTL.
 <!-- source: internal/le/interoplab/bgp/check_linklocal_multihop.go -- checkLinkLocalOnlyMultihopWithdraw -->
+
+`bgp-linklocal-only-multihop-receive-frr` exercises the receive half. The raw
+injector is the multihop sender: its session address is on its loopback
+(10.255.0.9), added before it listens, which needs `NET_ADMIN` for that container
+alone, and the checker gives Ze a host route through the injector's lab address.
+The injector replaces a Global next hop with `fe80::9` alone. Ze must drop the route
+from its RIB and report it in `show doctor`, and FRR must lose the prefix. FRR's
+session runs over IPv6 with `next-hop:self`, so no egress gate withholds the route
+and FRR would keep it without the receive check. No router stands between Ze and the
+injector: the scenario proves the verdict on the kernel's route, not a multihop path.
+<!-- source: internal/le/interoplab/bgp/check_linklocal_multihop_receive.go -- checkLinkLocalOnlyMultihopReceive, prepareLinkLocalMultihopReceive -->
 
 A scenario whose `ze.conf` runs the BMP sender (`bgp bmp sender`) and carries
 no `pmbmpd.conf` starts `le test interop-bgp bmp-collector`. The lab reads that
@@ -4743,11 +4754,20 @@ asked for it. Every label is read where the receiver programs it:
 | `16100 as to 30100`, out of `eth0` | Ze's kernel label table | Ze read freeRouter's Prefix-SID (index 100) and its SRGB (base 30000) |
 | `30200`, remote label `16200` | freeRouter's `show mpls forwarding` | freeRouter read Ze's Prefix-SID (index 200) and its SRGB (base 16000) |
 | `15000` popped toward `fe80::14`, out of `eth0` | Ze's kernel label table | Ze's own Adjacency-SID reaches the kernel with its interface |
+| `16200 dev lo` | Ze's kernel label table | Ze pops the label it asked freeRouter to keep (`no-php`) |
+| An echo request with label 16200, and Ze's reply | Ze's capture on `eth0` | freeRouter sends that label and Ze delivers the packet |
 
-A router installs only its own Adjacency-SID, so the last row needs the Full
+A router installs only its own Adjacency-SID, so that row needs the Full
 adjacency and nothing from the peer's Segment Routing. The scenario does not
-prove that freeRouter reads an Adjacency-SID, because it has no reader for one,
-and it sends no labelled traffic.
+prove that freeRouter reads an Adjacency-SID, because it has no reader for one.
+
+The last row is caused by a freeRouter `ping` from its loopback. The reply is read as
+it leaves Ze, so the scenario does not judge whether freeRouter pops its own label.
+The capture keeps unlabelled ICMPv6 too, and an echo request without the label fails
+the check. Before Ze starts, its container gets the prefix on `lo`, the capture, and
+`net.mpls.conf.eth0.input=1`, without which the kernel drops every labelled packet.
+That device does not exist when Docker applies `--sysctl`, so Ze's container writes the
+value itself, under the `ze-lab-net-sysctl` AppArmor profile.
 
 freeRouter writes and reads the OSPFv3 Prefix-SID, and writes the OSPFv3
 Adj-SID, as sub-TLV type 2, the OSPFv2 number. RFC 8666 Sections 6 and 7.1
@@ -4766,6 +4786,7 @@ which holds a link-local address alone: it would otherwise advertise `fe80::/64`
 
 <!-- source: internal/le/interoplab/bgp/prepare_freertr.go -- freeRtrPeers, freeRtrImages, freeRtrShow -->
 <!-- source: internal/le/interoplab/bgp/check_ospfv3_sr_freertr.go -- ospfv3SRReadings, checkOSPFv3SRLabels -->
+<!-- source: internal/le/interoplab/bgp/prepare_sr_own_sid.go -- prepareZeOwnSID, srOwnSIDEchoVerdict -->
 <!-- source: test/interop-rsvpte/freertr/ze-ospfv3-sr-sid-types.patch -- rtrOspfSr putPref, getPref, putAdj -->
 
 ### The topology suite
@@ -5479,6 +5500,15 @@ reach Ze.
 <!-- source: internal/le/interoplab/bgp/check_extras.go -- scenarioExtras -->
 <!-- source: test/interop/scenarios/ospf-sr-frr/frr.conf -- interface lo, segment-routing prefix -->
 
+The scenario also sends labelled traffic to Ze. Ze's `no-php` Prefix-SID for its loopback
+10.255.255.2/32 has index 201, so FRR keeps label 16201: `sr_prefix_out_label` answers
+Ze's SRGB plus the index when the NP-Flag is set and the E-Flag is clear. The checker
+reads `16201 dev lo` in Ze's kernel and `label 16201` on FRR's route, pings the loopback
+from FRR, and reads the labelled echo request in Ze's capture. The preparation is the one
+`ospfv3-sr-labels-freertr` uses. `ze-sysctls` turns reverse-path filtering off, because
+the popped packet re-enters through `lo` and a strict filter refuses its source there.
+<!-- source: internal/le/interoplab/bgp/prepare_sr_own_sid.go -- prepareOSPFSR -->
+
 `ospfv3-sr-labels-freertr` runs the same exchange for OSPFv3 (RFC 8666) against
 freeRouter; "OSPFv3 Segment Routing against freeRouter" describes it.
 
@@ -5744,6 +5774,8 @@ is not packet-forwarding evidence.
 | 81 | bgp-enforce-first-as-frr | Ze (bgp-rib, route server client), FRR 10.7.1 (transparent route server), BIRD 3.4.0 (originating client) | The leftmost-AS check at its default (RFC 4271 Section 6.3, RFC 7606 Section 7.2). BIRD (AS 65003) sends `10.57.0.0/24` and `10.57.1.0/24` to FRR (AS 65002), which marks both clients `route-server-client` and so adds no AS of its own. FRR's outbound route-map writes 65002 in front of the control `10.57.1.0/24` only. Ze (AS 65001) declares no `role` and leaves `session enforce-first-as` unwritten. FRR must report `remoteRole` `undefined` for Ze (a Role rs-client would turn the check off), hold both prefixes and list both in its advertised routes to Ze. Ze must log `AS_PATH first AS does not match the neighbor AS`, hold the control with AS_PATH `[65002,65003]` in `show rib bgp \| received`, not hold `10.57.0.0/24` there, and keep the session. Verified 2026-12-11 in the Ze-kernel QEMU docker-lab (arm64): green with ze image sha256:aa90610754970a11; red at assertion 7 (no verdict log) with the check made never to run (`firstASPeer` returning false), ze image sha256:a4bdef284b1437c9. |
 | 82 | bgp-enforce-first-as-disabled-frr | Ze (bgp-rib, route server client), FRR 10.7.1 (transparent route server), BIRD 3.4.0 (originating client) | RFC 7947 Section 2.2.2.2: the check disabled per peer. The topology of `bgp-enforce-first-as-frr`, with `session { enforce-first-as false; }` on Ze's session to FRR. After the same FRR assertions, Ze must hold `10.57.0.0/24` with AS_PATH exactly `[65003]` and the control with `[65002,65003]` in `show rib bgp \| received`, and keep the session. The exact path is what rules out a route server that prepended its own AS. Verified 2026-12-11 in the Ze-kernel QEMU docker-lab (arm64): green with ze image sha256:204c124c56147cb4; red at assertion 7 (10.57.0.0/24 withdrawn) with the enforce-first-as guard disabled, ze image sha256:53c84aee25b1901e. |
 | 83 | bgp-enhanced-refresh-received-count-frr | Ze (bgp-rib), FRR 10.7.1 | A peer's `routes-received` across an RFC 7313 enhanced route refresh FRR answers, on an ipv4/unicast family configured `prefix { maximum 10; count installed; teardown true; }` (`spec-cli-command-rationalization-show-bgp-peer` AC-7, AC-9). FRR, with `bgp route-map delay-timer 0`, originates 10.74.0.0/24 to 10.74.9.0/24 through an outbound route-map that permits them. Assertion 1: Ze's row in `show bgp peer` holds `routes-received` 10, equal to `totalPrefixCounter` of FRR's `show bgp ipv4 unicast neighbors <ze> advertised-routes json`, on the first and only Established session. Assertion 2: the route-map gains `deny 10` for 10.74.7.0/24 to 10.74.9.0/24, which at delay 0 re-announces nothing (`bgp_route_map_mark_update`, `updgrp_policy_update_walkcb`). Assertion 3: `request bgp reset peer-group soft in refresh-peers ipv4 unicast` answers one `route-refresh-request` row, `requested`. Assertion 4: the capture holds FRR's EoRR. Assertion 5: `routes-received` 7, equal to FRR's advertised count. Assertion 6: FRR originates 10.74.10.0/24 to 10.74.12.0/24 and `routes-received` reaches 10, the family's maximum, equal to FRR's count. Assertion 7: FRR still holds the session Established. Assertion 8 judges the joined capture of Ze's eth0: one TCP connection, never closed, no NOTIFICATION either way (so no maximum-prefix Cease), both OPENs negotiating Enhanced Route Refresh, Ze's one normal request, and in FRR's stream the 10 routes and no withdrawal before its BoRR, then exactly the 3 denied routes withdrawn and the 7 others announced, then the EoRR, then exactly the 3 added routes. FRR answers so because it sends a BoRR on a request from a neighbor that sent the Enhanced Route Refresh capability (`bgp_route_refresh_receive`), queues an explicit withdrawal for each advertised route the policy now denies (`subgroup_announce_table`, `subgroup_process_announce_selected`, `bgp_adj_out_unset_subgroup`), and sends the EoRR once nothing is left (`bgp_generate_updgrp_packets`), read at frr-10.7.1. FRR leaves nothing to the EoRR purge, so the scenario proves the move of each re-sent route out of the stale set the BoRR filled, not the purge itself (`test/plugin/enhanced-refresh-eorr-purges-received-count.ci` proves that). Verified 2026-12-15: GREEN in 5m14s (`1 passed, 0 failed`, ze image `sha256:d192ac19681a8a1e95fcde97e861c34263852dd3854fe01c286a125bb82065b`); Red Walk 1 (AC-9, omitting `w.stale.short.remove(sk)` in `prefixSetWalk.visitShort`, ze image `sha256:a598b24f4e6aa3b89b7c0f2e31905de914a628523b9a930e81fcf2438571f0d4`) RED at assertion 5 (`Ze's row for 172.30.0.3 omits routes-received`) and assertion 8 (`unexpected NOTIFICATION within refresh session`); Red Walk 2 (AC-7, suppressing `sessionPrefixes.publishRoutes`, ze image `sha256:f4b42a0818680b37061eccdd1be54fd61a5b018557d13d6a678cc80facf65c85`) RED at assertion 1 (`routes-received 0, FRR advertised 10`). |
+| 84 | bfd-shared-two-addresses-frr | Ze, FRR bfdd 10.7.1 | RFC 5882 Section 4.4: a session pinned to Ze's second address and a BGP peer that names no local address share one BFD session, while FRR runs one session to each address. After the first start and after each of five restarts, Ze's session settles Up from the pinned address, exactly one FRR session is Up, and neither side makes a transition during ten readings. The transitions before each start settles are counted in `proof.json` and not judged |
+<!-- source: internal/le/interoplab/bgp/register_bfd_shared_addresses.go -- init -->
 <!-- source: internal/le/interoplab/bgp/register_enhanced_refresh_count.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_enhanced_refresh_count.go -- checkEnhancedRefreshCountFRR, runEnhancedRefreshCountStages, waitEnhancedRefreshCounts, waitEnhancedRefreshEoRR, judgeEnhancedRefreshCountCapture -->
 <!-- source: internal/le/interoplab/bgp/check_enhanced_refresh_count_predicate.go -- decodeEnhancedRefreshZeRow, decodeFRRAdvertisedCount, enhancedRefreshRequested -->

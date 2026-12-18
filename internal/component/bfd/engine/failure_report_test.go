@@ -20,13 +20,21 @@ import (
 
 // failureHook is a MetricsHook that counts the two failure events this file
 // proves: authentication failures and refused sends, the latter by packet kind.
+// It also counts the first packets ignored, which local_address_test.go proves.
 type failureHook struct {
 	mu           sync.Mutex
 	authFailures int
 	sendFailures map[string]int
+	firstIgnored int
 }
 
 func newFailureHook() *failureHook { return &failureHook{sendFailures: map[string]int{}} }
+
+func (h *failureHook) OnFirstPacketIgnored(string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.firstIgnored++
+}
 
 func (*failureHook) OnStateChange(_, _ packet.State, _ packet.Diag, _, _ string) {}
 func (*failureHook) OnTxPacket(string)                                           {}

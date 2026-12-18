@@ -8,6 +8,7 @@
 package engine
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
@@ -161,6 +162,17 @@ func (l *Loop) handleInbound(in transport.Inbound) {
 		return
 	}
 
+	if c.YourDiscriminator == 0 {
+		if entry.fromAnotherRemoteSession(in.Local, c.MyDiscriminator) {
+			engineLog().Debug("bfd dropped a first packet of another session of the peer, this one is Up with a different one",
+				"peer", in.From, "local", in.Local, "remote-discriminator", c.MyDiscriminator)
+			if hook := l.metricsHook.Load(); hook != nil {
+				(*hook).OnFirstPacketIgnored(in.Mode.String())
+			}
+			return
+		}
+	}
+
 	entry.rxPackets++
 	if hook := l.metricsHook.Load(); hook != nil {
 		(*hook).OnRxPacket(in.Mode.String())
@@ -182,6 +194,7 @@ func (l *Loop) handleInbound(in transport.Inbound) {
 	if err := entry.machine.Receive(c); err != nil {
 		return
 	}
+	entry.remoteSendsTo = in.Local
 
 	// RFC 5880 Section 6.8.6: respond to a Poll with a Final immediately.
 	if c.Poll {
@@ -231,13 +244,27 @@ func (l *Loop) tick() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	for key, entry := range l.sessions {
+	// Rebuilding the first-packet index costs as much as the loop has sessions,
+	// so a tick that removes many of them rebuilds it once, at the end. It is
+	// deferred because a panic later in the pass is contained (serve), and the
+	// index would go on naming the sessions already removed.
+	retired := false
+	defer func() {
+		if retired {
+			l.reindexLocked()
+		}
+	}()
+
+	// Newest first, so retireReleasedLocked can remove the entry being served
+	// without moving one still to come.
+	for _, entry := range slices.Backward(l.entries) {
 		l.serving = entry
 		if entry.released {
 			// A released session waits out its Detection Time
 			// (ReleaseSession, RFC 5880 Section 6.8.1) and, in AdminDown,
 			// keeps transmitting below until its peer has been told.
-			if l.retireReleasedLocked(key, entry, now) {
+			if l.retireReleasedLocked(entry, now) {
+				retired = true
 				continue
 			}
 		}
@@ -278,10 +305,8 @@ func (l *Loop) tick() {
 // The VRF and Interface fields come from the session key so the transport
 // layer can bind to the correct interface (SO_BINDTODEVICE on Linux) and
 // tag inbound replies with the matching tuple. A peer's reply then matches
-// the byKey index on (peer, vrf, mode, interface) exactly. Local is the key's
-// local address, which the transport sets as the packet's source: a session
-// keyed apart from a sibling by its local address is told apart by the peer
-// only if its packets carry that address (RFC 5883 Section 4.1).
+// the byKey index on (peer, vrf, mode, interface) exactly. transmitLocked
+// chooses the local address the packet leaves from.
 func (l *Loop) sendLocked(entry *sessionEntry, c packet.Control) {
 	pb := packet.Acquire()
 	defer packet.Release(pb)
@@ -299,17 +324,15 @@ func (l *Loop) sendLocked(entry *sessionEntry, c packet.Control) {
 	}
 
 	key := entry.machine.Key()
-	// RFC 5883 Section 4.1; RFC 5881 Section 6.
 	out := transport.Outbound{
 		To:        entry.machine.PeerAddr(),
-		Local:     key.Local,
 		VRF:       key.VRF,
 		Interface: key.Interface,
 		Mode:      key.Mode,
 		Bytes:     buf[:n],
 	}
 	l.captureTx(out.Bytes)
-	if err := l.transport.Send(out); err != nil {
+	if err := l.transmitLocked(entry, out); err != nil {
 		l.warnSendFailedLocked(entry, sendKindControl, err)
 		return
 	}
@@ -332,17 +355,38 @@ const sendWarnInterval = time.Minute
 // before tick withdraws it (expireQuietWarnings).
 const warningQuiet = 2 * sendWarnInterval
 
-// handle is the engine's implementation of api.SessionHandle. key names the
-// session; client is the hold EnsureSession gave this caller, which
-// ReleaseSession removes. A handle built without a client (the tests' direct
-// Shutdown and Enable calls) holds nothing, and releasing it releases nothing.
+// handle is the engine's implementation of api.SessionHandle. key is the key
+// the session was created with and entry the session; client is the hold
+// EnsureSession gave this caller, which ReleaseSession removes. A handle built
+// without an entry and a client (the tests' direct Shutdown and Enable calls)
+// finds the session by key and holds nothing: releasing it releases nothing.
 type handle struct {
 	loop   *Loop
 	key    api.Key
+	entry  *sessionEntry
 	client *sessionClient
 }
 
-// Key returns the session identity.
+// sessionLocked answers the session h names, nil once the loop has removed it.
+// The caller MUST hold the loop's mu.
+func (h *handle) sessionLocked() *sessionEntry {
+	entry := h.entry
+	if entry == nil {
+		entry = h.loop.sessions[h.key]
+	}
+	// refuse-by-default: guards ReleaseSession -- nil is the removed session every caller checks for.
+	if entry == nil {
+		return nil
+	}
+	if h.loop.byDiscr[entry.machine.LocalDiscriminator()] != entry {
+		return nil
+	}
+	return entry
+}
+
+// Key returns the key the session was created with. Clients that joined since
+// can have named another local address, so it says which session this is, and
+// not where its packets leave from (sessionEntry.localInUse).
 func (h *handle) Key() api.Key { return h.key }
 
 // Subscribe registers a buffered channel for state-change notifications, and
@@ -370,7 +414,7 @@ func (h *handle) Key() api.Key { return h.key }
 // that treats that snapshot as a failure tears down an adjacency it just opened
 // (api.StateChange.Initial).
 func (h *handle) Subscribe() <-chan api.StateChange {
-	return h.loop.subscribe(h.key)
+	return h.loop.subscribe(h)
 }
 
 // Unsubscribe removes ch from the subscriber list so the express loop
@@ -383,10 +427,10 @@ func (h *handle) Subscribe() <-chan api.StateChange {
 func (h *handle) Unsubscribe(ch <-chan api.StateChange) {
 	h.loop.subsMu.Lock()
 	defer h.loop.subsMu.Unlock()
-	subs := h.loop.subscribers[h.key]
+	subs := h.loop.subscribers[h.entry]
 	for i, c := range subs {
 		if c == ch {
-			h.loop.subscribers[h.key] = append(subs[:i], subs[i+1:]...)
+			h.loop.subscribers[h.entry] = append(subs[:i], subs[i+1:]...)
 			return
 		}
 	}
@@ -398,8 +442,8 @@ func (h *handle) Unsubscribe(ch <-chan api.StateChange) {
 func (h *handle) Shutdown() error {
 	h.loop.mu.Lock()
 	defer h.loop.mu.Unlock()
-	entry, ok := h.loop.sessions[h.key]
-	if !ok {
+	entry := h.sessionLocked()
+	if entry == nil {
 		return ErrUnknownSession
 	}
 	entry.machine.AdminDown(packet.DiagAdminDown)
@@ -411,8 +455,8 @@ func (h *handle) Shutdown() error {
 func (h *handle) Enable() error {
 	h.loop.mu.Lock()
 	defer h.loop.mu.Unlock()
-	entry, ok := h.loop.sessions[h.key]
-	if !ok {
+	entry := h.sessionLocked()
+	if entry == nil {
 		return ErrUnknownSession
 	}
 	entry.machine.AdminEnable()

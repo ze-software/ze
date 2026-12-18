@@ -306,6 +306,24 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 		req := requests[key]
 		req.PersistDir = cfg.persistDir
 		handle, ok := r.pinned[key]
+		if ok {
+			// A key already held takes the request its profile resolves to
+			// now, so a profile edit reaches the live session in place.
+			updateErr := loop.UpdateSession(handle, req)
+			switch {
+			case errors.Is(updateErr, engine.ErrSessionMoves):
+				// The `local` leaf now pins the address the key held as a
+				// derived one, or stops pinning it, and the session other
+				// clients share is not this entry's any more.
+				if err := loop.ReleaseSession(handle); err != nil {
+					return fmt.Errorf("bfd: release session %s: %w", key.Peer, err)
+				}
+				delete(r.pinned, key)
+				ok = false
+			case updateErr != nil:
+				return fmt.Errorf("bfd: update session %s: %w", key.Peer, updateErr)
+			}
+		}
 		if !ok {
 			h, ensureErr := loop.EnsureSession(req)
 			if ensureErr != nil {
@@ -314,10 +332,6 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 			handle = h
 			r.pinned[key] = handle
 			logger().Info("bfd pinned session created", "peer", key.Peer.String(), "mode", key.Mode.String(), "vrf", key.VRF)
-		} else if updateErr := loop.UpdateSession(handle, req); updateErr != nil {
-			// A key already held takes the request its profile resolves to
-			// now, so a profile edit reaches the live session in place.
-			return fmt.Errorf("bfd: update session %s: %w", key.Peer, updateErr)
 		}
 		if s.shutdown {
 			if err := handle.Shutdown(); err != nil {

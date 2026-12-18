@@ -58,7 +58,9 @@ type Topology struct {
 //     when the request has no local address, the one link whose connected
 //     prefix contains the peer.
 //   - The local address is that link's address inside the prefix that contains
-//     the peer.
+//     the peer. It is recorded as derived (LocalDerived), because the link can
+//     hold another address that a second client pins: the engine then joins
+//     the two rather than reading the choice made here as a pin (NamedKey).
 //
 // The derivation is refused when it is ambiguous: no link matches, or more
 // than one does. An IPv6 link-local peer is the standing example, because
@@ -87,8 +89,30 @@ func (r SessionRequest) Canonical(t Topology) SessionRequest {
 		return r
 	}
 	r.Interface = name
+	if !r.Local.IsValid() {
+		r.LocalDerived = true
+	}
 	r.Local = local
 	return r
+}
+
+// NamedKey is Key with a derived local address (LocalDerived) left unset: what
+// the client and its link say of the session, without Canonical's choice of
+// source address. The engine keys its sessions by it and decides by it whether
+// two requests can be told apart; the address Key adds only says where to send
+// from.
+//
+// RFC 5881 Section 3: "In this application, there will be only a single BFD
+// session between two systems over a given interface (logical or physical) for
+// a particular protocol." A link can hold several addresses, so a client that
+// pinned one of them and a client for which Canonical chose another name one
+// remote system, and RFC 5882 Section 4.4 gives them one session.
+func (r SessionRequest) NamedKey() Key {
+	key := r.Key()
+	if r.LocalDerived {
+		key.Local = netip.Addr{}
+	}
+	return key
 }
 
 // canonicalMultiHop is the reduction for a session that is not on a link.
