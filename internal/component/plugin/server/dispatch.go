@@ -115,6 +115,7 @@ func (s *Server) dispatchPluginRPCContext(ctx context.Context, proc *process.Pro
 			return taskguard.Context{Unit: "request from plugin " + proc.Name(), MessageType: req.Method}
 		},
 		func(p *taskguard.Panic) {
+			releaseRequestResource(ctx)
 			if err := conn.SendError(s.replyContext(), req.ID, engineOpPanicMessage(req.Method, p)); err != nil {
 				s.noteReplyDeliveryFailure(proc, req.Method, replyKindError, err)
 			}

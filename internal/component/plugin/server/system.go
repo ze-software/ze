@@ -295,7 +295,7 @@ func quitInitiated(action func()) *plugin.Response {
 
 // handleDaemonStatus returns daemon status.
 func handleDaemonStatus(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := RequireReactor(ctx)
+	_, errResp, err := requireDaemon(ctx)
 	if err != nil {
 		return errResp, err
 	}
@@ -315,7 +315,7 @@ func handleDaemonStatus(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 // is available. Falls back to direct Reactor.Reload() when no coordinator is configured
 // (e.g., no Server, or no config loader set).
 func handleDaemonReload(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := RequireReactor(ctx)
+	_, errResp, err := requireDaemon(ctx)
 	if err != nil {
 		return errResp, err
 	}

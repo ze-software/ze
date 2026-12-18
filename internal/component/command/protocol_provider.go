@@ -7,6 +7,7 @@ package command
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -56,11 +57,30 @@ type ProviderKey struct {
 	Kind string
 }
 
-// providerEntry is one registered provider and its owner: "" for a compiled-in
-// one, the plugin's name for one a plugin declared.
+// providerEntry is one registered provider and who holds it: compiledInOwner for
+// a compiled-in one, or one plugin of each server that declared it
+// (DeclarationScope).
 type providerEntry struct {
 	provider ProtocolProvider
-	owner    string
+	owners   []string
+}
+
+// heldForOtherServers reports whether only plugins of other servers in this
+// process hold the entry and provider is equal to it, so owner's server may
+// hold it beside them.
+func (e providerEntry) heldForOtherServers(owner string, provider ProtocolProvider) bool {
+	if owner == compiledInOwner {
+		return false
+	}
+	for _, holder := range e.owners {
+		if holder == compiledInOwner {
+			return false
+		}
+		if sameDeclarationScope(holder, owner) {
+			return false
+		}
+	}
+	return reflect.DeepEqual(e.provider, provider)
 }
 
 // protocolProviders holds the commands their owners opened to providers and
@@ -150,18 +170,20 @@ func RegisterProtocolProvider(provider ProtocolProvider) {
 	provider = normalizedProvider(provider)
 	protocolProviders.mu.Lock()
 	defer protocolProviders.mu.Unlock()
-	if err := providerClash(provider, false, nil); err != nil {
+	if err := providerClash(compiledInOwner, provider, false, nil); err != nil {
 		panic("BUG: command.RegisterProtocolProvider: " + err.Error())
 	}
-	storeProvider("", provider)
+	storeProvider(compiledInOwner, provider)
 }
 
 // RegisterPluginProtocolProviders registers the providers a plugin outside
-// this repository declares, under the owner's name. It refuses what
-// RegisterProtocolProvider refuses, and a provider on a command not open to
-// providers, with an operator error rather than a panic: the declaration
-// arrived over a socket. Nothing is recorded when any one provider is
-// refused, and the first owner of a (command, protocol) keeps it.
+// this repository declares, under the owner DeclarationScope.Owner answers for
+// it. It refuses what RegisterProtocolProvider refuses, and a provider on a
+// command not open to providers, with an operator error rather than a panic:
+// the declaration arrived over a socket. Nothing is recorded when any one
+// provider is refused, and the first owner of a (command, protocol) keeps it.
+// The equal provider a plugin of another server in this process registered is
+// held beside it.
 //
 // The caller MUST serialize two owners' registrations, as plugin startup does
 // (startupRegistrationMu), and MUST call UnregisterPluginProtocolProviders when
@@ -183,7 +205,7 @@ func RegisterPluginProtocolProviders(owner string, providers []ProtocolProvider)
 	defer protocolProviders.mu.Unlock()
 	batch := make(map[string]bool, len(normalized))
 	for i := range normalized {
-		if err := providerClash(normalized[i], true, batch); err != nil {
+		if err := providerClash(owner, normalized[i], true, batch); err != nil {
 			return err
 		}
 		batch[providerSlot(normalized[i].Command, normalized[i].Protocol)] = true
@@ -211,9 +233,13 @@ func UnregisterPluginProtocolProviders(owner string) {
 	defer protocolProviders.mu.Unlock()
 	for command, byProtocol := range protocolProviders.byCommand {
 		for protocol := range byProtocol {
-			if byProtocol[protocol].owner == owner {
+			entry := byProtocol[protocol]
+			entry.owners = slices.DeleteFunc(entry.owners, func(holder string) bool { return holder == owner })
+			if len(entry.owners) == 0 {
 				delete(byProtocol, protocol)
+				continue
 			}
+			byProtocol[protocol] = entry
 		}
 		if len(byProtocol) == 0 {
 			delete(protocolProviders.byCommand, command)
@@ -428,10 +454,12 @@ func providerRefusal(provider ProtocolProvider, fault, why, fix string) error {
 // view named like a child command, a view of the command or a pipe alias it
 // would shadow; a key the command's own `| limit` declares. The caller MUST
 // hold protocolProviders.mu.
-func providerClash(provider ProtocolProvider, requireOpen bool, batch map[string]bool) error {
+func providerClash(owner string, provider ProtocolProvider, requireOpen bool, batch map[string]bool) error {
 	command, protocol := provider.Command, provider.Protocol
-	if _, held := protocolProviders.byCommand[command][protocol]; held {
-		return providerDuplicate(provider)
+	if entry, held := protocolProviders.byCommand[command][protocol]; held {
+		if !entry.heldForOtherServers(owner, provider) {
+			return providerDuplicate(provider)
+		}
 	}
 	if batch[providerSlot(command, protocol)] {
 		return providerDuplicate(provider)
@@ -565,7 +593,10 @@ func storeProvider(owner string, provider ProtocolProvider) {
 		byProtocol = make(map[string]providerEntry)
 		protocolProviders.byCommand[provider.Command] = byProtocol
 	}
-	byProtocol[provider.Protocol] = providerEntry{provider: provider, owner: owner}
+	entry := byProtocol[provider.Protocol]
+	entry.provider = provider
+	entry.owners = append(entry.owners, owner)
+	byProtocol[provider.Protocol] = entry
 }
 
 // normalizedProvider answers an owned copy of a validated provider with both

@@ -65,7 +65,7 @@ var (
 // (ai/rules/principles.md).
 func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToCreateOn)
 	if err != nil {
 		return errResp, err
 	}

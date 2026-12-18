@@ -1299,7 +1299,7 @@ const (
 // it on white space answers those words again; no word of any encoding's
 // grammar holds a space.
 func handleUpdate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return errResp, err
 	}

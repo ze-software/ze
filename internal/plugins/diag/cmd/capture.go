@@ -42,8 +42,9 @@ func handleShowCapture(ctx *pluginserver.CommandContext, validated command.Valid
 	captureL2TPInto(result, protocol, limit, tunnelIDFilter, peerFilter)
 
 	if protocol == "" || protocol == capBGP {
-		if ctx != nil && ctx.Reactor() != nil {
-			if cp, ok := ctx.Reactor().(plugin.BGPCaptureProvider); ok {
+		reactor, _, noBGP := pluginserver.RequireBGP(ctx, noBGPToCapture)
+		if noBGP == nil {
+			if cp, ok := reactor.(plugin.BGPCaptureProvider); ok {
 				entries := cp.BGPCaptureSnapshot(limit, peerFilter)
 				if entries != nil {
 					result["bgp"] = entries
@@ -53,7 +54,7 @@ func handleShowCapture(ctx *pluginserver.CommandContext, validated command.Valid
 				}
 			}
 		} else if protocol == capBGP {
-			result["bgp"] = "reactor not available"
+			result["bgp"] = noBGP.Error()
 		}
 	}
 

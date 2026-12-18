@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net"
 	"strings"
 	"sync"
@@ -400,7 +401,9 @@ func TestReloadSectionFailureStopsItsAutoLoadedPlugin(t *testing.T) {
 
 	err := s.ReloadConfig(context.Background(), map[string]any{
 		"sectionautoroot": map[string]any{"enabled": "true"},
-		"sectionbadroot":  map[string]any{"unencodable": make(chan int)},
+		// A tree reader formats this number as text, so the reload reaches the
+		// section build, and JSON has no form for an infinity.
+		"sectionbadroot": map[string]any{"unencodable": math.Inf(1)},
 	})
 
 	require.ErrorContains(t, err, "marshal sectionbadroot config")

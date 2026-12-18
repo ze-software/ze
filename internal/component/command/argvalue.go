@@ -4,11 +4,12 @@
 // Related: ../../core/suggest/valuelist.go -- the value list a config refusal writes too
 //
 // argvalue.go holds the refusal of a value its argument's YANG type refuses:
-// a word outside an enumeration or a union, a number outside its range, a
-// string outside its length or its pattern. It reads like the config value
-// refusal (internal/component/config/yang, refusal.go), because an operator
-// meets both: the argument named, the value quoted, the accepted values or
-// bounds as the reason, and the value that replaces it in the fix.
+// a word outside an enumeration or a union, a word where a number goes, a
+// number outside its range, a string outside its length or its pattern. It
+// reads like the config value refusal (internal/component/config/yang,
+// refusal.go), because an operator meets both: the argument named, the value
+// quoted, the accepted values or bounds as the reason, and the value that
+// replaces it in the fix.
 
 package command
 
@@ -253,15 +254,32 @@ func memberTypeName(def *ArgDef) string {
 	}
 }
 
-// rangeFault is the refusal of a number outside def's declared ranges.
+// rangeFault is the refusal of a number outside def's declared ranges, or too
+// large for its width.
 func rangeFault(arg string, def *ArgDef) *ValueArgumentError {
-	bounds := joinRanges(def.ranges)
+	return uintFault(arg, def, " is outside the accepted range")
+}
+
+// numberFault is the refusal of a word typed where def takes a number.
+func numberFault(arg string, def *ArgDef) *ValueArgumentError {
+	return uintFault(arg, def, " is not an unsigned integer")
+}
+
+// uintFault builds the refusal of a value of an ArgUint def, with marker as its
+// kind. The bounds are the declared ranges, or the whole width when the leaf
+// declares none.
+func uintFault(arg string, def *ArgDef, marker string) *ValueArgumentError {
+	ranges := def.ranges
+	if len(ranges) == 0 {
+		ranges = []UintRange{{Max: maxUint(def.uintBits)}}
+	}
+	bounds := joinRanges(ranges)
 	why := def.rangeMessage
 	if why == "" {
 		var tb textbuf.Buffer
 		why = tb.Str(def.name).Str(" accepts a value in ").Str(bounds).String()
 	}
-	return newValueFault(def, arg, " is outside the accepted range", why, "<"+bounds+">")
+	return newValueFault(def, arg, marker, why, "<"+bounds+">")
 }
 
 // lengthFault is the refusal of a string outside def's declared length, which

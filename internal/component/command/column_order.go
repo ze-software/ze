@@ -490,9 +490,11 @@ func (r *declarationRegistry[T]) declare(commands []string, value T) {
 //     compiled-in one is the exception: it restates what the plugin's own
 //     init() declared, so nothing is recorded and the owner's stop leaves the
 //     compiled-in declaration where it was.
-//   - A value equal to one ANOTHER owner outside this repository holds is
-//     refused like a different one. A path answers for one command, and one
-//     plugin serves it, so the second plugin restates nothing of its own.
+//   - A value equal to one another plugin of the SAME server holds is refused
+//     like a different one. A path answers for one command, and one plugin
+//     serves it, so the second plugin restates nothing of its own. A plugin of
+//     another server in this process serves the path for its own server, so
+//     its equal value is recorded beside the first (DeclarationScope).
 //
 // The floor rule is what makes this channel work at all: a caller's value
 // replaces the empty declaration an in-tree package wrote to stop a shorter
@@ -541,19 +543,20 @@ func (r *declarationRegistry[T]) record(owner, command string, segments []string
 			if !reflect.DeepEqual(held.value, value) {
 				return held, true
 			}
-			// An equal value restates the owner's own declaration, or the one the
-			// plugin's init() made. Neither is recorded a second time.
-			if held.owner == owner {
-				return held, false
-			}
+			// An equal value restates the one a compiled-in package made, the
+			// plugin's own init() included. It is not recorded a second time.
 			if held.owner == compiledInOwner {
 				return held, false
 			}
-			// Another plugin's equal value is not this plugin's to restate. A
-			// compiled-in package declaring what a plugin already holds is
-			// recorded beside it, so the plugin's stop leaves the package's.
+			// A compiled-in package declaring what a plugin already holds is
+			// recorded beside it, so the plugin's stop leaves the package's. A
+			// plugin restates its own value, and another plugin of its server
+			// is refused. When no plugin of its server holds the value, a
+			// plugin of another server does, and this one is recorded beside it.
 			if owner != compiledInOwner {
-				return held, true
+				if holder, found := r.scopeHolder(declared, owner); found {
+					return holder, holder.owner != owner
+				}
 			}
 		}
 	}
@@ -570,6 +573,54 @@ func (r *declarationRegistry[T]) record(owner, command string, segments []string
 	}
 	r.store(command, segments, declared)
 	return r.deciding(declared), false
+}
+
+// scopeHolder answers the plugin of owner's server that states a value among
+// one path's declarations, owner itself included, and false when none does. At
+// most one can: record refuses a second.
+func (r *declarationRegistry[T]) scopeHolder(declared []ownedDeclaration[T], owner string) (ownedDeclaration[T], bool) {
+	for _, d := range declared {
+		if d.owner == compiledInOwner {
+			continue
+		}
+		if r.isEmpty(d.value) {
+			continue
+		}
+		if sameDeclarationScope(d.owner, owner) {
+			return d, true
+		}
+	}
+	return ownedDeclaration[T]{}, false
+}
+
+// blocking answers the declaration that keeps owner from stating value on
+// command, and false when nothing does. It is record's judgment for a caller
+// that checks a whole batch before it writes any of it, with one difference: a
+// value owner itself holds blocks too, because a plugin states a path once for
+// each start, and its stop took the last one back.
+//
+// Safe for concurrent use.
+func (r *declarationRegistry[T]) blocking(owner, command string, value T) (ownedDeclaration[T], bool) {
+	command = normalizeCommand(command)
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	declared := r.declared[command]
+	if len(declared) == 0 {
+		return ownedDeclaration[T]{}, false
+	}
+	held := r.deciding(declared)
+	if r.isEmpty(held.value) {
+		return ownedDeclaration[T]{}, false
+	}
+	if !reflect.DeepEqual(held.value, value) {
+		return held, true
+	}
+	if held.owner == compiledInOwner {
+		return ownedDeclaration[T]{}, false
+	}
+	return r.scopeHolder(declared, owner)
 }
 
 // deciding answers which of one path's declarations the path holds: the first
@@ -653,7 +704,7 @@ func writeDeclarationOwner(tb *textbuf.Buffer, owner string) {
 		tb.Str("a compiled-in command")
 		return
 	}
-	tb.Str("plugin ").Quoted(owner)
+	tb.Str("plugin ").Quoted(DeclarationOwnerPlugin(owner))
 }
 
 // reset clears every declaration AND who declared it. It shadows

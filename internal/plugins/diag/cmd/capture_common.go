@@ -20,6 +20,10 @@ const (
 	fmtPcap = "pcap"
 )
 
+// noBGPToCapture says what a BGP capture cannot show on a daemon that runs no
+// BGP (plugin.BGPNotRunning).
+const noBGPToCapture = "there are no BGP messages to capture"
+
 // enumeration: yang ze-diag-cmd/show/capture/raw/protocol
 var captureRawProtocols = map[string]bool{
 	capL2TP: true,

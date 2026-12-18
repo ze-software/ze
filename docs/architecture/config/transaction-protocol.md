@@ -1661,7 +1661,9 @@ static, RSVP-TE) are each one coarse node. Each `Participant` can declare
 `buildTxInputs`, checked with `HasRoutingPriority`). `placeZone3Nodes` places
 non-routing coarse nodes and decomposed starts in Phase 5a once Zone 2 address
 operations complete, ordered by participant name. It then places Phase 5b routing nodes
-grouped by owner in ascending `(RoutingPriority, ownerName)` order. An operation
+grouped by owner in ascending `(RoutingPriority, ownerName)` order. A non-routing
+operation that depends on a routing one, directly or through others, runs in the
+group of the last routing owner it waits for (`zone3Groups`). An operation
 that declares no resource kind counts as addressing, so Zone 3 nodes wait for
 it. Each coarse node is ordered against the operations the other roots emit,
 and not within itself.

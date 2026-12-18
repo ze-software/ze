@@ -45,6 +45,14 @@ what started.
 
 <!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawStartRefusal -->
 
+`show capture bgp` and `show capture raw dump bgp` on a daemon that runs no BGP
+answer, under `bgp`, the refusal every BGP command gives: BGP is not running,
+why, and the command that repairs it. With no protocol named, the answer leaves
+BGP out.
+
+<!-- source: internal/plugins/diag/cmd/capture.go -- handleShowCapture -->
+<!-- source: internal/component/plugin/bgp_not_running.go -- BGPNotRunning -->
+
 <!-- source: internal/component/bgp/reactor/capture.go -- BGP decoded ring -->
 <!-- source: internal/component/bgp/reactor/raw_capture.go -- BGP raw ring -->
 <!-- source: internal/component/l2tp/capture.go -- L2TP control packet ring -->

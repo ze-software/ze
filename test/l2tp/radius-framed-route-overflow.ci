@@ -11,10 +11,13 @@
 # Two real UDP LAC peers use the existing radius-acct-wire PPPoL2TP helper.
 # Its CHAP/IPCP reaches the production Driver; no event or observer callback is
 # used to manufacture successful authorization. The independent RADIUS mock
-# returns 64 then65 valid routes, keyed by actual opaque NAS-Port-Id. Each real
-# SessionIPAssigned must carry the exact original Birth, wire coordinates and
-# full route count. An external observer subscribes before admission, records
-# actual route-change events and requests the existing registered replay.
+# returns 64 then 65 valid routes, keyed by actual opaque NAS-Port-Id. The
+# 64-route SessionIPAssigned must carry the exact original Birth, wire
+# coordinates and full route count. PPP refuses the 65-route profile before any
+# assignment: that subscriber gets a CDN and no address, and its SessionDown
+# names the Birth, tunnel and session the diagnostics must carry. An external
+# observer subscribes before admission, records actual route-change events and
+# requests the existing registered replay.
 # Request quiesce joins plugin event application after the producer barrier;
 # it is not used to guess that an unestablished peer exists. No BGP peer is
 # part of this question. Native route source tokens are observed in the

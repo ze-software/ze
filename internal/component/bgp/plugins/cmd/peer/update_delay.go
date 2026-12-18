@@ -40,12 +40,16 @@ const (
 // says WHICH neighbor has not finished.
 //
 // Takes no argument. The hold is a property of the speaker, not of a peer.
+//
+// A daemon whose BGP reactor has not attached answers "not configured", from
+// its Coordinator (Coordinator.UpdateDelayStatus). So the guards below are for
+// a process with no daemon behind it, and are not pluginserver.RequireBGP.
 func handleBgpUpdateDelay(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx == nil || ctx.Reactor() == nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  errReactorNotAvailable.Error(),
-		}, errReactorNotAvailable
+	if ctx == nil {
+		return refuseUpdateDelay()
+	}
+	if ctx.Reactor() == nil {
+		return refuseUpdateDelay()
 	}
 
 	status := ctx.Reactor().UpdateDelayStatus()
@@ -63,4 +67,9 @@ func handleBgpUpdateDelay(ctx *pluginserver.CommandContext, _ command.ValidatedA
 		fieldUpdateDelayMaxDelay:       status.MaxDelaySeconds,
 		fieldUpdateDelayEstablishWait:  status.EstablishWaitSeconds,
 	}}, nil
+}
+
+func refuseUpdateDelay() (*plugin.Response, error) {
+	fault := plugin.BGPNotRunning(noBGPToShow)
+	return plugin.OperatorErrorResponse(fault), fault
 }

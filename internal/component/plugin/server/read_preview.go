@@ -62,37 +62,42 @@ func (s *Server) AppliedGen() uint64 {
 	return s.appliedGen.Load()
 }
 
-// ReloadInProgress reports whether any config write transaction, deferred
-// reload acceptance, rollback compensation, or filter restore is currently
-// unsettled. Safe for concurrent use; never acquires Server.txLock so read
+// ConfigUnsettled answers an *UnsettledConfigError while a config write
+// transaction, plugin work that holds its lock, a deferred reload acceptance,
+// a rollback compensation, or a filter restore is unsettled, and nil otherwise.
+// The error names that work, so a plugin's restart is never reported as a
+// reload. Safe for concurrent use; never acquires Server.txLock so read
 // callers cannot block or fail concurrent operator commits.
-func (s *Server) ReloadInProgress() bool {
+func (s *Server) ConfigUnsettled() error {
 	if s == nil {
-		return false
+		return nil
 	}
 	if s.filterRestore.Load() != nil {
-		return true
+		return &UnsettledConfigError{activity: activityFilterRestore}
 	}
 	s.txLock.mu.Lock()
 	locked := s.txLock.locked
+	holder := s.txLock.holder
 	pendingComp := s.txLock.pendingCompensation != nil
 	owner := s.txLock.configOwner
 	s.txLock.mu.Unlock()
 	if locked {
-		return true
+		return &UnsettledConfigError{activity: holder.activity()}
 	}
+	// Only a config change leaves a compensation or an acceptance behind it.
+	configChange := txHolder{work: txWorkConfigChange}
 	if pendingComp {
-		return true
+		return &UnsettledConfigError{activity: configChange.activity()}
 	}
 	if owner != nil {
 		owner.mu.Lock()
 		unsettled := !owner.settled
 		owner.mu.Unlock()
 		if unsettled {
-			return true
+			return &UnsettledConfigError{activity: configChange.activity()}
 		}
 	}
-	return false
+	return nil
 }
 
 // ReadPreviewCompileCount reports how many request-local read-only delivery
@@ -109,15 +114,15 @@ func (s *Server) ReadPreviewCompileCount() uint64 {
 // endpoint declarations, active delivery graph, sender process identity, and
 // applied-config generation without ever acquiring Server.txLock.
 //
-// Returns ErrReloadInProgress when a write transaction, deferred reload
-// acceptance, rollback compensation, or filter restore is active, or if
-// appliedGen advances during capture.
+// Returns an *UnsettledConfigError, which is ErrReloadInProgress to errors.Is,
+// when ConfigUnsettled names work in progress or appliedGen advances during
+// capture.
 func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string) (*AppliedBusSnapshot, error) {
 	if s == nil {
 		return nil, ErrReloadInProgress
 	}
-	if s.ReloadInProgress() {
-		return nil, ErrReloadInProgress
+	if err := s.ConfigUnsettled(); err != nil {
+		return nil, err
 	}
 
 	genBefore := s.appliedGen.Load()
@@ -146,10 +151,10 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string
 
 	genAfter := s.appliedGen.Load()
 	if genBefore != genAfter {
-		return nil, ErrReloadInProgress
+		return nil, &UnsettledConfigError{activity: activityAppliedChange}
 	}
-	if s.ReloadInProgress() {
-		return nil, ErrReloadInProgress
+	if err := s.ConfigUnsettled(); err != nil {
+		return nil, err
 	}
 
 	return &AppliedBusSnapshot{
@@ -208,8 +213,8 @@ func VerifyAppliedBusSnapshot(snap *AppliedBusSnapshot) error {
 	if snap.server == nil {
 		return ErrAppliedConfigChanged
 	}
-	if snap.server.ReloadInProgress() {
-		return ErrReloadInProgress
+	if err := snap.server.ConfigUnsettled(); err != nil {
+		return err
 	}
 	if snap.server.appliedGen.Load() != snap.gen {
 		return ErrAppliedConfigChanged

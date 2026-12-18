@@ -34,8 +34,6 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-var errReactorNotAvailable = errors.New("reactor not available")
-
 // Peer-selector resolution failures (ResolveSinglePeer). Separate sentinels so a
 // caller can tell "you gave me a wildcard" from "nothing matched" from "several
 // matched" without string matching.
@@ -378,14 +376,19 @@ func (c *CommandContext) OriginContext() context.Context {
 	return plugin.WithOriginProducerContext(ctx, owner, err)
 }
 
-// RequireReactor returns the reactor or an error response if not available.
-func RequireReactor(ctx *CommandContext) (plugin.ReactorLifecycle, *plugin.Response, error) {
+// requireDaemon returns the reactor of the running daemon, or the refusal a
+// daemon-wide command owes in a process that serves commands without one (the
+// standalone web interface). A daemon that runs no BGP still has a reactor
+// here, its Coordinator, so a BGP command MUST use RequireBGP instead.
+func requireDaemon(ctx *CommandContext) (plugin.ReactorLifecycle, *plugin.Response, error) {
 	r := ctx.Reactor()
 	if r == nil {
-		return nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "reactor not available",
-		}, errReactorNotAvailable
+		fault := opererr.New(
+			"no Ze daemon is running in this process",
+			"The process serves commands without a daemon, so there is nothing to report on or reload",
+			"ze start",
+		)
+		return nil, plugin.OperatorErrorResponse(fault), fault
 	}
 	return r, nil, nil
 }
@@ -424,7 +427,7 @@ func RequireReactor(ctx *CommandContext) (plugin.ReactorLifecycle, *plugin.Respo
 // several peers. This one must name one target for a destructive verb, so it
 // accepts the same selector spellings and a strictly narrower set of meanings.
 func ResolveSinglePeer(ctx *CommandContext, action string) (netip.Addr, *plugin.Response, error) {
-	if _, errResp, err := RequireReactor(ctx); err != nil {
+	if _, errResp, err := RequireBGP(ctx, "there is no BGP peer for this command to act on"); err != nil {
 		return netip.Addr{}, errResp, err
 	}
 

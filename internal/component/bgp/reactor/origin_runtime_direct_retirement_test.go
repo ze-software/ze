@@ -17,7 +17,6 @@ import (
 	bgpannounce "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/announce"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -166,9 +165,7 @@ func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 					require.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.18.9.0/24")}, updatePrefixes(t, initial[1], false))
 					originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 0, 0, 0, 0)
 					intake.Store(true)
-					response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
-					require.NoError(t, err)
-					require.Equal(t, plugin.StatusDone, response.Status, response)
+					f.restartProvider(t)
 					require.NotSame(t, oldProvider, f.host.ProcessManager().GetProcess(f.name))
 					require.Error(t, oldOwner.Current())
 					provider, supported, err := f.host.OriginIntakeOwner(f.name)

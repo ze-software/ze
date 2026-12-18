@@ -583,11 +583,13 @@ err := p.Run(ctx, &sdk.Registration{
 During boot and reload auto-load, the engine calls `OnRoutingActivate` in
 ascending configured `rib distance` order with a one-second start-to-start
 stagger across distinct protocols. On a crash restart after initial boot
-activation has started, the engine calls `OnRoutingActivate` immediately with
-zero stagger. Returning a non-nil error refuses activation unconditionally and
-aborts startup or rolls back the live reload.
+activation has started, the engine calls `OnRoutingActivate` with zero stagger,
+once the new process may send routes and commands. The handler can install its
+routes from this callback. Returning a non-nil error refuses activation
+unconditionally and aborts startup, rolls back the live reload, or fails the
+restart and leaves the plugin stopped.
 <!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingNames -->
-<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
+<!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
 
 ### NLRI Handlers
 

@@ -104,9 +104,10 @@ const (
 // and stop record.
 //
 // The restart holds the config transaction lock, so it never runs beside a
-// reload or commit, which may be talking to the plugin's process; any
-// transaction in flight refuses it. Configured-name and pending-removal checks
-// run under that lock. The lock is taken here and not in restartPlugin, which
+// reload or commit, which may be talking to the plugin's process, nor beside
+// another plugin's restart or retirement. Whatever holds the lock refuses it,
+// and the refusal names that work (restartBusyRefusal). Configured-name and
+// pending-removal checks run under that lock. The lock is taken here and not in restartPlugin, which
 // the rollback calls while it holds the lock.
 //
 // Three more refusals keep the restart from undoing work it cannot see. A
@@ -154,7 +155,8 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 				"so it would never end; type the command at the CLI instead",
 			process.RestartCommand(name))), nil
 	}
-	if !ctx.Server.txLock.tryAcquire() {
+	holder, acquired := ctx.Server.txLock.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: name})
+	if !acquired {
 		if ctx.Server.stopUnderWay() {
 			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
 				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
@@ -163,9 +165,7 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
 				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
 		}
-		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" was not restarted: a config transaction is in flight",
-			"a restart replaces the process the reload or commit is talking to, which would fail it",
-			process.RestartCommand(name)+", once the reload or commit in flight has answered")), nil
+		return plugin.OperatorErrorResponse(restartBusyRefusal(name, holder)), nil
 	}
 	unlock := sync.OnceFunc(ctx.Server.txLock.release)
 	defer unlock()

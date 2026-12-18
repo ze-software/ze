@@ -5,9 +5,13 @@ package reactor
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,13 +33,94 @@ import (
 )
 
 type originRuntimeSDKFixture struct {
-	writer *selectedWriterFixture
-	host   *pluginserver.Server
-	sender plugin.Sender
-	ctx    context.Context
-	batch  bgptypes.NLRIBatch
-	offers chan rpc.OriginIntakeInput
-	name   string
+	writer   *selectedWriterFixture
+	host     *pluginserver.Server
+	sender   plugin.Sender
+	ctx      context.Context
+	batch    bgptypes.NLRIBatch
+	offers   chan rpc.OriginIntakeInput
+	name     string
+	provider *originProviderLives
+}
+
+// originProviderLife is one run of the fixture's provider.
+type originProviderLife struct {
+	stopped atomic.Bool // The test asked ze to end this run.
+}
+
+// originProviderLives names the provider run in progress. Safe for concurrent
+// use: each run publishes itself from its own plugin goroutine.
+type originProviderLives struct {
+	current atomic.Pointer[originProviderLife]
+}
+
+// begin publishes a new run and answers it.
+func (l *originProviderLives) begin() *originProviderLife {
+	life := &originProviderLife{}
+	l.current.Store(life)
+	return life
+}
+
+// expectStop records that the test ends the run in progress. The caller MUST
+// call it before the stop: the stop closes the connection a reply of that run
+// (to the post-startup callback, say) can be writing to, and the SDK then
+// reports the lost writer.
+func (l *originProviderLives) expectStop(t *testing.T) {
+	t.Helper()
+	life := l.current.Load()
+	require.NotNil(t, life, "the provider never ran")
+	life.stopped.Store(true)
+}
+
+// failure answers the error the run failed with, or nil for a clean end. A
+// writer lost to a stop the test asked for is a clean end. The same loss in a
+// live run, and any other error in any run, is a failure.
+func (life *originProviderLife) failure(err error) error {
+	if err == nil {
+		return nil
+	}
+	if !life.stopped.Load() {
+		return err
+	}
+	if !errors.Is(err, io.ErrClosedPipe) {
+		return err
+	}
+	return nil
+}
+
+// stopProvider ends provider, the run in progress, as the test's own act.
+func (f *originRuntimeSDKFixture) stopProvider(t *testing.T, provider *process.Process) {
+	t.Helper()
+	f.provider.expectStop(t)
+	provider.Stop()
+}
+
+// restartProvider dispatches the operator's restart of the provider, which
+// ends the run in progress, if one is, and starts the next.
+func (f *originRuntimeSDKFixture) restartProvider(t *testing.T) {
+	t.Helper()
+	f.provider.expectStop(t)
+	response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, response.Status, response)
+}
+
+// TestOriginProviderLifeFailure holds the fixture to the one error it forgives.
+//
+// VALIDATES: a lost writer is a clean end only for the run the test stopped.
+// PREVENTS: the fixture hiding a connection lost under a live provider, the
+// one a restart began included, or any other error of a stopped one.
+func TestOriginProviderLifeFailure(t *testing.T) {
+	lost := fmt.Errorf("set write deadline: %w", io.ErrClosedPipe)
+	var lives originProviderLives
+	first := lives.begin()
+	require.NoError(t, first.failure(nil))
+	require.ErrorIs(t, first.failure(lost), io.ErrClosedPipe, "a live run lost its writer")
+	lives.expectStop(t)
+	require.NoError(t, first.failure(lost))
+	require.ErrorIs(t, first.failure(io.ErrUnexpectedEOF), io.ErrUnexpectedEOF, "a stop forgives no other error")
+	second := lives.begin()
+	require.ErrorIs(t, second.failure(lost), io.ErrClosedPipe, "the stop of one run covered the next")
 }
 
 func newOriginRuntimeSDKFixture(t *testing.T, typed bool) *originRuntimeSDKFixture {
@@ -60,9 +145,11 @@ func newOriginRuntimeSDKFixtureWithIntakeSession(t *testing.T, typed bool, intak
 	sends := testAllBGPSendDecls()
 	receives := testAllBGPReceiveDecls()
 	offers := make(chan rpc.OriginIntakeInput, 4)
+	lives := &originProviderLives{}
 	require.NoError(t, registry.Register(registry.Registration{Name: name, CLIHandler: func([]string) int { return 0 },
 		Sends: sends, Receives: receives, Dissemination: declarations,
 		RunEngine: func(conn net.Conn) int {
+			life := lives.begin()
 			if !typed {
 				conn = struct{ net.Conn }{conn}
 			}
@@ -148,7 +235,8 @@ func newOriginRuntimeSDKFixtureWithIntakeSession(t *testing.T, typed bool, intak
 					return out, nil
 				})
 			}
-			if err := provider.Run(ctx, &sdk.Registration{Sends: sends, Receives: receives, Dissemination: declarations}); err != nil && ctx.Err() == nil {
+			err := life.failure(provider.Run(ctx, &sdk.Registration{Sends: sends, Receives: receives, Dissemination: declarations}))
+			if err != nil && ctx.Err() == nil {
 				t.Errorf("actual SDK provider: %v", err)
 				return 1
 			}
@@ -176,7 +264,7 @@ func newOriginRuntimeSDKFixtureWithIntakeSession(t *testing.T, typed bool, intak
 	batch := bgptypes.NLRIBatch{Family: family.IPv4Unicast, NLRIs: []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.7.0/24"), 0, false)},
 		NextHop: input.nextHop, Wire: attribute.NewAttributesWire(input.attributes, input.attributeContext)}
 
-	return &originRuntimeSDKFixture{writer: f, host: host, ctx: ctx, batch: batch, offers: offers, name: name, sender: plugin.OperatorSender()}
+	return &originRuntimeSDKFixture{writer: f, host: host, ctx: ctx, batch: batch, offers: offers, name: name, sender: plugin.OperatorSender(), provider: lives}
 }
 
 func (f *originRuntimeSDKFixture) announce(t *testing.T) rpc.OriginIntakeInput {
@@ -243,9 +331,7 @@ func TestOriginRuntimeActualSDKProcessReplacement(t *testing.T) {
 			require.NotNil(t, old)
 			oldOwner, err := old.SelectedOwner()
 			require.NoError(t, err)
-			response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
-			require.NoError(t, err)
-			require.Equal(t, plugin.StatusDone, response.Status, response)
+			f.restartProvider(t)
 			replacement := f.host.ProcessManager().GetProcess(f.name)
 			require.NotNil(t, replacement)
 			require.NotSame(t, old, replacement)
@@ -395,6 +481,23 @@ func TestOriginRuntimeCompleteDestinationGrantChangeRequiresRestart(t *testing.T
 	require.True(t, peerSettingsRestartRequired(current, &next, f.writer.peer.session))
 }
 
+// awaitOriginProviderRetired waits until ze has recorded the ended provider's
+// stop and released the transaction lock. After runtime cleanup the supervisor
+// records the stop under that lock, and an operator restart requires it free.
+func awaitOriginProviderRetired(t *testing.T, f *originRuntimeSDKFixture) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		stop, down := f.host.ProcessManager().Stopped(f.name)
+		if !down {
+			return false
+		}
+		if stop.Cause != process.StopPolicyExit {
+			return false
+		}
+		return f.host.ConfigTransactionDone() == nil
+	}, 5*time.Second, time.Millisecond, "provider exit must retire and release its transaction before restart")
+}
+
 func TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
@@ -406,27 +509,14 @@ func TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor(t *tes
 			f.batch.OriginOwner = owner
 			first := f.announce(t)
 			oldBatch := f.batch
-			original.Stop()
+			f.stopProvider(t, original)
 			require.NoError(t, original.WaitRuntimeCleanupContext(f.ctx), "real ended-generation cleanup must park data and retire actual output")
 			expired := plugin.WithOriginRetirement(f.ctx, originRuntimeIntakeRetirement(t, owner, first))
 			_, err = f.writer.api.WithdrawNLRIBatchResult(expired, selector.ParseDefault(f.writer.peer.addrString), oldBatch, owner.Sender())
 			require.Error(t, err, "unavailable captured provider is not a remote cleanup acknowledgment")
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 0, 0, 0, 0)
-			// After runtime cleanup the supervisor records the stop under the
-			// transaction lock. The operator restart requires that lock free.
-			require.Eventually(t, func() bool {
-				stop, down := f.host.ProcessManager().Stopped(f.name)
-				if !down {
-					return false
-				}
-				if stop.Cause != process.StopPolicyExit {
-					return false
-				}
-				return f.host.ConfigTransactionDone() == nil
-			}, 5*time.Second, time.Millisecond, "provider exit must retire and release its transaction before restart")
-			response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
-			require.NoError(t, err)
-			require.Equal(t, plugin.StatusDone, response.Status, response)
+			awaitOriginProviderRetired(t, f)
+			f.restartProvider(t)
 			select {
 			case replay := <-f.offers:
 				t.Fatalf("expired original replayed as receipt %d", replay.OriginReceipt)

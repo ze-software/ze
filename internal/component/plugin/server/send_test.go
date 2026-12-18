@@ -190,8 +190,8 @@ var declaredArgumentPaths = []struct {
 // decorative. A word outside a declared enumeration is refused by the
 // DISPATCHER, with the enumeration named, before any handler runs.
 //
-// The server carries no reactor here. A handler that ran would answer "BGP
-// reactor not available" instead, and the assertion reads that difference.
+// The server runs no BGP here. A handler that ran would answer
+// plugin.BGPNotRunning instead, and the assertion reads that difference.
 //
 // VALIDATES: every argument each handler reads is named and typed in the model,
 // and a value outside an enumeration is refused before the handler runs.
@@ -260,8 +260,8 @@ func TestSendArgumentsAreDeclared(t *testing.T) {
 					"the refusal must come from the model, so it names the declared set or the declaration")
 			}
 			assert.NotContains(t, dispatchErr.Error(), "expected one of", "the comma-joined list is gone")
-			assert.NotContains(t, dispatchErr.Error(), "reactor",
-				"a refusal that reached the handler would answer about the missing reactor instead")
+			assert.NotContains(t, dispatchErr.Error(), plugin.BGPNotRunningProblem,
+				"a refusal that reached the handler would answer that BGP is not running instead")
 		})
 	}
 }
@@ -408,21 +408,22 @@ var sendFormsAtTheirNewPath = []struct {
 	line string
 	says string
 }{
-	{line: "send bgp 192.0.2.1 raw hex DEADBEEF", says: "reactor"},
-	{line: "send bgp 192.0.2.1 raw hex DEADBEEF type update", says: "reactor"},
-	{line: "send bgp 192.0.2.1 update text nlri add 10.0.0.0/24", says: "reactor"},
-	{line: "send bgp 192.0.2.1 unicast 10.0.0.0/24 next-hop 10.0.0.1", says: "reactor"},
-	{line: "send bgp 192.0.2.1 blackhole 10.0.0.0/24", says: "reactor"},
-	{line: "send bgp 192.0.2.1 flowspec destination-ipv4 10.0.0.0/24 discard", says: "reactor"},
-	{line: "send bgp 192.0.2.1 withdraw tag maint", says: "reactor"},
-	{line: "send bgp 192.0.2.1 withdraw id 7", says: "reactor"},
-	{line: "send bgp 192.0.2.1 withdraw all", says: "reactor"},
-	{line: "send bgp 192.0.2.1 cached 999", says: "reactor"},
-	// handleBgpCacheBatch counts the per-id failures and reports the count, so
-	// the reactor's own words do not survive it. Reaching the batch walk at all
-	// is the thing this row proves: before the selector moved into ctx, this
-	// line never got there, because handleCacheForwardRPC refused it first.
-	{line: "send bgp 192.0.2.1 cached 1,2", says: "batch forward"},
+	{line: "send bgp 192.0.2.1 raw hex DEADBEEF", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 raw hex DEADBEEF type update", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 update text nlri add 10.0.0.0/24", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 unicast 10.0.0.0/24 next-hop 10.0.0.1", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 blackhole 10.0.0.0/24", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 flowspec destination-ipv4 10.0.0.0/24 discard", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 withdraw tag maint", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 withdraw id 7", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 withdraw all", says: plugin.BGPNotRunningProblem},
+	{line: "send bgp 192.0.2.1 cached 999", says: plugin.BGPNotRunningProblem},
+	// handleBgpCacheBatch refuses for the whole list before its walk, because
+	// the walk only counts the per-id failures and would hide the reason. The
+	// per-id path would refuse "1,2" as an invalid id, so this answer proves the
+	// line reached the batch handler: before the selector moved into ctx,
+	// handleCacheForwardRPC refused it first.
+	{line: "send bgp 192.0.2.1 cached 1,2", says: plugin.BGPNotRunningProblem},
 }
 
 // TestEverySendFormReachesItsHandler asserts each send form gets PAST argument
@@ -487,7 +488,7 @@ func TestSendWildcardSelectorReachesTheUpdateHandler(t *testing.T) {
 	ctx := &pluginserver.CommandContext{Server: server}
 	_, dispatchErr := server.Dispatcher().Dispatch(ctx, line)
 	require.Error(t, dispatchErr, "no reactor is configured, so the send cannot succeed")
-	assert.Contains(t, dispatchErr.Error(), "reactor",
+	assert.Contains(t, dispatchErr.Error(), plugin.BGPNotRunningProblem,
 		"the line must fail inside the update handler; any other error means it never reached one")
 	assert.Equal(t, "*", ctx.Selector("selector"), "the typed selector leaf must hold the wildcard as typed")
 	assert.Equal(t, "*", ctx.PeerSelector(), "the peer selector the handler resolves must be the wildcard")

@@ -224,8 +224,9 @@ func captureRawDump(ctx *pluginserver.CommandContext, protocol, format string, l
 	captureRawL2TPDump(result, protocol, format, limit)
 
 	if protocol == "" || protocol == capBGP {
-		if ctx != nil && ctx.Reactor() != nil {
-			if rcp, ok := ctx.Reactor().(plugin.BGPRawCaptureProvider); ok {
+		reactor, _, noBGP := pluginserver.RequireBGP(ctx, noBGPToCapture)
+		if noBGP == nil {
+			if rcp, ok := reactor.(plugin.BGPRawCaptureProvider); ok {
 				entries := rcp.BGPRawCaptureSnapshot(limit)
 				switch {
 				case entries == nil:
@@ -252,7 +253,7 @@ func captureRawDump(ctx *pluginserver.CommandContext, protocol, format string, l
 				}
 			}
 		} else if protocol == capBGP {
-			result["bgp"] = "reactor not available"
+			result["bgp"] = noBGP.Error()
 		}
 	}
 

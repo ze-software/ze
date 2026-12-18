@@ -9,5 +9,27 @@
     "producer": "cmd/ze/hub/aaa_lifecycle.go::commandStop",
     "producer-sha": "99f690a5cc928e57",
     "break": "body of commandStop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC8907-8.3-4",
+    "polarity": "negative",
+    "unit": "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907OversizedCommandAccountingStillReachesWire",
+    "unit-sha": "4df68a9cb5cba574",
+    "claim-sha": "96326b5d42b3b5e8",
+    "route": "revert",
+    "producer": "internal/component/tacacs/command_text.go::accountingArguments",
+    "producer-sha": "2b4214b7fbab311f",
+    "break": "body of accountingArguments replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC8907-8.3-4",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire",
+    "unit-sha": "fe272c93ce3da7f3",
+    "claim-sha": "454c899584d9329e",
+    "route": "revert",
+    "producer": "internal/component/tacacs/accounting.go::TacacsAccountant.commandStart",
+    "producer-sha": "1663a8dbba0f0e70",
+    "break": "body of TacacsAccountant.commandStart replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

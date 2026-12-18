@@ -95,6 +95,10 @@ func newLifecycleStartupServer(t *testing.T) (*Server, *lifecycleTestSpawner) {
 	serverCtx, cancel := context.WithCancel(context.Background())
 	s, err := NewServer(&ServerConfig{ConfigNeedHolds: holdsForEmptyConfig}, &mockReactor{})
 	require.NoError(t, err)
+	// These tests read and clear the command registries under a plugin's plain
+	// name. TestTwoServersHoldTheSamePluginDeclarations runs with the scopes
+	// NewServer hands out.
+	s.declarationScope = command.ProcessScope
 	s.ctx, s.cancel = context.WithCancel(serverCtx)
 	t.Cleanup(func() {
 		s.cancel()

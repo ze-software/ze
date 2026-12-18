@@ -67,7 +67,8 @@ func TestDispatchTerminalNounSelectorNamesTheRealFault(t *testing.T) {
 			"create demo peer 192.0.2.7 asn x router-id",
 			"this command has 2 faults, so Ze did not run it\n" +
 				"Ze runs a command only when every word of it is valid, and each line below is one fault:\n" +
-				`- invalid value "x", expected unsigned integer` + "\n" +
+				`- create demo peer asn: "x" is not an unsigned integer` + "\n" +
+				"  asn accepts a value in 0..4294967295\n" +
 				"- router-id requires a value: it is the last word, so nothing follows it to read as its value;" +
 				" write the value right after the keyword, as in 'router-id <router-id>'\n" +
 				"fix: correct each fault listed above, then type the command again",
@@ -87,7 +88,8 @@ func TestDispatchTerminalNounSelectorNamesTheRealFault(t *testing.T) {
 	t.Run("a missing selector beside two other faults is named with them", func(t *testing.T) {
 		const want = "this command has 3 faults, so Ze did not run it\n" +
 			"Ze runs a command only when every word of it is valid, and each line below is one fault:\n" +
-			`- invalid value "x", expected unsigned integer` + "\n" +
+			`- create demo peer asn: "x" is not an unsigned integer` + "\n" +
+			"  asn accepts a value in 0..4294967295\n" +
 			"- router-id requires a value: it is the last word, so nothing follows it to read as its value;" +
 			" write the value right after the keyword, as in 'router-id <router-id>'\n" +
 			"- create demo peer requires a selector: create demo peer <selector>\n" +

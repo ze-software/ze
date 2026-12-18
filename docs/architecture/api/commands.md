@@ -1619,7 +1619,7 @@ denied detail request.
 |---------|-------|
 | SSH exec (`ssh router monitor ...`) | `pluginserver.IsStreamingCommand` judges the command part, and `execMiddleware` hands the streaming executor (`sshStreamingExecutorFactory`, `cmd/ze/hub/service_ssh.go`) the line as typed, chain included, with the session's rendering. The executor reads the line with the dispatcher's resolver (`Dispatcher.ReadStreamLine`), accounts and authorizes the line as read, then runs the handler the one lookup answers from that line |
 | `ze cli -c "monitor ..."` | The client streams when `pluginserver.IsStreamingCommand` holds (`internal/component/cli/client/main.go`): it sends the typed line with the rendering key set and presents only the presentation suffix (below) |
-| SSH interactive and the `ze cli` TUI | The model opens a registered live view first (the dashboard for the bare `monitor bgp` only, `isDashboardCommand` in `internal/component/cli/model_dashboard.go`, and the `monitor ping` and `monitor traceroute` views). The typed line is admitted before the view starts (`openTypedView`, `internal/component/cli/view_admission.go`), through the session's live-view admission (`sshLiveViewAdmission`, `cmd/ze/hub/ssh_monitor_session.go`), which is `admitSSHStream` over the line read as a client that presents it (`StreamRenderingClientPresentation`, because the view presents its own chain, `\| save` included): accounted and authorized as read under the session's identity, and looked up. A refused line shows the refusal and opens no view, so a profile that denies `monitor bgp` but allows `show bgp` gets no dashboard and no poll. The accounting interval stays open while the view runs and closes when it ends, whichever path ends it: the view holds the interval (`viewAccounting`, embedded in every live view), `Model.Update` closes it once a message takes the view off the screen, `openTypedView` closes the interval of a view it replaces, and the session's end closes any left open. The attached console (`ze start --cli`) authenticates nobody and installs no admission. Any other streaming line, a `monitor bgp` line with a pipe operation or a word after it included, goes whole, chain included, to the session's monitor factory (`sshMonitorSessionFactory`, `cmd/ze/hub/ssh_monitor_session.go`). The factory admits it as the SSH exec executor does (`admitSSHStream`: read with the dispatcher's resolver, accounted and authorized as read under the session's identity, looked up once) and runs the handler registered for the typed command, so `monitor bgp \| limit direction received` runs the BGP monitor narrowed to received events and `monitor system netlink` the netlink monitor. The session states the terminal rendering, as SSH exec does, and each line the handler writes is one line of the scrollback. A command that registers a `MonitorProvider` (`monitor traffic stat`) is drawn full-screen by its provider after the same admission, with the declared operations on its context |
+| SSH interactive and the `ze cli` TUI | The model opens a registered live view first (the dashboard for the bare `monitor bgp` only, `isDashboardCommand` in `internal/component/cli/model_dashboard.go`, and the `monitor ping` and `monitor traceroute` views). The typed line is admitted before the view starts (`openTypedView`, `internal/component/cli/view_admission.go`), through the session's live-view admission (`sshLiveViewAdmission`, `cmd/ze/hub/ssh_monitor_session.go`), which is `admitSSHStream` over the line read as a client that presents it (`StreamRenderingClientPresentation`, because the view presents its own chain, `\| save` included): accounted and authorized as read under the session's identity, and looked up. A refused line shows the refusal and opens no view, so a profile that denies `monitor bgp` but allows `show bgp` gets no dashboard and no poll. The accounting interval stays open while the view runs and closes when it ends, whichever path ends it: the view holds the interval (`viewAccounting`, embedded in every live view), `Model.Update` closes it once a message takes the view off the screen, `openTypedView` closes the interval of a view it replaces, and the session's end closes any left open. The attached console (`ze start --cli`) authenticates nobody and installs no admission. Any other streaming line, a `monitor bgp` line with a pipe operation or a word after it included, goes whole, chain included, to the session's monitor factory (`sshMonitorSessionFactory`, `cmd/ze/hub/ssh_monitor_session.go`). The factory admits it as the SSH exec executor does (`admitSSHStream`: read with the dispatcher's resolver, accounted and authorized as read under the session's identity, looked up once) and runs the handler registered for the typed command, so `monitor bgp \| limit direction received` runs the BGP monitor narrowed to received events and `monitor system netlink` the kernel event monitor. The session states the terminal rendering, as SSH exec does, and each line the handler writes is one line of the scrollback. A command that registers a `MonitorProvider` (`monitor traffic stat`) is drawn full-screen by its provider after the same admission, with the declared operations on its context |
 | `ze monitor ...` | A registered local handler runs its live loop in-process (`monitor ping`, `monitor traceroute`), and any other command goes through `ze cli -c` |
 | Browser CLI | `/cli/stream` checks the same streaming registry, then runs the judged raw handler through `serverStreamDispatcher`. A consumer negotiating `application/x-ze-cli-view+ndjson` can instead drive the registered shared view. Both use `serverStreamCommand` admission with the browser identity, accepted authorization policy and command accounting; other commands keep the normal terminal response |
 
@@ -5197,8 +5197,31 @@ so the value another plugin declared since stays, whichever of the two stops
 first, and `ownerOf` names the owner of what the path holds now. A value equal to
 the one a compiled-in package declared is the plugin restating its own `init()`,
 so it is accepted and recorded under no plugin. A value equal to the one ANOTHER
-plugin declared is refused like a different one, with the path, the value and
+plugin of the same server declared is refused like a different one, with the path, the value and
 that plugin in the message: the second plugin restates nothing of its own.
+
+##### Two servers in one process
+
+The registries are process-wide, and a process can run more than one plugin
+server: `le chaos fuzz --workers 2` runs a whole daemon for each worker. So an
+owner is a plugin OF A SERVER. `NewServer` takes a `command.DeclarationScope`,
+and `Server.declarationOwner` answers the owner that every write and every
+withdrawal of a declaration names. Two rules follow, for the declaration
+registries, the aliases, the protocol providers and the command paths:
+
+- Inside one server, a second plugin on one path is refused, as above.
+- Across servers, an EQUAL declaration is recorded beside the first, and each
+  server takes back its own. A DIFFERENT one is refused.
+
+The readers (the line reader, completion, help, the renderers) ask by command
+path and name no server. They answer the union of what the servers of the
+process declare, which is why two different declarations of one path are
+refused. A plugin that runs in one server alone is therefore read by the other
+too. Shipped `ze` runs one server, so it meets neither case.
+
+<!-- source: internal/component/command/declaration_owner.go -- DeclarationScope, NewDeclarationScope, Owner -->
+<!-- source: internal/component/plugin/server/startup.go -- declarationOwner -->
+<!-- test: internal/component/plugin/server/two_servers_declarations_test.go -- TestTwoServersHoldTheSamePluginDeclarations -->
 
 The ALIAS registry keeps `register`.
 `RegisterPluginAliases` stores `mergedAliases(path, ...)`, which differs from
@@ -5746,7 +5769,7 @@ refuses the whole list, recording nothing, on any of these:
 | a generic operator's name the catalog does not let a command override (a format, `transpose`, `vertical`, `wide`, `no-more`, `save`, or `log`: every generic that is not a data operator), or an override stating another argument kind than the generic's | the operation and the generic |
 | a name an alias carries on an overlapping command path, in-tree or another plugin's | the operation and the alias's path |
 | a global alias's name | the operation and the global alias |
-| a command path that already holds a non-empty operation set, in-tree or another plugin's, except a set equal to the one a compiled-in declaration holds on the path, which is the plugin's restatement of what its `init()` recorded and is accepted with no record under its name (see "The pipe operations and the default selector are declared the same way") | the path, its operations and their owner |
+| a command path that already holds a non-empty operation set, in-tree or another plugin's, except a set equal to the one a compiled-in declaration holds on the path, which is the plugin's restatement of what its `init()` recorded and is accepted with no record under its name (see "The pipe operations and the default selector are declared the same way"), and except the equal set a plugin of another server in the process holds (see "Two servers in one process") | the path, its operations and their owner |
 | one name twice on one path in one message | the path and the name |
 
 The empty barrier that stops a declared set reaching the plugin's own command

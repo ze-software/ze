@@ -70,7 +70,7 @@ type resetPeerResult struct {
 }
 
 func (declaration *resetCommand) handle(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-	reactor, response, err := pluginserver.RequireReactor(ctx)
+	reactor, response, err := pluginserver.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return response, err
 	}

@@ -1,37 +1,20 @@
-// Design: docs/architecture/api/commands.md — BGP reactor type assertion
+// Design: docs/architecture/api/commands.md -- the BGP reactor the route refresh commands act on
 
 package handler
 
 import (
-	"errors"
-
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-var (
-	errReactorNotAvailable    = errors.New("reactor not available")
-	errBgpReactorNotAvailable = errors.New("BGP reactor not available")
-)
+// noBGPConsequence says what these commands cannot do on a daemon that runs no
+// BGP (plugin.BGPNotRunning).
+const noBGPConsequence = "there is no BGP session to refresh"
 
-// requireBGPReactor returns the reactor as a BGPReactor or an error response.
-// Use this when the handler needs BGP-specific operations (route announce,
-// cache, RIB, raw message, etc.) that are not part of ReactorLifecycle.
+// requireBGPReactor returns the reactor as a BGPReactor, or the refusal the
+// command owes when no BGP runs. Use it when the handler needs BGP operations
+// (route announce, cache, RIB, raw message) that ReactorLifecycle does not have.
 func requireBGPReactor(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *plugin.Response, error) {
-	r := ctx.Reactor()
-	if r == nil {
-		return nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "reactor not available",
-		}, errReactorNotAvailable
-	}
-	bgp, ok := r.(bgptypes.BGPReactor)
-	if !ok {
-		return nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "BGP reactor not available",
-		}, errBgpReactorNotAvailable
-	}
-	return bgp, nil, nil
+	return pluginserver.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPConsequence)
 }

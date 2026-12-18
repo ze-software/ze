@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -26,6 +27,17 @@ type dispatchWireRecord struct {
 	flags uint8
 	user  string
 	args  []string
+}
+
+// wireCommandText declares the grammar of the command a test registers: one
+// ze:rest-of-line leaf, the way a command that takes free text declares it
+// (docs/architecture/api/commands.md, the Design decisions row on a word left
+// over after a command's declared grammar). The dispatcher reads a builtin's
+// own leaves from its registration, not from the model, and refuses a word no
+// leaf takes. ValidatedArgs.Tokens still answers every word as typed.
+func wireCommandText() pluginserver.RegisterOptions {
+	words := commandtest.Must(command.NewStringArg("words", nil, nil, command.ArgOptions{Rest: true}))
+	return pluginserver.RegisterOptions{ArgDefs: []command.ArgDef{words}}
 }
 
 // dispatchWireServer records decrypted packets, not bridge arguments. Each
@@ -181,11 +193,11 @@ func TestRFC8907TrustedDispatchIdentitiesReachWire(t *testing.T) {
 	d.SetAccountingHook(accountant)
 	d.SetAuthorizer(newTacacsAuthorizer(client, authz.StoreAuthorizer{Store: authz.NewStore()}))
 	var handled []string
-	if err := d.Register("show", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = append(handled, args...)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, ""); err != nil {
+	}, "", wireCommandText()); err != nil {
 		t.Fatal(err)
 	}
 	// These are the trusted contexts injected by plugin dispatch and by the
@@ -246,10 +258,10 @@ func TestTACACSWireIdentityCannotForgeLocalTrust(t *testing.T) {
 	d.SetAccountingHook(accountant)
 	d.SetAuthorizer(newTacacsAuthorizer(dispatchWireClient(t, unreachableAddress), authz.StoreAuthorizer{Store: authz.NewStore()}))
 	called := 0
-	if err := d.Register("show", func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show", func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		called++
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, ""); err != nil {
+	}, "", wireCommandText()); err != nil {
 		t.Fatal(err)
 	}
 	aaa.SetPluginCommandProfileLookup(func(endpoint string) (aaa.PluginCommandProfile, bool) {
@@ -320,11 +332,11 @@ func TestRFC8907OversizedCommandAccountingStillReachesWire(t *testing.T) {
 	d := pluginserver.NewDispatcher()
 	d.SetAccountingHook(accountant)
 	var handled []string
-	if err := d.Register("show", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = append([]string(nil), args...)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, ""); err != nil {
+	}, "", wireCommandText()); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{strings.Repeat("é", 100)}, strings.Fields(strings.Repeat("x ", 300))} {
@@ -376,11 +388,11 @@ func TestTACACSDisplayDigestOnlyUsesRedactedArguments(t *testing.T) {
 	d := pluginserver.NewDispatcher()
 	d.SetAccountingHook(accountant)
 	var handled string
-	if err := d.Register("set", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("set", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = args[len(args)-1]
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, ""); err != nil {
+	}, "", wireCommandText()); err != nil {
 		t.Fatal(err)
 	}
 	longAddress := strings.Repeat("a", 260)

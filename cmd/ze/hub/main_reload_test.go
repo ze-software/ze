@@ -46,7 +46,7 @@ type reloadTestReactor struct {
 // The mock reaches the server as a plugin.ReactorLifecycle, and every other
 // interface it claims is reached by a runtime type assertion. A method that
 // drifts out of one of those still compiles, and the path under test then takes
-// the silent "reactor not available" branch. These bind the claims at compile
+// the silent "no reactor available" branch. These bind the claims at compile
 // time instead: RelayStoredRoute and ForwardUpdatesDirect both gained a
 // plugin.Sender when the send permission reached the last four rails, and this
 // mock kept the old shape without a word from the compiler or from go vet.

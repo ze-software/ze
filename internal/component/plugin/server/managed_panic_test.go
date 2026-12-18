@@ -28,6 +28,24 @@ func managedGuardLines(t *testing.T) int {
 	return lines
 }
 
+// waitForManagedGuardLines polls until the managed client guard has written
+// want ERROR lines, and answers the last count it read, so a panic that is
+// never logged fails its caller's check. The deferred cleanup of handleConn
+// closes the connection and releases the client's name before the guard runs,
+// so a client seen disconnected does not mean its panic is recorded yet. The
+// line is the last thing the guard writes: once the ring holds it, the count
+// and the crash record are in place too.
+func waitForManagedGuardLines(t *testing.T, want int) int {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	lines := managedGuardLines(t)
+	for lines != want && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		lines = managedGuardLines(t)
+	}
+	return lines
+}
+
 // TestManagedServerPanicContained: a panic while the managed server serves one
 // client (ManagedServer.handleConn, through a config reader that panics for
 // that client's config-fetch) ends that client's connection only: its call
@@ -86,12 +104,14 @@ func TestManagedServerPanicContained(t *testing.T) {
 	dialTestClient(t, addr, testClientName, testClientSecret)
 	waitForConnected(t, srv, testClientName, true)
 
+	// The log line is waited for first: the count and the crash record below
+	// are written before it.
+	if lines := waitForManagedGuardLines(t, beforeLines+1); lines != beforeLines+1 {
+		t.Errorf("guard ERROR lines = %d, want %d: the panic was not logged", lines, beforeLines+1)
+	}
 	afterCount, _ := managedPanics().guard.Panics(taskManagedClient)
 	if afterCount != beforeCount+1 {
 		t.Errorf("managed-client panics = %d, want %d: the panic was not counted", afterCount, beforeCount+1)
-	}
-	if lines := managedGuardLines(t); lines != beforeLines+1 {
-		t.Errorf("guard ERROR lines = %d, want %d: the panic was not logged", lines, beforeLines+1)
 	}
 	crashes := crashlog.ListCrashes()
 	if len(crashes) != 1 || crashes[0].Kind != crashlog.KindRecovered {

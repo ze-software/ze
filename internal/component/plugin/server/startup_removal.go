@@ -455,7 +455,7 @@ func (s *Server) recoverPluginRemoval(proc *process.Process, attempt *pluginRemo
 				return
 			}
 		}
-		if err := s.txLock.acquire(ctx); err != nil {
+		if err := s.txLock.acquireFor(ctx, txHolder{work: txWorkRemovalRecovery, plugin: proc.Name()}); err != nil {
 			return
 		}
 		defer s.txLock.release()
@@ -667,7 +667,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 		if admission.Err() == nil {
 			return
 		}
-		if err := s.txLock.acquire(s.Context()); err != nil {
+		if err := s.txLock.acquireFor(s.Context(), txHolder{work: txWorkRemovalRecovery, plugin: proc.Name()}); err != nil {
 			return
 		}
 		defer s.txLock.release()

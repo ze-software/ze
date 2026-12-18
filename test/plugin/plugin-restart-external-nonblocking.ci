@@ -241,7 +241,7 @@ cmd=foreground:seq=8:exec=ze cli -c "show sibling-plugin status":exit=0
 expect=stdout:contains=sibling-alive
 
 cmd=foreground:seq=9:exec=ze cli -c "request plugin restart sibling-plugin":exit=1
-expect=stderr:contains=a config transaction is in flight
+expect=stderr:contains=the restart of plugin restart-generation is still in progress
 
 # Release generation 2 so it connects back and completes the restart cleanly.
 cmd=foreground:seq=10:exec=sh release-stalled.sh:exit=0

@@ -4,6 +4,7 @@
 package command
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -75,14 +76,17 @@ func validateEnum(arg string, def *ArgDef) error {
 	return enumFault(arg, def)
 }
 
-// validateUint refuses a token that is not a number of def's width with the
-// type refusal, and a number outside def's declared ranges with the value
-// fault that names the bounds, or the error-message the range declares
-// (RFC 7950 Section 7.5.4.1).
+// validateUint refuses a token that is not an unsigned integer, and a number
+// outside def's width or declared ranges, each with the value fault that names
+// the bounds, or the error-message the range declares (RFC 7950 Section
+// 7.5.4.1).
 func validateUint(arg string, def *ArgDef) error {
 	v, err := strconv.ParseUint(arg, 10, def.uintBits)
+	if errors.Is(err, strconv.ErrRange) {
+		return rangeFault(arg, def)
+	}
 	if err != nil {
-		return fmt.Errorf("invalid value %q, expected unsigned integer", arg)
+		return numberFault(arg, def)
 	}
 	if len(def.ranges) == 0 {
 		return nil

@@ -206,6 +206,8 @@ type Process struct {
 	postStartupStarted        bool                  // Protected with postStartupConn by mu.
 	postStartupConn           *ipc.PluginConn
 	runtimeRestorationPending atomic.Bool // A replacement cannot deliver post-startup before joined restoration.
+	routingActivationHeld     atomic.Bool // A replacement cannot activate its routing before joined restoration.
+	routingActivationBegun    atomic.Bool // One sender owns this process's single routing-activate delivery.
 	cleanupOnce               sync.Once   // ensures connection cleanup runs exactly once
 	runtimeCleanupOnce        sync.Once   // ensures server runtime cleanup runs exactly once
 	runtimeCleanupDone        chan struct{}

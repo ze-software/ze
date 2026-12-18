@@ -51,21 +51,13 @@ const (
 	policyLeafDirection = "direction"
 )
 
-func reactorUnavailableResponse() (*plugin.Response, error) {
-	fault := opererr.New(
-		"reactor not available",
-		"the BGP engine is not running in this daemon",
-		"show status",
-	)
-	return plugin.OperatorErrorResponse(fault), nil
-}
+// noBGPConsequence says what these commands cannot do on a daemon that runs no
+// BGP (plugin.BGPNotRunning).
+const noBGPConsequence = "there is no peer whose policy can be shown or tested"
 
 func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx == nil {
-		return reactorUnavailableResponse()
-	}
-	if ctx.Reactor() == nil {
-		return reactorUnavailableResponse()
+	if _, refusal, err := pluginserver.RequireBGP(ctx, noBGPConsequence); err != nil {
+		return refusal, err
 	}
 
 	// The direction is the `direction` leaf of the command's choice modifier
@@ -281,11 +273,8 @@ func handleShowPolicyTest(ctx *pluginserver.CommandContext, validated command.Va
 
 	updateBody := raw[bgpMinMessageLen:]
 
-	if ctx == nil {
-		return reactorUnavailableResponse()
-	}
-	if ctx.Reactor() == nil {
-		return reactorUnavailableResponse()
+	if _, refusal, err := pluginserver.RequireBGP(ctx, noBGPConsequence); err != nil {
+		return refusal, err
 	}
 
 	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)

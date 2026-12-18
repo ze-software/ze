@@ -74,6 +74,14 @@ peer is configured, or `rib distance ibgp` when only iBGP peers are configured).
 in Phase 5a and sort routing protocol groups in Phase 5b by ascending
 `(RoutingPriority, ownerName)`.
 
+A non-routing operation that depends on a routing one cannot run in Phase 5a.
+`zone3Groups` places it with the last routing protocol it waits for, after the
+operations it depends on and before the next protocol, whether the dependency is
+direct or passes through other operations. For example, an operation that
+consumes a BGP peer runs after the operation that modifies that peer. It takes
+no stagger of its own. An operation that depends on no routing protocol stays in
+Phase 5a.
+
 Between Zone 2 (addressing) and Zone 3 (binders), `OperationExecutor.Execute`
 runs the hub's `ManagementApplyHook` at `ManagementBoundaryIndex`. That hook
 applies changed AAA, SSH, and local-user settings atomically and returns a
@@ -88,7 +96,8 @@ previous owner started, with zero intra-owner wait. `computeApplyDeadline` adds
 under `computeRollbackDeadline` and undoes Zone 3 operations, the management
 hook, Zone 1 and Zone 2 operations, and coarse sections in reverse order.
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 13 through 17 -->
-<!-- source: internal/component/config/transaction/solver.go -- RoutingPrioritiesFromParticipants, TopologicalSortWithPriorities, ManagementBoundaryIndex, placeZone3Nodes -->
+<!-- source: internal/component/config/transaction/solver.go -- RoutingPrioritiesFromParticipants, TopologicalSortWithPriorities, ManagementBoundaryIndex, placeZone3Nodes, zone3Groups -->
+<!-- test: internal/component/config/transaction/routing_order_test.go TestSolverPlacesDependentsOfRoutingOperations -->
 <!-- source: internal/component/config/transaction/executor.go -- DefaultRoutingStagger, ManagementApplyHook, OperationExecutor.Execute, waitRoutingStagger, rollbackApplied -->
 <!-- source: internal/component/config/transaction/orchestrator_budget.go -- RoutingStaggerAllowance, computeApplyDeadline, computeRollbackDeadline -->
 
@@ -256,7 +265,20 @@ answers with. So every running plugin that declares a decomposition joins, with
 no section. `filterDiffs` then finds it no diff, so it receives no verify event,
 no section apply and no coarse node. A commit that disturbs nothing costs it
 nothing.
-<!-- source: internal/component/plugin/server/reload.go -- appendDecomposingPlugins -->
+
+A routing protocol that the same reload started does not join this way. It
+received the candidate at Stage 2 and waits for its activation, so the planner
+drops the operations an in-process decomposer answers for it
+(`splitActivateOnly`) and it takes one coarse node in Phase 5b, whose apply is
+`routing-activate`. BGP added by a reload starts its peers there. That node
+declares what the dropped operations produce, which no other coarse node does,
+so an operation of another owner that consumes one of those peers runs after
+the activation and not in Phase 5a.
+<!-- source: internal/component/plugin/server/reload.go -- appendDecomposingPlugins, appendDeferredRoutingNames -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- runTxCoordinatorWithDeferred, splitActivateOnly -->
+<!-- source: internal/component/config/transaction/operation.go -- SectionApplyNode -->
+<!-- test: internal/component/plugin/server/routing_activate_consumer_test.go TestReloadRunsAPeerConsumerAfterTheStartedProtocol -->
+<!-- test: internal/component/plugin/server/routing_activate_test.go TestReloadActivatesAutoLoadedRoutingProtocolThatDecomposes -->
 
 **The owning component decides what STOPPING means.** `decomposeBGPOperations`
 emits a remove-peer and an add-peer for each peer whose local address is in the
@@ -499,12 +521,18 @@ The position is a placement rather than an edge, and `placeZone3Nodes` takes
 it once the sort is done. A coarse node stands for a whole participant section,
 so it names no resource and nothing in the graph can state where it goes. An
 edge invented for it would join cycles the operator never wrote.
+The node of a routing protocol the same reload started is the exception: it
+names what its activation creates, so its consumers earn real edges, and
+`zone3Groups` runs them in its group.
 
 `placeZone3Nodes` places non-routing coarse sections and decomposed operations
 in Phase 5a ahead of Phase 5b routing protocols. Inside Phase 5b, it groups
 operations by routing owner and orders groups by ascending
-`(RoutingPriority, ownerName)`. `verifyEdgeOrder` verifies that no explicit
-graph edge was violated by Zone 3 placement.
+`(RoutingPriority, ownerName)`. A decomposed non-routing operation that waits
+for a routing one joins the group of the last routing owner it waits for
+(`zone3Groups`). `verifyEdgeOrder` then refuses the one order this placement
+cannot give: a routing protocol that waits, directly or through other
+operations, for one its configured distance places later.
 
 One insertion point can satisfy both bounds only because the sort puts every
 addressing addition ahead of every binder start. The graph orders what one

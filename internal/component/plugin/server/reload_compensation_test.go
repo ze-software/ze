@@ -107,7 +107,10 @@ func TestFailedReloadCompensationRetainsRetry(t *testing.T) {
 					var staged int64
 					stage := func(sections []sdk.ConfigSection) error {
 						for _, section := range sections {
-							var decoded map[string]struct{ Value int64 }
+							// Every delivered leaf value is a JSON string.
+							var decoded map[string]struct {
+								Value int64 `json:"value,string"`
+							}
 							if err := json.Unmarshal([]byte(section.Data), &decoded); err != nil {
 								return err
 							}
@@ -147,8 +150,8 @@ func TestFailedReloadCompensationRetainsRetry(t *testing.T) {
 				},
 			}))
 			s, spawner := newLifecycleStartupServer(t)
-			committed := map[string]any{root: map[string]any{"value": int64(42)}}
-			candidate := map[string]any{root: map[string]any{"value": int64(99)}}
+			committed := map[string]any{root: map[string]any{"value": "42"}}
+			candidate := map[string]any{root: map[string]any{"value": "99"}}
 			reactor := &refusingCompensationReactor{
 				tree: committed,
 				refuse: func(tree map[string]any) bool {
@@ -160,7 +163,7 @@ func TestFailedReloadCompensationRetainsRetry(t *testing.T) {
 						t.Errorf("candidate %s is %T, want a map", root, tree[root])
 						return false
 					}
-					return container["value"] == int64(42)
+					return container["value"] == "42"
 				},
 			}
 			s.reactor = reactor
@@ -491,8 +494,8 @@ func TestReloadOriginalJournalWithCoarseRestoration(t *testing.T) {
 			snapshot := registry.Snapshot()
 			registry.Reset()
 			t.Cleanup(func() { registry.Restore(snapshot) })
-			oldTree := map[string]any{ownerName: map[string]any{"value": "old"}, serviceName: map[string]any{"value": int64(42)}}
-			candidate := map[string]any{ownerName: map[string]any{"value": "new"}, serviceName: map[string]any{"value": int64(99)}}
+			oldTree := map[string]any{ownerName: map[string]any{"value": "old"}, serviceName: map[string]any{"value": "42"}}
+			candidate := map[string]any{ownerName: map[string]any{"value": "new"}, serviceName: map[string]any{"value": "99"}}
 			s, _ := newLifecycleStartupServer(t)
 			r := &removalRecoveryReactor{tree: oldTree}
 			s.reactor = r
@@ -509,7 +512,10 @@ func TestReloadOriginalJournalWithCoarseRestoration(t *testing.T) {
 					var staged int64
 					stage := func(sections []sdk.ConfigSection) error {
 						for _, section := range sections {
-							var decoded map[string]struct{ Value int64 }
+							// Every delivered leaf value is a JSON string.
+							var decoded map[string]struct {
+								Value int64 `json:"value,string"`
+							}
 							if err := json.Unmarshal([]byte(section.Data), &decoded); err != nil {
 								return err
 							}

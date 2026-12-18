@@ -1157,6 +1157,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	// Each failure below unwinds what the ones above it wrote, in the reverse
 	// order, so a refused declaration is invisible to later startup phases. A
 	// failure in a LATER STAGE unwinds them through rollbackStartupProcess.
+	owner := s.declarationOwner(reg.Name)
 	startupRegistrationMu.Lock()
 	if err := s.refuseStage1DependencyCycle(proc, reg); err != nil {
 		startupRegistrationMu.Unlock()
@@ -1169,7 +1170,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		logger().Error("plugin registration conflict", "plugin", reg.Name, "error", err)
 		return fmt.Errorf("registration conflict: %w", err)
 	}
-	if err := registerPluginPipes(reg.Name, input.Pipes, input.Commands); err != nil {
+	if err := registerPluginPipes(owner, input.Pipes, input.Commands); err != nil {
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin pipe alias refused", "plugin", reg.Name, "error", err)
@@ -1179,42 +1180,42 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	// the live registry gives (a second provider of one command and protocol,
 	// a command not open to providers, a name the command already holds) is
 	// the Stage 1 refusal, and every later failure takes them back.
-	if err := registerPluginProtocolProviders(reg.Name, input.ProtocolProviders); err != nil {
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
+	if err := registerPluginProtocolProviders(owner, input.ProtocolProviders); err != nil {
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin protocol provider refused", "plugin", reg.Name, "error", err,
 			"code", diagnostic.CodeDoctorPluginStopped)
 		return fmt.Errorf("protocol provider refused: %s: %w", reg.Name, err)
 	}
-	if err := registerPluginShapes(reg.Name, input.Commands); err != nil {
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
-		command.UnregisterPluginProtocolProviders(reg.Name)
+	if err := registerPluginShapes(owner, input.Commands); err != nil {
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin answer shape refused", "plugin", reg.Name, "error", err)
 		return fmt.Errorf("answer shape refused: %s: %w", reg.Name, err)
 	}
-	if err := registerPluginFailures(reg.Name, input.Commands); err != nil {
-		command.UnregisterPluginShapes(reg.Name)
-		command.UnregisterPluginCommandDeclarations(reg.Name)
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
-		command.UnregisterPluginProtocolProviders(reg.Name)
+	if err := registerPluginFailures(owner, input.Commands); err != nil {
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin command failures refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 		return fmt.Errorf("command failures refused: %s: %w", reg.Name, err)
 	}
-	if err := registerPluginExamples(reg.Name, input.Commands); err != nil {
-		command.UnregisterPluginFailures(reg.Name)
-		command.UnregisterPluginShapes(reg.Name)
-		command.UnregisterPluginCommandDeclarations(reg.Name)
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
-		command.UnregisterPluginProtocolProviders(reg.Name)
+	if err := registerPluginExamples(owner, input.Commands); err != nil {
+		command.UnregisterPluginFailures(owner)
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin command examples refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
@@ -1222,13 +1223,13 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	addedFamilies, err := registerPluginFamilies(input.Families)
 	if err != nil {
-		command.UnregisterPluginExamples(reg.Name)
-		command.UnregisterPluginFailures(reg.Name)
-		command.UnregisterPluginShapes(reg.Name)
-		command.UnregisterPluginCommandDeclarations(reg.Name)
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
-		command.UnregisterPluginProtocolProviders(reg.Name)
+		command.UnregisterPluginExamples(owner)
+		command.UnregisterPluginFailures(owner)
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin family registration conflict", "plugin", reg.Name, "error", err)
@@ -1236,13 +1237,13 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	if err := s.registerDeclaredBusSends(reg.Name, input.Sends); err != nil {
 		family.UnregisterFamilyBatch(addedFamilies)
-		command.UnregisterPluginExamples(reg.Name)
-		command.UnregisterPluginFailures(reg.Name)
-		command.UnregisterPluginShapes(reg.Name)
-		command.UnregisterPluginCommandDeclarations(reg.Name)
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
-		command.UnregisterPluginProtocolProviders(reg.Name)
+		command.UnregisterPluginExamples(owner)
+		command.UnregisterPluginFailures(owner)
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin bus send registration refused", "plugin", reg.Name, "error", err,
@@ -1252,13 +1253,13 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	if err := s.registerPluginDriftSubsystems(proc, input.DriftSubsystems); err != nil {
 		s.unregisterDeclaredBusSends(reg.Name)
 		family.UnregisterFamilyBatch(addedFamilies)
-		command.UnregisterPluginExamples(reg.Name)
-		command.UnregisterPluginFailures(reg.Name)
-		command.UnregisterPluginShapes(reg.Name)
-		command.UnregisterPluginCommandDeclarations(reg.Name)
-		command.UnregisterPluginAliases(reg.Name)
-		command.UnregisterPluginPipeFilters(reg.Name)
-		command.UnregisterPluginProtocolProviders(reg.Name)
+		command.UnregisterPluginExamples(owner)
+		command.UnregisterPluginFailures(owner)
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
 		s.registry.Unregister(reg.Name)
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin drift subsystem conflict", "plugin", reg.Name, "error", err,
@@ -1269,17 +1270,16 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	proc.ReleaseHeldFamilies()
 	startupRegistrationMu.Unlock()
 
-	pluginName := reg.Name
 	withdrawStopHook, stopErr := s.OnStop(func() error {
 		startupRegistrationMu.Lock()
 		defer startupRegistrationMu.Unlock()
-		command.UnregisterPluginAliases(pluginName)
-		command.UnregisterPluginPipeFilters(pluginName)
-		command.UnregisterPluginProtocolProviders(pluginName)
-		command.UnregisterPluginShapes(pluginName)
-		command.UnregisterPluginCommandDeclarations(pluginName)
-		command.UnregisterPluginFailures(pluginName)
-		command.UnregisterPluginExamples(pluginName)
+		command.UnregisterPluginAliases(owner)
+		command.UnregisterPluginPipeFilters(owner)
+		command.UnregisterPluginProtocolProviders(owner)
+		command.UnregisterPluginShapes(owner)
+		command.UnregisterPluginCommandDeclarations(owner)
+		command.UnregisterPluginFailures(owner)
+		command.UnregisterPluginExamples(owner)
 		return nil
 	})
 	// OnStop refuses only once the daemon's stop has begun, and then there is
@@ -2273,22 +2273,23 @@ func commandPathKey(command string) string {
 // decide the plugin owns the paths it named, and validatePipeDecls has already
 // refused an entry stating both kinds, neither, or an unknown argument kind.
 //
-// The plugin name is what UnregisterPluginPipeFilters and
-// UnregisterPluginAliases take the declaration back under, on the rollback path
-// and when the plugin stops.
+// The owner is what Server.declarationOwner answers for the plugin, and what
+// UnregisterPluginPipeFilters and UnregisterPluginAliases take the declaration
+// back under, on the rollback path and when the plugin stops.
 //
 // The conversion is command.PluginPipesFromDecls, the one a compiled-in plugin
 // that records its operations from init() uses too (command.RegisterDeclaredPipes).
 // Its Stage 1 restatement is then the equal set the registry already holds,
-// which RegisterPluginPipeFilters accepts with no record under the plugin's
-// name, so this plugin's stop or rollback leaves the init declaration in place.
+// which RegisterPluginPipeFilters accepts with no record under the owner, so
+// this plugin's stop or rollback leaves the init declaration in place.
 func registerPluginPipes(owner string, pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 	if len(pipes) == 0 {
 		return nil
 	}
+	name := command.DeclarationOwnerPlugin(owner)
 	operations, aliases, err := command.PluginPipesFromDecls(pipes)
 	if err != nil {
-		return fmt.Errorf("pipe operation refused: %s: %w", owner, err)
+		return fmt.Errorf("pipe operation refused: %s: %w", name, err)
 	}
 	declaredCommands := make([]string, 0, len(commands))
 	for i := range commands {
@@ -2296,16 +2297,26 @@ func registerPluginPipes(owner string, pipes []rpc.PipeDecl, commands []rpc.Comm
 		declaredCommands = append(declaredCommands, c.Name)
 	}
 	if err := command.RegisterPluginPipeFilters(owner, declaredCommands, operations); err != nil {
-		return fmt.Errorf("pipe operation refused: %s: %w", owner, err)
+		return fmt.Errorf("pipe operation refused: %s: %w", name, err)
 	}
 	if len(aliases) == 0 {
 		return nil
 	}
 	if err := command.RegisterPluginAliases(owner, declaredCommands, aliases); err != nil {
 		command.UnregisterPluginPipeFilters(owner)
-		return fmt.Errorf("pipe alias refused: %s: %w", owner, err)
+		return fmt.Errorf("pipe alias refused: %s: %w", name, err)
 	}
 	return nil
+}
+
+// declarationOwner answers the owner the plugin's declarations are recorded
+// under in the command registries: its pipes, protocol providers, answer
+// shapes, command declarations, failures and examples. Those registries are
+// process-wide, so the owner names this server beside the plugin, and another
+// server of the process can run the same plugin. Every path that records a
+// declaration and every path that takes one back MUST ask here.
+func (s *Server) declarationOwner(name string) string {
+	return s.declarationScope.Owner(name)
 }
 
 // validateShapeDecls validates the answer-shape declarations the Stage 1

@@ -16,7 +16,7 @@ import (
 
 // requireBGPReactor type-asserts at RUNTIME, so a mock that drifts out of
 // bgptypes.BGPReactor still COMPILES and every handler under test silently takes
-// the "BGP reactor not available" branch instead. This line makes that drift a
+// the refusal of pluginserver.RequireBGPAs instead. This line makes that drift a
 // build failure. It was added when the send permission put a process name on
 // eight of the interface's methods and seven mocks went stale in silence.
 var _ bgptypes.BGPReactor = (*mockReactor)(nil)

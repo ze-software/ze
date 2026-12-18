@@ -402,6 +402,13 @@ func (s *Server) activateRoutingNames(ctx context.Context, names []string, tree 
 // in procs declaring DeferRoutingActivate: true, sorts them by ascending
 // (distance, pluginName), and invokes SendRoutingActivate with start-to-start
 // stagger measured on s.clock().
+//
+// A replacement whose admission has not joined its runtime restoration is left
+// out: its route installs can still be refused, a restoration that fails stops
+// it, and its own admission activates it (activateReplacementRouting). Boot
+// sets routingActivationStarted before it reads the holds, and admission ends
+// its hold before it reads that flag, so the admission of a replacement this
+// pass skipped always finds the flag set.
 func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.Process, tree map[string]any, stagger time.Duration) error {
 	deferred := make([]*process.Process, 0, len(procs))
 	for _, proc := range procs {
@@ -444,8 +451,13 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 
 	clk := s.clock()
 	var prevStart time.Time
-	for i, target := range targets {
-		if i > 0 && stagger > 0 {
+	activated := false
+	for _, target := range targets {
+		// Judged before the stagger, so a skipped replacement costs no wait.
+		if target.proc.RoutingActivationHeld() {
+			continue
+		}
+		if activated && stagger > 0 {
 			wait := min(stagger-clk.Now().Sub(prevStart), stagger)
 			if wait > 0 {
 				if err := waitRoutingActivateStagger(ctx, clk, wait); err != nil {
@@ -453,7 +465,11 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 				}
 			}
 		}
+		if !target.proc.BeginRoutingActivation() {
+			continue
+		}
 		prevStart = clk.Now()
+		activated = true
 		conn := target.proc.Conn()
 		if conn == nil {
 			return fmt.Errorf("routing activate %s: plugin has no connection", target.proc.Name())

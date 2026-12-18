@@ -486,6 +486,8 @@ func (s *Server) withdrawPluginCommands(name string) {
 	startupRegistrationMu.Lock()
 	defer startupRegistrationMu.Unlock()
 
+	owner := s.declarationOwner(name)
+
 	if s.registry != nil {
 		s.registry.Unregister(name)
 	}
@@ -495,24 +497,24 @@ func (s *Server) withdrawPluginCommands(name string) {
 	// retired with no successor, and an ad-hoc session that ended. A name that
 	// outlived its plugin answers a command nobody serves, and it refuses that
 	// plugin its own name when it starts again.
-	command.UnregisterPluginAliases(name)
+	command.UnregisterPluginAliases(owner)
 	// The declared pipe operations leave on the same paths, and a command
 	// path keeps what every other owner declared on it.
-	command.UnregisterPluginPipeFilters(name)
+	command.UnregisterPluginPipeFilters(owner)
 	// The protocol providers leave on the same paths, so a line selecting
 	// the protocol runs as for a protocol with no provider rather than being
 	// forwarded to a command nobody serves, and the plugin declares the same
 	// providers again when it starts again.
-	command.UnregisterPluginProtocolProviders(name)
+	command.UnregisterPluginProtocolProviders(owner)
 	// The answer shapes leave on the same paths. A shape that outlived
 	// its plugin publishes operators for an answer nobody produces, and it
 	// refuses that plugin its own declaration when it starts again.
-	command.UnregisterPluginShapes(name)
-	command.UnregisterPluginCommandDeclarations(name)
+	command.UnregisterPluginShapes(owner)
+	command.UnregisterPluginCommandDeclarations(owner)
 	// The declared command failures and canonical examples leave on the same
 	// paths, so a replacement declares its own without conflict.
-	command.UnregisterPluginFailures(name)
-	command.UnregisterPluginExamples(name)
+	command.UnregisterPluginFailures(owner)
+	command.UnregisterPluginExamples(owner)
 }
 
 // runUnbarrieredStartupHandshake drives the 5-stage handshake for a process that
@@ -573,35 +575,50 @@ func (s *Server) restartHandshake(ctx context.Context, proc *process.Process, bu
 	}
 	s.clearOpenPolicyOwedForRunning(proc)
 	s.markPluginConfigLoaded(proc.Config())
+	// The runtime handler MUST be serving before admission runs: restoration
+	// and OnRoutingActivate both call into the engine.
 	s.wg.Go(func() { s.superviseProcess(proc) })
+	return nil
+}
 
-	// A restarted routing plugin whose boot activation has already passed
-	// activates immediately (0s stagger) after Stage 5 runtime-ready. Starting
-	// superviseProcess first ensures any engine-bound RPC invoked by the
-	// plugin's OnRoutingActivate handler is served.
-	if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate &&
-		(s.startupComplete() || s.routingActivationStarted.Load()) {
-		conn := proc.Conn()
-		if conn == nil {
-			err := fmt.Errorf("plugin %q: connection closed before routing activation", proc.Name())
-			proc.SetStartupError(err)
-			s.rollbackReplacement(proc)
-			return err
+// activateReplacementRouting delivers routing-activate to an admitted
+// replacement, immediately and with no stagger, once boot routing activation
+// has begun. Before that the boot pass delivers it (activateRoutingProcesses).
+//
+// The caller MUST have admitted the replacement's peer declarations first: an
+// OnRoutingActivate handler installs routes, and every output call is refused
+// while the admission is held (Process.RequirePeerDeclarations).
+func (s *Server) activateReplacementRouting(ctx context.Context, proc *process.Process) error {
+	reg := proc.Registration()
+	// refuse-by-default: guards admitPeerDeclarationReplacement -- a process with no registration declared no deferred activation
+	if reg == nil {
+		return nil
+	}
+	if !reg.DeferRoutingActivate {
+		return nil
+	}
+	if !s.startupComplete() {
+		if !s.routingActivationStarted.Load() {
+			return nil
 		}
-		if err := conn.SendRoutingActivate(ctx); err != nil {
-			proc.SetStartupError(err)
-			logger().Error("plugin restart failed during routing activation",
-				"plugin", proc.Name(), "error", err, "code", diagnostic.CodeDoctorPluginStopped)
-			s.rollbackReplacement(proc)
-			return err
-		}
+	}
+	if !proc.BeginRoutingActivation() {
+		return nil
+	}
+	conn := proc.Conn()
+	if conn == nil {
+		return fmt.Errorf("plugin %q: connection closed before routing activation", proc.Name())
+	}
+	if err := conn.SendRoutingActivate(ctx); err != nil {
+		return fmt.Errorf("routing activation: %w", err)
 	}
 	return nil
 }
 
 // admitPeerDeclarationReplacement MUST run with this name's restart controller
 // reserved. A deferred transaction owns pending replacements until its final
-// rebuild; only its current exact process may resume output and post-startup.
+// rebuild; only its current exact process may resume output, activate its
+// routing and receive post-startup, in that order.
 func (s *Server) admitPeerDeclarationReplacement(ctx context.Context, proc *process.Process) error {
 	s.txLock.mu.Lock()
 	_, pending := s.txLock.peerDeclarationReplacements[proc.Name()]
@@ -630,6 +647,20 @@ func (s *Server) admitPeerDeclarationReplacement(ctx context.Context, proc *proc
 		proc.SetStartupError(err)
 		s.rollbackReplacement(proc)
 		return fmt.Errorf("plugin runtime restoration failed: %w", err)
+	}
+	// The activation hold ends before activateReplacementRouting reads whether
+	// boot activation has begun, so a boot pass that skipped this replacement
+	// is always followed by the activation below. The restoration hold stays
+	// until activation has answered, so a racing global fan-out cannot deliver
+	// post-startup to a routing plugin that has not activated. Boot keeps the
+	// same order.
+	proc.AdmitRoutingActivation()
+	if err := s.activateReplacementRouting(ctx, proc); err != nil {
+		proc.SetStartupError(err)
+		logger().Error("plugin restart failed during routing activation",
+			"plugin", proc.Name(), "error", err, "code", diagnostic.CodeDoctorPluginStopped)
+		s.rollbackReplacement(proc)
+		return err
 	}
 	proc.CompleteRuntimeRestoration()
 	// A replacement that joins after signalStartupComplete has run reaches no

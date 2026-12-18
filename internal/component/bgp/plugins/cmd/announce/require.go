@@ -1,34 +1,27 @@
-// Design: docs/architecture/bgp/on-demand-origination.md -- BGP reactor type assertion for announce cmd
+// Design: docs/architecture/bgp/on-demand-origination.md -- the BGP reactor the announce commands act on
 
 package announce
 
 import (
-	"errors"
-
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-var (
-	errReactorNotAvailable    = errors.New("reactor not available")
-	errBgpReactorNotAvailable = errors.New("BGP reactor not available")
-)
+// noBGPConsequence says what these commands cannot do on a daemon that runs no
+// BGP (plugin.BGPNotRunning).
+const noBGPConsequence = "there are no BGP peers to announce routes to or withdraw them from"
 
+// requireBGPReactor returns the reactor as a BGPReactor, or the refusal the
+// command owes when no BGP runs. Use it when the handler needs BGP operations
+// (route announce, cache, RIB, raw message) that ReactorLifecycle does not have.
 func requireBGPReactor(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *plugin.Response, error) {
-	r := ctx.Reactor()
-	if r == nil {
-		return nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "reactor not available",
-		}, errReactorNotAvailable
-	}
-	bgp, ok := r.(bgptypes.BGPReactor)
-	if !ok {
-		return nil, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "BGP reactor not available",
-		}, errBgpReactorNotAvailable
-	}
-	return bgp, nil, nil
+	return pluginserver.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPConsequence)
+}
+
+// refuseNoBGP answers the refusal of a command whose registry could not be
+// built because BGP stopped after the command's own check passed.
+func refuseNoBGP() (*plugin.Response, error) {
+	fault := plugin.BGPNotRunning(noBGPConsequence)
+	return plugin.OperatorErrorResponse(fault), fault
 }

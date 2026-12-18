@@ -117,12 +117,24 @@ func peerInspectionBusMessageError(commandMessage string) (*plugin.Response, err
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
-func peerInspectionReloadInProgressError(cause error) (*plugin.Response, error) {
+// peerInspectionUnsettledProblem opens every refusal of a peer inspection that
+// succeeds once ze settles. What ze is doing follows it.
+const peerInspectionUnsettledProblem = "peer inspection refused for now: "
+
+// peerInspectionUnsettledError refuses a plugin caller while the peers
+// its grant admits can still change. cause names what ze is doing when it is a
+// *pluginserver.UnsettledConfigError. Any other cause is a configuration that
+// changed on each attempt (pluginserver.ErrAppliedConfigChanged).
+func peerInspectionUnsettledError(cause error) (*plugin.Response, error) {
+	activity := "the applied configuration changed while the peers were being read"
+	if unsettled, ok := errors.AsType[*pluginserver.UnsettledConfigError](cause); ok {
+		activity = unsettled.Activity()
+	}
 	fault := opererr.Wrap(
 		cause,
-		"configuration reload is in progress",
-		"peer inspection cannot authorize configured peers while candidate bus grants are unsettled",
-		"retry the command after the configuration reload completes",
+		peerInspectionUnsettledProblem+activity,
+		"which peers the caller may see depends on the applied bus grants, and that work can still change them",
+		"run the same command again once that work has ended",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
 }
@@ -166,14 +178,8 @@ func selectPeerEntries(
 	families []family.Family,
 	commandMessage string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
-	if ctx == nil {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
-	}
-	if ctx.Reactor() == nil {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
-	}
-	if _, bareCoord := ctx.Reactor().(*plugin.Coordinator); bareCoord {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	if _, resp, err := pluginserver.RequireBGP(ctx, noBGPToShow); err != nil {
+		return nil, resp, err
 	}
 
 	isOperator := ctx.Sender.IsOperator()
@@ -247,8 +253,8 @@ func collectAuthorizedSessionFacts(
 
 	for attempt := range maxSnapshotRetries {
 		if !isOperator {
-			if ctx.Server.ReloadInProgress() {
-				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
+			if unsettled := ctx.Server.ConfigUnsettled(); unsettled != nil {
+				errResp, err := peerInspectionUnsettledError(unsettled)
 				return nil, errResp, err
 			}
 		}
@@ -307,22 +313,22 @@ func collectAuthorizedSessionFacts(
 					entries = append(entries, entry)
 				}
 			}
-			if ctx.Server.ReloadInProgress() {
-				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
+			if unsettled := ctx.Server.ConfigUnsettled(); unsettled != nil {
+				errResp, err := peerInspectionUnsettledError(unsettled)
 				return nil, errResp, err
 			}
 			if ctx.Server.AppliedGen() != genBefore {
 				if attempt+1 < maxSnapshotRetries {
 					continue
 				}
-				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+				errResp, err := peerInspectionUnsettledError(pluginserver.ErrAppliedConfigChanged)
 				return nil, errResp, err
 			}
 			if ctx.Server.DeliveryGraph() != graphBefore {
 				if attempt+1 < maxSnapshotRetries {
 					continue
 				}
-				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+				errResp, err := peerInspectionUnsettledError(pluginserver.ErrAppliedConfigChanged)
 				return nil, errResp, err
 			}
 			return entries, nil, nil
@@ -330,14 +336,14 @@ func collectAuthorizedSessionFacts(
 
 		snap, err := ctx.Server.CaptureAppliedBusSnapshot(ctx, bgpevents.Namespace)
 		if err != nil {
-			errResp, opErr := peerInspectionReloadInProgressError(err)
+			errResp, opErr := peerInspectionUnsettledError(err)
 			return nil, errResp, opErr
 		}
 		if snap.Gen() != genBefore {
 			if attempt+1 < maxSnapshotRetries {
 				continue
 			}
-			errResp, opErr := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+			errResp, opErr := peerInspectionUnsettledError(pluginserver.ErrAppliedConfigChanged)
 			return nil, errResp, opErr
 		}
 		// Compile the preview with every missing applied static peer (not only
@@ -374,13 +380,13 @@ func collectAuthorizedSessionFacts(
 					continue
 				}
 			}
-			errResp, opErr := peerInspectionReloadInProgressError(err)
+			errResp, opErr := peerInspectionUnsettledError(err)
 			return nil, errResp, opErr
 		}
 		return entries, nil, nil
 	}
 
-	errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+	errResp, err := peerInspectionUnsettledError(pluginserver.ErrAppliedConfigChanged)
 	return nil, errResp, err
 }
 

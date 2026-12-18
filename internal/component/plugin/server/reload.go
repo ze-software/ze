@@ -67,6 +67,7 @@ func reloadCallerFromContext(ctx context.Context) *process.Process {
 type txLock struct {
 	mu         sync.Mutex
 	locked     bool
+	holder     txHolder // The work that took the lock; zero while it is free.
 	acquiredAt time.Time
 	closed     bool // Terminal admission fence, captured with the in-flight owner.
 	cancel     context.CancelCauseFunc
@@ -85,20 +86,32 @@ type txLock struct {
 	peerDeclarationReplacements  map[string]peerDeclarationReplacement
 }
 
-// tryAcquire attempts to acquire the transaction lock. Returns false if already held.
+// tryAcquire attempts to acquire the transaction lock for a config reload, a
+// commit or the rollback of one. Returns false if already held. Any other work
+// MUST use tryAcquireFor, so a refusal names what really holds the lock.
 func (l *txLock) tryAcquire() bool {
+	_, acquired := l.tryAcquireFor(txHolder{work: txWorkConfigChange})
+	return acquired
+}
+
+// tryAcquireFor attempts to acquire the transaction lock for the work holder
+// names. On false it answers the work that holds the lock, read in the same
+// critical section. That answer is the zero holder once shutdown closed the
+// lock, which the caller MUST check first (admissionError).
+func (l *txLock) tryAcquireFor(holder txHolder) (txHolder, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
-		return false
+		return txHolder{}, false
 	}
 	if l.locked {
-		return false
+		return l.holder, false
 	}
 	l.locked = true
+	l.holder = holder
 	l.acquiredAt = time.Now()
 	l.done = make(chan struct{})
-	return true
+	return holder, true
 }
 
 // holdDuration reports how long the transaction lock has been continuously held
@@ -121,7 +134,14 @@ func (l *txLock) holdDuration(now time.Time) time.Duration {
 
 // acquire waits for the existing reload exclusion during lifecycle compensation.
 // New operator reloads still use tryAcquire and report contention immediately.
+// Work that is not a config change MUST use acquireFor.
 func (l *txLock) acquire(ctx context.Context) error {
+	return l.acquireFor(ctx, txHolder{work: txWorkConfigChange})
+}
+
+// acquireFor waits for the transaction lock and takes it for the work holder
+// names.
+func (l *txLock) acquireFor(ctx context.Context, holder txHolder) error {
 	for {
 		if errors.Is(l.admissionError(), transaction.ErrShutdown) {
 			return transaction.ErrShutdown
@@ -129,7 +149,7 @@ func (l *txLock) acquire(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if l.tryAcquire() {
+		if _, acquired := l.tryAcquireFor(holder); acquired {
 			return nil
 		}
 		if errors.Is(l.admissionError(), transaction.ErrShutdown) {
@@ -257,6 +277,7 @@ func (l *txLock) release() {
 	l.cancel = nil
 	l.acceptance = nil
 	l.acquiredAt = time.Time{}
+	l.holder = txHolder{}
 	l.locked = false
 }
 
@@ -647,8 +668,9 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// Newly auto-loaded routing plugins carrying DeferRoutingActivate have
 	// already received newTree in Stage 2 OnConfigure and wait for distance-
 	// ordered staggered SendRoutingActivate after the transaction and
-	// management hook settle. Exclude them from affected so they do not
-	// receive a duplicate OnConfigApply before activation.
+	// management hook settle. Exclude them from affected, the decomposing
+	// plugins joined below included, so they do not receive a duplicate apply
+	// in place of their activation.
 	allAutoLoaded := slices.Clone(autoLoaded)
 	deferredRoutingSet := make(map[string]bool)
 	deferredRoutingNames := s.appendDeferredRoutingNames(nil, deferredRoutingSet, autoLoaded)
@@ -683,7 +705,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	}
 
 	if hasDiff && len(affected) > 0 {
-		affected = appendDecomposingPlugins(pm, affected)
+		affected = appendDecomposingPlugins(pm, affected, deferredRoutingSet)
 	}
 
 	if len(affected) == 0 && len(inputOperations) == 0 {
@@ -1100,10 +1122,16 @@ func changedRootsFromDiff(diff *config.ConfigDiff) []string {
 // node. Nothing reaches it but the per-operation events for the operations it
 // emits, so a commit that disturbs nothing costs it nothing.
 //
+// A plugin in deferredRouting never joins. This reload started it on the
+// candidate, and it takes part through its routing activation instead
+// (runTxCoordinatorWithDeferred). A joined plugin gets no activation: BGP added
+// by a reload would apply its peers behind the start barrier only activation
+// opens, and the reload would complete with no peer ever dialed.
+//
 // The list is not built here. Each plugin DECLARED that it decomposes, in its
 // own registration, so no central enumeration of binders exists to go stale
 // (ai/rules/principles.md).
-func appendDecomposingPlugins(pm *process.ProcessManager, affected []affectedPlugin) []affectedPlugin {
+func appendDecomposingPlugins(pm *process.ProcessManager, affected []affectedPlugin, deferredRouting map[string]bool) []affectedPlugin {
 	if pm == nil {
 		return affected
 	}
@@ -1113,6 +1141,9 @@ func appendDecomposingPlugins(pm *process.ProcessManager, affected []affectedPlu
 	}
 	for _, proc := range pm.AllProcesses() {
 		if _, exists := joined[proc.Name()]; exists {
+			continue
+		}
+		if deferredRouting[proc.Name()] {
 			continue
 		}
 		reg := proc.Registration()

@@ -15,7 +15,7 @@ import (
 // path <abs> [spare <n>] [force]`. The flag is its own keyword in any position
 // and takes no value, so it never fills the open uint leaf beside it.
 // VALIDATES: storage-2 AC-4 (`force` reaches the handler).
-// PREVENTS: a flag keyword refused as "invalid value "force", expected unsigned integer".
+// PREVENTS: a flag keyword refused as `spare: "force" is not an unsigned integer`.
 func TestValidateCommandArgsFlag(t *testing.T) {
 	defs := []command.ArgDef{
 		commandtest.Must(command.NewStringArg("path", nil, nil, command.ArgOptions{Mandatory: true})),

@@ -588,8 +588,9 @@ ordered deterministically by `(address, configured-port, canonical-path)`. Live
 peers authorize against the active compiled delivery graph with zero preview
 compilation. When a selected applied static peer has no live object, a plugin
 query captures applied inputs under the non-blocking `appliedGen` generation
-counter (refusing with retry-after-reload if a write transaction is active,
-without ever acquiring `txLock`), compiles one request-local read-only preview
+counter (refusing, with the work in progress named, while a reload, a commit or
+plugin work can still change the applied grants, without ever acquiring
+`txLock`), compiles one request-local read-only preview
 graph, and verifies the snapshot before serializing. Message counters come from
 the selected physical session (reset on reconnect, counting End-of-RIB once as
 UPDATE) and API 6 prefix counters count validated receive-boundary NLRIs before

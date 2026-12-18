@@ -24,8 +24,9 @@ func requestScopeFor[T comparable](method string, identity T, deadline time.Time
 
 type runtimeRequestKey struct{}
 type runtimeRequestContext struct {
-	requests *runtimeRequests
-	id       uint64
+	requests        *runtimeRequests
+	id              uint64
+	releaseResource func()
 }
 type socketAdmission struct {
 	ctx    context.Context
@@ -57,8 +58,23 @@ func (requests *runtimeRequests) admit(request *rpc.Request) (*socketAdmission, 
 	if admission == nil {
 		return nil, err
 	}
-	ctx := context.WithValue(admission.Context, runtimeRequestKey{}, runtimeRequestContext{requests, request.ID})
+	ctx := context.WithValue(admission.Context, runtimeRequestKey{},
+		runtimeRequestContext{requests: requests, id: request.ID, releaseResource: admission.ReleaseResource})
 	return &socketAdmission{ctx: ctx, finish: admission.Finish}, err
+}
+
+// releaseRequestResource ends the exclusive claim of the socket request ctx
+// carries. The dispatcher MUST call it after the request's handler returned and
+// before it writes the answer, because the plugin may send its next request for
+// the same resource as soon as it reads that answer. The admission's finish
+// still owns the request ID and the cancellation receipt until the write has
+// returned. A context that carries no socket request holds no claim.
+func releaseRequestResource(ctx context.Context) {
+	request, found := ctx.Value(runtimeRequestKey{}).(runtimeRequestContext)
+	if !found {
+		return
+	}
+	request.releaseResource()
 }
 
 func (requests *runtimeRequests) cancelAndJoin(ctx context.Context, id uint64, method string) (*rpc.CancelRequestOutput, error) {

@@ -1184,6 +1184,8 @@ running: stopped and started again` (the `was-running` field says which).
 | `plugin <name> is not a configured plugin` | neither the configuration nor its auto-load started a plugin of that name. The name is refused, never guessed |
 | `plugin <name> cannot restart itself` | the plugin sent the command for its own name. The restart waits until the plugin's calls into ze have ended, and this request is one of them, so it is refused before anything stops; type the command at the CLI |
 | `plugin <name> was not restarted: a config transaction is in flight` | a reload or commit is running, whichever plugins it talks to; run the command again once it has answered |
+| `plugin <name> was not restarted: the restart of plugin <other> is still in progress` | ze changes one plugin at a time; run the command again once that restart has answered |
+| `plugin <name> was not restarted: ze is still <work>` | ze itself is busy with a plugin and no reload or commit is running: it is cleaning up after a plugin that exited, starting one again, finishing a removal, or rebuilding the peers. The message names the work, which ends without your help; run the command again after it |
 | `plugin <name> was not restarted: its removal is still pending` | a reload removed the plugin and the removal has not settled: the plugin has not acknowledged it, or putting it back failed. `ze request reload` retries the removal's recovery |
 | `plugin <name> cannot be restarted: no plugin server runs here` | the process that answered holds no plugin server; the fix is `ze start` |
 | `plugin <name> cannot be restarted: plugin startup has not begun` | the daemon has not handed its plugins to a process manager yet |

@@ -232,9 +232,9 @@ func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolic
 			"plugin", name, "policy", policy.String())
 		return
 	}
-	// acquire refuses only with transaction.ErrShutdown or the ended server
+	// acquireFor refuses only with transaction.ErrShutdown or the ended server
 	// context: teardown then owns the slot and its registrations.
-	if err := s.txLock.acquire(s.ctx); err != nil {
+	if err := s.txLock.acquireFor(s.ctx, txHolder{work: txWorkExitRetire, plugin: name}); err != nil {
 		logger().Warn("plugin exited while ze was stopping, so teardown releases its registrations instead",
 			"plugin", name, "policy", policy.String(), "error", err, "code", diagnostic.CodeDoctorPluginCrashed)
 		return

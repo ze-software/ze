@@ -150,7 +150,7 @@ func TestHandleSystemDispatchMissingCommandNamesFix(t *testing.T) {
 // without a BGP reactor stops via the daemon-provided shutdownFunc.
 //
 // VALIDATES: `request shutdown` on an OSPF-only (reactorless) daemon invokes the
-// fallback shutdownFunc and reports done, instead of failing RequireReactor.
+// fallback shutdownFunc and reports done, instead of being refused for having no BGP.
 // PREVENTS: the regression where a reactorless daemon could not be stopped by
 // command and hung until the test timeout (ospf ldp-sync tests).
 func TestHandleDaemonShutdownReactorlessUsesShutdownFunc(t *testing.T) {

@@ -229,12 +229,12 @@ func lifecycleSurvivesUnrelatedCommit(ctx context.Context, plugin *sdk.Plugin, d
 func lifecycleCreatedPeerKept(ctx context.Context, plugin *sdk.Plugin, after string) error {
 	for range 12 {
 		// While a reload changes the bus grants, show bgp peer refuses the
-		// inspection with "configuration reload is in progress": poll past
-		// that refusal and count only a readable snapshot. Any other error,
-		// and a missing or down peer in any of the twelve snapshots, still
-		// fails immediately.
+		// inspection with "peer inspection refused for now: " and the work in
+		// progress: poll past that refusal and count only a readable snapshot.
+		// Any other error, and a missing or down peer in any of the twelve
+		// snapshots, still fails immediately.
 		result := pollCommand13(ctx, plugin, "show bgp peer", 40, plugin01PollDelay, func(result commandResult13) bool {
-			return result.err == nil || !strings.Contains(result.err.Error(), "configuration reload is in progress")
+			return result.err == nil || !strings.Contains(result.err.Error(), "peer inspection refused for now: ")
 		})
 		if err := requireDone13("inspect the created peer after "+after, result); err != nil {
 			return err

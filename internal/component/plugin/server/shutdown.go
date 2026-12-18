@@ -35,14 +35,22 @@ func (l *txLock) closeAdmission() (context.CancelCauseFunc, <-chan struct{}) {
 	return l.cancel, l.done
 }
 
-// admissionError distinguishes terminal refusal from ordinary contention.
+// admissionError distinguishes terminal refusal from ordinary contention. A
+// lock held by plugin work answers a txBusyError: a caller that queues reads
+// it as ErrReloadInProgress, and one that prints it names that work.
 func (l *txLock) admissionError() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
 		return transaction.ErrShutdown
 	}
-	return ErrReloadInProgress
+	if !l.locked {
+		return ErrReloadInProgress
+	}
+	if l.holder.work == txWorkConfigChange {
+		return ErrReloadInProgress
+	}
+	return &txBusyError{holder: l.holder}
 }
 
 // SetProcessSpawner MUST bind the fixed spawner before Start. Its required

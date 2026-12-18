@@ -521,8 +521,11 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 				seen[ap.proc.Name()] = true
 			}
 			for _, name := range deferredRoutingNames {
+				// A plugin that applies sections or operations gets no
+				// activation hook, and the caller reads a commit as proof that
+				// every deferred name was activated, so an overlap is refused.
 				if seen[name] {
-					continue
+					return fmt.Errorf("plugin %q waits for routing activation and also applies this change, so it would never be activated", name)
 				}
 				proc := pm.GetProcess(name)
 				if proc == nil {
@@ -806,11 +809,12 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 				return nil, err
 			}
 		}
+		operations, activations := plan.splitActivateOnly(operations)
 		operations = append(operations, inputOperations...)
 		if err := validateOperationDeclarations(participants, operations); err != nil {
 			return nil, err
 		}
-		return operations, nil
+		return append(operations, activations...), nil
 	}
 }
 
@@ -881,6 +885,43 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 		}
 	}
 	return operations, nil
+}
+
+// splitActivateOnly drops the operations owned by a routing protocol this
+// reload started. An in-process decomposer is registered for a root and answers
+// from the two trees alone, so it cannot know that its owner already took the
+// candidate at Stage 2 and is owed only its activation.
+//
+// The activation brings into existence what the dropped operations would have
+// made, so it answers one coarse node for each such protocol, declaring those
+// resources. An operation of another owner that consumes one, a BGP peer for
+// example, then waits for the activation instead of running ahead of it.
+func (p *operationPlan) splitActivateOnly(ops []transaction.ConfigOperation) (kept, activations []transaction.ConfigOperation) {
+	started := make(map[string]bool)
+	for i := range p.participants {
+		if p.participants[i].ActivateOnly {
+			started[p.participants[i].Name] = true
+		}
+	}
+	if len(started) == 0 {
+		return ops, nil
+	}
+	kept = make([]transaction.ConfigOperation, 0, len(ops))
+	produced := make(map[string][]transaction.ResourceRef)
+	for i := range ops {
+		if !started[ops[i].Owner] {
+			kept = append(kept, ops[i])
+			continue
+		}
+		if ops[i].Verb == transaction.VerbDestroy {
+			continue
+		}
+		produced[ops[i].Owner] = append(produced[ops[i].Owner], ops[i].Produces...)
+	}
+	for _, owner := range slices.Sorted(maps.Keys(produced)) {
+		activations = append(activations, transaction.SectionApplyNode(owner, produced[owner]))
+	}
+	return kept, activations
 }
 
 // A binder with no change of its own still answers for a disturbed address.
@@ -1214,6 +1255,7 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 			ApplyBudget:     applyBudget,
 			RoutingPriority: routingPriority,
 			IsRouting:       isRouting,
+			ActivateOnly:    true,
 		})
 	}
 
@@ -1221,7 +1263,7 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 	// nothing here moves one. Which participant applies last is decided by
 	// the operation graph: the solver places a coarse section-apply node
 	// before the decomposed starts that bind what it configures
-	// (placeSectionNodes in internal/component/config/transaction/solver.go).
+	// (placeZone3Nodes in internal/component/config/transaction/solver.go).
 	// A sort that moved the participant called "bgp" to the tail used to
 	// stand in for that, and it was a central enumeration of one component's
 	// name in a core file (ai/rules/principles.md).
@@ -1379,7 +1421,7 @@ func (s *Server) restartPluginAfterExitWithStatus(outgoing *process.Process, exi
 		return fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping)
 	}
 	ctx := s.Context()
-	if err := s.txLock.acquire(ctx); err != nil {
+	if err := s.txLock.acquireFor(ctx, txHolder{work: txWorkExitRestart, plugin: name}); err != nil {
 		if s.stopUnderWay() && errors.Is(err, transaction.ErrShutdown) {
 			return fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping)
 		}

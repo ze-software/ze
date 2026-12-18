@@ -67,7 +67,7 @@ const (
 // Code and Error Subcode." Any value an octet holds is accepted, as ExaBGP
 // accepts it, including codes and subcodes IANA has not assigned.
 func handlePeerNotify(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if _, errResp, err := pluginserver.RequireReactor(ctx); err != nil {
+	if _, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
 	free := validated.PositionalTokens()

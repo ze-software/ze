@@ -119,7 +119,7 @@ func (s *Server) announcePeerDeclarationsChanged(replacement *process.Process) e
 		if s.txLock.deferPeerDeclarationChange(s, replacement) {
 			return nil
 		}
-		if s.txLock.tryAcquire() {
+		if _, acquired := s.txLock.tryAcquireFor(txHolder{work: txWorkPeerRebuild}); acquired {
 			break
 		}
 	}

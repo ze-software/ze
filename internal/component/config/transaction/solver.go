@@ -64,7 +64,13 @@ func TopologicalSort(graph *OperationGraph) ([]ConfigOperation, error) {
 // splits Zone 3 (post-addressing) into Phase 5a (non-routing coarse sections
 // and non-routing decomposed starts) followed by Phase 5b (routing protocol
 // owner groups ordered by ascending (RoutingPriority, ownerName), preserving
-// internal dependency edges within each routing owner).
+// internal dependency edges within each routing owner). A non-routing operation
+// that depends on a routing one runs in Phase 5b, with the last routing owner
+// it waits for (zone3Groups).
+//
+// An edge that asks a routing owner to wait for one the configured distances
+// place after it contradicts that order, and is refused as a cycle is
+// (verifyEdgeOrder).
 //
 // Zone 1 (phaseStopBinder, including routing protocol stops for disturbed
 // addresses) and Zone 2 (phaseAddressing) remain intact ahead of Zone 3. When
@@ -77,7 +83,7 @@ func TopologicalSortWithPriorities(graph *OperationGraph, priorities RoutingPrio
 	if len(remaining) > 0 {
 		return nil, ErrOperationCycle
 	}
-	result := placeZone3Nodes(sorted, priorities)
+	result := placeZone3Nodes(sorted, graph.edges, priorities)
 	if len(priorities) > 0 {
 		if err := verifyEdgeOrder(result, graph.edges); err != nil {
 			return nil, err
@@ -111,8 +117,8 @@ func ManagementBoundaryIndex(ops []ConfigOperation) int {
 
 // RoutingBoundaryIndex returns the index in sorted ops where Phase 5a
 // (non-routing post-addressing work) ends and Phase 5b (distance-ordered
-// routing protocol work) begins. Returns len(ops) when no operation belongs to
-// Phase 5b.
+// routing protocol work, and the non-routing operations that wait for it)
+// begins. Returns len(ops) when no operation belongs to Phase 5b.
 func RoutingBoundaryIndex(ops []ConfigOperation, priorities RoutingPriorities) int {
 	if len(priorities) == 0 {
 		return len(ops)
@@ -130,12 +136,13 @@ func RoutingBoundaryIndex(ops []ConfigOperation, priorities RoutingPriorities) i
 // boundary and, when priorities is non-empty, partitions Zone 3 into Phase 5a
 // (non-routing coarse sections then non-routing decomposed starts) followed by
 // Phase 5b (routing protocol owner groups ordered by ascending
-// (RoutingPriority, ownerName)).
+// (RoutingPriority, ownerName), each with the non-routing operations that wait
+// for it). sorted MUST be in an order edges permits.
 //
 // Zone 1 (binder stops) and Zone 2 (addressing removals/additions) stay ahead
 // of Zone 3 intact, so a routing protocol's disturbed-address stop still runs
 // in Zone 1 before addressing changes and before management applies.
-func placeZone3Nodes(sorted []ConfigOperation, priorities RoutingPriorities) []ConfigOperation {
+func placeZone3Nodes(sorted []ConfigOperation, edges []OperationEdge, priorities RoutingPriorities) []ConfigOperation {
 	sections := 0
 	for i := range sorted {
 		if IsSectionApply(&sorted[i]) {
@@ -165,33 +172,54 @@ func placeZone3Nodes(sorted []ConfigOperation, priorities RoutingPriorities) []C
 		return append(result, zone3Decomposed...)
 	}
 
-	var section5a []ConfigOperation
-	routingByOwner := make(map[string][]ConfigOperation)
+	// Group 0 is Phase 5a. Group n is the nth routing owner of Phase 5b.
+	ownerGroup := routingOwnerGroups(sorted, zone3Decomposed, priorities)
+	groups := make([][]ConfigOperation, len(ownerGroup)+1)
+	sectionGroup := make(map[string]int, sections)
 	for i := range sorted {
 		if !IsSectionApply(&sorted[i]) {
 			continue
 		}
-		owner := sorted[i].Owner
-		if _, isRouting := priorities[owner]; isRouting {
-			routingByOwner[owner] = append(routingByOwner[owner], sorted[i])
-			continue
-		}
-		section5a = append(section5a, sorted[i])
+		// An owner with no entry is not a routing protocol, and the zero it
+		// reads is Phase 5a.
+		group := ownerGroup[sorted[i].Owner]
+		groups[group] = append(groups[group], sorted[i])
+		sectionGroup[sorted[i].ID] = group
+	}
+	for i, group := range zone3Groups(zone3Decomposed, edges, ownerGroup, sectionGroup) {
+		groups[group] = append(groups[group], zone3Decomposed[i])
 	}
 
-	var decomposed5a []ConfigOperation
-	for i := range zone3Decomposed {
-		owner := zone3Decomposed[i].Owner
-		if _, isRouting := priorities[owner]; isRouting {
-			routingByOwner[owner] = append(routingByOwner[owner], zone3Decomposed[i])
-			continue
-		}
-		decomposed5a = append(decomposed5a, zone3Decomposed[i])
+	result := make([]ConfigOperation, 0, len(sorted))
+	result = append(result, zone12...)
+	for _, group := range groups {
+		result = append(result, group...)
 	}
+	return result
+}
 
-	routingOwners := make([]string, 0, len(routingByOwner))
-	for owner := range routingByOwner {
+// routingOwnerGroups numbers the routing owners that have a Zone 3 node, from 1
+// in ascending (RoutingPriority, ownerName) order.
+func routingOwnerGroups(sorted, zone3Decomposed []ConfigOperation, priorities RoutingPriorities) map[string]int {
+	groups := make(map[string]int, len(priorities))
+	var routingOwners []string
+	add := func(owner string) {
+		if _, isRouting := priorities[owner]; !isRouting {
+			return
+		}
+		if _, seen := groups[owner]; seen {
+			return
+		}
+		groups[owner] = 0
 		routingOwners = append(routingOwners, owner)
+	}
+	for i := range sorted {
+		if IsSectionApply(&sorted[i]) {
+			add(sorted[i].Owner)
+		}
+	}
+	for i := range zone3Decomposed {
+		add(zone3Decomposed[i].Owner)
 	}
 	slices.SortFunc(routingOwners, func(a, b string) int {
 		if c := cmp.Compare(priorities[a], priorities[b]); c != 0 {
@@ -199,19 +227,69 @@ func placeZone3Nodes(sorted []ConfigOperation, priorities RoutingPriorities) []C
 		}
 		return strings.Compare(a, b)
 	})
-
-	result := make([]ConfigOperation, 0, len(sorted))
-	result = append(result, zone12...)
-	result = append(result, section5a...)
-	result = append(result, decomposed5a...)
-	for _, owner := range routingOwners {
-		result = append(result, routingByOwner[owner]...)
+	for i, owner := range routingOwners {
+		groups[owner] = i + 1
 	}
-	return result
+	return groups
+}
+
+// zone3Groups answers the placement group of each decomposed Zone 3 operation.
+//
+// A routing owner's operation takes its owner's group. Any other operation
+// takes the highest group among the operations it waits for, so one that
+// depends on a routing operation, directly or through others, runs with the
+// last routing owner it waits for, and one that depends on none stays in
+// group 0, Phase 5a. Placing every non-routing operation in Phase 5a would run
+// the consumer of a peer ahead of the operation that produces the peer, and the
+// edge check would then refuse a commit the graph can order.
+//
+// A coarse node counts among the operations waited for when it declares what it
+// produces (SectionApplyNode). sectionGroup names the group of each coarse node
+// by its ID, and every group runs its coarse nodes first.
+//
+// decomposed MUST be in an order edges permits: each operation then finds the
+// group of everything it waits for already decided, and keeping that order
+// inside one group keeps every edge inside it.
+func zone3Groups(decomposed []ConfigOperation, edges []OperationEdge, ownerGroup, sectionGroup map[string]int) []int {
+	index := make(map[string]int, len(decomposed))
+	for i := range decomposed {
+		index[decomposed[i].ID] = i
+	}
+	waitsFor := make([][]int, len(decomposed))
+	groups := make([]int, len(decomposed))
+	for _, edge := range edges {
+		to, inZone3 := index[edge.ToID]
+		if !inZone3 {
+			continue
+		}
+		if group, isSection := sectionGroup[edge.FromID]; isSection {
+			groups[to] = max(groups[to], group)
+			continue
+		}
+		// An operation of Zone 1 or Zone 2 runs before every group.
+		from, inZone3 := index[edge.FromID]
+		if !inZone3 {
+			continue
+		}
+		waitsFor[to] = append(waitsFor[to], from)
+	}
+
+	for i := range decomposed {
+		if group, isRouting := ownerGroup[decomposed[i].Owner]; isRouting {
+			groups[i] = group
+			continue
+		}
+		for _, from := range waitsFor[i] {
+			groups[i] = max(groups[i], groups[from])
+		}
+	}
+	return groups
 }
 
 // verifyEdgeOrder confirms that Phase 5a/5b partitioning did not invert any
-// dependency edge in the operation graph.
+// dependency edge in the operation graph. The one inversion zone3Groups leaves
+// is a routing operation that waits, directly or through others, for a routing
+// owner the configured distances place after it.
 func verifyEdgeOrder(ops []ConfigOperation, edges []OperationEdge) error {
 	if len(edges) == 0 {
 		return nil

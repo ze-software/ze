@@ -82,9 +82,10 @@ func TestValidateArgEnumRefusal(t *testing.T) {
 // GOAL: the same refusal kinds as a config value, on a command argument.
 // METHOD: refuse a value of each kind, with and without a declared
 // error-message, and a pattern with and without format words.
-// VALIDATES: AC-38 (rangeFault, lengthFault, patternFault).
+// VALIDATES: AC-38 (rangeFault, numberFault, lengthFault, patternFault).
 // PREVENTS: `value 0 out of range`, `length 5 out of range` and `does not match
-// expected pattern`, which named no fix and, for a pattern, no form.
+// expected pattern`, which named no fix and, for a pattern, no form; and
+// `invalid value "x", expected unsigned integer`, which named no argument.
 func TestValidateArgRangeLengthPatternRefusal(t *testing.T) {
 	t.Run("range", func(t *testing.T) {
 		spi := mustArgDef(NewUintArg("spi", 32, []UintRange{{Min: 256, Max: 4294967295}}, ArgOptions{}))
@@ -101,13 +102,26 @@ func TestValidateArgRangeLengthPatternRefusal(t *testing.T) {
 		assert.Equal(t, "<1..4094>", fault.Correction())
 	})
 
-	t.Run("not a number keeps the type refusal", func(t *testing.T) {
+	t.Run("not a number", func(t *testing.T) {
 		spi := mustArgDef(NewUintArg("spi", 32, []UintRange{{Min: 256, Max: 4294967295}}, ArgOptions{}))
-		err := ValidateArgString("x", &spi)
-		require.Error(t, err)
-		_, value := errors.AsType[*ValueArgumentError](err)
-		assert.False(t, value, "a type refusal is not a value fault")
-		assert.Equal(t, `invalid value "x", expected unsigned integer`, err.Error())
+		fault := requireValueFault(t, ValidateArgString("x", &spi))
+		assert.Equal(t, `spi: "x" is not an unsigned integer`, fault.Problem())
+		assert.Equal(t, "spi accepts a value in 256..4294967295", fault.Why())
+		assert.Equal(t, "<256..4294967295>", fault.Correction())
+	})
+
+	t.Run("no declared range names the width's bounds", func(t *testing.T) {
+		cause := mustArgDef(NewUintArg("cause", 32, nil, ArgOptions{}))
+		for value, problem := range map[string]string{
+			"invalid":    `cause: "invalid" is not an unsigned integer`,
+			"-1":         `cause: "-1" is not an unsigned integer`,
+			"4294967296": `cause: "4294967296" is outside the accepted range`,
+		} {
+			fault := requireValueFault(t, ValidateArgString(value, &cause))
+			assert.Equal(t, problem, fault.Problem())
+			assert.Equal(t, "cause accepts a value in 0..4294967295", fault.Why())
+			assert.Equal(t, "<0..4294967295>", fault.Correction())
+		}
 	})
 
 	t.Run("length", func(t *testing.T) {

@@ -20,18 +20,38 @@ import (
 // tests: two mandatory leaves and an optional one.
 const routeFaultsPath = "show test route faults"
 
-// Fix lines of the two kinds of list these tests refuse.
-const (
-	routeFaultsWholeFix   = "\nfix: show test route faults router-id 192.0.2.1 asn <asn> hold-time <hold-time>"
-	routeFaultsGeneralFix = "\nfix: correct each fault listed above, then type the command again"
-	routeFaultsHoldLine   = "\n- required argument missing: hold-time, as in 'hold-time <hold-time>'\n"
-)
+// routeFaultsWholeFix is the fix line of routeFaultsMissingOnly.
+const routeFaultsWholeFix = "\nfix: show test route faults router-id 192.0.2.1 asn <asn> hold-time <hold-time>"
 
-// Lines of the two kinds of list these tests refuse: only missing arguments,
-// and a value its leaf refuses beside a missing argument.
+// routeFaultsMixedRefusal is the whole refusal of routeFaultsMixed. A route can
+// write the correction of both faults, so the fix is the whole command, with
+// the bounds of asn where the refused value was.
+const routeFaultsMixedRefusal = "this command has 2 faults, so Ze did not run it\n" +
+	"Ze runs a command only when every word of it is valid, and each line below is one fault:\n" +
+	"- show test route faults asn: \"x\" is not an unsigned integer\n" +
+	"  asn accepts a value in 0..4294967295\n" +
+	"- required argument missing: hold-time, as in 'hold-time <hold-time>'\n" +
+	"fix: show test route faults asn <0..4294967295> hold-time <hold-time>"
+
+// routeFaultsGeneralRefusal is the whole refusal of routeFaultsGeneral. No route
+// can write the correction of a keyword with no value, so that one fault more
+// gives the list the general fix.
+const routeFaultsGeneralRefusal = "this command has 3 faults, so Ze did not run it\n" +
+	"Ze runs a command only when every word of it is valid, and each line below is one fault:\n" +
+	"- show test route faults asn: \"x\" is not an unsigned integer\n" +
+	"  asn accepts a value in 0..4294967295\n" +
+	"- router-id requires a value: it is the last word, so nothing follows it to read as its value;" +
+	" write the value right after the keyword, as in 'router-id <router-id>'\n" +
+	"- required argument missing: hold-time, as in 'hold-time <hold-time>'\n" +
+	"fix: correct each fault listed above, then type the command again"
+
+// Lines of the three kinds of list these tests refuse: only missing arguments,
+// a value its leaf refuses beside a missing argument, and those two beside a
+// keyword with no value.
 var (
 	routeFaultsMissingOnly = []string{"router-id", "192.0.2.1"}
 	routeFaultsMixed       = []string{"asn", "x"}
+	routeFaultsGeneral     = []string{"asn", "x", "router-id"}
 )
 
 // withRouteFaultsModel makes the model declare the definitions of
@@ -54,9 +74,9 @@ func withRouteFaultsModel(t *testing.T) {
 	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(replaced) })
 }
 
-// requireRouteRefusals runs refuse on a line missing only arguments and on a
-// mixed line, and requires the whole-command fix for the first and each fault's
-// line with the general fix for the second.
+// requireRouteRefusals runs refuse on each of the three lines. It requires the
+// whole-command fix for the line missing only arguments, and the whole refusal
+// of the other two, whose fixes are the whole command and the general one.
 func requireRouteRefusals(t *testing.T, refuse func(args []string) error) {
 	t.Helper()
 	err := refuse(routeFaultsMissingOnly)
@@ -66,20 +86,25 @@ func requireRouteRefusals(t *testing.T, refuse func(args []string) error) {
 
 	err = refuse(routeFaultsMixed)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), routeFaultsHoldLine)
-	assert.Contains(t, err.Error(), routeFaultsGeneralFix)
+	assert.Equal(t, routeFaultsMixedRefusal, err.Error())
+
+	err = refuse(routeFaultsGeneral)
+	require.Error(t, err)
+	assert.Equal(t, routeFaultsGeneralRefusal, err.Error())
 }
 
 // TestRoutesRestateArgumentFaultsAlike proves the routes that hold no *Command
 // restate a list of faults as Dispatch does.
 //
 // GOAL: the same refused line reads the same on every route: the whole command
-// as the fix when every fault is a missing argument, each fault's line and the
-// general correction otherwise.
+// as the fix when every fault is a missing argument or a value its leaf
+// refuses, the general correction when one is of another kind, and each fault's
+// line either way.
 // METHOD: make the model declare two mandatory leaves for one path, then refuse
-// a line missing both and a line with a bad value and a missing leaf through
-// the plugin-process route (R9), the subsystem route, the RPC wrapper (R4),
-// SSH streaming (R8) and Dispatch, which is the reference.
+// a line missing both, a line with a bad value and a missing leaf, and that
+// line with a valueless keyword added, through the plugin-process route (R9),
+// the subsystem route, the RPC wrapper (R4), SSH streaming (R8) and Dispatch,
+// which is the reference.
 //
 // VALIDATES: AC-13 of spec-operator-errors-name-the-fix, through
 // command.ArgumentFaults.RestatedForLine on every route.

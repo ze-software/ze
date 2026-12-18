@@ -51,7 +51,7 @@ type peerResult struct {
 }
 
 func handleBgpPeerPrefixUpdate(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToLimit)
 	if err != nil {
 		return errResp, err
 	}

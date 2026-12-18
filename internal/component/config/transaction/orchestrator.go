@@ -95,6 +95,10 @@ type Participant struct {
 	ApplyBudget      int  // Estimated apply seconds.
 	RoutingPriority  int  // Configured RIB administrative distance for Phase 5b ordering.
 	IsRouting        bool // True when participant is a routing protocol ordered in Phase 5b.
+	// ActivateOnly marks a routing protocol this reload started. It took the
+	// candidate at Stage 2, so it owes no operation, and an activation hook is
+	// all it receives (SetRoutingActivateHooks).
+	ActivateOnly bool
 }
 
 // maxStepErrorBytes caps per-plugin error strings stored in PluginStepResult.
@@ -719,6 +723,9 @@ func emitSectionApply(gateway EventGateway, txID, name string, diffs []DiffSecti
 // PARTICIPANT, which receives one section apply carrying every root it
 // declared, so no single root names it; and it has no resource identity to
 // order by, so no constraint rule matches it and the graph gives it no edge.
+// One coarse node does name resources, and the planner supplies it rather than
+// this function: the activation of a routing protocol the reload started, which
+// declares what the operations dropped for it would have produced.
 //
 // Its position is therefore not decided here. The solver places it between the
 // addresses this commit adds and the starts that bind them, because the core
@@ -732,12 +739,7 @@ func (o *TxCoordinator) operationNodes(ops []ConfigOperation, diffs map[string][
 	nodes := make([]ConfigOperation, 0, len(ops)+len(uncovered))
 	nodes = append(nodes, ops...)
 	for _, name := range uncovered {
-		var tb textbuf.Buffer
-		nodes = append(nodes, ConfigOperation{
-			ID:    tb.Str(string(OperationSectionApply)).Byte('-').Str(name).String(),
-			Owner: name,
-			Type:  OperationSectionApply,
-		})
+		nodes = append(nodes, SectionApplyNode(name, nil))
 	}
 	return nodes
 }

@@ -481,15 +481,27 @@ a distance key (either from Stage 1 or a compiled `RoutingDistance`
 declaration), and an invalid key name fails Stage 1. After Stage 3 handshakes
 complete, the engine calls `SendRoutingActivate`
 (`ze-plugin-callback:routing-activate`) for each deferred plugin in ascending
-`rib distance` order with a one-second start-to-start stagger. A restarted
-plugin (`restartHandshake`) receives `routing-activate` immediately without
-stagger once initial activation has begun.
+`rib distance` order with a one-second start-to-start stagger. Once initial
+activation has begun, a restarted plugin receives `routing-activate` without
+stagger as soon as its replacement is admitted
+(`admitPeerDeclarationReplacement`, then `activateReplacementRouting`). The
+order is fixed: peer declarations admitted, runtime restoration joined,
+`routing-activate`, post-startup. A handler that installs routes therefore never
+meets the replacement's output hold. A replacement whose peer declarations
+changed inside a config transaction is admitted, and so activated, when that
+transaction ends. A refused activation stops and releases the replacement and
+records its stop. The boot pass skips a replacement whose runtime restoration
+has not joined (`Process.RoutingActivationHeld`). Admission ends that hold
+before it reads whether boot activation has begun, so it activates every
+replacement the pass skipped. `Process.BeginRoutingActivation` gives each
+process one activation, and refuses one while the hold stands.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
 <!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc routing-activate -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
 <!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl, activateBootRoutingPlugins -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
-<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
+<!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
+<!-- source: internal/component/plugin/process/peer_declarations.go -- RoutingActivationHeld, AdmitRoutingActivation, BeginRoutingActivation -->
 
 Stage 1 `Receives` entries name the messages the process accepts, including
 messages from different namespaces. At Stage 5, `onReady` registers them before
@@ -1530,10 +1542,15 @@ again, stopping it first when it runs; the operator's order lifts a
 respawn-limit disable atomically only after every pre-spawn refusal passes, and
 the command refuses while plugin startup is still in progress (before
 `startupComplete`, so it cannot race startup supervision; once startup finishes,
-the restart succeeds), a name nothing configured, a restart while a config
-transaction is in flight, a plugin asking for its own restart, and a plugin
-whose removal a refused reload left pending. Every restart, whoever asks for
-it, waits at most `restartCleanupGrace` (the daemon's 3-second stop budget) for
+the restart succeeds), a name nothing configured, a restart while other work
+holds the config transaction lock, a plugin asking for its own restart, and a
+plugin whose removal a refused reload left pending. The lock records the work
+that took it (`txHolder`: a config change, an operator restart, a
+failure-policy restart or retirement, a removal recovery, a peer rebuild), and
+the refusal names that work (`restartBusyRefusal`). A reload that plugin work
+refuses gets a `txBusyError`, which names the work too and is
+`ErrReloadInProgress` to a SIGHUP that queues on it. Every restart, whoever
+asks for it, waits at most `restartCleanupGrace` (the daemon's 3-second stop budget) for
 the stopped process's runtime cleanup, which runs only once its in-flight calls
 into the engine have returned. A wait that expires fails the restart: the
 replacement is stopped the way a failed handshake stops it, because the late
@@ -3481,6 +3498,27 @@ route or an absence cannot complete as unchanged; an absence cannot complete as
 held back. Incomplete, unknown and mismatched receipts fail validation.
 <!-- source: pkg/plugin/rpc/selected.go -- SelectedRouteOutcome, SelectedHeldBack, SelectRoutesOutput.Validate -->
 
+The optional numeric `failure-cause` of `select-routes` and `select-refresh`
+says why an answer carries no receipt. `1` means no established session carries
+the requested destination and session token any more: nothing of the request
+reached that session, and its Adj-RIB-Out ended with it. The answer is then
+`ok` with an empty `results`, or with marker outcome `0`. The SDK returns the
+output beside an error that answers `errors.Is(err, rpc.ErrSelectedSessionEnded)`
+and `errors.Is(err, rpc.ErrTargetSessionRetired)`. Zero or absent means the
+receipts stand. A cause beside a receipt and a cause the SDK does not know fail
+validation.
+
+The reactor gives this cause from one check alone, the lookup of the destination
+session. Its later refusals of a retired publication stay plain errors, because a
+reload can change the owner snapshot of a session that is still established, and
+a caller that stopped using that session would lose its routes. The cause is
+available before the peer's DOWN event is delivered, so a plugin never has to
+wait for that event to learn it.
+<!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureCause, ErrSelectedSessionEnded -->
+<!-- source: internal/component/bgp/reactor/reactor_api_selected.go -- selectedDestination -->
+<!-- source: internal/component/plugin/server/dispatch_selected.go -- selectRoutes -->
+<!-- source: internal/component/plugin/server/dispatch_selected_refresh.go -- selectRefresh -->
+
 Success is final writer settlement, not queue admission or a later sent-event
 callback. The RIB scheduler must also join its queued and in-flight work to
 the process's applied-delivery settlement barrier before `request quiesce`
@@ -3551,6 +3589,14 @@ The final writer still rechecks all authority and the destination session.
 Other opt-in operations validate an existing owned resource before enrollment;
 the cancellation table holds only those live requests, not route state or a
 completion history.
+
+The exclusive resource is released after the handler returns and before its
+answer is written, so a plugin that reads an answer can send the next request
+for the same destination or receipt at once. The request ID and the
+cancellation receipt stay owned until the write has returned.
+<!-- source: pkg/plugin/rpc/request_receiver.go -- RequestAdmission, releaseResource, complete -->
+<!-- source: internal/component/plugin/server/request_cancel.go -- releaseRequestResource -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- serveEngineOpJSONRequest -->
 
 On cancellation, `MuxConn.CallRPCCancellable` sends `cancel-request` with the
 original `request-id` and `method`, then waits up to five seconds for the
@@ -4058,8 +4104,8 @@ The restart command reads that exact replacement's completed restoration and
 admission, not a name-level doctor record from an older process.
 
 A separate replacement hold blocks post-startup delivery from a racing global
-fan-out while restoration still runs. Only successful restoration releases
-that hold. A failed restoration stops and releases the exact replacement through
+fan-out while restoration still runs. Only successful restoration, followed by
+the routing activation of a plugin that deferred it, releases that hold. A failed restoration stops and releases the exact replacement through
 the existing rollback path. A superseded process cannot run restoration.
 These steps permit a framed intake callback to call selected output with live
 readers, reconciled authority and no premature post-startup delivery.

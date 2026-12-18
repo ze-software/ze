@@ -564,6 +564,11 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, pluginserver.ErrReloadInProgress)
 	assert.Empty(t, pausedRows)
+	// The refusal names the work the server reports, not a fixed "reload".
+	unsettled, named := errors.AsType[*pluginserver.UnsettledConfigError](err)
+	require.True(t, named, "the refusal must carry what ze is doing, got %v", err)
+	require.Contains(t, err.Error(), "peer inspection refused for now: "+unsettled.Activity())
+	require.Contains(t, err.Error(), "a config transaction is in flight")
 
 	// Reject the candidate reload and wait for rollback to settle.
 	releaseCh <- errors.New("simulated candidate failure")

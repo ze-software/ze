@@ -232,6 +232,26 @@ second constructor carries a typed refusal into the answer.
 
 <!-- source: internal/component/plugin/types.go -- OperatorErrorResponse -->
 
+A daemon with no `bgp` block answers every BGP command with one refusal,
+declared in `plugin.BGPNotRunning`. Only the clause that says what the command
+cannot do differs:
+
+```
+BGP is not running on this router
+Ze starts BGP only when the running configuration has a bgp block, so there are no peers or sessions to show. Add a bgp block and commit it
+fix: ze config edit
+```
+
+A BGP handler takes its reactor from `RequireBGP`, or from `RequireBGPAs` when
+it needs BGP operations, and gets that refusal with it. It does not test
+`ctx.Reactor()` for nil: on such a daemon the context answers the bare
+`Coordinator`, whose empty peer list reads as peers that are gone.
+`show bgp update-delay` is the one exception: there the Coordinator answers that
+no hold is configured.
+
+<!-- source: internal/component/plugin/bgp_not_running.go -- BGPNotRunning -->
+<!-- source: internal/component/plugin/server/require_bgp.go -- RequireBGP, RequireBGPAs -->
+
 A transport that receives this text checks it with `opererr.FromRendered`
 before presenting it as a typed refusal. All three parts must contain text;
 an incomplete answer is an operating error, never a constructor panic. A valid

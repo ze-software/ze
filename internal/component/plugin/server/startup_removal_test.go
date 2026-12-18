@@ -429,7 +429,10 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 							var staged int64
 							stage := func(sections []sdk.ConfigSection) error {
 								for _, section := range sections {
-									var decoded map[string]struct{ Value int64 }
+									// Every delivered leaf value is a JSON string.
+									var decoded map[string]struct {
+										Value int64 `json:"value,string"`
+									}
 									if err := json.Unmarshal([]byte(section.Data), &decoded); err != nil {
 										return err
 									}
@@ -459,8 +462,8 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 				committed := map[string]any{root: map[string]any{"enabled": true}}
 				candidate := map[string]any{}
 				if scenario.participant {
-					committed[counterRoot] = map[string]any{"value": int64(42)}
-					candidate[counterRoot] = map[string]any{"value": int64(99)}
+					committed[counterRoot] = map[string]any{"value": "42"}
+					candidate[counterRoot] = map[string]any{"value": "99"}
 				}
 				reactor := &removalRecoveryReactor{tree: committed}
 				s.reactor = reactor
@@ -798,7 +801,7 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 		})
 		s, spawner := newLifecycleStartupServer(t)
 		s.SetShutdownFunc(func() {})
-		committed := map[string]any{counterRoot: map[string]any{"value": int64(1)}}
+		committed := map[string]any{counterRoot: map[string]any{"value": "1"}}
 		s.reactor = &removalRecoveryReactor{tree: committed}
 
 		require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
@@ -806,7 +809,7 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 		}))
 
 		candidate := map[string]any{
-			counterRoot: map[string]any{"value": int64(2)},
+			counterRoot: map[string]any{"value": "2"},
 			addedRoot:   map[string]any{"enabled": true},
 		}
 		require.Error(t, s.ReloadConfig(t.Context(), candidate))

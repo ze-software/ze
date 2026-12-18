@@ -264,7 +264,7 @@ cmd=foreground:seq=7:exec=sh await-stalled.sh:exit=0
 expect=stdout:contains=stalled
 
 cmd=foreground:seq=8:exec=ze cli -c "request plugin restart crash-loop":exit=1
-expect=stderr:contains=a config transaction is in flight
+expect=stderr:contains=the restart of plugin slow-other is still in progress
 
 cmd=foreground:seq=9:exec=sh release-stalled.sh:exit=0
 cmd=foreground:seq=10:exec=le test fixture daemon/await-answer restart-generation-2 "show restart-generation status":exit=0

@@ -8,8 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/plugins/diag/yang" // Register the capture command's argument definitions.
 )
 
@@ -49,6 +51,40 @@ func TestDiagCapturePeerCannotSelectProtocol(t *testing.T) {
 				require.Contains(t, data, tc.selected)
 			}
 			require.NotContains(t, data, tc.excluded)
+		})
+	}
+}
+
+// TestDiagCaptureSaysThatBGPIsNotRunning asks for a BGP capture on a process
+// with no daemon and on a daemon with no bgp block, whose plugin server holds
+// its bare Coordinator.
+//
+// VALIDATES: `show capture bgp` and `show capture raw dump bgp` answer, under
+// bgp, that BGP is not running, why, and the command that repairs it.
+// PREVENTS: an empty answer on a daemon with no bgp block, which reads as a
+// capture that holds no messages.
+func TestDiagCaptureSaysThatBGPIsNotRunning(t *testing.T) {
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, plugin.NewCoordinator(nil))
+	require.NoError(t, err)
+
+	for name, ctx := range map[string]*pluginserver.CommandContext{
+		"no daemon":    nil,
+		"no bgp block": {Server: server},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := plugin.BGPNotRunning(noBGPToCapture).Error()
+
+			shown, err := handleShowCapture(ctx, commandtest.Args(capBGP))
+			require.NoError(t, err)
+			data, ok := shown.Data.(plugin.Map)
+			require.True(t, ok, "capture returned %T", shown.Data)
+			require.Equal(t, want, data["bgp"])
+
+			dumped, err := captureRawDump(ctx, capBGP, fmtJSON, 0)
+			require.NoError(t, err)
+			data, ok = dumped.Data.(plugin.Map)
+			require.True(t, ok, "raw dump returned %T", dumped.Data)
+			require.Equal(t, want, data["bgp"])
 		})
 	}
 }

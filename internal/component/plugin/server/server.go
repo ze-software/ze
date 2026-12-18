@@ -279,6 +279,10 @@ type Server struct {
 	// Stop hook its Stage 1 registered, until the process's registrations are
 	// released (releasePluginRegistrations).
 	declarationStopHooks sync.Map
+	// declarationScope keeps what this server's plugins declare in the
+	// process-wide command registries apart from what the same plugins of
+	// another server in this process declare (declarationOwner, startup.go).
+	declarationScope command.DeclarationScope
 	// restartControllers reserves a name through replacement cleanup and startup.
 	restartControllers restartControllerSet
 	// capabilityRestore is the latest failed capability restore since the
@@ -449,6 +453,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		runtimeFamilies:   make(map[string][]family.FamilyRegistration),
 		clk:               clock.RealClock{},
 		routingStagger:    transaction.DefaultRoutingStagger,
+		declarationScope:  command.NewDeclarationScope(),
 	}
 	if config != nil && config.HasCandidateSelection {
 		s.runningSelection = slices.Clone(config.CandidateSelection)

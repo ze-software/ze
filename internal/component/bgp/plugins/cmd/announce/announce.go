@@ -136,7 +136,8 @@ func announceRegistry(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *R
 	}
 	reg := getOrInitRegistry(ctx)
 	if reg == nil {
-		return nil, nil, nil, errReactorNotAvailable
+		refusal, refusalErr := refuseNoBGP()
+		return nil, nil, refusal, refusalErr
 	}
 	return bgpReactor, reg, nil, nil
 }
@@ -629,7 +630,8 @@ func withdrawRegistry(ctx *pluginserver.CommandContext) (*Registry, *plugin.Resp
 	}
 	reg := getOrInitRegistry(ctx)
 	if reg == nil {
-		return nil, nil, errReactorNotAvailable
+		refusal, refusalErr := refuseNoBGP()
+		return nil, refusal, refusalErr
 	}
 	return reg, nil, nil
 }
@@ -780,7 +782,7 @@ func handleShowAnnouncements(ctx *pluginserver.CommandContext, validated command
 
 	reg := getOrInitRegistry(ctx)
 	if reg == nil {
-		return nil, errReactorNotAvailable
+		return refuseNoBGP()
 	}
 
 	var filter listFilter

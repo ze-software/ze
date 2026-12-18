@@ -54,7 +54,8 @@ func TestValidateArgsNamesEveryFault(t *testing.T) {
 
 		assert.Equal(t, "this command has 5 faults, so Ze did not run it\n"+
 			"Ze runs a command only when every word of it is valid, and each line below is one fault:\n"+
-			"- "+want[0]+"\n"+
+			"- asn: \"x\" is not an unsigned integer\n"+
+			"  asn accepts a value in 0..4294967295\n"+
 			"- mode: \"eager\" is not an accepted value\n"+
 			"  mode accepts only these values:\n"+
 			"    active\n"+

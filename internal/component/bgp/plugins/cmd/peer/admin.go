@@ -84,7 +84,7 @@ func shutdownMessage(validated command.ValidatedArgs) string {
 // held administratively down until "request peer <sel> enable". The message
 // leaf is every word after the verb, joined by one space, as teardown's is.
 func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if _, errResp, err := pluginserver.RequireReactor(ctx); err != nil {
+	if _, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
 	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "disable")
@@ -121,7 +121,7 @@ func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.Valid
 // handlePeerEnable handles "request peer <sel> enable": an administrative hold
 // is released and the peer connects straight away. It takes no argument.
 func handlePeerEnable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if _, errResp, err := pluginserver.RequireReactor(ctx); err != nil {
+	if _, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
 	if extra := validated.Tokens(); len(extra) > 0 {

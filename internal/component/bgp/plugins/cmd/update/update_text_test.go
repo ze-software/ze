@@ -1257,7 +1257,7 @@ type mockReactorBatch struct {
 
 // Same reason as the assertion in mock_reactor_test.go: requireBGPReactor
 // asserts at runtime, so drift out of the interface would silently reroute every
-// test below to the "BGP reactor not available" branch.
+// test below to the refusal of pluginserver.RequireBGPAs.
 var _ bgptypes.BGPReactor = (*mockReactorBatch)(nil)
 
 func (m *mockReactorBatch) SelectedPeersCarry(_ *selector.Selector, afi uint16, safi uint8, _ plugin.Sender) error {

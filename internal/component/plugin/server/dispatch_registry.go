@@ -352,10 +352,12 @@ func (s *Server) serveEngineOpJSON(proc *process.Process, conn *plugipc.PluginCo
 // opt-in; selected calls supply their authenticated connection-scoped context.
 func (s *Server) serveEngineOpJSONRequest(ctx context.Context, proc *process.Process, conn *plugipc.PluginConn, req *rpc.Request, op *engineOp) {
 	if err := s.gateEngineOp(proc, op); err != nil {
+		releaseRequestResource(ctx)
 		_ = answerEngineOpJSON(s.replyContext(), proc, conn, req, nil, err) //nolint:errcheck // Runtime reply failures are already logged by the shared wrapper.
 		return
 	}
 	result, err := op.handle(s, withStateReadConnection(ctx, op.method, conn), proc, req.Params)
+	releaseRequestResource(ctx)
 	// A runtime request that the end of the plugin's engine session canceled
 	// is left unanswered: the connection close that ends the session answers
 	// it, as it answers every other call still pending then. An error line here

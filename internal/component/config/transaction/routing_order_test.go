@@ -362,6 +362,127 @@ func TestSolverPhase5aAnd5bRoutingDistanceOrder(t *testing.T) {
 	})
 }
 
+// TestSolverPlacesDependentsOfRoutingOperations verifies where a non-routing
+// operation that waits for a routing one is placed, through the same graph and
+// sort a live commit runs.
+//
+// VALIDATES: a non-routing operation that consumes what a routing operation
+// produces runs after it, directly or through another non-routing operation,
+// and before the next routing owner; an independent one stays in Phase 5a; a
+// real cycle through a routing operation is refused.
+// PREVENTS: a process that consumes a BGP peer refusing every reload that edits
+// the peer with "routing priority conflicts with dependency"
+// (test/reload/rfc8212-import-rollback.ci).
+func TestSolverPlacesDependentsOfRoutingOperations(t *testing.T) {
+	t.Parallel()
+
+	const (
+		kindRecord  = ResourceKind("test-record")
+		ownerWriter = "writer"
+	)
+	peerRef := func(name string) ResourceRef { return ResourceRef{Kind: ResourcePeer, Peer: name} }
+	recordRef := func(name string) ResourceRef { return ResourceRef{Kind: kindRecord, Name: name} }
+	bgpPeer := ConfigOperation{
+		ID: "bgp-modify-peer", Owner: testRoutingOwnerBGP, Root: testRoutingOwnerBGP,
+		Type: testOpReconcilePeers, Verb: VerbModify,
+		Target: peerRef("edge"), Produces: []ResourceRef{peerRef("edge")},
+	}
+	record := func(id string, produces, consumes []ResourceRef) ConfigOperation {
+		return ConfigOperation{
+			ID: id, Owner: ownerWriter, Root: ownerWriter, Type: "write-record", Verb: VerbModify,
+			Target: recordRef(id), Produces: produces, Consumes: consumes,
+		}
+	}
+	section := func(owner string) ConfigOperation {
+		return ConfigOperation{ID: "section-apply-" + owner, Owner: owner, Type: OperationSectionApply}
+	}
+	priorities := RoutingPriorities{testRoutingOwnerStatic: 10, testRoutingOwnerBGP: 20, testRoutingOwnerOSPF: 110}
+
+	tests := []struct {
+		name string
+		ops  []ConfigOperation
+		want []string
+	}{
+		{
+			name: "direct_dependent_runs_after_the_peer_and_before_the_next_protocol",
+			ops: []ConfigOperation{
+				record("after-peer", nil, []ResourceRef{peerRef("edge")}),
+				record("independent", nil, nil),
+				bgpPeer,
+				section(testRoutingOwnerOSPF), section(testOwnerRIB), section(testRoutingOwnerStatic),
+			},
+			want: []string{
+				"section-apply-rib", "independent",
+				"section-apply-static",
+				"bgp-modify-peer", "after-peer",
+				"section-apply-ospf",
+			},
+		},
+		{
+			name: "transitive_dependent_runs_after_the_operation_between",
+			ops: []ConfigOperation{
+				record("last", nil, []ResourceRef{recordRef("middle")}),
+				record("middle", []ResourceRef{recordRef("middle")}, []ResourceRef{peerRef("edge")}),
+				bgpPeer,
+				section(testRoutingOwnerOSPF),
+			},
+			want: []string{"bgp-modify-peer", "middle", "last", "section-apply-ospf"},
+		},
+		{
+			name: "non_routing_operation_between_two_of_one_protocol",
+			ops: []ConfigOperation{
+				{
+					ID: "bgp-reconcile", Owner: testRoutingOwnerBGP, Root: testRoutingOwnerBGP,
+					Type: testOpReconcilePeers, Verb: VerbModify,
+					Target: peerRef("global"), Consumes: []ResourceRef{recordRef("middle")},
+				},
+				record("middle", []ResourceRef{recordRef("middle")}, []ResourceRef{peerRef("edge")}),
+				bgpPeer,
+			},
+			want: []string{"bgp-modify-peer", "middle", "bgp-reconcile"},
+		},
+		{
+			name: "dependents_of_a_protocol_the_reload_started_run_after_its_activation",
+			ops: []ConfigOperation{
+				record("last", nil, []ResourceRef{recordRef("middle")}),
+				record("middle", []ResourceRef{recordRef("middle")}, []ResourceRef{peerRef("edge")}),
+				record("independent", nil, nil),
+				SectionApplyNode(testRoutingOwnerBGP, []ResourceRef{peerRef("edge")}),
+				section(testRoutingOwnerOSPF), section(testRoutingOwnerStatic),
+			},
+			want: []string{
+				"independent",
+				"section-apply-static",
+				"section-apply-bgp", "middle", "last",
+				"section-apply-ospf",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			graph, err := BuildOperationGraph(tt.ops, nil)
+			require.NoError(t, err)
+			sorted, err := TopologicalSortWithPriorities(graph, priorities)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, operationIDs(sorted))
+		})
+	}
+
+	t.Run("real_cycle_through_a_routing_operation_is_refused", func(t *testing.T) {
+		t.Parallel()
+		peer := bgpPeer
+		peer.Consumes = []ResourceRef{recordRef("needed-by-peer")}
+		graph, err := BuildOperationGraph([]ConfigOperation{
+			peer,
+			record("needs-peer", []ResourceRef{recordRef("needed-by-peer")}, []ResourceRef{peerRef("edge")}),
+		}, nil)
+		require.NoError(t, err)
+		_, err = TopologicalSortWithPriorities(graph, priorities)
+		require.ErrorIs(t, err, ErrOperationCycle)
+	})
+}
+
 // TestExecutorManagementHookAndRoutingStagger verifies OperationExecutor's
 // Zone 2 -> Zone 3 ManagementApplyHook invocation, nil-hook skip, hook-failure
 // rollback, and start-to-start Phase 5b routing stagger across all boundary

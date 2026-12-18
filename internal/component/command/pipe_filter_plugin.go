@@ -6,7 +6,6 @@ package command
 
 import (
 	"errors"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -43,11 +42,12 @@ type PluginPipeFilter struct {
 //     operation would resolve first and the alias would never be reached;
 //   - a command path that already holds a non-empty operation set, an in-tree
 //     package's or another owner's. A path holds one set, and replacing it
-//     would take operations a command already answers to. The one exception is
-//     the equal set a compiled-in plugin recorded from init()
-//     (RegisterDeclaredPipes), which its Stage 1 restates: that is no
-//     collision, and nothing is recorded under the owner for it, so the
-//     owner's stop or rollback leaves the init declaration in place;
+//     would take operations a command already answers to. An equal set is no
+//     collision in two cases. A compiled-in plugin's Stage 1 restates the set
+//     its init() recorded (RegisterDeclaredPipes): nothing is recorded under
+//     the owner for it, so the owner's stop or rollback leaves the init
+//     declaration in place. A plugin of ANOTHER server in this process holds
+//     the set (DeclarationScope): this owner's is recorded beside it;
 //   - one name declared twice on one path in one message, where the later of
 //     the two would win in silence.
 //
@@ -62,8 +62,8 @@ type PluginPipeFilter struct {
 // never has to know how a command resolves its operations. Whether the owner
 // may name a path at all is decided before the declaration arrives here.
 //
-// The owner is the name UnregisterPluginPipeFilters takes the declaration back
-// under. It is opaque: nothing else in this package reads it.
+// The owner is what DeclarationScope.Owner answers for the plugin, and what
+// UnregisterPluginPipeFilters takes the declaration back under.
 //
 // The caller MUST serialize two owners' registrations against each other, as
 // plugin startup does (startupRegistrationMu), because the checks and the
@@ -77,7 +77,7 @@ func RegisterPluginPipeFilters(owner string, commands []string, declared []Plugi
 		return err
 	}
 	for _, path := range paths {
-		if err := pluginPipeFilterCollision(path, sets[path]); err != nil {
+		if err := pluginPipeFilterCollision(owner, path, sets[path]); err != nil {
 			return err
 		}
 	}
@@ -219,7 +219,7 @@ func RegisterDeclaredPipes(commands []rpc.CommandDecl, pipes []rpc.PipeDecl) err
 		return err
 	}
 	for _, path := range paths {
-		if err := pluginPipeFilterCollision(path, sets[path]); err != nil {
+		if err := pluginPipeFilterCollision(compiledInOwner, path, sets[path]); err != nil {
 			return err
 		}
 	}
@@ -281,9 +281,9 @@ func pluginPipeFilterSets(declared []PluginPipeFilter) (map[string]pipeFilterSet
 	return sets, paths, nil
 }
 
-// pluginPipeFilterCollision answers why one path's declared set collides with
-// what the registries already hold, or nil when it does not.
-func pluginPipeFilterCollision(path string, set pipeFilterSet) error {
+// pluginPipeFilterCollision answers why the set owner declares on one path
+// collides with what the registries already hold, or nil when it does not.
+func pluginPipeFilterCollision(owner, path string, set pipeFilterSet) error {
 	if refusal := viewChildRefusal([]string{path}, set.filters); refusal != nil {
 		return refusal
 	}
@@ -297,20 +297,13 @@ func pluginPipeFilterCollision(path string, set pipeFilterSet) error {
 		}
 		return errors.New(tb.Str(", which it would shadow; give the operation a name of its own").String())
 	}
-	held, found := pipeFilterRegistry.get(path)
-	if !found || len(held.filters) == 0 {
-		return nil
-	}
-	holder := pipeFilterRegistry.ownerOf(path)
-	// A compiled-in plugin's Stage 1 restates the set its init() recorded
-	// (RegisterDeclaredPipes). Equal to a compiled-in declaration, it takes no
-	// operation the command answers to, and declareFor stores no record of it,
-	// so the plugin's stop leaves the init declaration where it was.
-	if holder == "" && reflect.DeepEqual(held, set) {
+	held, blocked := pipeFilterRegistry.blocking(owner, path, set)
+	// refuse-by-default: guards RegisterPluginPipeFilters -- no declaration blocks the set, so the path may hold it and nothing collides.
+	if !blocked {
 		return nil
 	}
 	var tb textbuf.Buffer
-	tb.Quoted(path).Str(" already holds the pipe operations ").Str(held.filterNames()).Str(" of ")
-	writeDeclarationOwner(&tb, holder)
+	tb.Quoted(path).Str(" already holds the pipe operations ").Str(held.value.filterNames()).Str(" of ")
+	writeDeclarationOwner(&tb, held.owner)
 	return errors.New(tb.Str(", so it cannot also hold ").Str(set.filterNames()).String())
 }

@@ -46,9 +46,9 @@ var errNoAgreedPeer = errors.New("no selected peer agreed to the BLACKHOLE commu
 // CLI verb, so the cost is one parse per operator command, and nothing has to be
 // invalidated when the operator commits a new agreement.
 func agreedSelector(ctx *pluginserver.CommandContext, sel *selector.Selector, verb string) (*selector.Selector, error) {
-	reactor := ctx.Reactor()
-	if reactor == nil {
-		return nil, errReactorNotAvailable
+	reactor, _, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
+	if err != nil {
+		return nil, err
 	}
 	tree := reactor.GetConfigTree()
 	bgpCfg, _ := tree["bgp"].(map[string]any)

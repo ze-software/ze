@@ -90,7 +90,7 @@ var (
 // reconciles against a configuration that still names every running peer.
 func handleBgpPeerSave(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToSave)
 	if err != nil {
 		return errResp, err
 	}

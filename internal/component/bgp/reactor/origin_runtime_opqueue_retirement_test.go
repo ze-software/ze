@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -108,9 +107,7 @@ func TestOriginRuntimeDirectRegistryOpQueueCannotWithdrawSelectedLocal(t *testin
 					peer.announceEstablished(f.writer.api.r, session)
 					require.True(t, peer.shouldQueue(), "Established is published before initial drain opens the gate")
 					intake.Store(true)
-					response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
-					require.NoError(t, err)
-					require.Equal(t, plugin.StatusDone, response.Status, response)
+					f.restartProvider(t)
 					require.Error(t, originalProvider.Current())
 					provider, supported, err := f.host.OriginIntakeOwner(f.name)
 					require.NoError(t, err)

@@ -81,9 +81,18 @@ func NewRequestCancellationScope(method string, deadline time.Time) RequestScope
 // RequestAdmission is constructed only after its context and completion pair
 // exist. The dispatch owner MUST invoke finish exactly once after its handler
 // and response attempt; cancellation receipts MUST wait for that completion.
+//
+// ReleaseResource ends only the request's exclusive claim on its resource. The
+// dispatch owner MUST call it after the handler has returned and before it
+// writes the response: the caller may send its next request for the same
+// resource as soon as it reads that response, which is before the write
+// returns here. The request ID and the completion receipt stay owned until
+// Finish. A request with no exclusive claim, and a second call, change nothing.
+// Safe for concurrent use.
 type RequestAdmission struct {
-	Context context.Context
-	Finish  func()
+	Context         context.Context
+	ReleaseResource func()
+	Finish          func()
 }
 
 // NewRequestReceiver captures one connection lifetime and its synchronous scope validator.
@@ -115,7 +124,11 @@ func (requests *RequestReceiver) Admit(request *Request) (*RequestAdmission, err
 	requests.active[request.ID] = entry
 	requests.mu.Unlock()
 	ctx := work
-	admission := &RequestAdmission{Context: ctx, Finish: func() { requests.complete(request.ID, entry) }}
+	admission := &RequestAdmission{
+		Context:         ctx,
+		ReleaseResource: func() { requests.releaseResource(request.ID, entry) },
+		Finish:          func() { requests.complete(request.ID, entry) },
+	}
 	scope, err := requests.scope(request)
 	if err != nil {
 		return admission, err
@@ -162,12 +175,34 @@ func (requests *RequestReceiver) complete(id uint64, entry *receiverRequest) {
 	requests.mu.Lock()
 	delete(requests.active, id)
 	if entry.selected != nil {
-		if entry.selected.exclusive {
-			delete(requests.resources, entry.selected.resource)
-		}
+		requests.releaseResourceLocked(id, entry.selected)
 		close(entry.selected.done)
 	}
 	requests.mu.Unlock()
+}
+
+// releaseResource ends request id's exclusive claim and keeps its enrollment:
+// its ID still refuses reuse and its cancellation still joins Finish.
+func (requests *RequestReceiver) releaseResource(id uint64, entry *receiverRequest) {
+	requests.mu.Lock()
+	defer requests.mu.Unlock()
+	if entry.selected == nil {
+		return
+	}
+	requests.releaseResourceLocked(id, entry.selected)
+}
+
+// releaseResourceLocked removes the claim only while request id still holds
+// it. A request admitted after an early release owns the resource, and the
+// first request's Finish MUST NOT take it away. The caller MUST hold mu.
+func (requests *RequestReceiver) releaseResourceLocked(id uint64, call *receiverCall) {
+	if !call.exclusive {
+		return
+	}
+	if requests.resources[call.resource] != id {
+		return
+	}
+	delete(requests.resources, call.resource)
 }
 
 // CancelAll aborts every request for a fatal correlation collision. Ordinary calls

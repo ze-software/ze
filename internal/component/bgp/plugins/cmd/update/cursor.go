@@ -48,7 +48,7 @@ func clearProcessCursors(processName string) {
 // Maintains a stateful attribute cursor per (plugin, peer) pair.
 // Delta encoding: only changed attributes need to be sent after the first command.
 func handleUpdateCursor(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return errResp, err
 	}

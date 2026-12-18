@@ -146,7 +146,6 @@ var cmdBgpUpdateDelayColumns = command.ColumnOrder{
 }
 
 var (
-	errReactorNotAvailable   = errors.New("reactor not available")
 	errMissingCeaseSubcode   = errors.New("missing cease subcode")
 	errEmptyString           = errors.New("empty string")
 	errEnableTakesNoArgument = errors.New("enable takes no argument")
@@ -403,11 +402,8 @@ func peerLimitSelectors(validated command.ValidatedArgs) []string {
 }
 
 func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {
-	if ctx == nil {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
-	}
-	if ctx.Reactor() == nil {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	if _, resp, err := pluginserver.RequireBGP(ctx, noBGPToShow); err != nil {
+		return nil, resp, err
 	}
 	return selectPeersBySelector(ctx.Reactor().Peers(), selectorStr), nil, nil
 }
@@ -645,7 +641,7 @@ func buildPeerStatisticsBranch(p *plugin.PeerInfo) map[string]any {
 // It reads the leaves the model bound: cease-subcode, typed bare or after its
 // keyword, and message, which takes every word after it (ze:rest-of-line).
 func handleTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
@@ -773,7 +769,7 @@ func parseUint(s string) (uint64, error) {
 // handleBgpPeerDelete handles "delete bgp peer <ip>" command.
 // Removes a peer dynamically at runtime.
 func handleBgpPeerDelete(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
@@ -820,7 +816,7 @@ func handleBgpPeerResume(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 
 // peerFlowControl is the shared implementation for pause/resume handlers.
 func peerFlowControl(ctx *pluginserver.CommandContext, action string, fn func(plugin.ReactorLifecycle, netip.Addr) error) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
@@ -855,7 +851,7 @@ const actionFlush = "flush"
 // Blocks until the forward pool has drained all queued items for the targeted peers.
 // If selector is "*", flushes all peers; otherwise every peer the selector names.
 func handleBgpPeerFlush(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}

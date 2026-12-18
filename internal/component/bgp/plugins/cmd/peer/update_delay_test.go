@@ -9,6 +9,7 @@
 package peer
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -70,10 +71,13 @@ func TestBgpUpdateDelayReportsAnUnconfiguredDaemon(t *testing.T) {
 // TestBgpUpdateDelayFailsClosedWithoutAReactor pins the guard. A handler that
 // returned an empty record with no reactor would publish "not configured" for a
 // daemon whose engine is absent, which is a different fact wearing the same
-// shape (ai/rules/principles.md).
+// shape (ai/rules/principles.md). The refusal names the fact in the operator's
+// terms, BGP is not running, and ends with the command that repairs it.
 func TestBgpUpdateDelayFailsClosedWithoutAReactor(t *testing.T) {
 	response, err := handleBgpUpdateDelay(newTestContext(nil), commandtest.Args())
 	require.Error(t, err)
 	require.Equal(t, plugin.StatusError, response.Status)
-	require.Contains(t, response.Error, "reactor")
+	problem, _, _ := strings.Cut(response.Error, "\n")
+	require.Equal(t, "BGP is not running on this router", problem)
+	require.True(t, strings.HasSuffix(response.Error, "\nfix: ze config edit"), "the fix must end the message: %q", response.Error)
 }

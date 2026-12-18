@@ -220,7 +220,7 @@ func RegisterPluginAliases(owner string, commands []string, declared []PluginAli
 		if _, twice := set.byName[entry.alias.Name]; twice {
 			return fmt.Errorf("%s: pipe alias %s is declared twice in one message", command, entry.alias.Name)
 		}
-		if aliasOnPath(command, entry.alias.Name) {
+		if aliasOnPath(owner, command, entry) {
 			return fmt.Errorf("%s: pipe alias %s is already registered on that command path", command, entry.alias.Name)
 		}
 		if refusal := viewNamedLikeChild([]string{command}, []string{entry.alias.Name}, ViewPipeAlias); refusal != nil {
@@ -245,10 +245,13 @@ func RegisterPluginAliases(owner string, commands []string, declared []PluginAli
 		put[path] = record
 	}
 	for _, path := range aliasBarriers(commands, paths) {
-		aliasRegistry.register([]string{path}, aliasSet{byName: make(map[string]aliasEntry)})
-
 		record := put[path]
-		record.created = true
+		// On a path another plugin made, this owner records the barrier and
+		// writes nothing, so the barrier stays when that plugin leaves first.
+		if _, declared := aliasRegistry.get(path); !declared {
+			aliasRegistry.register([]string{path}, aliasSet{byName: make(map[string]aliasEntry)})
+			record.created = true
+		}
 		put[path] = record
 	}
 	pluginAliases.byOwner[owner] = put
@@ -261,9 +264,10 @@ func RegisterPluginAliases(owner string, commands []string, declared []PluginAli
 // Removal is by ENTRY. One command path holds the aliases of more than one
 // owner, and a path a caller declares on carries the in-tree declarations
 // beside them, so removing the PATH would take another owner's names with it. A
-// path this owner registered from nothing is the one exception: it goes once
-// the last of its entries is gone, because the barrier it also became is the
-// owner's.
+// name a plugin of another server also put there stays for that server. A path
+// this owner registered from nothing is the one exception: it goes once the
+// last of its entries is gone and no other owner records the path, because the
+// barrier it also became is the owners'.
 //
 // It reports nothing. A caller tears an owner down without knowing whether that
 // owner ever reached this registry, so an owner that declared no alias is not
@@ -286,13 +290,14 @@ func UnregisterPluginAliases(owner string) {
 
 		kept := aliasSet{byName: make(map[string]aliasEntry, len(set.byName))}
 		for name, entry := range set.byName {
-			if slices.Contains(record.names, name) {
+			if slices.Contains(record.names, name) && !aliasNameRecorded(path, name) {
 				continue
 			}
 			kept.byName[name] = entry
 		}
 
-		if record.created && len(kept.byName) == 0 {
+		inherited := record.created && inheritAliasPath(path)
+		if record.created && !inherited && len(kept.byName) == 0 {
 			aliasRegistry.remove(path)
 			continue
 		}
@@ -313,13 +318,54 @@ func UnregisterPluginAliases(owner string) {
 // derived from the owner's own command list. Knowing the resolution rule is not
 // a thing a declaring author owes.
 //
-// A path that already carries a declaration needs no barrier and gets none. It
-// stops the inheritance already, and the declaration is somebody's to keep.
+// A path an in-tree package declared needs no barrier and gets none. It stops
+// the inheritance already, and no plugin's stop takes it away. A path another
+// plugin made leaves with that plugin, so it is answered here, and the caller
+// records it for this owner too. The caller MUST hold pluginAliases.mu.
 func aliasBarriers(commands, aliasPaths []string) []string {
 	return inheritanceBarriers(commands, aliasPaths, func(path string) bool {
 		_, declared := aliasRegistry.get(path)
-		return declared
+		return declared && !aliasPathCreated(path)
 	})
+}
+
+// aliasNameRecorded reports whether an owner on record put name on path. The
+// caller MUST hold pluginAliases.mu.
+func aliasNameRecorded(path, name string) bool {
+	for _, put := range pluginAliases.byOwner {
+		if slices.Contains(put[path].names, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// aliasPathCreated reports whether path was undeclared until an owner on record
+// declared it. The caller MUST hold pluginAliases.mu.
+func aliasPathCreated(path string) bool {
+	for _, put := range pluginAliases.byOwner {
+		if put[path].created {
+			return true
+		}
+	}
+	return false
+}
+
+// inheritAliasPath hands a path whose creating owner left to an owner that
+// still records it, which then removes the path when it leaves in its turn. It
+// reports false when no owner records the path. The caller MUST hold
+// pluginAliases.mu.
+func inheritAliasPath(path string) bool {
+	for _, put := range pluginAliases.byOwner {
+		record, recorded := put[path]
+		if !recorded {
+			continue
+		}
+		record.created = true
+		put[path] = record
+		return true
+	}
+	return false
 }
 
 // inheritanceBarriers is the rule aliasBarriers states, for any registry that
@@ -348,8 +394,11 @@ func inheritanceBarriers(commands, declaredPaths []string, holds func(path strin
 	return barriers
 }
 
-// aliasOnPath reports whether the EXACT command path already carries this alias
-// name, whoever registered it.
+// aliasOnPath reports whether the EXACT command path already carries this
+// alias's name, so owner may not declare it there. Whoever registered the name
+// holds it, with one exception: the equal alias that only plugins of OTHER
+// servers in this process put there, which owner's server holds beside them
+// (DeclarationScope). The caller MUST hold pluginAliases.mu.
 //
 // The population is that one path and nothing above it. lookupAlias reads the
 // set on the longest registered prefix and never falls back to a shorter one,
@@ -357,13 +406,31 @@ func inheritanceBarriers(commands, declaredPaths []string, holds func(path strin
 // SHADOWED for this path rather than in conflict with it. That shadowing is the
 // mechanism a longer path uses to answer a name of its own, and it is what lets
 // `show bgp rpki` carry `summary` while `show bgp` carries one.
-func aliasOnPath(command, name string) bool {
+func aliasOnPath(owner, command string, entry aliasEntry) bool {
 	set, registered := aliasRegistry.get(command)
 	if !registered {
 		return false
 	}
-	_, carries := set.byName[name]
-	return carries
+	name := entry.alias.Name
+	held, carries := set.byName[name]
+	if !carries {
+		return false
+	}
+	if held.alias != entry.alias {
+		return true
+	}
+	recorded := false
+	for holder, put := range pluginAliases.byOwner {
+		if !slices.Contains(put[command].names, name) {
+			continue
+		}
+		if sameDeclarationScope(holder, owner) {
+			return true
+		}
+		recorded = true
+	}
+	// A name no plugin recorded is an in-tree package's.
+	return !recorded
 }
 
 // mergedAliases returns what a command path holds once the declared set is

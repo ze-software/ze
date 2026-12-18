@@ -39,6 +39,32 @@ func withRouteFaultsSource(t *testing.T) {
 	})
 }
 
+// routeFaultsMixedRefusal is the whole refusal of `asn x` typed after
+// invocation. A route can write the correction of both faults, so the fix is
+// the whole command, with the bounds of asn where the refused value was.
+func routeFaultsMixedRefusal(invocation string) string {
+	return "this command has 2 faults, so Ze did not run it\n" +
+		"Ze runs a command only when every word of it is valid, and each line below is one fault:\n" +
+		"- " + invocation + " asn: \"x\" is not an unsigned integer\n" +
+		"  asn accepts a value in 0..4294967295\n" +
+		"- required argument missing: hold-time, as in 'hold-time <hold-time>'\n" +
+		"fix: " + invocation + " asn <0..4294967295> hold-time <hold-time>"
+}
+
+// routeFaultsGeneralRefusal is the whole refusal of `asn x router-id` typed
+// after invocation. No route can write the correction of a keyword with no
+// value, so that one fault more gives the list the general fix.
+func routeFaultsGeneralRefusal(invocation string) string {
+	return "this command has 3 faults, so Ze did not run it\n" +
+		"Ze runs a command only when every word of it is valid, and each line below is one fault:\n" +
+		"- " + invocation + " asn: \"x\" is not an unsigned integer\n" +
+		"  asn accepts a value in 0..4294967295\n" +
+		"- router-id requires a value: it is the last word, so nothing follows it to read as its value;" +
+		" write the value right after the keyword, as in 'router-id <router-id>'\n" +
+		"- required argument missing: hold-time, as in 'hold-time <hold-time>'\n" +
+		"fix: correct each fault listed above, then type the command again"
+}
+
 // captureStderr answers what fn wrote to os.Stderr. Not safe for parallel
 // tests: os.Stderr is process-wide.
 func captureStderr(t *testing.T, fn func()) string {
@@ -62,9 +88,10 @@ func captureStderr(t *testing.T, fn func()) string {
 // the model restates a list of faults as the daemon dispatcher does.
 //
 // GOAL: a line refused only for missing arguments is given the whole command
-// to type as its fix on every route, and a line with a fault in a typed word
-// keeps each fault's line and the general correction, so one refusal reads the
-// same whichever route the operator reached.
+// to type as its fix on every route, and so is a line that also holds a value
+// its leaf refuses. A line holding a fault of another kind gets the general
+// correction. Each fault keeps its line, so one refusal reads the same whichever
+// route the operator reached.
 // METHOD: judge the same lines through ValidateModelArgs (the route of the
 // plugin process, the subsystem, the RPC wrapper and SSH streaming), through
 // ServeLocal (the in-process local-data route) and through InvokeLocal (the
@@ -87,15 +114,16 @@ func TestModelRoutesGiveTheWholeCommandFix(t *testing.T) {
 			"fix: show test route faults router-id 192.0.2.1 asn <asn> hold-time <hold-time>", err.Error())
 	})
 
-	t.Run("ValidateModelArgs, a mixed list keeps its lines", func(t *testing.T) {
+	t.Run("ValidateModelArgs, a refused value is corrected in the whole command", func(t *testing.T) {
 		_, err := ValidateModelArgs(routeFaultsPath, []string{"asn", "x"}, nil)
 		require.Error(t, err)
-		defs := routeFaultsDefs()
-		assert.Equal(t, "this command has 2 faults, so Ze did not run it\n"+
-			"Ze runs a command only when every word of it is valid, and each line below is one fault:\n"+
-			"- "+ValidateArgString("x", &defs[1]).Error()+"\n"+
-			"- required argument missing: hold-time, as in 'hold-time <hold-time>'\n"+
-			"fix: correct each fault listed above, then type the command again", err.Error())
+		assert.Equal(t, routeFaultsMixedRefusal(routeFaultsPath), err.Error())
+	})
+
+	t.Run("ValidateModelArgs, a keyword with no value keeps the general fix", func(t *testing.T) {
+		_, err := ValidateModelArgs(routeFaultsPath, []string{"asn", "x", "router-id"}, nil)
+		require.Error(t, err)
+		assert.Equal(t, routeFaultsGeneralRefusal(routeFaultsPath), err.Error())
 	})
 
 	t.Run("ValidateModelArgs, a bound value is written by its keyword", func(t *testing.T) {
@@ -130,8 +158,13 @@ func TestModelRoutesGiveTheWholeCommandFix(t *testing.T) {
 			_, code, _ = ServeLocal(routeFaultsPath+" asn x", "")
 		})
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr, "\n- required argument missing: hold-time, as in 'hold-time <hold-time>'\n")
-		assert.Contains(t, stderr, "\nfix: correct each fault listed above, then type the command again\n")
+		assert.Contains(t, stderr, routeFaultsMixedRefusal(routeFaultsPath)+"\n")
+
+		stderr = captureStderr(t, func() {
+			_, code, _ = ServeLocal(routeFaultsPath+" asn x router-id", "")
+		})
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr, routeFaultsGeneralRefusal(routeFaultsPath)+"\n")
 	})
 
 	t.Run("InvokeLocal, the ze verb route", func(t *testing.T) {
@@ -151,7 +184,12 @@ func TestModelRoutesGiveTheWholeCommandFix(t *testing.T) {
 			code = InvokeLocal(routeFaultsPath, handler, []string{"asn", "x"})
 		})
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr, "\n- required argument missing: hold-time, as in 'hold-time <hold-time>'\n")
-		assert.Contains(t, stderr, "\nfix: correct each fault listed above, then type the command again\n")
+		assert.Contains(t, stderr, routeFaultsMixedRefusal("ze "+routeFaultsPath)+"\n")
+
+		stderr = captureStderr(t, func() {
+			code = InvokeLocal(routeFaultsPath, handler, []string{"asn", "x", "router-id"})
+		})
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr, routeFaultsGeneralRefusal("ze "+routeFaultsPath)+"\n")
 	})
 }

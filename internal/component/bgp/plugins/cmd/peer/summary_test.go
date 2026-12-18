@@ -228,16 +228,37 @@ func TestBgpSummary_UnknownFamilyRejects(t *testing.T) {
 func TestBgpSummary_NilReactor(t *testing.T) {
 	t.Run("nil ctx", func(t *testing.T) {
 		resp, err := handleBgpOverview(nil, commandtest.Args())
-		require.Error(t, err)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Equal(t, "reactor not available", resp.Error)
+		assertBGPNotRunning(t, resp, err)
 	})
 	t.Run("nil reactor on ctx", func(t *testing.T) {
 		resp, err := handleBgpOverview(newTestContext(nil), commandtest.Args())
-		require.Error(t, err)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Equal(t, "reactor not available", resp.Error)
+		assertBGPNotRunning(t, resp, err)
 	})
+}
+
+// TestBgpOverviewWithoutBGPConfigured covers the daemon that runs with no bgp
+// block: the plugin server's coordinator is there, and no BGP reactor is.
+//
+// VALIDATES: `show bgp` and the peer rows of `show bgp peer` say that BGP is
+// not running, why, and the command that repairs it.
+// PREVENTS: "reactor not available", which names nothing the operator
+// configured, and an empty peer list, which reads as peers that are gone.
+func TestBgpOverviewWithoutBGPConfigured(t *testing.T) {
+	ctx := newTestContext(plugin.NewCoordinator(nil))
+	resp, err := handleBgpOverview(ctx, commandtest.Args())
+	assertBGPNotRunning(t, resp, err)
+	_, resp, err = selectPeerEntries(ctx, nil, nil, showBGPPeerBusMessage)
+	assertBGPNotRunning(t, resp, err)
+}
+
+func assertBGPNotRunning(t *testing.T, resp *plugin.Response, err error) {
+	t.Helper()
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "BGP is not running on this router")
+	assert.Contains(t, resp.Error, "no peers or sessions to show")
+	assert.True(t, strings.HasSuffix(resp.Error, "ze config edit"), "the fix must end the message: %q", resp.Error)
 }
 
 // TestBgpSummary_FamilyArgValidation covers a `| limit family` value that

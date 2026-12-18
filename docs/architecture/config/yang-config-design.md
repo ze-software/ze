@@ -1843,6 +1843,12 @@ or switch to check.
 <!-- source: internal/le/arch/enumeration/corpus.go -- yangEnumerations -->
 <!-- source: internal/le/arch/enumeration/yang_mapping.go -- checkMappings, vocabularyExpressions -->
 
+The compiled YANG files are not judged, because they are the schema the gate
+reads its enumerations from. They are left out only after the generator's own
+check proved every file against its `.yang` sources. A stale, edited or missing
+file refuses the gate, and `./le yang glue update` regenerates it.
+<!-- source: internal/le/arch/enumeration/generated.go -- verifiedYANGGlue -->
+
 ---
 
 ## 5. CLI Completion

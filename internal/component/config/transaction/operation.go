@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -56,6 +57,21 @@ func IsSectionApply(op *ConfigOperation) bool {
 		return false
 	}
 	return op.Type == OperationSectionApply
+}
+
+// SectionApplyNode returns the coarse node standing for one participant's whole
+// section apply. produces names the resources that apply brings into existence,
+// for the one participant whose section is known to: a routing protocol the
+// reload started, whose activation creates them. Every other coarse node passes
+// nil, because the engine knows nothing about a root nobody decomposes.
+func SectionApplyNode(owner string, produces []ResourceRef) ConfigOperation {
+	var tb textbuf.Buffer
+	return ConfigOperation{
+		ID:       tb.Str(string(OperationSectionApply)).Byte('-').Str(owner).String(),
+		Owner:    owner,
+		Type:     OperationSectionApply,
+		Produces: produces,
+	}
 }
 
 // ErrOperationNoVerb reports an operation that declared no verb. It is refused

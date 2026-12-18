@@ -150,10 +150,11 @@ func TestHandlerCommitNilReactor(t *testing.T) {
 	ctx := newTestContext(nil)
 
 	// "list" checks CommitManager (on Server), not reactor directly.
-	// "start" checks reactor via RequireReactor.
+	// "start" checks the reactor via pluginserver.RequireBGP.
 	resp, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Equal(t, plugin.BGPNotRunning(noBGPConsequence).Error(), resp.Error)
 }
 
 // TestHandlerCommitWithdrawRoute verifies withdraw route in a named commit.

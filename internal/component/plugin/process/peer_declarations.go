@@ -34,12 +34,45 @@ func (p *Process) AdmitPeerDeclarations() bool {
 	return p.peerDeclarationsPending.CompareAndSwap(true, false)
 }
 
+// RoutingActivationHeld reports whether this replacement's joined
+// generation-ready work has yet to succeed, so nothing may activate its
+// routing. Safe for concurrent use.
+func (p *Process) RoutingActivationHeld() bool {
+	return p.routingActivationHeld.Load()
+}
+
+// AdmitRoutingActivation MUST follow the joined generation-ready success, and
+// MUST run before the replacement's admission reads whether boot routing
+// activation has begun. A boot pass that found the hold set then leaves a
+// process whose admission is sure to see that boot has begun. The runtime
+// restoration hold cannot answer this: it ends after that read, so a pass that
+// skipped on it could leave a process nobody activates. Safe for concurrent
+// use.
+func (p *Process) AdmitRoutingActivation() {
+	p.routingActivationHeld.Store(false)
+}
+
+// BeginRoutingActivation reserves this process's one routing-activate delivery
+// and reports whether the caller owns it. Boot activation and a replacement's
+// own admission can both reach a process that restarts while boot activates
+// the routing plugins; the one that loses MUST NOT send. It refuses every
+// caller while the activation is held. Safe for concurrent use.
+func (p *Process) BeginRoutingActivation() bool {
+	if p.RoutingActivationHeld() {
+		return false
+	}
+	return p.routingActivationBegun.CompareAndSwap(false, true)
+}
+
 // HoldRuntimeRestoration MUST run before a replacement exposes its runtime
-// bridge. CompleteRuntimeRestoration MUST clear it only after the exact joined
-// generation-ready work succeeds. A failed/stopped lifetime remains held.
+// bridge. It holds the routing activation too. AdmitRoutingActivation MUST end
+// that part only after the exact joined generation-ready work succeeds, and
+// CompleteRuntimeRestoration MUST end the rest only after the routing
+// activation has answered. A failed/stopped lifetime remains held.
 // Initial startup owns its phase's join and needs no replacement hold.
 // Safe for concurrent use.
 func (p *Process) HoldRuntimeRestoration() {
+	p.routingActivationHeld.Store(true)
 	p.runtimeRestorationPending.Store(true)
 }
 

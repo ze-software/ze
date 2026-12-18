@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -248,7 +249,7 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	if r.code != 1 {
 		return fmt.Errorf("ze show system sockets port not-a-number exit=%d, want 1: %s", r.code, r.out)
 	}
-	if !strings.Contains(r.out, "expected unsigned integer") {
+	if !strings.Contains(r.out, `port: "not-a-number" is not an unsigned integer`) {
 		return fmt.Errorf("the value never reached the port argument: %s", r.out)
 	}
 	if !strings.Contains(r.out, "not-a-number") {
@@ -352,7 +353,10 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	if r.code != 0 {
 		return fmt.Errorf("ze cli -c \"show debug profile | limit name default\" exit=%d, want 0: %s", r.code, r.out)
 	}
-	if !strings.Contains(r.out, "MODULE") {
+	// The heading line names this handler and no other (drawDebugModules,
+	// internal/plugins/debug/show.go).
+	heading, _, _ := strings.Cut(r.out, "\n")
+	if !slices.Equal(strings.Fields(heading), []string{"module", "level", "flags", "scopes"}) {
 		return fmt.Errorf("the local debug-profile handler was not reached: %s", r.out)
 	}
 	if strings.Contains(r.out, "no credentials") {

@@ -171,7 +171,7 @@ func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedA
 		}, errMissingCommitArguments
 	}
 
-	_, errResp, err := pluginserver.RequireReactor(ctx)
+	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return errResp, err
 	}

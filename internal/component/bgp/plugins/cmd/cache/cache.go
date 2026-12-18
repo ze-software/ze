@@ -262,8 +262,12 @@ func handleBgpCacheForward(ctx *pluginserver.CommandContext, id uint64) (*plugin
 // handleBgpCacheBatch processes a comma-separated list of cache IDs.
 // Parses each ID and dispatches to the per-ID handler for the given action.
 // All valid IDs are processed even if some are invalid — errors are collected
-// and returned as a combined error if any ID failed.
+// and returned as a combined error if any ID failed. That error is a count, so
+// a daemon that runs no BGP refuses before the walk, with the reason.
 func handleBgpCacheBatch(ctx *pluginserver.CommandContext, idList, action string) (*plugin.Response, error) {
+	if _, refusal, err := requireBGPReactor(ctx); err != nil {
+		return refusal, err
+	}
 	var errs []string
 	processed := 0
 

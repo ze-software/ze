@@ -710,8 +710,8 @@ func TestBootBGPDistanceEBGPvsIBGPOrder(t *testing.T) {
 			"ospf": map[string]any{},
 			"rib": map[string]any{
 				"distance": map[string]any{
-					"ospf": 15,
-					"ebgp": 25,
+					"ospf": "15",
+					"ebgp": "25",
 				},
 			},
 		})
@@ -924,7 +924,7 @@ func TestReloadAutoLoadRoutingProtocolsStaggeredByDistance(t *testing.T) {
 		}))
 	}
 
-	initialTree := map[string]any{"interface": map[string]any{"eth0": map[string]any{"mtu": 1500}}}
+	initialTree := map[string]any{"interface": map[string]any{"eth0": map[string]any{"mtu": "1500"}}}
 	s, spawner := newBootTestServer(t, &ServerConfig{
 		ConfiguredPaths: []string{"interface"},
 	}, initialTree)
@@ -935,7 +935,7 @@ func TestReloadAutoLoadRoutingProtocolsStaggeredByDistance(t *testing.T) {
 	require.NoError(t, startBootTestServer(t, s, spawner))
 
 	candidateTree := map[string]any{
-		"interface": map[string]any{"eth0": map[string]any{"mtu": 9000}},
+		"interface": map[string]any{"eth0": map[string]any{"mtu": "9000"}},
 		"isis":      map[string]any{"net": "49.0001.0000.0000.0001.00"},
 		"ospf":      map[string]any{"router-id": "192.0.2.1"},
 	}
@@ -1230,6 +1230,121 @@ func TestReloadMixedRunningAndAutoLoadedRoutingProtocolsOrderedUnified(t *testin
 	}, gotEvents, "running higher-distance routing plugin must wait behind auto-loaded lower-distance protocols in unified Phase 5b order")
 	assert.Equal(t, []time.Duration{time.Second, time.Second}, fakeClk.Waits(),
 		"mixed auto-loaded and running routing protocols must share one continuous 1s start-to-start stagger")
+}
+
+// TestReloadActivatesAutoLoadedRoutingProtocolThatDecomposes drives a live
+// reload that adds one config root owned by a routing protocol and held by a
+// second plugin too, the shape of `bgp { }` added to a running daemon. The
+// protocol declares that it decomposes the root, and an in-process decomposer
+// answers for it, as the bgp package registers one.
+//
+// VALIDATES: the started protocol receives its routing activation exactly once,
+// after the other plugin of the root applied, and no apply of its own.
+// PREVENTS: the protocol joining the transaction as a decomposing plugin and
+// losing its activation, so the reload completes and no peer is ever dialed
+// (test/reload/reload-add-bgp.ci).
+func TestReloadActivatesAutoLoadedRoutingProtocolThatDecomposes(t *testing.T) {
+	publishTestRIBDistanceSchema(t, false)
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+	savedOperations := transaction.SnapshotOperationRegistry()
+	t.Cleanup(func() { transaction.RestoreOperationRegistry(savedOperations) })
+
+	const (
+		root      = "activate-decompose"
+		protocol  = "test-activate-protocol"
+		reader    = "test-activate-reader"
+		operation = transaction.ConfigOperationType("add-neighbor")
+	)
+
+	var mu sync.Mutex
+	var events []string
+	record := func(ev string) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+	}
+
+	var decomposed atomic.Int64
+	require.NoError(t, transaction.RegisterOperationDecomposer(root, func(_ context.Context, req transaction.DecomposeRequest) ([]transaction.ConfigOperation, error) {
+		decomposed.Add(1)
+		return []transaction.ConfigOperation{{
+			ID: "add-neighbor-edge", Root: req.Root, Owner: protocol, Type: operation, Verb: transaction.VerbCreate,
+			Target:   transaction.ResourceRef{Kind: transaction.ResourcePeer, Peer: "edge"},
+			Produces: []transaction.ResourceRef{{Kind: transaction.ResourcePeer, Peer: "edge"}},
+		}}, nil
+	}))
+
+	require.NoError(t, registerRoutingTestPlugin(&registry.Registration{
+		Name:            protocol,
+		Description:     "routing protocol that decomposes its root",
+		ConfigRoots:     []string{root},
+		RoutingDistance: registry.RoutingDistanceDecl{Key: "ospf"},
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(protocol, conn)
+			p.OnRoutingActivate(func(context.Context) error {
+				record("activate:" + protocol)
+				return nil
+			})
+			p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
+			p.OnConfigApply(func([]sdk.ConfigDiffSection) error {
+				record("apply:" + protocol)
+				return nil
+			})
+			p.OnConfigOperationVerify(func(sdk.ConfigOperationVerifyInput) error { return nil })
+			p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+				record("operation:" + input.Operation.ID)
+				return &sdk.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+			})
+			p.OnConfigOperationCommit(func(sdk.ConfigOperationCommitInput) error { return nil })
+			if err := p.Run(context.Background(), &sdk.Registration{
+				WantsConfig:        []string{root},
+				RoutingDistanceKey: "ospf",
+				ConfigOperations: []sdk.ConfigOperationDecl{{
+					Root: root, Decompose: true, Operations: []sdk.ConfigOperationType{operation},
+				}},
+			}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+	require.NoError(t, registerRoutingTestPlugin(&registry.Registration{
+		Name:        reader,
+		Description: "second plugin holding the same root",
+		ConfigRoots: []string{root},
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(reader, conn)
+			p.OnConfigVerify(func([]sdk.ConfigSection) error { return nil })
+			p.OnConfigApply(func([]sdk.ConfigDiffSection) error {
+				record("apply:" + reader)
+				return nil
+			})
+			if err := p.Run(context.Background(), &sdk.Registration{WantsConfig: []string{root}}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+
+	s, spawner := newBootTestServer(t, &ServerConfig{}, map[string]any{})
+	s.SetClock(newRoutingFakeClock())
+	require.NoError(t, startBootTestServer(t, s, spawner))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ctx, finish := s.DeferReloadAcceptance(ctx)
+	require.NoError(t, s.ReloadConfig(ctx, map[string]any{
+		root: map[string]any{"neighbor": map[string]any{"edge": map[string]any{}}},
+	}))
+	require.NoError(t, finish(true))
+
+	mu.Lock()
+	got := append([]string(nil), events...)
+	mu.Unlock()
+	assert.Equal(t, []string{"apply:" + reader, "activate:" + protocol}, got)
+	assert.Positive(t, decomposed.Load(), "the decomposer never answered, so the reload did not take the path under test")
 }
 
 // TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly proves that

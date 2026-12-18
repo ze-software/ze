@@ -32,21 +32,14 @@ const (
 // advertisedTimeout bounds the withdrawal's admission and socket writes.
 const advertisedTimeout = 30 * time.Second
 
-var errAdvertisedNoBGPReactor = errors.New("clear bgp rib advertised: the reactor does not carry BGP")
-
 // handleRibClearAdvertised withdraws the Adj-RIB-Out of the selected peers
 // (WithdrawAdvertised). The selector is mandatory, * being the explicit form
 // for every peer, and a selector that matches no peer is refused rather than
 // answered as an empty table.
 func handleRibClearAdvertised(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	r, errResp, err := pluginserver.RequireReactor(ctx)
+	reactor, errResp, err := pluginserver.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPToClear)
 	if err != nil {
 		return errResp, err
-	}
-	reactor, ok := r.(bgptypes.BGPReactor)
-	if !ok {
-		return &plugin.Response{Status: plugin.StatusError, Error: errAdvertisedNoBGPReactor.Error() +
-			", so there is no Adj-RIB-Out to clear: start the daemon with a bgp block in its config"}, errAdvertisedNoBGPReactor
 	}
 
 	peers := ctx.Selector(advertisedSelectorLeaf)
