@@ -44,8 +44,14 @@ func (r *recorder) run(argv, environ []string, tally io.Writer) int {
 	return r.code[strings.Join(argv, " ")]
 }
 
+// linuxUnitPackage is the one package of vmFixture's workspace whose unit tests
+// only Linux builds. The unit phase runs such packages and nothing else, so it
+// is skipped in a workspace that holds none.
+const linuxUnitPackage = "internal/core/added"
+
 // vmFixture builds a workspace that passes every precondition: the three
-// binaries, a feature-gates file, and each integration package directory.
+// binaries, a feature-gates file, each integration package directory, and one
+// Linux-only unit test.
 func vmFixture(t *testing.T) *allTestsRun {
 	t.Helper()
 	workspace := t.TempDir()
@@ -59,6 +65,7 @@ func vmFixture(t *testing.T) *allTestsRun {
 			t.Fatalf("mkdir %s: %v", pkg, err)
 		}
 	}
+	writeFile(t, workspace, linuxUnitPackage+"/kernel_linux_test.go", "package added\n")
 
 	return &allTestsRun{
 		Workspace:       workspace,
@@ -170,6 +177,14 @@ func TestTheRunEmitsOneCommandPerSuitePlusEveryPhase(t *testing.T) {
 	}
 	if len(report.Phases) != len(vmSuites)+phaseCount {
 		t.Fatalf("%d phases reported, want exactly %d", len(report.Phases), len(vmSuites)+phaseCount)
+	}
+
+	unit := slices.IndexFunc(report.Phases, func(phase PhaseResult) bool { return phase.Name == unitPhaseName })
+	if unit < 0 {
+		t.Fatalf("no phase is named %q: %v", unitPhaseName, report.Phases)
+	}
+	if !slices.Contains(report.Phases[unit].Command, "./"+linuxUnitPackage) {
+		t.Errorf("the unit phase runs %v, which does not name ./%s", report.Phases[unit].Command, linuxUnitPackage)
 	}
 }
 
