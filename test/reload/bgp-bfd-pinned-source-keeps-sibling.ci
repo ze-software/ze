@@ -1,13 +1,16 @@
 # Test: a single-hop BFD session pinned to a second local address sends its
 #       Control packets from that address, so the session to the same remote
 #       system from the first local address is left alone.
-# Initial config: one iBGP peer to 127.0.0.1 with `connection local ip auto`
-#                 and no BFD opt-in, and the `bfd` root with profile fast.
+# Initial config: one iBGP peer to 127.0.0.1 with `connection local ip
+#                 127.0.0.1` and no BFD opt-in, and the `bfd` root with profile
+#                 fast.
 # Reloads:        config2.conf (the peer gains a single-hop opt-in: client A,
-#                 keyed on lo and local 127.0.0.1, which Linux lo holds as part
-#                 of 127.0.0.0/8, opens session S to itself), config3.conf (a
-#                 pinned single-hop-session to 127.0.0.1 from local 127.0.0.2:
-#                 session P, keyed apart from S by its local address).
+#                 which names local 127.0.0.1, opens session S to itself),
+#                 config3.conf (a pinned single-hop-session to 127.0.0.1 from
+#                 local 127.0.0.2: session P, kept apart from S because both
+#                 clients NAME their local address). A peer with `local ip auto`
+#                 names none and shares P (RFC 5882 Section 4.4), so this test
+#                 cannot use it.
 # Expected:       P sends several Control packets while S stays Up and the BGP
 #                 peer is never torn down for BFD.
 #
@@ -26,12 +29,13 @@
 # cannot send there, and off Linux the transport sets no source address
 # (pktinfoPin, udp_other.go).
 #
-# DISCRIMINATION: with `Local: key.Local` removed from Loop.sendLocked, P's
-# packets leave from 127.0.0.1 and reach S. Observed 2026-10-13 (two runs of a
-# mutant ze): the daemon stops before the say line, "1/1 FAIL" at 8.5 s and
-# 9.5 s, against "1/1 PASS" for the working tree. Should S survive long enough,
-# its transition history keeps the Down with diagnostic
-# neighbor-signaled-session-down, so the `lacks` step below never holds.
+# DISCRIMINATION: with `out.Local = local` removed from Loop.transmitLocked, P's
+# packets leave from 127.0.0.1 and reach S. Observed 2026-10-13, when
+# Loop.sendLocked set the address (two runs of a mutant ze): the daemon stops
+# before the say line, "1/1 FAIL" at 8.5 s and 9.5 s, against "1/1 PASS" for the
+# working tree. Should S survive long enough, its transition history keeps the
+# Down with diagnostic neighbor-signaled-session-down, so the `lacks` step below
+# never holds.
 option=needs-linux
 option=timeout:value=60s
 option=env:var=ze.bfd.test-parallel:value=true
@@ -76,7 +80,7 @@ bgp {
 				ip 127.0.0.1
 			}
 			local {
-				ip auto
+				ip 127.0.0.1
 				accept false
 			}
 		}
@@ -126,7 +130,7 @@ bgp {
 				ip 127.0.0.1
 			}
 			local {
-				ip auto
+				ip 127.0.0.1
 				accept false
 			}
 			bfd {
@@ -185,7 +189,7 @@ bgp {
 				ip 127.0.0.1
 			}
 			local {
-				ip auto
+				ip 127.0.0.1
 				accept false
 			}
 			bfd {
