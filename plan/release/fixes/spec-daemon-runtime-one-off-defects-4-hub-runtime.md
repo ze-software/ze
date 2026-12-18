@@ -6,19 +6,19 @@
 | Scope | hub |
 | Priority | P1 |
 | Subsystem | daemon |
-| Release reason | Fixes six open hub, managed-client and CLI runtime defects: `ze.mcp.enabled` overwriting a dormant `mcp` block's listener, `managed` `readLine` stripping CR off the auth wire, SIGHUP dropping behind staged SSH/web candidates and racing on transaction completion, hub start publishing the data RPC target before `ServesClient` is bound, and the CLI answering the SSH idle close with a library error that names no cause and no reconnect command |
+| Release reason | Fixes seven open hub, managed-client and CLI runtime defects: `ze.mcp.enabled` overwriting a dormant `mcp` block's listener, `managed` `readLine` stripping CR off the auth wire, SIGHUP dropping behind staged SSH/web candidates and racing on transaction completion, hub start publishing the data RPC target before `ServesClient` is bound, the CLI answering the SSH idle close with a library error that names no cause and no reconnect command, and the revert of a confirmed commit being refused by the strict reload, which leaves the unaccepted config in force |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-17 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent umbrella: `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`. This child owns the five open `cmd/ze/hub/` and `internal/component/managed/` journal rows routed from the umbrella, and the SSH idle-close row of 2026-12-16 (`error-names-no-fix-command`) added to it directly.
+Parent umbrella: `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`. This child owns the five open `cmd/ze/hub/` and `internal/component/managed/` journal rows routed from the umbrella, and the SSH idle-close row of 2026-12-16 (`error-names-no-fix-command`) and the confirmed-commit row of 2026-12-18 (`conflicting-feature-contracts`) added to it directly.
 
 ## Task
 
-Fix six hub-engine, fleet-client and CLI runtime defects. Items 1 to 5 were verified open at HEAD on 2026-11-26, on 2026-12-07 and again at `08e7a1c0ac` on 2026-12-17; item 6 was verified open at `08e7a1c0ac` on 2026-12-17:
+Fix seven hub-engine, fleet-client and CLI runtime defects. Items 1 to 5 were verified open at HEAD on 2026-11-26, on 2026-12-07 and again at `08e7a1c0ac` on 2026-12-17; item 6 was verified open at `08e7a1c0ac` on 2026-12-17; item 7 was read in the code on 2026-12-18 and has not been reproduced:
 
 1. **Honor dormant `mcp` block listener under `ze.mcp.enabled` without violating the exposure guard or "Ze always starts" (`enabled-gate-discards-settings`, 2026-08-10).** In `cmd/ze/hub/main.go`, `env.IsEnabled("ze.mcp.enabled")` eagerly synthesizes `mcpAddrs = []string{"127.0.0.1:8080"}` before reading the config tree, so a dormant `mcp { enabled false; server ... }` block's configured address/port is silently replaced with `127.0.0.1:8080`. Track `mcpEnabledByEnv := env.IsEnabled("ze.mcp.enabled")` separately (mirroring the web listener's enabled split), read the block's servers from `ExtractMCPSettings(loadResult.Tree)` (`internal/component/config/loader_extract.go`) when `mcpEnabledByEnv && len(mcpAddrs) == 0`, fall back to `127.0.0.1:8080` only when neither CLI/env nor the config block named a server, and pass every resulting MCP endpoint through the existing per-listener boot exposure guard (`RegisterServiceBlock` / per-endpoint exclusion with its `ze doctor` code, never exiting `ze start`, honoring the 2026-11-26 "Ze always starts" ruling in `docs/architecture/core-design.md`). Because `ExtractMCPSettings` already folds the block's `auth-mode`, `secret`, identities, OAuth and TLS settings, an unauthenticated non-loopback endpoint from a dormant block is excluded and reported while loopback or authenticated endpoints serve normally.
 2. **Stop stripping trailing `\r` in fleet hub auth line reader (`guard-added-to-one-half-of-a-pair`, 2026-08-22).** `readLine` (`internal/component/managed/client.go`) still strips a trailing `\r` before `\n`, contradicting the 2026-08-22 owner wire ruling enforced across `rpc.FrameReader`, `ipc.ReadLineRaw`, SSH stream readers, and the ExaBGP bridge: every wire line ends with `\n` alone and no reader strips `\r`. Remove the `\r` strip in `readLine` (or reuse `ipc.ReadLineRaw` semantics) so a `\r\n` auth response is left intact and rejected as malformed framing, and update `TestReadLine` in `internal/component/managed/client_test.go` (recording an independent `ze-test-judge` approval because an existing test case named `CRLF stripped` is replaced).
@@ -26,6 +26,7 @@ Fix six hub-engine, fleet-client and CLI runtime defects. Items 1 to 5 were veri
 4. **Fix `-race` wakeup latency/miss in `TestSIGHUPQueuedBehindTransactionRunsWhenItEnds` (`queued-request-waits-for-an-unrelated-trigger`, 2026-09-26).** Audit `handleSIGHUPReload` -> `awaitConfigTransaction` -> `s.ConfigTransactionDone()` (`cmd/ze/hub/main_reload.go`) and `TestSIGHUPQueuedBehindTransactionRunsWhenItEnds` (`cmd/ze/hub/main_reload_test.go`) for the race where `ConfigTransactionDone()` is sampled after a transaction ends or before a second waiter observes the notification, ensuring a queued SIGHUP wakes immediately on transaction completion without waiting for an unrelated trigger or timing out under `-race`.
 5. **Gate hub data RPC `ServesClient` until managed server binds (`session-up-before-its-subscriber`, 2026-11-19).** In `cmd/ze/hub/main.go`, `storagecli.InstallDataRPC(dataTarget)` runs with `ServesClient == nil`, while the managed server binds `serving.ServesClient = managedServer.Serves` only later in boot. During that boot window, any config import, restore, or SSH session targeting a declared managed client fails falsely with "this daemon serves no managed client". When the boot config declares managed clients (`len(hubConfig.Clients) > 0`), bind a startup-gated `ServesClient` (or defer client-scoped data RPC target publication / answer a clear "managed server still starting; retry" readiness error until the managed server publishes the live `Serves` function), and clear the gate atomically once `managedServer` is up (or closed on failure).
 6. **Tell a CLI user that the router closed an idle SSH session, why, and how to reconnect (`error-names-no-fix-command`, 2026-12-16).** When the daemon's SSH idle timeout (`environment ssh idle-timeout`, 600 s by default) ends an interactive `ze cli` session, the user reads only `error: interactive session: wait: remote command exited without exit status or exit signal`, the text of the SSH library's missing-exit-status error. Seen in the router lab when the CLI sat idle past 600 s. The message a CLI user sees for that close is an operator error (`ai/rules/user-facing-errors.md`) that says the router closed the session, that it did so because the session was idle for longer than the router's idle timeout, and ends with the exact command that reconnects. A session that ends for another reason is never reported as an idle close, so the client learns the cause from the router rather than guessing it from a dropped connection.
+7. **Make the revert of a confirmed commit work when the config it restores is one only a start accepts (`conflicting-feature-contracts`, 2026-12-18).** Ze starts on a config whose block validation refuses, and drops or keeps that block. The operator corrects it with `commit confirmed`, then does not accept in time or types `commit abort`. Both end in the revert (`Window.restore`, `internal/component/config/confirm/confirm.go`). `confirmRevert` (`cmd/ze/hub/confirm_window.go`) is `confirm.StagedReloadRevert` (`internal/component/config/confirm/store.go`): it stages the earlier config as a candidate and calls the reload a commit uses. That reload refuses what the start let pass, so the candidate is cleared and the correction nobody accepted stays in force. After a missed deadline the window retries the same revert a set number of times, and each try meets the same refusal. The boot revert (`restoreConfirmOnStart`) publishes the earlier config without a reload and does not have the defect. How the running daemon's revert passes the reload is to be designed, and the open point under "Choices for Thomas" says what stands in the way. It must not let an ordinary commit of a refused config through.
 
 ## Required Reading
 
@@ -80,6 +81,7 @@ Verified at HEAD on 2026-12-07.
 | SSH idle timeout | `internal/component/ssh/ssh.go` `wish.WithIdleTimeout`, `defaultIdleTimeout`; `environment ssh idle-timeout` | Closes a connection that carried no traffic for the configured seconds, as a deadline on the connection, with no exit status and no message to the client | Extends: the idle close stays as it is, and the client learns from the router that the session ended because it was idle, so it can say so |
 | Operator error | `internal/core/opererr`; `docs/architecture/cli/error-surface.md`, "The operator error" | Carries the problem, why it matters and the fix command, the fix on the last line, rendered unchanged by the CLI | Extends: the idle-close message the CLI prints is an operator error whose fix is the reconnect command |
 | CLI interactive session error path | `internal/component/cli/client/main.go` `runInteractiveSession`; `internal/component/cli/sshclient/terminal.go` `RunInteractive` | Ends a failed `--remote` dial through `endFailedAsk`; prints every other session error as `error: interactive session: <library text>` | Extends: an idle close is answered with the operator error above; every other error keeps today's path |
+| Revert of a confirmed commit | `cmd/ze/hub/confirm_window.go` `confirmRevert`, `restoreConfirmOnStart`; `internal/component/config/confirm/store.go` `StagedReloadRevert` | A running daemon stages the earlier config and reloads it as a commit does, and clears the candidate when the reload refuses. A start publishes the earlier config with no reload | Extends: the running daemon's revert restores a config the daemon started on. How is to be designed (item 7) |
 
 ## Design documents
 
@@ -103,7 +105,7 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No next-hop validation changes. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | No forwarded or originated route handling changes. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts" | agrees | No implied-filter seam changes. |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Honoring a dormant `mcp` block's endpoints under `ze.mcp.enabled` gates each endpoint through the per-listener exposure guard (`RegisterServiceBlock` + doctor code), so an unauthenticated non-loopback endpoint stays down while other endpoints and `ze start` still run. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Honoring a dormant `mcp` block's endpoints under `ze.mcp.enabled` gates each endpoint through the per-listener exposure guard (`RegisterServiceBlock` + doctor code), so an unauthenticated non-loopback endpoint stays down while other endpoints and `ze start` still run. This verdict covers AC-1 only. AC-7 is open against the part of the row that keeps a reload refused: see "Choices for Thomas". |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | Start-time mismatch handling is untouched, and reload refusals stay. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The essential services, which are the interfaces, the firewall, the FIB, the RIB" | agrees | MCP is an additional service, so its endpoint exclusion follows the 2026-11-26 rows; no essential service changes how it holds the boot. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "ze keeps only the management plane running" | agrees | The `mandatory` boot rule is untouched; the `ServesClient` gate only delays an answer during boot. |
@@ -181,7 +183,7 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "fits the terminal horizontally" | agrees | No rendering changes; the idle-close message is an operator error printed as its text. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze." | agrees | No answer shape changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Carry both fields with distinct meanings on all five commands" | agrees | No peer row field changes. |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Nest `show bgp rib` path attributes under `attributes`" | agrees | No route payload changes. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Nest `show rib bgp` path attributes under `attributes`" | agrees | No route payload changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "declares one default selector" | agrees | No selector changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "names a view that command registers" | agrees | No view-word changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "A word left over after a command's declared grammar" | agrees | No dispatcher grammar changes; the idle-close message carries a problem, a why and a fix as this row asks of a refusal. |
@@ -190,7 +192,7 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-13 | "Ze owes no backward compatibility to its own earlier command spellings" | agrees | No command spelling changes; the reconnect fix names the current `ze cli` spelling. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "A command may not register a view" | agrees | No view registration changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-11 | "is reached only through the pipe, and Ze warns about it" | agrees | No configured-name warning changes. |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "is an IP form and only an IP form" | agrees | No `show bgp rib` selector changes. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "is an IP form and only an IP form" | agrees | No `show rib bgp` selector changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "it narrows the command's own data, in the daemon or the plugin, before the command answers" | agrees | No limit or where changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "The BGP peers are their own subject" | agrees | No BGP peer command changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "answers the peer rows themselves, a list, not the overview record" | agrees | No peer answer changes. |
@@ -219,7 +221,7 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "is refused even beside usable literals or groups" | agrees | No family check changes. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | No service admission changes; the MCP exposure guard and SSH admission keep this rule. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Equal-length matches on both service lists deny access." | agrees | No tie rule changes. |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | No management access commit changes; the idle close is not a configuration change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | Item 7 repairs the automatic rollback this row relies on. No rule about which commits need a confirmed commit changes, and the idle close is not a configuration change. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | No startup pruning changes. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Investigate chained set lookups and XFRM marks" | agrees | No IPsec policy changes. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group has at most one membership source" | agrees | No membership source changes. |
@@ -304,6 +306,7 @@ Verified at HEAD on 2026-12-07.
 | AC-4 | Running `TestSIGHUPQueuedBehindTransactionRunsWhenItEnds` under `go test -race -count=10 ./cmd/ze/hub/...` (`queued-request-waits-for-an-unrelated-trigger`, 2026-09-26) | Every iteration wakes promptly when the holding transaction completes and applies the queued reload cleanly with zero race warnings or timeouts | None; every queued SIGHUP must wake directly from transaction or candidate completion rather than an unrelated trigger |
 | AC-5 | A data RPC (`import`, `restore`, or SSH session) targets a declared managed client during `ze start` before the managed server finishes binding `ServesClient` (`session-up-before-its-subscriber`, 2026-11-19) | Hub answers with readiness-gated handling (waiting for startup completion or returning an explicit retryable starting error) during the boot window and resolves `managedServer.Serves` immediately once the managed server binds | Hubs with zero declared managed clients (`len(hubConfig.Clients) == 0`) continue answering "this daemon serves no managed client" immediately |
 | AC-6 | A `ze cli` interactive session stays idle until the router's SSH idle timeout (`environment ssh idle-timeout`, 600 s by default) closes it (`error-names-no-fix-command`, 2026-12-16) vs a session that ends for another reason | The message the CLI user sees is an operator error: its problem line says the router closed the CLI session, its why says the session was idle for longer than the router's idle timeout of N seconds (`environment ssh idle-timeout`), and its last line is `fix: ` and the exact command that reconnects (the `ze cli` line the user ran, `--remote` included). The text `wait: remote command exited without exit status or exit signal` is not the message. A session that ends for any other reason is not reported as an idle close | None; the idle timeout itself and an active session's survival past it are unchanged |
+| AC-7 | The daemon started on a config whose block validation refuses, a `commit confirmed` corrected that block, and the window ends without an accept, at its deadline or by `commit abort` (`conflicting-feature-contracts`, 2026-12-18) | The daemon runs the config it started on again, with that block treated as it was at the start, and the log and `ze doctor` name the block and its fix. Open: see "Choices for Thomas" | An ordinary commit or SIGHUP of a refused config, which the reload still refuses, because only the revert restores a config the daemon already ran |
 
 ## 🧪 TDD Test Plan
 
@@ -367,7 +370,14 @@ The planned tests are named in the TDD Test Plan.
 None.
 
 ### Choices for Thomas
-none
+Items 1 to 6: none.
+
+Open, item 7 (AC-7), added on 2026-12-18. The answer is not chosen.
+- **The decision:** `docs/architecture/core-design.md`, Design decisions, the row of 2026-11-26 that begins "Ze always starts", says "A reload whose config cannot be served stays refused as a whole", and forbids "Accepting a reload whose config cannot be served".
+- **What AC-7 needs:** the running daemon goes back to a config it started on. Where the reload refuses that config, the revert, which uses the same reload, is refused too.
+- **What is to be settled:** whether the revert reaches the earlier config by a way that is not that reload, or the design departs from the row for the revert alone. Until then the "Documents departed from" answer above covers items 1 to 6 only.
+
+Item 7 has no design yet. Its test, its wiring row, its implementation step and any further subsystem come with the design. The design judge has not judged it and Thomas has not approved it, so this spec stays in `design`.
 
 ## Implementation Steps
 1. Write red unit tests for AC-1, AC-3, AC-4, and AC-5 and the functional test, and obtain `ze-test-judge` approval for updating `TestReadLine` (AC-2).
@@ -376,7 +386,7 @@ none
 4. Extend `handleSIGHUPReload` / `awaitConfigTransaction` (`cmd/ze/hub`) for active `storage.ErrCandidateExists` queueing and race-free wakeup.
 5. Gate the `ServesClient` readiness of the target `storagecli.InstallDataRPC` publishes at hub boot (`cmd/ze/hub`) until the managed server binds.
 6. Make the CLI answer the router's SSH idle close with the AC-6 operator error (`internal/component/ssh`, `internal/component/cli/sshclient`, `internal/component/cli/client`), red first on `TestInteractiveSessionIdleCloseSaysWhyAndHowToReconnect`.
-7. Update docs, verify scoped tests pass under `-race`, and mark all six owned journal rows `fixed:` in `plan/journal/`.
+7. Update docs, verify scoped tests pass under `-race`, and mark all seven owned journal rows `fixed:` in `plan/journal/`.
 
 ## Owned journal rows
 
@@ -388,6 +398,7 @@ none
 | `silent-fall-through` | 2026-10-19 | `handleSIGHUPReload` |
 | `session-up-before-its-subscriber` | 2026-11-19 | hub start publishes the data RPC target before `ServesClient`: a declared client's config import, restore or SSH session is refused as "serves no managed client" until the managed server runs |
 | `error-names-no-fix-command` | 2026-12-16 | the router's SSH idle close reaches the CLI user as the library's missing-exit-status text, with no cause and no reconnect command |
+| `conflicting-feature-contracts` | 2026-12-18 | the revert of a confirmed commit is refused by the strict reload, so the unaccepted config stays in force |
 
 ## Work Not Done
 
@@ -398,7 +409,7 @@ Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-
 - [ ] Code review clean (`/ze-review`)
 - [ ] Spec compliance verified (`/ze-review-spec`)
 - [ ] `ze-test-judge` approval recorded for updating `TestReadLine`
-- [ ] All six owned journal rows marked `fixed:` in `plan/journal/`
+- [ ] All seven owned journal rows marked `fixed:` in `plan/journal/`
 
 ## Checklist
 
