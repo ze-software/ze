@@ -289,6 +289,76 @@ func TestIfaceUnknownInterfaceNameRefused(t *testing.T) {
 	assert.Contains(t, resp.Error, "\nfix: show interface | limit name br0")
 }
 
+// TestIfaceTypeNoInterfaceHasIsRefused asks what the handler answers for a
+// `| limit type` value the dispatcher could not judge, because no backend was
+// loaded when the line was read. Method: hand the handler the pipe operation
+// as typed and compare its refusal, whole, with the one the dispatcher gives
+// the same line when it can read the list.
+//
+// VALIDATES: a type no listed interface has is refused naming the types
+// present, a type Ze knows but this host has none of included, in the same
+// words whoever judges it.
+// PREVENTS: an empty list for a mistyped type, and one line refused or
+// answered according to what loaded a backend before it.
+func TestIfaceTypeNoInterfaceHasIsRefused(t *testing.T) {
+	recordIfacePaths(t)
+	installClassKStubBackend(t, []iface.InterfaceInfo{
+		{Name: "lo", Index: 1, Type: "device", State: "up", MTU: 65536},
+		{Name: "br0", Index: 2, Type: "Bridge", State: "up", MTU: 1500},
+		{Name: "untyped0", Index: 3, State: "up", MTU: 1500},
+	})
+	for _, wanted := range []string{"nosuchtype", "wireguard"} {
+		resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyType, wanted}},
+		}))
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status, "%s answered %v", wanted, resp.Data)
+		assert.Equal(t, "unknown interface type "+wanted+
+			"\nRegistered interface types are bridge, device"+
+			"\nfix: show interface | limit type device", resp.Error)
+		assert.Equal(t, refusedLine(t, "show interface | limit type "+wanted), resp.Error)
+	}
+}
+
+// TestIfaceTypeWithNothingInItsViewIsAnswered asks whether `| limit type
+// bridge | errors` is answered with no rows when the host has a bridge and no
+// bridge has an error counter.
+//
+// VALIDATES: the type refusal reads the interfaces the type matches, never the
+// rows its view shows.
+// PREVENTS: a clean host refused as having no interface of a type it has.
+func TestIfaceTypeWithNothingInItsViewIsAnswered(t *testing.T) {
+	installClassKStubBackend(t, []iface.InterfaceInfo{
+		{Name: "br0", Index: 2, Type: "bridge", State: "up", MTU: 1500, Stats: &iface.InterfaceStats{RxPackets: 1}},
+	})
+	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyType, "bridge"}},
+		{Name: pipeOpErrors},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status, "refused: %s", resp.Error)
+	data, isMap := resp.Data.(plugin.Map)
+	require.True(t, isMap, "answer is %T", resp.Data)
+	assert.Equal(t, []map[string]any{}, data[fieldInterfaces])
+}
+
+// TestIfaceTypeOnAHostWithNoInterfaceIsRefused asks what the handler answers
+// for `| limit type` when the backend lists no interface at all.
+//
+// VALIDATES: the refusal says no type is present, as the dispatcher's does.
+// PREVENTS: an empty list for a type nothing on the host has.
+func TestIfaceTypeOnAHostWithNoInterfaceIsRefused(t *testing.T) {
+	recordIfacePaths(t)
+	installClassKStubBackend(t, []iface.InterfaceInfo{})
+	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{limitKeyType, "bridge"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "unknown interface type bridge\nNo interface types are present now\nfix: ")
+	assert.Equal(t, refusedLine(t, "show interface | limit type bridge"), resp.Error)
+}
+
 // TestIfaceValueKindsAcceptWhatTheHandlersAccepted pins each kind this package
 // registers to the values its key's handler accepted and refused before the
 // judgment moved: `show route` parsed with netip.ParsePrefix and took default

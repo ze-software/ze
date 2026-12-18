@@ -65,6 +65,24 @@ func TestShowInterfaceLocalBriefIsAnInterfaceName(t *testing.T) {
 	assert.NotContains(t, stderr, "| summary")
 }
 
+// TestShowInterfaceLocalUnknownTypeRefused asks what `ze show interface |
+// limit type nosuchtype` answers when the process has no backend loaded as the
+// line is judged, which is so in every process that runs that command.
+//
+// VALIDATES: the local route refuses a type no interface has, naming the types
+// the host has, as the daemon does.
+// PREVENTS: exit 0 and an empty list for a mistyped type.
+func TestShowInterfaceLocalUnknownTypeRefused(t *testing.T) {
+	noArgDefs(t)
+	restoreKernelBackend(t)
+	require.NoError(t, ifacepkg.CloseBackend())
+	code, stdout, stderr := invokeShowInterface(t, "|", "limit", "type", "nosuchtype")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "unknown interface type nosuchtype\nRegistered interface types are ")
+	assert.Contains(t, stderr, "\nfix: show interface | limit type device")
+}
+
 // VALIDATES: AC-14's replacement for `ze interface show --json` lists the
 // interfaces as a JSON array when no selector contributes pipe metadata.
 // PREVENTS: the advertised fix printing plain text or an empty list.

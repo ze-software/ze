@@ -411,9 +411,18 @@ integration tests fail at open with "no backend loaded" unless they call
 Production loads a backend only when the config has an `interface { }` block.
 A consumer that can run without one (an OSPF-only, IS-IS-only or LDP-only
 config) calls `iface.EnsureBackend` before its first read. That loads the
-build-time default and does nothing when a backend is already loaded.
+build-time default and does nothing when a backend is already loaded. The
+daemon's `show interface` and `show interface scan` call it too, so they list
+the host's interfaces on such a config, as `ze show interface` does in the
+caller's own process. A backend loaded this way stays loaded until the daemon
+stops or a config selects another, so every later reader finds it. A static or
+kernel FIB route whose next hop names an interface is one such reader:
+`iface.ResolveIndex` refuses that name while no backend is loaded, and resolves
+it when the route is next tried after one is. After a restart the name is
+refused again until something loads a backend.
 
 <!-- source: internal/component/iface/backend.go -- EnsureBackend -->
+<!-- source: internal/component/iface/cmd/show_interface.go -- ensureShowBackend -->
 
 `AddrInfo` carries `LinkLocal`, set by `classifyAddresses`, so a consumer
 splits IPv4, IPv6 link-local and IPv6 global with no re-parsing.

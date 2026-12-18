@@ -5,6 +5,7 @@ package fixture
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -364,35 +365,40 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	}
 
 	// 14. A short local registration must not swallow commands declared below
-	// it. Expectations come from raw daemon dispatch, not rendered live values.
-	interfaceCases := [][]string{
-		{argShow, argInterface, "scan"},
-		{argShow, argInterface, "rate"},
-		{argShow, argInterface, "pppoe-client"},
-		{argShow, argInterface, "delegated-prefix"},
-		{argShow, argInterface, "brief"},
-		{argShow, argInterface, fieldErrors},
-		{argShow, argInterface, "counters"},
-		{argShow, argInterface, "rate", nameNoSuchInterface},
+	// it, and a word typed after `show interface` (an interface name, a view)
+	// must answer alike from the caller's process and from the daemon, whose
+	// config here has no interface section. Expectations come from the daemon's
+	// own answer. The two views hold live counters, so what they print is
+	// compared with each number masked, as text and as JSON. The mistyped type
+	// comes first, while no line has made this daemon load an interface backend.
+	interfaceCases := []struct {
+		argv  []string
+		reads func(string) (string, error)
+		want  string
+	}{
+		{argv: []string{argShow, argInterface, "|", pipeLimit, argType, "nosuchtype"}, want: "unknown interface type nosuchtype"},
+		{argv: []string{argShow, argInterface, "scan"}},
+		{argv: []string{argShow, argInterface, "rate"}},
+		{argv: []string{argShow, argInterface, "pppoe-client"}},
+		{argv: []string{argShow, argInterface, "delegated-prefix"}},
+		{argv: []string{argShow, argInterface, "brief"}, want: `unknown interface "brief"`},
+		{argv: []string{argShow, argInterface, fieldErrors}, reads: uiCliVerbDaemonDispatchMaskedText},
+		{argv: []string{argShow, argInterface, "counters"}, reads: uiCliVerbDaemonDispatchMaskedText, want: "lo"},
+		{argv: []string{argShow, argInterface, fieldErrors, "|", renderJSON}, reads: uiCliVerbDaemonDispatchMaskedJSON, want: `"interfaces":[`},
+		{argv: []string{argShow, argInterface, "counters", "|", renderJSON}, reads: uiCliVerbDaemonDispatchMaskedJSON, want: `"name":"lo"`},
+		{argv: []string{argShow, argInterface, "rate", nameNoSuchInterface}},
 	}
-	for _, argv := range interfaceCases {
-		line := strings.Join(argv, " ")
-		verbResult, runErr := run(argv...)
-		if runErr != nil {
-			return runErr
+	for _, test := range interfaceCases {
+		out, compareErr := uiCliVerbDaemonDispatchSameAnswer(run, test.argv, test.reads)
+		if compareErr != nil {
+			return compareErr
 		}
-		cliResult, runErr := run("cli", "-c", line)
-		if runErr != nil {
-			return runErr
+		line := strings.Join(test.argv, " ")
+		if !strings.Contains(out, test.want) {
+			return fmt.Errorf("ze %s does not answer %q: %s", line, test.want, out)
 		}
-		if verbResult.code != cliResult.code {
-			return fmt.Errorf("ze %s and `ze cli -c \"%s\"` disagree on exit code: verb=%d -c=%d\nverb:\n%s\n-c:\n%s", line, line, verbResult.code, cliResult.code, verbResult.out, cliResult.out)
-		}
-		if verbResult.out != cliResult.out {
-			return fmt.Errorf("ze %s and `ze cli -c \"%s\"` disagree:\nverb:\n%s\n-c:\n%s", line, line, verbResult.out, cliResult.out)
-		}
-		if strings.Contains(verbResult.out, "ze interface show") {
-			return fmt.Errorf("ze %s reached cmdShow and printed its usage: %s", line, verbResult.out)
+		if strings.Contains(out, "ze interface show") {
+			return fmt.Errorf("ze %s reached cmdShow and printed its usage: %s", line, out)
 		}
 	}
 
@@ -426,6 +432,119 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 
 	fmt.Println("OK")
 	return nil
+}
+
+// uiCliVerbDaemonDispatchHostReads bounds how often one line is asked again
+// because the host's interfaces changed under it.
+const uiCliVerbDaemonDispatchHostReads = 5
+
+// uiCliVerbDaemonDispatchSameAnswer runs argv as `ze <argv>` and as
+// `ze cli -c "<argv>"` and answers what the two agree on, read through reads
+// when it is set. A container started on the host between the two runs changes
+// what either may list, so a difference is a failure only when the daemon
+// answers the same again afterwards.
+func uiCliVerbDaemonDispatchSameAnswer(
+	run func(...string) (uiCliVerbDaemonDispatchCommandResult, error),
+	argv []string, reads func(string) (string, error),
+) (string, error) {
+	line := strings.Join(argv, " ")
+	ask := func(args ...string) (uiCliVerbDaemonDispatchCommandResult, error) {
+		result, err := run(args...)
+		if err != nil {
+			return result, err
+		}
+		if reads == nil {
+			return result, nil
+		}
+		if result.code != 0 {
+			return result, fmt.Errorf("ze %s exit=%d, want 0: %s", strings.Join(args, " "), result.code, result.out)
+		}
+		result.out, err = reads(result.out)
+		return result, err
+	}
+	daemon, err := ask("cli", "-c", line)
+	if err != nil {
+		return "", err
+	}
+	for range uiCliVerbDaemonDispatchHostReads {
+		verb, verbErr := ask(argv...)
+		if verbErr != nil {
+			return "", verbErr
+		}
+		if verb == daemon {
+			return verb.out, nil
+		}
+		again, againErr := ask("cli", "-c", line)
+		if againErr != nil {
+			return "", againErr
+		}
+		if again == daemon {
+			return "", fmt.Errorf("ze %s and `ze cli -c \"%s\"` disagree: verb exit=%d -c exit=%d\nverb:\n%s\n-c:\n%s",
+				line, line, verb.code, daemon.code, verb.out, daemon.out)
+		}
+		daemon = again
+	}
+	return "", fmt.Errorf("the answer of `ze cli -c \"%s\"` changed on each of %d runs, so the two forms were never compared",
+		line, uiCliVerbDaemonDispatchHostReads)
+}
+
+// uiCliVerbDaemonDispatchMaskedNumber stands for every number of a masked
+// answer.
+const uiCliVerbDaemonDispatchMaskedNumber = "#"
+
+// uiCliVerbDaemonDispatchMaskedText answers a text rendering with each word
+// that is a whole number masked and each run of spaces folded, because a
+// counter that gains a digit widens its column. A digit inside a word stays, so
+// an interface name is compared as printed.
+func uiCliVerbDaemonDispatchMaskedText(answer string) (string, error) {
+	if strings.TrimSpace(answer) == "" {
+		return "", errors.New("the command printed nothing")
+	}
+	lines := strings.Split(strings.TrimRight(answer, "\n"), "\n")
+	for i, line := range lines {
+		words := strings.Fields(line)
+		for at, word := range words {
+			if strings.Trim(word, "0123456789") == "" {
+				words[at] = uiCliVerbDaemonDispatchMaskedNumber
+			}
+		}
+		lines[i] = strings.Join(words, " ")
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// uiCliVerbDaemonDispatchMaskedJSON answers a JSON rendering with every number
+// masked, so two answers are equal when they hold the same interfaces, in the
+// same order, with the same fields.
+func uiCliVerbDaemonDispatchMaskedJSON(answer string) (string, error) {
+	var document any
+	if err := json.Unmarshal([]byte(answer), &document); err != nil {
+		return "", fmt.Errorf("decode the answer: %w: %s", err, answer)
+	}
+	masked, err := json.Marshal(uiCliVerbDaemonDispatchMaskNumbers(document))
+	if err != nil {
+		return "", fmt.Errorf("encode the masked answer: %w", err)
+	}
+	return string(masked), nil
+}
+
+// uiCliVerbDaemonDispatchMaskNumbers masks the numbers of a decoded JSON
+// value in place and answers it. Its depth is that of an answer ze printed,
+// which json.Unmarshal bounds.
+func uiCliVerbDaemonDispatchMaskNumbers(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		return uiCliVerbDaemonDispatchMaskedNumber
+	case []any:
+		for i := range typed {
+			typed[i] = uiCliVerbDaemonDispatchMaskNumbers(typed[i])
+		}
+	case map[string]any:
+		for key := range typed {
+			typed[key] = uiCliVerbDaemonDispatchMaskNumbers(typed[key])
+		}
+	}
+	return value
 }
 
 func uiCliVerbDaemonDispatchMakePasswordHash(ctx context.Context, workDir string) (string, error) {

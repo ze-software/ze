@@ -654,10 +654,12 @@ vocabulary is close to Ze's own.
 Each row is a defect, and this is the list a reader acts on first. Every command
 here is reachable by an operator holding read-only access, because
 `IsReadOnlyPath` returns true for its first word. The Owes column names the verb
-the axis forces, never a new word.
+the axis forces, never a new word. T-33 holds views whose side effect belongs in
+no verb, so its column names the code change instead.
 
-Eighteen of the 255 commands under `show`, `monitor` and `resolve` change the
-system, and the 13 rows below hold them. The other 237 keep the promise.
+The 14 rows below hold the 21 commands under `show`, `monitor` and `resolve`
+that change the system (`show capture raw` is one command). Every other command
+there keeps the promise, and `./le cli list` prints them all.
 
 | # | Command | What it changes | Owes | Evidence |
 |---|---------|-----------------|------|----------|
@@ -674,6 +676,7 @@ system, and the 13 rows below hold them. The other 237 keep the promise.
 | T-30 | `monitor ping`, `monitor traceroute` | They send ICMP echo requests and probes until the operator stops them | `request` | `stream.go` `NewPingSession` starts `streamPing`, which opens an ICMP socket and sends |
 | T-31 | `resolve dns a`, `resolve dns aaaa`, `resolve dns ptr`, `resolve dns txt` | Each one sends a DNS query and writes the answer into Ze's own cache. A read-only operator therefore fills that cache | `request` | `resolve.go` `handleDNSA` calls `Resolver.ResolveA`, which calls `r.cache.put` |
 | T-32 | `resolve ping`, `resolve traceroute` | They emit packets. L-1 already records them as undefended, and the axis settles the read half of that question | `request` | The same producers as T-25 and T-26 |
+| T-33 | `show interface`, `show interface scan`, `show mtu` | On a daemon with no interface backend loaded, they load the default one, and it stays loaded. A route whose next hop names an interface can then resolve. `show mtu` also sends path MTU probes, as `show ping` sends echo requests (T-25) | No other verb for the load: read through a backend of their own (`iface.OpenBackend`) and close it. `request` for the probes of `show mtu` | `show_interface.go` `ensureShowBackend`, and `run.go` `routeInterfaceOf` and `listTunnelSnapshot`, call `iface.EnsureBackend`. `run.go` `openLiveProber` opens the socket the probes leave by |
 
 Three commands look like changers and are not. `show bgp irr check` reads the
 stored IRR state and refetching is `update irr asn`. `show system update`

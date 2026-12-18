@@ -84,9 +84,10 @@ func checkNeighborFamily(value string) (string, command.ValueVerdict, string) {
 //
 // When the list cannot be read (no backend in this process, as in a CLI client
 // that judges the line before sending it, or a backend fault), the check
-// cannot answer and the value goes on as typed: the daemon judges it again,
-// and its handler reads the same backend and reports that fault by name, so an
-// unreadable list is never answered as an unknown type.
+// cannot answer and the value goes on as typed. The query reads the list after
+// its route loaded a backend (iface.ShowInterfaceQuery). It asks this kind
+// again when no listed interface has the type, and reports a backend fault by
+// name, so an unreadable list is never answered as an unknown type.
 func checkInterfaceType(value string) (string, command.ValueVerdict, string) {
 	if value == "" {
 		return "", command.ValueMalformed, ""

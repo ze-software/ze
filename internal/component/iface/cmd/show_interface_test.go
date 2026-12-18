@@ -18,8 +18,9 @@ import (
 )
 
 // These cover the `show interface` family, moved here with the handlers from
-// internal/component/cmd/show. Most skip when no iface backend is loaded (the
-// unit-test default), exercising the read paths when one is.
+// internal/component/cmd/show. Those that install no stub read the host through
+// the default backend the handler loads (ensureShowBackend), and skip on a
+// system that has none.
 //
 // The dispatch half of the contract -- that the daemon hands each handler the
 // tokens the operator typed -- is NOT provable here: these call the handlers
@@ -35,7 +36,19 @@ func skipWithoutBackend(t *testing.T, resp *plugin.Response) {
 	}
 }
 
+// closeLoadedBackend closes, when the test ends, the backend a handler under
+// test loads, because other tests of this binary read the refusal of a daemon
+// that has none loaded. It leaves one that was loaded already.
+func closeLoadedBackend(t *testing.T) {
+	t.Helper()
+	if iface.GetBackend() != nil {
+		return
+	}
+	t.Cleanup(func() { assert.NoError(t, iface.CloseBackend()) })
+}
+
 func TestHandleShowInterface(t *testing.T) {
+	closeLoadedBackend(t)
 	resp, err := handleShowInterface(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -54,6 +67,7 @@ func TestHandleShowInterface(t *testing.T) {
 // VALIDATES: show interface | summary reaches the summary projection of iface.ShowInterfaceQuery.
 // PREVENTS: summary falling back to the full-detail listing.
 func TestHandleShowInterfaceBrief(t *testing.T) {
+	closeLoadedBackend(t)
 	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpSummary},
 	}))
@@ -278,6 +292,7 @@ func TestIfaceClassKDisplayCommandsLimitByKey(t *testing.T) {
 // the wrapper the table renderer unwraps, and that every row carries all four
 // counters.
 func TestHandleShowInterfaceErrorsShape(t *testing.T) {
+	closeLoadedBackend(t)
 	resp, err := handleShowInterface(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpErrors},
 	}))

@@ -205,8 +205,10 @@ func (q ShowInterfaceQuery) view() showInterfaceView {
 
 // Answer reads the active backend and answers the query as the payload both
 // routes return: the matched interfaces, projected into the query's view.
-// A refusal is the operator's answer (an unknown interface, a name and type
-// that do not match, a backend error), never an empty answer in its place.
+// A refusal is the operator's answer (an unknown interface, a type no interface
+// has, a name and type that do not match, a backend error), never an empty
+// answer in its place. A view with nothing to show of the matched interfaces
+// (`| errors` on a clean host) is an answer with no rows.
 func (q ShowInterfaceQuery) Answer() (plugin.Map, *opererr.Error) {
 	matched, refusal := q.matched()
 	if refusal != nil {
@@ -243,7 +245,12 @@ func (q ShowInterfaceQuery) matched() ([]InterfaceInfo, *opererr.Error) {
 		}
 		return ifaces, nil
 	}
-	return filterInterfacesByType(ifaces, q.types[0]), nil
+	wanted := q.types[0]
+	filtered := filterInterfacesByType(ifaces, wanted)
+	if len(filtered) == 0 {
+		return nil, absentInterfaceTypeRefusal(wanted)
+	}
+	return filtered, nil
 }
 
 // matchedByName answers the one interface called name, refused when the
@@ -269,9 +276,7 @@ func (q ShowInterfaceQuery) matchedByName(name string) ([]InterfaceInfo, *operer
 }
 
 // filterInterfacesByType keeps the interfaces whose link type is wanted,
-// without regard to case. The interface-type kind already refused a type no
-// interface had when the dispatcher judged the line, so an empty answer here
-// means the last interface of that type went away in between.
+// without regard to case.
 func filterInterfacesByType(ifaces []InterfaceInfo, wanted string) []InterfaceInfo {
 	filtered := make([]InterfaceInfo, 0, len(ifaces))
 	for i := range ifaces {
@@ -307,6 +312,30 @@ func unknownInterfaceRefusal(name string) *opererr.Error {
 		why.Str(" and ").Int(int64(len(names) - interfaceNamesListedMax)).Str(" more")
 	}
 	return opererr.New(problem.String(), why.String(), "show interface | limit name "+names[0])
+}
+
+// absentInterfaceTypeRefusal refuses `| limit type <wanted>` when no listed
+// interface has that type, in the words of the key's own type: the
+// interface-type kind refuses such a value when the dispatcher judges the line,
+// but it accepts any word while no backend is loaded, and both routes load
+// theirs after that judgment. The list can be read now, so the kind is asked
+// again. It refuses a type Ze knows of which the host has no interface too, so
+// a line gets one answer, whether or not a backend was loaded when it was
+// typed. `| limit type` reaches a query only through the declaration that names
+// the kind (cmd/show_interface.go), so the kind always judges it.
+func absentInterfaceTypeRefusal(wanted string) *opererr.Error {
+	_, verdict, refusal := command.JudgeKeyValue(ShowInterfaceCommand, ShowInterfaceCommand,
+		ShowInterfaceOpLimit, ShowInterfaceKeyType, wanted)
+	if verdict == command.KeyValueRefused {
+		return refusal
+	}
+	// The kind reads the list itself, so an interface of the type that came up
+	// since the query read its own makes the kind accept the value.
+	fix := "show interface | limit type " + wanted
+	return opererr.New(
+		"show interface: the interfaces changed while ze read them",
+		"no interface had the type asked for when ze listed them, and the list is no longer the same",
+		fix)
 }
 
 // showInterfaceEnvelope is the default view: every field of each interface,

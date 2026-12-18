@@ -10,6 +10,8 @@
 package cmd
 
 import (
+	"errors"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -58,6 +60,7 @@ const (
 	fixShowInterfaceRate = "show interface rate | limit name <name>"
 	fixShowDoctor        = "ze show doctor"
 	whyIfaceBackendErr   = "the interface backend returned an error"
+	whyNoShowBackend     = "ze reads the host's interfaces through a backend, and none is loaded"
 )
 
 func init() {
@@ -183,16 +186,46 @@ func init() {
 // rewrites a word typed after the command into its view or its `| limit name`,
 // refuses any other, and judges each `| limit` value by its key's kind before
 // this runs.
+//
+// It loads the default interface backend when none is loaded, whatever the
+// config says (ensureShowBackend), as the local route loads one of its own.
 func handleShowInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	query, refusal := iface.NewShowInterfaceQuery(validated.PipeOperations())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	if unloaded := ensureShowBackend(cmdShowInterface); unloaded != nil {
+		return plugin.OperatorErrorResponse(unloaded), nil
 	}
 	answer, refusal := query.Answer()
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: answer}, nil
+}
+
+// ensureShowBackend gives commandPath, a command that lists the host's
+// interfaces, the backend it reads: it loads the default one when none is
+// loaded, whatever the config says. `ze show interface` needs no config, so
+// without this the same line typed in `ze cli` is refused on a daemon that has
+// none loaded. A backend already loaded is kept, and one loaded here stays
+// loaded for every later reader in the daemon.
+//
+// It answers the refusal of a default backend that does not load. A build with
+// no default backend answers nil, and the read that follows refuses with
+// iface.ErrNoBackendLoaded, so the operator is never given an empty list.
+func ensureShowBackend(commandPath string) *opererr.Error {
+	err := iface.EnsureBackend()
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, iface.ErrNoBackendLoaded) {
+		return nil
+	}
+	return opererr.Wrap(err,
+		commandPath+": could not load the default interface backend",
+		whyNoShowBackend,
+		fixShowDoctor)
 }
 
 // handleShowInterfaceRateCmd serves `show interface rate`, narrowed through
@@ -216,6 +249,9 @@ func handleShowInterfaceRateCmd(ctx *pluginserver.CommandContext, validated comm
 // no argument: the model declares no leaf for the command, so the dispatcher
 // refuses any word typed after it before this handler runs.
 func handleShowInterfaceScan(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if unloaded := ensureShowBackend(cmdShowInterfaceScan); unloaded != nil {
+		return plugin.OperatorErrorResponse(unloaded), nil
+	}
 	discovered, err := iface.DiscoverInterfaces()
 	if err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(
