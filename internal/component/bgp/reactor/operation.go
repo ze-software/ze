@@ -163,13 +163,7 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 			a.emitOperationListenerReady(newSettings)
 			return bgpOperationApplyOutput(newSettings), nil
 		}
-		if err := j.Record(
-			func() error { return a.removePeerForOperation(oldSettings, message.NotifyCeaseOtherConfigChange) },
-			func() error { return a.r.AddPeer(oldSettings) },
-		); err != nil {
-			return nil, err
-		}
-		return a.addPeerForOperation(newSettings, j)
+		return a.replacePeerForOperation(oldSettings, newSettings, j)
 	case configop.ReconcilePeers:
 		// The rest of the diff the peer operations before it did not carry
 		// (bgpResidualOperation): the section apply's reconcile, under this
@@ -488,6 +482,41 @@ func (a *reactorAPIAdapter) addPeerForOperation(settings *PeerSettings, j config
 	}
 	a.emitOperationListenerReady(settings)
 	return bgpOperationApplyOutput(settings), nil
+}
+
+// replacePeerForOperation removes the peer running under old and adds it again
+// under next. The neighbor stays configured between the two halves, so a
+// connection it opens meanwhile waits for the new peer, and no dynamic group
+// takes its address (peer_replacement.go). The undo steps mark the same gap in
+// the other direction, so after a failed add the mark stays until the rollback
+// has put the old peer back.
+func (a *reactorAPIAdapter) replacePeerForOperation(old, next *PeerSettings, j configJournal) (*rpc.ConfigOperationApplyOutput, error) {
+	key := next.PeerKey()
+	begin := func() error {
+		a.r.beginPeerReplacement(key)
+		return nil
+	}
+	end := func() error {
+		a.r.endPeerReplacement(key)
+		return nil
+	}
+	if err := j.Record(begin, end); err != nil {
+		return nil, err
+	}
+	if err := j.Record(
+		func() error { return a.removePeerForOperation(old, message.NotifyCeaseOtherConfigChange) },
+		func() error { return a.r.AddPeer(old) },
+	); err != nil {
+		return nil, err
+	}
+	out, err := a.addPeerForOperation(next, j)
+	if err != nil {
+		return nil, err
+	}
+	if err := j.Record(end, begin); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // removePeerForOperation removes the connection named by the operation, even

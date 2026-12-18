@@ -659,7 +659,11 @@ func (p *Peer) runOnce() (runErr error) {
 				p.mu.Unlock()
 			}
 			if err != nil {
-				closeConnQuietly(inboundConn(inbound))
+				refused := inboundConn(inbound)
+				if !p.stopping.Load() {
+					p.reportInboundRefused(refused, inboundRefusedAcceptFailed, err)
+				}
+				closeConnQuietly(refused)
 				if !errors.Is(err, ErrAlreadyConnected) {
 					return fmt.Errorf("accepting buffered connection: %w", err)
 				}
@@ -1005,11 +1009,8 @@ func (p *Peer) holdDownAfterPrefixTeardown(cause *prefixLimitError) {
 			return
 		case <-p.inboundNotify:
 			if inbound := p.takeInboundConnection(); inbound != nil {
+				p.reportInboundRefused(inboundConn(inbound), inboundRefusedHeldDown, nil)
 				discardInbound(inbound)
-				peerLogger().Debug("inbound connection refused, peer held down",
-					"peer", p.settings.Address,
-					"family", fam,
-				)
 			}
 		}
 	}

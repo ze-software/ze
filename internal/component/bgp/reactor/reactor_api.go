@@ -1515,12 +1515,43 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 		}
 	}()
 
+	// A peer that leaves while one is added at its address is being replaced:
+	// its neighbor stays configured, and no map holds it until the add. Every
+	// removal runs before the first add and can wait on a Cease or a plugin, so
+	// a connection the neighbor opens meanwhile waits for the new peer
+	// (awaitPeerReplacement), and no dynamic group takes the address
+	// (tryCreateDynamicPeerEligible). The address decides and not the key,
+	// because a changed remote port changes the key. The removal marks the
+	// replacement and the add ends it. Their undo steps do the same in the
+	// other direction, so after a failed add the mark stays until the rollback
+	// has put the old peer back.
+	vacated := make(map[netip.Addr]bool, len(toRemove))
+	for _, key := range toRemove {
+		vacated[key.Addr()] = true
+	}
+	addedAt := make(map[netip.Addr][]netip.AddrPort)
+	for _, settings := range toAdd {
+		key := settings.PeerKey()
+		if vacated[key.Addr()] {
+			addedAt[key.Addr()] = append(addedAt[key.Addr()], key)
+		}
+	}
+
 	// Remove peers with journal recording (undo = re-add with old settings).
 	for _, key := range toRemove {
 		peerKey := key
 		oldSettings := currentPeers[peerKey]
+		// The replacements this removal began. Another peer removed at the same
+		// address later began none, and the undo steps run in reverse, so they
+		// end when the last of those peers is back.
+		var began []netip.AddrPort
 		err := j.Record(
 			func() error {
+				for _, addKey := range addedAt[peerKey.Addr()] {
+					if r.beginPeerReplacement(addKey) {
+						began = append(began, addKey)
+					}
+				}
 				// Deferred first so it runs AFTER the deferred unlock below: the
 				// Cease and the removal down are sent with r.mu released
 				// (completeRemovals). They still run before this closure
@@ -1594,7 +1625,11 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				return nil
 			},
 			func() error {
-				return r.AddPeer(oldSettings)
+				addErr := r.AddPeer(oldSettings)
+				for _, addKey := range began {
+					r.endPeerReplacement(addKey)
+				}
+				return addErr
 			},
 		)
 		if err != nil {
@@ -1615,10 +1650,17 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					delete(heldInbound, addKey)
 					r.handHeldInbound(addKey, held)
 				}
+				// After the handover: a connection that waited is the later
+				// one, and the later one wins the slot.
+				r.endPeerReplacement(addKey)
 				reactorLogger().Debug(label+": added peer", "peer", addSettings.Address)
 				return nil
 			},
 			func() error {
+				// The undo of the removal ends it.
+				if vacated[addKey.Addr()] {
+					r.beginPeerReplacement(addKey)
+				}
 				r.mu.Lock()
 				peer, ok := r.peers[addKey]
 				if !ok {

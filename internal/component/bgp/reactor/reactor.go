@@ -303,9 +303,27 @@ type Reactor struct {
 	// New stores the empty one, and TestPublishedPeerListEqualsPeerMap
 	// compares the two.
 	peerList atomic.Pointer[[]*Peer]
+	// replacements holds the peers a reconcile or a modify-peer operation has
+	// removed, or is about to remove, and adds again (peer_replacement.go).
+	// Guarded by mu. A connection from such a peer waits for the new Peer.
+	replacements map[netip.AddrPort]*peerReplacement
+	// inboundArrivals numbers the accepted connections. Each accept loop takes
+	// the number before it hands the connection on, so the numbers follow the
+	// order the connections were accepted in (joinPeerReplacement,
+	// acceptedUnderAnotherPassword).
+	inboundArrivals atomic.Uint64
+	// passwordChanges holds, for each address whose peer came with another
+	// TCP-MD5 password than the listening sockets had for it, the number of the
+	// last connection accepted before that (peer_replacement_password.go).
+	// Guarded by mu. It holds at most one entry for each configured address.
+	passwordChanges map[netip.Addr]uint64
+	// unknownInbound bounds the lines about connections no peer answers
+	// (reportUnknownInbound).
+	unknownInbound logWindow
 	// peerGeneration moves when addPeerLocked adds a peer and when
-	// doRemovePeer removes one. No production code reads it: tests read it to
-	// tell a settings swap, which keeps the Peer, from a restart.
+	// doRemovePeer removes one. routeInbound reads it to see that a peer was
+	// added while it looked for one, and tests read it to tell a settings
+	// swap, which keeps the Peer, from a restart.
 	peerGeneration  atomic.Uint64
 	routerIDs       routerIDClaims       // RFC 6286 Section 2.1 AS-wide BGP Identifier claims (own leaf mutex)
 	listener        *Listener            // deprecated: single listener for backward compat
@@ -1622,7 +1640,10 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		r.listener.SetClock(r.clock)
 		// Apply MD5 peers and GTSM listen-socket TTL to the global listener.
 		r.listener.SetListenerFactory(r.newListenerFactory(r.config.Port))
-		r.listener.SetHandler(r.handleConnection)
+		r.listener.SetHandlerSource(func() connectionHandler {
+			arrival := r.inboundArrivals.Add(1)
+			return func(conn net.Conn) { r.serveConnection(conn, arrival) }
+		})
 		if err := r.listener.StartWithContext(r.ctx); err != nil {
 			r.abortStartup()
 			return err
@@ -2251,16 +2272,70 @@ func (r *Reactor) notifyPeersShutdown(peers []*Peer) {
 	}
 }
 
-// md5PeersForListener collects MD5 peer entries for a listener on the given port.
+// listenSettingsLocked returns the settings that a listening socket on
+// listenPort is opened for: those of each peer on that port, and those of each
+// configured peer that left it and is being replaced (peer_replacement.go).
+//
+// The neighbor of a peer being replaced stays configured, and it can connect
+// before the new Peer is added. A commit that replaces several peers opens the
+// socket again for each of them that has a password, and a socket opened
+// without the others would accept their neighbors unsigned. Once a peer at the
+// address listens on this port, its settings count and the old ones do not. A
+// dynamic member that leaves counts for nothing (leftPasswordLocked).
+//
+// The old settings can stay on a socket after the replacement ends, so
+// endPeerReplacement MUST settle the sockets (settleListenersLocked). The
+// caller MUST hold r.mu.
+func (r *Reactor) listenSettingsLocked(listenPort int) []*PeerSettings {
+	onPort := make([]*PeerSettings, 0, len(r.peers)+len(r.replacements))
+	for _, peer := range r.peers {
+		settings := peer.Settings()
+		if r.peerListenPort(settings) == listenPort {
+			onPort = append(onPort, settings)
+		}
+	}
+	if len(r.replacements) == 0 {
+		return onPort
+	}
+	current := onPort
+	held := make(map[netip.Addr]bool, len(current))
+	for _, settings := range current {
+		held[settings.Address] = true
+	}
+	for _, replacement := range r.replacements {
+		if replacement.leaving == nil {
+			continue
+		}
+		settings := replacement.leaving.Settings()
+		if settings.IsDynamic {
+			continue
+		}
+		if r.peerListenPort(settings) != listenPort {
+			continue
+		}
+		if held[settings.Address] {
+			continue
+		}
+		// Two spellings of one interface zone name the same neighbor.
+		if settings.Address.Zone() != "" {
+			if slices.ContainsFunc(current, func(other *PeerSettings) bool {
+				return sameTransportAddress(other.Address, settings.Address)
+			}) {
+				continue
+			}
+		}
+		onPort = append(onPort, settings)
+	}
+	return onPort
+}
+
+// md5PeersForListener collects the TCP-MD5 entries for a listener on the given
+// port, one for each peer with a password that listenSettingsLocked answers.
 // Must be called with r.mu held.
 func (r *Reactor) md5PeersForListener(listenPort int) []network.MD5Peer {
 	var md5Peers []network.MD5Peer
-	for _, p := range r.peers {
-		s := p.Settings()
+	for _, s := range r.listenSettingsLocked(listenPort) {
 		if s.MD5Key == "" {
-			continue
-		}
-		if r.peerListenPort(s) != listenPort {
 			continue
 		}
 		md5Addr := s.Address
@@ -2276,21 +2351,14 @@ func (r *Reactor) md5PeersForListener(listenPort int) []network.MD5Peer {
 }
 
 // listenTTLForListener returns the outgoing TTL to apply to a listener on the
-// given port: the maximum OutTTL across peers on that port (GTSM peers use
-// 255), or 0 if no peer on the port enables GTSM. A shared listen socket has a
+// given port: the maximum OutTTL across the peers listenSettingsLocked answers
+// (GTSM peers use 255), or 0 if none of them enables GTSM. A shared listen socket has a
 // single TTL, so the SYN-ACK to every inbound connection on the port carries
 // it; 255 is safe for non-GTSM peers (they do not gate on inbound TTL).
 // Must be called with r.mu held.
 func (r *Reactor) listenTTLForListener(listenPort int) uint8 {
 	var ttl uint8
-	for _, p := range r.peers {
-		s := p.Settings()
-		if s.OutTTL == 0 {
-			continue
-		}
-		if r.peerListenPort(s) != listenPort {
-			continue
-		}
+	for _, s := range r.listenSettingsLocked(listenPort) {
 		if s.OutTTL > ttl {
 			ttl = s.OutTTL
 		}
@@ -2314,7 +2382,7 @@ func (r *Reactor) newListenerFactory(port int) network.ListenerFactory {
 // startListenerForAddressPort creates and starts a listener on addr:port. A
 // bind the kernel refuses answers listenRefusal's operator error, which names
 // the address, port and owner with the cause and its fix.
-// handleListenerConnection (reactor_connection.go) attributes every connection
+// serveListenerConnection (reactor_connection.go) attributes every connection
 // it accepts. That decision is taken per connection, not here, because a
 // listener outlives the configuration it was born under.
 // Must be called with r.mu held.
@@ -2326,8 +2394,8 @@ func (r *Reactor) newListenerFactory(port int) network.ListenerFactory {
 // started inside that window would accept, answer with an OPEN, and then be
 // closed by the cancel with nothing on the wire to say why (RFC 4271 Section
 // 8.2.2, ManualStop). All five call sites hold r.mu: startMultiListeners in this
-// file, AddPeer twice (reactor_peers.go, once for a new listener and once to
-// restart one whose MD5 peer set changed), installDynamicGroupsLocked (reactor_dynamic.go,
+// file, AddPeer for a new listener (reactor_peers.go), reopenListenerLocked in
+// this file for one whose MD5 peer set changed, installDynamicGroupsLocked (reactor_dynamic.go,
 // for a group a reload added) and handleAddressAdded
 // (reactor_iface.go). The last one is an address the kernel reports added,
 // applied on addressWatchWorker, which stops applying only once the cancel
@@ -2350,8 +2418,11 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 
 	localAddr := addr
 	listenPort := port
-	listener.SetHandler(func(conn net.Conn) {
-		r.handleListenerConnection(conn, localAddr, listenPort)
+	listener.SetHandlerSource(func() connectionHandler {
+		arrival := r.inboundArrivals.Add(1)
+		return func(conn net.Conn) {
+			r.serveListenerConnection(conn, arrival, localAddr, listenPort)
+		}
 	})
 
 	if err := listener.StartWithContext(r.ctx); err != nil {
@@ -2379,6 +2450,24 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 		}
 	}
 	return nil
+}
+
+// reopenListenerLocked closes listener, which is stored under key, and opens
+// one on addr:port with the TCP-MD5 passwords the configuration has now. Go
+// sets them when it creates the socket and at no other time
+// (newListenerFactory). It returns the number of the last connection that the
+// old socket accepted (Reactor.inboundArrivals): Wait returned, so each of them
+// is numbered, and the new socket has accepted none yet. An error is the
+// refusal of the bind, and then no listener is left there. The caller MUST hold
+// r.mu for writing.
+func (r *Reactor) reopenListenerLocked(key string, listener *Listener, addr netip.Addr, port int) (uint64, error) {
+	listener.Stop()
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = listener.Wait(waitCtx)
+	cancel()
+	delete(r.listeners, key)
+	lastAccepted := r.inboundArrivals.Load()
+	return lastAccepted, r.startListenerForAddressPort(addr, port)
 }
 
 // stopAllListeners stops all multi-listeners and waits for them to finish, and

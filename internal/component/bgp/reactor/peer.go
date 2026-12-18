@@ -746,6 +746,12 @@ type Peer struct {
 	// inboundRefusals bounds the lines about connections from this peer that
 	// Ze closed before a session took them (reportInboundRefused).
 	inboundRefusals logWindow
+	// passwordMoveFix is the operator's next step after a refusal for the
+	// TCP-MD5 password when this peer has the password of the one it replaced,
+	// and only the local address or listen port moved. It is empty otherwise.
+	// recordPasswordChangeLocked writes it before a connection can find the
+	// peer, and nothing writes it later.
+	passwordMoveFix string
 	// Guarded by mu. The selected winner reserves the replacement session
 	// from selection through installation, including after the slot is taken.
 	collisionHandoff bool

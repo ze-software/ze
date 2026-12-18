@@ -57,9 +57,9 @@ func attrPeer(addr string, localPort, remotePort uint16, mode ConnectionMode) *P
 //	key it returns carries the peer's remote port, because that is what
 //	the peer map is keyed on.
 //
-// PREVENTS: handleDirectConnection serving a connection under the policy of a peer
+// PREVENTS: handleListenerConnection serving a connection under the policy of a peer
 //
-//	it was not opened for. It reads no remote address, so a socket a
+//	it was not opened for. The direct route reads no remote address, so a socket a
 //	second peer or a dynamic group also accepts on cannot be attributed
 //	that way at all. It also prevents the port Ze DIALS deciding which
 //	socket a peer claims, which is what one merged field did until

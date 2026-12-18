@@ -705,7 +705,29 @@ global listener's actual bound port. This also applies to the supported
 An explicit custom port or configured local address retains its own listener
 identity. The member keeps its configured fields; the live socket supplies the
 actual connected transport facts.
-<!-- source: internal/component/bgp/reactor/reactor_connection.go -- peerForConnection -->
+
+A static peer that is the only one on a listener with its own port takes each
+connection on it, from any address (`listenerPeerKey`). A peer with a TCP-MD5
+password is stricter, because the kernel asks for the password in one place
+alone: on the sockets of the peer's own listen port, from the address the
+password is bound to. Ze therefore looks at both before such a peer gets a
+connection:
+
+- On its own listener, the peer takes a connection with no further match only
+  from that address (`passwordCoversSource`). Any other address is matched
+  against the configured peers, and a stranger finds none.
+- A connection from its neighbor on another port of Ze is refused as one for the
+  wrong local address or port (`passwordOnAnotherPort`). RFC 2385 Section 2.0
+  says of the key that "it must be known by both ends of the connection", and
+  nothing asked this neighbor for it.
+
+Two cases stay, and in both Ze serves a connection that the kernel asked nothing
+of. `connection md5 ip` can name another address than the neighbor's own, and the
+neighbor then connects from its own. And a peer that names no local address can
+be added while other peers hold the listeners open, as the next sections say.
+<!-- source: internal/component/bgp/reactor/reactor_connection.go -- peerForConnection, serveListenerConnection, listenerPeerKey -->
+<!-- source: internal/component/bgp/reactor/peer_replacement_password.go -- passwordCoversSource, passwordOnAnotherPort -->
+<!-- test: internal/component/bgp/reactor/listener_password_test.go TestPeerWithAPasswordTakesNoConnectionOfAnotherPort, TestSolePeerWithAPasswordTakesOnlyItsNeighbor -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerAt, dynamicPeerAcceptsPort, tryCreateDynamicPeerEligible -->
 
 Two race conditions need handling:
@@ -743,8 +765,9 @@ is not stopping:
 | After a stop or an aborted start | None |
 
 When the pair has no listener, one is started. When the pair already has one
-and the new peer carries an MD5 key, the listener is rebuilt, because the key
-set is read only when the socket is created (`newListenerFactory`). When the
+and the new peer carries an MD5 key, or replaces a peer that carried one, the
+listener is rebuilt (`listenerPasswordStaleLocked`), because the key set is read
+only when the socket is created (`newListenerFactory`). When the
 listener cannot start, the peer is removed again and `AddPeer` returns the
 listen refusal described below. The peer itself starts only once the
 reactor is running and the barrier has opened (`peersStarted`). Until then a
@@ -760,7 +783,7 @@ ends:
 | What happens to the held peer | The connection it holds |
 |-------------------------------|-------------------------|
 | The barrier opens | The peer's run loop accepts it and sends OPEN |
-| A reconcile replaces the peer under the same key, because a setting that costs a restart changed (the rebuild before `StartPeers` does this when a plugin's Stage 1 declaration changes the peer) | Moves to the replacement's inbound slot (`handHeldInbound`), which accepts it when the barrier opens. The neighbor sees nothing. If the replacement already holds a later connection, or the add fails, the held one is refused as in the next row |
+| A reconcile replaces the peer under the same key, because a setting that costs a restart changed (the rebuild before `StartPeers` does this when a plugin's Stage 1 declaration changes the peer) | Moves to the replacement's inbound slot (`handHeldInbound`), which accepts it when the barrier opens. The neighbor sees nothing. If the replacement already holds a later connection, if its TCP-MD5 password is another one, or if the add fails, the held one is refused as in the next row |
 | The peer leaves the configuration (a reload, `RemovePeer`, a dynamic member's removal) | Refused with Cease, Connection Rejected (RFC 4486 Section 4), then closed (`stopWithCease`, `rejectHeldInbound`) |
 | The reactor stops, or its start is aborted | Closed with no NOTIFICATION (`Peer.Stop`, `abortStartup`). `StopForRestart` owes silence and shares that path, and no OPEN was exchanged, so the neighbor reads a failed TCP connection and retries |
 
@@ -771,43 +794,150 @@ removed, and `routeInbound` then looks the peer up again.
 
 ### A connection that arrives while its peer is being replaced
 
-A reconcile removes every changed peer before it adds one, and each removal can
-wait on a Cease or on a plugin. The rebuild before `StartPeers` does this on an
-ordinary boot. A replaced peer is in no map for that time, although its neighbor
-is configured throughout. The reconcile and the modify-peer operation therefore
-mark the peer first (`beginPeerReplacement`) and end the mark once the new peer
-is added (`endPeerReplacement`). A connection from that neighbor's address waits
-for the end of the mark (`awaitPeerReplacement`) and is then attributed as if it
-had just arrived. It waits on the goroutine the listener gave it. At most
-`inboundWaitersMax` connections wait for one peer, and a stop of the reactor ends
-every wait. When the addition fails, the connection finds no peer and is closed.
+A commit that changes a peer in a way its session cannot take removes the peer
+and then adds it again. A reconcile removes every such peer before it adds one,
+and each removal can wait on a Cease or on a plugin. The rebuild before
+`StartPeers` does the same when a plugin's declaration changed the peer. A
+replaced peer is in no map for that time, although its neighbor is configured
+throughout.
+
+The reconcile and the modify-peer operation therefore mark the address: the
+removal begins the mark (`beginPeerReplacement`) and the addition ends it
+(`endPeerReplacement`). The neighbor's address decides, so a peer that gets
+another remote port is marked too. Two things read the mark:
+
+- A connection from the neighbor's address waits for the end of the mark
+  (`awaitPeerReplacement`) and is then attributed as if it had just arrived. It
+  waits on the goroutine the listener gave it, and a stop of the reactor ends
+  the wait.
+- A dynamic group whose range covers the address creates no member there
+  (`tryCreateDynamicPeerEligible`). A member would take the address, and the
+  addition would then be refused. `create bgp peer` is refused for such an address
+  too, as it is for any configured peer (`AddDynamicPeerWithGrant`).
+
+The undo steps mark the same gap in the other direction. When the addition
+fails, or when a later step of the commit does, the address stays marked until
+the rollback has put the old peer back, and that peer takes the connection.
+
+One connection waits for each peer, the one that arrived last
+(`joinPeerReplacement`). A neighbor opens another connection when it gave up on
+the one before, so the earlier one is closed as soon as a later one waits. This
+is not collision resolution. RFC 4271 Section 6.8 says that "a connection
+collision cannot be detected with connections that are in Idle, Connect, or
+Active states", and no OPEN was exchanged on a connection that waits. The one
+that stays meets Section 6.8 when the new peer takes it (`acceptOrReject`). The
+earlier one is told Cease, Connection Rejected (RFC 4486 Section 4) before it is
+closed.
+
+A listening socket that Ze opens during the replacement still asks the neighbor
+for its password. One commit can replace several peers, and the addition of each
+peer with a password opens the listener again. Such a socket is opened for every
+peer of its port, and for every peer that left it and is being replaced
+(`listenSettingsLocked`). Their TTL stays on it too, so a GTSM neighbor does not
+drop the SYN-ACK. A peer that the commit removes for good is not among them. The
+end of the replacement takes the old password away again
+(`settleListenersLocked`): when no peer holds the address any more, because the
+rollback could not put the old one back, and when the new peer names no local
+address, each listener whose password for that neighbor is wrong is opened again.
+A peer that names its local address had its own listener opened by the addition,
+so the end of the replacement opens only those of other ports: the port it left
+can still have the old password. The other listeners of its own port refuse the
+neighbor (`peerForListener`), and they can keep the old password. Nothing opens
+them again when a later commit moves the peer to one of them with no password,
+and the kernel then drops the neighbor (AC-6 of the spec below).
+
+A connection does not reach the new peer when the commit changed the peer's
+TCP-MD5 password, the address the password is bound to, the port the peer
+listens on, whose sockets alone hold its password, or its local address. The
+kernel checks
+the password when it accepts the connection, against the socket that listens
+then, and nothing checks it later. The old socket accepted this connection, so
+its sender never proved that it knows the new password. RFC 2385 Section 2.0
+says of the key that "it must be known by both ends of the connection". Ze sends
+Cease, Connection Rejected, closes the connection and reports it. The
+neighbor's next connection meets a socket that has the new password.
+
+The order of acceptance decides, and not whether the connection waited. The
+accept loop gives each connection a number before it hands it on
+(`Listener.SetHandlerSource`). An addition under another password records the
+last number accepted before the peer's own password was on its socket
+(`recordPasswordChangeLocked`), and a connection numbered up to there is refused
+(`acceptedUnderAnotherPassword`). The rollback adds the old peer the same way,
+so it compares the passwords in the other direction. A connection that the old
+peer held before it started is compared too (`heldUnderAnotherPassword`).
+
+A peer with no local address has no listener of its own, so its password is on
+the listeners of other peers. When such a peer is replaced, the end of the
+replacement records the number again for each listener it opens. When such a peer
+is added and replaces nothing, no listener is opened: its password reaches them
+only when something else opens them again, and until then an unsigned connection
+from its neighbor is accepted and served.
+`plan/release/fixes/spec-bgp-add-peer-listener-defects.md` (AC-6) owns that
+defect.
+
+The other settings of a listening socket need no such check. Ze has no TCP-AO.
+The socket's TTL is the one it sends with (`listenTTLForListener`), so it admits
+nobody. The lowest TTL a peer accepts is not on the listening socket: the session
+sets it on the connection it takes (`tuneTCPConnectionForSettings`).
 
 A peer whose run loop publishes a session while a connection is on its way to
 the inbound slot would leave that connection unread, because `runOnce` empties
 the slot only once. `reclaimInbound` takes it back, and `acceptOrReject` offers
 it to the new session.
 
-Two windows stay. A commit that stops a peer and starts it again through
-separate remove-peer and add-peer operations (a moved local address) marks
-nothing. A commit that closes the last listener of an address resets what the
-kernel had queued on it. In both cases the old session was already told with a
-Cease, and the neighbor retries.
+These windows stay. In each, the neighbor has to connect again:
+
+| Window | What happens to the connection |
+|--------|--------------------------------|
+| A commit stops a peer and starts it again through separate remove-peer and add-peer operations (`decomposeBGPOperations`). It does so when the peer's local address changes, when the commit moves or removes the address the peer is bound to, when a peer moves to the remote address another peer had, when a peer is renamed, because peers are known by their name, and when router IDs move between peers | It finds no peer and is closed. A dynamic group that covers the address can create a member, and the addition is then refused. A connection that meets the instant of the addition of a peer with a password is refused, although the password is the same |
+| A commit closes the last listener of an address | The kernel resets what it had queued on that listener, and refuses each new connection until a peer opens the listener again |
+| A listener is opened again for a password | The kernel resets what it had queued on it, for every peer of that listener |
+| A commit removes a peer with a password for good, and other peers keep its listener | The socket keeps the password until it is opened again, and the kernel drops an unsigned connection from that address, also when a dynamic group covers it (AC-6 of the spec above) |
+| The replaced peer had started, and held a connection in its inbound slot for its next session | `cleanup` closes it with no NOTIFICATION |
+| A peer is the only one on a listener with its own port, and the connection comes from another address than the configured one: any address when the peer has no password, or the one `md5 ip` names (`listenerPeerKey`, `passwordCoversSource`) | It finds no peer and is closed |
 
 ### What a refused connection tells the operator
 
-Every path that closes an inbound connection on purpose logs one warning under
+`refuseInbound` and `reportInboundRefused` write one warning under
 `doctor-bgp-inbound-refused`, with the remote address, the reason and the
-command to run next. A configured peer gets at most one line and one `show
-errors` event in each minute. A peer configured with `accept false` gets the line
-and no event. All addresses that no peer is configured for share one line in
-each minute and raise no event, so a scan of the BGP port cannot fill the log.
-Each line counts the refusals the window swallowed. A stopping reactor reports
-none of them.
-<!-- source: internal/component/bgp/reactor/peer_replacement.go — beginPeerReplacement, endPeerReplacement, awaitPeerReplacement, inboundWaitersMax -->
-<!-- source: internal/component/bgp/reactor/reactor_connection.go — routeInbound, acceptOrReject -->
+command to run next. They cover a connection that no peer answers, and one that
+a configured peer refuses before a session takes it.
+
+| The connection | Warning | `show errors` event |
+|----------------|---------|---------------------|
+| Refused by a configured peer | At most one a minute for each peer | One with each warning |
+| Refused by a peer configured with `accept false` | At most one a minute for each peer | None: the configuration asks for it |
+| Refused by a peer the operator shut down (`shutdown`, `request peer <selector> disable`) | At most one a minute for each peer | None: the operator asks for it |
+| Accepted before the peer's TCP-MD5 settings took effect | One for each such connection. The kernel drops the next attempts of a neighbor with a wrong password and tells Ze nothing, so this line is the one sign. The fix names the change the neighbor needs, and no password is printed. When the replaced peer had the same password and only the local address or port moved, the fix is where to connect now (`inboundMovedFix`) | One with each warning |
+| Closed because the neighbor opened a later one while its peer was replaced | At most one a minute for each peer | None: the neighbor replaced it |
+| From an address that no configured peer or dynamic group accepts | At most one a minute for all such addresses, so a scan of the BGP port cannot fill the log | None |
+
+Each line counts the refusals its window swallowed. A stopping reactor reports
+none of them. These closes write no such line:
+
+- a connection that a later arrival displaced from the inbound slot
+  (`setInboundConnection`)
+- a held connection whose peer left the configuration (`rejectHeldInbound`)
+- what `cleanup` closes when a peer stops
+- an incoming connection that loses the collision decision or fails its own OPEN
+  exchange (`handlePendingCollision`)
+<!-- source: internal/component/bgp/reactor/peer_replacement.go — beginPeerReplacement, endPeerReplacement, joinPeerReplacement, awaitPeerReplacement -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go — reconcilePeersJournaled -->
+<!-- source: internal/component/bgp/reactor/operation.go — replacePeerForOperation -->
+<!-- source: internal/component/bgp/reactor/reactor_dynamic.go — tryCreateDynamicPeerEligible -->
+<!-- source: internal/component/bgp/reactor/peer_replacement_password.go — recordPasswordChangeLocked, acceptedUnderAnotherPassword, heldUnderAnotherPassword -->
+<!-- source: internal/component/bgp/reactor/peer_replacement_password.go — settleListenersLocked -->
+<!-- source: internal/component/bgp/reactor/reactor.go — listenSettingsLocked, reopenListenerLocked -->
+<!-- source: internal/component/bgp/reactor/reactor_peers.go — AddDynamicPeerWithGrant -->
+<!-- test: internal/component/bgp/reactor/listener_password_test.go TestListenerKeepsThePasswordsOfThePeersBeingReplaced, TestEndedReplacementLeavesNoStalePassword, TestPeerThatMovedPortLeavesNoPasswordBehind, TestUnsignedConnectionIsDroppedWhileTwoPeersAreReplaced, TestCreatedPeerLeavesAReplacedAddressAlone -->
+<!-- source: internal/component/bgp/reactor/listener.go — SetHandlerSource -->
+<!-- source: internal/component/bgp/plugin/operation.go — decomposeBGPOperations -->
+<!-- source: internal/component/bgp/reactor/reactor_connection.go — routeInbound, acceptOrReject, listenerPeerKey -->
 <!-- source: internal/component/bgp/reactor/peer_connection.go — setInboundConnection, reclaimInbound -->
 <!-- source: internal/component/bgp/reactor/inbound_refusal_diagnostic.go — reportInboundRefused, reportUnknownInbound, refuseInbound -->
-<!-- test: internal/component/bgp/reactor/peer_replacement_test.go TestInboundDuringPeerReplacementReachesTheNewPeer -->
+<!-- test: internal/component/bgp/reactor/peer_replacement_test.go TestInboundDuringPeerReplacementReachesTheNewPeer, TestReplacedPeerKeepsItsAddress, TestFailedReplacementKeepsTheAddressUntilTheRollback, TestLaterInboundTakesThePlaceOfAnEarlierOne -->
+<!-- test: internal/component/bgp/reactor/peer_replacement_password_test.go TestReplacedPeerPasswordDecidesTheWaitingConnection, TestLateConnectionUnderTheOldPasswordIsRefused, TestRollbackRefusesAConnectionAcceptedUnderTheNewPassword, TestHeldInboundIsRejectedWhenThePasswordChanged -->
+<!-- test: internal/component/bgp/reactor/inbound_refusal_diagnostic_test.go TestInboundRefusalReportsOncePerWindow, TestInboundRefusalThatIsNoFaultRaisesNoEvent -->
 
 ### What a refused listener tells the operator
 
@@ -1507,7 +1637,7 @@ socket).
 | The context a session runs under is its peer's, which is cancelled only when the reactor stops (`Stop`, `StopForRestart`) and by `Peer.Stop`, called when a peer is removed from the configuration or a failed peer addition is undone: each is the operator stopping the peer, never a transport event | internal/component/bgp/reactor/peer_run.go, internal/component/bgp/reactor/peer.go Stop, internal/component/bgp/reactor/reactor.go stop | verified: read `Peer.Stop` and `Reactor.stop`, and searched the non-test files of `internal/component/bgp/reactor` for every call of the peer's cancel function and of `Peer.Stop` | 2026-12-07 |
 | A write-budget expiry is ze giving up a TCP write the peer took no data for within the budget and closing the socket itself; the session's recorded close reason is `ErrWriteBudgetExpired` | internal/component/bgp/reactor/session_write_budget.go recordWriteFailure, internal/component/bgp/reactor/session_write.go retireWrite | verified: read both functions | 2026-12-07 |
 | The retirement after raw diagnostic bytes (`errRawOwnership`) and the congestion teardown of a graceful-restart peer (`ErrCongestionTeardown`) are closes ze decides by itself on a transport that has not failed | internal/component/bgp/reactor/session_write.go finishRawWrite, internal/component/bgp/reactor/forward_pool_congestion.go congestionTeardownPeer | verified: read both functions | 2026-12-07 |
-| A BGP listen socket carries TCP-MD5 keys only for single addresses: `md5PeersForListener` builds the key set from the peers in `r.peers` alone, and `setTCPMD5Sig` installs each with `TCP_MD5SIG`, which takes no prefix length, so no dynamic group's password is on any listen socket before a member exists | internal/component/bgp/reactor/reactor.go md5PeersForListener, internal/core/network/md5_linux.go setTCPMD5Sig | verified: read both functions | 2026-12-08 |
+| A BGP listen socket carries TCP-MD5 keys only for single addresses: `md5PeersForListener` builds the key set from the peers in `r.peers` and from the configured peers a commit is replacing, and `setTCPMD5Sig` installs each with `TCP_MD5SIG`, which takes no prefix length, so no dynamic group's password is on any listen socket before a member exists | internal/component/bgp/reactor/reactor.go listenSettingsLocked, internal/component/bgp/reactor/reactor.go md5PeersForListener, internal/core/network/md5_linux.go setTCPMD5Sig | verified: read the three functions | 2026-12-18 |
 | Linux binds a TCP-MD5 key to an address prefix when it is set with `TCP_MD5SIG_EXT` (32) and the flag `TCP_MD5SIG_FLAG_PREFIX` (0x1) in `tcpm_flags`, the prefix length in `tcpm_prefixlen` (at most 32 for IPv4, 128 for IPv6); a key set with plain `TCP_MD5SIG` always covers one address (/32 or /128) | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_parse_md5_keys, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_parse_md5_keys, https://github.com/torvalds/linux v6.12 include/uapi/linux/tcp.h | verified: read both parse functions and the constants at the v6.12 tag | 2026-12-08 |
 | For a remote address, Linux uses the matching key with the longest prefix (`better_md5_match`), and setting a key for an address and prefix length the socket already holds overwrites that key rather than adding a second one | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c __tcp_md5_do_lookup, https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c __tcp_md5_do_add | verified: read both functions at the v6.12 tag | 2026-12-08 |
 | Linux drops an unsigned segment from an address its socket holds a TCP-MD5 key for (`TCPMD5NOTFOUND`), and a signed segment from an address it holds no key for (`TCPMD5UNEXPECTED`), so a listen socket's key set decides which SYNs reach accept | https://github.com/torvalds/linux v6.12 net/ipv4/tcp.c tcp_inbound_hash, https://github.com/torvalds/linux v6.12 net/ipv4/tcp.c tcp_inbound_md5_hash | verified: read both functions at the v6.12 tag | 2026-12-08 |
@@ -1519,7 +1649,7 @@ socket).
 | `setTCPMD5Sig` writes an IPv4 address as an `AF_INET` socket address whatever the family of the socket it sets the key on, and `md5PeersForListener` gives every listener on a port the key of every peer on that port, whatever the address family of the listener and of the peer | internal/core/network/md5_linux.go ipToSockaddrStorage, internal/core/network/md5_linux.go setTCPMD5Sig, internal/component/bgp/reactor/reactor.go md5PeersForListener | verified: read the three functions | 2026-12-08 |
 | A TCP-MD5 key set with a key length of zero deletes the key the socket holds for that address and prefix length, so a socket holds no entry that means "no key": an address inside a keyed prefix is free of a key only when no entry of the socket covers it | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_parse_md5_keys, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_parse_md5_keys | verified: read both functions at the v6.12 tag | 2026-12-08 |
 | The SYN-ACK a listen socket answers a SYN with carries the TTL or hop limit of the listen socket: for IPv4 `tcp_v4_send_synack` hands the listen socket to `ip_build_and_send_pkt`, which takes the TTL with `ip_select_ttl` on that socket, and for IPv6 `tcp_v6_send_synack` hands it to `ip6_xmit`, which takes that socket's `hop_limit` when it is set | https://github.com/torvalds/linux v6.12 net/ipv4/tcp_ipv4.c tcp_v4_send_synack, https://github.com/torvalds/linux v6.12 net/ipv4/ip_output.c ip_build_and_send_pkt, https://github.com/torvalds/linux v6.12 net/ipv6/tcp_ipv6.c tcp_v6_send_synack, https://github.com/torvalds/linux v6.12 net/ipv6/ip6_output.c ip6_xmit | verified: read the four functions at the v6.12 tag | 2026-12-08 |
-| `listenTTLForListener` takes a listener's TTL from the highest `OutTTL` of the peers in `r.peers` on its port and reads no dynamic group, so the `ttl` of a dynamic group is on no listen socket before one of its members exists | internal/component/bgp/reactor/reactor.go listenTTLForListener, internal/component/bgp/reactor/reactor.go newListenerFactory | verified: read both functions | 2026-12-08 |
+| `listenTTLForListener` takes a listener's TTL from the highest `OutTTL` of the peers in `r.peers` on its port and of the configured peers on it that a commit is replacing, and reads no dynamic group, so the `ttl` of a dynamic group is on no listen socket before one of its members exists | internal/component/bgp/reactor/reactor.go listenSettingsLocked, internal/component/bgp/reactor/reactor.go listenTTLForListener, internal/component/bgp/reactor/reactor.go newListenerFactory | verified: read the three functions | 2026-12-18 |
 | FRR sets the password of a listen range on the first listen socket of the range's address family that serves the group's BGP instance, whatever address that socket is bound on, as one key for the whole range, and sets no key for a part of a range | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_md5_set_prefix, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_group_listen_range_add, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_password_set | verified: read `bgp_md5_set_prefix` and searched `bgpd` at the frr-10.7.1 tag for its callers, which are the listen-range add and delete and the password set and unset | 2026-12-08 |
 | FRR prepares the socket it dials a neighbor with before it connects: `bgp_connect` calls `bgp_set_socket_ttl`, which for a neighbor with `ttl-security hops` sets the outgoing TTL to 255 and the minimum TTL the socket accepts to 256 less the hop count (`sockopt_minttl`), and calls `bgp_md5_set_connect` to set the neighbor's password on that socket. `peer_password_unset` notifies the neighbor of the configuration change, or resets the session, and removes the key | https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_connect, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_network.c bgp_set_socket_ttl, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_password_unset | verified: read `bgp_set_socket_ttl`, the two calls in `bgp_connect` and the regular-peer arm of `peer_password_unset` at the frr-10.7.1 tag | 2026-12-08 |
 

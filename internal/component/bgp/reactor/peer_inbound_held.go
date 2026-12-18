@@ -3,6 +3,7 @@
 // Related: peer_connection.go — the inbound slot (setInboundConnection)
 // Related: reactor_api.go — the reconcile that hands a held connection to the replacement peer
 // Related: peer_run.go — cleanup, which empties the slot of a peer that ran
+// Related: peer_replacement_password.go — a held connection accepted under another TCP-MD5 password
 
 package reactor
 
@@ -63,13 +64,20 @@ func (p *Peer) adoptHeldInbound(held inboundConnection) bool {
 // handHeldInbound gives the peer now stored under key the connection that the
 // never-started peer it replaced was holding. The neighbor opened that
 // connection to a peer that is still configured, so the replacement answers
-// it. The caller MUST NOT hold r.mu.
+// it, unless its password is another one: the connection never proved that the
+// neighbor knows it (heldUnderAnotherPassword). The caller MUST NOT hold r.mu,
+// and MUST call this before it ends the replacement (endPeerReplacement).
 func (r *Reactor) handHeldInbound(key netip.AddrPort, held inboundConnection) {
 	r.mu.RLock()
 	peer, exists := r.peers[key]
 	r.mu.RUnlock()
 
 	if !exists {
+		rejectHeldInbound(held, r.clock)
+		return
+	}
+	if r.heldUnderAnotherPassword(peer) {
+		peer.reportInboundRefused(inboundConn(held), inboundRefusedPassword, nil)
 		rejectHeldInbound(held, r.clock)
 		return
 	}
@@ -80,9 +88,9 @@ func (r *Reactor) handHeldInbound(key netip.AddrPort, held inboundConnection) {
 	reactorLogger().Info("inbound connection kept for the replaced peer", "peer", key)
 }
 
-// rejectHeldInbound closes a held connection that no peer will answer, because
-// the peer it waited for left the configuration before it started. A nil held
-// is nothing to close.
+// rejectHeldInbound closes a held connection that no peer will answer: the peer
+// it waited for left the configuration before it started, or came back with
+// another TCP-MD5 password. A nil held is nothing to close.
 //
 // RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP connection
 // (e.g., the peer is not configured locally) after the speaker accepts a

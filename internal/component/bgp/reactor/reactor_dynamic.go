@@ -630,12 +630,21 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 		return nil
 	}
 
+	// The address belongs to a configured peer that a commit removed and is
+	// about to add again. A member created here would take the address first:
+	// the addition, or the rollback that puts the old peer back, would then be
+	// refused with ErrPeerExists. The caller waits for the peer (routeInbound).
+	if r.replacementForLocked(addr) != nil {
+		return nil
+	}
+
 	dg := r.findDynamicGroupEligible(addr, eligible)
 	if dg == nil {
 		return nil
 	}
 
 	peer, err := r.createDynamicPeer(dg, addr)
+	// refuse-by-default: guards routeInbound -- no member is admitted, so the connection is closed, and the cause is logged and kept for doctor
 	if err != nil {
 		// The caller closes this member's connection. Keep the cause and
 		// fix on the group so doctor can explain the refusal.

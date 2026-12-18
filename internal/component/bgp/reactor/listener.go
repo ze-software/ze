@@ -32,8 +32,10 @@ type connectionHandler func(conn net.Conn)
 // accepted connection. The handler is responsible for determining
 // if the connection is from a configured peer.
 type Listener struct {
-	addr            string
-	handler         connectionHandler
+	addr string
+	// nextHandler answers the handler of the next accepted connection
+	// (SetHandlerSource). Guarded by mu.
+	nextHandler     func() connectionHandler
 	clock           clock.Clock
 	listenerFactory network.ListenerFactory
 
@@ -69,11 +71,34 @@ func (l *Listener) SetListenerFactory(f network.ListenerFactory) {
 	l.listenerFactory = f
 }
 
-// SetHandler sets the connection handler.
+// md5Peers returns the TCP-MD5 entries the listening socket is opened with, or
+// nil when it has none. A socket with an entry is always opened by a
+// network.RealListenerFactory (newListenerFactory). The result holds passwords
+// and MUST NOT reach a log line.
+func (l *Listener) md5Peers() []network.MD5Peer {
+	factory, isReal := l.listenerFactory.(network.RealListenerFactory)
+	// refuse-by-default: guards settleListenersLocked -- another factory cannot install a key, so its socket holds none
+	if !isReal {
+		return nil
+	}
+	return factory.MD5Peers
+}
+
+// SetHandler sets one handler for every connection.
 func (l *Listener) SetHandler(h connectionHandler) {
+	l.SetHandlerSource(func() connectionHandler { return h })
+}
+
+// SetHandlerSource sets the function that answers the handler of each
+// connection. The accept loop calls it once for each connection, in the order
+// it accepted them, and runs the handler on a goroutine of its own. So the
+// source can number the connections, and once Wait has returned it has been
+// called for every connection this listener accepted. next MUST NOT block: it
+// holds up the accept loop.
+func (l *Listener) SetHandlerSource(next func() connectionHandler) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.handler = h
+	l.nextHandler = next
 }
 
 // Running returns true if the listener is accepting connections.
@@ -195,8 +220,12 @@ func (l *Listener) acceptLoop() {
 
 		// Get handler
 		l.mu.RLock()
-		handler := l.handler
+		next := l.nextHandler
 		l.mu.RUnlock()
+		var handler connectionHandler
+		if next != nil {
+			handler = next()
+		}
 
 		if handler != nil {
 			go l.safeHandle(conn, handler)

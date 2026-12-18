@@ -91,27 +91,30 @@ func (p *Peer) clearPendingConnection() {
 // setInboundConnection stores a connection that arrived between sessions.
 // An already-selected collision winner takes precedence over a later arrival.
 //
-// A peer that is stopping and has no run loop stores nothing: no run loop will
-// take the connection and no cleanup will close it, so it is closed here. That
-// is the accept that looked the peer up just before it was removed or the
-// daemon stopped (Peer.Stop, takeUnstartedInbound).
-func (p *Peer) setInboundConnection(conn net.Conn) {
+// It answers inboundKept when the slot owns conn, and a refusal when it closed
+// conn. A peer that is stopping stores nothing, because no run loop will take
+// the connection and no cleanup will close it. It answers inboundPeerLeft then
+// and leaves conn open with the caller. That is the accept that looked the
+// peer up just before it was removed or the daemon stopped (Peer.Stop,
+// takeUnstartedInbound). The neighbor can still be configured, because a
+// reconcile replaces a peer by removing it first, so the caller looks the
+// peer up again (routeInbound).
+func (p *Peer) setInboundConnection(conn net.Conn) inboundOutcome {
 	p.mu.Lock()
+	if p.stopping.Load() {
+		p.mu.Unlock()
+		return inboundPeerLeft
+	}
 	if p.collisionHandoff {
 		p.mu.Unlock()
 		closeConnQuietly(conn)
-		return
-	}
-	if p.stopping.Load() {
-		p.mu.Unlock()
-		closeConnQuietly(conn)
-		return
+		return inboundRefusedHandoff
 	}
 	if p.cancel == nil {
 		if p.openTooLarge.Load() != nil {
 			p.mu.Unlock()
 			closeConnQuietly(conn)
-			return
+			return inboundRefusedOpenTooLarge
 		}
 	}
 	old := p.storeInboundLocked(&incomingSocket{conn: conn})
@@ -119,6 +122,35 @@ func (p *Peer) setInboundConnection(conn net.Conn) {
 	if old != nil {
 		discardInbound(old)
 	}
+	return inboundKept
+}
+
+// reclaimInbound takes conn back out of the inbound slot when the peer
+// published a session since the caller offered conn to tried, and reports
+// whether it did. The caller MUST then offer conn again.
+//
+// runOnce empties the slot once, right after it publishes its session, and a
+// passive session waits for a connection without reading the slot. A
+// connection stored after that would stay open with no reader until the
+// neighbor gave up. Safe for concurrent use.
+func (p *Peer) reclaimInbound(conn net.Conn, tried *Session) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.session == nil {
+		return false // The next runOnce empties the slot after it publishes.
+	}
+	if p.session == tried {
+		return false // This session ends first, and the next runOnce takes it.
+	}
+	if inboundConn(p.inbound) != conn {
+		return false // runOnce took it, or a later arrival displaced it.
+	}
+	p.inbound = nil
+	select {
+	case <-p.inboundNotify:
+	default: // The run loop already consumed the wakeup.
+	}
+	return true
 }
 
 // storeInboundLocked transfers ownership into the single inbound slot.

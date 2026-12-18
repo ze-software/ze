@@ -99,6 +99,7 @@ func (p *Peer) holdAdminDown() {
 		case <-p.adminWake:
 		case <-p.inboundNotify:
 			if inbound := p.takeInboundConnection(); inbound != nil {
+				p.reportInboundRefused(inboundConn(inbound), inboundRefusedShutdown, nil)
 				rejectAdminDownConnection(inboundConn(inbound), p.clock)
 				discardInbound(inbound)
 				p.mu.Lock()
@@ -111,7 +112,9 @@ func (p *Peer) holdAdminDown() {
 	peerLogger().Info("peer administrative hold released", "peer", p.settings.Address)
 }
 
-// rejectAdminDownConnection answers a connection that reached a held peer.
+// rejectAdminDownConnection answers a connection that reached a held peer, or
+// one that its neighbor replaced by a later one (refuseInbound). In neither case
+// is a NOTIFICATION that cannot be written a fault to report.
 //
 // RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP connection
 // (e.g., the peer is not configured locally) after the speaker accepts a
@@ -121,8 +124,7 @@ func (p *Peer) holdAdminDown() {
 //
 // The write is bounded by the normal control-write maximum, as the collision
 // refusal is (rejectConnectionCollision): a peer that connects and reads
-// nothing cannot hold the goroutine that serves the administrative hold. The
-// connection is closed whether or not the NOTIFICATION left.
+// nothing cannot hold the calling goroutine for longer. The connection is closed whether or not the NOTIFICATION left.
 func rejectAdminDownConnection(conn net.Conn, clk clock.Clock) {
 	defer closeConnQuietly(conn)
 	if err := conn.SetWriteDeadline(clk.Now().Add(fwdWriteDeadlineDefault)); err != nil {

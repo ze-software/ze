@@ -208,6 +208,59 @@ func TestListenerCallback(t *testing.T) {
 	require.Equal(t, localAddr, remoteAddr, "remote addr should match client's local addr")
 }
 
+// TestListenerWaitCoversTheHandlerSource checks that a listener is not done
+// while it still has to ask for the handler of a connection it accepted.
+//
+// Method: the source blocks on its first call. Stop is then called, and Wait
+// MUST NOT return before the source does. The connection MUST still get the
+// handler the source answered.
+//
+// VALIDATES: the accept loop calls the source itself, before it hands the
+// connection to a goroutine.
+// PREVENTS: a connection of a replaced listening socket getting its arrival
+// number after the new socket is open, so that it passes for a connection that
+// was checked against the new TCP-MD5 password.
+func TestListenerWaitCoversTheHandlerSource(t *testing.T) {
+	listener := NewListener("127.0.0.1:0")
+	asked := make(chan struct{})
+	answer := make(chan struct{})
+	served := make(chan struct{})
+	listener.SetHandlerSource(func() connectionHandler {
+		close(asked)
+		<-answer
+		return func(conn net.Conn) {
+			defer close(served)
+			_ = conn.Close()
+		}
+	})
+	require.NoError(t, listener.Start())
+	defer listener.Stop()
+
+	conn, err := net.Dial("tcp", listener.Addr().String()) //nolint:noctx // Test code
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the source was not asked for a handler")
+	}
+
+	listener.Stop()
+	early, cancelEarly := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancelEarly()
+	require.ErrorIs(t, listener.Wait(early), context.DeadlineExceeded, "Wait returned while the source was still at work")
+
+	close(answer)
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer waitCancel()
+	require.NoError(t, listener.Wait(waitCtx))
+	select {
+	case <-served:
+	case <-waitCtx.Done():
+		t.Fatal("the accepted connection got no handler")
+	}
+}
+
 // TestListenerCloseOnCancel verifies listener exits immediately on context cancel.
 //
 // VALIDATES: AC-11: listener exits within 10ms on cancel (not 100ms polling interval).

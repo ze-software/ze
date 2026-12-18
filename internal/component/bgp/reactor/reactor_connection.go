@@ -17,12 +17,19 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 )
 
-// handleConnection handles an incoming TCP connection.
+// handleConnection numbers conn now and serves it (serveConnection). It is for
+// a caller that has one connection and no listener that numbered it.
+func (r *Reactor) handleConnection(conn net.Conn) {
+	r.serveConnection(conn, r.inboundArrivals.Add(1))
+}
+
+// serveConnection handles an incoming TCP connection. arrival is its number in
+// the order of acceptance (Reactor.inboundArrivals).
 // RFC 4271 §6.8: Connection collision detection.
 //
 // Architecture:
 //
-//	handleConnection()
+//	serveConnection()
 //	├── OpenSent/OpenConfirm/Established → setPendingConnection() + go handlePendingCollision()
 //	│                  └── independent Session/FSM reads OPEN → resolveIncoming()
 //	│                       ├── Local wins → retain closing admission through refusal/retirement
@@ -30,40 +37,111 @@ import (
 //	│                       │                + retire incumbent before selected adoption
 //	│                       └── OpenSent without known remote ID → continue both handshakes
 //	└── Other states → normal acceptConnection()
-func (r *Reactor) handleConnection(conn net.Conn) {
-	remoteAddr, ok := conn.RemoteAddr().(*net.TCPAddr)
-	if !ok {
-		closeConnQuietly(conn)
-		return
-	}
-	peerIP := remoteAddr.AddrPort().Addr().Unmap()
-
-	peer, cb := r.peerForConnection(conn, peerIP)
-	if peer == nil {
-		closeConnQuietly(conn)
-		return
-	}
-
-	r.acceptOrReject(conn, peer, cb)
+func (r *Reactor) serveConnection(conn net.Conn, arrival uint64) {
+	source := inboundSource(conn)
+	r.routeInbound(conn, arrival, source, func() (*Peer, connectionCallback, inboundOutcome) {
+		peer, cb := r.peerForConnection(conn, source)
+		return peer, cb, inboundKept
+	})
 }
 
 // handleConnectionWithContext handles an incoming TCP connection with listener context.
-// listenerAddr is the local address the listener is bound to.
-// Static peers must match that declaration or a verified address of the same
-// stored socket. Dynamic peers are already qualified by the accepted endpoint,
-// which can differ from a wildcard declaration.
+// listenerAddr is the local address the listener is bound to (peerForListener).
+// It numbers conn now, as handleConnection does.
 func (r *Reactor) handleConnectionWithContext(conn net.Conn, listenerAddr netip.Addr) {
-	remoteAddr, ok := conn.RemoteAddr().(*net.TCPAddr)
-	if !ok {
-		closeConnQuietly(conn)
-		return
-	}
-	peerIP := remoteAddr.AddrPort().Addr().Unmap()
+	source := inboundSource(conn)
+	r.routeInbound(conn, r.inboundArrivals.Add(1), source, func() (*Peer, connectionCallback, inboundOutcome) {
+		return r.peerForListener(conn, source, listenerAddr)
+	})
+}
 
-	peer, cb := r.peerForConnection(conn, peerIP)
+// inboundSource returns the address the neighbor connected from, or the zero
+// Addr for a connection that is not TCP. No peer matches the zero Addr.
+func inboundSource(conn net.Conn) netip.Addr {
+	remote, ok := conn.RemoteAddr().(*net.TCPAddr)
+	// refuse-by-default: guards peerForConnection -- no peer and no dynamic range holds the zero Addr, so a connection with no TCP address is refused
+	if !ok {
+		return netip.Addr{}
+	}
+	return remote.AddrPort().Addr().Unmap()
+}
+
+// inboundRouteAttempts bounds how often one connection is attributed. Each
+// turn after the first needs a peer that was replaced or added while the
+// connection was looked up, so a few turns cover a commit that follows
+// another at once.
+const inboundRouteAttempts = 8
+
+// routeInbound gives an accepted connection to the peer that attribute names,
+// or closes it and says why. attribute answers the peer with inboundKept, the
+// peer with the refusal that applies to it, or no peer. arrival is the number
+// the connection got when it was accepted (Reactor.inboundArrivals).
+//
+// RFC 4271 Section 8.2.1: "For each incoming connection, a state machine MUST be instantiated."
+//
+// RFC 4271 Section 8.2.2, of the Idle state: "In this state, BGP FSM refuses all incoming BGP connections for this peer."
+// Idle is the one state that refuses, and a start ends it. Ze opens its
+// listeners before it starts its peers, so it holds a connection that arrives
+// in between (acceptOrReject), and the started peer answers it.
+//
+// A reconcile replaces a changed peer by removing it and then adding it. The
+// neighbor is configured all that time, so a connection that finds no peer, or
+// a peer on its way out, is attributed again once the replacement is in place.
+// Closing it would reset a neighbor that did nothing wrong, and a neighbor
+// that dials only once would never come back. One connection is refused after
+// the wait: the one that was accepted before the TCP-MD5 settings the peer has
+// now took effect (acceptedUnderAnotherPassword). The caller MUST NOT hold r.mu.
+func (r *Reactor) routeInbound(conn net.Conn, arrival uint64, source netip.Addr, attribute func() (*Peer, connectionCallback, inboundOutcome)) {
+	var left *Peer
+	for range inboundRouteAttempts {
+		if leaving, waited := r.awaitPeerReplacement(source, arrival); waited != inboundKept {
+			r.refuseInbound(conn, leaving, waited, nil)
+			return
+		}
+		generation := r.peerGeneration.Load()
+		peer, cb, outcome := attribute()
+		if peer != nil {
+			if outcome != inboundKept {
+				r.refuseInbound(conn, peer, outcome, nil)
+				return
+			}
+			if peer == left {
+				// Still in r.peers and still leaving: the daemon is stopping.
+				r.refuseInbound(conn, peer, inboundPeerLeft, nil)
+				return
+			}
+			if r.acceptedUnderAnotherPassword(peer, arrival) {
+				r.refuseInbound(conn, peer, inboundRefusedPassword, nil)
+				return
+			}
+			if r.acceptOrReject(conn, peer, cb) {
+				return
+			}
+			left = peer
+			continue
+		}
+		// The lookup and the replacement mark are two reads. A replacement
+		// that began between them is still marked, and one that also ended
+		// moved peerGeneration.
+		if r.peerBeingReplaced(source) {
+			continue
+		}
+		if r.peerGeneration.Load() != generation {
+			continue
+		}
+		break
+	}
+	r.refuseInbound(conn, nil, inboundRefusedNoPeer, nil)
+}
+
+// peerForListener attributes a connection that arrived on the listener bound
+// to listenerAddr. Static peers must match that declaration or a verified
+// address of the same stored socket. Dynamic peers are already qualified by
+// the accepted endpoint, which can differ from a wildcard declaration.
+func (r *Reactor) peerForListener(conn net.Conn, source, listenerAddr netip.Addr) (*Peer, connectionCallback, inboundOutcome) {
+	peer, cb := r.peerForConnection(conn, source)
 	if peer == nil {
-		closeConnQuietly(conn)
-		return
+		return nil, nil, inboundRefusedNoPeer
 	}
 
 	settings := peer.Settings()
@@ -71,36 +149,34 @@ func (r *Reactor) handleConnectionWithContext(conn net.Conn, listenerAddr netip.
 	// A dynamic template's endpoint is already checked. For a static peer,
 	// generic TCP may have translated the original wildcard declaration; only
 	// the existing socket can establish that its other declaration is eligible.
-	if !settings.IsDynamic {
-		if settings.LocalAddress.IsValid() {
-			if r.sameTransportAddress(settings.LocalAddress, listenerAddr) != transportAddressSame {
-				local, ok := conn.LocalAddr().(*net.TCPAddr)
-				if !ok {
-					closeConnQuietly(conn)
-					return
-				}
-				if local == nil {
-					closeConnQuietly(conn)
-					return
-				}
-				port := local.Port
-				if r.peerListenPort(settings) != port {
-					closeConnQuietly(conn)
-					return
-				}
-				r.mu.RLock()
-				binding := r.listenerBindingForAddressPort(listenerAddr, port)
-				match := binding.matches(r, settings.LocalAddress)
-				r.mu.RUnlock()
-				if match != transportAddressSame {
-					closeConnQuietly(conn)
-					return
-				}
-			}
-		}
+	if settings.IsDynamic {
+		return peer, cb, inboundKept
 	}
-
-	r.acceptOrReject(conn, peer, cb)
+	if !settings.LocalAddress.IsValid() {
+		return peer, cb, inboundKept
+	}
+	if r.sameTransportAddress(settings.LocalAddress, listenerAddr) == transportAddressSame {
+		return peer, cb, inboundKept
+	}
+	local, ok := conn.LocalAddr().(*net.TCPAddr)
+	if !ok {
+		return peer, cb, inboundRefusedLocalAddress
+	}
+	if local == nil {
+		return peer, cb, inboundRefusedLocalAddress
+	}
+	port := local.Port
+	if r.peerListenPort(settings) != port {
+		return peer, cb, inboundRefusedLocalAddress
+	}
+	r.mu.RLock()
+	binding := r.listenerBindingForAddressPort(listenerAddr, port)
+	match := binding.matches(r, settings.LocalAddress)
+	r.mu.RUnlock()
+	if match != transportAddressSame {
+		return peer, cb, inboundRefusedLocalAddress
+	}
+	return peer, cb, inboundKept
 }
 
 // peerForConnection preserves configured static-peer attribution, then qualifies
@@ -136,8 +212,16 @@ func (r *Reactor) peerForConnection(conn net.Conn, addr netip.Addr) (*Peer, conn
 	return peer, cb
 }
 
-// handleListenerConnection attributes an inbound connection that arrived on the
-// listener bound to addr:port.
+// handleListenerConnection numbers conn now and serves it as the listener bound
+// to listenerAddr:port does (serveListenerConnection). It is for a caller that
+// has one connection and no listener that numbered it.
+func (r *Reactor) handleListenerConnection(conn net.Conn, listenerAddr netip.Addr, port int) {
+	r.serveListenerConnection(conn, r.inboundArrivals.Add(1), listenerAddr, port)
+}
+
+// serveListenerConnection attributes an inbound connection that arrived on the
+// listener bound to addr:port. arrival is its number in the order of acceptance
+// (Reactor.inboundArrivals).
 //
 // The attribution is decided HERE, per connection, and not when the socket was
 // created. A listener outlives the configuration it was born under. A reload can
@@ -149,16 +233,36 @@ func (r *Reactor) peerForConnection(conn net.Conn, addr netip.Addr) (*Peer, conn
 // The direct route below can therefore never take a connection from a claimant
 // it was not opened for. Every other case attributes by remote IP, which is what
 // the default-port listener has always done.
-func (r *Reactor) handleListenerConnection(conn net.Conn, listenerAddr netip.Addr, port int) {
-	r.mu.RLock()
-	peerKey := r.listenerPeerKey(listenerAddr, port)
-	r.mu.RUnlock()
-
-	if peerKey.IsValid() {
-		r.handleDirectConnection(conn, peerKey)
-		return
-	}
-	r.handleConnectionWithContext(conn, listenerAddr)
+func (r *Reactor) serveListenerConnection(conn net.Conn, arrival uint64, listenerAddr netip.Addr, port int) {
+	source := inboundSource(conn)
+	r.routeInbound(conn, arrival, source, func() (*Peer, connectionCallback, inboundOutcome) {
+		// listenerPeerKey answers the key of a peer that is the sole claimant
+		// of the socket, so that peer takes the connection with no remote
+		// address match. A peer with a TCP-MD5 password takes it that way only
+		// from the address the password is bound to (passwordCoversSource). Any
+		// other address is matched against the configured peers, like every
+		// address on a shared socket.
+		r.mu.RLock()
+		sole := r.peers[r.listenerPeerKey(listenerAddr, port)]
+		cb := r.connCallback
+		r.mu.RUnlock()
+		if sole != nil {
+			if passwordCoversSource(sole.Settings(), source) {
+				return sole, cb, inboundKept
+			}
+		}
+		peer, cb, outcome := r.peerForListener(conn, source, listenerAddr)
+		if outcome != inboundKept {
+			return peer, cb, outcome
+		}
+		// RFC 2385 Section 2.0, of the key: "it must be known by both ends of the connection."
+		// The password of this peer is on the sockets of its own port alone, so
+		// this socket never asked the neighbor for it.
+		if r.passwordOnAnotherPort(peer.Settings(), port) {
+			return peer, cb, inboundRefusedLocalAddress
+		}
+		return peer, cb, inboundKept
+	})
 }
 
 // listenerPeerKey returns the peer a listener on addr:port routes every inbound
@@ -171,7 +275,7 @@ func (r *Reactor) handleListenerConnection(conn net.Conn, listenerAddr netip.Add
 //     a dynamic group too, because a group accepts on the same socket.
 //   - the socket is not on the well-known BGP port. A peer that names no local
 //     address gets no listener here at all: its inbound arrives on the daemon's
-//     global socket, which attributes by remote IP (handleConnection). On port
+//     global socket, which attributes by remote IP (serveConnection). On port
 //     179 that global socket and this one can both be bound, the specific
 //     address wins, and a peer expecting the global one lands here.
 //
@@ -180,10 +284,12 @@ func (r *Reactor) handleListenerConnection(conn net.Conn, listenerAddr netip.Add
 // connection arrived on. It was read here until 2026-09-06, when one field
 // carried both endpoints (peer_settings.go).
 //
-// handleDirectConnection reads no remote address at all. A second claimant on
+// The direct route reads no remote address at all. A second claimant on
 // the same socket would therefore be served under the first one's policy.
 // Refusing the key is what stops that: the caller then attributes by remote IP
-// and closes what it cannot match.
+// and closes what it cannot match. For a peer with a TCP-MD5 password the
+// caller MUST also check the remote address before it takes the direct route
+// (serveListenerConnection).
 // Must be called with r.mu held.
 func (r *Reactor) listenerPeerKey(addr netip.Addr, port int) netip.AddrPort {
 	count, only, known := r.listenerClaimants(addr, port)
@@ -304,79 +410,111 @@ func (r *Reactor) listenerClaimantsForBinding(binding listenerBinding) (int, *Pe
 	return count, only, true
 }
 
-// handleDirectConnection handles a connection on a per-peer-port listener.
-// The peerKey directly identifies the target peer (no remote IP matching needed).
-// Reached only through handleListenerConnection, which establishes that this
-// peer is the sole claimant of the socket the connection arrived on.
-func (r *Reactor) handleDirectConnection(conn net.Conn, peerKey netip.AddrPort) {
-	r.mu.RLock()
-	peer, exists := r.peers[peerKey]
-	cb := r.connCallback
-	r.mu.RUnlock()
-
-	if !exists {
-		closeConnQuietly(conn)
-		return
-	}
-
-	r.acceptOrReject(conn, peer, cb)
-}
-
 // acceptOrReject admits incoming connections and reserves their collision exchange.
-// Shared by handleConnection, handleConnectionWithContext, and handleDirectConnection.
-func (r *Reactor) acceptOrReject(conn net.Conn, peer *Peer, cb connectionCallback) {
+// It reports whether conn has an owner: the peer, its session, or a refusal
+// that closed it and said why. It answers false when the peer is leaving
+// r.peers, and then conn is open and still the caller's (routeInbound).
+//
+// A peer that the start barrier still holds, or whose run loop is between two
+// sessions, keeps conn in its inbound slot for its next session. The loop
+// turns again only when the peer published a new session while conn was on its
+// way to that slot, so it ends with the peer's session changes.
+func (r *Reactor) acceptOrReject(conn net.Conn, peer *Peer, cb connectionCallback) bool {
 	settings := peer.Settings()
 
 	if cb != nil {
 		cb(conn, settings)
-		return
+		return true
 	}
 
 	// Reject inbound if passive bit is not set (active-only peer).
 	if !settings.Connection.IsPassive() {
-		closeConnQuietly(conn)
-		return
+		r.refuseInbound(conn, peer, inboundRefusedNotAccepted, nil)
+		return true
 	}
 
-	// RFC 4271 Section 8.2.2, including Established: "the second
-	// connection SHALL be tracked until it sends an OPEN message".
-	// Section 6.8 chooses the loser only after that OPEN arrives.
-	state := peer.SessionState()
-	held := false
-	if session := peer.currentSession(); session != nil {
-		held = session.holdsOpen()
-	}
-	if held || state == fsm.StateOpenSent || state == fsm.StateOpenConfirm || state == fsm.StateEstablished {
-		if err := peer.setPendingConnection(conn); err != nil {
-			if errors.Is(err, errCollisionHandoff) {
-				closeConnQuietly(conn)
-				return
-			}
-			if errors.Is(err, ErrSessionTearingDown) {
-				closeConnQuietly(conn)
-				return
-			}
-			r.rejectConnectionAdmissionWithSettings(conn, settings)
-			return
+	for {
+		// RFC 4271 Section 8.2.2, including Established: "the second
+		// connection SHALL be tracked until it sends an OPEN message".
+		// Section 6.8 chooses the loser only after that OPEN arrives.
+		state := peer.SessionState()
+		held := false
+		tried := peer.currentSession()
+		if tried != nil {
+			held = tried.holdsOpen()
 		}
-		go r.handlePendingCollision(peer, conn)
-		return
-	}
+		if held || state == fsm.StateOpenSent || state == fsm.StateOpenConfirm || state == fsm.StateEstablished {
+			return r.trackSecondConnection(conn, peer, settings)
+		}
 
-	// Accept connection on peer's session.
-	if err := peer.acceptConnection(conn); err != nil {
-		// If the session can't accept right now and the peer is passive, buffer the
-		// connection for the next runOnce() cycle instead of closing it. This handles
-		// the race where the remote reconnects faster than our session teardown:
+		// Accept connection on peer's session.
+		err := peer.acceptConnection(conn)
+		if err == nil {
+			return true
+		}
+		if errors.Is(err, errCollisionHandoff) {
+			r.refuseInbound(conn, peer, inboundRefusedHandoff, nil)
+			return true
+		}
+		// If the session can't accept right now, buffer the connection for the
+		// next runOnce() cycle instead of closing it. This handles the race
+		// where the remote reconnects faster than our session teardown:
 		// - ErrNotConnected: session is nil (not yet created or already cleaned up)
 		// - ErrSessionTearingDown: session is shutting down
 		// - ErrAlreadyConnected: session still has stale conn ref from previous connection
-		if (errors.Is(err, ErrNotConnected) || errors.Is(err, ErrSessionTearingDown) || errors.Is(err, ErrAlreadyConnected)) && peer.Settings().Connection.IsPassive() {
-			peer.setInboundConnection(conn)
-			return
+		if !sessionTakesNextConnection(err) {
+			r.refuseInbound(conn, peer, inboundRefusedAcceptFailed, err)
+			return true
 		}
-		closeConnQuietly(conn)
+		outcome := peer.setInboundConnection(conn)
+		if outcome == inboundPeerLeft {
+			return false
+		}
+		if outcome != inboundKept {
+			peer.reportInboundRefused(conn, outcome, nil)
+			return true
+		}
+		if !peer.reclaimInbound(conn, tried) {
+			return true
+		}
 	}
+}
+
+// sessionTakesNextConnection reports whether err, from acceptConnection, says
+// only that the peer has no session free for a connection now.
+func sessionTakesNextConnection(err error) bool {
+	if errors.Is(err, ErrNotConnected) {
+		return true
+	}
+	if errors.Is(err, ErrSessionTearingDown) {
+		return true
+	}
+	return errors.Is(err, ErrAlreadyConnected)
+}
+
+// trackSecondConnection reserves the collision exchange of a connection that
+// arrived while the peer already has one past the TCP handshake. Its answer is
+// acceptOrReject's.
+func (r *Reactor) trackSecondConnection(conn net.Conn, peer *Peer, settings *PeerSettings) bool {
+	err := peer.setPendingConnection(conn)
+	if err == nil {
+		go r.handlePendingCollision(peer, conn)
+		return true
+	}
+	if errors.Is(err, errCollisionHandoff) {
+		r.refuseInbound(conn, peer, inboundRefusedHandoff, nil)
+		return true
+	}
+	if errors.Is(err, ErrSessionTearingDown) {
+		return false
+	}
+	// RFC 4271 Section 6.8 compares BGP Identifiers "Upon receipt of an OPEN
+	// message", and one second connection at a time is in that exchange
+	// (setPendingConnection). This one is refused before any OPEN, for want of
+	// a place and not as a collision loser.
+	peer.reportInboundRefused(conn, inboundRefusedComparing, nil)
+	r.rejectConnectionAdmissionWithSettings(conn, settings)
+	return true
 }
 
 // closeConnQuietly closes a connection, logging any error at debug level.

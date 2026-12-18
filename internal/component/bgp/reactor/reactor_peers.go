@@ -278,6 +278,11 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// would open a session nothing notifies and the cancel closes in silence
 	// (RFC 4271 Section 8.2.2, ManualStop). The peer stays in r.peers, inert,
 	// and the process is leaving.
+	//
+	// lastAccepted is the last connection that was accepted before this peer's
+	// password was on its listening socket (recordPasswordChangeLocked). A
+	// listener that is opened again answers a later one (reopenListenerLocked).
+	lastAccepted := r.inboundArrivals.Load()
 	if r.listenersStarted && !r.stopping {
 		if settings.LocalAddress.IsValid() && settings.Connection.IsPassive() {
 			listenPort := r.peerListenPort(settings)
@@ -288,16 +293,12 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 					r.dropPeerLocked(key)
 					return err
 				}
-			} else if settings.MD5Key != "" {
-				// Listener exists but new peer has MD5 -- restart listener so
-				// TCP_MD5SIG includes the new peer. Go's net.ListenConfig.Control
-				// callback only fires at socket creation time.
-				existing.Stop()
-				waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				_ = existing.Wait(waitCtx)
-				cancel()
-				delete(r.listeners, lkey)
-				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
+			} else if r.listenerPasswordStaleLocked(settings) {
+				// The listener exists, and its socket can hold another password
+				// for this address than the peer has.
+				var err error
+				lastAccepted, err = r.reopenListenerLocked(lkey, existing, settings.LocalAddress, listenPort)
+				if err != nil {
 					r.dropPeerLocked(key)
 					logListenRefusal(err)
 					return err
@@ -305,6 +306,8 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 			}
 		}
 	}
+	// Before r.mu is released, so no connection finds this peer first.
+	r.recordPasswordChangeLocked(peer, lastAccepted)
 	if r.running && !r.stopping {
 		if r.peersStarted {
 			peer.StartWithContext(r.ctx)
@@ -592,6 +595,13 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 	r.mu.Lock()
 	normAddr := settings.Address.Unmap()
 	if _, exists := r.peers[settings.PeerKey()]; exists {
+		r.mu.Unlock()
+		return ErrPeerExists
+	}
+	// The address belongs to a configured peer that a commit removed and is
+	// about to add again (peer_replacement.go). A created peer would take it
+	// first, and the addition, or the rollback, would then be refused.
+	if r.replacementForLocked(normAddr) != nil {
 		r.mu.Unlock()
 		return ErrPeerExists
 	}
