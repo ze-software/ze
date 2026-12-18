@@ -3468,6 +3468,23 @@ selector included (`request peer edge1 pause`); for a plugin or
 subsystem command, and on every reader that holds no dispatcher, the leaves
 are the ones the model declares for the path (`command.RegisterArgDefSource`).
 
+The reader writes the words that name the command as Ze spells them
+(`spellCommandWords`), because the resolver matches them without regard to case:
+`REQUEST peer Edge1 PAUSE` is read as `request peer Edge1 pause`. A value typed
+among them keeps its letters, and so does every word after the command. A word
+typed in quotes with a space inside is never two words of a path, so `show "test
+kiosk" detail` does not name `show test kiosk detail` (`pathWordCount`).
+Accounting, authorization and audit then see one command whatever letters were
+typed, on the one-shot route and on the stream route. The routes that take a
+command name without reading a line, typed dispatch between plugins and argument
+completion, ask `Dispatcher.commandSpelling` before they authorize. The words
+after a plugin's or a subsystem's command are counted off by word
+(`wordsAfterCommand`), never by the byte length of its name.
+<!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
+<!-- source: internal/component/plugin/server/command.go -- commandSpelling, wordsAfterCommand, pathWordCount -->
+<!-- test: internal/component/command/command_spelling_test.go TestSpellCommandWords -->
+<!-- test: internal/component/plugin/server/command_spelling_test.go TestAuthorizerReadsTheCommandAsSpelled -->
+
 A mandatory `selector` leaf has one place on the line, the one its usage shows,
 and the binder takes its value in three other spellings. `Dispatch` moves the
 value to its place once the line is read, before accounting and authorization

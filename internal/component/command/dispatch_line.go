@@ -85,10 +85,11 @@ type CommandResolver func(words []string) (CommandResolution, error)
 
 // ReadDispatchLine reads input as every consumer reads it (CanonicalLine):
 // scanned once under the one grammar, its pipe chain partitioned for the
-// command part (partitionPipeChain), the words after the command judged, a
-// view word or default-selector value rewritten into its pipe stage, and the
-// value of each `| limit` the command declares judged by its key's kind. A
-// line the judgment leaves unchanged is scanned once (readDispatchLine). It
+// command part (partitionPipeChain), the words that name the command written as
+// Ze spells them, the words after it judged, a view word or default-selector
+// value rewritten into its pipe stage, and the value of each `| limit` the
+// command declares judged by its key's kind. A line the judgment leaves
+// unchanged is scanned once (readDispatchLine). It
 // refuses a word or a `| limit` value the judgment refuses, and, with the
 // column, an unfinished quote anywhere on the line and a backslash outside
 // quotes in the command part (scanExecution). A refused word is answered
@@ -125,7 +126,8 @@ func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, 
 }
 
 // readDispatchLine reads input once (scanDispatchLine) and judges it: the
-// words after the command resolve names (judgeCommandTail), then the value of
+// words that name the command resolve answers, respelled, and the words after
+// them (judgeCommandTail), then the value of
 // each `| limit` the partition hands the command, and of each it refused only
 // for the value it lacks (a declared key typed with no value, or with an empty
 // one), by its key's kind (judgeDeclaredLimits). On a command its
@@ -216,8 +218,9 @@ func TypedLineTokens(input string) ([]string, error) {
 	return typedTokens(scanned.tokens, chain.operations), nil
 }
 
-// Text answers the line as read (CanonicalLine): the line as typed, or its
-// pipe form when a word after the command was rewritten. On the line
+// Text answers the line as read (CanonicalLine): the line as typed, with the
+// words that name the command as Ze spells them, or its pipe form when a word
+// after the command was rewritten. On the line
 // WithCommandWords answered, its command part is the words given there, so a
 // selector the dispatcher moved is in its place. Accounting, authorization and
 // every refusal after them name this line.

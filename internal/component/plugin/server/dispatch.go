@@ -921,6 +921,11 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 	if err := checkEngineOpBusSendCLI(s, proc, matchMsg, reportMsg); err != nil {
 		return nil, err
 	}
+	// ForwardToPlugin finds the command without regard to case, so accounting
+	// and authorization read it as it is registered, as on a line Dispatch read.
+	if s.dispatcher != nil {
+		command = s.dispatcher.commandSpelling(command)
+	}
 	if peer == "" {
 		peer = "*"
 	}

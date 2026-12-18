@@ -376,6 +376,16 @@ func pluginShellExtra4TacacsAuthor(ctx context.Context, args []string) error {
 			return fmt.Errorf("expected command restricted by access control, got: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: TACACS+ refusal names access control")
+		// The mock's deny rule compares letters exactly, as a server may, so it
+		// refuses this line only when ze sends the command as ze spells it.
+		_, err = pluginShellExtra4Command(port, "admin", "testpass", "CLEAR Interface counters all")
+		if err == nil {
+			return errors.New("CLEAR Interface counters all should have been blocked by the TACACS+ rule on clear")
+		}
+		if !strings.Contains(err.Error(), "command restricted by access control") {
+			return fmt.Errorf("CLEAR Interface counters all: expected command restricted by access control, got: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "OK: the rule on clear covers CLEAR")
 		return nil
 	})
 }

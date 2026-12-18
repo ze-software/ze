@@ -73,9 +73,11 @@ var tacacsExpectations4 = map[string][]tacacsExpect4{
 		tacacsExpect4{record: tacacsmock.Record{Kind: tacacsmock.KindAcctStart}, count: 2},
 		tacacsExpect4{record: tacacsmock.Record{Kind: tacacsmock.KindAcctStop}, count: 2},
 	),
+	// The refused command is typed twice, once in other letters, and both
+	// requests name it as ze spells it.
 	"tacacs-author": {
 		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp peer", Pass: true}, count: 1},
-		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "clear interface counters all"}, count: 1},
+		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "clear interface counters all"}, count: 2},
 	},
 	"tacacs-readonly": tacacsLogin4("noc"),
 	// Four commands with accounting on: the .ci rejects a second connection,

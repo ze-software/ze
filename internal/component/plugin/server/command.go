@@ -1128,17 +1128,31 @@ func (d *Dispatcher) maxCommandTokens() int {
 	return maxTok
 }
 
+// pathWordCount answers how many leading words of tokens a registered command
+// path can hold: at most as many as the longest one has (maxCommandTokens), and
+// none from the first word that holds a space. A path is words joined by one
+// space, so the one word typed as `"test kiosk"` would read as two words of it.
+func (d *Dispatcher) pathWordCount(tokens []string) int {
+	limit := min(len(tokens), d.maxCommandTokens())
+	for i, word := range tokens[:limit] {
+		if strings.Contains(word, " ") {
+			return i
+		}
+	}
+	return limit
+}
+
 // longerCommandPath reports whether a prefix of tokens longer than consumed is
 // itself a registered command path. consumed is how many input tokens the
 // builtin match claimed, so the walk starts one token past it.
 //
 // The walk is bounded by the longest registered command path across builtins,
-// plugins, and subsystems, so long argument lists (such as batched prefix
-// withdrawals) never build O(N^2) prefixes. It stops at the first hit and does
-// no work at all when the match already reached or passed the longest
+// plugins, and subsystems (pathWordCount), so long argument lists (such as
+// batched prefix withdrawals) never build O(N^2) prefixes. It stops at the first
+// hit and builds nothing when the match already reached or passed the longest
 // registered path.
 func (d *Dispatcher) longerCommandPath(tokens []string, consumed int) bool {
-	limit := min(len(tokens), d.maxCommandTokens())
+	limit := d.pathWordCount(tokens)
 	if consumed >= limit {
 		return false
 	}
@@ -1195,11 +1209,12 @@ func (d *Dispatcher) isCommandPath(lowerPath []byte, depth int) bool {
 // when no builtin names the words, and the other fields are then zero.
 //
 // The words after consumed may differ between the two: the reader judges them
-// and rewrites a view word or a default-selector value into its pipe stage,
-// but it never rewrites the words that name a builtin, so consumed still
-// counts them on the line as read. placeSelector alone changes them: it moves
-// the selector among them, or adds it, and then updates selectors and consumed
-// with the line.
+// and rewrites a view word or a default-selector value into its pipe stage. It
+// writes the words that name a builtin as the builtin's path spells them, and
+// keeps their count and each value typed among them, so consumed still counts
+// them on the line as read. placeSelector alone changes which words they are:
+// it moves the selector among them, or adds it, and then updates selectors and
+// consumed with the line.
 type lineMatch struct {
 	cmd       *Command
 	selectors map[string]string
@@ -1230,9 +1245,9 @@ func (d *Dispatcher) lineCommand(words []string) (command.CommandResolution, err
 // rpki status` under `show bgp`) is the command, never a word of its parent.
 // A line naming none is unknown, and dispatchLine refuses it.
 //
-// The walk is bounded by the longest registered command path
-// (maxCommandTokens), so a long argument list costs no more than that many
-// probes.
+// The walk is bounded by the words a registered command path can hold
+// (pathWordCount), so a long argument list costs no more probes than the longest
+// path has words, and a quoted word that holds a space ends the command.
 func (d *Dispatcher) resolveLine(words []string, match *lineMatch) (command.CommandResolution, error) {
 	if cmd, args, selectors, found := d.matchBuiltinTokens(words); found {
 		consumed := len(words) - len(args)
@@ -1247,7 +1262,7 @@ func (d *Dispatcher) resolveLine(words []string, match *lineMatch) (command.Comm
 		}, nil
 	}
 	*match = lineMatch{}
-	limit := min(len(words), d.maxCommandTokens())
+	limit := d.pathWordCount(words)
 	var tb textbuf.Buffer
 	tb.Reset()
 	consumed, matchedEnd := 0, 0
@@ -1329,8 +1344,7 @@ func (d *Dispatcher) RecognizesCommand(input string) bool {
 			return true
 		}
 	}
-	matched, _ := d.matchPluginCommand(strings.ToLower(strings.TrimSpace(input)))
-	return matched != nil
+	return d.matchPluginCommand(strings.ToLower(strings.TrimSpace(input))) != nil
 }
 
 func matchCommandTokens(tokens []string, key string, defs []command.ArgDef) ([]string, map[string]string, bool) {
@@ -1580,8 +1594,9 @@ func (d *Dispatcher) isAuthorizedCommandArgs(ctx *CommandContext, command string
 // `show demo name <name> detail` and for positional selector slots that
 // appear before a later action token.
 //
-// The line is accounted and authorized as read: as typed, but in its pipe form
-// when a word after the command was rewritten into a pipe stage
+// The line is accounted and authorized as read: with the words that name the
+// command as Ze spells them, whatever letters were typed, in its pipe form when
+// a word after the command was rewritten into a pipe stage
 // (command.ReadDispatchLineWith), and with the command's mandatory selector in
 // the place its usage shows when it was typed elsewhere (placeSelector). A line
 // either step refuses is accounted as typed. The operations the command
@@ -1627,7 +1642,8 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 	}
 	if err == nil {
 		// Accounting, authorization, audit and every refusal below name the
-		// line that runs: the rewritten pipe form and the moved selector.
+		// line that runs: the command as Ze spells it, the rewritten pipe form
+		// and the moved selector.
 		input = line.Text()
 	}
 	// RFC 8907 Section 8.3: "TACACS+ client devices MUST be configured to
@@ -1759,8 +1775,8 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 
 	// The longest matching builtin command prefix, selector values allowed
 	// inline where the YANG arg metadata expects them, as the reader's
-	// resolver matched it. The reader rewrites no word that names the
-	// builtin, so its arguments are what follows them on the line as read.
+	// resolver matched it. The reader keeps the count of the words that name
+	// the builtin, so its arguments are what follows them on the line as read.
 	matchedCmd, selectors, ok := match.cmd, match.selectors, match.builtin
 	var args []string
 	if ok {
@@ -2016,7 +2032,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 	}
 	var matchedPlugin *RegisteredCommand
 	if subsystemHandler == nil {
-		matchedPlugin, _ = d.matchPluginCommand(pluginLower)
+		matchedPlugin = d.matchPluginCommand(pluginLower)
 		if matchedPlugin == nil {
 			// dispatchPlugin re-resolves and logs the registry contents.
 			return d.dispatchPlugin(ctx, pluginInput, pluginLower, peerSelector)
@@ -2346,8 +2362,8 @@ func (d *Dispatcher) recordCommandAuditOutcome(ctx *CommandContext, action, inpu
 // operation, ahead of the command's declared pipe operations because it was
 // written before any chain.
 func (d *Dispatcher) dispatchSubsystem(ctx *CommandContext, handler *SubsystemHandler, input string) (*plugin.Response, error) {
-	path, rest := handler.matchCommand(input)
-	args, err := tokenize(rest)
+	path := handler.matchCommand(input)
+	args, err := wordsAfterCommand(input, path)
 	if err != nil {
 		return nil, err
 	}
@@ -2408,19 +2424,57 @@ func (d *Dispatcher) ForwardToPluginAfterEvents(cmdCtx *CommandContext, command 
 }
 
 // matchPluginCommand finds the longest registered plugin command that prefixes
-// lowerInput on a word boundary. It returns the match and the length of the
-// matched prefix, or (nil, 0) when the command is registered nowhere.
+// lowerInput on a word boundary, or nil when the command is registered nowhere.
+// The words after it are read with wordsAfterCommand.
 //
 // Split out of dispatchPlugin so Dispatch can answer "does this command exist?"
 // without executing it: authorization must not report a denial for a command
 // that exists nowhere.
 // lowerInput must already be lowercased by the caller.
-func (d *Dispatcher) matchPluginCommand(lowerInput string) (*RegisteredCommand, int) {
+func (d *Dispatcher) matchPluginCommand(lowerInput string) *RegisteredCommand {
 	all := d.registry.All()
 	if i := longestReach(lowerInput, len(all), func(i int) string { return all[i].LowerName }); i >= 0 {
-		return all[i], len(all[i].LowerName)
+		return all[i]
 	}
-	return nil, 0
+	return nil
+}
+
+// wordsAfterCommand answers the words of input after the ones that name the
+// command, nil when none follows. name is the lower-case command that reaches
+// the lower-cased input on a word boundary (commandReaches), or empty for a
+// line that names none.
+//
+// The line is cut by word, never at the byte length of name. Lower-casing
+// changes the length of some letters: the Kelvin sign has three bytes and the k
+// it becomes has one, so that length can end inside a word of input.
+func wordsAfterCommand(input, name string) ([]string, error) {
+	words, err := tokenize(input)
+	if err != nil {
+		return nil, err
+	}
+	named := commandTokenCount(name)
+	if named > len(words) {
+		return nil, errors.New("BUG: the command matched on the line names more words than the line holds")
+	}
+	if named == len(words) {
+		return nil, nil
+	}
+	return words[named:], nil
+}
+
+// commandSpelling answers the command typed as name in the letters the
+// dispatcher holds it under, and name itself when neither a builtin nor a
+// plugin registered it. A route that authorizes a command it did not read
+// through Dispatch hands the authorizer this spelling: the registries match a
+// name without regard to case, and a TACACS+ server may compare letters exactly.
+func (d *Dispatcher) commandSpelling(name string) string {
+	if builtin := d.Lookup(name); builtin != nil {
+		return builtin.Name
+	}
+	if registered := d.registry.Lookup(name); registered != nil {
+		return registered.LowerName
+	}
+	return name
 }
 
 // longestReach answers the index of the longest of count command keys that
@@ -2465,7 +2519,7 @@ func commandReaches(key, lowerInput string) bool {
 // dispatchPlugin routes a command to a plugin process.
 // lowerInput must already be lowercased by the caller (Dispatch).
 func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peerSelector string) (*plugin.Response, error) {
-	matchedPlugin, matchedLen := d.matchPluginCommand(lowerInput)
+	matchedPlugin := d.matchPluginCommand(lowerInput)
 
 	if matchedPlugin == nil {
 		// A prefix of registered commands is refused with the whole forms, so
@@ -2491,15 +2545,9 @@ func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peer
 		return nil, d.unknownCommandRefusal(input)
 	}
 
-	// Extract remaining args
-	remaining := strings.TrimSpace(input[matchedLen:])
-	var args []string
-	if remaining != "" {
-		var err error
-		args, err = tokenize(remaining)
-		if err != nil {
-			return nil, err
-		}
+	args, err := wordsAfterCommand(input, matchedPlugin.LowerName)
+	if err != nil {
+		return nil, err
 	}
 
 	// Route to process

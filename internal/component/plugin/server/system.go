@@ -823,6 +823,9 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	if err := ctx.Context().Err(); err != nil {
 		return emptyResult, err
 	}
+	// The lookups below ignore case, so the authorizer reads the command as it
+	// is registered, whatever letters the caller typed.
+	cmdName = ctx.Dispatcher().commandSpelling(cmdName)
 	readOnly := false
 	builtin := ctx.Dispatcher().Lookup(cmdName)
 	if builtin != nil {

@@ -601,8 +601,7 @@ func (h *SubsystemHandler) declaresCommand(command string) bool {
 // findHandlerByCommand performs command prefix match on a handler map.
 func findHandlerByCommand(handlers map[string]*SubsystemHandler, command string) *SubsystemHandler {
 	for _, handler := range handlers {
-		path, _ := handler.matchCommand(command)
-		if path != "" {
+		if handler.matchCommand(command) != "" {
 			return handler
 		}
 	}
@@ -610,29 +609,29 @@ func findHandlerByCommand(handlers map[string]*SubsystemHandler, command string)
 }
 
 // matchCommand answers the longest command this subsystem declares that
-// prefixes input on a word boundary, lowercased as the model keys it, and the
-// input that follows it. path is empty when none matches; the tokens are then
-// judged against no definitions.
-func (h *SubsystemHandler) matchCommand(input string) (path, rest string) {
-	trimmed := strings.TrimSpace(input)
-	lower := strings.ToLower(trimmed)
+// prefixes input on a word boundary, lowercased as the model keys it, and ""
+// when none matches; the tokens are then judged against no definitions. The
+// words after it are read with wordsAfterCommand.
+func (h *SubsystemHandler) matchCommand(input string) string {
+	lower := strings.ToLower(strings.TrimSpace(input))
+	path := ""
 	for _, cmd := range h.Commands() {
 		key := strings.ToLower(strings.TrimSpace(cmd))
 		if len(key) <= len(path) {
 			continue
 		}
 		if lower == key {
-			path, rest = key, ""
+			path = key
 			continue
 		}
 		if strings.HasPrefix(lower, key+" ") {
-			path, rest = key, trimmed[len(key)+1:]
+			path = key
 		}
 		if strings.HasPrefix(lower, key+"\t") {
-			path, rest = key, trimmed[len(key)+1:]
+			path = key
 		}
 	}
-	return path, rest
+	return path
 }
 
 // allCommands returns all commands from all subsystems.

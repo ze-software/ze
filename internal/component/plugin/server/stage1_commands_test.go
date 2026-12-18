@@ -200,7 +200,7 @@ func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 	// The dispatcher routes the same line to the same plugin.
 	d := NewDispatcher()
 	d.registry = longer
-	matched, _ := d.matchPluginCommand(probeStatus)
+	matched := d.matchPluginCommand(probeStatus)
 	require.NotNil(t, matched)
 	assert.Equal(t, "other", matched.Process.Config().Name)
 }

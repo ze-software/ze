@@ -204,8 +204,11 @@ peer prefix`. Write the selector's place into it:
 | `request peer pause` with the selector 192.0.2.9 | `match "request peer 192.0.2.9 pause"` |
 | every `request peer` command with the selector 192.0.2.9 | `match "request peer 192.0.2.9"` |
 
-The dispatcher runs a command typed in any case, so a line can hold `REQUEST
-peer 192.0.2.9 PAUSE`. Both kinds of entry match it.
+The dispatcher runs a command typed in any case, and Ze writes the words that name
+the command in its own letters before it compares an entry: `REQUEST peer Edge1
+PAUSE` is matched as `request peer Edge1 pause`. Every other word, such as the peer
+name `Edge1`, keeps the letters typed, and both kinds of entry ignore case.
+<!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
 
 The two regular expressions differ because a selector that holds a space is
 written in quotes in the line. The deny form covers such a selector. The allow

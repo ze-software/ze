@@ -47,9 +47,9 @@ type tailJudgment struct {
 }
 
 // tailVerdict is what judgeCommandTail answers for a line: the command path it
-// names (known is false when it names none, and path is then empty), and,
-// when a word after the command was rewritten (rewritten), the line in its
-// pipe form (text).
+// names (known is false when it names none, and path is then empty), and, when
+// a word that names the command was respelled or a word after it became a pipe
+// stage (rewritten), the line as read (text).
 type tailVerdict struct {
 	path      string
 	known     bool
@@ -57,8 +57,9 @@ type tailVerdict struct {
 	text      string
 }
 
-// CanonicalLine answers input as every consumer reads it: the words typed
-// after the command judged in the order of docs/architecture/api/commands.md,
+// CanonicalLine answers input as every consumer reads it: the words that name
+// the command written as Ze spells them (spellCommandWords), the words typed
+// after it judged in the order of docs/architecture/api/commands.md,
 // "The dispatcher takes the line with its pipe chain", a view word or a
 // default-selector value rewritten into the pipe form, and the value of each
 // `| limit <key> <value>` the command declares replaced by the canonical
@@ -107,14 +108,15 @@ func canonicalLineWith(input string, resolve CommandResolver) (string, error) {
 
 // judgeCommandTail judges the words typed after the command resolve names in
 // words (judgeTail) and answers the command and, when a word was rewritten,
-// the line in pipe form: the command as typed, the words that stay arguments,
-// the stages the rest became, then the chain typed after pipeAt (-1 when
-// none), byte for byte.
+// the line as read: the command as Ze spells it (spellCommandWords), the words
+// that stay arguments, the stages the rest became, then the chain typed after
+// pipeAt (-1 when none), byte for byte.
 //
-// A line naming no known command, or with no word after its command, is
-// answered unrewritten before any model lookup. Every other line has its tail
+// A line naming no known command is answered unrewritten, and one with no word
+// after its command before any model lookup. Every other line has its tail
 // judged, whatever its command declares: a word no declaration takes is
-// refused (leftoverRefusal), never passed to the handler.
+// refused (leftoverRefusal), never passed to the handler. A refusal quotes the
+// command as typed.
 func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandResolver) (tailVerdict, error) {
 	resolved, err := resolve(words)
 	if err != nil {
@@ -136,12 +138,18 @@ func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandR
 	if err != nil {
 		return tailVerdict{}, err
 	}
+	spelled, respelled := spellCommandWords(resolved.Path, head)
+	kept := judged.kept
 	if judged.stages == nil {
-		return verdict, nil
+		// refuse-by-default: guards readDispatchLine -- nothing was rewritten, so the line typed is the line read, and verdict already names its command.
+		if !respelled {
+			return verdict, nil
+		}
+		kept = tail
 	}
 	var tb textbuf.Buffer
-	writeLineWords(&tb, head)
-	writeLineWords(&tb, judged.kept)
+	writeLineWords(&tb, spelled)
+	writeLineWords(&tb, kept)
 	for _, stage := range judged.stages {
 		writePipeStage(&tb, stage)
 	}
@@ -150,6 +158,48 @@ func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandR
 	}
 	verdict.rewritten, verdict.text = true, tb.String()
 	return verdict, nil
+}
+
+// spellCommandWords answers head, the words of a line that name the command at
+// path, with each word of the path written as path writes it and each value
+// typed between two of them (`request peer Edge1 pause`) as typed. respelled is
+// false, and the answer is head itself, when every word is already so.
+//
+// The resolver matches a command without regard to case, and authorization
+// reads the line it resolved. A TACACS+ server may compare letters exactly, so
+// with the letters as typed a rule on `request peer` would not see `REQUEST
+// peer`.
+//
+// head holds as many values as it has words more than path. The matcher never
+// takes a word equal to the next path word as a value (MatchInvocationPath), so
+// the first such word is that path word. A head with fewer words than path does
+// not name it word by word, so it is answered as typed: written over it, the path
+// would lose its last words, and the line would name another command.
+func spellCommandWords(path string, head []string) (words []string, respelled bool) {
+	words = head
+	values := len(head) - (strings.Count(path, " ") + 1)
+	if values < 0 {
+		return head, false
+	}
+	rest := path
+	for i, word := range head {
+		name, after, _ := strings.Cut(rest, " ")
+		if values > 0 {
+			if !strings.EqualFold(word, name) {
+				values--
+				continue
+			}
+		}
+		rest = after
+		if word == name {
+			continue
+		}
+		if !respelled {
+			words, respelled = slices.Clone(head), true
+		}
+		words[i] = name
+	}
+	return words, respelled
 }
 
 // judgeResolvedTail judges tail, the words typed after the command path names

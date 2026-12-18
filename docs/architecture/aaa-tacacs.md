@@ -198,7 +198,8 @@ authorization only: the handler's arguments never hold a chain token, and the
 local fallback judges the same tokens.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
 
-The line as read differs from the line as typed in three ways. On a command
+Beside the letters of the command, described below, the line as read differs from
+the line as typed in three ways. On a command
 whose usage shows a mandatory `<selector>`, the selector arrives in that place
 with no keyword, however it was typed: `clear bgp rib in selector 192.0.2.9` and
 `clear 192.0.2.9 bgp rib in` both arrive as `clear bgp rib in 192.0.2.9`, and
@@ -216,9 +217,23 @@ an operator who types that hidden command is refused.
 <!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
-The words arrive in the letters the operator typed. Ze runs `REQUEST peer
-192.0.2.9 PAUSE` as it runs the lower-case line, and a server rule that compares
-letters exactly sees two different commands. The local fallback ignores case.
+The words that name the command arrive as Ze spells them, whatever letters the
+operator typed. Ze runs `REQUEST peer Edge1 PAUSE` as it runs the lower-case
+line, and the server receives `request peer Edge1 pause` for both, so a rule that
+compares letters exactly sees one command. RFC 8907 Section 8.2 says of `cmd`:
+"This indicates the command name of the command that is to be run." Every route
+keeps this: a one-shot line, a monitor stream, a command one plugin runs on
+another, and argument completion.
+
+Every other word arrives in the letters typed. That is right for a value, such as
+the peer name `Edge1`. It also holds for the keyword of an argument (`FAMILY` in
+`clear bgp rib out * FAMILY ipv4/unicast`) and for the name and the key of a pipe
+operation the command declares (`| LIMIT FAMILY`), which Ze reads without regard
+to case. A server rule on such a word must match every case of it. The local
+fallback ignores case.
+<!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
+<!-- source: internal/component/plugin/server/command.go -- commandSpelling -->
+<!-- test: internal/component/plugin/server/command_spelling_test.go TestAuthorizerReadsTheCommandAsSpelled -->
 
 Command values use Go quoted-string escapes without surrounding quotes:
 `café` becomes `caf\u00e9`, and literal backslashes are doubled. Ordinary
