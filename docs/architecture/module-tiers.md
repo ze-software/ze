@@ -127,7 +127,11 @@ packages reserved for tests and development tooling.
 and checks command payloads and declared answer shapes.
 `internal/le/interoplab/labtest` runs container labs;
 `internal/test/ext4fixture` prepares filesystem images on the host and attaches
-them in guest tests. These helpers may import `testing` and manage test
+them in guest tests;
+`internal/test/pluginengine` drives the engine side of one plugin connection;
+`internal/test/testcond` skips a test whose condition does not hold, copies the
+test binary where another user can start it, and answers whether a stopped
+process can still run. These helpers may import `testing` and manage test
 resources. The `test-only-imports` check refuses a shipped file outside
 `internal/le` that imports one, naming the file and the package. A `_test.go`
 file anywhere may import it, and so may tooling under `internal/le`, which is
