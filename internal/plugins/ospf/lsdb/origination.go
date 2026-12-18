@@ -51,7 +51,8 @@ type OriginInput struct {
 
 // OriginateFromTopology regenerates this router's Router-LSA for every active
 // area in the topology snapshot and Network-LSAs for segments where this router
-// is DR.
+// is DR and has a Full neighbor. A Network-LSA whose last Full neighbor left is
+// flushed.
 func (d *LSDB) OriginateFromTopology(router types.RouterID, maxMetric, maxMetricStub bool) int {
 	ifs := d.topologySnapshot()
 	byArea := make(map[types.AreaID][]InterfaceInfo)
@@ -113,6 +114,10 @@ func (d *LSDB) OriginateFromTopology(router types.RouterID, maxMetric, maxMetric
 		for idx := range byArea[area] {
 			iface := &byArea[area][idx]
 			if !advertiseInterfaceLinks(*iface) || iface.DR != router {
+				continue
+			}
+			// RFC 2328 Section 12.4.2
+			if !TransitAdjacent(iface, router) {
 				continue
 			}
 			key := types.LSAKey{Type: types.LSTypeNetwork, LinkStateID: types.LinkStateID(iface.Address), AdvertisingRouter: router}
@@ -220,6 +225,40 @@ func virtualLinkFull(iface InterfaceInfo) bool {
 	return false
 }
 
+// TransitAdjacent reports whether router holds the adjacency that makes the
+// broadcast or NBMA segment on iface a transit network: Full with the elected
+// Designated Router, or, when router is itself the Designated Router, Full with
+// any other router. Both OSPF versions ask it before they describe the segment as
+// transit and before the Designated Router originates the Network-LSA.
+//
+// RFC 2328 Section 12.4.1.2: "If the router is fully adjacent to the Designated
+// Router, or if the router itself is Designated Router and is fully adjacent to
+// at least one other router, add a single Type 2 link (transit network)".
+// RFC 5340 Section 4.4.3.2 states the same condition for OSPFv3.
+//
+// RFC 2328 Section 12.4.2: "The Designated Router originates the LSA only if it
+// is fully adjacent to at least one other router on the network."
+// RFC 5340 Section 4.4.3.3: "A network-LSA is originated for every broadcast or
+// NBMA link with an elected Designated Router that is fully adjacent with at
+// least one other router on the link."
+func TransitAdjacent(iface *InterfaceInfo, router types.RouterID) bool {
+	if iface.DR == (types.RouterID{}) {
+		return false
+	}
+	for idx := range iface.Neighbors {
+		if iface.Neighbors[idx].State != NeighborStateFull {
+			continue
+		}
+		if iface.DR == router {
+			return true
+		}
+		if iface.Neighbors[idx].RouterID == iface.DR {
+			return true
+		}
+	}
+	return false
+}
+
 // p2pLinkData is the Link Data of a Type 1 link on iface.
 //
 // RFC 2328 Section 12.4.1.1: "For numbered point-to-point networks, the Link
@@ -312,7 +351,9 @@ func routerLinks(in OriginInput) []packet.RouterLink {
 		// only for a non-cut-edge broadcast interface not yet LDP-synchronized; a
 		// cut-edge is advertised immediately (the RFC 6138 MUST NOT-delay rule) and so
 		// never carries this flag. The stub link (below) for the subnet is unaffected.
-		if (iface.NetworkType == types.NetworkBroadcast || iface.NetworkType == types.NetworkNBMA) && iface.DR != (types.RouterID{}) && !iface.LDPSyncWithholdTransit {
+		// RFC 2328 Section 12.4.1.2: without that adjacency the segment is the stub
+		// link below alone, "as if the interface state were Waiting".
+		if (iface.NetworkType == types.NetworkBroadcast || iface.NetworkType == types.NetworkNBMA) && TransitAdjacent(iface, in.RouterID) && !iface.LDPSyncWithholdTransit {
 			drAddr := iface.Address
 			if iface.DR != in.RouterID {
 				for _, nbr := range iface.Neighbors {
@@ -462,23 +503,38 @@ type SelfLSARef struct {
 // paths (e.g. summaries) untouched. It returns the number of LSAs flushed.
 func (d *LSDB) FlushStaleSelfLSAs(router types.RouterID, manage map[types.LSType]struct{}, keep map[SelfLSARef]struct{}) int {
 	d.mu.RLock()
-	var stale []SelfLSARef
+	areas := make([]types.AreaID, 0, len(d.areas))
+	for area := range d.areas {
+		areas = append(areas, area)
+	}
+	// An AS-scope LSA is in no area's database. Its own-sequence record names it.
+	var held []SelfLSARef
 	for area, own := range d.own {
 		for key := range own {
 			if key.AdvertisingRouter != router {
 				continue
 			}
-			if _, ok := manage[key.Type]; !ok {
+			if !isASWideType(key.Type) {
 				continue
 			}
-			if _, ok := keep[SelfLSARef{Area: area, Key: key}]; !ok {
-				stale = append(stale, SelfLSARef{Area: area, Key: key})
-			}
+			held = append(held, SelfLSARef{Area: area, Key: key})
 		}
 	}
 	d.mu.RUnlock()
+	// RFC 3623 Section 2.3
+	for _, area := range areas {
+		for _, key := range d.areaSelfKeys(area, router) {
+			held = append(held, SelfLSARef{Area: area, Key: key})
+		}
+	}
 	count := 0
-	for _, ref := range stale {
+	for _, ref := range held {
+		if _, ok := manage[ref.Key.Type]; !ok {
+			continue
+		}
+		if _, ok := keep[ref]; ok {
+			continue
+		}
 		if d.flushSelfLSA(ref.Area, ref.Key) {
 			count++
 		}
@@ -642,20 +698,15 @@ func (d *LSDB) selfOriginatesExternal(router types.RouterID) bool {
 // that are not present in keep. Callers pass the desired current summary set
 // after re-running ABR origination.
 func (d *LSDB) FlushStaleSummaryLSAs(area types.AreaID, router types.RouterID, keep map[types.LSAKey]struct{}) int {
-	d.mu.RLock()
-	own := d.own[area]
-	stale := make([]types.LSAKey, 0, len(own))
-	for key := range own {
-		if key.AdvertisingRouter != router || (key.Type != types.LSTypeSummaryNetwork && key.Type != types.LSTypeSummaryASBR) {
+	// RFC 3623 Section 2.3
+	count := 0
+	for _, key := range d.areaSelfKeys(area, router) {
+		if key.Type != types.LSTypeSummaryNetwork && key.Type != types.LSTypeSummaryASBR {
 			continue
 		}
-		if _, ok := keep[key]; !ok {
-			stale = append(stale, key)
+		if _, ok := keep[key]; ok {
+			continue
 		}
-	}
-	d.mu.RUnlock()
-	count := 0
-	for _, key := range stale {
 		if d.flushSelfLSA(area, key) {
 			count++
 		}
@@ -664,25 +715,48 @@ func (d *LSDB) FlushStaleSummaryLSAs(area types.AreaID, router types.RouterID, k
 }
 
 func (d *LSDB) flushStaleNetworkLSAs(area types.AreaID, router types.RouterID, keep map[types.LSAKey]struct{}) int {
-	d.mu.RLock()
-	own := d.own[area]
-	stale := make([]types.LSAKey, 0, len(own))
-	for key := range own {
-		if key.Type != types.LSTypeNetwork || key.AdvertisingRouter != router {
+	// RFC 3623 Section 2.3
+	count := 0
+	for _, key := range d.areaSelfKeys(area, router) {
+		if key.Type != types.LSTypeNetwork {
 			continue
 		}
-		if _, ok := keep[key]; !ok {
-			stale = append(stale, key)
+		if _, ok := keep[key]; ok {
+			continue
 		}
-	}
-	d.mu.RUnlock()
-	count := 0
-	for _, key := range stale {
 		if d.flushSelfLSA(area, key) {
 			count++
 		}
 	}
 	return count
+}
+
+// areaSelfKeys lists the LSAs in area's database that router advertises, for the sweeps
+// that flush the ones no longer valid. It reads the database and not the own-sequence
+// records, because a copy received during a graceful restart is stored as received and has
+// no record (handleSelfReceived).
+//
+// RFC 3623 Section 2.3: "Any received self-originated LSAs that are no longer valid should
+// be flushed." Until the restart ends such a copy is left out, because of RFC 3623 Section
+// 2: "During this time, the restarting router does not modify or flush received
+// self-originated LSAs, (see Section 13.4 of [1])."
+func (d *LSDB) areaSelfKeys(area types.AreaID, router types.RouterID) []types.LSAKey {
+	restarting := d.selfFlushSuppressed()
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var keys []types.LSAKey
+	if store := d.areas[area]; store != nil {
+		for key, entry := range store.entries {
+			if key.AdvertisingRouter != router {
+				continue
+			}
+			if restarting && !entry.self {
+				continue
+			}
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // flushReceivedSelfLSA flushes a received self-originated LSA this router no longer wishes
@@ -817,6 +891,7 @@ func (d *LSDB) nextOwnSequence(area types.AreaID, key types.LSAKey) (types.LSSeq
 // MinLSInterval (R-4). Purge callers pass force=true; normal origination does not.
 func (d *LSDB) nextOwnSequenceForce(area types.AreaID, key types.LSAKey, force bool) (types.LSSequenceNumber, bool, bool) {
 	now := d.now()
+	restarting := d.selfFlushSuppressed()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	own := d.own[area]
@@ -828,8 +903,22 @@ func (d *LSDB) nextOwnSequenceForce(area types.AreaID, key types.LSAKey, force b
 	if !force && exists && !rec.last.IsZero() && now.Sub(rec.last) < d.timers.MinLSInterval {
 		return rec.sequence, false, false
 	}
+	// A copy stored as received during a graceful restart can be newer than this router's
+	// record, or have none. Counting from the record alone would give an instance older than
+	// the copy, which the install refuses, so the pre-restart LSA would stay. Until the
+	// restart ends the copy is not to be modified (RFC 3623 Section 2), so it is not read.
+	// RFC 2328 Section 13.4: "In most cases, the router must then advance the LSA's LS
+	// sequence number one past the received LS sequence number, and originate a new instance
+	// of the LSA."
+	if store := d.dbForReadLocked(area, key); store != nil && !restarting {
+		if held := store.entries[key]; held != nil {
+			if rec.sequence == 0 || held.header.Sequence.NewerThan(rec.sequence) {
+				rec.sequence = held.header.Sequence
+			}
+		}
+	}
 	switch {
-	case !exists || rec.sequence == 0:
+	case rec.sequence == 0:
 		rec.sequence = types.InitialSequenceNumber
 	case rec.sequence.IsMax():
 		own[key] = ownRecord{sequence: rec.sequence, last: now}

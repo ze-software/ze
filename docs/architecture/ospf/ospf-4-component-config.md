@@ -33,15 +33,18 @@ lifecycle callbacks, transport enrollment and config validation.
   without an import cycle.
   <!-- source: internal/component/config/validators.go -- ospfRouterIDValidator, ospfAreaIDValidator -->
 - **One SDK transaction owns runtime and export undo.** `sdk.ConfigTx` retains
-  the parsed OSPF configuration and its compiled export chain together. After
+  the parsed OSPF configuration, its compiled export chain and its Segment
+  Routing blocks together. After
   an accepted apply, rollback restores the previous interfaces, instance set,
-  address families and export chain through the same installer. A failed
+  address families, export chain and Segment Routing configuration through the
+  same installer. Segment Routing is installed before the engines reconcile,
+  because their origination, Adj-SIDs and SPF runs read it. A failed
   install restores its own partial changes before returning. If that repair
   fails, `ErrRunningConfigLost` makes rollback retry the running configuration,
   with a plugin restart when it cannot recover. An explicit empty OSPF section
   removes its configuration. A delivery without that root installs nothing.
   Startup and verify use the same BFD, interface and Segment Routing checks.
-  <!-- source: internal/plugins/ospf/config_transaction.go -- ospfTransactionConfig, parseOSPFTransactionSections -->
+  <!-- source: internal/plugins/ospf/config_transaction.go -- ospfTransactionConfig, parseOSPFTransactionSections, installSegmentRouting -->
   <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
   <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx.Apply, ConfigTx.Rollback -->
   The [combined daemon rollback test](../../../test/reload/igp-runtime-rollback.ci)
@@ -207,6 +210,13 @@ lifecycle callbacks, transport enrollment and config validation.
   `originateDefaultExternal`, and both `applyNSSADefaults` closures, leaving
   `translateNSSA` untouched). Active drain state feeds every subsequent
   self-origination and external reconciliation during the wait.
+  A broadcast or NBMA link has a metric to raise only while it has a transit
+  description, which needs a Full adjacency (RFC 5340 Section 4.4.3.2,
+  `lsdb.TransitAdjacent`). A router alone on its link has no Router-LSA metric
+  to raise, only its prefix and external metrics. The OSPFv3 drain test
+  therefore runs a second Ze daemon as the Full neighbor and reads the transit
+  metric move from 10 to 65535.
+  <!-- test: test/ospfv3/ospfv3-drain-on-shutdown.ci -- transit link metric 10, then 65535, on a live daemon -->
   <!-- source: internal/plugins/ospf/drain.go -- drainOSPF, drainOSPFStop, activateStopDrain, drainExternalMetric -->
   <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
   <!-- source: internal/plugins/ospf/config.go -- validateConfigAF -->

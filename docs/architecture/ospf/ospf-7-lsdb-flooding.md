@@ -125,6 +125,16 @@ LSRefresh and MaxSequenceNumber restart (RFC 2328 Sections 12 to 14).
   `InitialSequenceNumber`.
 - Loss of the DR role flushes stale self Network-LSAs. Stopping origination is
   not enough.
+- A DR with no Full neighbor originates no Network-LSA and no transit link, in
+  both versions, and flushes the LSA when its last Full neighbor leaves (RFC 2328
+  Sections 12.4.1.2 and 12.4.2, RFC 5340 Sections 4.4.3.2 and 4.4.3.3). A router
+  that is not the DR adds the transit link only once it is Full with the DR. The
+  connected prefix does not depend on either: OSPFv2 always adds the subnet's
+  stub link, and OSPFv3 always lists it in the Intra-Area-Prefix-LSA that
+  references the Router-LSA.
+  <!-- source: internal/plugins/ospf/lsdb/origination.go -- TransitAdjacent, OriginateFromTopology, routerLinks -->
+  <!-- source: internal/plugins/ospf/origination_v6.go -- v6OriginatesNetworkLSA, v6TransitLink, v6InterfacePrefixes -->
+  <!-- test: internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA -->
 - An immediate origination attempt does not guarantee publication. RFC 2328
   Section 12.4 permits MinLSInterval to delay the next instance. The maintenance
   ticker remains the retry source after a coalesced notification is consumed.

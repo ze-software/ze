@@ -730,7 +730,14 @@ func TestV6VirtualEndpointHostAdvertisedOnTransitInterface(t *testing.T) {
 	}
 }
 
+// VALIDATES: an OSPFv3 virtual interface starts once both endpoint addresses are in the
+// transit area, survives a repeated result and a cost change, and stops when the peer's
+// address is withdrawn.
+// PREVENTS: a virtual link that rechecks its endpoint addresses only when the transit path
+// changes.
 func TestV6VirtualEndpointAddressLifecycle(t *testing.T) {
+	// eth0 holds 2001:db8:1::1/64.
+	installDrainAddressBackend(t)
 	e := newEngineWithCodecAF(nil, v6Codec{}, afIPv6Unicast)
 	e.spf.Stop()
 	t.Cleanup(e.shutdown)
@@ -739,8 +746,18 @@ func TestV6VirtualEndpointAddressLifecycle(t *testing.T) {
 	cfg.RouterID = self
 	cfg.VirtualLinks = []virtualLinkConfig{{TransitArea: area, RemoteRouterID: peer}}
 	e.cfg = cfg
+	e.running["eth0"] = interfaceConfig{
+		Name: "eth0", AreaID: area, Enabled: true, NetworkType: types.NetworkPointToPoint,
+		Cost: 10, HasCost: true,
+	}
+	e.restoreInterfaceIDs(map[string]uint32{"eth0": 1})
 	e.configureVirtualLinks(cfg)
-	installV6IntraPrefix(t, e.lsdb, area, self, "2001:db8:1::1/128")
+	// The router originates its own address LSA from eth0. One placed in the database
+	// with no interface behind it is flushed by the next origination (RFC 2328 Section 13.4).
+	e.originateSelfLSAs()
+	if address, ok := v6RouterGlobalAddr(e.lsdb, area, self); !ok || address != netip.MustParseAddr("2001:db8:1::1") {
+		t.Fatalf("own transit address = %s, present=%v, want 2001:db8:1::1", address, ok)
+	}
 	result := []ospfspf.VirtualNeighborResult{{
 		TransitArea: area, Neighbor: peer, Reachable: true, Cost: 10,
 		NextHops: []ospfspf.NextHop{{Addr: netip.MustParseAddr("fe80::2"), Interface: "eth0"}},

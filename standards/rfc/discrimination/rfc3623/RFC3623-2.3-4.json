@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC3623-2.3-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go::TestRFC3623ExitFlushesAReceivedNetworkLSANoLongerValid",
+    "unit-sha": "5a53bbfce1f1dbd4",
+    "claim-sha": "90ebf4831897f522",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::areaSelfKeys",
+    "producer-sha": "bd165c2fda5a7ab9",
+    "break": "body of areaSelfKeys replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC3623-2.3-4",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go::TestRFC3623ExitKeepsAReceivedNetworkLSAStillValid",
+    "unit-sha": "f0f7018498b3aa89",
+    "claim-sha": "da7526b499cde49b",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::nextOwnSequenceForce",
+    "producer-sha": "3e019d94d99215df",
+    "break": "body of nextOwnSequenceForce replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC3623-2.3-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go::TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA",
+    "unit-sha": "ce6f648b94395436",
+    "claim-sha": "642d9ed7a6a04264",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::areaSelfKeys",
+    "producer-sha": "bd165c2fda5a7ab9",
+    "break": "body of areaSelfKeys replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

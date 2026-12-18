@@ -35,6 +35,18 @@ the adjacency at Full for the grace period.
   timer is the always-armed backstop.
   <!-- source: internal/plugins/ospf/gr_restarter.go -- exitRestart -->
   <!-- source: internal/plugins/ospf/gr_helper.go -- helper -->
+- **The exit settles every area LSA the router received back from its
+  neighbors.** During the restart such a copy is stored as received, with no
+  record that this router originated it, and no origination or sweep touches it.
+  On exit the router originates one LS sequence number past the copy, so its own
+  instance replaces it. A Router, Network, summary or OSPFv3 area-scope LSA it
+  no longer wants is flushed at MaxAge: the Network-LSA of a segment where it
+  lost the Designated Router role, or has no Full neighbor, is one. The sweeps
+  therefore read the area database and not the own-sequence records (RFC 3623
+  section 2.3).
+  <!-- source: internal/plugins/ospf/lsdb/origination.go -- areaSelfKeys, nextOwnSequenceForce, FlushStaleSelfLSAs, FlushStaleSummaryLSAs -->
+  <!-- test: internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go TestRFC3623ExitFlushesAReceivedNetworkLSANoLongerValid -->
+  <!-- test: internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA -->
 - **On OSPFv2 shared media the helper finds X by address, not by Router ID.**
   On a broadcast, NBMA or point-to-multipoint segment the restarting neighbour
   is the one at the IP interface address the Grace-LSA body carries, whatever

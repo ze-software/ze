@@ -20,5 +20,16 @@
     "producer": "internal/plugins/ospf/lsdb/origination.go::OriginateFromTopology",
     "producer-sha": "6dbc026b81dc844e",
     "break": "body of OriginateFromTopology replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2328-9.1-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go::TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA",
+    "unit-sha": "dacf6b325a7bc74f",
+    "claim-sha": "51835d85307707c5",
+    "route": "revert",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::TransitAdjacent",
+    "producer-sha": "49e0a72a3eacbca4",
+    "break": "body of TransitAdjacent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

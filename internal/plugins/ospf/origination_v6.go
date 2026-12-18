@@ -150,11 +150,11 @@ func (e *engine) v6OriginateSelf(router types.RouterID, maxMetric, maxMetricStub
 			keep[ospflsdb.SelfLSARef{Area: area, Key: v6IntraAreaPrefixKey(router)}] = struct{}{}
 		}
 
-		// Broadcast segments where this router is the DR: originate the Network-LSA (RFC
-		// 5340 App A.4.4) naming the attached routers and the Network-referencing
-		// Intra-Area-Prefix-LSA (RFC 5340 App A.4.9) aggregating attached routers'
-		// Link-LSA prefixes. A segment where this router is not the DR contributes only
-		// the transit link in the Router-LSA above.
+		// Broadcast segments where this router is the DR with a Full neighbor: originate
+		// the Network-LSA (RFC 5340 App A.4.4) naming the attached routers and the
+		// Network-referencing Intra-Area-Prefix-LSA (RFC 5340 App A.4.9) aggregating
+		// attached routers' Link-LSA prefixes. Any other segment contributes only to the
+		// Router-LSA and the Router-referencing Intra-Area-Prefix-LSA above.
 		for idx := range ifaces {
 			iface := &ifaces[idx]
 			if !v6OriginatesNetworkLSA(*iface, router) {
@@ -353,25 +353,24 @@ func v6RouterLSABody(opts ospfv3types.Options, ifaces []ospflsdb.InterfaceInfo, 
 // v6TransitLink builds the Type 2 (transit) Router-LSA link for a broadcast segment with an
 // elected DR (RFC 5340 App A.4.3): InterfaceID is this router's, and NeighborRouterID /
 // NeighborInterfaceID identify the DR -- this router's own IDs when it is the DR, otherwise
-// the DR neighbor's (learned from its Hellos). With no DR elected (or the DR not yet a known
-// neighbor) there is no transit link, mirroring OSPFv2 routerLinks.
+// the DR neighbor's (learned from its Hellos). Without the adjacency TransitAdjacent names
+// there is no transit link, mirroring OSPFv2 routerLinks; the segment's prefixes stay
+// reachable through the Router-referencing Intra-Area-Prefix-LSA (v6InterfacePrefixes).
 func v6TransitLink(iface ospflsdb.InterfaceInfo, metric uint16) (ospfv3packet.RouterLink, bool) {
-	if iface.DR == (types.RouterID{}) {
+	// RFC 5340 Section 4.4.3.2: "If the router is fully adjacent to the link's
+	// Designated Router or if the router itself is the Designated Router and is fully
+	// adjacent to at least one other router, add a single Type 2 link description
+	// (transit network)."
+	if !ospflsdb.TransitAdjacent(&iface, iface.RouterID) {
 		return ospfv3packet.RouterLink{}, false
 	}
 	drIfaceID := iface.InterfaceID
 	if iface.DR != iface.RouterID {
-		drIfaceID = 0
-		found := false
 		for _, nbr := range iface.Neighbors {
 			if nbr.RouterID == iface.DR {
 				drIfaceID = nbr.InterfaceID
-				found = true
 				break
 			}
-		}
-		if !found {
-			return ospfv3packet.RouterLink{}, false
 		}
 	}
 	return ospfv3packet.RouterLink{
@@ -506,13 +505,24 @@ func v6AdvertiseInterface(iface ospflsdb.InterfaceInfo) bool {
 }
 
 // v6OriginatesNetworkLSA reports whether this router originates the OSPFv3 Network-LSA
-// for the segment: only the DR of a broadcast OR NBMA link does (RFC 5340 App A.4.4). A
-// point-to-multipoint interface has no DR and originates none.
+// for the segment: only the DR of a broadcast OR NBMA link does (RFC 5340 App A.4.4), and
+// only while it has a Full neighbor there. A point-to-multipoint interface has no DR and
+// originates none. The Network-referencing Intra-Area-Prefix-LSA names the Network-LSA, so
+// it follows the same answer.
 func v6OriginatesNetworkLSA(iface ospflsdb.InterfaceInfo, router types.RouterID) bool {
 	if iface.NetworkType != types.NetworkBroadcast && iface.NetworkType != types.NetworkNBMA {
 		return false
 	}
-	return iface.DR == router && v6AdvertiseInterface(iface)
+	if iface.DR != router {
+		return false
+	}
+	if !v6AdvertiseInterface(iface) {
+		return false
+	}
+	// RFC 5340 Section 4.4.3.3: "A network-LSA is originated for every broadcast or NBMA
+	// link with an elected Designated Router that is fully adjacent with at least one other
+	// router on the link."
+	return ospflsdb.TransitAdjacent(&iface, router)
 }
 
 func v6AreaHasAdvertisedLinks(ifaces []ospflsdb.InterfaceInfo) bool {

@@ -11,13 +11,21 @@
 #            flooding is proven by interop ospfv3-drain-on-shutdown-frr).
 # PREVENTS:  OSPF stop drain touching only OSPFv2 and leaving OSPFv3 Router-LSA
 #            link metrics at their configured cost during shutdown.
+#
+# Two Ze daemons share one broadcast segment, a veth pair in the test's own
+# namespace. RFC 5340 Section 4.4.3.2 gives a broadcast link its transit
+# description only when the router is Full with the Designated Router, or is the
+# Designated Router and is Full with another router. A router alone on the link
+# advertises no link, so it has no link metric to drain. The neighbor holds
+# priority 0, so the drained daemon is the Designated Router.
 
-# PLATFORM: needs-linux -- OSPFv3 raw IPv6 socket and dummy netns interface are Linux-only.
+# PLATFORM: needs-linux -- OSPFv3 raw IPv6 socket and the netns veth pair are Linux-only.
 option=needs-linux:caps=net-admin
-# Allow startup, DR election, the first linked Router-LSA, and its five-second
-# MinLSInterval before SIGTERM. The stop drain itself still lasts two seconds.
-option=timeout:value=30s
-option=netns-link:name=eth0:address=2001:db8:1::1/64
+# Allow two daemon starts, the four-second DR election wait, the adjacency, the
+# first linked Router-LSA, and its five-second MinLSInterval before SIGTERM. The
+# stop drain itself still lasts two seconds.
+option=timeout:value=60s
+option=netns-link:name=eth0:peer=eth1:address=2001:db8:1::1/64
 option=env:var=ze.log.plugin.server:value=info
 option=env:var=ze.log.ospf:value=info
 
@@ -44,7 +52,7 @@ ospf {
 					area 0.0.0.0
 					network-type broadcast
 					hello-interval 1
-					dead-interval 1
+					dead-interval 4
 					cost 10
 				}
 			}
@@ -53,7 +61,30 @@ ospf {
 }
 EOF_CONF
 
-cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-conf:ready=drain-fixture: ready
+stdin=neighbor-conf:terminator=EOF_NEIGHBOR
+ospf {
+	router-id 10.0.0.2
+	address-family {
+		ipv6 {
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth1 {
+					area 0.0.0.0
+					network-type broadcast
+					hello-interval 1
+					dead-interval 4
+					priority 0
+				}
+			}
+		}
+	}
+}
+EOF_NEIGHBOR
+
+cmd=background:seq=1:name=neighbor:exec=ze -:stdin=neighbor-conf:ready=Ze running
+cmd=background:seq=2:name=daemon:exec=ze -:stdin=ze-conf:ready=drain-fixture: ready
 expect=stderr:pattern=drain-fixture: before ospfv3-router-lsa links=1 metric=10 age=([5-9]|[1-9][0-9]+)s
 expect=stderr:contains=drain-fixture: drain received kind=stop
 expect=stderr:contains=drain-fixture: observed ospfv3-router-lsa links=1 metric=65535
@@ -63,4 +94,7 @@ expect=stderr:contains=ospf drain: stop drain finished
 reject=stderr:contains=drain-fixture: FAIL
 reject=stderr:contains=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
-cmd=stop:seq=2:name=daemon:signal=term
+cmd=stop:seq=3:name=daemon:signal=term
+# The neighbor is killed, not terminated: its own stop would write drain lines
+# inside the daemon's output span and could satisfy the expectations above.
+cmd=stop:seq=4:name=neighbor:signal=kill

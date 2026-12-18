@@ -585,8 +585,8 @@ func (e *engine) applyLDPSyncOverride(info *ospflsdb.InterfaceInfo, ic interface
 		// always set here.
 		info.LDPSyncMaxMetric = true
 	case types.NetworkBroadcast:
-		// No transit link exists until a DR is elected, so there is nothing to withhold
-		// yet (routerLinks only builds it when DR != 0). RFC 6138 §4 acts "just before
+		// No transit link exists until a DR is elected and adjacent (TransitAdjacent), so
+		// there is nothing to withhold before the election. RFC 6138 §4 acts "just before
 		// the adjacency is reflected in the LSA".
 		if info.DR == (types.RouterID{}) {
 			return
