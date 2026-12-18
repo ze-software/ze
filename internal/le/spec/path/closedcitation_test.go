@@ -43,7 +43,7 @@ func TestClosedCommitRefusesAnyOtherSpelling(t *testing.T) {
 		"no space before the (":     "`spec-x`(closed in 2d509d3946)",
 		"text after the form":       "`spec-x` (closed in 2d509d3946) and more",
 		"the commit in backticks":   "`spec-x` (closed in `2d509d3946`)",
-		"a path in place of stem":   "`plan/release/fixes/spec-x.md` (closed in 2d509d3946)",
+		"a path in place of stem":   "`plan/release/fixes/spec-x.md` (closed in 2d509d3946)", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"empty":                     "",
 		"the form with no commit":   "`spec-x` (closed in )",
 		"a full stop after the )":   "`spec-x` (closed in 2d509d3946).",

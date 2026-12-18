@@ -130,7 +130,7 @@ func TestCarryAllowsOnlyHisOwnDecisions(t *testing.T) {
 		{"a criterion changed", widgetPageText, strings.Replace(carryBaseText, "the surface renders it |", "the surface renders it twice |", 1),
 			judgedThisText, "approve", 2, []string{"## Acceptance Criteria changed since the approval"}},
 		{"the declared subsystems changed", widgetPageText, strings.Replace(carryBaseText, "## Design documents",
-			"## Subsystems changed\n- `internal/component/widget` - render in the surface\n\n## Design documents", 1),
+			"## Subsystems changed\n- `internal/component/widget` - render in the surface\n\n## Design documents", 1), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 			judgedThisText, "approve", 2, []string{"## Subsystems changed was added or removed since the approval"}},
 		{"the presentation changed", widgetPageText, strings.Replace(carryBaseText, "The surface renders the widget.", "The surface renders two widgets.", 1),
 			judgedThisText, "approve", 2, []string{"## Design presentation changed since the approval"}},

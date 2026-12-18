@@ -28,7 +28,7 @@ func cleanHierarchyFiles() map[string]string {
 		"docs/overview.md":     "# Overview\n",
 		"docs/guide/README.md": "# Guide\n\n- [Intro](intro.md)\n",
 		"docs/guide/intro.md":  "# Intro\n",
-		"ai/INDEX.md":          "# Index\n\n- `docs/overview.md`\n- `docs/guide/intro.md#getting-started`\n- `ai/doors/<subsystem>.md`\n",
+		"ai/INDEX.md":          "# Index\n\n- `docs/overview.md`\n- `docs/guide/intro.md#getting-started`\n- `ai/doors/<subsystem>.md`\n", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	}
 }
 
@@ -133,7 +133,7 @@ func TestCheckHierarchyReportsBrokenDoorBaseTarget(t *testing.T) {
 
 func TestCheckHierarchyReportsUnprefixedAndMissingIndexPaths(t *testing.T) {
 	files := cleanHierarchyFiles()
-	files["ai/INDEX.md"] = "# Index\n\n- `docs/overview.md`\n- `wire/attributes.md`\n- `core-design.md`\n- `docs/missing.md`\n"
+	files["ai/INDEX.md"] = "# Index\n\n- `docs/overview.md`\n- `wire/attributes.md`\n- `core-design.md`\n- `docs/missing.md`\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	root := tree(t, files)
 
 	report, err := CheckHierarchy(root)
@@ -174,7 +174,7 @@ func TestCheckHierarchySkipsGitignoredDocsSubtreesAndFileOnlyRules(t *testing.T)
 	}
 
 	// A directory-only gitignore rule (`orphan.md/`) must NOT ignore a regular
-	// markdown file named `docs/guide/orphan.md`.
+	// markdown file named `docs/guide/orphan.md`. <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	orphanPath := filepath.Join(root, "docs", "guide", "orphan.md")
 	if err := os.WriteFile(orphanPath, []byte("# Orphan\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestCheckHierarchyStrictFenceTracking(t *testing.T) {
 	files["ai/INDEX.md"] = "# Index\n\n" +
 		"```markdown\n" +
 		"~~~\n" +
-		"- `docs/inside-fence-must-be-skipped.md`\n" +
+		"- `docs/inside-fence-must-be-skipped.md`\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"```\n\n" +
 		"```single-line-span``` followed by `docs/after-single-line-missing.md`\n"
 	root := tree(t, files)
@@ -231,7 +231,7 @@ func TestCheckHierarchyIndexPathsSkipsExternalURLsAndHandlesENOTDIR(t *testing.T
 		"- `https://example.com/repo/README.md`\n" +
 		"- `http://example.com/doc.md`\n" +
 		"- `mailto:ops@example.com/notes.md`\n" +
-		"- `docs/overview.md/sub.md`\n"
+		"- `docs/overview.md/sub.md`\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	root := tree(t, files)
 
 	payload, code := Hierarchy(root)
@@ -320,8 +320,8 @@ func TestCheckHierarchyCoversNonDocsIndexTrees(t *testing.T) {
 
 // VALIDATES: resolveDocLink prefers a readmeDir-relative target over a
 // repo-root-relative `docs/...` fallback when a nested `docs/` directory exists.
-// PREVENTS: a link inside `docs/guide/README.md` to `docs/local.md` silently
-// resolving to `docs/local.md` instead of `docs/guide/docs/local.md`.
+// PREVENTS: a link inside `docs/guide/README.md` to `docs/local.md` silently <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
+// resolving to `docs/local.md` instead of `docs/guide/docs/local.md`. <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 func TestCheckHierarchyPrefersReadmeDirRelativeOverDocsRootFallback(t *testing.T) {
 	files := cleanHierarchyFiles()
 	files["docs/local.md"] = "# Root Local\n"
@@ -348,7 +348,7 @@ func TestCheckHierarchyFileFindingsCarryLineAttribution(t *testing.T) {
 	files["ai/doors/system.md"] = "# System\n\n<!-- door-base: internal internal/absent -->\n"
 	files["docs/guide/orphan.md"] = "# Orphan\n"
 	files["docs/guide/README.md"] += "- [Broken](missing.md)\n"
-	files["ai/INDEX.md"] += "- `docs/missing.md`\n"
+	files["ai/INDEX.md"] += "- `docs/missing.md`\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	root := tree(t, files)
 
 	report, err := CheckHierarchy(root)
@@ -432,7 +432,7 @@ func TestHierarchyChecksSubsystemReadme(t *testing.T) {
 			"- `docs/architecture/core-design.md`\n\n" +
 			"## What to read before editing\n\n" +
 			"| Document | Why |\n|----------|-----|\n" +
-			"| `docs/architecture/missing.md` | Broken link |\n"
+			"| `docs/architecture/missing.md` | Broken link |\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		root := tree(t, files)
 
 		report, err := CheckHierarchy(root)
@@ -457,7 +457,7 @@ func TestHierarchyChecksSubsystemReadme(t *testing.T) {
 		files["internal/component/firewall/README.md"] = "# Firewall (internal/component/firewall)\n\n" +
 			"Owns firewall lowering and verification.\n\n" +
 			"## Primary design document (read first)\n\n" +
-			"- `docs/architecture/firewall.md`\n\n" +
+			"- `docs/architecture/firewall.md`\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 			"## What to read before editing\n\n" +
 			"| Document | Why |\n|----------|-----|\n" +
 			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
@@ -515,7 +515,7 @@ func TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor(t *testing.T) 
 			"internal/le/tool.go":                 "package le\n",
 			"internal/le/README.md":               makeReadme("le", "internal/le", "docs/architecture/le-tooling.md", "- `.` -- le tooling"),
 			"deploy/docker/Dockerfile":            "FROM scratch\n",
-			"deploy/README.md":                    makeReadme("Deploy", "deploy", "docs/architecture/deploy.md", "- `docker/` -- container images"),
+			"deploy/README.md":                    makeReadme("Deploy", "deploy", "docs/architecture/deploy.md", "- `docker/` -- container images"), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 			"test/functional/smoke.ci":            "# smoke\n",
 			"test/README.md":                      makeReadme("Test", "test", "docs/architecture/testing.md", "- `functional/` -- functional tests"),
 			"examples/plugin/go/main.go":          "package main\n",

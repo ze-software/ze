@@ -393,7 +393,7 @@ func TestCheckRefusesSupportedWithImmediateSpec(t *testing.T) {
 // not.
 // PREVENTS: S5 going silent for every spec written from the current template,
 // and a parent declaration (`internal`) never counting against
-// `internal/widget`, since the old match looked for the component's path
+// `internal/<widget>`, since the old match looked for the component's path
 // inside the section's text.
 //
 // MUTATION: (check.go, "if pathWithin(dir, trimmed) {", "if false {") turns the

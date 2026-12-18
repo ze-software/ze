@@ -56,16 +56,16 @@ alternatives and the producer functions that decide it.
 - [ ] `ai/doors/system.md` - a plugin can run in another process; the text command dispatcher is the slow path an external caller uses
   → Constraint: the fix behaves the same for an internal plugin (DirectBridge) and a forked one (RPC)
   → Decision: the check lives in `Dispatch`, which both transports reach through `dispatchCommandResponse`, so no transport gets its own copy
-- [ ] `ai/doors/plugin-infra.md` - the dispatcher and `dispatch-command` belong to `plugin/server`
+- [ ] `ai/doors/plugin-infra.md` - the dispatcher and `dispatch-command` belong to `plugin/server` <!-- doc-links: ignore (a door page the incident spec of this fixture cited; it was retired since) -->
   → Constraint: one engine-op entry per RPC; the fix adds no second dispatch path
   → Decision: `opDispatchCommand` and its typed bridge slot are unchanged; only what `Dispatch` accepts changes
-- [ ] `ai/doors/commands-cli.md` - pipe operators, pipe aliases, `ApplyPipes`
+- [ ] `ai/doors/commands-cli.md` - pipe operators, pipe aliases, `ApplyPipes` <!-- doc-links: ignore (a door page the incident spec of this fixture cited; it was retired since) -->
   → Constraint: a handler answers data, never text; output shaping goes through the pipe layer at the surface that renders
   → Decision: the dispatcher does not render. Applying the chain inside `Dispatch` would put rendered text where every caller reads data
-- [ ] `ai/doors/api-surfaces.md` - REST, gRPC, MCP are thin adapters over `serverDispatcher`
+- [ ] `ai/doors/api-surfaces.md` - REST, gRPC, MCP are thin adapters over `serverDispatcher` <!-- doc-links: ignore (a door page the incident spec of this fixture cited; it was retired since) -->
   → Constraint: never add a command or a check in an adapter
   → Decision: the adapters stay unchanged; the check in `Dispatch` reaches them
-- [ ] `ai/doors/le-tooling.md`, `ai/doors/hub-engine.md`, `ai/doors/system-plugins.md`, `ai/doors/bgp-engine.md` - the fixture and `.ci`, `serverDispatcher`, the ExaBGP bridge, the route push
+- [ ] `ai/doors/le-tooling.md`, `ai/doors/hub-engine.md`, `ai/doors/system-plugins.md`, `ai/doors/bgp-engine.md` - the fixture and `.ci`, `serverDispatcher`, the ExaBGP bridge, the route push <!-- doc-links: ignore (a door page the incident spec of this fixture cited; it was retired since) -->
   → Constraint: a compiled fixture returns an error when an assertion fails; the bridge's translated `send bgp ... update text` lines are a contract, and the route text grammar has no pipe
   → Decision: no change to the hub, the bridge or the route grammar
 - [ ] `docs/architecture/api/commands.md` - "Pipe aliases: a name for an operator chain", "The pipe layer selects and re-sequences. It cannot compute", "Where an alias resolves, and where it does not"

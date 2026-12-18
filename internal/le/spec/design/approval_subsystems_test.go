@@ -23,7 +23,7 @@ import (
 // unticked.
 var declaredChecklistText = strings.Replace(carryBaseText,
 	"## Files to Modify\n- `"+widgetCode+"` - render in the surface\n",
-	"## Subsystems changed\n- `internal/component/widget` - render in the surface\n\n"+
+	"## Subsystems changed\n- `internal/component/widget` - render in the surface\n\n"+ // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"### Integration Checklist\n\n- [ ] the surface renders it\n\n"+
 		"### Documentation Update Checklist\n\n- [ ] the widget page\n", 1)
 
@@ -50,7 +50,7 @@ func TestDesignDigestCoversOnlyTheDeclaredDirectories(t *testing.T) {
 		{"a reworded description", strings.Replace(declaredChecklistText,
 			"- render in the surface\n\n### Integration", "- the surface renders the widget\n\n### Integration", 1)},
 		{"the directory spelt with a trailing slash", strings.Replace(declaredChecklistText,
-			"`internal/component/widget`", "`internal/component/widget/`", 1)},
+			"`internal/component/widget`", "`internal/component/widget/`", 1)}, // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	}
 	for _, edit := range same {
 		if edit.text == declaredChecklistText {
@@ -62,9 +62,9 @@ func TestDesignDigestCoversOnlyTheDeclaredDirectories(t *testing.T) {
 	}
 	stale := []struct{ name, text string }{
 		{"a moved directory", strings.Replace(declaredChecklistText,
-			"`internal/component/widget`", "`internal/component/gadget`", 1)},
+			"`internal/component/widget`", "`internal/component/gadget`", 1)}, // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		{"an added directory", strings.Replace(declaredChecklistText,
-			"- render in the surface\n\n### Integration", "- render in the surface\n- `internal/component/gadget` - the gadget\n\n### Integration", 1)},
+			"- render in the surface\n\n### Integration", "- render in the surface\n- `internal/component/gadget` - the gadget\n\n### Integration", 1)}, // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		{"the section removed", strings.Replace(declaredChecklistText, "## Subsystems changed\n", "## Notes\n", 1)},
 	}
 	for _, edit := range stale {
@@ -87,7 +87,7 @@ func TestDesignDigestReadsASuffixedSubsystemsHeading(t *testing.T) {
 	if suffixed == declaredChecklistText {
 		t.Fatal("the fixture holds no Subsystems changed heading")
 	}
-	moved := strings.Replace(suffixed, "`internal/component/widget`", "`internal/component/gadget`", 1)
+	moved := strings.Replace(suffixed, "`internal/component/widget`", "`internal/component/gadget`", 1) // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if specdesign.DesignDigest(moved) == specdesign.DesignDigest(suffixed) {
 		t.Error("moving the directory under a suffixed heading left the digest unchanged")
 	}
@@ -127,7 +127,7 @@ func TestDesignDocumentsLegacyNonSourcePathOwesItsDoor(t *testing.T) {
 	writeTree(t, root, map[string]string{
 		leDoor: "# Door: development tooling\n\n<!-- door-base: internal/le -->\n",
 		widgetSpec: strings.Replace(widgetSpecText, "- `"+widgetCode+"` - render in the surface\n",
-			"- `internal/le/hookruntime/` - the hooks\n- `internal/le/run.sh` - the script\n", 1),
+			"- `internal/le/hookruntime/` - the hooks\n- `internal/le/run.sh` - the script\n", 1), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	})
 	rows := documentsOf(t, widgetSpec)
 	var pages []struct {

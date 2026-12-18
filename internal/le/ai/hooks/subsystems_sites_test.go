@@ -9,7 +9,7 @@ import (
 
 // legacyProbeFiles is the change section probeCompleteSpec carries, which the
 // Subsystems changed sites replace.
-const legacyProbeFiles = "## Files to Modify\n\n- `internal/probe/probe.go`\n\n"
+const legacyProbeFiles = "## Files to Modify\n\n- `internal/probe/probe.go`\n\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 
 // TestSubsystemsValidateSpecSitesMatchTheHook runs each Subsystems changed
 // site of the validate-spec category through the hook, over probeCompleteSpec
@@ -30,7 +30,7 @@ func TestSubsystemsValidateSpecSitesMatchTheHook(t *testing.T) {
 	}
 	bodies := map[string]string{
 		"validate-spec-subsystems-only-accepted": strings.Replace(probeCompleteSpec, legacyProbeFiles,
-			"## Subsystems changed\n\n- `internal/probe` -- the probe body changes\n\n", 1),
+			"## Subsystems changed\n\n- `internal/probe` -- the probe body changes\n\n", 1), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"validate-spec-no-change-section-blocks": strings.Replace(probeCompleteSpec, legacyProbeFiles, "", 1),
 	}
 	probe := categoryProbes[categoryValidateSpec]

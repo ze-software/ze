@@ -36,7 +36,7 @@ const alphaText = "# Spec: alpha\n" +
 	"\n" +
 	"## Task\n" +
 	"\n" +
-	"This is `plan/release/fixes/spec-alpha.md`, also [self](./spec-alpha.md).\n" +
+	"This is `plan/release/fixes/spec-alpha.md`, also [self](./spec-alpha.md).\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	"It needs [beta](../features/spec-beta.md) and [gone](./spec-gone.md).\n" +
 	"| Priority | not the metadata row |\n"
 
@@ -53,7 +53,7 @@ const movedText = "# Spec: alpha\n" +
 	"\n" +
 	"## Task\n" +
 	"\n" +
-	"This is `plan/post-release/features/spec-alpha.md`, also [self](./spec-alpha.md).\n" +
+	"This is `plan/post-release/features/spec-alpha.md`, also [self](./spec-alpha.md).\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	"It needs [beta](../../release/features/spec-beta.md) and [gone](./spec-gone.md).\n" +
 	"| Priority | not the metadata row |\n"
 

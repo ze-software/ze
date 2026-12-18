@@ -537,7 +537,7 @@ const (
 // touches answers the section in which the spec declares a change to
 // component, or "". A declared directory matches in either prefix direction,
 // at a path boundary: a spec declaring `internal/component` changes code under
-// `internal/component/mcp`, and one declaring `internal/component/mcp/server`
+// `internal/component/mcp`, and one declaring `internal/component/mcp/yang`
 // changes the `internal/component/mcp` component. The older file section is
 // matched as it always was, by the component path appearing in it.
 func (spec fixSpec) touches(component string) string {

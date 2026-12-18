@@ -94,7 +94,7 @@ func findDerivedPage(pages []derivedPageRow, doc string) (derivedPageRow, bool) 
 
 // TestSpecDesignDerivesSubsystemPrimaryDoc validates AC-13 of
 // spec-docs-read-before-authoring. Method: run `documents` and `DerivedPages`
-// over a spec declaring `internal/component/widget` (and a nested subpackage)
+// over a spec declaring `internal/component/widget` (and a nested subpackage) <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 // beside an unrelated subsystem, checking both decision-less and
 // decision-bearing primary design docs as well as catch-all core-design.md
 // rejection.

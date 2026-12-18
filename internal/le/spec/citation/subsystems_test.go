@@ -25,9 +25,9 @@ const subsystemsSpec = "# Spec: x\n\n## Subsystems changed\n\nThe change lies in
 	"- the reader in `internal/le/spec/citation`, beside the bullets\n" +
 	"- `internal/le/spec/design` - named again\n" +
 	"- no path at all\n" +
-	"`internal/not/a/bullet`\n\n" +
+	"`internal/not/a/bullet`\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	"### Integration Checklist\n\n- [ ] `docs/contributing/spec-workflow.md` updated\n\n" +
-	"## Files to Modify\n\n- `internal/old/file.go` - a file section of an older spec\n"
+	"## Files to Modify\n\n- `internal/old/file.go` - a file section of an older spec\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 
 // TestSpecSubsystemDirsReadsTheFirstSpanOfEachBullet pins the shared
 // contract. Method: subsystemsSpec answers its two directories in order,
@@ -38,7 +38,7 @@ func TestSpecSubsystemDirsReadsTheFirstSpanOfEachBullet(t *testing.T) {
 	if got := SpecSubsystemDirs(subsystemsSpec); !slices.Equal(got, want) {
 		t.Errorf("SpecSubsystemDirs = %q, want %q", got, want)
 	}
-	if got := SpecSubsystemDirs("## Files to Modify\n\n- `internal/old/file.go` - x\n"); len(got) != 0 {
+	if got := SpecSubsystemDirs("## Files to Modify\n\n- `internal/old/file.go` - x\n"); len(got) != 0 { // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		t.Errorf("a spec with no %s section declared %q", SubsystemsHeading, got)
 	}
 }
@@ -77,7 +77,7 @@ func TestSpecSubsystemSourcesListsTrackedSourceFiles(t *testing.T) {
 		"internal/widget/new.go":       "package widget\n",
 		"internal/widgets/other.go":    "package widgets\n",
 	}, "internal/widget/widget.go", "internal/widget/deep/deep.go", "internal/widget/README.md", "internal/widgets/other.go")
-	spec := "## Subsystems changed\n\n- `internal/widget` - render\n- `internal/gadget` - created\n"
+	spec := "## Subsystems changed\n\n- `internal/widget` - render\n- `internal/gadget` - created\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	got, err := SpecSubsystemSources(root, spec)
 	if err != nil {
 		t.Fatalf("SpecSubsystemSources: %v", err)
@@ -100,8 +100,8 @@ func TestSpecSubsystemSourcesListsTrackedSourceFiles(t *testing.T) {
 // once, and the tracked files under it are found for the spellings a reader
 // compares as strings; before the fix a leading ./ matched no path git lists.
 func TestSpecSubsystemDirsCanonicalisesEachSpelling(t *testing.T) {
-	spec := "## Subsystems changed\n\n- `./internal/widget` - a\n- `internal/widget/` - b\n- `./internal/widget/` - c\n" +
-		"- `internal/gadget/../widget` - d\n- `internal/widget` - e\n"
+	spec := "## Subsystems changed\n\n- `./internal/widget` - a\n- `internal/widget/` - b\n- `./internal/widget/` - c\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
+		"- `internal/gadget/../widget` - d\n- `internal/widget` - e\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if got := SpecSubsystemDirs(spec); !slices.Equal(got, []string{"internal/widget"}) {
 		t.Errorf("SpecSubsystemDirs = %q, want the one directory internal/widget", got)
 	}
@@ -143,7 +143,7 @@ func TestSpecSubsystemSourcesRefusesWhatNamesNoDirectory(t *testing.T) {
 			}
 		})
 	}
-	got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `internal/gadget` - created\n")
+	got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `internal/gadget` - created\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if err != nil {
 		t.Fatalf("a new package under an existing directory was refused: %v", err)
 	}
@@ -163,9 +163,9 @@ func TestSpecSubsystemSourcesRefusesWhatNamesNoDirectory(t *testing.T) {
 // the item does not open with a back quote, and the second directory went
 // unrefused and underived.
 func TestSpecSubsystemBulletsCountsThePathList(t *testing.T) {
-	spec := "## Subsystems changed\n\n- `internal/a`, `internal/b` - both\n- `internal/c` - as `internal/d` does\n" +
+	spec := "## Subsystems changed\n\n- `internal/a`, `internal/b` - both\n- `internal/c` - as `internal/d` does\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"- `internal/component/bgp/reactor`, where `Peer` lives\n" +
-		"- The reactor and wire: `internal/component/bgp/reactor`, `internal/component/bgp/wire`\n"
+		"- The reactor and wire: `internal/component/bgp/reactor`, `internal/component/bgp/wire`\n" // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	want := []SubsystemBullet{
 		{Span: "internal/a", Directory: "internal/a", Paths: []string{"internal/a", "internal/b"}},
 		{Span: "internal/c", Directory: "internal/c", Paths: []string{"internal/c"}},
@@ -187,10 +187,10 @@ func TestSpecSubsystemBulletsCountsThePathList(t *testing.T) {
 func TestSpecSubsystemSourcesRefusesAnUnreadableIndex(t *testing.T) {
 	root := citationTree(t, map[string]string{"internal/widget/widget.go": "package widget\n"})
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
-	if got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `internal/widget` - render\n"); err == nil {
+	if got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `internal/widget` - render\n"); err == nil { // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		t.Errorf("a checkout with no git index answered %#v and no error", got)
 	}
-	got, err := SpecSubsystemSources(root, "## Files to Modify\n\n- `internal/widget/widget.go` - render\n")
+	got, err := SpecSubsystemSources(root, "## Files to Modify\n\n- `internal/widget/widget.go` - render\n") // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if err != nil {
 		t.Fatalf("a spec with only file sections ran git: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestAnchorAuditAdvisesOnTheFilesOfADeclaredDirectory(t *testing.T) {
 		"docs/x.md":       "# X\n",
 		"docs/y.md":       "<!-- source: internal/x/x.go -- X -->\n",
 		"internal/x/x.go": "// Design: docs/x.md -- x\npackage x\n",
-		spec:              "## Subsystems changed\n\n- `internal/x` - x\n",
+		spec:              "## Subsystems changed\n\n- `internal/x` - x\n", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	}, "internal/x/x.go")
 	report, err := AuditAnchors(root, spec)
 	if err != nil {

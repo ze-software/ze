@@ -218,12 +218,12 @@ func TestDocIndexCheckRunsCoverageBaseline(t *testing.T) {
 		"internal/plugins/demo/README.md": "# Demo (internal/plugins/demo)\n\n" +
 			"Owns demo behavior.\n\n" +
 			"## Primary design document (read first)\n\n" +
-			"- `docs/architecture/demo/overview.md`\n\n" +
+			"- `docs/architecture/demo/overview.md`\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 			"## What to read before editing\n\n" +
 			"| Document | Why |\n|----------|-----|\n" +
 			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
 			"## Packages here\n\n" +
-			"- `internal/plugins/demo` -- demo plugin\n",
+			"- `internal/plugins/demo` -- demo plugin\n", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"internal/plugins/demo/demo.go": "// Design: docs/architecture/demo/overview.md -- demo\npackage demo\n",
 	})
 	payload, code = docCoverageStage(coveredNoBaseline)
@@ -237,12 +237,12 @@ func TestDocIndexCheckRunsCoverageBaseline(t *testing.T) {
 		"internal/plugins/demo/README.md": "# Demo (internal/plugins/demo)\n\n" +
 			"Owns demo behavior.\n\n" +
 			"## Primary design document (read first)\n\n" +
-			"- `docs/architecture/demo/overview.md`\n\n" +
+			"- `docs/architecture/demo/overview.md`\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 			"## What to read before editing\n\n" +
 			"| Document | Why |\n|----------|-----|\n" +
 			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
 			"## Packages here\n\n" +
-			"- `internal/plugins/demo` -- demo plugin\n",
+			"- `internal/plugins/demo` -- demo plugin\n", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"internal/plugins/demo/demo.go": "// Design: docs/architecture/demo/overview.md -- demo\npackage demo\n",
 		"ai/doc-coverage-baseline.txt":  "# empty baseline\n",
 	})

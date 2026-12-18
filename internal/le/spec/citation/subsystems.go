@@ -127,7 +127,7 @@ func SpecSubsystemDirs(text string) []string {
 
 // declaredSpan answers the first back-quoted span of a Subsystems changed
 // bullet that holds more than slashes, its blanks trimmed, and the rest of the
-// line after it. The span may follow prose (- The reactor: `internal/x`). A
+// line after it. The span may follow prose (- The reactor: `internal/<x>`). A
 // line that is no list item, or holds no such span, declares nothing. The
 // loop consumes the line, so it ends.
 func declaredSpan(line string) (span, after string, declared bool) {
@@ -197,8 +197,8 @@ func declaredPaths(after string) []string {
 }
 
 // canonicalDirectory answers span as git ls-files prints a path: cleaned
-// (path.Clean), so `./internal/x`, `internal/x/` and `internal/y/../x` all
-// read `internal/x`. A spelling no cleaning makes a checkout path (absolute,
+// (path.Clean), so `./internal/<x>`, `internal/<x>/` and `internal/<y>/../<x>` all
+// read `internal/<x>`. A spelling no cleaning makes a checkout path (absolute,
 // climbing out, the root itself, holding a blank) is kept as cleaned, for
 // SubsystemSpellingProblem to name.
 func canonicalDirectory(span string) string {

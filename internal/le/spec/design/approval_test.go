@@ -89,11 +89,11 @@ func fixtureSection(t *testing.T, from, to string) string {
 // it was.
 func TestDesignDigestCoversSubsystemsChanged(t *testing.T) {
 	declared := strings.Replace(completeSpecText, "## Files to Modify\n- `"+widgetCode+"` - render in the surface\n",
-		"## Subsystems changed\n- `internal/component/widget` - render in the surface\n", 1)
+		"## Subsystems changed\n- `internal/component/widget` - render in the surface\n", 1) // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if declared == completeSpecText {
 		t.Fatal("the fixture holds no Files to Modify section to declare as subsystems")
 	}
-	moved := strings.Replace(declared, "`internal/component/widget`", "`internal/component/gadget`", 1)
+	moved := strings.Replace(declared, "`internal/component/widget`", "`internal/component/gadget`", 1) // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if specdesign.DesignDigest(moved) == specdesign.DesignDigest(declared) {
 		t.Error("moving a declared directory left the digest unchanged, so the approval would not go stale")
 	}

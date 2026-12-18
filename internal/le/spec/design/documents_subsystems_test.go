@@ -82,7 +82,7 @@ func TestDesignDocumentsDeclaredDirectoryOwesWhatItsFilesOwe(t *testing.T) {
 		// as written.
 		widgetSpec: strings.Replace(widgetSpecText, codeBullet, "- `"+renderCode+"` - render\n"+codeBullet, 1),
 		dirsSpec: strings.Replace(widgetSpecText, "## Files to Modify\n"+codeBullet,
-			"## Subsystems changed\n- `internal/component/widget/` - render in the surface\n", 1),
+			"## Subsystems changed\n- `internal/component/widget/` - render in the surface\n", 1), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	})
 	if err := designtest.Git(root, "add", "--", renderCode); err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestDesignDocumentsAbsentDirectoryOwesItsDoorOnly(t *testing.T) {
 	writeTree(t, root, map[string]string{
 		componentDoor: "# Component door\n\n<!-- door-base: internal/component -->\n",
 		dirsSpec: strings.Replace(widgetSpecText, "## Files to Modify\n- `"+widgetCode+"` - render in the surface\n",
-			"## Subsystems changed\n- `internal/component/gadget` - the new gadget\n", 1),
+			"## Subsystems changed\n- `internal/component/gadget` - the new gadget\n", 1), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	})
 	rows := documentsOf(t, dirsSpec)
 	var pages []struct {
@@ -143,7 +143,7 @@ func TestDesignDocumentsAbsentDirectoryOwesItsDoorOnly(t *testing.T) {
 func TestDesignDocumentsDeclaredDocsDirectoryModifiesItsPages(t *testing.T) {
 	root := trackedWidgetRoot(t, widgetCode, widgetPage)
 	declared := strings.Replace(completeSpecText, "## Files to Modify\n- `"+widgetCode+"` - render in the surface\n",
-		"## Subsystems changed\n- `internal/component/widget` - render in the surface\n- `docs/architecture` - the widget page\n", 1)
+		"## Subsystems changed\n- `internal/component/widget` - render in the surface\n- `docs/architecture` - the widget page\n", 1) // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 	if declared == completeSpecText {
 		t.Fatal("the complete spec holds no Files to Modify section to declare as subsystems")
 	}

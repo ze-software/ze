@@ -756,7 +756,7 @@ func TestSubsystemReadmeValidatesPackagesHereSubpackages(t *testing.T) {
 		return "# Firewall (internal/component/firewall)\n\n" +
 			"Owns firewall lowering.\n\n" +
 			"## Primary design document (read first)\n\n" +
-			"- `docs/architecture/firewall/overview.md`\n\n" +
+			"- `docs/architecture/firewall/overview.md`\n\n" + // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 			"## What to read before editing\n\n" +
 			"| Document | Why |\n|----------|-----|\n" +
 			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
@@ -826,7 +826,7 @@ func TestSubsystemReadmeValidatesPackagesHereSubpackages(t *testing.T) {
 	bgpRoot := tree(t, map[string]string{
 		"ai/doors/system.md":                        "# System\n",
 		"docs/architecture/bgp/overview.md":         "# BGP\n",
-		"internal/component/bgp/README.md":          "# BGP (internal/component/bgp)\n\nOwns BGP.\n\n## Primary design document (read first)\n\n- `docs/architecture/bgp/overview.md`\n\n## What to read before editing\n\n| Document | Why |\n|----------|-----|\n| `ai/doors/system.md` | Boundaries |\n\n## Packages here\n\n- `fsm` -- finite state machine\n",
+		"internal/component/bgp/README.md":          "# BGP (internal/component/bgp)\n\nOwns BGP.\n\n## Primary design document (read first)\n\n- `docs/architecture/bgp/overview.md`\n\n## What to read before editing\n\n| Document | Why |\n|----------|-----|\n| `ai/doors/system.md` | Boundaries |\n\n## Packages here\n\n- `fsm` -- finite state machine\n", // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"internal/component/bgp/fsm/fsm.go":         "package fsm\n",
 		"internal/component/bgp/plugins/rib/rib.go": "package rib\n",
 	})
@@ -888,7 +888,7 @@ func TestRequiredSubsystemDirsIncludesNonSubsystemTrees(t *testing.T) {
 		"pkg/customlib/lib.go":                      "package customlib\n",
 		"pkg/vendor/skip.go":                        "package skip\n",
 		"deploy/docker/Dockerfile":                  "FROM scratch\n",
-		"deploy/README.md":                          makeReadme("Deploy", "deploy", "docs/architecture/deploy.md", "- `docker/` -- container definitions"),
+		"deploy/README.md":                          makeReadme("Deploy", "deploy", "docs/architecture/deploy.md", "- `docker/` -- container definitions"), // <!-- doc-links: ignore (synthetic path of this test fixture, which exists only in its temporary checkout) -->
 		"test/functional/smoke.ci":                  "# smoke\n",
 		"examples/plugin/go/main.go":                "package main\n",
 		"examples/plugin/README.md":                 makeReadme("Plugin Example", "examples/plugin", "docs/architecture/example-plugin.md", "- `go` -- example Go plugin"),
