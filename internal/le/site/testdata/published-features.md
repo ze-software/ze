@@ -1,6 +1,20 @@
 # Every feature Ze ships.
 
-52 shipped or experimental feature cards. Each card's category shows where the feature fits: operate, routing, services, automate, observe, secure, or platform. Everything shipped runs in both daemon and appliance modes unless a card says otherwise.
+52 implemented feature cards, grouped by scope and maturity. Each card's category shows where the feature fits: operate, routing, services, automate, observe, secure, or setup. Everything shipped runs in both daemon and appliance modes unless a card says otherwise.
+
+## Built for demanding operators.
+
+Ze starts with a configuration and protocol engine. The shipped network operating system adds BGP, interface management, FIB programming, plugins, operator tools, a minimal appliance runtime, and diagnostics as one product.
+
+### IRR Route Filtering
+
+*secure / Complete · Stub-backed* -- `IRR` `as-set`
+
+- **Prefix-lists** from IRR data, live in the engine
+- Sourced from **PeeringDB** and **RADB**
+- Opt-in per peer, group or **global filter chain**
+
+[Learn more](https://ze-software.net/guides/irr-filtering/)
 
 ## Experimental and growing.
 
@@ -10,7 +24,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### AI Tool Interfaces
 
-*automate / Experimental* -- `MCP` `Generated` `AI tools`
+*automate / Partial · Experimental* -- `MCP` `Generated` `AI tools`
 
 - **MCP** exposes CLI/API commands
 - AI tools read **structured output**
@@ -20,7 +34,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### SSH CLI
 
-*operate / Experimental* -- `Built-in SSH` `RBAC`
+*operate / Partial · Experimental* -- `Built-in SSH` `RBAC`
 
 - Manage Ze without **OS shell** accounts
 - **Profiles**, audit, and accounting
@@ -30,7 +44,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### YANG Configuration
 
-*operate / Experimental* -- `YANG` `ExaBGP`
+*operate / Partial · Experimental* -- `YANG` `ExaBGP`
 
 - Schema-driven **validation**
 - **One model** feeds every surface
@@ -40,7 +54,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Output Formatting
 
-*operate / Experimental* -- `Shell-like pipes` `Offline`
+*operate / Complete · Experimental* -- `Shell-like pipes` `Offline`
 
 - **table**, **json**, **yaml**, **ndjson**
 - **match**, **count**, **first**/**last**
@@ -50,7 +64,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Web Workbench
 
-*operate / Experimental* -- `HTMX` `SSE`
+*operate / Complete · Experimental* -- `HTMX` `SSE`
 
 - YANG-driven **config tree**
 - Same **CLI grammar** in browser
@@ -60,7 +74,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Looking Glass
 
-*operate / Experimental* -- `Routes` `Topology` `Birdwatcher`
+*operate / Complete · Experimental* -- `Routes` `Topology` `Birdwatcher`
 
 - Peer and **route viewer**
 - **Topology** graph
@@ -70,7 +84,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### System Readiness
 
-*operate / Experimental* -- `ze doctor` `ze explain`
+*operate / Complete · Experimental* -- `ze doctor` `ze explain`
 
 - Offline **pre-start checks**
 - Health, warnings, and **errors**
@@ -80,7 +94,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Native BGP Engine
 
-*routing / Experimental* -- `BGP` `IPv4/IPv6` `FlowSpec`
+*routing / Partial · Experimental* -- `BGP` `IPv4/IPv6` `FlowSpec`
 
 - Full implementation in **Go**
 - **Lazy parsing**, buffer-first encoding
@@ -90,7 +104,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Static Routes
 
-*routing / Experimental* -- `ECMP` `BFD` `PBR`
+*routing / Complete · Experimental* -- `ECMP` `BFD` `PBR`
 
 - Named tables, **policy routing**
 - **BFD**-tracked failover
@@ -100,7 +114,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### BFD
 
-*routing / Experimental* -- `RFC 5880` `Auth`
+*routing / Partial · Experimental* -- `RFC 5880` `Auth`
 
 - **Single-hop** and **multi-hop**
 - GTSM, jitter, **BGP** integration
@@ -110,7 +124,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### MRT Recording
 
-*routing / Experimental* -- `RFC 6396` `Analysis`
+*routing / Complete · Experimental* -- `RFC 6396` `Analysis`
 
 - Updates, messages, **RIB snapshots**
 - **Strftime** file rotation
@@ -120,7 +134,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### DNS Resolver
 
-*services / Experimental* -- `Cache` `Pipes`
+*services / Complete · Experimental* -- `Cache` `Pipes`
 
 - Built-in **cached** resolver
 - **| resolve** and **| origin** pipe operators
@@ -130,7 +144,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Plugin System
 
-*automate / Experimental* -- `ExaBGP` `RPKI` `Policy`
+*automate / Partial · Experimental* -- `ExaBGP` `RPKI` `Policy`
 
 - Plugins add **commands**, RPCs, events
 - YANG roots join **CLI** and web
@@ -140,7 +154,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Programmable
 
-*automate / Experimental* -- `REST` `gRPC` `gNMI`
+*automate / Partial · Experimental* -- `REST` `gRPC` `gNMI`
 
 - **REST API**, **gRPC**, **gNMI**
 - Shared engine for **identical output**
@@ -150,7 +164,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### AI-First Design
 
-*automate / Experimental* -- `Self-describing` `Skills`
+*automate / Partial · Experimental* -- `Self-describing` `Skills`
 
 - **Self-describing** command catalogue from the live binary
 - Every command is an **automation** surface
@@ -160,7 +174,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### MCP Integration
 
-*automate / Experimental* -- `MCP` `OAuth 2.1`
+*automate / Complete · Experimental* -- `MCP` `OAuth 2.1`
 
 - **Streamable HTTP** transport, OAuth 2.1 resource server
 - Server-initiated **elicitation**, task-augmented tool calls
@@ -170,7 +184,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### ExaBGP Compatibility
 
-*automate / Experimental* -- `Migration` `Bridge`
+*automate / Complete · Experimental* -- `Migration` `Bridge`
 
 - Automatic config **migration**
 - **Plugin bridge** for existing workflows
@@ -180,7 +194,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Evidence Over Claims
 
-*observe / Experimental* -- `Fuzz` `Interop` `Docker`
+*observe / Complete · Experimental* -- `Fuzz` `Interop` `Docker`
 
 - Unit, functional, **fuzz**, chaos
 - Performance **benchmarks**
@@ -190,7 +204,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Development Activity
 
-*observe / Experimental* -- `Heatmap` `Rebuilt each publish`
+*observe / Complete · Experimental* -- `Heatmap` `Rebuilt each publish`
 
 - A year of **commits** and added lines, at a glance
 - Built from git history each time
@@ -200,7 +214,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Prometheus Telemetry
 
-*observe / Experimental* -- `Netdata` `Prometheus`
+*observe / Complete · Experimental* -- `Netdata` `Prometheus`
 
 - **138 metrics** from /proc and /sys
 - **Netdata** naming, drop-in replacement
@@ -210,7 +224,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Health Registry
 
-*observe / Experimental* -- `HTTP` `503`
+*observe / Partial · Experimental* -- `HTTP` `503`
 
 - **/health** HTTP endpoint
 - Per-component **status** checks
@@ -220,7 +234,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Host Inventory
 
-*observe / Experimental* -- `CPU` `NIC` `SMART`
+*observe / Complete · Experimental* -- `CPU` `NIC` `SMART`
 
 - **CPU**, NIC, DMI, memory, thermal
 - **SMART** disk health and self-tests
@@ -230,7 +244,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Crash Capture
 
-*observe / Experimental* -- `Panic` `Syslog`
+*observe / Complete · Experimental* -- `Panic` `Syslog`
 
 - Automatic **panic** stack traces
 - Ring buffer **context** (last 64 entries)
@@ -240,7 +254,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Tech-Support Bundle
 
-*observe / Experimental* -- `Offline` `JSON`
+*observe / Complete · Experimental* -- `Offline` `JSON`
 
 - **20 modules**, pure Go, no shell-outs
 - Structured **JSON** per module
@@ -250,7 +264,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Production Diagnostics
 
-*observe / Experimental* -- `CLI` `MCP`
+*observe / Complete · Experimental* -- `CLI` `MCP`
 
 - 11 built-in tools replacing **ss, dmesg, lsof**
 - **tcpdump**, traceroute, ping, mtr
@@ -260,7 +274,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Secure by Default
 
-*secure / Experimental* -- `SSH` `RBAC` `RPKI` `ASPA`
+*secure / Partial · Experimental* -- `SSH` `RBAC` `RPKI` `ASPA`
 
 - **SSH** access to the CLI
 - **RPKI** route origin validation
@@ -270,7 +284,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### TACACS+ AAA
 
-*secure / Experimental* -- `RFC 8907` `Accounting`
+*secure / Partial · Experimental* -- `RFC 8907` `Accounting`
 
 - SSH login via **TACACS+**
 - Command **accounting** START/STOP
@@ -280,7 +294,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Audit Trail
 
-*secure / Experimental* -- `Commits` `Auth`
+*secure / Complete · Experimental* -- `Commits` `Auth`
 
 - Config **commit**, discard, and reload
 - Failed **auth** on every interface
@@ -290,7 +304,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### PKI Store
 
-*secure / Experimental* -- `X.509` `TLS`
+*secure / Complete · Experimental* -- `X.509` `TLS`
 
 - YANG-modelled **certificate** management
 - Chain validation, **expiry** checks
@@ -300,7 +314,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Minimal Appliance Mode
 
-*platform / Experimental* -- `Appliance` `Server`
+*setup / Complete · Experimental* -- `Appliance` `Server`
 
 - **Kernel, init, Ze** runtime
 - No **package manager** or general shell
@@ -311,7 +325,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Runs Itself
 
-*platform / Experimental* -- `Update` `Systemd`
+*setup / Complete · Experimental* -- `Update` `Systemd`
 
 - Binary **self-update**
 - Built-in **readiness** checks
@@ -321,7 +335,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Docker Support
 
-*platform / Experimental* -- `Daemon only` `Scratch` `Compose`
+*setup / Complete · Experimental* -- `Daemon only` `Scratch` `Compose`
 
 - **Static binary** on scratch base
 - **Compose** support included
@@ -331,7 +345,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Feature Gates
 
-*platform / Experimental* -- `36 subsystems` `Default on`
+*setup / Partial · Experimental* -- `36 subsystems` `Default on`
 
 - Compile out **whole subsystems**, BGP included
 - Smaller binary, smaller **attack surface**
@@ -341,7 +355,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### IPsec VPN
 
-*services / Experimental* -- `IKEv2` `X.509` `EAP`
+*services / Partial · Experimental* -- `IKEv2` `X.509` `EAP`
 
 - Full **IKEv2** engine, rekeying, DPD
 - **NAT-T**, keepalive, XFRM interfaces
@@ -351,7 +365,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### L2TPv2 BNG
 
-*services / Experimental* -- `PPP` `RADIUS` `CQM`
+*services / Partial · Experimental* -- `PPP` `RADIUS` `CQM`
 
 - RFC 2661 **LNS and LAC** with PPP
 - **RADIUS** auth, accounting, CoA
@@ -361,7 +375,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### PPPoE Access
 
-*services / Experimental* -- `RFC 2516` `PPP`
+*services / Partial · Experimental* -- `RFC 2516` `PPP`
 
 - **Access concentrator** with discovery FSM
 - Shared **PPP driver** with L2TP
@@ -371,7 +385,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Interface Management
 
-*services / Experimental* -- `Netlink` `DHCP`
+*services / Complete · Experimental* -- `Netlink` `DHCP`
 
 - Ethernet, VLAN, bridge, **WireGuard**
 - 8 tunnel kinds, **DHCP** client
@@ -381,7 +395,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Firewall
 
-*services / Experimental* -- `nftables` `NAT`
+*services / Partial · Experimental* -- `nftables` `NAT`
 
 - **15 match** types, 19 actions
 - SNAT, DNAT, **masquerade**
@@ -391,7 +405,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Policy Routing
 
-*services / Experimental* -- `nftables` `PBR`
+*services / Complete · Experimental* -- `nftables` `PBR`
 
 - **L3/L4 match** criteria
 - Table steering, **next-hop** actions
@@ -401,7 +415,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### VPP Data Plane
 
-*services / Experimental* -- `DPDK` `GoVPP`
+*services / Partial · Experimental* -- `DPDK` `GoVPP`
 
 - **FIB** programming via GoVPP
 - MPLS **label** operations
@@ -411,7 +425,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### MPLS / LDP / RSVP-TE
 
-*routing / Experimental* -- `Labels` `Signaling`
+*routing / Partial · Experimental* -- `Labels` `Signaling`
 
 - Kernel MPLS FIB, **push/swap/pop**
 - LDP **discovery** and sessions
@@ -421,7 +435,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### OSPFv2 / OSPFv3
 
-*routing / Experimental* -- `RFC 2328` `RFC 5340` `ECMP`
+*routing / Partial · Experimental* -- `RFC 2328` `RFC 5340` `ECMP`
 
 - One **ospf** engine, IPv4 and IPv6 address families
 - SPF/ABR, **NSSA**, virtual links, NBMA/P2MP
@@ -431,7 +445,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### IS-IS
 
-*routing / Experimental* -- `ISO 10589` `Dual-stack`
+*routing / Partial · Experimental* -- `ISO 10589` `Dual-stack`
 
 - **L1/L2** link-state IGP over Layer 2
 - RFC 5304/5310 **authentication**, key chains
@@ -441,7 +455,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### VRRP
 
-*routing / Experimental* -- `RFC 9568` `RFC 3768` `Virtual MAC`
+*routing / Partial · Experimental* -- `RFC 9568` `RFC 3768` `Virtual MAC`
 
 - First-hop **gateway redundancy**, IPv4 and IPv6
 - Per-group **virtual-MAC** macvlan for L2 failover
@@ -451,7 +465,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Flow Export
 
-*observe / Experimental* -- `sFlow` `NetFlow` `IPFIX`
+*observe / Partial · Experimental* -- `sFlow` `NetFlow` `IPFIX`
 
 - **sFlow v5**, NetFlow v9, IPFIX
 - Packet sampling, **conntrack** flows
@@ -461,7 +475,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### DDoS and Anomaly Detection
 
-*secure / Experimental* -- `DDoS` `Anomaly` `FlowSpec`
+*secure / Complete · Experimental* -- `DDoS` `Anomaly` `FlowSpec`
 
 - **Volumetric** and behavioral detection
 - Bounded incident **history** with durations
@@ -471,7 +485,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### ISO and PXE Install
 
-*platform / Experimental* -- `PXE` `ISO`
+*setup / Complete · Experimental* -- `PXE` `ISO`
 
 - **PXE** bare-metal provisioning
 - Installer **ISO** media
@@ -481,7 +495,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Kernel Tunables
 
-*platform / Experimental* -- `Sysctl` `Profiles`
+*setup / Complete · Experimental* -- `Sysctl` `Profiles`
 
 - Three-layer **precedence**
 - Named **profiles** (DSR, router, hardened)
@@ -491,7 +505,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### AS112 Anycast DNS
 
-*services / Experimental* -- `AS112` `Anycast`
+*services / Partial · Experimental* -- `AS112` `Anycast`
 
 - Authoritative **sink zones** on four fixed anycast addresses (RFC 7534/7535)
 - Conditional **BGP origination** via healthcheck-gated watchdog
@@ -501,7 +515,7 @@ Implemented and tested, still waiting for production evidence.
 
 ### Segment Routing
 
-*routing / Experimental* -- `SAFI 73` `SRv6`
+*routing / Partial · Experimental* -- `SAFI 73` `SRv6`
 
 - **SR-Policy** NLRI (RFC 9830), SAFI 73
 - MPLS and **SRv6** binding SID, tunnel encap
@@ -511,23 +525,13 @@ Implemented and tested, still waiting for production evidence.
 
 ### Fleet Management
 
-*automate / Experimental* -- `Managed config` `TLS hub`
+*automate / Complete · Experimental* -- `Managed config` `TLS hub`
 
 - Per-client **configuration** and authentication
 - Cached config with **reconnect** and heartbeat
 - Version hashing and **two-phase** fetch
 
 [Learn more](https://ze-software.net/guides/fleet-config/)
-
-### IRR Route Filtering
-
-*secure / Experimental* -- `IRR` `as-set`
-
-- **Prefix-lists** from IRR data, live in the engine
-- Sourced from **PeeringDB** and **RADB**
-- Opt-in per peer, group or **global filter chain**
-
-[Learn more](https://ze-software.net/guides/irr-filtering/)
 
 ## Release roadmap
 

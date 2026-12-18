@@ -53,7 +53,58 @@ var legendCategories = []string{
 // tags. A "<" an author typed therefore reaches the reader as a "<".
 func inlineMarkup(text string) string {
 	escaped := html.EscapeString(text)
-	return wrapInlineMarker(wrapInlineMarker(escaped, "`", "<code>", "</code>"), "**", "<strong>", "</strong>")
+	linked := wrapInlineLinks(escaped)
+	return wrapInlineMarker(wrapInlineMarker(linked, "`", "<code>", "</code>"), "**", "<strong>", "</strong>")
+}
+
+// wrapInlineLinks converts Markdown `[label](url)` spans inside already
+// HTML-escaped text into safe `<a href="...">label</a>` tags. Only relative
+// paths, fragment links, and https:// URLs are rewritten; any other syntax is
+// left unchanged.
+func wrapInlineLinks(text string) string {
+	var out textbuf.Buffer
+	rest := text
+	for {
+		openBracket := strings.IndexByte(rest, '[')
+		if openBracket < 0 {
+			out.Str(rest)
+			return out.String()
+		}
+		closeBracket := strings.Index(rest[openBracket+1:], "](")
+		if closeBracket <= 0 {
+			out.Str(rest[:openBracket+1])
+			rest = rest[openBracket+1:]
+			continue
+		}
+		label := rest[openBracket+1 : openBracket+1+closeBracket]
+		urlStart := openBracket + 1 + closeBracket + 2
+		closeParen := strings.IndexByte(rest[urlStart:], ')')
+		if closeParen <= 0 {
+			out.Str(rest[:urlStart])
+			rest = rest[urlStart:]
+			continue
+		}
+		href := rest[urlStart : urlStart+closeParen]
+		if !safeInlineHref(href) {
+			out.Str(rest[:urlStart+closeParen+1])
+			rest = rest[urlStart+closeParen+1:]
+			continue
+		}
+		out.Str(rest[:openBracket]).Str(`<a href="`).Str(href).Str(`">`).Str(label).Str("</a>")
+		rest = rest[urlStart+closeParen+1:]
+	}
+}
+
+func safeInlineHref(href string) bool {
+	if strings.ContainsAny(href, " \t\r\n<>\"'") {
+		return false
+	}
+	for _, prefix := range []string{"https://", "#", "../", "./"} {
+		if strings.HasPrefix(href, prefix) {
+			return true
+		}
+	}
+	return !strings.Contains(href, ":")
 }
 
 // wrapInlineMarker replaces each pair of marker runs with an opening and a
@@ -118,6 +169,8 @@ const (
 	featuresRoot               = "../"
 	featuresRoute              = "/" + featuresDirectory + "/"
 	featureSectionCore         = "core"
+	featureSectionComplete     = "complete"
+	featureSectionPartial      = "partial"
 	featureSectionExperimental = "experimental"
 )
 
@@ -154,7 +207,7 @@ type featureCard struct {
 	External bool          `json:"external"`
 	Chips    []featureChip `json:"chips"`
 	Bullets  []string      `json:"bullets"`
-	shipped  bool
+	state    feature.CardState
 }
 
 // featureChip is one badge on a card. Mode marks a chip that states where the
@@ -184,23 +237,15 @@ func (card *featureCard) validate(where string) error {
 	return nil
 }
 
-// status answers the card's maturity class: empty when shipped, the
-// experimental level's name otherwise. The word comes from internal/le/feature,
-// the one declaration of the maturity vocabulary.
+// status answers the card's CSS maturity class from its derived CardState.
 func (card *featureCard) status() string {
-	if card.shipped {
-		return ""
-	}
-	return feature.CardClass()
+	return card.state.Class()
 }
 
-// maturityLabel makes both states explicit without changing the declaration's
-// definition of shipped. The card and its mirror publish this same label.
+// maturityLabel makes each derived card state explicit. The card and its
+// mirror publish this same label.
 func (card *featureCard) maturityLabel() string {
-	if card.shipped {
-		return "Shipped in current code"
-	}
-	return feature.CardLabel(card.shipped)
+	return card.state.Label()
 }
 
 // href answers what the card's title links to: an external address as the file
@@ -254,11 +299,11 @@ func loadFeatureData(paths Paths) (featureData, error) {
 		if err := card.validate(where); err != nil {
 			return data, err
 		}
-		shipped, err := feature.CardShipped(byID, card.Features)
+		state, err := feature.CardMaturity(byID, card.Features)
 		if err != nil {
 			return data, fmt.Errorf("%s: feature card %q %w", where, card.Title, err)
 		}
-		card.shipped = shipped
+		card.state = state
 	}
 	if err := data.place(); err != nil {
 		return data, err
@@ -282,27 +327,44 @@ func (data *featureData) checkSections() error {
 }
 
 // place puts each card in the section its derived state names: core when
-// shipped, experimental otherwise, each in the file's own card order.
-//
-// Both sections must exist, because the page's count is core plus
-// experimental: a file missing either would publish a number that means
-// something else. A file with no card is refused for the same reason, as a
-// zero count.
+// Supported, complete when feature-complete pre-release, partial when named
+// scope gaps remain (falling back to experimental for legacy two-section
+// fixtures). Card order follows the file within each section.
 func (data *featureData) place() error {
 	core, err := data.section(featureSectionCore)
 	if err != nil {
 		return err
 	}
-	experimental, err := data.section(featureSectionExperimental)
-	if err != nil {
-		return err
+	complete, completeErr := data.section(featureSectionComplete)
+	partial, partialErr := data.section(featureSectionPartial)
+	experimental, expErr := data.section(featureSectionExperimental)
+	if completeErr != nil && partialErr != nil && expErr != nil {
+		return expErr
+	}
+	if (completeErr == nil) != (partialErr == nil) {
+		if completeErr != nil {
+			return completeErr
+		}
+		return partialErr
 	}
 	for index := range data.Cards {
-		if data.Cards[index].shipped {
-			core.Cards = append(core.Cards, data.Cards[index])
-			continue
+		card := data.Cards[index]
+		switch card.state {
+		case feature.CardSupported, feature.CardStubBacked:
+			core.Cards = append(core.Cards, card)
+		case feature.CardComplete:
+			if complete != nil {
+				complete.Cards = append(complete.Cards, card)
+			} else {
+				experimental.Cards = append(experimental.Cards, card)
+			}
+		case feature.CardPartial, feature.CardStateUnspecified:
+			if partial != nil {
+				partial.Cards = append(partial.Cards, card)
+			} else {
+				experimental.Cards = append(experimental.Cards, card)
+			}
 		}
-		experimental.Cards = append(experimental.Cards, data.Cards[index])
 	}
 	if len(data.Cards) == 0 {
 		return fmt.Errorf("data/%s states no shipped or experimental feature, so the published feature count would be zero", featuresDataFile)
@@ -357,22 +419,34 @@ func featuresBody(data featureData, shipped []featureCard) string {
 	var body textbuf.Buffer
 	body.Str("            <section aria-labelledby=\"features-title\">\n")
 	body.Str(pageHero("Every feature Ze ships.",
-		strconv.Itoa(len(shipped))+" shipped or experimental feature cards.",
+		strconv.Itoa(len(shipped))+" implemented feature cards, grouped by scope and maturity.",
 		"Project", ` id="features-title"`, heroClasses)).Byte('\n')
 	body.Str("                <div class=\"section-note reveal\">\n")
 	body.Str("                    <p>Each card&#39;s color is its category: how the feature fits ").
-		Str("into the system. Solid cards are shipped and dashed cards are experimental. ").
+		Str("into the system. Solid borders mark feature-complete capabilities and dashed borders mark partial ones with named scope gaps. ").
 		Str("Everything shipped runs in both daemon and appliance modes unless a card says otherwise. ").
-		Str("Click a category to filter, click again to show everything.</p>\n")
+		Str("Click any status badge for its <a href=\"../reference/feature-status/#terminology\">terminology definition</a>, or click a category to filter.</p>\n")
 	body.Str("                </div>\n")
+	body.Str("                <details class=\"feature-maturity-guide reveal\">\n")
+	body.Str("                    <summary>What Supported, Stub-backed, Complete and Partial mean</summary>\n")
+	body.Str("                    <ul>\n")
+	body.Str("                        <li><strong><a href=\"../reference/feature-status/#term-supported\">Supported</a></strong> — full declared scope implemented and every release-bar criterion holds (recorded green real-path tests, recorded third-party interop for protocols, 100% attainable mandatory RFC proof, reviewed docs, and zero open release fix specs).</li>\n")
+	body.Str("                        <li><strong><a href=\"../reference/feature-status/#term-complete\">Complete</a> · <a href=\"../reference/feature-status/#term-stub-backed\">Stub-backed</a></strong> — full declared scope is implemented and accepted for the first release, with external-dependency evidence from a stub harness where no live third-party dependency can be tested against.</li>\n")
+	body.Str("                        <li><strong><a href=\"../reference/feature-status/#term-complete\">Complete</a> · <a href=\"../reference/feature-status/#term-experimental\">Experimental</a></strong> — full declared scope is implemented and runnable today, while still awaiting all six automated Supported gates.</li>\n")
+	body.Str("                        <li><strong><a href=\"../reference/feature-status/#term-partial\">Partial</a> · <a href=\"../reference/feature-status/#term-experimental\">Experimental</a></strong> — working today with specific named scope gaps listed on the feature status page.</li>\n")
+	body.Str("                    </ul>\n")
+	body.Str("                    <p><a href=\"../reference/feature-status/#terminology\">Read the full status definitions and evidence criteria →</a></p>\n")
+	body.Str("                </details>\n")
 	body.Str("            </section>\n")
 	body.Str(`<div class="feature-catalog"><aside class="feature-filters" aria-label="Feature filters">`).Byte('\n')
 	body.Str(`<div class="feature-filter-controls" hidden>`).Byte('\n')
 	body.Str(`<div><label for="feature-search">Find a feature</label>`).
 		Str(`<input id="feature-search" type="search" placeholder="Search capabilities…" />`).Byte('\n')
 	body.Str(`<label for="feature-maturity">Maturity</label><select id="feature-maturity">`).
-		Str(`<option value="all">All statuses</option><option value="supported">Shipped in current code</option>`).
-		Str(`<option value="experimental">Experimental</option></select></div>`).Byte('\n')
+		Str(`<option value="all">All statuses</option><option value="supported">Supported</option>`).
+		Str(`<option value="stub-backed">Complete · Stub-backed</option>`).
+		Str(`<option value="complete">Complete · Experimental</option>`).
+		Str(`<option value="partial">Partial · Experimental</option></select></div>`).Byte('\n')
 	body.Str(`<div><button type="button" data-reset-features>Reset filters</button></div>`).Byte('\n')
 	body.Str("</div>\n")
 	body.Str("                <div class=\"legend reveal\" role=\"group\" aria-label=\"Filter features by category\">\n")
@@ -445,17 +519,24 @@ func featureCardHTML(card *featureCard) string {
 
 	var out textbuf.Buffer
 	out.Str("                    <article class=\"").Str(html.EscapeString(classes)).Str("\" data-cat=\"").
-		Str(html.EscapeString(card.Category)).Str(`" data-maturity="`)
-	if card.shipped {
-		out.Str("supported")
-	} else {
-		out.Str(feature.CardClass())
-	}
-	out.Str("\">\n")
+		Str(html.EscapeString(card.Category)).Str(`" data-maturity="`).
+		Str(html.EscapeString(card.state.String())).Str("\">\n")
 	out.Str("                    <span class=\"cat\">").Str(html.EscapeString(categoryLabel(card.Category))).
 		Str("</span>\n")
-	out.Str(`                    <span class="status">`).
-		Str(html.EscapeString(card.maturityLabel())).Str("</span>\n")
+	out.Str(`                    <span class="status">`)
+	switch card.state {
+	case feature.CardSupported:
+		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-supported" href="../reference/feature-status/#term-supported" title="What Supported means">Supported</a>`)
+	case feature.CardStubBacked:
+		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-stub" href="../reference/feature-status/#term-stub-backed" title="What Stub-backed means">Stub-backed</a>`)
+	case feature.CardComplete:
+		out.Str(`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`)
+	case feature.CardPartial:
+		out.Str(`<a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`)
+	case feature.CardStateUnspecified:
+		out.Str(html.EscapeString(card.maturityLabel()))
+	}
+	out.Str("</span>\n")
 	target := ""
 	if card.External {
 		target = ` target="_blank" rel="noopener"`
@@ -486,7 +567,7 @@ func featureCardHTML(card *featureCard) string {
 func featuresMirror(data featureData, shipped int) string {
 	var mirror textbuf.Buffer
 	mirror.Str("# Every feature Ze ships.\n\n")
-	mirror.Int(int64(shipped)).Str(" shipped or experimental feature cards. ").
+	mirror.Int(int64(shipped)).Str(" implemented feature cards, grouped by scope and maturity. ").
 		Str("Each card's category shows where the feature fits: operate, routing, services, automate, ").
 		Str("observe, secure, or ").Str(strings.ToLower(categoryLabel(categoryPlatform))).
 		Str(". Everything shipped runs in both daemon and appliance modes ").

@@ -163,6 +163,14 @@ state and its copies together.
 <!-- source: internal/le/site/terminaldemo/showcase_topic_inputs.go -- stageShowcaseTopicInputs -->
 
 
+A lab's `ze.conf` is appended to the config that `ze init` wrote, which already
+holds the SSH listener as `server local` on `127.0.0.1:2222`. A lab config that
+states that listener names it `server local` too. Another name adds a second SSH
+server on the same endpoint, and the daemon refuses the config as a listener
+conflict.
+<!-- source: internal/le/site/terminaldemo/scenarios.go -- importScenarioConfig -->
+<!-- source: internal/plugins/init/main.go -- writeSSHListener -->
+
 The topic recordings share one lab, the `showcase-lab` scenario. It starts the
 shown Ze in the container's root network namespace with
 `demos/terminal/showcase-lab/ze.conf`. That base config contains interfaces and
@@ -1183,12 +1191,23 @@ The feature page links this inventory rather than maintaining pending cards.
 
 The feature page's cards come from `website/data/features.json`, but no card
 states its own maturity. Each card names the `features/*.md` declarations it
-describes, and the build derives its section and badge from them. A card that
-no declaration backs stops the build. `docs/features.md`, which the docs
-producer publishes at `/reference/feature-status/`, is rendered from the same
-declarations. The rules are in `docs/contributing/feature-maturity.md`, "The
-published surfaces".
+describes, and the build derives its section (`core`, `complete`, or `partial`)
+and linked Scope + Evidence-level bubbles from them. A card that no declaration
+backs stops the build. The dedicated `feature-status` producer renders
+`/reference/feature-status/` directly from `features/*.md`, grouped by the
+subsystems declared in `website/data/release-components.json`, with a
+`#terminology` definition block that every maturity badge links to, a search
+and filter toolbar, and collapsible multi-paragraph feature rows. Each homepage
+countdown component in `website/data/release-components.json` also carries a
+`summary`, concrete `capabilities` list, and optional `limitations`, combined
+with `collectReleaseFeatures` (indexing `features/*.md` by `Subsystem`) and open
+release spec buckets into `data/release-history.json` for the hover/focus/click
+cell overlay (`initReleaseCellOverlays` in `website/assets/js/site.js`). The
+rules are in `docs/contributing/feature-maturity.md`, "The published surfaces".
 <!-- source: internal/le/site/datapages.go -- loadFeatureData -->
+<!-- source: internal/le/site/featurestatus.go -- renderFeatureStatus -->
+<!-- source: internal/le/site/home_release.go -- collectReleaseFeatures -->
+<!-- source: internal/le/site/home_release_view.go -- releaseViewCells, releaseFeatureLine, releaseRemainingLine -->
 
 The Milestones page groups `website/data/milestones.json` into one card per
 month, newest first, with landmarks and reports also newest first.

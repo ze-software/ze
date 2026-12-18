@@ -5495,7 +5495,8 @@ body.search-open {
     margin-bottom: 0.85rem;
 }
 
-.card.feature-card.experimental {
+.card.feature-card.experimental,
+.card.feature-card.partial {
     border-style: dotted;
     border-color: var(--line-strong);
 }

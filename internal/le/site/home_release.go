@@ -5,12 +5,14 @@ package site
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 
+	"github.com/ze-software/ze/internal/le/feature"
 	"github.com/ze-software/ze/internal/le/site/components"
 	"github.com/ze-software/ze/internal/le/spec/roadmap"
 )
@@ -115,9 +117,20 @@ func releaseStageOf(status string) (int, error) {
 // most important to the least.
 type releaseSpec struct {
 	title    string
+	bucket   string
 	priority string
 	stage    int
 	rank     int
+}
+
+// releaseFeatureSummary aggregates the implemented feature declarations
+// (features/*.md) indexed under one homepage component.
+type releaseFeatureSummary struct {
+	total    int
+	complete int
+	partial  int
+	tests    int
+	interop  int
 }
 
 // releaseDependsName finds the specs a Depends cell names, in any of the forms
@@ -173,6 +186,7 @@ type releaseRow struct {
 	delayed   int      // specs of the component filed after the first release
 	movedOut  int      // of those, the specs the quarter moved out of the release
 	stages    releaseStages
+	features  releaseFeatureSummary
 }
 
 func (r *releaseRow) add(spec releaseSpec) {
@@ -263,9 +277,14 @@ func homeReleaseProgress(paths Paths) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", item.Path, err)
 		}
-		row.add(releaseSpec{title: item.Title, priority: item.Priority, stage: stage, rank: ranks[item.Name]})
+		row.add(releaseSpec{title: item.Title, bucket: item.Bucket, priority: item.Priority, stage: stage, rank: ranks[item.Name]})
+	}
+	featureIndex, err := collectReleaseFeatures(paths.Repository)
+	if err != nil {
+		return "", fmt.Errorf("homepage countdown features: %w", err)
 	}
 	for index := range rows {
+		rows[index].features = featureIndex[rows[index].component.ID]
 		open := rows[index].open
 		sort.SliceStable(open, func(a, b int) bool { return open[a].rank < open[b].rank })
 		// A spec closed, written again and closed again is one spec closed.
@@ -278,4 +297,65 @@ func homeReleaseProgress(paths Paths) (string, error) {
 		}
 	}
 	return publishReleaseProgress(paths.Output, &catalog, &history, rows, afterCounts)
+}
+
+// collectReleaseFeatures indexes implemented feature declarations under
+// features/*.md by their declared Subsystem id, deduplicating test and interop
+// entries within each subsystem so shared evidence is counted once. A synthetic
+// test repository without a features/ directory returns an empty map.
+func collectReleaseFeatures(repository string) (map[string]releaseFeatureSummary, error) {
+	if _, err := os.Stat(filepath.Join(repository, "features")); errors.Is(err, os.ErrNotExist) {
+		return map[string]releaseFeatureSummary{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	declarations, err := feature.Declared(repository)
+	if err != nil {
+		return nil, err
+	}
+	type counts struct {
+		total    int
+		complete int
+		partial  int
+		tests    map[string]bool
+		interop  map[string]bool
+	}
+	bySubsystem := map[string]*counts{}
+	for index := range declarations {
+		decl := &declarations[index]
+		if decl.Subsystem == "" {
+			continue
+		}
+		if !decl.Scope.Implemented() {
+			continue
+		}
+		entry := bySubsystem[decl.Subsystem]
+		if entry == nil {
+			entry = &counts{tests: map[string]bool{}, interop: map[string]bool{}}
+			bySubsystem[decl.Subsystem] = entry
+		}
+		entry.total++
+		if decl.Scope == feature.ScopeComplete {
+			entry.complete++
+		} else {
+			entry.partial++
+		}
+		for _, test := range decl.RealPathTests {
+			entry.tests[test] = true
+		}
+		for _, scenario := range decl.Interop {
+			entry.interop[scenario] = true
+		}
+	}
+	result := make(map[string]releaseFeatureSummary, len(bySubsystem))
+	for id, entry := range bySubsystem {
+		result[id] = releaseFeatureSummary{
+			total:    entry.total,
+			complete: entry.complete,
+			partial:  entry.partial,
+			tests:    len(entry.tests),
+			interop:  len(entry.interop),
+		}
+	}
+	return result, nil
 }

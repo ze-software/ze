@@ -449,3 +449,95 @@ func TestReleaseComponentsNameTheRoutingProtocols(t *testing.T) {
 		t.Error("the components file still merges the routing protocols into igp-mpls (owner ruling, website/AI.md)")
 	}
 }
+
+// TestReleaseCellsCarryOverlayDataThroughHistoryMarkers pins the owner ruling
+// that each homepage countdown cell carries concrete implemented capabilities,
+// known limits, verified feature/test/interop coverage, and remaining spec
+// bucket counts via data-ze-history markers backed by data/release-history.json.
+func TestReleaseCellsCarryOverlayDataThroughHistoryMarkers(t *testing.T) {
+	catalog := checkoutReleaseComponents(t)
+	for _, component := range catalog.Release {
+		if component.Summary == "" {
+			t.Errorf("release component %q has no summary in website/%s", component.ID, components.File)
+		}
+		if len(component.Capabilities) == 0 {
+			t.Errorf("release component %q lists no concrete capabilities in website/%s", component.ID, components.File)
+		}
+		for _, capText := range component.Capabilities {
+			if strings.Contains(capText, "VPP") {
+				t.Errorf("release component %q capability %q mentions VPP (owner ruling: VPP stays after the release)", component.ID, capText)
+			}
+		}
+	}
+
+	row := releaseRow{
+		component: &releaseComponent{
+			ID:           "ospf",
+			Short:        "OSPF",
+			Title:        "OSPF (v2 and v3)",
+			Summary:      "Unified native OSPF engine.",
+			Capabilities: []string{"OSPFv2 and OSPFv3", "Stub and NSSA areas"},
+			Limitations:  "Single-ABR NSSA default is post-release.",
+		},
+		open:     []releaseSpec{{title: "Hidden spec title", bucket: "release-features"}},
+		closed:   []string{"closed-one"},
+		features: releaseFeatureSummary{total: 2, complete: 1, partial: 1, tests: 14, interop: 8},
+	}
+	history := releaseHistory{
+		Quarter: "2026-10-01",
+		Components: map[string][]int{
+			"ospf": {0, 1},
+		},
+		Days: []releaseHistoryDay{{Date: "2026-10-01", Open: 2}, {Date: "2026-10-02", Open: 1, Closed: 1}},
+	}
+	section, err := publishReleaseProgress(t.TempDir(), &releaseComponents{}, &history, []releaseRow{row}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{
+		`data-ze-history-data-release-heading="cells.0:heading"`,
+		`data-ze-history-data-release-summary="cells.0:summary"`,
+		`data-ze-history-data-release-capabilities="cells.0:capabilities"`,
+		`data-ze-history-data-release-limitations="cells.0:limitations"`,
+		`data-ze-history-data-release-features="cells.0:features"`,
+		`data-ze-history-data-release-remaining="cells.0:remaining"`,
+	} {
+		if !strings.Contains(section, marker) {
+			t.Errorf("countdown cell lacks history marker %s", marker)
+		}
+	}
+	plain := historyPlain(t, section)
+	for _, want := range []string{
+		`data-release-capabilities="OSPFv2 and OSPFv3` + "\n" + `Stub and NSSA areas"`,
+		`data-release-limitations="Single-ABR NSSA default is post-release."`,
+		`data-release-features="2 features (1 full scope, 1 partial) · 14 real-path tests · 8 interop scenarios"`,
+		`data-release-remaining="1 feature"`,
+	} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("rendered cell lacks %s", want)
+		}
+	}
+	if strings.Contains(plain, "Hidden spec title") {
+		t.Error("countdown cell leaked an open spec title into the overlay")
+	}
+}
+
+// TestReleaseEyebrowDoesNotWrapAtDesktopWidth pins the owner ruling that the
+// desktop .release-stats grid caps its tile width so the countdown eyebrow
+// ("Specs to the first release · counting down") does not wrap at "down".
+func TestReleaseEyebrowDoesNotWrapAtDesktopWidth(t *testing.T) {
+	foundCap := false
+	for _, rule := range websiteStyleRules(t) {
+		if !slices.Contains(rule.selectors, ".site-home .release-stats") {
+			continue
+		}
+		for _, decl := range cssDeclarations(rule.body) {
+			if decl[0] == "grid-template-columns" && strings.Contains(decl[1], "8.5rem") {
+				foundCap = true
+			}
+		}
+	}
+	if !foundCap {
+		t.Error(".site-home .release-stats no longer caps desktop stat tile width at 8.5rem, allowing the countdown eyebrow to wrap at \"down\"")
+	}
+}

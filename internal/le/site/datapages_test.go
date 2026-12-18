@@ -388,7 +388,7 @@ func TestFeaturesLinkTheCanonicalRoadmap(t *testing.T) {
 	}
 	for _, section := range data.Sections {
 		switch section.ID {
-		case featureSectionCore, featureSectionExperimental:
+		case featureSectionCore, featureSectionComplete, featureSectionPartial, featureSectionExperimental:
 		default:
 			t.Fatalf("feature data retains a separate backlog section %q", section.ID)
 		}
@@ -449,6 +449,59 @@ func TestFeaturesWithNoShippedSectionAreRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "experimental") {
 		t.Errorf("the refusal is %q, which does not name the missing section", err)
+	}
+}
+
+// VALIDATES: three-section feature catalogs place Supported and Complete+Stub-backed
+// cards in core, Complete+Experimental cards in complete, and Partial cards in
+// partial, with two separate linked Scope+Level badges pointing at #term-* anchors.
+func TestFeaturesThreeSectionsAndLinkedTerminologyBubbles(t *testing.T) {
+	paths := featuresPaths(t)
+	paths.Repository = declaredRepository(t, map[string]string{
+		"sup":  siteDeclaration("Sup", "complete", "supported"),
+		"stub": siteDeclaration("Stub", "complete", "stub-backed"),
+		"comp": siteDeclaration("Comp", "complete", "experimental"),
+		"part": siteDeclaration("Part", "partial", "experimental"),
+	})
+	writeSourceData(t, paths, featuresDataFile, `{"sections":[
+		{"id":"core","heading":"First-release ready.","lead":"Lead.","note":"See [Supported](../reference/feature-status/#term-supported)."},
+		{"id":"complete","heading":"Feature-complete.","lead":"Lead.","note":null},
+		{"id":"partial","heading":"Partial.","lead":"Lead.","note":null}],"cards":[
+		{"category":"routing","features":["sup"],"title":"Supported Feature","href":"features/"},
+		{"category":"secure","features":["stub"],"title":"Stubbed Feature","href":"features/"},
+		{"category":"operate","features":["comp"],"title":"Complete Feature","href":"features/"},
+		{"category":"services","features":["part"],"title":"Partial Feature","href":"features/"}]}`)
+
+	if _, err := renderFeatures(paths); err != nil {
+		t.Fatal(err)
+	}
+	page := readArtifact(t, paths.Output, featuresDest)
+
+	coreSection := sliceBetween(t, page, `<section id="core"`, `</section>`)
+	completeSection := sliceBetween(t, page, `<section id="complete"`, `</section>`)
+	partialSection := sliceBetween(t, page, `<section id="partial"`, `</section>`)
+
+	for _, want := range []string{
+		"Supported Feature",
+		"Stubbed Feature",
+		`<a href="../reference/feature-status/#term-supported">Supported</a>`,
+		`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-supported" href="../reference/feature-status/#term-supported" title="What Supported means">Supported</a>`,
+		`<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-stub" href="../reference/feature-status/#term-stub-backed" title="What Stub-backed means">Stub-backed</a>`,
+	} {
+		if !strings.Contains(coreSection, want) {
+			t.Errorf("core section lacks %s", want)
+		}
+	}
+	if !strings.Contains(completeSection, "Complete Feature") ||
+		!strings.Contains(completeSection, `<a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`) {
+		t.Errorf("complete section lacks Complete Feature or its two linked bubbles:\n%s", completeSection)
+	}
+	if !strings.Contains(partialSection, "Partial Feature") ||
+		!strings.Contains(partialSection, `<a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a>`) {
+		t.Errorf("partial section lacks Partial Feature or its two linked bubbles:\n%s", partialSection)
+	}
+	if !strings.Contains(page, `<details class="feature-maturity-guide reveal">`) {
+		t.Error("features page lacks collapsible terminology guide")
 	}
 }
 
@@ -1052,27 +1105,30 @@ func copyDeclarations(t *testing.T, target string) {
 	}
 }
 
-// VALIDATES: a card is solid, in core and labeled shipped, exactly when every
-// declaration it names is complete and supported (D-9); otherwise it is dashed,
-// in experimental, with the experimental badge, on the page and in the mirror.
-// The filter attributes describe that same derived state, never a curated one.
+// VALIDATES: a card's section, border class, filter attribute, and linked Scope
+// + Level bubbles are derived strictly from the features/*.md declarations it
+// names: complete+supported or complete+stub-backed sit in core, complete+experimental
+// sits in complete (solid), and any partial/future mix sits in partial (dashed).
 // A card naming an unknown id, only future features, or nothing is refused by
 // name, and so is a card that still types its own status (AC-18, AC-19).
 func TestFeaturesProducerDerivesCardState(t *testing.T) {
 	paths := featuresPaths(t)
 	paths.Repository = declaredRepository(t, map[string]string{
 		"solid":   siteDeclaration("Solid", "complete", "supported"),
-		"dashed":  siteDeclaration("Dashed", "complete", "experimental"),
+		"stub":    siteDeclaration("Stub", "complete", "stub-backed"),
+		"comp":    siteDeclaration("Comp", "complete", "experimental"),
 		"partial": siteDeclaration("Partial", "partial", "supported"),
 		"later":   siteDeclaration("Later", "future", ""),
 	})
 	cards := func(list string) string {
 		return `{"sections":[{"id":"core","heading":"Core","lead":"L"},` +
-			`{"id":"experimental","heading":"Experimental","lead":"L"}],"cards":[` + list + `]}`
+			`{"id":"complete","heading":"Complete","lead":"L"},` +
+			`{"id":"partial","heading":"Partial","lead":"L"}],"cards":[` + list + `]}`
 	}
 	writeSourceData(t, paths, featuresDataFile, cards(
-		`{"category":"operate","features":["dashed"],"title":"Dashed card","href":"features/"},
+		`{"category":"operate","features":["comp"],"title":"Complete card","href":"features/"},
 		{"category":"routing","features":["solid"],"title":"Solid card","href":"features/"},
+		{"category":"automate","features":["stub"],"title":"Stub card","href":"features/"},
 		{"category":"secure","features":["solid","partial"],"title":"Mixed card","href":"features/"},
 		{"category":"observe","features":["solid","later"],"title":"Planned part","href":"features/"}`))
 
@@ -1081,37 +1137,45 @@ func TestFeaturesProducerDerivesCardState(t *testing.T) {
 	}
 	page := readArtifact(t, paths.Output, featuresDest)
 	core := strings.Index(page, `<section id="core"`)
-	experimental := strings.Index(page, `<section id="experimental"`)
-	if core < 0 || experimental < core {
-		t.Fatalf("the page does not carry core then experimental:\n%s", page)
+	completeSec := strings.Index(page, `<section id="complete"`)
+	partialSec := strings.Index(page, `<section id="partial"`)
+	if core < 0 || completeSec < core || partialSec < completeSec {
+		t.Fatalf("the page does not carry core, complete, then partial:\n%s", page)
 	}
-	for title, shipped := range map[string]bool{
-		"Solid card": true, "Dashed card": false, "Mixed card": false, "Planned part": false,
-	} {
+	expectations := map[string]struct {
+		sectionStart, sectionEnd int
+		maturity, class          string
+		scopeBadge, levelBadge   string
+		forbidden                string
+	}{
+		"Solid card":    {core, completeSec, "supported", "", `href="../reference/feature-status/#term-complete"`, `href="../reference/feature-status/#term-supported"`, `href="../reference/feature-status/#term-experimental"`},
+		"Stub card":     {core, completeSec, "stub-backed", "", `href="../reference/feature-status/#term-complete"`, `href="../reference/feature-status/#term-stub-backed"`, `href="../reference/feature-status/#term-experimental"`},
+		"Complete card": {completeSec, partialSec, "complete", "feature-card complete", `href="../reference/feature-status/#term-complete"`, `href="../reference/feature-status/#term-experimental"`, `feature-card partial`},
+		"Mixed card":    {partialSec, len(page), "partial", "feature-card partial", `href="../reference/feature-status/#term-partial"`, `href="../reference/feature-status/#term-experimental"`, `href="../reference/feature-status/#term-supported"`},
+		"Planned part":  {partialSec, len(page), "partial", "feature-card partial", `href="../reference/feature-status/#term-partial"`, `href="../reference/feature-status/#term-experimental"`, `href="../reference/feature-status/#term-supported"`},
+	}
+	for title, want := range expectations {
 		at := strings.Index(page, ">"+title+"</a></h3>")
 		if at < 0 {
 			t.Fatalf("the page carries no card %q", title)
 		}
+		if at < want.sectionStart || at > want.sectionEnd {
+			t.Errorf("%q sits in the wrong section (at %d, want [%d,%d])", title, at, want.sectionStart, want.sectionEnd)
+		}
 		article := page[strings.LastIndex(page[:at], "<article"):at]
-		if shipped != (at < experimental) {
-			t.Errorf("%q sits in the wrong section (shipped %v)", title, shipped)
+		if want.class != "" {
+			if !strings.Contains(article, want.class) {
+				t.Errorf("%q lacks class %q: %s", title, want.class, article)
+			}
+		} else if strings.Contains(article, "feature-card partial") || strings.Contains(article, "feature-card complete") {
+			t.Errorf("%q carries unexpected non-core border class: %s", title, article)
 		}
-		if shipped == strings.Contains(article, "feature-card experimental") {
-			t.Errorf("%q carries the wrong class for shipped %v: %s", title, shipped, article)
+		if strings.Contains(article, want.forbidden) {
+			t.Errorf("%q carries forbidden markup %q: %s", title, want.forbidden, article)
 		}
-		if shipped == strings.Contains(article, `<span class="status">Experimental</span>`) {
-			t.Errorf("%q carries the wrong badge for shipped %v: %s", title, shipped, article)
-		}
-		maturity := "experimental"
-		label := "Experimental"
-		if shipped {
-			maturity = "supported"
-			label = "Shipped in current code"
-		}
-		for _, markup := range []string{`data-maturity="` + maturity + `"`,
-			`>` + label + `</span>`} {
+		for _, markup := range []string{`data-maturity="` + want.maturity + `"`, want.scopeBadge, want.levelBadge} {
 			if !strings.Contains(article, markup) {
-				t.Errorf("%q does not state its derived maturity through %s", title, markup)
+				t.Errorf("%q lacks %s: %s", title, markup, article)
 			}
 		}
 	}
@@ -1122,7 +1186,12 @@ func TestFeaturesProducerDerivesCardState(t *testing.T) {
 		}
 	}
 	mirror := readArtifact(t, paths.Output, "features/"+pageMirrorFile)
-	for _, line := range []string{"### Solid card\n\n*routing / Shipped in current code*", "### Dashed card\n\n*operate / Experimental*"} {
+	for _, line := range []string{
+		"### Solid card\n\n*routing / Supported*",
+		"### Stub card\n\n*automate / Complete · Stub-backed*",
+		"### Complete card\n\n*operate / Complete · Experimental*",
+		"### Mixed card\n\n*secure / Partial · Experimental*",
+	} {
 		if !strings.Contains(mirror, line) {
 			t.Errorf("the mirror is missing %q", line)
 		}

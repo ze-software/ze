@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ze-software/ze/internal/le/feature"
 	"github.com/ze-software/ze/internal/le/rfc"
 )
 
@@ -59,19 +60,32 @@ func (page sitePage) root() string {
 // docsSourceRoot is the directory a manifest row's Markdown lives in.
 const docsSourceRoot = "docs/"
 
-// rfcStatusSource is the published source whose Markdown the site derives.
-const rfcStatusSource = docsSourceRoot + docsSourceRFCStatus
+// rfcStatusSource and featureStatusSource are published sources whose Markdown
+// the site derives directly from model files rather than reading untracked files.
+const (
+	rfcStatusSource     = docsSourceRoot + docsSourceRFCStatus
+	featureStatusSource = docsSourceRoot + featureStatusSourceDoc
+)
 
 // liveDocSources names each published source whose Markdown is DERIVED, with
 // the producer that answers it.
 //
 // docs/features/rfc-status.md is rendered from the `## Meta` table of each
-// standards/rfc/short/ summary and is not tracked. A build reading it off disk would
-// publish whatever the last regeneration left behind, and would fail in a
-// checkout that holds none. Every other published source is authored, and is
-// read from the tree.
+// standards/rfc/short/ summary and is not tracked. docs/features.md is rendered
+// from features/*.md and is likewise untracked (and read by llms.txt and docs
+// table-rendering tests even when the checkout holds no generated copy on disk).
+// Every other published source is authored, and is read from the tree.
 var liveDocSources = map[string]func(repository string) (string, error){
-	rfcStatusSource: rfc.StatusPage,
+	rfcStatusSource:     rfc.StatusPage,
+	featureStatusSource: featureStatusMarkdown,
+}
+
+func featureStatusMarkdown(repository string) (string, error) {
+	declarations, err := feature.Declared(repository)
+	if err != nil {
+		return "", err
+	}
+	return feature.RenderPage(declarations), nil
 }
 
 // docsSourceText answers the Markdown one published source is rendered from.
@@ -99,6 +113,12 @@ func docsSourceText(repository, source string) ([]byte, error) {
 func docsProducerPages() ([]sitePage, error) {
 	pages := make([]sitePage, 0, len(docsManifest)+32)
 	for _, row := range docsManifest {
+		// features.md stays in docsManifest so cross-doc links and llms.txt keep
+		// resolving to reference/feature-status/, while the dedicated
+		// feature-status producer renders the structured page itself.
+		if row.Source == featureStatusSourceDoc {
+			continue
+		}
 		directory, err := docsDestination(row.Source)
 		if err != nil {
 			return nil, err

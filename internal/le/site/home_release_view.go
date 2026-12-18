@@ -15,11 +15,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
 
 // The subjects of the countdown's view, which its markers name.
@@ -76,17 +79,23 @@ type releaseViewCountdown struct {
 // spec filed after the release names the component, and Area and Line are empty
 // when the component has no curve to draw.
 type releaseViewCell struct {
-	Name    string `json:"name"`
-	Title   string `json:"title"`
-	Style   string `json:"style"`
-	Percent string `json:"percent"`
-	Unit    string `json:"unit"`
-	Post    string `json:"post"`
-	Left    string `json:"left"`
-	Closed  string `json:"closed"`
-	Delayed string `json:"delayed"`
-	Area    string `json:"area"`
-	Line    string `json:"line"`
+	Name         string `json:"name"`
+	Title        string `json:"title"`
+	Heading      string `json:"heading"`
+	Summary      string `json:"summary"`
+	Capabilities string `json:"capabilities"`
+	Limitations  string `json:"limitations"`
+	Features     string `json:"features"`
+	Remaining    string `json:"remaining"`
+	Style        string `json:"style"`
+	Percent      string `json:"percent"`
+	Unit         string `json:"unit"`
+	Post         string `json:"post"`
+	Left         string `json:"left"`
+	Closed       string `json:"closed"`
+	Delayed      string `json:"delayed"`
+	Area         string `json:"area"`
+	Line         string `json:"line"`
 }
 
 // releaseViewTrend is the share of the quarter's work still open: the sentence's
@@ -268,10 +277,16 @@ func releaseViewCells(rows []releaseRow, history *releaseHistory) []releaseViewC
 			percent = 100 * closed / work
 		}
 		cell := releaseViewCell{
-			Name:   row.component.Short,
-			Style:  "--c: " + releaseCompletionColor(percent),
-			Left:   strconv.Itoa(left),
-			Closed: strconv.Itoa(closed),
+			Name:         row.component.Short,
+			Heading:      row.component.Title,
+			Summary:      row.component.Summary,
+			Capabilities: strings.Join(row.component.Capabilities, "\n"),
+			Limitations:  row.component.Limitations,
+			Features:     releaseFeatureLine(row.features),
+			Remaining:    releaseRemainingLine(row),
+			Style:        "--c: " + releaseCompletionColor(percent),
+			Left:         strconv.Itoa(left),
+			Closed:       strconv.Itoa(closed),
 		}
 		text.Reset().Str(row.component.Title).Str(": ").Int(int64(closed)).Str(" closed since ").Str(quarter).Str(", ").Int(int64(left)).Str(" left")
 		cell.Title = text.String()
@@ -293,6 +308,134 @@ func releaseViewCells(rows []releaseRow, history *releaseHistory) []releaseViewC
 		cells = append(cells, cell)
 	}
 	return cells
+}
+
+// releaseFeatureLine formats one component's indexed feature declarations and
+// test coverage for its hover overlay, or "" when no feature declaration names
+// the component.
+func releaseFeatureLine(summary releaseFeatureSummary) string {
+	if summary.total == 0 {
+		return ""
+	}
+	var b textbuf.Buffer
+	b.Int(int64(summary.total))
+	if summary.total == 1 {
+		b.Str(" feature (")
+		if summary.partial > 0 {
+			b.Str("partial scope)")
+		} else {
+			b.Str("full scope)")
+		}
+	} else {
+		b.Str(" features (")
+		switch {
+		case summary.partial == 0:
+			b.Str("all full scope)")
+		case summary.complete == 0:
+			b.Str("all partial scope)")
+		default:
+			b.Int(int64(summary.complete)).Str(" full scope, ").Int(int64(summary.partial)).Str(" partial)")
+		}
+	}
+	if summary.tests > 0 {
+		b.Str(" · ").Int(int64(summary.tests))
+		if summary.tests == 1 {
+			b.Str(" real-path test")
+		} else {
+			b.Str(" real-path tests")
+		}
+	}
+	if summary.interop > 0 {
+		b.Str(" · ").Int(int64(summary.interop))
+		if summary.interop == 1 {
+			b.Str(" interop scenario")
+		} else {
+			b.Str(" interop scenarios")
+		}
+	}
+	return b.String()
+}
+
+// releaseRemainingLine summarizes what kind of open release specs remain for
+// one component (fixes, features, validation, delivery), never listing
+// individual spec titles.
+func releaseRemainingLine(row *releaseRow) string {
+	if releaseOnlyDelayed(row) {
+		return "Moved after the first release"
+	}
+	if len(row.open) == 0 {
+		return "No open release specs"
+	}
+	counts := map[string]int{}
+	for _, spec := range row.open {
+		bucket := spec.bucket
+		if bucket == "" {
+			bucket = releaseSubjectLogSpecs
+		}
+		counts[bucket]++
+	}
+	order := []string{specpath.Fixes, specpath.ReleaseFeatures, specpath.Validation, specpath.Delivery}
+	seen := map[string]bool{}
+	var parts []string
+	appendBucket := func(bucket string, n int) {
+		if n == 0 {
+			return
+		}
+		parts = append(parts, releaseBucketCount(bucket, n))
+	}
+	for _, bucket := range order {
+		seen[bucket] = true
+		appendBucket(bucket, counts[bucket])
+	}
+	var extras []string
+	for bucket := range counts {
+		if !seen[bucket] {
+			extras = append(extras, bucket)
+		}
+	}
+	slices.Sort(extras)
+	for _, bucket := range extras {
+		appendBucket(bucket, counts[bucket])
+	}
+	var b textbuf.Buffer
+	for index, part := range parts {
+		if index > 0 {
+			b.Str(" · ")
+		}
+		b.Str(part)
+	}
+	return b.String()
+}
+
+func releaseBucketCount(bucket string, n int) string {
+	var label string
+	switch bucket {
+	case specpath.Fixes:
+		if n == 1 {
+			label = "fix"
+		} else {
+			label = "fixes"
+		}
+	case specpath.ReleaseFeatures, specpath.Features:
+		if n == 1 {
+			label = "feature"
+		} else {
+			label = "features"
+		}
+	case specpath.Validation:
+		label = "validation"
+	case specpath.Delivery:
+		label = "delivery"
+	case "specs":
+		if n == 1 {
+			label = "spec"
+		} else {
+			label = "specs"
+		}
+	default:
+		label = bucket
+	}
+	return strconv.Itoa(n) + " " + label
 }
 
 // releaseOnlyDelayed answers whether a component has nothing left and nothing
@@ -426,7 +569,7 @@ func releaseMarkup(view *releaseView, components *releaseComponents) string {
 	b.Str("                            <div><dd>−").Str(figure("moved-out")).Str("</dd><dt>moved after the release</dt></div>\n")
 	b.Str("                        </dl>\n")
 	b.Str("                    </div>\n")
-	b.Str("                    <p class=\"release-cells-label\">Work closed since ").Str(figure("quarter-day")).Str(", by component</p>\n")
+	b.Str("                    <p class=\"release-cells-label\">Work closed since ").Str(figure("quarter-day")).Str(", by component <span class=\"release-cells-hint\">· Hover or select a component for what works today</span></p>\n")
 	b.Str("                    <ol class=\"release-cells\"").Str(historyListHTML(releaseSubjectCells)).Str(">")
 	b.Str(historyTemplateOpen)
 	releaseCellMarkup(&b, -1)
@@ -501,7 +644,15 @@ func releaseTrendMarkup(b *textbuf.Buffer, view *releaseView) {
 func releaseCellMarkup(b *textbuf.Buffer, index int) {
 	subject := releaseRowSubject(releaseSubjectCells, index)
 	figure := func(field string) string { return historyValueHTML(subject, field) }
-	b.Str("<li class=\"release-cell\"").Str(historyAttributeHTML("style", subject, "style")).Str(historyAttributeHTML("title", subject, "title")).Str(">")
+	b.Str("<li class=\"release-cell\" tabindex=\"0\"").
+		Str(historyAttributeHTML("style", subject, "style")).
+		Str(historyAttributeHTML("title", subject, "title")).
+		Str(historyAttributeHTML("data-release-heading", subject, "heading")).
+		Str(historyAttributeHTML("data-release-summary", subject, "summary")).
+		Str(historyAttributeHTML("data-release-capabilities", subject, "capabilities")).
+		Str(historyAttributeHTML("data-release-limitations", subject, "limitations")).
+		Str(historyAttributeHTML("data-release-features", subject, "features")).
+		Str(historyAttributeHTML("data-release-remaining", subject, "remaining")).Str(">")
 	b.Str("<span class=\"release-cell-name\">").Str(figure("name")).Str("</span>")
 	b.Str("<span class=\"release-cell-pct\">").Str(figure("percent")).Str("<small>").Str(figure("unit")).Str("</small>").Str(figure("post")).Str("</span>")
 	b.Str("<svg class=\"release-cell-spark\" viewBox=\"0 0 100 30\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><path class=\"release-cell-area\"").

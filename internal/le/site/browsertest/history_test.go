@@ -272,3 +272,107 @@ func TestTheBrowserFillsAHistoryViewFromItsFile(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseCellOverlayOpensOnInteraction validates that clicking a countdown
+// cell opens #release-cell-popover with its summary, concrete capabilities list,
+// known limits, verified coverage, and terminology link, and hides on Escape.
+func TestReleaseCellOverlayOpensOnInteraction(t *testing.T) {
+	chrome := findChrome(t)
+	siteDir := t.TempDir()
+	writeFixtureSite(t, siteDir)
+	overlayFile := filepath.Join(siteDir, "project", "overlay.html")
+	if err := os.MkdirAll(filepath.Dir(overlayFile), 0o755); err != nil {
+		t.Fatalf("create overlay dir: %v", err)
+	}
+	const overlayPage = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>overlay</title></head>
+<body>
+<div id="site-header-mount" data-header-src="../assets/header.html" data-site-root="../"></div>
+<main>
+<section id="release-progress">
+  <ol class="release-cells">
+    <li class="release-cell" tabindex="0" style="--c: #4ea1ff" title="OSPF: 4 closed, 1 left"
+        data-release-heading="OSPF (v2 and v3)"
+        data-release-summary="Unified native OSPF engine."
+        data-release-capabilities="OSPFv2 and OSPFv3&#10;Stub and NSSA areas"
+        data-release-limitations="Single-ABR NSSA default is post-release."
+        data-release-features="1 feature (partial scope) · 14 real-path tests · 8 interop scenarios"
+        data-release-remaining="1 feature">
+      <span class="release-cell-name">OSPF</span>
+      <span class="release-cell-pct">80<small>%</small></span>
+    </li>
+  </ol>
+</section>
+</main>
+<script src="../assets/site.js" defer></script>
+</body></html>`
+	if err := os.WriteFile(overlayFile, []byte(overlayPage), 0o644); err != nil {
+		t.Fatalf("write overlay page: %v", err)
+	}
+	server := httptest.NewServer(http.FileServer(http.Dir(siteDir)))
+	defer server.Close()
+
+	options := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome))
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(t.Context(), options...)
+	defer cancelAlloc()
+	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx)
+	defer cancelBrowser()
+	ctx, cancelTimeout := context.WithTimeout(browserCtx, 45*time.Second)
+	defer cancelTimeout()
+
+	if _, err := chromedp.Run(ctx, chromedp.Navigate(server.URL+"/project/overlay.html")); err != nil {
+		t.Fatalf("navigate to overlay fixture: %v", err)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	var opened bool
+	for time.Now().Before(deadline) {
+		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(function () {
+			var cell = document.querySelector(".release-cell");
+			var pop = document.querySelector("#release-cell-popover");
+			if (!cell || !pop) return false;
+			if (pop.hidden) cell.click();
+			return !pop.hidden && pop.textContent.indexOf("OSPF (v2 and v3)") >= 0;
+		})()`))
+		if err != nil {
+			t.Fatalf("trigger release cell overlay: %v", err)
+		}
+		if ok {
+			opened = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !opened {
+		t.Fatal("clicking .release-cell never opened #release-cell-popover")
+	}
+
+	got, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector("#release-cell-popover").textContent`))
+	if err != nil {
+		t.Fatalf("read overlay text: %v", err)
+	}
+	for _, want := range []string{
+		"OSPF (v2 and v3)",
+		"Unified native OSPF engine.",
+		"OSPFv2 and OSPFv3",
+		"Stub and NSSA areas",
+		"Single-ABR NSSA default is post-release.",
+		"14 real-path tests",
+		"Status definitions",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("overlay text lacks %q:\n%s", want, got)
+		}
+	}
+
+	hidden, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(function () {
+		document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+		return document.querySelector("#release-cell-popover").hidden;
+	})()`))
+	if err != nil {
+		t.Fatalf("dismiss overlay with Escape: %v", err)
+	}
+	if !hidden {
+		t.Error("overlay remained visible after Escape")
+	}
+}

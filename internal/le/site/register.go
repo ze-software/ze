@@ -16,4 +16,5 @@ func init() {
 	leroot.RegisterActions(area, Actions)
 	leroot.RegisterShape(area, command.ShapeMap)
 	registerProducer(Producer{Name: perfSamplesProducerName, Render: renderPerfSamples})
+	registerProducer(Producer{Name: featureStatusProducer, Render: renderFeatureStatus})
 }

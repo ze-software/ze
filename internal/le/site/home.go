@@ -101,7 +101,7 @@ func renderHome(paths Paths) ([]string, error) {
 		if err := renderCSS(paths.Source, paths.Output); err != nil {
 			return nil, err
 		}
-		for _, script := range []string{"router-lab.js", "router-lab-ports.js"} {
+		for _, script := range []string{"site.js", "router-lab.js", "router-lab-ports.js"} {
 			if err := renderScript(filepath.Join(paths.Source, "assets", "js", script), filepath.Join(paths.Output, "assets", script)); err != nil {
 				return nil, err
 			}
