@@ -18,10 +18,9 @@ thread runs, are the evidence (`ai/rules/precommit-verify.md`).
 Every run happens in the main checkout, never in a worktree, an export or a
 copy of the tree. When another session's in-progress edit breaks the build,
 report what broke and whose it is, and wait for it to clear.
-On Thomas's two development machines, a session on the Mac runs none of
-these on the Mac: every run goes to the Linux server, in a detached worktree
-of the work's commits, and only a performance figure is measured on the Mac
-(`ai/owner/machines.md`).
+On Thomas's two development machines, a session on the Mac prefers to send
+these runs to the Linux server, which tests what is committed to `main` in a
+temporary checkout nobody edits (`ai/owner/machines.md`).
 
 See also: `/ze-debug` (investigate failures), `/ze-commit` (prepare commit after passing)
 

@@ -43,31 +43,34 @@ reaches the server as Rex host `claude`, the server reaches the Mac as Rex host
 needs the VPN or an SSH tunnel. A run started through Rex sits in a pane Thomas
 can watch.
 
-The other machine tests commits only, in a detached worktree. Work that is not
-committed is tested where it is, so work that is to be tested on the other
-machine is developed as the next section says.
-
 ## Work that is tested on the other machine
 
-Develop it in a worktree of its own on the machine you are on, never in the
-shared checkout, which other sessions keep dirty. Open the worktree on a new
-branch named after the work, under `.claude/worktrees/<name>` in the checkout,
-and commit there through `./le commit create`. When the work is ready to
-test, the run goes to the machine chosen above: either in that worktree on
-this machine, or on the other machine, where its commits are carried through
-git and tested in a worktree of their own, detached at those commits, so no
-branch is created there and its shared checkout is neither pulled into nor
-tested. The branch reaches `main` only when Thomas lands it, by a fast-forward of
-`main` after the branch is rebased onto it.
+Develop it in the main checkout of the machine you are on, like any other work,
+and never in a worktree. The other machine tests commits only, so the order is:
+
+1. Commit the work to `main` through `./le commit create`. A commit owes no
+   green run first (`ai/rules/pre-release.md`), so name in its body the test
+   that is still to run on the other machine.
+2. Carry `main` to the other machine through git, and test that commit there in
+   a temporary checkout, detached at the commit.
+3. Remove the temporary checkout when the run ends, green or red.
+4. Fix a red in the main checkout here, with a further commit, and test again.
+
+The temporary checkout exists for the length of one run. Nobody edits or
+commits in it, so it never holds work that has to be brought back. The other
+machine's shared checkout is not used, because its own sessions keep
+uncommitted work in it.
+
+Work you cannot commit yet is tested on the machine you are on.
 
 ## What you may do on the other machine
 
 Two things, without asking, and nothing else:
 
-1. Bring your worktree's commits to it through git, and open a detached
-   worktree of them under `.claude/worktrees/<name>`.
-2. Run the tests of the feature you are working on in that worktree, then
-   remove the worktree you opened.
+1. Bring your `main` to it through git, and open a temporary checkout of the
+   commit under test, detached, under `.claude/worktrees/<name>`.
+2. Run the tests of the feature you are working on in that checkout, then
+   remove it.
 
 Everything else on the other machine waits for Thomas's authorisation: a build
 for its own sake, a lab, a cleanup, reading or listing files, changing its
@@ -80,7 +83,7 @@ git. Never edit, copy or patch a file there, never pull into it for your work,
 and never stash, discard or overwrite anything in it.
 
 Where the commits come from: the Mac reaches the server, so the Mac fetches
-the server's worktree branch directly over SSH. The server cannot reach the
+the server's `main` directly over SSH. The server cannot reach the
 Mac's git, so the Mac's commits travel to the server as a git bundle, which
 moves commits between development machines and publishes nothing. Pushing to
 origin still needs Thomas's order.
@@ -113,11 +116,11 @@ ssh claude 'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH GOPATH=$HOME/go &&
   cd ~/Code/github.com/ze-software/ze/main && ./le job report'
 ```
 
-Ship the worktree branch as a bundle, in a command of its own. The copy goes
-over SSH:
+Ship the commits of `main` that origin does not have as a bundle, in a command
+of its own. The copy goes over SSH:
 
 ```sh
-git bundle create ~/tmp/<name>.bundle <branch>
+git bundle create ~/tmp/<name>.bundle origin/main..main
 scp ~/tmp/<name>.bundle claude:tmp/<name>.bundle && rm ~/tmp/<name>.bundle
 ```
 
@@ -125,14 +128,17 @@ Then run the test in a pane of a Rex session on the server. Name the session
 after the work, wait for the run, read the pane, then close the session. A
 pane's shell does not read the profile, and neither does a non-interactive
 `ssh claude '<cmd>'`, so put Go on PATH first. The pane fetches the bundle
-into a detached worktree and removes both after the run:
+into the temporary checkout and removes both after the run. It fetches origin
+first, because the bundle holds only what comes after origin's `main`. When
+`main` holds nothing origin lacks, git refuses to write an empty bundle: skip it
+and use `origin/main` in place of `FETCH_HEAD`.
 
 ```sh
 X new ze-unit-bgp --json
 X run -s ze-unit-bgp --label tests --keep-open --focus=false --json --wait -- sh -c \
   'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH GOPATH=$HOME/go &&
    cd ~/Code/github.com/ze-software/ze/main &&
-   git fetch ~/tmp/<name>.bundle <branch> &&
+   git fetch origin && git fetch ~/tmp/<name>.bundle main &&
    git worktree add --detach .claude/worktrees/<name> FETCH_HEAD &&
    (cd .claude/worktrees/<name> && ./le test unit <package>);
    status=$?; git worktree remove .claude/worktrees/<name>; rm ~/tmp/<name>.bundle; exit $status'
@@ -157,8 +163,8 @@ can bring it back. Never run the test on the server instead.
 A test runs in a pane of a Rex session on the Mac. Name the session after the
 work, wait for the run, read the pane, then close the session. A pane's shell
 does not read the profile either, so take Go from Homebrew's directory. The Mac
-fetches the server's worktree branch over SSH into a detached worktree, and
-removes it after the run:
+fetches the server's `main` over SSH into a temporary checkout, and removes it
+after the run:
 
 ```sh
 X='rex -S laptop'
@@ -166,7 +172,7 @@ $X new ze-unit-bgp --json
 $X run -s ze-unit-bgp --label tests --keep-open --focus=false --json --wait -- sh -c \
   'export PATH=/opt/homebrew/bin:$HOME/go/bin:$PATH &&
    cd /Users/thomas/Code/github.com/ze-software/ze/main &&
-   git fetch claude:Code/github.com/ze-software/ze/main <branch> &&
+   git fetch claude:Code/github.com/ze-software/ze/main main &&
    git worktree add --detach .claude/worktrees/<name> FETCH_HEAD &&
    (cd .claude/worktrees/<name> && ./le test unit <package>);
    status=$?; git worktree remove .claude/worktrees/<name>; exit $status'

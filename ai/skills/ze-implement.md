@@ -179,10 +179,9 @@ test, the component group and the functional suite for the behavior touched.
 Those runs are the evidence; no agent runs any `./le verify` command, `./le
 verify changed` included, and GitHub CI verifies the pushed commit. Every run
 happens in the main checkout, never in a worktree or a copy of the tree.
-On Thomas's two development machines, a session on the Mac runs none of
-these on the Mac: every run goes to the Linux server, in a detached worktree
-of the work's commits, and only a performance figure is measured on the Mac
-(`ai/owner/machines.md`). The main thread runs every one of them. A phase agent runs none: it lists each
+On Thomas's two development machines, a session on the Mac prefers to send
+these runs to the Linux server, which tests what is committed to `main` in a
+temporary checkout nobody edits (`ai/owner/machines.md`). The main thread runs every one of them. A phase agent runs none: it lists each
 command as owed in its report and its handoff, and the main thread runs them
 when the phase agent returns, by `/ze-verify`, and sends a red back to the
 agent or to a fix agent (`ai/rules/commands.md`). The full verification is a release

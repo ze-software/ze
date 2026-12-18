@@ -90,19 +90,15 @@ Read before: VMs, test guests, labs, kernel features/modules, cross-machine
 work or arch selection, `sudo` stress harness, host-setup commands in `le`, or
 benchmarks and perf/alloc figures.
 
-- On Thomas's two development machines (`ai/owner/machines.md`), work that is
-  tested on the other machine is developed in a worktree of its own on the
-  machine the agent runs on, on a branch of its own, never in the shared
-  checkout. When the work is ready, the agent commits on its branch, and each
-  test runs once, on the machine chosen for it: in that worktree on the
-  agent's machine, or on the other machine, where the commits are carried
-  through git and tested in a worktree of their own, detached at those
-  commits. The other machine's shared checkout is never pulled into or tested
-  for that work. The branch reaches `main` only when Thomas lands it,
-  by a fast-forward of `main` after the branch is rebased onto it. Everything the agent writes for that work, scratch
-  files included, lives in that worktree, under its own `tmp/`, or on the
-  machine the work lands on, never elsewhere on the disk of the machine the
-  agent runs on.
+- On Thomas's two development machines (`ai/owner/machines.md`), work is
+  developed in the main checkout of the machine the agent runs on, never in a
+  worktree. Each test runs once, on the machine chosen for it: in that main
+  checkout, or on the other machine once the work is committed to `main`. The
+  other machine receives the commit through git, tests it in a temporary
+  checkout detached at that commit, and removes the checkout after the run.
+  Nobody edits or commits there, and that machine's shared checkout is never
+  pulled into or tested for the run. A red found there is fixed in the main
+  checkout by a further commit.
 - When development uses more than one machine, to spread load or to reach
   another architecture, the checkouts are kept in step with git commands and
   nothing else. A change is made in one checkout and committed, and its

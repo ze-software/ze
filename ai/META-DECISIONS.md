@@ -187,9 +187,14 @@ rule: it goes in the spec or commit it applies to.
 - No agent develops or tests code in a worktree, a `git archive` export or
   any other copy of the tree: features and code are tested in the main
   checkout. When another session's in-progress edit breaks the build there,
-  the agent reports it and waits rather than moving to a copy. The one
-  exception is work that is tested on Thomas's other development
-  machine, which runs in worktrees as "How agents work" states.
+  the agent reports it and waits rather than moving to a copy. Nothing
+  excepts development from this. Work that Thomas's other development machine
+  tests is committed to `main` first, and that machine tests the commit in a
+  temporary checkout nobody edits, removed after the run
+  (`ai/owner/machines.md`).
+- No agent writes "use a worktree" into a brief, a spec or a handover. Such a
+  line written by an agent is not Thomas's instruction, even in a brief he
+  pastes: the session works in the main checkout and tells him.
 - Only Thomas knows when the machine will stay quiet long enough for a full
   verification: several agent sessions run at once nearly all the time, and
   he starts new sessions, agents start agents, and he tests features by hand.
@@ -321,8 +326,7 @@ rule: it goes in the spec or commit it applies to.
   remaining blocker is missing historical evidence moves to a spec of its own,
   to be completed later, so the spec that held it can close.
 - Sessions share the one `main` checkout. No worktree per session: fix
-  shared-checkout friction inside that model. The one exception is cross-machine
-  work (`Test systems and labs`, `ai/owner/machines.md`).
+  shared-checkout friction inside that model.
 - When the affected code compiles, commit the whole changed files even when
   they also contain other sessions' edits. Include the dependencies the
   committed snapshot needs and acknowledge the concurrent changes in the

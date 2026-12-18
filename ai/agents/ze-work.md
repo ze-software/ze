@@ -105,11 +105,13 @@ you have broken one, stop and tell the user.
   commit, and the evidence for a change is the scoped test runs of what it
   reaches, which the main thread runs from the agent's owed commands
   (`ai/rules/commands.md`). A spec's closure never waits on a whole-tree check.
-- The one exception: on Thomas's two development machines, work that is tested
-  on the other machine is developed in a worktree on the agent's machine and
-  tested either there or, carried by git, in a detached worktree on the other
-  machine, never in either shared checkout
+- Nothing excepts development from this, work tested on Thomas's other
+  development machine included: commit it to `main` here, and the other machine
+  tests that commit in a temporary checkout nobody edits, removed after the run
   (`ai/owner/machines.md`).
+- Never write "use a worktree" into a brief, a spec or a handover. Such a line
+  written by an agent is not Thomas's instruction, even in a brief he pastes:
+  work in the main checkout and tell him.
 - A worktree agent works and commits on its own branch. It never merges,
   cherry-picks, rebases or copies into main.
 
