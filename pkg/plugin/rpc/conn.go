@@ -29,6 +29,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/taskguard"
 )
 
 // writeDeadliner is an optional interface for writers that support deadlines.
@@ -246,7 +248,7 @@ func (c *Conn) startReader() {
 	c.readerOnce.Do(func() {
 		c.frameCh = make(chan []byte, 1)
 		c.readerDone = make(chan struct{})
-		go c.readLoop()
+		go c.readLoop(readerPanics().read)
 	})
 }
 
@@ -256,13 +258,13 @@ func (c *Conn) startReader() {
 // scanner buffer, and exits. The deferred close(readerDone) fires after
 // readerErr is stored and releaseReader has dropped c.reader.
 //
-// The task's panic boundary is deferred last so it runs first: a contained
-// panic stores itself as readerErr and closes the connection before
+// boundary, the task's panic boundary, is deferred last so it runs first: a
+// contained panic stores itself as readerErr and closes the connection before
 // releaseReader drops the scanner buffer and readerDone closes.
-func (c *Conn) readLoop() {
+func (c *Conn) readLoop(boundary taskguard.Task) {
 	defer close(c.readerDone)
 	defer c.releaseReader()
-	defer readerPanics().read.Contain(c.describeConn, c.endAfterPanic)
+	defer boundary.Contain(c.describeConn, c.endAfterPanic)
 	for {
 		data, err := c.reader.Read()
 		if err != nil {

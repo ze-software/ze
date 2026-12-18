@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/taskguard"
 )
 
 // ErrMuxConnClosed is returned when CallRPC is called on a closed MuxConn.
@@ -212,7 +214,7 @@ func NewMuxConn(conn *Conn) *MuxConn {
 		requestCh: make(chan *Request, 16),
 		done:      make(chan struct{}),
 	}
-	go m.readLoop()
+	go m.readLoop(readerPanics().route)
 	return m
 }
 
@@ -599,13 +601,13 @@ func (m *MuxConn) Done() <-chan struct{} {
 	return m.done
 }
 
-func (m *MuxConn) readLoop() {
+func (m *MuxConn) readLoop(boundary taskguard.Task) {
 	defer close(m.requestCh) // Unblock ReadRequest callers.
 	defer m.endPendingAnswers()
 	defer close(m.done) // Runs after the boundary: CallAnswer re-checks it after it registers.
 	// The panic boundary runs first: a contained panic stores itself as
 	// readerErr and closes the connection before the exits above announce it.
-	defer readerPanics().route.Contain(m.conn.describeConn, m.endAfterPanic)
+	defer boundary.Contain(m.conn.describeConn, m.endAfterPanic)
 
 	for {
 		data, err := m.conn.readFrame(context.Background())

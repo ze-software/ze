@@ -967,9 +967,13 @@ RADIUS client plugin providing:
 <!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
 
-Configure `l2tp-auth-radius` as an internal plugin. It refuses external startup
-because authentication and accounting require the engine's process-local state.
-<!-- source: internal/component/l2tp/plugins/authradius/register.go -- runPlugin -->
+`l2tp-auth-radius` runs inside the daemon only: the L2TP and PPPoE servers call
+the login handler it registers with them, and a process of its own cannot reach
+them. A commit refuses `process separate;` for it, `ze doctor` reports an
+`external` block that runs it, and `ze plugin l2tp-auth-radius` says why it
+stops. Each gives the endpoint to write:
+`bus { endpoint l2tp-auth-radius { internal l2tp-auth-radius; } }`.
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- init, RunsInProcessOnly -->
 
 The RADIUS handler accepts explicit no-auth sessions without an Access-Request.
 RADIUS remains available for accounting.

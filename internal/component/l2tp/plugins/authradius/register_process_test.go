@@ -1,0 +1,24 @@
+package l2tpauthradius
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+)
+
+// VALIDATES: l2tp-auth-radius declares that it runs inside the daemon only,
+// which is the field config validation (`process separate`), the process start,
+// `ze doctor` and the smoke suite read. It registers no CLI handler, so cli.Run
+// refuses `ze plugin l2tp-auth-radius` with the reason and the fix.
+// PREVENTS: a configuration that gives l2tp-auth-radius a process of its own
+// being accepted, and the daemon then stopping at start because that process
+// ends.
+func TestL2TPAuthRadiusRunsInProcessOnly(t *testing.T) {
+	reg := registry.Lookup(Name)
+	require.NotNil(t, reg, "l2tp-auth-radius must be registered by init()")
+	assert.True(t, reg.RunsInProcessOnly, "l2tp-auth-radius must declare RunsInProcessOnly")
+	assert.Nil(t, reg.CLIHandler, "l2tp-auth-radius must leave the refusal of `ze plugin l2tp-auth-radius` to cli.Run")
+}

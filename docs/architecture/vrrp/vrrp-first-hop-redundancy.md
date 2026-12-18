@@ -341,6 +341,12 @@ state; a tracked route and a health-check script are not implemented.
   for a `vrrp` container under a unit's family, so a list the module augments
   is found without a Go edit. It auto-loads whenever interfaces are configured.
   With zero groups the engine is idle: no sockets and no devices.
+- vrrp declares `RunsInProcessOnly`. It creates its macvlans and virtual
+  addresses through the daemon's interface registries and its filters through
+  the daemon's firewall registry, and a process of its own fills copies of them
+  that the daemon never reads. Config validation refuses `process separate;`,
+  and `ze plugin vrrp` says why it stops.
+  <!-- source: internal/plugins/vrrp/register.go -- registerVRRP, livePlatform, liveDeps -->
 - The owned-macvlan registry is generic iface infrastructure and survives the
   deletion of vrrp. Orphan cleanup is driven by a kernel-side `IFLA_IFALIAS`
   marker (`ze:owned:<owner>`), so it works after a crash with no in-memory

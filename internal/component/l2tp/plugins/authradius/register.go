@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/radius"
@@ -67,8 +66,13 @@ func init() {
 		ConfigRoots:             []string{configRootL2TP},
 		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyRadiusAuthConfig,
-		Sends:                   authRadiusSends(),
-		RunEngine:               runPlugin,
+		// The daemon's L2TP and PPPoE servers call the handler this plugin
+		// registers with them (l2tp.RegisterAuthHandler). A process of its own
+		// registers it in a registry no server reads, so no login would reach
+		// RADIUS.
+		RunsInProcessOnly: true,
+		Sends:             authRadiusSends(),
+		RunEngine:         runPlugin,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -91,13 +95,6 @@ func init() {
 			Codes:        []string{codeDoctorRADIUSUnreachable, codeDoctorRADIUSUnsignedResponse, codeDoctorRADIUSInvalid},
 			Check:        checkRADIUSServers,
 		}},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
@@ -191,6 +188,9 @@ func runPlugin(conn net.Conn) int {
 			logger().Debug("plugin close error", "error", err)
 		}
 	}()
+	// Config validation, the process start and `ze plugin l2tp-auth-radius` all
+	// refuse a separate process from RunsInProcessOnly, so this guard answers
+	// only a caller that runs the engine over a plain connection itself.
 	if !p.IsInternal() {
 		logger().Error("l2tp-auth-radius requires internal mode for engine-local authentication and accounting")
 		return 1

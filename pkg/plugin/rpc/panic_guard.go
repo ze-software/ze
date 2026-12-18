@@ -28,13 +28,20 @@ const readerRestart = "the plugin connection closes: the engine handles the plug
 // readerPanicTasks is the panic boundary of the two goroutines that read a
 // plugin connection: Conn.readLoop, which reads frames, and MuxConn.readLoop,
 // which routes them.
+//
+// Each reader is handed its task when it is started, so the guard is built on
+// the goroutine that starts the first one. Building it creates a logger, which
+// reads os.Stderr, and nothing orders a reader before the end of its process: a
+// plugin that refuses to start closes the connection and returns, and
+// crashlog.Flush then writes os.Stderr. A guard built by the reader itself
+// races with that write.
 type readerPanicTasks struct {
 	guard *taskguard.Guard
 	read  taskguard.Task
 	route taskguard.Task
 }
 
-// readerPanics builds the guard once, on the first reader that defers it. It
+// readerPanics builds the guard once, when the first reader is started. It
 // runs in the engine and in every plugin process built on this package; a
 // plugin process has no metrics registry, so there it logs and records only.
 var readerPanics = sync.OnceValue(func() *readerPanicTasks {

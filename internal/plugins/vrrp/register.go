@@ -22,7 +22,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/iface"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -103,7 +102,12 @@ func registerVRRP() {
 		// firewall component, and firewall.ApplyAll loads the OS default
 		// backend on demand when no firewall config did, so the firewall
 		// plugin is ordered first when both run (./le plugin coupling check).
-		StartAfter:              []string{"firewall"},
+		StartAfter: []string{"firewall"},
+		// The macvlan devices and the virtual addresses go through the daemon's
+		// interface registries (livePlatform, liveDeps), and the accept, backup
+		// and owner filters through its firewall registry. A process of its own
+		// fills copies of them that the daemon never reads.
+		RunsInProcessOnly:       true,
 		RFCs:                    []string{"9568", "3768"},
 		Sends:                   vrrpSends(),
 		RunEngine:               runVRRPEngine,
@@ -134,15 +138,6 @@ func registerVRRP() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			setEventBus(eb)
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			l := slogutil.PluginLogger(reg.Name, level)
-			setLogger(l)
-			transport.SetLogger(l)
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: vrrp: registration failed: " + err.Error())
@@ -180,11 +175,10 @@ func sdkConfigSections(sections []sdk.ConfigSection) []configSection {
 
 // runVRRPEngine is the in-process entry point.
 //
-// The plugin MUST run internal: it calls the iface component's registries
-// directly (macvlan devices, address ownership), which are in-process Go state.
-// A forked copy would mutate its own disconnected copy of that state and no
-// virtual address would ever reach the kernel -- the as112 guard precedent
-// (internal/plugins/as112/register.go:223).
+// The plugin MUST run in the daemon, for the reason the registration gives.
+// Config validation, the process start and `ze plugin vrrp` all refuse a
+// separate process from RunsInProcessOnly, so this guard answers only a caller
+// that runs the engine over a plain connection itself.
 func runVRRPEngine(conn net.Conn) int {
 	log := logger()
 	p := sdk.NewWithConn(pluginName, conn)
