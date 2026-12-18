@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -41,10 +42,87 @@ type originIdentity struct {
 // central key/identity table shares the candidate population across scopes;
 // destinations never hold a copied candidate RIB or a losing-candidate ladder.
 // Zero/nil is not an admitted contribution; newOriginContribution validates it.
+//
+// delivery is the one field that changes after admission. It belongs to the
+// contribution because the answer to the producer outlives the destination: a
+// session that ends takes its acknowledgments with it (destinationFinished).
 type originContribution struct {
-	input rpc.OriginIntakeInput
-	wire  *selectedScopedRoute
-	order uint64
+	input    rpc.OriginIntakeInput
+	wire     *selectedScopedRoute
+	order    uint64
+	delivery originDelivery
+}
+
+// originDelivery is what the final writer last answered for one contribution,
+// whichever session of its scope carried the write. Protected by the dispatch
+// mutex.
+type originDelivery uint8
+
+const (
+	// originDeliveryNone: no session was sent the route. Either no write was
+	// attempted, or the writer answered that it sent nothing.
+	originDeliveryNone originDelivery = iota
+	// originDeliveryWritten: the writer confirmed the route on a session.
+	originDeliveryWritten
+	// originDeliveryUnknown: a write ended with no usable answer, so the route
+	// may or may not have left.
+	originDeliveryUnknown
+)
+
+// noteOriginDeliveriesLocked records what one sender call answered for each
+// origin it carried. refusal is the call's own error, read before any
+// cancellation of the batch: a session can end while the call returns, and a
+// receipt the writer gave stays true of the route it names. The caller MUST
+// hold d.mu, and output MUST be validated when refusal is nil.
+func (d *selectedDispatch) noteOriginDeliveriesLocked(destination *selectedDestination, items []selectedDispatchItem, output *rpc.SelectRoutesOutput, refusal error) {
+	if _, ended := errors.AsType[*sessionRetiredRefusal](refusal); ended {
+		return // Nothing of the request reached the Session, so nothing changed.
+	}
+	scope := originScope{peer: destination.peer, owner: destination.owner}
+	for i := range items {
+		item := &items[i]
+		if item.route.Kind != rpc.SelectedRouteOrigin {
+			continue
+		}
+		origin := d.originByReceiptLocked(scope, item.key, item.route.OriginReceipt)
+		if origin == nil {
+			continue // Withdrawn or replaced while the call ran: nobody asks about it.
+		}
+		if refusal != nil {
+			if origin.delivery != originDeliveryWritten {
+				origin.delivery = originDeliveryUnknown
+			}
+			continue
+		}
+		// Output.Validate refused every outcome outside this set.
+		switch output.Results[i].Outcome {
+		case rpc.SelectedWritten, rpc.SelectedUnchanged:
+			origin.delivery = originDeliveryWritten
+		case rpc.SelectedSuppressed, rpc.SelectedAbsent, rpc.SelectedHeldBack:
+			origin.delivery = originDeliveryNone
+		case rpc.SelectedStaleRevision:
+			// The writer left the session as it was.
+		case rpc.SelectedOutcomeUnspecified:
+			panic("BUG: validated selected outcome is unspecified")
+		default:
+			panic("BUG: validated selected outcome is unknown")
+		}
+	}
+}
+
+// originByReceiptLocked finds the admission an issued receipt names. The loop is
+// bounded by the producers that announce this one key.
+func (d *selectedDispatch) originByReceiptLocked(scope originScope, key advertiseKey, receipt uint64) *originContribution {
+	for _, members := range d.origins[key] {
+		origin := members[scope]
+		if origin == nil {
+			continue
+		}
+		if origin.input.OriginReceipt == receipt {
+			return origin
+		}
+	}
+	return nil
 }
 
 type originScopedWinner struct{ candidate, current *selectedScopedRoute }
@@ -386,6 +464,19 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 	return d.originResult(scope, key, id, input, true)
 }
 
+// originDeliveryUnknownWarning tells the producer why its announcement counts no
+// route although the peer may have received it.
+func originDeliveryUnknownWarning(peer string) string {
+	var tb textbuf.Buffer
+	return tb.Str("the session to ").Str(peer).
+		Str(" ended before the write of this route was confirmed, so the peer may or may not have received it; ").
+		Str("Ze keeps the route and sends it when the session is established again; see the session with: ").
+		Str(fixShowBGPPeerPrefix).Str(peer).String()
+}
+
+// originResult answers one settled admission: what became of the route, and how
+// many routes this command announced. The count states what the writer did, so a
+// session that ends after the write does not turn it back into zero.
 func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id originIdentity, input rpc.OriginIntakeInput, newAdmission bool) (*rpc.UpdateRouteOutput, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -398,11 +489,12 @@ func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id 
 	}
 	disposition := rpc.RouteAdmissionSuppressedSelection
 	var count uint32
+	var warnings []string
 	selected := d.currentScopeLocked(scope, key)
 	if selected != nil {
 		if selected.wire.OriginReceipt == input.OriginReceipt {
 			disposition = rpc.RouteAdmissionSelected
-			installed, suppressed := false, false
+			settled, installed, suppressed := false, false, false
 			for _, destination := range d.destinations {
 				if destination.owner != scope.owner {
 					continue
@@ -414,23 +506,35 @@ func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id 
 				if !ack.settles(selected.wire.Revision) {
 					continue
 				}
+				settled = true
 				if ack.possible && !ack.heldBack {
 					installed = true
-					if newAdmission {
-						count = 1
-					}
 				} else if !ack.possible {
 					suppressed = true
 				}
 			}
-			if !installed {
-				if suppressed {
-					disposition = rpc.RouteAdmissionSuppressedExport
+			if !settled {
+				// No live session answers for the route: the peer has none, or
+				// its session ended after the write. What the writer answered
+				// for this admission is still true of the command.
+				switch retained.delivery {
+				case originDeliveryWritten:
+					installed = true
+				case originDeliveryUnknown:
+					warnings = []string{originDeliveryUnknownWarning(input.Destination)}
+				case originDeliveryNone:
 				}
+			}
+			if installed {
+				if newAdmission {
+					count = 1
+				}
+			} else if suppressed {
+				disposition = rpc.RouteAdmissionSuppressedExport
 			}
 		}
 	}
-	return &rpc.UpdateRouteOutput{Announced: count, Admissions: []rpc.RouteAdmission{{Family: input.Route.Family,
+	return &rpc.UpdateRouteOutput{Announced: count, Warnings: warnings, Admissions: []rpc.RouteAdmission{{Family: input.Route.Family,
 		KeyNLRI: slices.Clone(retained.input.Route.KeyNLRI), Destination: input.Destination, PeerOwner: input.PeerOwner,
 		Generation: input.OriginReceipt, Outcome: rpc.RouteAdmissionRetained, Disposition: disposition}}}, nil
 }

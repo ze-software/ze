@@ -4394,6 +4394,18 @@ while retaining the uncertain frontier. Unrelated destinations are not canceled.
 selected state plus actual acknowledged/in-flight obligations, without withdrawn
 history. Physical reconnect replays the configured owner's current selection.
 
+`Announced` states what the writer did for the admission, not what a session
+holds when the answer is built. A session that ends takes its acknowledgments
+with it, and a peer can close it right after it received the route, so the
+contribution itself keeps the writer's last answer (`originDelivery`). A
+confirmed write counts although its session has ended. A write that ended with
+no usable answer counts nothing, and the answer carries a warning that the peer
+may or may not have received the route. An announcement to a peer with no session
+counts nothing and carries no warning, because no write was attempted.
+<!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- originDelivery, noteOriginDeliveriesLocked, originResult -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- sendBatch -->
+<!-- test: internal/component/bgp/plugins/rib/rib_origin_session_end_test.go TestRIBOriginCountsAWriteWhoseSessionEndedBeforeTheAnswer, TestRIBOriginCountFollowsTheAnswerOfACanceledWrite, TestRIBOriginWithNoSessionCountsNothing -->
+
 A contribution is one origin per scope, family and prefix, so intake never
 receives an NLRI that carries an explicit Path Identifier (0 included) toward a
 peer that advertises ADD-PATH send for its family: the reactor writes that NLRI

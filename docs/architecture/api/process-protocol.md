@@ -3542,6 +3542,13 @@ wait for that event to learn it.
 <!-- source: internal/component/plugin/server/dispatch_selected.go -- selectRoutes -->
 <!-- source: internal/component/plugin/server/dispatch_selected_refresh.go -- selectRefresh -->
 
+A `select-routes` batch whose writes completed answers its receipts on the
+in-process bridge even when the request was canceled meanwhile, because a peer
+that closes its session on receiving a route cancels the request that sent it.
+Over the socket, the SDK answers a canceled request with the cancellation.
+<!-- source: internal/component/plugin/server/dispatch_selected.go -- selectRoutes -->
+<!-- test: internal/component/plugin/server/dispatch_selected_answered_test.go TestSelectedCompletedWriteKeepsItsReceiptUnderCancellation -->
+
 Success is final writer settlement, not queue admission or a later sent-event
 callback. The RIB scheduler must also join its queued and in-flight work to
 the process's applied-delivery settlement barrier before `request quiesce`
@@ -4198,8 +4205,14 @@ grant no output authority. They are separate from `SelectedRoute.OriginReceipt`
 and the final selected-writer receipt. This transport change does not issue an
 origin receipt or implement scoped origin election.
 
-`Announced` keeps its command count and is zero for an accepted loser. Warnings
-and zero counts alone do not establish admission. On the non-transactional
+`Announced` keeps its command count and is zero for an accepted loser. It counts
+a route the writer confirmed although the session ended before the answer was
+built; when the session ended before the write was confirmed, the count is zero
+and a warning says that the outcome is unknown
+(`docs/architecture/plugin/rib-storage-design.md`, "Admitted scoped origins").
+With `bgp-rib` in its own process, a confirmed write whose request was canceled
+meanwhile also answers zero with that warning.
+Warnings and zero counts alone do not establish admission. On the non-transactional
 replay fallback, when a bound `adjOutExpected` announcement (`destination-owner`
 and `destination-session` nonzero under `sent-owner-message`) leaves one or
 more keys off the wire without error because the stored receipt was overtaken

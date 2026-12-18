@@ -55,9 +55,8 @@ func (s *Server) selectRoutes(ctx context.Context, proc *process.Process, input 
 	if err := owner.Current(); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+	// A canceled request does not undo a batch the reactor answered: its writes
+	// completed, and the caller needs the receipts to say what the peer was sent.
 	if err := output.Validate(input); err != nil {
 		return nil, err
 	}

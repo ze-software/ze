@@ -514,6 +514,9 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// Before any cancellation below: the count an announcement answers reads
+	// this receipt after the destination, and its acknowledgments, are gone.
+	d.noteOriginDeliveriesLocked(destination, items, output, err)
 	if err == nil {
 		err = destination.batchContext.Err()
 	}
