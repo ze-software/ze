@@ -106,7 +106,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `sim` — Fake clock and network interface implementations for deterministic simulation tests.
 - `syslog` — UDP syslog capture server (`package testsyslog`) for functional tests.
 - `templcheck` — Static verification of generated `.templ` component packages.
-- `testcond` — OS- and environment-conditional test-skipping helpers, and a copy of the test binary another uid can start.
+- `testcond` — OS- and environment-conditional test-skipping helpers, a copy of the test binary another uid can start, and whether a stopped process can still run.
 - `tlsprobe` — Hand-built TLS 1.2 ClientHello probe verifying BCP 195 cipher-suite policy.
 - `tmpfs` — Virtual filesystem unpacking embedded `.ci` test files into temporary directories.
 - `toolstub` — Recording test tool stub runtime and `go list std cmd` comparison helper.

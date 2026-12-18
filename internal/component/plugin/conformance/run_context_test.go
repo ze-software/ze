@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 // TestRunCancelsAndJoinsAStartedQuery requires a real started shell and its
@@ -117,6 +118,10 @@ type runQueryGroup struct {
 	pids  [2]int
 }
 
+// running reports whether a process the query started can still run. The
+// descendant loses its parent when the query stops, so the host's init reaps
+// it, and until then the kernel still answers its group. A zombie is therefore
+// not running. The test asserts the reaping of the direct child on its own.
 func (g *runQueryGroup) running() (bool, error) {
 	for _, pid := range g.pids {
 		group, err := syscall.Getpgid(pid)
@@ -126,7 +131,14 @@ func (g *runQueryGroup) running() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if group == g.group {
+		if group != g.group {
+			continue
+		}
+		exited, err := testcond.ProcessExited(pid)
+		if err != nil {
+			return false, err
+		}
+		if !exited {
 			return true, nil
 		}
 	}

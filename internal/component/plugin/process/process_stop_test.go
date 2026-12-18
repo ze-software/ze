@@ -22,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/test/testcond"
 )
 
 // pluginStartBudget bounds the wait for the fake plugin to write its pid. The
@@ -29,9 +30,9 @@ import (
 // than any work the plugin does.
 const pluginStartBudget = 10 * time.Second
 
-// processStopBudget bounds how long a test waits for a stopped process to leave
-// the process table. The signal is delivered before the start returns, so the
-// wait covers the kernel's own reaping and nothing else.
+// processStopBudget bounds how long a test waits for a signaled process to
+// stop. The signal is delivered before the start returns, so the wait covers
+// the kernel ending the process and nothing else.
 const processStopBudget = 2 * time.Second
 
 // TestStopReachesThePluginTheShellStarted holds the stop the daemon owes: a
@@ -100,7 +101,10 @@ func TestStopReachesThePluginTheShellStarted(t *testing.T) {
 		t.Errorf("the process goroutines did not finish after the stop: %v", err)
 	}
 
-	if processAlive(pid, processStopBudget) {
+	if proc.Cmd().ProcessState == nil {
+		t.Error("the daemon did not reap the shell it started")
+	}
+	if processAlive(t, pid, processStopBudget) {
 		t.Fatalf("the plugin at pid %d is still running after the stop: the stop reached the shell and not the plugin", pid)
 	}
 }
@@ -127,13 +131,20 @@ func waitForPluginPid(t *testing.T, path string) int {
 	}
 }
 
-// processAlive answers whether pid is still in the process table, waiting up to
-// budget for it to go. Signal 0 asks the kernel about the process and delivers
-// nothing to it.
-func processAlive(pid int, budget time.Duration) bool {
+// processAlive answers whether pid can still run, waiting up to budget for it to
+// stop. A zombie has stopped: a plugin whose shell died first is reaped by the
+// host's init, not by ze. The reaping of the daemon's direct child is asserted
+// through Cmd().ProcessState, which only the daemon's own Wait sets.
+func processAlive(t *testing.T, pid int, budget time.Duration) bool {
+	t.Helper()
+
 	deadline := time.Now().Add(budget)
 	for {
-		if err := syscall.Kill(pid, 0); err != nil {
+		exited, err := testcond.ProcessExited(pid)
+		if err != nil {
+			t.Fatalf("cannot tell whether pid %d stopped: %v", pid, err)
+		}
+		if exited {
 			return false
 		}
 		if time.Now().After(deadline) {

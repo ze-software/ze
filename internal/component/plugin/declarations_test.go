@@ -34,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/test/externalyang"
+	"github.com/ze-software/ze/internal/test/testcond"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -956,9 +957,9 @@ func TestDeclarationQueryStopsThePluginTheShellStarted(t *testing.T) {
 	}
 }
 
-// processStopBudget bounds how long the test above waits for the stopped
-// process to leave the process table. The signal is delivered before the query
-// returns, so the wait covers the kernel's own reaping and nothing else.
+// processStopBudget bounds how long the test above waits for the signaled
+// process to stop. The signal is delivered before the query returns, so the
+// wait covers the kernel ending the process and nothing else.
 const processStopBudget = 2 * time.Second
 
 // pluginPid answers the pid the fake plugin wrote, and fails the test when
@@ -981,9 +982,11 @@ func pluginPid(t *testing.T, path string) int {
 	return pid
 }
 
-// processAlive checks whether pid still belongs to its recorded query group,
-// waiting up to budget for it to disappear. Unexpected kernel errors or changed
-// membership are unknown ownership, never proof that the query stopped.
+// processAlive checks whether pid can still run in its recorded query group,
+// waiting up to budget for it to stop. The plugin is the shell's child, so a
+// stopped one is a zombie until the host's init reaps it, and a zombie is not
+// alive. Unexpected kernel errors or changed membership are unknown ownership,
+// never proof that the query stopped.
 func processAlive(pid, expectedGroup int, budget time.Duration) (bool, error) {
 	deadline := time.NewTimer(budget)
 	defer deadline.Stop()
@@ -999,6 +1002,13 @@ func processAlive(pid, expectedGroup int, budget time.Duration) (bool, error) {
 		}
 		if group != expectedGroup {
 			return false, errors.New("the recorded PID no longer belongs to the query's group, so ownership is unknown")
+		}
+		exited, err := testcond.ProcessExited(pid)
+		if err != nil {
+			return false, err
+		}
+		if exited {
+			return false, nil
 		}
 		select {
 		case <-ticks.C:
