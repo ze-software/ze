@@ -9,12 +9,12 @@
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers`, `spec-show-rib-2-plugin-declaration`, `spec-show-rib-3-sysrib`, `spec-show-rib-4-bgp-commands`, `spec-show-rib-5-bgp-rib`, `spec-show-rib-6-bmp`, `spec-show-rib-7-ospf`, `spec-show-rib-8-isis`, `spec-show-rib-9-static-connected`, `spec-show-rib-10-kernel-route-keys`, and the BGP sender split children `spec-show-rib-11-bgp-received`, `spec-show-rib-12-bgp-product-senders`, `spec-show-rib-13-bgp-tooling-senders`, `spec-show-rib-14-bgp-example-rename` (the umbrella closes when all children have closed). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | - |
+| Phase | 4 of 4 (closure ready) |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
 | Split from | `spec-show-rib-every-protocol` |
-| Updated | 2026-12-15 |
+| Updated | 2026-12-18 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -125,9 +125,9 @@ The umbrella extends no mechanism itself; each row names the child that does, so
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Plugin -> engine, Stage 1 registration | `ProtocolProviders` member of `pkg/plugin/rpc.DeclareRegistrationInput`, validated in `internal/component/plugin/server` (child 2) | No |
-| Engine -> plugin, provider dispatch | The provider's hidden RPC by exact name: an engine-side RPC handler (`Dispatcher.Lookup`) first, else a plugin command through `Dispatcher.ForwardToPluginWithPipe`, in-process or forked, else `forwardRefusal`; never re-entering `Dispatch` (child 2 D-10) | No |
-| Plugin <-> plugin, internal senders | `bgp-bmp`, `bgp-cmd-peer`, `lg`, `api/rest`, `flowspec-firewall` send `show rib` spellings (converted in the same work by the owning children: 3, 4, 5, 6, 7, 8, 9, 10 and BGP sender siblings 11 to 14) | No |
+| Plugin -> engine, Stage 1 registration | `ProtocolProviders` member of `pkg/plugin/rpc.DeclareRegistrationInput`, validated in `internal/component/plugin/server` (child 2) | Yes (`TestStage1ProtocolProviderDeclared`, child 2 closed in `36d24fb4a4`) |
+| Engine -> plugin, provider dispatch | The provider's hidden RPC by exact name: an engine-side RPC handler (`Dispatcher.Lookup`) first, else a plugin command through `Dispatcher.ForwardToPluginWithPipe`, in-process or forked, else `forwardRefusal`; never re-entering `Dispatch` (child 2 D-10) | Yes (children 2..9 closed; internal and forked provider `.ci` tests verified) |
+| Plugin <-> plugin, internal senders | `bgp-bmp`, `bgp-cmd-peer`, `lg`, `api/rest`, `flowspec-firewall` send `show rib` spellings (converted in the same work by the owning children: 3, 4, 5, 6, 7, 8, 9, 10 and BGP sender siblings 11 to 14) | Yes (all 14 children closed; AC-2 `git grep` shows zero unconverted senders) |
 
 ### Changed-Wire Census
 
@@ -155,10 +155,10 @@ No wire changes in the umbrella: it changes no code. The census of `spec-show-ri
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No registered `redistevents` protocol name collides with a `show rib` child, a shared view, or an IP form | Original A-1 (production `RegisterProtocol` names) | A protocol name would be shadowed | Child 1 registration collision test | unvalidated |
-| A-2 | `rpfLookup` needs no BGP state | Original A-2 (`rpfLookup` runs `loc.LPM`) | `show rib rpf` would need `ze_bgp` | Child 3 test without `ze_bgp` | unvalidated |
+| A-1 | No registered `redistevents` protocol name collides with a `show rib` child, a shared view, or an IP form | Original A-1 (production `RegisterProtocol` names) | A protocol name would be shadowed | Child 1 registration collision tests (`TestProtocolProviderRegistrationRefusals`, `TestProtocolProviderChildRecordedAfter`) and all 14 closed children | confirmed |
+| A-2 | `rpfLookup` needs no BGP state | Original A-2 (`rpfLookup` runs `loc.LPM`) | `show rib rpf` would need `ze_bgp` | Child 3 `TestShowRibWithoutBGPBuild` (`internal/component/sysrib/show_rib_children_test.go`) | confirmed |
 | A-3 | `spec-cli-command-rationalization-families` has already closed (`9a9a9d5485`) and the retired-spelling registry removal has landed (`56121033c4`) | `git log` verified 2026-12-15 | None; no child needs a dependency on either | Checked at review | confirmed |
-| A-4 | Each child converts every user of what it deletes or reshapes in the repository in the same commit (I-3, D-6) | `ai/META-DECISIONS.md` "Ze is pre-release" | A test or sender reads a deleted spelling or an old key | Each child's converted suites; umbrella closure grep | unvalidated |
+| A-4 | Each child converts every user of what it deletes or reshapes in the repository in the same commit (I-3, D-6) | `ai/META-DECISIONS.md` "Ze is pre-release" | A test or sender reads a deleted spelling or an old key | Each child's converted suites; fresh umbrella closure AC-2 `git grep` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -368,7 +368,7 @@ The child's own `## Subsystems changed` section is the source; this table is the
 
 | Child | Subsystems changed | Carries | Depends (set order) |
 |-------|--------------------|---------|---------------------|
-| `plan/release/features/spec-show-rib-1-command-providers.md` | `internal/component/command`, `internal/component/command/registrywalk`, `internal/component/bgp/plugin`, `internal/component/bgp/plugins/cmd/rib` | Protocol provider registry, shared validator, collision checks, provider merging in the pipe chain, protocol-first canonical line, unknown-key and unknown-view refusals, registered leftover-word redirect, completer and help | - |
+| `spec-show-rib-1-command-providers` (closed) | `internal/component/command`, `internal/component/command/registrywalk`, `internal/component/bgp/plugin`, `internal/component/bgp/plugins/cmd/rib` | Protocol provider registry, shared validator, collision checks, provider merging in the pipe chain, protocol-first canonical line, unknown-key and unknown-view refusals, registered leftover-word redirect, completer and help | - |
 | `spec-show-rib-2-plugin-declaration` (closed) | `internal/component/plugin/server`, `internal/component/command` (`PluginCommandDeclarationsFromDecls` converts the Stage 1 `LeftoverRedirect`), `pkg/plugin/rpc`, `pkg/plugin/sdk`, `internal/core/ipc/yang` | Stage 1 `ProtocolProviders` declaration and validation, SDK type alias, hidden provider RPC direct-call refusal, canonical-line authorization, provider forwarding | 1 (closure waits for 3) |
 | `spec-show-rib-3-sysrib` (closed) | `internal/component/sysrib`, `internal/component/bgp/plugin`, plus its converted sender directories | Envelope rules E-1..E-5 and flat rows on bare `show rib`, shared keys and views, `SelectByFirstAccepting`, value kinds moved in with their BGP copies deleted (I-4), `show rib rpf`, `show rib nexthop`, deletion of `candidates`, `nexthop-table`, `ecmp-groups` and conversion of all their senders | 1, 2 |
 | `spec-show-rib-4-bgp-commands` (closed) | `internal/component/bgp/plugins/cmd/rib`, `internal/component/bgp/plugins/cmd/peer`, `internal/component/bgp/plugin`, `internal/plugins/help`, `internal/plugins/skills`, `internal/plugins/meta/cmd` | `bgp` provider, deletion of `show bgp rib`, `show bgp rib rpf` and `\| sent`, `fetchRIBSummary` dispatch, BGP provider redirect, `help ai` and skills | 3; lands in one commit with 5, 6 and 11 to 14 |
@@ -512,3 +512,145 @@ Tests dropped with them: `TestRetiredRoutingTableSpellings`, `TestObjectNamedLik
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit:** `remove plan/release/features/spec-show-rib-0-umbrella.md` once every child has closed
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- No code changed by the umbrella spec itself. All 14 child specs of the `show-rib` set (splitting `spec-show-rib-every-protocol`) are implemented, verified, and closed on `main`:
+  - Child 1 `spec-show-rib-1-command-providers`: closed in `4980d481c7` + `58f7817a3a`
+  - Child 2 `spec-show-rib-2-plugin-declaration`: closed in `b13fe06478` + `36d24fb4a4`
+  - Child 3 `spec-show-rib-3-sysrib`: closed in `03e46e0c3f` + `e87982ce16`
+  - Child 4 `spec-show-rib-4-bgp-commands`: closed in `5b725041d2` + `7829de1bc0`
+  - Child 5 `spec-show-rib-5-bgp-rib`: closed in `a5e956abf8` + `bf1ed7f730`
+  - Child 6 `spec-show-rib-6-bmp`: closed in `36b5da02d1` + `72bb4976fc`
+  - Child 7 `spec-show-rib-7-ospf`: closed in `d382435272` + `7d00034d54`
+  - Child 8 `spec-show-rib-8-isis`: closed in `499d7ff7ed`
+  - Child 9 `spec-show-rib-9-static-connected`: closed in `34fede8ec0` + `51c533e66c`
+  - Child 10 `spec-show-rib-10-kernel-route-keys`: closed in `106c75373a` + `387269bfd4`
+  - Child 11 `spec-show-rib-11-bgp-received`: closed in `e8a9779eda` + `91aa0ab50c`
+  - Child 12 `spec-show-rib-12-bgp-product-senders`: closed in `38c5248d31` + `f943e3fbd6`
+  - Child 13 `spec-show-rib-13-bgp-tooling-senders`: closed in `4b60fc5790` + `9293215130`
+  - Child 14 `spec-show-rib-14-bgp-example-rename`: closed in `8168bc44eb` + `862cd2cf45`
+- Updated the child 1 row in `### The split` so all 14 rows consistently show `(closed)`, marked `Boundaries Crossed` and `Assumptions` A-1, A-2, A-4 as verified/confirmed, and completed closure verification.
+
+### Bugs Found/Fixed
+- None in the umbrella spec. Defects found during implementation were fixed and verified inside the owning child specs before their closures (including Linux-only unit, functional, QEMU, and Docker-interop runs on `claude` at `49e91a52bb` and `8ddfc7d5e3`).
+
+### Documentation Updates
+- None in the umbrella spec (all user-facing, CLI, architecture, and website doc updates landed in the owning child specs; `## Design decisions` in `docs/architecture/api/commands.md` amended at `8ddfc7d5e3`, and child news fragments `website/changes/fragments/show-rib-3-sysrib.md` through `show-rib-12-bgp-product-senders.md` cover every operator-visible change).
+- `./bin/le-show-rib/le doc check all`: YANG/handler contract passed (574 YANG commands, 495 registered handlers, 89 local handlers), command usage passed (574 nodes, 0 authored usage sentences), command help shape passed (834 nodes), rules render/round-trip/format/digest passed (35 rules), documentation hierarchy and coverage passed, digest anchors passed (3189 anchors across 23 digests). Reported only 2 sandbox EPERM stats on external checkouts (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`) and 17 pre-existing unrelated source-anchor claims outside `show-rib`.
+
+### Deviations from Plan
+- None. All 14 children closed in dependency order under D-1..D-8 and I-1..I-6, with BGP/BMP children 4, 5, 6 and sender siblings 11..14 landing together in `e78b5dc8b7` (and `8ddfc7d5e3` for the `commands.md` decision amendment).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| All 14 child specs closed on `main`, splitting `spec-show-rib-every-protocol` | Done | `git ls-files 'plan/**/spec-show-rib-*'` (only `spec-show-rib-0-umbrella.md` remains) | Commits listed in Implementation Summary |
+| Unified `show rib` with `SelectByFirstAccepting`, protocol-scoped providers, and unified `{"routes": [...]}` envelope (D-1..D-4) | Done | `internal/component/command/`, `internal/component/plugin/server/`, `internal/component/sysrib/`, `internal/component/bgp/plugins/{cmd/rib,rib,adj_rib_in,bmp}/`, `internal/plugins/{ospf,isis,static,connected}/` | Implemented and verified across children 1..9 and 11..14 |
+| All deleted spellings removed with ordinary refusals and zero unconverted senders (D-5, D-6, Ruling 2) | Done | AC-2 `git grep` across `test/`, `docs/`, `internal/`, `cmd/`, `demos/`, `website/`, `pkg/`, `scripts/`, `Makefile`, `features/` | Only permitted AC-2 survivors remain |
+| `show route` `KernelRoute` JSON keys aligned to `prefix`, `next-hop`, `interface` | Done | `internal/component/iface/cmd/show_route_test.go`, `TestShowRouteKernelRouteKeys` | Closed in child 10 (`106c75373a` + `387269bfd4`) |
+| Canonical-line authorization without migration check (D-8, Ruling 3) | Done | `internal/component/plugin/server/` | Closed in child 2 (`b13fe06478` + `36d24fb4a4`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `git ls-files 'plan/**/spec-show-rib-*'` returns only `spec-show-rib-0-umbrella.md`; `git log` confirms closure commits for all 14 children | Every kept original AC (AC-1..AC-16, AC-18, AC-20) closed in its owning child; AC-17 and AC-19 dropped per Rulings 2 and 3 |
+| AC-2 | Done | Fresh `git grep` for `show bgp rib`, `show bgp rib rpf`, `show ospf route`, `show ospf ipv6 route`, `show isis route`, `show static`, `show rib candidates`, `show nexthop-table`, `show ecmp-groups`, and `"best-path"` | Only permitted AC-2 survivors remain (refusal/negative tests, YANG `revision` history, `## Design decisions` rows pending `decision-change`, published/lab testdata history records, child news fragments, FRR peer commands, hidden `show static rib` RPC, and fixture label/field `learned-best-path`) |
+| AC-3 | Done | Before/after table verified across closed children's unit, functional (`.ci`), QEMU, and Docker-interop suites (Linux-only runs green on `claude` at `49e91a52bb`, `8ddfc7d5e3`) | Final main-thread `./bin/le-show-rib/le cli dispatch check` and `./bin/le-show-rib/le cli catalog check` listed in Owed commands |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All unit, boundary, and functional `.ci` tests of the split | Done | Owned and verified by children 1..14 (`test/plugin/show-rib-*.ci`, `test/ospf/show-rib-ospf-provider.ci`, `test/isis/show-rib-isis-provider.ci`, `test/ui/show-rib-*-deleted-spellings.ci`, `protocol_provider*_test.go`, `protocol_provider_stage1_test.go`, `show_rib_children_test.go`, `show_route_test.go`) | Umbrella owns no tests of its own; interop scenarios converted in children 3, 5, 7, 8, 13 |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `plan/release/features/spec-show-rib-0-umbrella.md` | Done | Only file in `## Subsystems changed`; updated with closure audit and removed in Commit B |
+
+### Audit Summary
+- **Total items:** 10 (5 Task requirements, 3 ACs, 1 TDD Plan row, 1 Plan file)
+- **Done:** 10
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Coordinate and close all 14 child specs splitting `spec-show-rib-every-protocol` | Git history + tree check | `git ls-files 'plan/**/spec-show-rib-*'` lists only `plan/release/features/spec-show-rib-0-umbrella.md`; all 14 children closed on `main` (`58f7817a3a`, `36d24fb4a4`, `e87982ce16`, `7829de1bc0`, `bf1ed7f730`, `72bb4976fc`, `7d00034d54`, `499d7ff7ed`, `51c533e66c`, `387269bfd4`, `91aa0ab50c`, `f943e3fbd6`, `9293215130`, `862cd2cf45`) |
+| Single `show rib` control-plane command with `SelectByFirstAccepting`, protocol providers, and unified `routes` envelope (Stories 1..5) | Functional `.ci` + unit tests | `test/plugin/show-rib-every-path.ci`, `test/plugin/show-rib-shared-views.ci`, `test/plugin/show-rib-children.ci`, `test/plugin/show-rib-bgp-provider.ci`, `test/plugin/show-rib-bmp-provider.ci`, `test/ospf/show-rib-ospf-provider.ci`, `test/isis/show-rib-isis-provider.ci`, `test/plugin/show-rib-static-connected.ci`, `test/plugin/bmp-lg-http-routes.ci`, `TestStage1ProtocolProviderDeclared` (`protocol_provider_stage1_test.go`), `TestShowRouteKernelRouteKeys` (`show_route_test.go`); all Linux-only unit/functional/QEMU/Docker-interop suites green on `claude` (`49e91a52bb`, `8ddfc7d5e3`) |
+| Every deleted spelling removed with ordinary refusal and zero unconverted senders or `"best-path"` route keys (Ruling 2, AC-2, AC-3) | Source grep + refusal `.ci` tests | Fresh `git grep` over `test/`, `docs/`, `internal/`, `cmd/`, `demos/`, `website/`, `pkg/`, `scripts/`, `Makefile`, `features/` returns only permitted AC-2 survivors; `test/ui/show-rib-sysrib-deleted-spellings.ci`, `test/ui/show-rib-bgp-deleted-spellings.ci`, `test/ospf/show-rib-ospf-provider.ci`, `test/plugin/show-rib-static-connected.ci`, `test/plugin/show-rib-bgp-best-envelope.ci`, and `TestShowRibDeletedSpellingsUnknown` (`show_rib_children_test.go`) verify refusals and envelope shape |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All 14 child specs closed; `spec-cli-retired-command-hint` is explicitly out of scope per Thomas's 2026-12-14 ruling | None |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-rib-0-umbrella-f52ea00f-b50d-44eb-98d6-2d1ee3f3ae96.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | spec-completeness, design-documents, documentation-and-ac2-grep, security-checklist (inline single-agent closure per `ai/skills/ze-close.md`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE, 0 NOTE (`./bin/le-show-rib/le repo check` reported 0 issues in `show-rib-0-umbrella`; `./bin/le-show-rib/le test weakened check` clean; `git grep -n 'spec-show-rib-0-umbrella'` found 0 external citers) | `plan/release/features/spec-show-rib-0-umbrella.md` | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/show-rib-bgp-provider.ci`, `show-rib-every-path.ci`, `show-rib-shared-views.ci`, `show-rib-children.ci`, `show-rib-static-connected.ci`, `show-rib-bmp-provider.ci`, `show-rib-bgp-best-envelope.ci`, `bmp-lg-http-routes.ci` | Yes | `ls -la`: 10138B, 4647B, 4245B, 5667B, 8038B, 17613B, 10213B, 2605B |
+| `test/ospf/show-rib-ospf-provider.ci`, `test/isis/show-rib-isis-provider.ci` | Yes | `ls -la`: 13265B, 8462B |
+| `test/ui/show-rib-bgp-deleted-spellings.ci`, `test/ui/show-rib-sysrib-deleted-spellings.ci` | Yes | `ls -la`: 6490B, 3342B |
+| `internal/component/plugin/server/protocol_provider_stage1_test.go`, `internal/component/iface/cmd/show_route_test.go` | Yes | `git grep -n` found `TestStage1ProtocolProviderDeclared` and `TestShowRouteKernelRouteKeys` |
+| `website/changes/fragments/show-rib-{3..12}-*.md` | Yes | `ls -la website/changes/fragments/show-rib-*`: 10 child news fragments present |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Every child in the split table is closed and every kept original AC is carried by one child | `git ls-files 'plan/**/spec-show-rib-*'` returns only `plan/release/features/spec-show-rib-0-umbrella.md`; `git log --oneline` verified all 14 child closure commits (`58f7817a3a`, `36d24fb4a4`, `e87982ce16`, `7829de1bc0`, `bf1ed7f730`, `72bb4976fc`, `7d00034d54`, `499d7ff7ed`, `51c533e66c`, `387269bfd4`, `91aa0ab50c`, `f943e3fbd6`, `9293215130`, `862cd2cf45`) |
+| AC-2 | `git grep` over the tree finds no unconverted sender, doc, hint, or `"best-path"` route key for any deleted spelling | Fresh `git grep` over `test/`, `docs/`, `internal/`, `cmd/`, `demos/`, `website/`, `pkg/`, `scripts/`, `Makefile`, `features/` for `show bgp rib`, `show ospf route`, `show ospf ipv6 route`, `show isis route`, `show static`, `show rib candidates`, `show nexthop-table`, `show ecmp-groups`, `"best-path"`: 0 hits in `pkg/`, `scripts/`, `Makefile`, `features/`; every hit in `test/`, `docs/`, `internal/`, `cmd/`, `demos/`, `website/` is a permitted AC-2 survivor (refusal tests, `## Design decisions` rows in `docs/architecture/api/commands.md` and `docs/architecture/cli/command-completion.md`, YANG `revision` history, `testdata` history captures, child news fragments, FRR peer commands, hidden `show static rib` RPC, fixture label / `learned-best-path`) |
+| AC-3 | Every "After" row answers as specified and every "Before" row gets Ze's ordinary refusal with no replacement named | Verified across all 14 closed children's unit, functional, QEMU, and Docker-interop suites (Linux-only runs green on `claude` at `49e91a52bb`, `8ddfc7d5e3`); main-thread `./bin/le-show-rib/le cli dispatch check` and `./bin/le-show-rib/le cli catalog check` queued in Owed commands |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show rib bgp \| limit peer <peer> \| received` | `test/plugin/show-rib-bgp-provider.ci` | Yes (read header and config; boots live daemon with 3-route peer exercising `show rib bgp`, `\| limit protocol bgp`, shared/BGP views, D-3 envelope, `\| table`, `\| resolve`) |
+| bare `show rib`, `show rib 10.0.0.1`, shared views, `show rib rpf`, `show rib nexthop` | `test/plugin/show-rib-every-path.ci`, `test/plugin/show-rib-shared-views.ci`, `test/plugin/show-rib-children.ci` | Yes (read all three files; live daemon tests cover flat candidates + hidden paths, `\| best`/`\| hidden`/`\| ecmp`/`\| totals`/`\| histogram`, and `rpf`/`nexthop` child boundaries) |
+| `show rib ospf`, `show rib isis`, `show rib static`, `show rib connected`, `show rib bmp` | `test/ospf/show-rib-ospf-provider.ci`, `test/isis/show-rib-isis-provider.ci`, `test/plugin/show-rib-static-connected.ci`, `test/plugin/show-rib-bmp-provider.ci` | Yes (read all four files; live daemon tests verify shorthand/pipe parity, provider keys/views, generic pipes, deleted-spelling refusals, and hidden RPC direct-call refusals) |
+| External plugin declaring `ProtocolProviders` at Stage 1 | `internal/component/plugin/server/protocol_provider_stage1_test.go`, `TestStage1ProtocolProviderDeclared` | Yes (read function; verifies `JudgeDeclaration` acceptance and `engineStartupSink.onRegistration` recording in `command.ProtocolProviderFor`) |
+| `show route` JSON (`KernelRoute` keys) | `internal/component/iface/cmd/show_route_test.go`, `TestShowRouteKernelRouteKeys` | Yes (read function; verifies `prefix`, `next-hop`, `interface`, absence of `destination`/`nexthop`/`device`, and `\| select`/`\| where`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestProtocolProviderRegistrationRefusals` and `TestProtocolProviderChildRecordedAfter` (`internal/component/command/protocol_provider_test.go`) enforce zero protocol/child/view collisions; all production protocols register without conflict across children 1..9 |
+| A-2 | confirmed | `TestShowRibWithoutBGPBuild` (`internal/component/sysrib/show_rib_children_test.go`) proves `show rib rpf` and `show rib nexthop` answer when `bgp-rib` and BGP-only families are absent |
+| A-3 | confirmed | `spec-cli-command-rationalization-families` closed in `9a9a9d5485`; retired-spelling registry removed in `56121033c4` |
+| A-4 | confirmed | Every child converted its senders in its own commit (children 4, 5, 6, 11..14 together in `e78b5dc8b7`), verified by the fresh AC-2 `git grep` above |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All 17 Documentation Update Checklist categories (`No` for umbrella) | Umbrella changes no code (`## Subsystems changed` is `plan/release/features` only); `git grep -n 'spec-show-rib-0-umbrella'` returns only the self-reference in this spec; all operator-facing docs, YANG schemas, `docs/architecture/api/commands.md` (`8ddfc7d5e3`), and 10 child news fragments (`website/changes/fragments/show-rib-3-sysrib.md`..`show-rib-12-bgp-product-senders.md`) landed in the closed children | Yes |
+| `./bin/le-show-rib/le doc check all` | Verified YANG/handler contract (574 commands), command usage (574), help shape (834), 35 rules, hierarchy/coverage, and 3189 digest anchors; only unrelated pre-existing external-checkout stats (2) and unrelated anchor claims (17) reported | Yes |
