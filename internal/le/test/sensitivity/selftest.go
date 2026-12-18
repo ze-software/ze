@@ -40,9 +40,9 @@ type assertCase struct {
 	want int
 }
 
-// assertCases pins the assert-nothing detector. Each entry states one property,
-// and the last seventeen are regressions for defects found in review: each was a
-// live false positive or false negative before its fix.
+// assertCases pins the assert-nothing detector. Each entry states one property.
+// From the body-placed escape annotation on, the entries are regressions: each
+// pins a live false positive or false negative, or the opposite side of its fix.
 var assertCases = []assertCase{
 	{"direct t.Fatal counts as a failure path", `package p
 import "testing"
@@ -201,6 +201,22 @@ func TestA(t *testing.T) { t.Run("a", logA) }`, 1},
 import "testing"
 func again(t *testing.T) { t.Run("again", again) }
 func TestA(t *testing.T) { t.Run("a", again) }`, 1},
+	{"a function passed to synctest.Test by name is followed", `package p
+import ("testing"; "testing/synctest")
+func checkA(t *testing.T) { t.Fatal("x") }
+func TestA(t *testing.T) { synctest.Test(t, checkA) }`, 0},
+	{"synctest under an import alias is followed", `package p
+import ("testing"; bubble "testing/synctest")
+func checkA(t *testing.T) { t.Fatal("x") }
+func TestA(t *testing.T) { bubble.Test(t, checkA) }`, 0},
+	{"a named synctest function that cannot fail credits nothing", `package p
+import ("testing"; "testing/synctest")
+func logA(t *testing.T) { t.Log("x") }
+func TestA(t *testing.T) { synctest.Test(t, logA) }`, 1},
+	{"a Test method of another package does not run the function it is given", `package p
+import ("testing"; "example.com/synctest")
+func checkA(t *testing.T) { t.Fatal("x") }
+func TestA(t *testing.T) { synctest.Test(t, checkA) }`, 1},
 	{"aliased testing import still counts as a failure path", `package p
 import gotesting "testing"
 func TestA(t *gotesting.T) { t.Fatal("x") }`, 0},

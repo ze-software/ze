@@ -120,6 +120,11 @@ coverage.html
 .claude/.compaction-detected-*
 .claude/scheduled_tasks.lock
 
+# Linked worktrees of this checkout (ai/owner/machines.md). Claude Code adds
+# the same pattern to .git/info/exclude, which a fresh clone does not have, so
+# `./le doc check links` read a citation of the directory as dead on CI alone.
+/.claude/worktrees/
+
 # Generated AI tool config (canonical sources: ai/skills/, ai/agents/,
 # ai/INSTRUCTIONS.md)
 # Regenerate with: ./le ai sync update

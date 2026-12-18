@@ -497,17 +497,14 @@ func callCanFail(call *ast.CallExpr, sc scope, depth int) bool {
 	return false
 }
 
-// namedSubtestCanFail reports whether `t.Run(name, fn)` registers a subtest
-// that can fail the test, where fn is a package function passed by name. A
-// function literal needs no such step, because ast.Inspect descends into it;
-// a name is only an identifier to the walk, so without this a Test that only
-// dispatches named subtests read as asserting nothing. The subtest is
-// followed like a helper, one level of depth, which also bounds a subtest
-// that registers itself.
+// namedSubtestCanFail reports whether `t.Run(name, fn)` or
+// `synctest.Test(t, fn)` runs a test function that can fail the test, where fn
+// is a package function passed by name. A function literal needs no such step,
+// because ast.Inspect descends into it; a name is only an identifier to the
+// walk, so without this a Test that only dispatches named functions read as
+// asserting nothing. The function is followed like a helper, one level of
+// depth, which also bounds a subtest that registers itself.
 func namedSubtestCanFail(fun *ast.SelectorExpr, args []ast.Expr, sc scope, depth int) bool {
-	if fun.Sel.Name != "Run" {
-		return false
-	}
 	if depth == 0 {
 		return false
 	}
@@ -515,7 +512,7 @@ func namedSubtestCanFail(fun *ast.SelectorExpr, args []ast.Expr, sc scope, depth
 	if !isIdent {
 		return false
 	}
-	if !sc.testing[receiver.Name] {
+	if !runsTestFunction(receiver.Name, fun.Sel.Name, sc) {
 		return false
 	}
 	for _, arg := range args {
@@ -530,6 +527,20 @@ func namedSubtestCanFail(fun *ast.SelectorExpr, args []ast.Expr, sc scope, depth
 		if canFail(helper.decl.Body, sc.inHelperFile(helper), depth-1) {
 			return true
 		}
+	}
+	return false
+}
+
+// runsTestFunction reports whether `receiver.method(...)` calls the test
+// function it is given with a *testing.T: Run on a testing receiver, or Test of
+// the standard library's testing/synctest, under whatever name the file
+// imports it. Any other call that takes a function by name may never call it.
+func runsTestFunction(receiver, method string, sc scope) bool {
+	switch method {
+	case "Run":
+		return sc.testing[receiver]
+	case "Test":
+		return sc.imports[receiver] == "testing/synctest"
 	}
 	return false
 }

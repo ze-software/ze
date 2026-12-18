@@ -24,7 +24,7 @@ func ExecutableForAnyUser(t testing.TB) string {
 	if err != nil {
 		t.Fatalf("name the running test binary: %v", err)
 	}
-	dir, err := os.MkdirTemp("", "ze-test-binary-")
+	dir, err := os.MkdirTemp("", "ze-testcond-")
 	if err != nil {
 		t.Fatalf("create a directory for the test binary: %v", err)
 	}

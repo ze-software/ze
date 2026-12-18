@@ -47,7 +47,10 @@ red.
 Benchmarks and fuzz targets are exempt: a benchmark measures, and a fuzz target
 delegates its oracle to the engine. Assertion helpers are followed at most two
 calls deep, so a scenario helper can delegate to an assertion helper. Recursive
-or deeper chains stay bounded. Import aliases are resolved so `testing` or
+or deeper chains stay bounded. A package function passed by name to `t.Run` or
+to `synctest.Test` is followed as a helper is, because those two calls run it;
+a function passed by name to any other call credits nothing.
+Import aliases are resolved so `testing` or
 `require` under a different name still counts.
 A helper is judged with the imports of the file that declares it, so a test
 whose own file imports only `testing` is credited when a helper in a sibling
