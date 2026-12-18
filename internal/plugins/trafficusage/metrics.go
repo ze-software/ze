@@ -43,6 +43,7 @@ func BindMetrics(reg metrics.Registry) {
 // protoName maps an IP protocol number to a metric label. Unknown protocols
 // render as their decimal number.
 func protoName(p uint8) string {
+	// enumeration: exempt (metric label words for the IP protocols this plugin names; the firewall trace command's protocol leaf does not define them)
 	switch p {
 	case 1:
 		return "icmp"

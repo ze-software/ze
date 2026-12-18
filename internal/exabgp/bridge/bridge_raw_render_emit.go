@@ -482,16 +482,11 @@ func appendRawASPathJSON(buf, val []byte, asn4 bool) []byte {
 }
 
 func rawOriginName(code uint8) string {
-	switch attribute.Origin(code) {
-	case attribute.OriginIGP:
-		return "igp"
-	case attribute.OriginEGP:
-		return "egp"
-	case attribute.OriginIncomplete:
-		return "incomplete"
-	default:
+	name := attribute.Origin(code).LowerString()
+	if name == "" {
 		panic("BUG: unvalidated BGP ORIGIN code in rawUnicastPlan")
 	}
+	return name
 }
 
 func rawASPathElementName(segType attribute.ASPathSegmentType) string {

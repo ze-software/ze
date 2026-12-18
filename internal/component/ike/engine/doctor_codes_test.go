@@ -3,6 +3,7 @@ package engine
 import (
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
@@ -37,5 +38,10 @@ func TestIPsecDoctorCodesRegistered(t *testing.T) {
 	}
 	if diagnostic.Lookup(codeDoctorIPsecChildHardLifetimeExpired) == nil {
 		t.Errorf("event doctor code %q is not registered in diagnostic.Lookup", codeDoctorIPsecChildHardLifetimeExpired)
+	}
+	// The peer-removal fixture reads the same constant, so only this literal
+	// holds the published spelling.
+	if dataplane.CodeDoctorIPsecESPFormTUN != "doctor-ipsec-esp-form-tun" {
+		t.Errorf("the TUN device code is spelled %q, the guide names doctor-ipsec-esp-form-tun", dataplane.CodeDoctorIPsecESPFormTUN)
 	}
 }

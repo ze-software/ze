@@ -366,7 +366,7 @@ func (f HubSessionFailure) ReconnectMeta(now time.Time) (code, fix string) {
 	}
 	if f.Step == HubSessionStepConnect {
 		server := placeholderOr(f.Server, "<host:port>")
-		return codeHubUnreachable, "start the hub at " + server + ", or correct the host and port of this device's bus hub client block"
+		return CodeDoctorHubUnreachable, "start the hub at " + server + ", or correct the host and port of this device's bus hub client block"
 	}
-	return codeHubUnreachable, "ze doctor"
+	return CodeDoctorHubUnreachable, "ze doctor"
 }

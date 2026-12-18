@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/component/traffic"
 )
 
 const (
@@ -60,14 +61,14 @@ var filterCapabilitySpecs = []filterCapabilitySpec{
 		kernel:     "CONFIG_NET_CLS_FW",
 		module:     "cls_fw",
 		configLeaf: "traffic control interface qdisc class match mark",
-		matchTypes: []string{"mark"},
+		matchTypes: []string{traffic.FilterMark.String()},
 	},
 	{
 		subsystem:  "traffic-filter-u32",
 		kernel:     "CONFIG_NET_CLS_U32",
 		module:     "cls_u32",
 		configLeaf: "traffic control interface qdisc class match dscp or protocol",
-		matchTypes: []string{"dscp", "protocol"},
+		matchTypes: []string{traffic.FilterDSCP.String(), traffic.FilterProtocol.String()},
 	},
 }
 

@@ -15,6 +15,7 @@ import (
 // The two tables the package contributes, as the firewall config section
 // names them. The firewall component prefixes ze_, so the kernel holds
 // ze_container and ze_container6.
+// enumeration: exempt (these are the words of a firewall config section: a table name and the section root, not plugin names)
 const (
 	tableIPv4          = "container"
 	tableIPv6          = "container6"

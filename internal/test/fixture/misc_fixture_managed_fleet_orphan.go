@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/ze-software/ze/internal/component/managed"
 )
 
 // The texts of the hub's rows the verdicts read (internal/component/managed,
@@ -23,7 +25,7 @@ import (
 // storage/cli, data_rpc_rename.go, the served-client refusal), the key the hub keeps the copy under (pkg/zefs KeyConfigHeld), and the names
 // this scenario gives.
 const (
-	fleetOrphanDivergedCode = "doctor-managed-client-diverged"
+	fleetOrphanDivergedCode = managed.CodeDoctorManagedClientDiverged
 	fleetOrphanDeclaredText = "the managed client " + caTrustClientName + " holds"
 	fleetOrphanText         = "no bus hub server block declares " + caTrustClientName + ", so the copy is orphaned"
 	fleetOrphanFixDeclare   = "declare client " + caTrustClientName + " again"

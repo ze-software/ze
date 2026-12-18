@@ -463,7 +463,7 @@ func logReconnectWarning(delay time.Duration, err error) {
 	rounded := delay.Round(time.Millisecond)
 	attempt, ok := errors.AsType[sessionAttemptError](err)
 	if !ok {
-		logger().Warn("connection lost, reconnecting", "code", codeHubUnreachable, "delay", rounded, "error", err)
+		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubUnreachable, "delay", rounded, "error", err)
 		return
 	}
 	code, fix := attempt.failure.ReconnectMeta(time.Now())
@@ -475,7 +475,7 @@ func logReconnectWarning(delay time.Duration, err error) {
 	case CodeDoctorHubAuthRejected:
 		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubAuthRejected, "fix", fix, "delay", rounded, "error", err)
 	default:
-		logger().Warn("connection lost, reconnecting", "code", codeHubUnreachable, "fix", fix, "delay", rounded, "error", err)
+		logger().Warn("connection lost, reconnecting", "code", CodeDoctorHubUnreachable, "fix", fix, "delay", rounded, "error", err)
 	}
 }
 
@@ -1231,7 +1231,7 @@ func refuseUncompared(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, c
 // connection that lost it ends on its own, and the next one fetches again.
 func sendAck(ctx context.Context, mc *rpc.MuxConn, ack fleet.ConfigAck) {
 	if _, ackErr := sendConfigAckReply(ctx, mc, ack); ackErr != nil {
-		logger().Warn("send ack failed", "code", codeHubUnreachable, "error", ackErr)
+		logger().Warn("send ack failed", "code", CodeDoctorHubUnreachable, "error", ackErr)
 	}
 }
 
@@ -1241,9 +1241,9 @@ func sendAck(ctx context.Context, mc *rpc.MuxConn, ack fleet.ConfigAck) {
 // or inflate client chain mismatch counters.
 func sendAckWithDrift(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, ack fleet.ConfigAck, driftCh chan<- string) string {
 	reply, ackErr := sendConfigAckReply(ctx, mc, ack)
-	// refuse-by-default: guards failFetchAndAck -- ack send error is logged under codeHubUnreachable; empty replyChain means no hub reply chain was received.
+	// refuse-by-default: guards failFetchAndAck -- ack send error is logged under CodeDoctorHubUnreachable; empty replyChain means no hub reply chain was received.
 	if ackErr != nil {
-		logger().Warn("send ack failed", "code", codeHubUnreachable, "error", ackErr)
+		logger().Warn("send ack failed", "code", CodeDoctorHubUnreachable, "error", ackErr)
 		return ""
 	}
 	if ack.OK && !ack.Holding {
@@ -1408,7 +1408,7 @@ func handleDriftMismatchWithSampler(ctx context.Context, mc *rpc.MuxConn, cfg *C
 	// refuse-by-default: guards notificationLoopWithDrift -- transient resync fetch error is logged and retried on the next heartbeat or reconnect; keep the session open.
 	if err != nil {
 		logger().Warn("managed client could not resync configuration after hash chain mismatch; retrying on next heartbeat or reconnect",
-			"code", codeHubUnreachable, "name", cfg.Name, "server", cfg.Server, "error", err, "fix", "ze doctor")
+			"code", CodeDoctorHubUnreachable, "name", cfg.Name, "server", cfg.Server, "error", err, "fix", "ze doctor")
 		return nil
 	}
 	if outcome.hasHubReply && sampler != nil {
@@ -1474,7 +1474,7 @@ func handleConfigChangedRequestWithDrift(ctx context.Context, mc *rpc.MuxConn, r
 		logger().Warn("this device could not fetch its configuration after its hub announced a change, "+
 			"so it keeps the configuration it runs and fetches again at the hub's next change or the next connection; "+
 			"check that the hub is reachable and answers with: ze doctor",
-			"code", codeHubUnreachable, "name", cfg.Name, "server", cfg.Server, "error", err, "fix", "ze doctor")
+			"code", CodeDoctorHubUnreachable, "name", cfg.Name, "server", cfg.Server, "error", err, "fix", "ze doctor")
 		return nil
 	}
 	if outcome.hasHubReply && sampler != nil {

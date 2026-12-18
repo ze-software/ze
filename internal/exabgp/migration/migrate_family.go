@@ -26,16 +26,23 @@ const (
 	exabgpFamilyMinimal = "minimal"
 )
 
+// The unicast family of each transport address family, read back from the family
+// registry. A route that names no family takes the one of its prefix.
+var (
+	familyIPv4Unicast = family.IPv4Unicast.String()
+	familyIPv6Unicast = family.IPv6Unicast.String()
+)
+
 // minimalFamilyForAddr returns the unicast family (or families when addr is
 // unknown) selected by ExaBGP's `family { minimal; }`.
 func minimalFamilyForAddr(addr string) []string {
 	if strings.Contains(addr, ":") {
-		return []string{"ipv6/unicast"}
+		return []string{familyIPv6Unicast}
 	}
 	if addr != "" {
-		return []string{"ipv4/unicast"}
+		return []string{familyIPv4Unicast}
 	}
-	return []string{"ipv4/unicast", "ipv6/unicast"}
+	return []string{familyIPv4Unicast, familyIPv6Unicast}
 }
 
 func sortedRegisteredFamilies() []string {

@@ -47,9 +47,9 @@ var hubProbe = hubReachable
 const (
 	doctorComponent       = "managed"
 	doctorNeedsConfigTree = "config-tree"
-	// codeHubUnreachable is the code hubDoctorCheck declares. A hub exchange
+	// CodeDoctorHubUnreachable is the code hubDoctorCheck declares. A hub exchange
 	// that fails on a live connection logs under it too.
-	codeHubUnreachable = "doctor-hub-unreachable"
+	CodeDoctorHubUnreachable = "doctor-hub-unreachable"
 )
 
 // hubDoctorCheck is the readiness check registered from register.go. It reads
@@ -61,7 +61,7 @@ var hubDoctorCheck = diagnostic.DoctorCheck{
 	Component:    doctorComponent,
 	Dependencies: []string{doctorNeedsConfigTree},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	Codes:        []string{codeHubUnreachable},
+	Codes:        []string{CodeDoctorHubUnreachable},
 	Check:        checkHubReachable,
 }
 
@@ -154,7 +154,7 @@ var hubDivergedDoctorCheck = diagnostic.DoctorCheck{
 	Component:    doctorComponent,
 	Dependencies: []string{doctorNeedsConfigTree},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	Codes:        []string{codeDoctorManagedClientDiverged},
+	Codes:        []string{CodeDoctorManagedClientDiverged},
 	Check:        checkHubClientsDiverged,
 }
 
@@ -257,7 +257,7 @@ func diagnoseHeldClient(name string, record pluginserver.HeldRecord, hub, hubVer
 			"), so the difference cannot be shown; adopt and revert still work"
 	}
 	return diagnostic.Diagnostic{
-		Code:     codeDoctorManagedClientDiverged,
+		Code:     CodeDoctorManagedClientDiverged,
 		Severity: diagnostic.SeverityWarning,
 		Message: "the managed client " + name + " holds: it runs version " + record.Version() + ", edited " + heldTimePhrase(record.EditedAt()) +
 			", and " + hub + ", so it applies nothing this hub sends; this hub keeps a copy of its configuration, received at " +
@@ -273,7 +273,7 @@ func diagnoseHeldClient(name string, record pluginserver.HeldRecord, hub, hubVer
 // it is the only copy of what the client runs.
 func diagnoseHeldOrphan(name string, record pluginserver.HeldRecord) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
-		Code:     codeDoctorManagedClientDiverged,
+		Code:     CodeDoctorManagedClientDiverged,
 		Severity: diagnostic.SeverityWarning,
 		Message: "this hub keeps a copy of the configuration client " + name + " holds (version " + record.Version() +
 			"), and no bus hub server block declares " + name + ", so the copy is orphaned: the client cannot connect and the hold cannot be resolved",
@@ -287,7 +287,7 @@ func diagnoseHeldOrphan(name string, record pluginserver.HeldRecord) diagnostic.
 // the store.
 func diagnoseHeldUnread(what string, cause error) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
-		Code:     codeDoctorManagedClientDiverged,
+		Code:     CodeDoctorManagedClientDiverged,
 		Severity: diagnostic.SeverityWarning,
 		Message:  what + " could not be read from the store, so whether a managed client holds is unknown: " + cause.Error(),
 		Fix:      fixCheckStore,
@@ -513,7 +513,7 @@ func diagnoseHubReachability(clients []plugin.HubClientConfig) []diagnostic.Diag
 		return nil
 	}
 	return []diagnostic.Diagnostic{{
-		Code:     codeHubUnreachable,
+		Code:     CodeDoctorHubUnreachable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "the configured management hub is not reachable",
 		Fix: "start the hub at " + primary.Address() + ", or correct the host and port of this device's " +

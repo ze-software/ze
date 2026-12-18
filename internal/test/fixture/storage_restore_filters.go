@@ -287,6 +287,7 @@ func (s restoreFilterScenario) command(ctx context.Context, command string) (str
 // The forked IRR publisher and BGP filter and the in-daemon address-group and
 // firewall consumers then take part in restore.
 func (s restoreFilterScenario) checkRestoreTransports(ctx context.Context, daemonPID int) error {
+	// enumeration: exempt (the endpoints this scenario configures, each with the transport it must run on; not a plugin inventory)
 	for _, endpoint := range []struct {
 		name string
 		mode string

@@ -156,6 +156,7 @@ func runDPDoorGNMI(ctx context.Context, plugin *sdk.Plugin, address, certificate
 		return err
 	}
 
+	// enumeration: exempt (the config path and value this scenario sets over gNMI, interface backend vpp, not plugin names)
 	_, setErr := client.Set(callCtx, &gpb.SetRequest{Update: []*gpb.Update{{
 		Path: &gpb.Path{Elem: []*gpb.PathElem{{Name: "interface"}, {Name: "backend"}}},
 		Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "vpp"}},

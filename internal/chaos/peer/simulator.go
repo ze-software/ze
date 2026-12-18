@@ -17,6 +17,9 @@ import (
 	"github.com/ze-software/ze/internal/chaos/route"
 	"github.com/ze-software/ze/internal/chaos/scenario"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/evpn"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/flowspec"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpn"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -33,6 +36,11 @@ var (
 	familyIPv6Unicast   = family.IPv6Unicast.String()
 	familyIPv4Multicast = family.IPv4Multicast.String()
 	familyIPv6Multicast = family.IPv6Multicast.String()
+	familyIPv4VPN       = vpn.IPv4VPN.String()
+	familyIPv6VPN       = vpn.IPv6VPN.String()
+	familyL2VPNEVPN     = evpn.L2VPNEVPN.String()
+	familyIPv4Flow      = flowspec.IPv4FlowSpec.String()
+	familyIPv6Flow      = flowspec.IPv6FlowSpec.String()
 )
 
 // SimProfile holds the peer identity and route parameters for a simulator.
@@ -330,7 +338,7 @@ func RunSimulator(ctx context.Context, cfg SimulatorConfig) {
 		case familyIPv6Unicast:
 			ipv6Routes := scenario.GenerateIPv6Routes(cfg.Seed, p.Index, p.RouteCount, p.TotalPeers)
 			ipRoutesSent, writeErr = sendInitialIPRoutes(ctx, conn, senderV6, family.IPv6Unicast, ipv6Routes, emit)
-		case "ipv4/mpls-vpn":
+		case familyIPv4VPN:
 			vpnRoutes := scenario.GenerateVPNRoutes(cfg.Seed, p.Index, p.RouteCount/4, p.TotalPeers, false)
 			for _, r := range vpnRoutes {
 				if ctx.Err() != nil {
@@ -345,7 +353,7 @@ func RunSimulator(ctx context.Context, cfg SimulatorConfig) {
 				}
 				totalSent++
 			}
-		case "ipv6/mpls-vpn":
+		case familyIPv6VPN:
 			vpnRoutes := scenario.GenerateVPNRoutes(cfg.Seed, p.Index, p.RouteCount/4, p.TotalPeers, true)
 			for _, r := range vpnRoutes {
 				if ctx.Err() != nil {
@@ -360,7 +368,7 @@ func RunSimulator(ctx context.Context, cfg SimulatorConfig) {
 				}
 				totalSent++
 			}
-		case "l2vpn/evpn":
+		case familyL2VPNEVPN:
 			evpnRoutes := scenario.GenerateEVPNRoutes(cfg.Seed, p.Index, p.RouteCount/4, p.TotalPeers)
 			for _, r := range evpnRoutes {
 				if ctx.Err() != nil {
@@ -375,7 +383,7 @@ func RunSimulator(ctx context.Context, cfg SimulatorConfig) {
 				}
 				totalSent++
 			}
-		case "ipv4/flow":
+		case familyIPv4Flow:
 			flowRoutes := scenario.GenerateFlowSpecRoutes(cfg.Seed, p.Index, p.RouteCount/4, p.TotalPeers, false)
 			for _, r := range flowRoutes {
 				if ctx.Err() != nil {
@@ -390,7 +398,7 @@ func RunSimulator(ctx context.Context, cfg SimulatorConfig) {
 				}
 				totalSent++
 			}
-		case "ipv6/flow":
+		case familyIPv6Flow:
 			flowRoutes := scenario.GenerateFlowSpecRoutes(cfg.Seed, p.Index, p.RouteCount/4, p.TotalPeers, true)
 			for _, r := range flowRoutes {
 				if ctx.Err() != nil {

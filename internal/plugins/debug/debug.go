@@ -72,8 +72,6 @@ const (
 	optLevel       = "level"
 	optFlag        = "flag"
 	optScope       = "scope"
-	verbSet        = "set"
-	verbDelete     = "delete"
 )
 
 // moduleOption is the one option a set or delete debug module command names:
@@ -88,7 +86,7 @@ type moduleOption struct {
 // Bare `set debug module <name>` enables debug for the subsystem at the default
 // level; the optional keyword adds/sets a level, flag, or scope.
 func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
-	module, option, refusal := moduleArgsOf(validated, verbSet)
+	module, option, refusal := moduleArgsOf(validated, command.VerbSet)
 	if refusal != nil {
 		return *refusal
 	}
@@ -168,7 +166,7 @@ func moduleArgsOf(validated command.ValidatedArgs, verb string) (module string, 
 // moduleUsage is the whole grammar of `<verb> debug module`. delete has no
 // level to remove.
 func moduleUsage(verb string) string {
-	if verb == verbDelete {
+	if verb == command.VerbDelete {
 		return "delete debug module <name> [flag <flag> | scope <kind> <value>]"
 	}
 	return "set debug module <name> [level <level> | flag <flag> | scope <kind> <value>]"
@@ -192,7 +190,7 @@ func setModuleSetting(p *Profile, module string, option moduleOption) *opererr.E
 		if !slogutil.ValidateLevel(level) {
 			var tb textbuf.Buffer
 			return opererr.New(tb.Str("invalid level ").Quoted(level).String(),
-				"Valid levels are disabled, debug, info, warn and error", moduleOptionUsage(verbSet, optLevel))
+				"Valid levels are disabled, debug, info, warn and error", moduleOptionUsage(command.VerbSet, optLevel))
 		}
 		p.SetLevel(module, level)
 		return nil
@@ -218,7 +216,7 @@ func setModuleSetting(p *Profile, module string, option moduleOption) *opererr.E
 		if debugyang.HasModule(module) && !debugyang.ValidateScope(module, kind) {
 			var tb textbuf.Buffer
 			return opererr.New(tb.Str("unknown scope ").Quoted(kind).Str(" for ").Str(module).String(),
-				"The module does not accept this scope", moduleOptionUsage(verbSet, optScope))
+				"The module does not accept this scope", moduleOptionUsage(command.VerbSet, optScope))
 		}
 		if !p.HasScope(module, kind, value) {
 			p.toggleScope(module, kind, value)
@@ -227,7 +225,7 @@ func setModuleSetting(p *Profile, module string, option moduleOption) *opererr.E
 	}
 	var tb textbuf.Buffer
 	return opererr.New(tb.Str("unknown debug option: ").Str(option.keyword).String(),
-		"Set a level, a flag or a scope", moduleUsage(verbSet))
+		"Set a level, a flag or a scope", moduleUsage(command.VerbSet))
 }
 
 // refuseTrailingWords refuses any word after the `used` words one option
@@ -247,7 +245,7 @@ func refuseTrailingWords(args []string, used int, usage string) *command.LocalAn
 // Bare `delete debug module <name>` disables debug for the subsystem entirely;
 // the optional keyword removes just one flag or scope.
 func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
-	module, option, refusal := moduleArgsOf(validated, verbDelete)
+	module, option, refusal := moduleArgsOf(validated, command.VerbDelete)
 	if refusal != nil {
 		return *refusal
 	}
@@ -294,7 +292,7 @@ func deleteModuleSetting(p *Profile, module string, option moduleOption) *operer
 	}
 	var tb textbuf.Buffer
 	return opererr.New(tb.Str("unknown debug option: ").Str(option.keyword).String(),
-		"Delete a flag or a scope", moduleUsage(verbDelete))
+		"Delete a flag or a scope", moduleUsage(command.VerbDelete))
 }
 
 // runSetTimeout handles `set debug timeout <duration>`.

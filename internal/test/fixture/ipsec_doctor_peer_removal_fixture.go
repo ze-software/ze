@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -89,10 +90,10 @@ func ipsecDoctorPeerSnapshot(ctx context.Context, p *sdk.Plugin, wantDevice bool
 			switch finding.Code {
 			case ipsecDoctorUnreachableCode:
 				return false
-			case "doctor-ipsec-esp-form-tun":
+			case dataplane.CodeDoctorIPsecESPFormTUN:
 				device = true
 				retainedCause = retainedCause || strings.Contains(finding.Message, ipsecDoctorRetainedCause)
-			case "doctor-ipsec-esp-form-fast-path":
+			case dataplane.CodeDoctorIPsecESPFormFastPath:
 				counterWarning = counterWarning || finding.Severity == diagnostic.SeverityWarning &&
 					strings.Contains(finding.Message, ipsecDoctorCounterCause)
 			}

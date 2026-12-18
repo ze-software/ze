@@ -310,7 +310,7 @@ func TestHubDivergedCheckDeclared(t *testing.T) {
 	diags := hubDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store, Tree: hubServingTree(t, "edge-01")})
 
 	require.Len(t, diags, 1)
-	assert.Equal(t, codeDoctorManagedClientDiverged, diags[0].Code)
+	assert.Equal(t, CodeDoctorManagedClientDiverged, diags[0].Code)
 	assert.Contains(t, hubDivergedDoctorCheck.Codes, diags[0].Code, "the check reports a code it does not declare")
 	assert.Equal(t, diagnostic.DoctorPhasePostConfig, hubDivergedDoctorCheck.Phase)
 	assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
@@ -348,7 +348,7 @@ func TestHubDivergedCheckOrphan(t *testing.T) {
 		diags := hubDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store, Tree: hubServingTree(t, "edge-02")})
 
 		require.Len(t, diags, 1)
-		assert.Equal(t, codeDoctorManagedClientDiverged, diags[0].Code)
+		assert.Equal(t, CodeDoctorManagedClientDiverged, diags[0].Code)
 		assert.Contains(t, diags[0].Message, "orphaned")
 		assert.Contains(t, diags[0].Message, "edge-01")
 		assert.Contains(t, diags[0].Fix, "declare client edge-01 again")
@@ -361,10 +361,17 @@ func TestHubDivergedCheckOrphan(t *testing.T) {
 		diags := hubDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store, Tree: hubServingTree(t, "edge-01")})
 
 		require.Len(t, diags, 1)
-		assert.Equal(t, codeDoctorManagedClientDiverged, diags[0].Code)
+		assert.Equal(t, CodeDoctorManagedClientDiverged, diags[0].Code)
 		assert.Contains(t, diags[0].Message, "could not be read")
 		assert.Equal(t, fixCheckStore, diags[0].Fix)
 	})
+}
+
+// VALIDATES: the two divergence codes are spelled as the guide and the doctor page publish them.
+// PREVENTS: a renamed code passing because the fleet fixtures read the same constant.
+func TestDivergenceCodesSpelled(t *testing.T) {
+	assert.Equal(t, "doctor-managed-diverged", CodeDoctorManagedDiverged)
+	assert.Equal(t, "doctor-managed-client-diverged", CodeDoctorManagedClientDiverged)
 }
 
 // TestDivergedDoctorSilentWhenUnmanaged proves the check is gated on the

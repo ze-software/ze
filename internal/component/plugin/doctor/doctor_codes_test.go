@@ -32,6 +32,7 @@ func TestPluginInfraDoctorCodesDescribed(t *testing.T) {
 		process.CodeDoctorPluginStderrDrainUnbounded:   "doctor-plugin-stderr-drain-unbounded",
 		server.CodeDoctorConfigReloadRefused:           "doctor-config-reload-refused",
 		server.CodeDoctorManagedConfigFetchUndelivered: "doctor-managed-config-fetch-undelivered",
+		server.CodeDoctorManagedClientRejected:         "doctor-managed-client-rejected",
 	}
 	for constant, want := range spelled {
 		if constant != want {

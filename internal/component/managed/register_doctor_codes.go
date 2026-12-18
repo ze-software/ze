@@ -8,8 +8,10 @@ import (
 )
 
 const (
-	codeDoctorHubClientMissing      = "doctor-hub-client-missing"
-	codeDoctorManagedClientDiverged = "doctor-managed-client-diverged"
+	codeDoctorHubClientMissing = "doctor-hub-client-missing"
+	// CodeDoctorManagedClientDiverged reports a client that runs a configuration
+	// other than the one its hub serves it.
+	CodeDoctorManagedClientDiverged = "doctor-managed-client-diverged"
 	// CodeDoctorManagedDiverged is the doctor diagnostic code "doctor-managed-diverged".
 	CodeDoctorManagedDiverged = "doctor-managed-diverged"
 	// CodeDoctorHubCertificateUnverified reports a managed client that refused its hub's certificate or has an undefined anchor.
@@ -33,7 +35,7 @@ const (
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
-		Code:         codeHubUnreachable,
+		Code:         CodeDoctorHubUnreachable,
 		Title:        "Management hub unreachable",
 		Description:  "This node is configured as a managed client (bus/hub/client), and a TCP probe of the first hub block did not answer. The node still boots and runs its committed config; it will not receive hub-pushed config updates until that hub becomes reachable.",
 		Examples:     []string{"ze doctor '|' json", "ze show diagnostic doctor-hub-unreachable"},
@@ -45,7 +47,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The running hub client refused the certificate its hub presented (unknown issuer, wrong host name, outside its validity dates, or another verification failure) or its configuration names a pki ca entry that pki does not define. " +
 			"The device holds no hub session, receives no configuration change and keeps retrying while it keeps running the configuration it has.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-hub-certificate-unverified"},
-		RelatedCodes: []string{CodeDoctorHubHandshakeFailed, CodeDoctorHubAuthRejected, codeHubUnreachable},
+		RelatedCodes: []string{CodeDoctorHubHandshakeFailed, CodeDoctorHubAuthRejected, CodeDoctorHubUnreachable},
 	},
 	{
 		Code:  CodeDoctorHubHandshakeFailed,
@@ -53,7 +55,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The running hub client reached the hub's TCP port, and the TLS handshake failed without a certificate verification error (the hub closed the connection, the endpoint does not speak TLS, or the handshake timed out). " +
 			"The device holds no hub session, receives no configuration change and keeps retrying while it keeps running the configuration it has.",
 		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-hub-handshake-failed"},
-		RelatedCodes: []string{CodeDoctorHubCertificateUnverified, CodeDoctorHubAuthRejected, codeHubUnreachable},
+		RelatedCodes: []string{CodeDoctorHubCertificateUnverified, CodeDoctorHubAuthRejected, CodeDoctorHubUnreachable},
 	},
 	{
 		Code:  CodeDoctorHubAuthRejected,
@@ -71,7 +73,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-hub-client-missing"},
 	},
 	{
-		Code:  codeDoctorManagedClientDiverged,
+		Code:  CodeDoctorManagedClientDiverged,
 		Title: "Hub holds the configuration a managed client kept",
 		Description: "This hub holds a copy of the configuration a managed client runs in place of the one the hub serves it, " +
 			"under meta/config/client-<name>.conf/held: the client holds and applies nothing the hub sends until an operator resolves it. " +
@@ -98,7 +100,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"(collection failure, oversized payload, hub refusal, or reply timeout). " +
 			"Configuration synchronization and heartbeats continue; the warning clears on the next accepted report of that kind.",
 		Examples:     []string{exampleShowDoctor, "ze show warnings", "ze show diagnostic doctor-managed-report-failed"},
-		RelatedCodes: []string{codeHubUnreachable, CodeDoctorManagedDiverged},
+		RelatedCodes: []string{CodeDoctorHubUnreachable, CodeDoctorManagedDiverged},
 	},
 	{
 		Code:  codeDoctorManagedConfigRefused,
@@ -116,7 +118,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "This device's bounded offline fleet mode-change audit receipt outbox (`meta/managed/audit-receipts`) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or the outbox key could not be read or decoded. " +
 			"The device retains the sequence gap and lost count and reports the gap to its hub on the next authenticated reconnect.",
 		Examples:     []string{exampleShowDoctor, chainDriftFix, "ze show diagnostic doctor-managed-audit-receipt-gap"},
-		RelatedCodes: []string{codeHubUnreachable, "doctor-managed-audit-dropped"},
+		RelatedCodes: []string{CodeDoctorHubUnreachable, "doctor-managed-audit-dropped"},
 	},
 }
 

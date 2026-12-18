@@ -8,14 +8,16 @@ import (
 
 	"github.com/ze-software/ze/internal/chaos/engine"
 	"github.com/ze-software/ze/internal/chaos/mocknet"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const (
-	famIPv4Unicast   = "ipv4/unicast"
-	famIPv6Unicast   = "ipv6/unicast"
-	famIPv4Multicast = "ipv4/multicast"
-	famIPv6Multicast = "ipv6/multicast"
+// The families a swarm profile draws from, read back from the family registry.
+var (
+	famIPv4Unicast   = family.IPv4Unicast.String()
+	famIPv6Unicast   = family.IPv6Unicast.String()
+	famIPv4Multicast = family.IPv4Multicast.String()
+	famIPv6Multicast = family.IPv6Multicast.String()
 )
 
 // swarmActions lists BGP chaos actions effective on in-process mocknet

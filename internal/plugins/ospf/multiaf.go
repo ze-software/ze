@@ -36,14 +36,16 @@ const (
 )
 
 // AF name spellings shared by String, afFromName, and the config parser.
+// enumeration: yang ze-ospf-cmd/debug/ipv6/ospf/inject/lsa/address-family/address-family
 const (
 	afNameIPv6Unicast   = "ipv6-unicast"
 	afNameIPv6Multicast = "ipv6-multicast"
 	afNameIPv4Unicast   = "ipv4-unicast"
 	afNameIPv4Multicast = "ipv4-multicast"
-	// afNameIPv6 is the bare spelling of the default (IPv6-unicast) address family.
-	afNameIPv6 = "ipv6"
 )
+
+// afNameIPv6 is the bare spelling of the default (IPv6-unicast) address family.
+const afNameIPv6 = "ipv6"
 
 // RFC 5838 §2.1 Instance-ID range bounds (inclusive) per address family.
 const (

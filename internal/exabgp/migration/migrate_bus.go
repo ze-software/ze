@@ -36,8 +36,8 @@ const (
 	busTagListKey           = "tag"
 	busValueLeafKey         = "value"
 	busDirectionTagName     = "direction"
-	busDirectionReceived    = "received"
-	busDirectionSent        = "sent"
+	busDirectionReceived    = bridge.BusDirectionReceived
+	busDirectionSent        = bridge.BusDirectionSent
 	busKeywordNone          = "none"
 	addPathModeBoth         = "both"
 	addPathModeSend         = "send"

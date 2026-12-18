@@ -28,6 +28,7 @@ var apiFlagEvents = []string{"neighbor-changes", "negotiated", "fsm", "signal"}
 //
 // `parsed`, `packets` and `consolidate` are not here: they say how a message is
 // RENDERED and name no message (apiFormWords).
+// enumeration: exempt (the message words of ExaBGP's api block, which this migration reads; ExaBGP owns them, and the show bgp decode type leaf does not declare them)
 var apiMessageEvents = []string{
 	"open", "update", "notification", "keepalive", "refresh", "operational",
 }

@@ -8,6 +8,9 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+// The data planes static programs a named-table route on, and the fix a VPP
+// channel refusal names.
+// enumeration: exempt (policy: the interface backend values static accepts for a named-table route, not plugin names; it refuses every other value)
 const (
 	dataPlaneKernel     = "kernel"
 	dataPlaneVPP        = "vpp"

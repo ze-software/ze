@@ -226,6 +226,7 @@ func irrSharedDataset(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	consumers := text07(row["consumers"])
+	// enumeration: exempt (the scenario configures these two consumers of one AS-SET and requires both; it does not inventory plugins)
 	for _, consumer := range []string{"bgp-filter-irr", "firewall-irr"} {
 		if !strings.Contains(consumers, `"`+consumer+`"`) {
 			return fmt.Errorf("stored %s names consumers %s, missing %s", irrTestASSet, consumers, consumer)

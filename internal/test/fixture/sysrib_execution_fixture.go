@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// enumeration: exempt (this scenario's prefixes and the argument words its .ci passes, beside the one plugin it drives; not a plugin inventory)
 const (
 	sysribExecutionOwner  = "sysrib-owner"
 	sysribExecutionTagged = "198.18.211.0/24"

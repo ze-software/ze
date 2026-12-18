@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/managed"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -35,7 +37,7 @@ const (
 	// check_managed_runtime.go, managedRejectedRow), followed by the opening of
 	// the device's own refusal (internal/component/managed, client.go,
 	// holdRefusalPrefix).
-	fleetHoldRejectedCode = "doctor-managed-client-rejected"
+	fleetHoldRejectedCode = pluginserver.CodeDoctorManagedClientRejected
 	fleetHoldRefusalText  = "refused to apply the config the hub serves it: " +
 		"holding: the configuration this device runs differs from the last one this hub sent"
 	// The code of the hub's doctor row for a client that holds and whose
@@ -44,7 +46,7 @@ const (
 	// configuration and acknowledges the hold with holding: the hub then keeps
 	// the copy and shows the hold under this code, not as a refusal
 	// (spec-fleet-7 E-10).
-	fleetHoldDivergedCode = "doctor-managed-client-diverged"
+	fleetHoldDivergedCode = managed.CodeDoctorManagedClientDiverged
 	// The parts of that row's message: the client holds at its own version,
 	// the hub serves it another, and the hub keeps the copy.
 	fleetHoldDivergedHolds  = "the managed client " + caTrustClientName + " holds: it runs version "

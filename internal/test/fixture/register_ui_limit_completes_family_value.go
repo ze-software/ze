@@ -24,6 +24,7 @@ import (
 // registered `<afi>/<safi>` spelling (familyIPv4Unicast and familyIPv6Unicast
 // are the registry's own, constants.go); a short form (`ipv4`) is never a
 // value of a key the address-family kind types.
+// enumeration: exempt (the words this scenario types and expects on the screen; the two flow families are chosen examples, not an inventory)
 const (
 	completionsTitle     = "Completions"
 	familyIPv4Flow       = "ipv4/flow"
@@ -49,6 +50,7 @@ var familyShaped = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 
 // positionalFamilyTells are registered families no help text of `show rib rpf`
 // quotes, so only an offered value puts one on the screen after `show rib `.
+// enumeration: exempt (chosen by what the help text leaves out, which no registry declares; not an inventory of families)
 var positionalFamilyTells = []string{familyIPv4Flow, familyIPv6Flow, "ipv4/multicast", "l2vpn/evpn", "ipv4/mpls-vpn"}
 
 func init() {

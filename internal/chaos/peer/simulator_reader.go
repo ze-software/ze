@@ -197,15 +197,15 @@ func afiSafiFamily(afi uint16, safi uint8) string {
 	case afi == 2 && safi == 2:
 		return familyIPv6Multicast
 	case afi == 1 && safi == 128:
-		return "ipv4/mpls-vpn"
+		return familyIPv4VPN
 	case afi == 2 && safi == 128:
-		return "ipv6/mpls-vpn"
+		return familyIPv6VPN
 	case afi == 25 && safi == 70:
-		return "l2vpn/evpn"
+		return familyL2VPNEVPN
 	case afi == 1 && safi == 133:
-		return "ipv4/flow"
+		return familyIPv4Flow
 	case afi == 2 && safi == 133:
-		return "ipv6/flow"
+		return familyIPv6Flow
 	default:
 		return ""
 	}

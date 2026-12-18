@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -41,9 +42,9 @@ const (
 	gaRouterIDStream1    = "1.2.3.5"
 	gaRouterIDStream2    = "1.2.3.6"
 	gaLabelPrometheus    = "Prometheus"
-	gaAuthModeUser       = "user"
-	gaAuthModeSecret     = "secret"
-	gaAuthModeNone       = "none"
+	gaAuthModeUser       = config.GNMIAuthModeUser
+	gaAuthModeSecret     = config.GNMIAuthModeSecret
+	gaAuthModeNone       = config.GNMIAuthModeNone
 	gaReasonCredential   = "credential"
 	gaReasonLimit        = "limit"
 	gaFieldAuthMode      = "auth-mode"

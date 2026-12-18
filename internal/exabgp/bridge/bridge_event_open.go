@@ -433,6 +433,7 @@ func softwareVersionBody(payload []byte) map[string]any {
 }
 
 // exabgpRoleNames is role.py _NAMES. RFC 9234 Section 4.2 assigns 0 to 4.
+// enumeration: exempt (ExaBGP's spelling of the RFC 9234 roles, written to its scripts; ExaBGP owns these words, and a change to Ze's role leaf must not change them)
 var exabgpRoleNames = []string{"provider", "rs", "rs-client", "customer", "peer"}
 
 // roleBody is Role.json: one octet, a name, or `unassigned` for any other.

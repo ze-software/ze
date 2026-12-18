@@ -52,6 +52,7 @@ const (
 )
 
 // stopSignalWords holds the YANG word of each named value.
+// enumeration: gated by TestStopSignalWordsMatchTheModel
 var stopSignalWords = [...]string{
 	stopSignalTerm: "term",
 	stopSignalInt:  "int",

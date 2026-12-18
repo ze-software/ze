@@ -74,6 +74,7 @@ const (
 // MajorCoreSubsystems are the major subsystems under internal/core/ that each
 // carry their own README.md in addition to the internal/core/README.md fallback
 // covering leaf helper packages.
+// enumeration: exempt (policy: the directories under internal/core that owe a README of their own, not plugins)
 var MajorCoreSubsystems = []string{"bgp", "rib", "statestore", "dnsserver", "smart"}
 
 var (

@@ -38,7 +38,6 @@ const (
 // kernel-log-level kind, which the dispatcher judges in every process,
 // enumerates it. TestKernelLogLevelsMatchTheModel holds the pipe registration,
 // YANG absence, and the kind together (ai/rules/principles.md).
-// enumeration: gated by TestKernelLogLevelsMatchTheModel
 var kmsgLevelNames = [8]string{
 	"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
 }

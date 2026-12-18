@@ -547,7 +547,6 @@ func convertLocalControl(rest string) (Translation, bool) {
 	if len(fields) == 0 {
 		return Translation{}, false
 	}
-	// enumeration: exempt (ExaBGP API local control words, not the CLI verb vocabulary)
 	switch {
 	case len(fields) == 1 && fields[0] == enableAckWord:
 		return Translation{Local: LocalAckEnable}, true
@@ -563,6 +562,8 @@ func convertLocalControl(rest string) (Translation, bool) {
 	return Translation{}, false
 }
 
+// The first words of ExaBGP's neighbor control lines, read off a script's stdout.
+// enumeration: exempt (ExaBGP's process API spells these two control words; they are the script's input language, not Ze CLI verbs)
 const (
 	createVerb = "create"
 	deleteVerb = "delete"
@@ -631,7 +632,6 @@ func convertControl(selector, rest string) (Translation, bool) {
 		return Translation{}, false
 	}
 	var tb textbuf.Buffer
-	// enumeration: exempt (these are ExaBGP's own API control words, not the CLI verb vocabulary)
 	switch {
 	case len(fields) == 1 && fields[0] == shutdownWord,
 		len(fields) == 2 && fields[0] == "request" && fields[1] == shutdownWord:

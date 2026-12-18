@@ -9,6 +9,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/evpn"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/flowspec"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/vpn"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -197,6 +200,11 @@ var (
 	familyIPv6Unicast   = family.IPv6Unicast.String()
 	familyIPv4Multicast = family.IPv4Multicast.String()
 	familyIPv6Multicast = family.IPv6Multicast.String()
+	familyIPv4VPN       = vpn.IPv4VPN.String()
+	familyIPv6VPN       = vpn.IPv6VPN.String()
+	familyL2VPNEVPN     = evpn.L2VPNEVPN.String()
+	familyIPv4Flow      = flowspec.IPv4FlowSpec.String()
+	familyIPv6Flow      = flowspec.IPv6FlowSpec.String()
 )
 
 // rsFamilies are address families that bgp-rs can fully handle (forward + withdraw).
@@ -222,11 +230,11 @@ var allFamilies = []string{
 	familyIPv6Unicast,
 	familyIPv4Multicast,
 	familyIPv6Multicast,
-	"ipv4/mpls-vpn",
-	"ipv6/mpls-vpn",
-	"l2vpn/evpn",
-	"ipv4/flow",
-	"ipv6/flow",
+	familyIPv4VPN,
+	familyIPv6VPN,
+	familyL2VPNEVPN,
+	familyIPv4Flow,
+	familyIPv6Flow,
 }
 
 // optionalFamilyWeights maps each optional family to its assignment probability.

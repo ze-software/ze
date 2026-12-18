@@ -134,7 +134,6 @@ func (t Translator) convertNeighborControl(selector, rest string) (Translation, 
 	verb := strings.ToLower(fields[0])
 	names := len(fields) > 1 && strings.EqualFold(fields[1], "neighbor")
 
-	// enumeration: exempt (these are ExaBGP's own neighbor control words, not the CLI verb vocabulary)
 	switch {
 	case verb == teardownWord:
 		return convertTeardown(selector, rest)

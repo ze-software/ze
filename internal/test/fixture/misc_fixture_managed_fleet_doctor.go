@@ -13,12 +13,14 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/ze-software/ze/internal/component/managed"
 )
 
 // The codes the verdicts read in a `ze doctor '|' json` report, and the texts of
 // the managed-diverged row (internal/component/managed, doctor.go).
 const (
-	fleetDoctorDivergedCode = "doctor-managed-diverged"
+	fleetDoctorDivergedCode = managed.CodeDoctorManagedDiverged
 	// The row the local route adds when no daemon answered
 	// (internal/component/doctor, local_route.go). Its absence means the report
 	// is a running daemon's.
@@ -26,7 +28,7 @@ const (
 	// The row of the hub-unreachable check of the same component, which reads
 	// the configuration tree. The device's hub is a port nothing listens on, so
 	// a report that carries this row read this device's configuration.
-	fleetDoctorHubUnreachableCode = "doctor-hub-unreachable"
+	fleetDoctorHubUnreachableCode = managed.CodeDoctorHubUnreachable
 	fleetDoctorDivergedMessage    = "differs from the last one its hub sent"
 	// The fix names the hub commands that end the hold over the version the
 	// device runs, the version of the copy the hub keeps (doctor.go,

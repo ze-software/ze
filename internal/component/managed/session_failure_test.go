@@ -585,7 +585,7 @@ func TestHubSessionCheckDeclared(t *testing.T) {
 	}
 	require.True(t, found, "hub-session runtime check must be registered")
 
-	unreachable := diagnostic.Lookup(codeHubUnreachable)
+	unreachable := diagnostic.Lookup(CodeDoctorHubUnreachable)
 	require.NotNil(t, unreachable)
 	require.Contains(t, unreachable.Description, "TCP probe of the first hub block")
 }

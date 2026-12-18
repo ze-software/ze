@@ -24,12 +24,6 @@ import (
 // ErrNilTree is returned when a nil tree is passed.
 var ErrNilTree = errors.New("nil tree")
 
-// familyIPv4Unicast is the default family for IPv4 routes.
-const familyIPv4Unicast = "ipv4/unicast"
-
-// familyIPv6Unicast is used for IPv6 routes when family detection is needed.
-const familyIPv6Unicast = "ipv6/unicast"
-
 // configTrue represents the string value "true" used in config trees.
 const configTrue = "true"
 

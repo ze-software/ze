@@ -17,6 +17,7 @@ import (
 // IPv6 next hop to the ExaBGP spelling a warning quotes. They are the pinned
 // ExaBGP's EXTENDED_NEXTHOP_FAMILIES (configuration/grammar/tree/neighbor.py):
 // ipv4 unicast, multicast, nlri-mpls and mpls-vpn.
+// enumeration: exempt (policy: the families the pinned ExaBGP allows an IPv6 next hop for, each with its ExaBGP spelling; a family the registry gains is not one of them)
 var extendedNextHopFamilies = map[string]string{
 	familyIPv4Unicast: "ipv4 unicast",
 	"ipv4/multicast":  "ipv4 multicast",

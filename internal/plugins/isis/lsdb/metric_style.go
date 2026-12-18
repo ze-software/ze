@@ -30,7 +30,7 @@ var ErrMetricStyle = errors.New("isis: metric style is not narrow, transition or
 // String renders the style as the YANG enum token. Unspecified renders as
 // "unspecified", a word the model does not admit.
 func (s MetricStyle) String() string {
-	// enumeration: gated by TestMetricStyleVocabularyMatchesModel
+	// enumeration: gated by internal/plugins/isis:TestMetricStyleVocabularyMatchesModel
 	switch s {
 	case MetricStyleUnspecified:
 		return "unspecified"

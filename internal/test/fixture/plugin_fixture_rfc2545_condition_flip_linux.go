@@ -44,8 +44,6 @@ const (
 	rfc2545FlipLinkSource    = "sn"
 	rfc2545FlipLinkFar       = "n0"
 	rfc2545FlipLoopback      = "lo"
-	rfc2545FlipV6Family      = "ipv6/unicast"
-	rfc2545FlipV4Family      = "ipv4/unicast"
 	rfc2545FlipSubjectV6Hex  = "3020010db85760"
 	rfc2545FlipControlV6Hex  = "3020010db85761"
 	rfc2545FlipControlV4Hex  = "18c63364"
@@ -521,7 +519,7 @@ func rfc2545FlipWaitFile(ctx context.Context, name string) error {
 }
 
 func rfc2545FlipCheckPeerDetail(ctx context.Context, plugin *sdk.Plugin, phase int, localPort, remotePort any) (any, any, error) {
-	_, peers, err := dispatchBGPPeerRows(ctx, plugin, "receive")
+	peers, err := dispatchBGPPeerRows(ctx, plugin, "receive")
 	if err != nil {
 		return nil, nil, fmt.Errorf("rfc2545-condition-flip phase %d peer detail: %w", phase, err)
 	}
@@ -566,15 +564,15 @@ func rfc2545FlipCheckPeerDetail(ctx context.Context, plugin *sdk.Plugin, phase i
 
 func rfc2545FlipVerifyForkedStoreBeforeWithdraw(ctx context.Context, plugin *sdk.Plugin) error {
 	var v6Page ribevents.ReplayPage
-	status, err := Dispatch(ctx, plugin, rfc2545FlipReplayCmd(rfc2545FlipV6Family), &v6Page)
+	status, err := Dispatch(ctx, plugin, rfc2545FlipReplayCmd(familyIPv6Unicast), &v6Page)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
 		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes status=%s", status)
 	}
-	if v6Page.Family != rfc2545FlipV6Family {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes family=%q, want %q", v6Page.Family, rfc2545FlipV6Family)
+	if v6Page.Family != familyIPv6Unicast {
+		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes family=%q, want %q", v6Page.Family, familyIPv6Unicast)
 	}
 	if v6Page.IngestedMsgID != nil {
 		return fmt.Errorf("rfc2545-condition-flip forked store unexpectedly set aggregate ingested-msg-id=%d", *v6Page.IngestedMsgID)
@@ -596,15 +594,15 @@ func rfc2545FlipVerifyForkedStoreBeforeWithdraw(ctx context.Context, plugin *sdk
 	}
 
 	var v4Page ribevents.ReplayPage
-	status, err = Dispatch(ctx, plugin, rfc2545FlipReplayCmd(rfc2545FlipV4Family), &v4Page)
+	status, err = Dispatch(ctx, plugin, rfc2545FlipReplayCmd(familyIPv4Unicast), &v4Page)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
 		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes status=%s", status)
 	}
-	if v4Page.Family != rfc2545FlipV4Family {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes family=%q, want %q", v4Page.Family, rfc2545FlipV4Family)
+	if v4Page.Family != familyIPv4Unicast {
+		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes family=%q, want %q", v4Page.Family, familyIPv4Unicast)
 	}
 	if len(v4Page.Routes) != 1 {
 		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes count=%d, want 1", len(v4Page.Routes))
@@ -623,7 +621,7 @@ func rfc2545FlipWaitForkedStoreCleared(ctx context.Context, plugin *sdk.Plugin) 
 	var lastErr error
 	ok := Poll(ctx, 100, clampedPeerPoll, func() bool {
 		var page ribevents.ReplayPage
-		status, err := Dispatch(ctx, plugin, rfc2545FlipReplayCmd(rfc2545FlipV6Family), &page)
+		status, err := Dispatch(ctx, plugin, rfc2545FlipReplayCmd(familyIPv6Unicast), &page)
 		if err != nil {
 			lastErr = err
 			return false

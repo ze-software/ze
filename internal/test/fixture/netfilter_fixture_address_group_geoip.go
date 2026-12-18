@@ -22,6 +22,17 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// The registries the scenario publishes a delegation file for: every registry an
+// operator can name a source for.
+// enumeration: yang ze-system-conf/system/rir/delegation-source/registry
+const (
+	geoipRegAFRINIC = "afrinic"
+	geoipRegAPNIC   = "apnic"
+	geoipRegARIN    = "arin"
+	geoipRegLACNIC  = "lacnic"
+	geoipRegRIPENCC = "ripencc"
+)
+
 const (
 	geoipGroupHome    = "home"
 	geoipGroupAbroad  = "abroad"
@@ -32,12 +43,6 @@ const (
 	geoipTableEdgeB  = "edge_b"
 	geoipTableHome   = "fw_geoip_home"
 	geoipTableAbroad = "fw_geoip_abroad"
-
-	geoipRegAFRINIC = "afrinic"
-	geoipRegAPNIC   = "apnic"
-	geoipRegARIN    = "arin"
-	geoipRegLACNIC  = "lacnic"
-	geoipRegRIPENCC = "ripencc"
 
 	geoipLocalAFRINICFile = "delegated-afrinic-extended-latest"
 	geoipRIRImportSubdir  = "rir-import"

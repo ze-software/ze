@@ -38,6 +38,7 @@ var packetCodes = map[string]uint8{
 // packetTypeNames are ExaBGP's names of a message type in the `type` of a
 // packet line, Message.string (src/exabgp/bgp/message/message.py): a
 // ROUTE-REFRESH is `route-refresh` there, where its parsed line says `refresh`.
+// enumeration: exempt (ExaBGP's spelling of the message types, written to its scripts; ExaBGP owns these words, and the send raw command does not declare them)
 var packetTypeNames = [...]string{1: "open", 2: "update", 3: "notification", 4: "keepalive", 5: "route-refresh"}
 
 // packetBodyHexMax bounds the body a packet can carry: RFC 8654 Section 3

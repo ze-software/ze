@@ -13,6 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// The words of ExaBGP's show neighbor replies.
+// enumeration: exempt (ExaBGP's reply words for a capability and its add-path direction; ExaBGP owns these words, and Ze's add-path leaves do not declare them)
 const (
 	showValDisabled    = "disabled"
 	showValEnabled     = "enabled"

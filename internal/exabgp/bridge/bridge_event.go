@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/credits"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -46,22 +47,23 @@ const (
 )
 
 // Message type constants: the `bgp.message.type` values ze writes
-// (docs/architecture/api/json-format.md, "Event Types").
+// (docs/architecture/api/json-format.md, "Event Types"). Each kind the event
+// registry names is read from it.
 const (
-	msgTypeOpen   = "open"
-	msgTypeUpdate = "update"
+	msgTypeOpen   = bgpevents.EventOpen
+	msgTypeUpdate = bgpevents.EventUpdate
 	// msgTypeEOR is ze's kind for an End-of-RIB marker, and it is also the key
 	// the marker's family sits under inside an UPDATE's own body
 	// (internal/component/bgp/format/text_update.go, AppendEOR and
 	// appendEORUpdateJSON write the same word for the same thing).
-	msgTypeEOR          = "eor"
-	msgTypeState        = "state"
-	msgTypeKeepalive    = "keepalive"
-	msgTypeNotification = "notification"
-	msgTypeRefresh      = "refresh"
-	msgTypeNegotiated   = "negotiated"
-	msgTypeFSM          = "fsm"
-	msgTypeSignal       = "signal"
+	msgTypeEOR          = bgpevents.EventEOR
+	msgTypeState        = bgpevents.EventState
+	msgTypeKeepalive    = bgpevents.EventKeepalive
+	msgTypeNotification = bgpevents.EventNotification
+	msgTypeRefresh      = bgpevents.EventRefresh
+	msgTypeNegotiated   = bgpevents.EventNegotiated
+	msgTypeFSM          = bgpevents.EventFSM
+	msgTypeSignal       = bgpevents.EventSignal
 
 	// msgTypeSent is ze's own kind for an UPDATE this speaker SENT. Its data
 	// sits under `update` like any other UPDATE, and ze's own event reader
