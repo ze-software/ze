@@ -223,10 +223,7 @@ func TestRetiredCommandSweepBlanksDeclaredWords(t *testing.T) {
 	// it on the same line still is.
 	// PREVENTS: a declared word hiding a live caller on its line.
 	root := fixtureRepository(t, map[string]string{
-		"docs/words.md": strings.Join([]string{
-			"package ze_test",
-			"package ze_test built with -tags ze_test",
-		}, "\n") + "\n",
+		"docs/words.md": "package ze_test\npackage ze_test built with -tags ze_test\n",
 	})
 
 	report, err := sweepRetired(root)

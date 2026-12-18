@@ -58,7 +58,7 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 	// internal/le/doc/check/testdata/retired_selector/ plus every historical
 	// record read directly from retiredRecords, the sweep refuses every
 	// required selector shape (naming file, line, old value, and kernel) and
-	// separates every covered/near-miss pair for F-1 to F-4, O-1 to O-7, and
+	// separates every covered/near-miss pair for F-1 to F-4, O-1 to O-8, and
 	// line exceptions with zero unexpected findings and zero missed refusals.
 	// PREVENTS: dropping a sub-rule (turning a covered occurrence into an
 	// unexpected refusal) or widening a sub-rule past its near-miss (silently
@@ -169,6 +169,13 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 		// O-7 near-misses.
 		{File: "internal/sample/o7_sample.go", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 		{File: "internal/sample/o7_sample.go", Line: 6, Old: selectorValTC, Replacement: retiredSelectorReplacement},
+
+		// O-8 near-misses. Lines 1 (the command name) and 2 (a netlink group,
+		// O-5) are covered.
+		{File: "docs/o8_sample.md", Line: 3, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/o8_sample.md", Line: 4, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/o8_sample.md", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/o8_sample.md", Line: 6, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 
 		// Line exception near-miss: undeclared line in the same file.
 		{File: "internal/component/gtsm/doctor.go", Line: 5, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},

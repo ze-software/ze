@@ -44,6 +44,17 @@ composition roots".
 <!-- source: internal/le/doc/check/commandcitation.go -- unheldCitations -->
 <!-- source: internal/le/doc/check/retired.go -- newRetiredRecordMatcher, retiredOwnedRowsAfter -->
 
+## The retired selector value sweep
+
+`retired-selector-values` refuses the three old implementation names wherever
+they could name a data plane, because every selector now says `kernel` or
+`vpp`. The words stay legal where they name something else: a kernel mechanism
+(the `netlink socket`, the `nft ruleset`), a program's arguments, and the live
+command name `monitor system netlink`. Each such shape is an occurrence class with a
+near-miss fixture. A line no class covers needs a declared exception that
+carries its reason.
+<!-- source: internal/le/doc/check/retired_selector.go -- coveredByOccurrenceClass, retiredSelectorExceptions -->
+
 ## Related
 
 - [core-design.md](../core-design.md), "Command engine and composition roots":

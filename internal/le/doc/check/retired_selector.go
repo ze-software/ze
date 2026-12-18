@@ -5,7 +5,7 @@
 // The retired selector value sweep finds every whole-word occurrence of a
 // retired data-plane selector value (netlink, nft, tc -> kernel) in every file
 // git tracks, refusing any occurrence not covered by a declared file class
-// (F-1 to F-4), occurrence class (O-1 to O-7), or line exception. The retired
+// (F-1 to F-4), occurrence class (O-1 to O-8), or line exception. The retired
 // values and their successor kernel are declared once here. It exits 1 on any
 // finding, 2 on an unreadable file, and runs as a stage of the
 // full verify (internal/le/verify/engine/stages.go).
@@ -100,6 +100,7 @@ var retiredSelectorNetlinkWords = [...]string{
 	"notification", "update",
 	"deadline", "timeout", "failure",
 	"batch", "batching", "buffer", "send", "writer", "exchange", "dial",
+	"group",
 }
 
 var retiredSelectorNFTWords = [...]string{
@@ -180,6 +181,7 @@ const (
 	selectorFragmentFile              = "website/changes/fragments/dataplane-compatibility-guard.md"
 	selectorFragmentLine              = "the previous implementation names (`netlink`, `nft`, and `tc`) are refused without aliasing."
 	selectorFragmentWhy               = "change fragment records the retired selector names for operator migration"
+	selectorWeeklyRetiredFile         = "website/changes/discord/2026-11-23-weekly.md"
 	selectorWeeklyRetiredLine         = "The old names `netlink`, `nft` and `tc` are refused."
 	selectorWeeklyRetiredWhy          = "published weekly update records the retired selector names for operator migration"
 )
@@ -504,19 +506,19 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		why:   selectorIfaceNetlinkNameWhy,
 	},
 	{
-		file:  "website/changes/discord/2026-11-23-weekly.md",
+		file:  selectorWeeklyRetiredFile,
 		old:   selectorValNetlink,
 		lines: []string{selectorWeeklyRetiredLine},
 		why:   selectorWeeklyRetiredWhy,
 	},
 	{
-		file:  "website/changes/discord/2026-11-23-weekly.md",
+		file:  selectorWeeklyRetiredFile,
 		old:   selectorValNFT,
 		lines: []string{selectorWeeklyRetiredLine},
 		why:   selectorWeeklyRetiredWhy,
 	},
 	{
-		file:  "website/changes/discord/2026-11-23-weekly.md",
+		file:  selectorWeeklyRetiredFile,
 		old:   selectorValTC,
 		lines: []string{selectorWeeklyRetiredLine},
 		why:   selectorWeeklyRetiredWhy,
@@ -532,6 +534,20 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 // retiredSelectorExceptions retains the existing file/line exceptions of AC-20.
 // Each applies to a line containing its declared text in that file.
 var retiredSelectorExceptions = [...]retiredSelectorException{
+	{
+		// The comment wraps inside the command name, so O-8 cannot see it.
+		file:  "cmd/ze/hub/ssh_monitor_session_test.go",
+		old:   selectorValNetlink,
+		lines: []string{"// system netlink`, typed in an interactive session, is judged by the"},
+		why:   selectorMonitorNetlinkWhy,
+	},
+	{
+		// The comment wraps inside the command name, so O-8 cannot see it.
+		file:  "internal/component/cli/model_monitor_test.go",
+		old:   selectorValNetlink,
+		lines: []string{"// netlink` both starting the all-namespace event-bus monitor, because the"},
+		why:   selectorMonitorNetlinkWhy,
+	},
 	{
 		file:  "internal/component/gtsm/doctor.go",
 		old:   selectorValNetlink,
@@ -1262,7 +1278,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 	{
 		file:  "internal/le/site/testdata/published-features.md",
 		old:   selectorValNetlink,
-		lines: []string{"*services / Experimental* -- `Netlink` `DHCP`"},
+		lines: []string{"*services / Complete · Experimental* -- `Netlink` `DHCP`"},
 		why:   selectorSiteFixtureWhy,
 	},
 	{
@@ -1470,10 +1486,32 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why: selectorNftBinaryWhy,
 	},
 	{
+		file:  "internal/test/fixture/netfilter_fixture.go",
+		old:   selectorValNFT,
+		lines: []string{`if (name == "nft" || name == "ip") && os.Getenv("ZE_TEST_NETNS") != "" {`},
+		why:   selectorNftBinaryWhy,
+	},
+	{
+		file:  "internal/test/fixture/netfilter_fixture_firewall_dynamic_group.go",
+		old:   selectorValNFT,
+		lines: []string{`dynNFTCommand          = "nft"`},
+		why:   selectorNftBinaryWhy,
+	},
+	{
 		file:  "internal/test/fixture/plugin_fixture_07_flowspec.go",
 		old:   selectorValNFT,
-		lines: []string{`if output, err := exec.CommandContext(ctx, "nft", args...).CombinedOutput(); err != nil { //nolint:gosec // the fixture chooses the program and its arguments`},
+		lines: []string{`command, err := netfilterCommand(ctx, "nft", args...)`},
 		why:   selectorNftBinaryWhy,
+	},
+	{
+		file: "internal/test/fixture/rib_import_command_linux_test.go",
+		old:  selectorValNFT,
+		lines: []string{
+			`direct := regexp.MustCompile(`,
+			`{"nft", "", false},`,
+			`{"nft", "1", true},`,
+		},
+		why: selectorNftBinaryWhy,
 	},
 	{
 		file:  "internal/test/fixture/plugin_fixture_07_irr_refusal_test.go",
@@ -1779,6 +1817,12 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why:   selectorExclusiveGroupWhy,
 	},
 	{
+		file:  "test/plugin/flowspec-metrics-registered.ci",
+		old:   selectorValNFT,
+		lines: []string{selectorExclusiveGroupFlowspec},
+		why:   selectorExclusiveGroupWhy,
+	},
+	{
 		file:  "test/plugin/flowspec-fw-withdraw-removes-table.ci",
 		old:   selectorValNFT,
 		lines: []string{selectorExclusiveGroupFlowspec},
@@ -2055,7 +2099,7 @@ func retiredSelectorFileExcluded(recordMatch func(string) bool) func(string) boo
 
 // sweepRetiredSelectors walks every tracked file under root outside file
 // classes F-1 to F-4 and returns every whole-word occurrence of a retired
-// selector value not covered by occurrence classes O-1 to O-7 or line
+// selector value not covered by occurrence classes O-1 to O-8 or line
 // exceptions.
 func sweepRetiredSelectors(root string) (retiredSelectorReport, error) {
 	recordMatch := newRetiredRecordMatcher()
@@ -2388,7 +2432,7 @@ func offsetInTextSpans(spans []byteSpan, cursor *int, start, end int) bool {
 }
 
 // coveredByOccurrenceClass evaluates occurrence classes O-2 through O-7 in the
-// order declared by AC-20.
+// order declared by AC-20, then O-8.
 func coveredByOccurrenceClass(rel, old, line string, start, end int) bool {
 	// O-2: joined name.
 	if coveredByJoinedName(line, start, end) {
@@ -2411,7 +2455,32 @@ func coveredByOccurrenceClass(rel, old, line string, start, end int) bool {
 		return true
 	}
 	// O-7: a program's argument vector.
-	return coveredByProgramArgv(line, start, end)
+	if coveredByProgramArgv(line, start, end) {
+		return true
+	}
+	// O-8: the monitor system netlink command name.
+	return coveredByMonitorCommand(old, line, start)
+}
+
+// retiredSelectorMonitorCommand is what precedes netlink in the live command
+// name `monitor system netlink`.
+const retiredSelectorMonitorCommand = "monitor system "
+
+// coveredByMonitorCommand implements O-8: lowercase netlink directly preceded
+// by "monitor system " opening at a word boundary. The command streams the
+// kernel's own netlink events, so its name is live and cannot be respelled.
+func coveredByMonitorCommand(old, line string, start int) bool {
+	if old != selectorValNetlink {
+		return false
+	}
+	if !strings.HasPrefix(line[start:], selectorValNetlink) {
+		return false
+	}
+	if !strings.HasSuffix(line[:start], retiredSelectorMonitorCommand) {
+		return false
+	}
+	opening := start - len(retiredSelectorMonitorCommand)
+	return opening == 0 || !isWordByte(line[opening-1])
 }
 
 // isSelectorPartner reports whether word is vpp, kernel, or any retired
