@@ -45,18 +45,26 @@ func configureBFDInterfaceSelector(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	ack := func(method string) {
+	next := func(method string) *rpc.Request {
 		t.Helper()
 		select {
 		case request := <-mux.Requests():
 			require.NotNil(t, request)
 			require.Equal(t, method, request.Method)
-			require.NoError(t, mux.SendOK(ctx, request.ID))
+			return request
 		case <-ctx.Done():
 			t.Fatalf("waiting for %s: %v", method, ctx.Err())
+			return nil
 		}
 	}
-	ack("ze-plugin-engine:declare-registration")
+	ack := func(method string) {
+		t.Helper()
+		require.NoError(t, mux.SendOK(ctx, next(method).ID))
+	}
+	// The SDK ends the plugin at Stage 1 when the answer names no protocol
+	// version, so a bare acknowledgment closes the pipe before configure.
+	require.NoError(t, mux.SendResult(ctx, next(rpc.MethodDeclareRegistration).ID,
+		&rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion}))
 	raw, err := mux.CallRPC(ctx, "ze-plugin-callback:configure", rpc.ConfigureInput{Sections: []rpc.ConfigSection{{
 		Root: "interface",
 		Data: `{"interface":{"backend":"kernel","ethernet":{"bfd-real-lo":{"name":"bfd-real-lo","os-name":"lo"},"bfd-unbound":{"name":"bfd-unbound","os-name":"bfd-absent"}}}}`,

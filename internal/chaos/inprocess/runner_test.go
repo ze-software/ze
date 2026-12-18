@@ -799,14 +799,34 @@ func TestInProcessShrinkCompat(t *testing.T) {
 		LocalAS:   65000,
 		RouterID:  netip.MustParseAddr("10.0.0.1"),
 		LocalAddr: "127.0.0.1",
+		// Hold the observation open until the routes have arrived, so a slow
+		// host does not end it over a delivery still in flight.
+		SettleTimeout: 10 * time.Second,
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, result.Events, "should have events to test")
+
+	// Judge the observation and not the teardown, as every product caller of
+	// shrink does. The teardown stops both peers at once: when peer 0 goes
+	// first, ze withdraws its routes from peer 1, and shrink would report them
+	// as routes peer 1 is missing.
+	var observed []peer.Event
+	received := 0
+	for i := range result.Events {
+		ev := result.Events[i]
+		if !ev.Time.Before(result.ObservationEnd) {
+			continue
+		}
+		if ev.PeerIndex == 1 && ev.Type == peer.EventRouteReceived {
+			received++
+		}
+		observed = append(observed, ev)
+	}
+	require.Equal(t, 3, received, "peer 1 should receive peer 0's routes before the observation ends")
 
 	// Run shrink on the events. For a passing scenario, shrink should
 	// report "no violation found" — proving events are format-compatible.
 	start := time.Now()
-	minimized, shrinkErr := shrink.Run(result.Events, shrink.Config{
+	minimized, shrinkErr := shrink.Run(observed, shrink.Config{
 		PeerCount: 2,
 		Deadline:  10 * time.Second,
 	})
