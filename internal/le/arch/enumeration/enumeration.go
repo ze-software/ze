@@ -165,8 +165,9 @@ type scan struct {
 	// verdicts holds what every package answered, in path order.
 	verdicts
 	// inFile holds the candidates of each file, once every package has answered.
-	// One unit encloses or excuses another only within a file.
-	inFile map[string][]candidate
+	// One unit encloses or excuses another only within a file. Each one points
+	// into verdicts.candidates, which nothing changes after judge has filled this.
+	inFile map[string][]*candidate
 	// matched holds the markers that suppressed a unit, which is what tells a
 	// dead marker apart from a live one.
 	matched map[string]bool
@@ -186,7 +187,7 @@ func newScan(corpora []Corpus) *scan {
 		keys:     keys,
 		files:    map[string][]string{},
 		verdicts: newVerdicts(),
-		inFile:   map[string][]candidate{},
+		inFile:   map[string][]*candidate{},
 		matched:  map[string]bool{},
 		tests:    map[string]bool{},
 	}
@@ -891,9 +892,10 @@ func (c candidate) gatedRow(test string) Finding {
 
 // innermost drops a candidate that encloses another candidate for the same set
 // in the same file. The reader wants the literal, not the function around it.
-func (s *scan) innermost() []candidate {
-	kept := make([]candidate, 0, len(s.candidates))
-	for _, unit := range s.candidates {
+func (s *scan) innermost() []*candidate {
+	kept := make([]*candidate, 0, len(s.candidates))
+	for i := range s.candidates {
+		unit := &s.candidates[i]
 		if s.encloses(unit) {
 			continue
 		}
@@ -908,7 +910,7 @@ func (s *scan) innermost() []candidate {
 // The comparison is on token positions rather than lines. `Section{Entries:
 // []Entry{...}}` written on one line is two literals with one line range, and
 // on lines neither encloses the other, so both were reported for one copy.
-func (s *scan) encloses(outer candidate) bool {
+func (s *scan) encloses(outer *candidate) bool {
 	for _, inner := range s.inFile[outer.file] {
 		if inner.corpus != outer.corpus {
 			continue
@@ -933,7 +935,7 @@ func (s *scan) encloses(outer candidate) bool {
 // literal they can see, and the walker is what split it into an outer literal
 // and one inner literal for each row: asking for a marker above every row would
 // be asking the author to write the walker's decomposition out by hand.
-func (s *scan) excuse(unit candidate) (string, bool) {
+func (s *scan) excuse(unit *candidate) (string, bool) {
 	if key, found := s.markerBetween(unit.file, unit.start-1, unit.end); found {
 		return key, true
 	}

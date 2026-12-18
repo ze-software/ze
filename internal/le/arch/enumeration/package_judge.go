@@ -89,7 +89,8 @@ func (s *scan) judge(tree string) error {
 		s.merge(answered)
 	}
 	s.creditHanded()
-	for _, unit := range s.candidates {
+	for i := range s.candidates {
+		unit := &s.candidates[i]
 		s.inFile[unit.file] = append(s.inFile[unit.file], unit)
 	}
 	return nil

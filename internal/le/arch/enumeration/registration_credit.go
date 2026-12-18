@@ -309,10 +309,13 @@ func constantTexts(constants []copiedConstant) []string {
 // answer. Only the named constant is credited: a constant beside it that
 // nothing registers is still a copy.
 func (s *scan) creditHanded() {
+	// kept reuses the array it filters. A unit is copied to its own place or to
+	// an earlier one, so no unit is overwritten before it is read.
 	kept := s.candidates[:0]
-	for _, unit := range s.candidates {
+	for i := range s.candidates {
+		unit := &s.candidates[i]
 		if len(unit.constants) == 0 {
-			kept = append(kept, unit)
+			kept = append(kept, *unit)
 			continue
 		}
 		dir := pathpkg.Dir(unit.file)
@@ -335,7 +338,7 @@ func (s *scan) creditHanded() {
 			unit.group, unit.detail = group, unit.registry.detail(group)
 			unit.keys, unit.strings = matched, len(held)
 		}
-		kept = append(kept, unit)
+		kept = append(kept, *unit)
 	}
 	s.candidates = kept
 }

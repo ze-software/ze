@@ -70,11 +70,11 @@ func setRemovalProbe(r *Reactor, during func()) {
 }
 
 // waitingInbound reads the arrival number of the connection that waits for the
-// peer at address, or zero when none waits.
-func waitingInbound(r *Reactor, address string) uint64 {
+// peer at replacementTestPeer, or zero when none waits.
+func waitingInbound(r *Reactor) uint64 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	replacement := r.replacementForLocked(netip.MustParseAddr(address))
+	replacement := r.replacementForLocked(netip.MustParseAddr(replacementTestPeer))
 	if replacement == nil {
 		return 0
 	}
@@ -100,7 +100,7 @@ func requireHeldOrClosed(t *testing.T, r *Reactor, conn *replacementTestConn) {
 		if conn.closed.Load() {
 			return true
 		}
-		return waitingInbound(r, replacementTestPeer) != 0
+		return waitingInbound(r) != 0
 	}, replacementTestWait, time.Millisecond, "the connection was neither held nor closed")
 }
 
@@ -402,11 +402,11 @@ func TestLaterInboundTakesThePlaceOfAnEarlierOne(t *testing.T) {
 	var firstRouted, secondRouted <-chan struct{}
 	r := rebuildWithProbe(t, func(r *Reactor) {
 		firstRouted = routeTestConn(r, first)
-		require.Eventually(t, func() bool { return waitingInbound(r, replacementTestPeer) != 0 },
+		require.Eventually(t, func() bool { return waitingInbound(r) != 0 },
 			replacementTestWait, time.Millisecond, "the first connection does not wait")
-		earlier := waitingInbound(r, replacementTestPeer)
+		earlier := waitingInbound(r)
 		secondRouted = routeTestConn(r, second)
-		require.Eventually(t, func() bool { return waitingInbound(r, replacementTestPeer) > earlier },
+		require.Eventually(t, func() bool { return waitingInbound(r) > earlier },
 			replacementTestWait, time.Millisecond, "the second connection does not wait")
 		require.Eventually(t, first.closed.Load, replacementTestWait, time.Millisecond,
 			"the earlier connection still waits beside the later one")
@@ -530,7 +530,7 @@ func TestStopEndsTheWaitOfAnInboundConnection(t *testing.T) {
 
 	conn := newReplacementTestConn(t, replacementTestPeer+":50000")
 	routed := routeTestConn(r, conn)
-	require.Eventually(t, func() bool { return waitingInbound(r, replacementTestPeer) != 0 },
+	require.Eventually(t, func() bool { return waitingInbound(r) != 0 },
 		replacementTestWait, time.Millisecond, "the connection does not wait")
 
 	stopAndWait(t, r)
