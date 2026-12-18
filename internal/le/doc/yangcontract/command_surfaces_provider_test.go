@@ -4,6 +4,7 @@ package docyangcontract
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -135,6 +136,34 @@ func TestParseCommandCatalogRefusesProviderOperationFaults(t *testing.T) {
 				t.Fatalf("error = %v, want it to name %q", err, test.want)
 			}
 		})
+	}
+}
+
+// VALIDATES: the clash rule lets a provider's view share a name with a generic
+// alone, and refuses, naming it, a source of the command's own entry that no
+// rule covers: an unknown word, none at all, and a provider's.
+// METHOD: publishedProviderClash called directly, because the parser refuses an
+// unknown source before the clash rule reads it.
+// PREVENTS: a source added to the catalog later reading as no clash because the
+// rule never heard of it.
+func TestPublishedProviderClashRefusesASourceItDoesNotKnow(t *testing.T) {
+	view := &publishedPipeOperation{Name: "count", Source: pipeSourceProvider, Protocol: "bgp"}
+	generic := &publishedPipeOperation{Name: "count", Source: pipeSourceGeneric}
+	if err := publishedProviderClash("provider fixture", "show rib", view, generic); err != nil {
+		t.Fatalf("a view named like a generic was refused: %v", err)
+	}
+	for _, source := range []string{"invented", "", pipeSourceProvider} {
+		own := &publishedPipeOperation{Name: "count", Source: source}
+		err := publishedProviderClash("provider fixture", "show rib", view, own)
+		if err == nil {
+			t.Errorf("the source %q was answered as no clash", source)
+			continue
+		}
+		for _, want := range []string{`"show rib"`, `"count"`, "the source " + strconv.Quote(source)} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("the refusal of the source %q does not name %s: %v", source, want, err)
+			}
+		}
 	}
 }
 

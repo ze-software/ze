@@ -906,10 +906,13 @@ func publishedProviderClash(source, path string, op, own *publishedPipeOperation
 	case pipeSourceOverride, pipeSourceCommand, pipeSourceAlias:
 		return fmt.Errorf("parse %s: command %q protocol %q declares the view %q, which the command declares as its own %s",
 			source, path, op.Protocol, op.Name, own.Source)
-	default:
-		// A generic: the provider's view answers in its place on that
+	case pipeSourceGeneric:
+		// The provider's view answers in the generic's place on that
 		// protocol's line.
 		return nil
+	default:
+		return fmt.Errorf("parse %s: command %q protocol %q declares the view %q, and the command's own entry of that name has the source %q, which no clash rule covers",
+			source, path, op.Protocol, op.Name, own.Source)
 	}
 }
 
