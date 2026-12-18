@@ -2229,10 +2229,13 @@ installed slot.
 
 The subscriber never takes the reactor lock `r.mu`. The emit can arrive from
 the plugin's `config-apply` while a reload waits on `r.mu` as writer, behind a
-refresh that holds `r.mu` as reader across a session write that waits on the
-same plugin's `filter-update`. A subscriber queued on `r.mu` closes that cycle,
-and after `rpc.FilterUpdateTimeout` the member's `on-error` rejects an
-unrelated route. The reactor therefore keeps a published peer list,
+reader of `r.mu` that waits on the same plugin's `filter-update`. A subscriber
+queued on `r.mu` closes that cycle, and after `rpc.FilterUpdateTimeout` the
+member's `on-error` rejects an unrelated route. The route refresh commands were
+such readers until they released `r.mu` before they write ("The refresh commands
+release the reactor lock before they write" below). The list does not depend on
+that: it keeps the subscriber out of the cycle whatever reader is in it. The
+reactor therefore keeps a published peer list,
 `Reactor.peerList`, an atomic pointer to an immutable slice of every peer in
 `r.peers`, configured and dynamic. Every production insert into `r.peers` goes
 through `putPeerLocked` and every delete through `dropPeerLocked`, each called
@@ -2250,6 +2253,56 @@ every mutation path, `TestPeerMapWritesGoThroughThePublishers` refuses a write
 to `r.peers` anywhere else, and `TestFilterDefinitionEventTakesNoReactorLock`
 recreates the cycle and requires the notice to return while a writer waits on
 `r.mu`.
+
+**The refresh commands release the reactor lock before they write.**
+`sendRouteRefreshContext` (a ROUTE-REFRESH, a BoRR or an EoRR) and
+`SoftClearPeer` hold `r.mu` while `chooseRefreshTargets` picks the peers, and
+write to no session under it. A peer that does not read holds a write for up to
+the write deadline. Under the lock, that one peer held up the first writer of
+`r.mu`, which is a config reload or any session that comes up or goes down, and
+behind that writer every reader. The sent callback of a bound refresh reads
+`r.mu` on the sender's own goroutine (`notifyOneMessage`), so a writer queued
+between the two reads left the sender waiting for itself with nothing to end the
+wait.
+
+The choice records each peer's session, state and negotiation, and every write
+goes to that session. With the lock released the peer can be removed, or move to
+its next session, before the write. The command then answers an error that the
+captured session ended, refreshes the others, and sends the next session
+nothing: that session negotiated for itself, and a ROUTE-REFRESH received while
+it exchanges OPENs ends it (RFC 6608 Section 4).
+
+The session alone does not name the connection. When the neighbor closes its
+connection, nothing seals the session. The peer still holds it while the down is
+announced, so the session takes the neighbor's next connection.
+`Session.sendRouteRefresh` therefore reads the FSM state under the session's
+write lock and writes only while the session is Established. A session enters
+that state once, and is offered the next connection only after it left it, so
+the state tells the two connections apart. The refresh commands, the drain of a
+queued BoRR or EoRR, and the requests Ze makes of its own accord
+(`requestRouteRefresh`) all write through it. A bound refresh makes the same
+check in `sendUpdateCounted`, and a bound BoRR or EoRR makes it in
+`sendBoundMarker`. `Session.SendRawMessage` makes none, because the raw
+diagnostic command writes in any state.
+
+**The state of a peer is written for the session it speaks of.** A teardown
+closes its session's connection, so the peer can reach its next session before
+the teardown returns. `teardownOf` and `teardownPeerAfterForwardPanic` therefore
+move the peer to Connecting through `setConnectingOf`, which compares the
+session and changes the state, its gauge and its health record under one hold of
+`p.mu`, the lock a next session is published under. When the peer has left the
+session, nothing is written.
+<!-- source: internal/component/bgp/reactor/refresh_targets.go -- refreshTarget, chooseRefreshTargets -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContext -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- SoftClearPeer -->
+<!-- source: internal/component/bgp/reactor/peer_send.go -- sendRefreshMarker, sendQueuedRefreshMarker -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- sendRouteRefresh, sendUpdateCounted, SendRawMessage -->
+<!-- source: internal/component/bgp/reactor/destination_marker.go -- sendBoundMarker, checkDestinationMarker -->
+<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- requestRouteRefresh -->
+<!-- source: internal/component/bgp/reactor/peer.go -- setConnectingOf, teardownOf -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- teardownPeerAfterForwardPanic -->
+<!-- test: internal/component/bgp/reactor/refresh_targets_test.go -- TestRefreshSendersLeaveTheReactorLockBeforeTheSocket, TestBoundRefreshSurvivesQueuedReactorWriter, TestRefreshCommandsNeverWriteToTheNextSession, TestRefreshCommandsReportAPeerThatLeft, TestRefreshCommandsNeverWriteToTheNextConnection, TestRefreshOfASessionNeverWritesToItsNextConnection, TestBoundRefreshRefusesASessionThatEndedAfterTheChoice, TestBoundMarkerNeverFollowsTheNextConnection -->
+<!-- test: internal/component/bgp/reactor/peer_state_owner_test.go -- TestTeardownLeavesTheStateOfTheNextSession, TestForwardPanicTeardownWritesStateUnderTheSessionLock -->
 
 The in-tree senders publish through `filterapi.DefinitionPublisher`, wired into
 the config transaction by `filterapi.DefinitionTx`. Its first install, the

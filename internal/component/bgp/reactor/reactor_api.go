@@ -438,32 +438,36 @@ func policySessionOf(peerAS uint32, internal bool) policySession {
 // soft clear puts ROUTE-REFRESH messages on the wire and originates no route of
 // its own. A process that may ask a peer to re-advertise is not thereby allowed
 // to announce to it, and the two permissions are separately writable.
+//
+// It writes to the sessions chosen at its start and holds no reactor lock
+// meanwhile (chooseRefreshTargets).
 func (a *reactorAPIAdapter) SoftClearPeer(sel *selector.Selector, sender plugin.Sender) ([]string, error) {
-	a.r.mu.RLock()
-	defer a.r.mu.RUnlock()
-
-	peers, err := a.getMatchingPeersSel(sel, refreshOrigin(sender))
+	targets, err := a.chooseRefreshTargets(sel, sender)
 	if err != nil {
 		return nil, err
 	}
-	if len(peers) == 0 {
+	if len(targets) == 0 {
 		return nil, ErrPeerNotFound
 	}
 
 	familySet := make(map[string]bool)
 	var lastErr error
 
-	for _, peer := range peers {
-		if peer.State() != PeerStateEstablished {
+	for _, target := range targets {
+		if target.state != PeerStateEstablished {
 			continue
 		}
 
-		neg := peer.negotiated.Load()
+		neg := target.negotiated
 		if neg == nil {
 			continue
 		}
 
 		if !neg.RouteRefresh {
+			continue
+		}
+		if target.session == nil {
+			lastErr = ErrNotConnected
 			continue
 		}
 
@@ -474,7 +478,7 @@ func (a *reactorAPIAdapter) SoftClearPeer(sel *selector.Selector, sender plugin.
 				Subtype: message.RouteRefreshNormal,
 			}
 			data := message.PackTo(rr, nil)
-			if err := peer.SendRawMessage(0, data); err != nil {
+			if err := target.session.sendRouteRefresh(data); err != nil {
 				lastErr = err
 			} else {
 				familySet[f.String()] = true

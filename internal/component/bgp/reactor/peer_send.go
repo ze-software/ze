@@ -130,7 +130,10 @@ func (p *Peer) SendRawMessage(msgType uint8, payload []byte) error {
 
 // sendRefreshMarker writes a BoRR or EoRR ROUTE-REFRESH message, marker, in
 // its place among the routes of the refresh it brackets, and counts it once it
-// reaches the socket.
+// reaches the socket. The marker belongs to session, the one its caller chose:
+// when the peer has left that session it answers ErrNotConnected, and the
+// peer's next session neither receives the marker nor queues it. Neither does a
+// next connection of session itself (Session.sendRouteRefresh).
 //
 // RFC 7313 Section 4: "After the speaker completes the re-advertisement of the
 // entire Adj-RIB-Out to the peer, it MUST send an EoRR message." While the
@@ -143,11 +146,16 @@ func (p *Peer) SendRawMessage(msgType uint8, payload []byte) error {
 //
 // Returns ErrOpQueueFull when the queue is at its cap and the marker was not
 // queued. Safe for concurrent use.
-func (p *Peer) sendRefreshMarker(marker []byte) error {
+func (p *Peer) sendRefreshMarker(marker []byte, session *Session) error {
+	if session == nil {
+		return ErrNotConnected
+	}
 	p.mu.Lock()
-	// The gate is the current session's; a peer that holds no session reads as
-	// an open gate (queueGateClosedLocked).
-	gateClosed := p.session != nil && p.session.sendingInitialRoutes.Load() != 0
+	if p.session != session {
+		p.mu.Unlock()
+		return ErrNotConnected
+	}
+	gateClosed := session.sendingInitialRoutes.Load() != 0
 	if gateClosed || len(p.opQueue) > 0 {
 		if len(p.opQueue) >= p.opQueueMax {
 			size, limit := len(p.opQueue), p.opQueueMax
@@ -156,24 +164,23 @@ func (p *Peer) sendRefreshMarker(marker []byte) error {
 			p.raiseOpQueueFull(size, limit, "route-refresh marker")
 			return ErrOpQueueFull
 		}
-		p.opQueue = append(p.opQueue, peerOp{Type: PeerOpRefreshMarker, Marker: marker, MarkerSession: p.session})
+		p.opQueue = append(p.opQueue, peerOp{Type: PeerOpRefreshMarker, Marker: marker, MarkerSession: session})
 		p.mu.Unlock()
 		return nil
 	}
-	session := p.session
 	p.mu.Unlock()
 
 	return p.sendQueuedRefreshMarker(marker, session)
 }
 
 // sendQueuedRefreshMarker writes marker on session and counts it. A nil session
-// is ErrNotConnected. Called with p.mu NOT held: the drains release it around
-// every send.
+// is ErrNotConnected, and so is one that left Established. Called with p.mu NOT
+// held: the drains release it around every send.
 func (p *Peer) sendQueuedRefreshMarker(marker []byte, session *Session) error {
 	if session == nil {
 		return ErrNotConnected
 	}
-	if err := session.SendRawMessage(0, marker); err != nil {
+	if err := session.sendRouteRefresh(marker); err != nil {
 		return err
 	}
 	p.incrRefreshSent()

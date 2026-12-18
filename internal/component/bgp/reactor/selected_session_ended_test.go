@@ -70,9 +70,10 @@ func TestSelectedCallsNameAnEndedDestinationSession(t *testing.T) {
 
 // VALIDATES: a peer state other than Established refuses both operations without
 // the ended-session cause while the matched session's own FSM is Established.
-// PREVENTS: the late state write of an earlier session's teardown
-// (Peer.teardownOf) retiring the deciding process's worker for the session that
-// established after it, which would release the sources of routes it holds.
+// PREVENTS: the peer's state standing in for the session's. A teardown moves the
+// peer to Connecting before its session's FSM leaves Established
+// (Peer.runQueuedTeardown), and an ended-session cause given in between would
+// release the sources of routes the session still holds.
 func TestSelectedCallsDoNotCallAnEstablishedSessionEndedByPeerState(t *testing.T) {
 	fixture, input := selectedRefreshFixture(t)
 	fixture.peer.state.Store(int32(PeerStateConnecting))

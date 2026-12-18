@@ -1811,8 +1811,13 @@ func teardownPeerAfterForwardPanic(items []fwdItem) {
 		return
 	}
 	// Connecting before teardown, matching endSessionAfterSyncPanic: a
-	// reconnect racing the close must not collide against Established.
-	peer.setState(PeerStateConnecting)
+	// reconnect racing the close must not collide against Established. The run
+	// loop never waits for this worker, so the peer may have left session since
+	// it was read above. session has then closed its connection, and nothing is
+	// left to end.
+	if !peer.setConnectingOf(session) {
+		return
+	}
 	session.ceaseAfterPanic()
 }
 

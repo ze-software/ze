@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -171,9 +172,15 @@ func (s *Session) sendBoundMarker(ctx context.Context, marker *message.RouteRefr
 }
 
 // checkDestinationMarker runs only with writeMu held. The immutable captured
-// Session and its token jointly prevent old markers reaching a successor.
+// Session and its token jointly prevent old markers reaching a successor. They
+// do not change when the Session takes the neighbor's next connection, which is
+// still exchanging OPENs. The FSM state does: the Session has left Established
+// before it is offered that connection (sendRouteRefresh).
 func (s *Session) checkDestinationMarker(replay uint64, peer *Peer) error {
 	if peer.establishedSession.Load() != s {
+		return errAdjOutSession
+	}
+	if s.fsm.State() != fsm.StateEstablished {
 		return errAdjOutSession
 	}
 	if replay == 0 {

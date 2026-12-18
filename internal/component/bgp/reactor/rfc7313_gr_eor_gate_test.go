@@ -82,8 +82,8 @@ func TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported(t *testing.T) {
 		require.ErrorIs(t, err, errBoRRBeforeEOR)
 		require.Empty(t, connGR.written(), "no BoRR may reach the wire before EoR when GR is supported")
 
-		// Direct SendRawMessage (used by sendQueuedRefreshMarker during opQueue drain)
-		// MUST ALSO enforce checkBoRRAllowedHeld atomically under writeMu!
+		// Direct SendRawMessage, which writes the frame as the opQueue drain does
+		// (writeRawPacketHeld), MUST ALSO enforce checkBoRRAllowedHeld atomically under writeMu!
 		borrFrame := refreshMarkerWire(message.RouteRefreshBoRR)
 		require.ErrorIs(t, peerGR.session.SendRawMessage(0, borrFrame), errBoRRBeforeEOR)
 		require.Empty(t, connGR.written())

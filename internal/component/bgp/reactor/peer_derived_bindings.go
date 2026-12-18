@@ -7,6 +7,7 @@
 package reactor
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -959,7 +960,13 @@ func (p *Peer) catchUpBoundProcesses(bus plugin.BusBlock, gained []string, effDi
 		}
 	}
 	if refresh {
-		if err := p.requestRouteRefreshAll(session); err != nil {
+		err := p.requestRouteRefreshAll(session)
+		// The session has ended, and the peer announces its whole table on the
+		// next one, so the new processes miss nothing.
+		if errors.Is(err, ErrNotConnected) {
+			return
+		}
+		if err != nil {
 			reportMissedPeerEvent(p.addrString, "A route-refresh request for newly attached processes "+strings.Join(gained, ", ")+" failed: "+err.Error())
 			peerLogger().Warn("bound process catch-up: route refresh not sent", "code", bgpserver.CodeDoctorBGPPluginEventsUndelivered, "fix", bgpserver.PluginEventsUndeliveredFix,
 				"peer", p.settings.Address, "processes", gained, "error", err)
@@ -1008,11 +1015,14 @@ func (p *Peer) sessionNegotiated(session *Session) (*NegotiatedCapabilities, err
 // Every consumer still fed receives the routes a second time, which is an
 // implicit replacement of routes it already holds (RFC 4271 Section 3.1).
 //
-// The request is bound to session: a replacement session is a different
-// negotiation, so a write on it would answer for a session nobody judged. It
-// returns the first send failure, naming the family, after the requests before
-// it were written: the caller decides what a partial recovery costs. The
-// caller MUST NOT hold p.mu: a write can block on the socket.
+// The request is bound to session and to the connection it is Established on: a
+// replacement session, or the neighbor's next connection on session itself, is a
+// different negotiation, so a write on it would answer for a session nobody
+// judged. Once that connection ended the error wraps ErrNotConnected, or the
+// failure of the write that ended it. It returns the first send failure, naming
+// the family, after the requests before it were written: the caller decides what
+// a partial recovery costs. The caller MUST NOT hold p.mu: a write can block on
+// the socket.
 func (p *Peer) requestRouteRefreshAll(session *Session) error {
 	neg, err := p.sessionNegotiated(session)
 	if err != nil {
@@ -1040,7 +1050,7 @@ func (p *Peer) requestRouteRefresh(session *Session, neg *NegotiatedCapabilities
 			SAFI:    fam.SAFI,
 			Subtype: message.RouteRefreshNormal,
 		}
-		if err := session.SendRawMessage(0, message.PackTo(rr, nil)); err != nil {
+		if err := session.sendRouteRefresh(message.PackTo(rr, nil)); err != nil {
 			return fmt.Errorf("peer %s: ROUTE-REFRESH for %s not sent: %w", p.addrString, fam, err)
 		}
 		p.incrRefreshSent()

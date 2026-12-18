@@ -4931,8 +4931,8 @@ matches `"groups"`. The emit's delivered count counts plugin processes queued fo
 delivery. It is not a receipt of the watermark move or worker enqueue.
 
 The subscriber never waits on `r.mu`. An emit from `config-apply` therefore
-returns even while a reload waits on `r.mu` behind a refresh whose session
-write waits on `filter-update`. The reactor keeps an immutable published peer
+returns even while a reload waits on `r.mu` behind a reader that waits on
+`filter-update`. The reactor keeps an immutable published peer
 slice (`publishedPeers`), replaced under `r.mu` when a peer is added or
 removed. The subscriber reads that slice, locks each peer's `p.mu` alone,
 releases `p.mu`, and then enqueues matching established peers under leaf

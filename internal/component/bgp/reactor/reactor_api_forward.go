@@ -436,21 +436,18 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 
 	data := message.PackTo(rr, nil)
 
-	a.r.mu.RLock()
-	defer a.r.mu.RUnlock()
-
-	peers, err := a.getMatchingPeersSel(sel, refreshOrigin(sender))
+	targets, err := a.chooseRefreshTargets(sel, sender)
 	if err != nil {
 		return err
 	}
 
 	var errs []error
-	for _, peer := range peers {
-		if peer.State() != PeerStateEstablished {
+	for _, target := range targets {
+		if target.state != PeerStateEstablished {
 			continue
 		}
 
-		neg := peer.negotiated.Load()
+		peer, session, neg := target.peer, target.session, target.negotiated
 
 		// RFC 2918 Section 4: normal route-refresh requires Route Refresh capability
 		if !requiresEnhancedRR {
@@ -470,7 +467,6 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 
 		owner, _ := sender.Destination()
 		if owner != 0 {
-			session := peer.currentSession()
 			if session == nil {
 				errs = append(errs, errAdjOutSession)
 				continue
@@ -497,25 +493,27 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 			}
 			continue
 		}
+		if session == nil {
+			errs = append(errs, ErrNotConnected)
+			continue
+		}
 		// RFC 7313 Section 4: a BoRR or EoRR takes its place among the routes of
 		// the refresh it brackets (sendRefreshMarker), and is counted when sent.
 		if requiresEnhancedRR {
 			if subtype == message.RouteRefreshBoRR {
-				if session := peer.currentSession(); session != nil {
-					// RFC 7313 Section 4: speaker supporting GR MUST NOT send BoRR
-					// for <AFI, SAFI> before sending EoR for <AFI, SAFI>.
-					if err := session.checkBoRRAllowed(fam); err != nil {
-						errs = append(errs, err)
-						continue
-					}
+				// RFC 7313 Section 4: speaker supporting GR MUST NOT send BoRR
+				// for <AFI, SAFI> before sending EoR for <AFI, SAFI>.
+				if err := session.checkBoRRAllowed(fam); err != nil {
+					errs = append(errs, err)
+					continue
 				}
 			}
-			if err := peer.sendRefreshMarker(data); err != nil {
+			if err := peer.sendRefreshMarker(data, session); err != nil {
 				errs = append(errs, err)
 			}
 			continue
 		}
-		if err := peer.SendRawMessage(0, data); err != nil {
+		if err := session.sendRouteRefresh(data); err != nil {
 			errs = append(errs, err)
 		} else {
 			peer.incrRefreshSent()

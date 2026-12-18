@@ -307,6 +307,10 @@ func (p *Peer) sendOwedRouteRefresh(session *Session, unjudged bool) {
 	if session.Conn() == nil {
 		return
 	}
+	// The session left Established, and can hold the neighbor's next connection.
+	if errors.Is(err, ErrNotConnected) {
+		return
+	}
 	reactorLogger().Warn("what Ze knows about the link to this peer changed, but Ze could not ask the peer to send its routes again",
 		"code", codeDoctorBGPReceivedRouteRefused, "peer", p.addrString, "families", families, "error", err,
 		"effect", "routes of these families whose only next hop is link-local stay accepted or refused as they were",

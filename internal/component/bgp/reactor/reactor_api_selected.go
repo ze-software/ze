@@ -66,11 +66,13 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 // The matched session's own FSM decides that. It never becomes Established
 // twice, and it leaves that state before Peer.leaveSession runs and so before
 // the DOWN is announced, so this answer is already available to a caller that a
-// DOWN handler waits for. The peer's state is not that fact: the teardown of an
-// earlier session can still write it after this one established
-// (Peer.teardownOf). The later errAdjOutSession refusals of SelectRoutes and
-// SelectRefresh are not it either, because a reload can change the owner
-// snapshot of a session that is still established.
+// DOWN handler waits for. The peer's state is not that fact: it belongs to the
+// Peer, it reaches Established only after this session's FSM did
+// (Peer.enterEstablished), and a teardown can move it to Connecting while the
+// FSM still reads Established (Peer.runQueuedTeardown). The later
+// errAdjOutSession refusals of SelectRoutes and SelectRefresh are not it
+// either, because a reload can change the owner snapshot of a session that is
+// still established.
 func (a *reactorAPIAdapter) selectedDestination(address netip.Addr, receipt uint64, owner plugin.SelectedOwner) (*Peer, *Session, error) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()

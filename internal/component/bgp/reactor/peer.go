@@ -2461,23 +2461,65 @@ func (p *Peer) setState(s PeerState) {
 			session.publishedGeneration.Store(p.forwardGeneration.Load())
 		}
 	}
-	old := PeerState(p.state.Swap(int32(s)))
-	if old != s {
-		if old == PeerStateEstablished && s != PeerStateEstablished {
-			sourceReceipts.invalidateLivePeer(p)
-			p.incrConnectionsDropped()
-		}
-		p.updatePeerStateMetric(old, s)
-		if p.health != nil {
-			p.health.onStateChange(old, s)
-		}
-		p.mu.RLock()
-		cb := p.callback
-		p.mu.RUnlock()
-		if cb != nil {
-			cb(old, s)
-		}
+	old := p.changeState(s)
+	if old == s {
+		return
 	}
+	p.mu.RLock()
+	cb := p.callback
+	p.mu.RUnlock()
+	if cb != nil {
+		cb(old, s)
+	}
+}
+
+// changeState stores s and, when the peer was in another state, updates what is
+// derived from it: the source receipts, the counters, the gauge and the health
+// record. It returns the state it replaced, and leaves the callback to its
+// caller. It takes no p.mu, so its caller may hold that lock for reading.
+func (p *Peer) changeState(s PeerState) PeerState {
+	old := PeerState(p.state.Swap(int32(s)))
+	if old == s {
+		return old
+	}
+	if old == PeerStateEstablished {
+		sourceReceipts.invalidateLivePeer(p)
+		p.incrConnectionsDropped()
+	}
+	p.updatePeerStateMetric(old, s)
+	if p.health != nil {
+		p.health.onStateChange(old, s)
+	}
+	return old
+}
+
+// setConnectingOf moves the peer to Connecting because session is being ended,
+// and reports whether it did. When the peer no longer holds session it writes
+// nothing and answers false: the run loop has published the state since, and
+// this write would land on the session that followed. Nothing publishes
+// Established a second time, so that session would stay up and read as down.
+//
+// The state and everything derived from it change under one hold of p.mu.
+// runOnce publishes the next session under p.mu (setSessionLocked), so the next
+// session's own Established always comes after them. Lock order: p.mu, then the
+// locks changeState takes. The callback runs with p.mu released. The caller
+// MUST NOT hold p.mu. Safe for concurrent use.
+func (p *Peer) setConnectingOf(session *Session) bool {
+	p.mu.RLock()
+	if p.session != session {
+		p.mu.RUnlock()
+		return false
+	}
+	old := p.changeState(PeerStateConnecting)
+	cb := p.callback
+	p.mu.RUnlock()
+	if old == PeerStateConnecting {
+		return true
+	}
+	if cb != nil {
+		cb(old, PeerStateConnecting)
+	}
+	return true
 }
 
 // SetCallback sets the state change callback.
@@ -2774,23 +2816,29 @@ func (p *Peer) TeardownNotification(code, subcode uint8, data []byte) error {
 // another session it returns nil and does nothing, and the queued form carries
 // the target so the drain drops it once a later session holds the peer. A
 // restart decided for one session therefore never ends the session after it.
+//
+// The teardown closes the connection, so the peer may hold its next session by
+// the time this writes the state. That session keeps its own
+// (setConnectingOf).
 func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool) error {
-	result, err := p.teardownOfResult(target, notice, automatic)
-	if result == plugin.BGPSessionResetRequested {
-		p.setState(PeerStateConnecting)
+	ended, _, err := p.teardownOfResult(target, notice, automatic)
+	if ended != nil {
+		p.setConnectingOf(ended)
 	}
 	return err
 }
 
 // teardownOfResult reports the queue decision while holding the same lock that
 // checks the target. Only the captured form can distinguish a stale session.
-func (p *Peer) teardownOfResult(target *Session, notice teardownNotice, automatic bool) (plugin.BGPSessionResetResult, error) {
+// ended is the session it tore down, and nil with every result other than
+// plugin.BGPSessionResetRequested.
+func (p *Peer) teardownOfResult(target *Session, notice teardownNotice, automatic bool) (ended *Session, result plugin.BGPSessionResetResult, err error) {
 	p.mu.Lock()
 	session := p.session
 	if target != nil && session != target {
 		p.mu.Unlock()
 		peerLogger().Debug("teardown of an earlier session dropped", "peer", p.settings.Address)
-		return plugin.BGPSessionResetSkipped, nil
+		return nil, plugin.BGPSessionResetSkipped, nil
 	}
 
 	// If the session's initial sync is pending (1) or running (2), queue the
@@ -2807,13 +2855,13 @@ func (p *Peer) teardownOfResult(target *Session, notice teardownNotice, automati
 				Type: PeerOpTeardown, Notice: notice, Automatic: automatic, TeardownSession: target,
 			})
 			p.mu.Unlock()
-			return plugin.BGPSessionResetQueued, nil
+			return nil, plugin.BGPSessionResetQueued, nil
 		}
 		size, limit := len(p.opQueue), p.opQueueMax
 		p.mu.Unlock()
 		routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
 		p.raiseOpQueueFull(size, limit, "teardown")
-		return plugin.BGPSessionResetUnspecified, ErrOpQueueFull
+		return nil, plugin.BGPSessionResetUnspecified, ErrOpQueueFull
 	}
 
 	if session != nil {
@@ -2824,20 +2872,20 @@ func (p *Peer) teardownOfResult(target *Session, notice teardownNotice, automati
 		}
 		// The FSM's leave arm publishes Connecting for the session it ended.
 		// A scoped reset does not update the Peer after that Session closes.
-		return plugin.BGPSessionResetRequested, nil
+		return session, plugin.BGPSessionResetRequested, nil
 	}
 
 	// No active session - queue teardown to maintain operation order
 	if len(p.opQueue) < p.opQueueMax {
 		p.opQueue = append(p.opQueue, peerOp{Type: PeerOpTeardown, Notice: notice, Automatic: automatic})
 		p.mu.Unlock()
-		return plugin.BGPSessionResetQueued, nil
+		return nil, plugin.BGPSessionResetQueued, nil
 	}
 	size, limit := len(p.opQueue), p.opQueueMax
 	p.mu.Unlock()
 	routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
 	p.raiseOpQueueFull(size, limit, "teardown")
-	return plugin.BGPSessionResetUnspecified, ErrOpQueueFull
+	return nil, plugin.BGPSessionResetUnspecified, ErrOpQueueFull
 }
 
 // claimInitialSyncEOR records that an End-of-RIB for fam is about to go on the

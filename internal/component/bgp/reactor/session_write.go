@@ -1923,49 +1923,7 @@ func (s *Session) SendRawMessage(msgType uint8, payload []byte) error {
 			return err
 		}
 		defer s.releaseWrites()
-		if s.writeFailed != nil {
-			return s.writeFailed
-		}
-
-		if len(payload) >= message.HeaderLen && payload[18] == byte(msgtype.TypeUPDATE) {
-			opaque, err := s.writeOriginatedRawUpdate(payload[message.HeaderLen:], true)
-			if err != nil {
-				return err
-			}
-			return s.finishRawWrite(opaque)
-		}
-		opaque := len(payload) != 0 && !rawControlPacket(payload)
-		// RFC 8212 Section 3: uncertain framing can conceal UPDATEs.
-		if opaque && s.egressFinalAccepts != nil && !s.egressFinalAccepts(s.sentForward.exportKind()) {
-			return nil
-		}
-		// RFC 7313 Section 4: enforce GR EoR gate atomically under writeMu.
-		if err := s.checkRawBoRRAllowedHeld(payload); err != nil {
-			return err
-		}
-		if opaque && s.wireWriter != nil {
-			// Keep earlier encoder-owned bytes attributable to their writer.
-			// This full-packet diagnostic owns the remaining bytes of the
-			// connection: both a failed write and finishRawWrite retire it.
-			if s.bufWriter.Buffered() != 0 {
-				if err := s.flushWrites(); err != nil {
-					return err
-				}
-			}
-			s.wireWriter.callerFramed = true
-		}
-		written, err := s.bufWriter.Write(payload)
-		if err == nil && written != len(payload) {
-			err = io.ErrShortWrite
-		}
-		if err != nil {
-			s.retireWrite(err)
-			return err
-		}
-		if written != 0 {
-			s.writePending = true
-		}
-		return s.finishRawWrite(opaque)
+		return s.writeRawPacketHeld(payload)
 	}
 
 	if err := s.acquireWrite(fwdWriteDeadline()); err != nil {
@@ -2021,6 +1979,95 @@ func (s *Session) SendRawMessage(msgType uint8, payload []byte) error {
 	}
 	s.writePending = true
 	return s.finishRawWrite(opaque)
+}
+
+// writeRawPacketHeld writes payload, a full BGP packet, as it is and flushes it.
+// The caller MUST hold the write path through an acquisition, and MUST have
+// established that the session has a connection.
+func (s *Session) writeRawPacketHeld(payload []byte) error {
+	if s.writeFailed != nil {
+		return s.writeFailed
+	}
+
+	if len(payload) >= message.HeaderLen && payload[18] == byte(msgtype.TypeUPDATE) {
+		opaque, err := s.writeOriginatedRawUpdate(payload[message.HeaderLen:], true)
+		if err != nil {
+			return err
+		}
+		return s.finishRawWrite(opaque)
+	}
+	opaque := len(payload) != 0 && !rawControlPacket(payload)
+	// RFC 8212 Section 3: uncertain framing can conceal UPDATEs.
+	if opaque && s.egressFinalAccepts != nil && !s.egressFinalAccepts(s.sentForward.exportKind()) {
+		return nil
+	}
+	// RFC 7313 Section 4: enforce GR EoR gate atomically under writeMu.
+	if err := s.checkRawBoRRAllowedHeld(payload); err != nil {
+		return err
+	}
+	if opaque && s.wireWriter != nil {
+		// Keep earlier encoder-owned bytes attributable to their writer.
+		// This full-packet diagnostic owns the remaining bytes of the
+		// connection: both a failed write and finishRawWrite retire it.
+		if s.bufWriter.Buffered() != 0 {
+			if err := s.flushWrites(); err != nil {
+				return err
+			}
+		}
+		s.wireWriter.callerFramed = true
+	}
+	written, err := s.bufWriter.Write(payload)
+	if err == nil && written != len(payload) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		s.retireWrite(err)
+		return err
+	}
+	if written != 0 {
+		s.writePending = true
+	}
+	return s.finishRawWrite(opaque)
+}
+
+// sendRouteRefresh writes frame, one complete ROUTE-REFRESH message, on the
+// connection the session is Established on, and on no other. When that
+// connection is gone or its teardown began it writes nothing and answers
+// ErrNotConnected, or the error of the write that ended the session.
+//
+// A Session can hold two connections, one after the other. When the neighbor
+// closes the first, nothing seals the session, and while its down is announced
+// the peer still holds it, so it takes the neighbor's next connection (Accept).
+// That connection is still exchanging OPENs, where a ROUTE-REFRESH ends it
+// (RFC 6608 Section 4, refreshTarget). The FSM state read under writeMu tells
+// the two apart: a Session enters Established once, it is offered the next
+// connection only after it left that state (acceptOrReject), and a connection
+// is installed under writeMu.
+//
+// A caller that chose the session before it writes MUST use this method and
+// never SendRawMessage, which writes in any state. The caller MUST NOT hold
+// s.mu or the write path: the write can block on the socket. Safe for
+// concurrent use.
+func (s *Session) sendRouteRefresh(frame []byte) error {
+	if err := s.acquireWrite(fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer s.releaseWrites()
+
+	// A failed write sealed the session, and its error says why it ended.
+	if s.writeFailed != nil {
+		return s.writeFailed
+	}
+	if s.fsm.State() != fsm.StateEstablished {
+		return ErrNotConnected
+	}
+	if s.tearingDown.Load() {
+		return ErrNotConnected
+	}
+	if s.conn == nil {
+		return ErrNotConnected
+	}
+	return s.writeRawPacketHeld(frame)
 }
 
 // finishRawWrite MUST follow a raw write under writeMu. Successful diagnostic

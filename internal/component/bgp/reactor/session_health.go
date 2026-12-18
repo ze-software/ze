@@ -70,7 +70,9 @@ func newSessionHealth(peerAddr string, clk clock.Clock) *sessionHealth {
 	}
 }
 
-// onStateChange is called from Peer.setState on every state transition.
+// onStateChange records a state transition of the peer. Peer.changeState calls
+// it on every one, for setState and for setConnectingOf. setConnectingOf holds
+// p.mu for reading meanwhile, so onStateChange MUST NOT take p.mu.
 func (sh *sessionHealth) onStateChange(from, to PeerState) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()

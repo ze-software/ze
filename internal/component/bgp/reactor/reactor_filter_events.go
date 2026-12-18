@@ -63,10 +63,11 @@ func (r *Reactor) subscribeFilterDefinitions() {
 // It NEVER takes r.mu: it reads the published peer list (publishedPeers),
 // takes each peer's p.mu only for its own match, and enqueues under the leaf
 // exportReconcile.mu after releasing p.mu. The emit can arrive from a filter
-// plugin's config-apply while a reload waits on r.mu as writer, behind a route
-// refresh that holds r.mu as reader across a session write waiting on that
-// plugin's filter-update. Queued on r.mu here, the emit would close that cycle
-// until rpc.FilterUpdateTimeout.
+// plugin's config-apply while a reload waits on r.mu as writer, behind a reader
+// of r.mu that waits on that same plugin. Queued on r.mu here, the emit would
+// close that cycle until rpc.FilterUpdateTimeout. The route refresh commands
+// were such readers; they now release r.mu before they write
+// (chooseRefreshTargets), and this rule stands for any other.
 func (r *Reactor) onFilterDefinitionChanged(notice bgpevents.FilterDefinitionChanged) {
 	var bumpWatermark, enqueue bool
 	switch notice.Phase {

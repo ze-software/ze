@@ -41,5 +41,6 @@ func (a *reactorAPIAdapter) ResetBGPSession(addr netip.Addr, sender plugin.Sende
 		return plugin.BGPSessionResetSkipped, nil //nolint:nilerr // matchCapturedDestination answers only errAdjOutSession: the captured session is gone, which is the Skipped result, not a failure.
 	}
 	notice := ceaseNotice(message.NotifyCeaseAdminReset, message.CeaseSubcodeString(message.NotifyCeaseAdminReset))
-	return peer.teardownOfResult(session, notice, false)
+	_, result, err := peer.teardownOfResult(session, notice, false)
+	return result, err
 }

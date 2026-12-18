@@ -367,12 +367,18 @@ func (externalCompileTemplated) CompileResolved(resolved filterapi.Policy, _ fil
 // member's on-error rejects a route in the cycle the test recreates.
 const filterNoticeBound = time.Second
 
+// signalBound is how long a test waits for what the code under test always does,
+// and for what never comes when it is wrong. Only a failing test spends it, so
+// it is long enough for a runner that gives the test little CPU time.
+const signalBound = 10 * time.Second
+
 // TestFilterDefinitionEventTakesNoReactorLock proves the bgp:filter-definition-changed
 // subscriber completes while a reader holds the reactor lock and a writer waits
 // behind that reader (AC-8, core-design.md Design decisions, 2026-11-30).
 //
-// VALIDATES: the cycle's four steps. A route refresh holds r.mu as reader across
-// a session write; a reload queues on r.mu as writer; the filter plugin's
+// VALIDATES: the cycle's four steps. A reader holds r.mu while it waits on a
+// filter plugin, as the route refresh commands once did across a session write
+// (chooseRefreshTargets); a reload queues on r.mu as writer; the filter plugin's
 // config-apply emits the notice. The emit returns within filterNoticeBound,
 // with the named peer's generation raised once and its watermark raised.
 // PREVENTS: a subscriber that waits on r.mu (Reactor.Peers takes it as reader)
@@ -400,7 +406,7 @@ func TestFilterDefinitionEventTakesNoReactorLock(t *testing.T) {
 	require.NotNil(t, peer)
 	generation, from := peer.exportGeneration.Load(), peer.exportPolicyFrom.Load()
 
-	// Step 1: the refresh holds r.mu as reader across its session write.
+	// Step 1: a reader holds r.mu while it waits.
 	r.mu.RLock()
 	readerHeld := true
 	releaseReader := func() {
@@ -451,25 +457,25 @@ func TestFilterDefinitionEventTakesNoReactorLock(t *testing.T) {
 // sync.RWMutex refuses TryRLock from the moment a writer calls Lock, so the
 // refusal is the state waited on. The caller holds r.mu as reader, so the
 // writer cannot have taken the lock and left. It yields rather than sleeps,
-// and fails after filterNoticeBound.
+// and fails after signalBound.
 func requireWriterQueued(t *testing.T, r *Reactor) {
 	t.Helper()
-	deadline := time.Now().Add(filterNoticeBound)
+	deadline := time.Now().Add(signalBound)
 	for r.mu.TryRLock() {
 		r.mu.RUnlock()
 		if time.Now().After(deadline) {
-			t.Fatalf("no writer queued on r.mu within %s", filterNoticeBound)
+			t.Fatalf("no writer queued on r.mu within %s", signalBound)
 		}
 		runtime.Gosched()
 	}
 }
 
-// awaitSignal fails unless done closes within filterNoticeBound.
+// awaitSignal fails unless done closes within signalBound.
 func awaitSignal(t *testing.T, done <-chan struct{}, failure string) {
 	t.Helper()
 	select {
 	case <-done:
-	case <-time.After(filterNoticeBound):
+	case <-time.After(signalBound):
 		t.Fatal(failure)
 	}
 }
