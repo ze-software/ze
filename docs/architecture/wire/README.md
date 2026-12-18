@@ -48,7 +48,7 @@ See [nlri.md](nlri.md), [nlri-evpn.md](nlri-evpn.md), [nlri-flowspec.md](nlri-fl
 
 ### Shared Always-On Vocabularies and Event Contracts
 
-The remaining leaf packages under `internal/core/bgp/` define pure types shared across the BGP engine, BGP plugins, and non-BGP consumers without creating component dependencies: `asn` (RFC 5396 AS notation), `aspathmatch` (`show rib bgp` AS-path pattern and regexp matcher grammar and evaluation), `attrmatch` (COMMUNITIES membership and ORIGIN matching predicates), `busparticipant` (YANG participant paths), `configop` (BGP config operation labels), `events` (BGP event namespace/types), `fsmstate` (RFC 4271/4273 state codes), `msgtype` (RFC 4271 message type codes), `ribevents` (RIB replay/recovery/FlowSpec event contracts), `routeaction` (typed route verbs), and `sourcepolicy` (source-policy transaction ledger).
+The remaining leaf packages under `internal/core/bgp/` define pure types shared across the BGP engine, BGP plugins, and non-BGP consumers without creating component dependencies: `asn` (RFC 5396 AS notation), `aspathmatch` (`show rib bgp` AS-path pattern and regexp matcher grammar and evaluation), `attrmatch` (COMMUNITIES membership and ORIGIN matching predicates), `busparticipant` (YANG participant paths), `configop` (BGP config operation labels), `doctorcode` (BGP doctor codes one BGP package registers and another reports), `events` (BGP event namespace/types), `fsmstate` (RFC 4271/4273 state codes), `msgtype` (RFC 4271 message type codes), `ribevents` (RIB replay/recovery/FlowSpec event contracts), `routeaction` (typed route verbs), and `sourcepolicy` (source-policy transaction ledger).
 
 ## Wire Format Documents
 

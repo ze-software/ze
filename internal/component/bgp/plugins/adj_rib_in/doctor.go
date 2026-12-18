@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -24,8 +25,8 @@ const (
 	adjRIBInRuntimeDoctorName = "bgp-adj-rib-in-runtime"
 
 	// Shared codes registered by bgp-rib and also reported by bgp-adj-rib-in.
-	codeDoctorBGPRIBGateUnannounced = "doctor-bgp-rib-gate-unannounced"
-	codeDoctorBGPSessionReadyFailed = "doctor-bgp-session-ready-failed"
+	codeDoctorBGPRIBGateUnannounced = doctorcode.RIBGateUnannounced
+	codeDoctorBGPSessionReadyFailed = doctorcode.SessionReadyFailed
 
 	doctorSeverityError   = "error"
 	doctorSeverityWarning = "warning"

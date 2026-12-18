@@ -26,6 +26,11 @@ const (
 	CodeDoctorEnvInvalidValue           = "doctor-env-invalid-value"
 )
 
+// CodeDoctorPluginSetupFailed is registered by plugin/doctor, which owns its
+// title and description. It is spelled here because plugins report it from
+// init(), and a plugin imports this package and not plugin/doctor.
+const CodeDoctorPluginSetupFailed = "doctor-plugin-setup-failed"
+
 // exampleShowErrors lists the report bus's recent error events, the record
 // behind every event code in this table.
 const exampleShowErrors = "ze show errors"
@@ -65,13 +70,13 @@ var pluginInfraCodes = []CodeMeta{
 			"One plugin failure stops the startup tier it belongs to, so the plugins after it in that tier did not start either. " +
 			"The row names the plugin and the stage; the plugin's log lines give the cause.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-plugin-startup-phase-failed"},
-		RelatedCodes: []string{"doctor-plugin-setup-failed"},
+		RelatedCodes: []string{CodeDoctorPluginSetupFailed},
 	},
 	{
 		Code:  CodeDoctorPluginExternalUnsupported,
 		Title: "Plugin cannot run as an external process",
 		Description: "The configuration starts a plugin in an `external` block, and that plugin declares it runs only inside the daemon, because it needs state a separate process cannot reach. " +
-			"Run as a subprocess it would start and do nothing. Move it to an `internal` block.",
+			"Run as a subprocess it refuses to start: it writes the reason, which the daemon copies to its log, and exits. Move it to an `internal` block.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-plugin-external-unsupported"},
 	},
 	{

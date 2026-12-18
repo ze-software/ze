@@ -2,7 +2,10 @@
 
 package bmp
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
 	// codeDoctorBMPRIBSyncFailed fires when the BMP receiver cannot sync received
@@ -48,8 +51,8 @@ const (
 	// Shared doctor codes owned and registered by sibling packages (bgp-rib and
 	// plugin/doctor). Declared here so log lines and issuequeue raises reuse one
 	// spelling without registering the code twice.
-	codeDoctorBGPRIBEventNotEmitted = "doctor-bgp-rib-event-not-emitted"
-	codeDoctorPluginSetupFailed     = "doctor-plugin-setup-failed"
+	codeDoctorBGPRIBEventNotEmitted = doctorcode.RIBEventNotEmitted
+	codeDoctorPluginSetupFailed     = diagnostic.CodeDoctorPluginSetupFailed
 
 	fixShowBMPPeers      = "ze show bmp | peers"
 	fixShowBMPSessions   = "ze show bmp | sessions"

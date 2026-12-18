@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -86,7 +87,7 @@ func init() {
 		registry.RecordSetup(reg.Name, registry.SetupFailedHard,
 			"plugin registration failed: "+err.Error()+"; run ze show plugin list")
 		logger().Error("bgp-adj-rib-in: registration failed",
-			"code", "doctor-plugin-setup-failed",
+			"code", diagnostic.CodeDoctorPluginSetupFailed,
 			"error", err,
 			"fix", "ze show plugin list",
 		)

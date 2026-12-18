@@ -5,14 +5,17 @@ package rpki
 
 import (
 	"encoding/json"
+
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 )
 
-// Validation state JSON strings (used in rpki events and tests).
+// Validation state JSON strings of the rpki events. They are the words the
+// receive gate answers a validation state query with.
 const (
-	stateStringValid        = "valid"
-	stateStringInvalid      = "invalid"
-	stateStringNotFound     = "not-found"
-	stateStringNotValidated = "not-validated"
+	stateStringValid        = ribevents.ValidationStateWordValid
+	stateStringInvalid      = ribevents.ValidationStateWordInvalid
+	stateStringNotFound     = ribevents.ValidationStateWordNotFound
+	stateStringNotValidated = ribevents.ValidationStateWordNotValidated
 )
 
 // validationStateString converts a validation state to its JSON string.

@@ -2,7 +2,10 @@
 
 package rib
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
 	codeDoctorBGPSelectedOutput      = "doctor-bgp-selected-output"
@@ -18,16 +21,16 @@ const (
 	codeDoctorBGPFamilyUnstorable = "doctor-bgp-family-unstorable"
 	// codeDoctorBGPNLRIUnsplittable fires when a route store cannot split a
 	// received NLRI section for a peer and family.
-	codeDoctorBGPNLRIUnsplittable = "doctor-bgp-nlri-unsplittable"
+	codeDoctorBGPNLRIUnsplittable = doctorcode.NLRIUnsplittable
 	// codeDoctorBGPRIBGateUnannounced fires when a FlowSpec or validation gate
 	// was not announced or a gate query was not sent.
-	codeDoctorBGPRIBGateUnannounced = "doctor-bgp-rib-gate-unannounced"
+	codeDoctorBGPRIBGateUnannounced = doctorcode.RIBGateUnannounced
 	// codeDoctorBGPBestChangeUntracked fires when the best-change previous-state
 	// interner table reaches capacity and latches overflow.
 	codeDoctorBGPBestChangeUntracked = "doctor-bgp-best-change-untracked"
 	// codeDoctorBGPRIBEventNotEmitted fires when a best-change, FlowSpec,
 	// validation, or replay-request event could not be emitted.
-	codeDoctorBGPRIBEventNotEmitted = "doctor-bgp-rib-event-not-emitted"
+	codeDoctorBGPRIBEventNotEmitted = doctorcode.RIBEventNotEmitted
 	// codeDoctorBGPNextHopSelfExcluded fires when an Adj-RIB-In candidate carries
 	// this speaker's own address as NEXT_HOP and is excluded per RFC 4271 Section 6.3.
 	codeDoctorBGPNextHopSelfExcluded = "doctor-bgp-next-hop-self-excluded"
@@ -40,10 +43,10 @@ const (
 	codeDoctorBGPInjectedUpdateMalformed = "doctor-bgp-injected-update-malformed"
 	// codeDoctorBGPSessionReadyFailed fires when a plugin cannot deliver its
 	// session-ready report or peer-up receipt, leaving live forwards fenced.
-	codeDoctorBGPSessionReadyFailed = "doctor-bgp-session-ready-failed"
+	codeDoctorBGPSessionReadyFailed = doctorcode.SessionReadyFailed
 	// codeDoctorBGPForwardRefused fires when the BGP engine refuses an
 	// update-route or dispatch peer-action request.
-	codeDoctorBGPForwardRefused = "doctor-bgp-forward-refused"
+	codeDoctorBGPForwardRefused = doctorcode.ForwardRefused
 	// codeDoctorBGPRecoveryDestinationUntracked fires when ADD-PATH source-DOWN
 	// recovery queries a destination that has no sent-route inventory in bgp-rib.
 	codeDoctorBGPRecoveryDestinationUntracked = "doctor-bgp-recovery-destination-untracked"

@@ -35,6 +35,7 @@ Pure BGP wire codecs, buffer-first writers, capability/attribute/NLRI registries
 - `capability` — RFC 5492 BGP OPEN capability parsing, encoding, and session negotiation.
 - `configop` — Configuration operation labels owned by the BGP config root.
 - `context` — Directional `EncodingContext` and interned `ContextID` registry for wire compatibility checks.
+- `doctorcode` — BGP doctor codes one BGP package registers and another reports.
 - `events` — BGP event namespace and event-type string constants.
 - `fsmstate` — RFC 4271/4273 BGP FSM state vocabulary shared with always-on consumers.
 - `msgtype` — RFC 4271 BGP message-type codes shared with always-on consumers (such as MRT).

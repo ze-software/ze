@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -37,13 +38,13 @@ const (
 
 	// Shared codes registered by bgp-rib, bgp-rr, and the BGP reactor and
 	// reported or logged by bgp-rs.
-	codeDoctorBGPNLRIUnsplittable      = "doctor-bgp-nlri-unsplittable"
-	codeDoctorBGPRIBGateUnannounced    = "doctor-bgp-rib-gate-unannounced"
-	codeDoctorBGPReplayUnclaimed       = "doctor-bgp-replay-unclaimed"
-	codeDoctorBGPSessionReadyFailed    = "doctor-bgp-session-ready-failed"
-	codeDoctorBGPForwardRefused        = "doctor-bgp-forward-refused"
-	codeDoctorBGPValidationRelayFailed = "doctor-bgp-validation-relay-failed"
-	codeDoctorBGPMalformedFromPeer     = "doctor-bgp-malformed-from-peer"
+	codeDoctorBGPNLRIUnsplittable      = doctorcode.NLRIUnsplittable
+	codeDoctorBGPRIBGateUnannounced    = doctorcode.RIBGateUnannounced
+	codeDoctorBGPReplayUnclaimed       = doctorcode.ReplayUnclaimed
+	codeDoctorBGPSessionReadyFailed    = doctorcode.SessionReadyFailed
+	codeDoctorBGPForwardRefused        = doctorcode.ForwardRefused
+	codeDoctorBGPValidationRelayFailed = doctorcode.ValidationRelayFailed
+	codeDoctorBGPMalformedFromPeer     = doctorcode.MalformedFromPeer
 
 	doctorSeverityWarning = "warning"
 

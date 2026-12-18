@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -30,7 +31,7 @@ const (
 	watchdogConfigDoctorName  = "bgp-watchdog-routes"
 
 	// Shared canonical code registered by bgp-rib and also reported by bgp-watchdog (AC-18).
-	codeDoctorBGPSessionReadyFailed = "doctor-bgp-session-ready-failed"
+	codeDoctorBGPSessionReadyFailed = doctorcode.SessionReadyFailed
 
 	fixShowDoctor         = "ze show doctor"
 	fixShowErrors         = "ze show errors"

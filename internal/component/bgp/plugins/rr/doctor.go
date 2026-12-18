@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -36,11 +37,11 @@ const (
 
 	// Shared codes registered by bgp-rib, bgp-rs, and the BGP reactor and
 	// reported or logged by bgp-rr.
-	codeDoctorBGPRIBGateUnannounced  = "doctor-bgp-rib-gate-unannounced"
-	codeDoctorBGPSessionReadyFailed  = "doctor-bgp-session-ready-failed"
-	codeDoctorBGPForwardRefused      = "doctor-bgp-forward-refused"
-	codeDoctorBGPWithdrawalUntracked = "doctor-bgp-withdrawal-untracked" //nolint:gosec // doctor diagnostic code identifier, not a credential
-	codeDoctorBGPMalformedFromPeer   = "doctor-bgp-malformed-from-peer"
+	codeDoctorBGPRIBGateUnannounced  = doctorcode.RIBGateUnannounced
+	codeDoctorBGPSessionReadyFailed  = doctorcode.SessionReadyFailed
+	codeDoctorBGPForwardRefused      = doctorcode.ForwardRefused
+	codeDoctorBGPWithdrawalUntracked = doctorcode.WithdrawalUntracked
+	codeDoctorBGPMalformedFromPeer   = doctorcode.MalformedFromPeer
 
 	doctorSeverityWarning = "warning"
 

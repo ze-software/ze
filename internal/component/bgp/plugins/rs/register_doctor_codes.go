@@ -2,7 +2,10 @@
 
 package rs
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
 	// codeDoctorBGPRSReplayStoreAbsent fires when bgp-rs is configured while
@@ -19,7 +22,7 @@ const (
 	codeDoctorBGPRSSourcePaused = "doctor-bgp-rs-source-paused"
 	// codeDoctorBGPWithdrawalUntracked fires when a withdrawal inventory cannot
 	// be updated, risking stale routes on route-server or reflector clients.
-	codeDoctorBGPWithdrawalUntracked = "doctor-bgp-withdrawal-untracked" //nolint:gosec // doctor diagnostic code identifier, not a credential
+	codeDoctorBGPWithdrawalUntracked = doctorcode.WithdrawalUntracked
 
 	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	codeDoctorPluginSetupFailed        = "doctor-plugin-setup-failed"
+	codeDoctorPluginSetupFailed        = diagnostic.CodeDoctorPluginSetupFailed
 	codeDoctorPluginAutoloadUnresolved = "doctor-plugin-autoload-unresolved"
 	codeDoctorPluginNoDataPlaneWriter  = "doctor-plugin-no-dataplane-writer"
 	codeDoctorBusDormantReception      = "doctor-bus-dormant-reception"

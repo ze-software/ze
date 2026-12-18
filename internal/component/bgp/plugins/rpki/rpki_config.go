@@ -500,6 +500,7 @@ func parsePeerActions(bgpTree map[string]any, global *rpkiConfig, groups policyg
 // configuredASPAMode reads the local RFC 9234 role, using the same peer-over-group
 // precedence as the role plugin. A local Customer receives downstream paths.
 func configuredASPAMode(peer, group map[string]any) aspaMode {
+	// enumeration: yang ze-bgp-conf/bgp/peer/role/import
 	switch configuredLocalRole(peer, group) {
 	case "customer":
 		return aspaDownstream

@@ -2,18 +2,21 @@
 
 package rr
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
 	// codeDoctorBGPReplayUnclaimed fires when claiming peer-up replay ownership
 	// from bgp-adj-rib-in is refused or unanswered.
-	codeDoctorBGPReplayUnclaimed = "doctor-bgp-replay-unclaimed"
+	codeDoctorBGPReplayUnclaimed = doctorcode.ReplayUnclaimed
 	// codeDoctorBGPRRGrantMissing fires when a reflector peer's bus block lacks
 	// a required send or receive grant for bgp-rr.
 	codeDoctorBGPRRGrantMissing = "doctor-bgp-rr-grant-missing"
 	// codeDoctorBGPValidationRelayFailed fires when a validation state change
 	// cannot be relayed to a target peer.
-	codeDoctorBGPValidationRelayFailed = "doctor-bgp-validation-relay-failed"
+	codeDoctorBGPValidationRelayFailed = doctorcode.ValidationRelayFailed
 
 	exampleDoctorJSON     = "ze doctor '|' json"
 	exampleShowErrors     = "ze show errors"
