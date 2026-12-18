@@ -13,8 +13,10 @@
 #   1. the operator's narrowed receive filter is in force: the Loc-RIB counts
 #      the peer as up (`show rib bgp | status`)
 #   2. `show event delivery` reports exactly one `bgp-rib` edge carrying only
-#      `refresh`, `state`, and `update`, with no `send` grants (so redistribution
-#      neither widened `receive` back to `eor`/`negotiated` nor added `send`)
+#      `refresh-received`, `state`, and `update`, with no `send` grants.
+#      `bgp-rib` declares the peer's own ROUTE-REFRESH alone, so the plain
+#      `bgp:refresh` in `allow` grants the received direction. Redistribution
+#      neither widened `receive` back to `eor`/`negotiated` nor added `send`
 #   3. the daemon reports that the filter is narrower than what the Loc-RIB
 #      declared (`reconcileDelivery` reasonUngranted naming `peer=127.0.0.1`,
 #      `process=bgp-rib`, and omitted declared events such as `eor`/`negotiated`)
@@ -125,7 +127,7 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=25s
 expect=stderr:pattern=OK: the operator's state grant brought the peer up in the Loc-RIB
-expect=stderr:contains=EXPLICIT-SOURCE-GRANT: bindings=1 receive=[refresh state update] send=[] implicit=[] unresolved=[]
+expect=stderr:contains=EXPLICIT-SOURCE-GRANT: bindings=1 receive=[refresh-received state update] send=[] implicit=[] unresolved=[]
 # The daemon's report for the types the operator's narrower bus filter omitted.
 # The pattern pins the peer and the process, so another plugin's line cannot satisfy it.
 expect=stderr:pattern=the plugin declared an event the peer does not grant it.*peer=127.0.0.1.*process=bgp-rib.*declared=[^ ]*(eor|negotiated)

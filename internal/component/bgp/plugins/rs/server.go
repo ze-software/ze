@@ -570,6 +570,8 @@ func RunRouteServer(conn net.Conn) int {
 	// The "refresh" subscription also delivers "borr" and "eorr" events (RFC 7313)
 	// because the engine maps all TypeROUTEREFRESH wire messages to the "refresh"
 	// subscription type. These subtypes are silently ignored by dispatchText().
+	// It is received-direction only: the requests Ze sends the other clients
+	// (runCapturedRefresh) must not come back as requests those clients made.
 	//
 	// OPEN subscription uses "direction received" to capture the remote peer's
 	// capabilities only. Without direction filtering, the engine also delivers

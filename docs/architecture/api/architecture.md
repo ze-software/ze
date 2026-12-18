@@ -2203,8 +2203,9 @@ not hold Ze's own marker (owner ruling, 2026-09-18).
     leaving at once, and both drains write it in its place. A route refresh
     answered during the sync therefore reaches the wire as BoRR, the routes,
     EoRR, so the peer never purges a route that was still queued (RFC 7313
-    Section 4). A queued marker is counted in `PeerStats.RefreshSent` when it
-    is written, and one left from an earlier session is dropped.
+    Section 4). A queued marker is counted in `PeerStats.RefreshSent` and
+    published as a sent `bgp:refresh` event when it is written, and one left
+    from an earlier session is neither: it is dropped.
 The declaration in step 2 is VOLUNTARY (owner directive, 2026-09-02). A plugin
 declares it when its routes belong to the peer's initial routing update and it
 reports when they are out. A plugin that pushes routes on its own schedule

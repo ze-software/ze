@@ -51,6 +51,14 @@ func formatMonitorLine(raw string) string {
 	case bgpevents.EventRefresh:
 		var tb textbuf.Buffer
 		return tb.Str(dir).Str(" RFRSH  ").Str(peer).Byte(' ').Str(asn).String()
+	// The RFC 7313 Section 3.2 markers arrive on the refresh subscription, each
+	// under its own type.
+	case "borr":
+		var tb textbuf.Buffer
+		return tb.Str(dir).Str(" BORR   ").Str(peer).Byte(' ').Str(asn).String()
+	case "eorr":
+		var tb textbuf.Buffer
+		return tb.Str(dir).Str(" EORR   ").Str(peer).Byte(' ').Str(asn).String()
 	case bgpevents.EventNegotiated:
 		var tb textbuf.Buffer
 		return tb.Str("---- NEGOT  ").Str(peer).Byte(' ').Str(asn).String()

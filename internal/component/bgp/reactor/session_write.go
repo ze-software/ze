@@ -272,27 +272,39 @@ func (s *Session) writeMessageHeld(msg message.Message) error {
 		return err
 	}
 
-	// Counts bytes staged into bufWriter then flushed. Both Write and Flush
-	// succeeded, so for TCP sockets this reflects bytes delivered to the kernel.
-	if s.prefixMetrics != nil {
-		s.prefixMetrics.wireBytesSent.With(s.settings.Address.String()).Add(float64(n))
-	}
-
-	if s.onWrite != nil {
-		s.onWrite()
-	}
-
-	// Notify callback after successful send.
-	// Body is data after the 19-byte header (16-byte marker + 2-byte length + 1-byte type).
-	if s.onMessageReceived != nil && n >= message.HeaderLen {
-		body := s.writeBuf.Buffer()[message.HeaderLen:n]
-		// s.sentSourcePeerStr is read here inside writeMu, its owning critical section
-		// (session.go contract), and carried to notifyMessageReceiver as an argument so
-		// the receiver never re-reads peer.session unlocked. "" for non-forward sends.
-		_ = s.onMessageReceived(s, s.settings.Address, msg.Type(), body, nil, s.sendCtxID, rpc.DirectionSent, BufHandle{}, nil, s.sentSourcePeerStr, s.sentSourceMessageID)
+	s.noteControlWritten(n)
+	if n >= message.HeaderLen {
+		s.publishControlSent(msg.Type(), s.writeBuf.Buffer()[message.HeaderLen:n])
 	}
 
 	return nil
+}
+
+// noteControlWritten accounts for one message other than an UPDATE, octets
+// long, that Write and Flush both took: for a TCP socket the kernel holds it.
+// The UPDATE writer does its own accounting. The caller MUST hold writeMu.
+func (s *Session) noteControlWritten(octets int) {
+	if s.prefixMetrics != nil {
+		s.prefixMetrics.wireBytesSent.With(s.settings.Address.String()).Add(float64(octets))
+	}
+	if s.onWrite != nil {
+		s.onWrite()
+	}
+}
+
+// publishControlSent tells the subscribers of sent messages about one message
+// of kind that reached the socket. body is what follows the 19-octet header,
+// borrowed for the call. The UPDATE writer publishes its own messages. The
+// caller MUST hold writeMu, and MUST NOT hold the reactor's lock or the peer's,
+// which the receiver takes (notifyOneMessage).
+func (s *Session) publishControlSent(kind msgtype.MessageType, body []byte) {
+	if s.onMessageReceived == nil {
+		return
+	}
+	// s.sentSourcePeerStr is read here inside writeMu, its owning critical section
+	// (session.go contract), and carried to notifyMessageReceiver as an argument so
+	// the receiver never re-reads peer.session unlocked. "" for non-forward sends.
+	_ = s.onMessageReceived(s, s.settings.Address, kind, body, nil, s.sendCtxID, rpc.DirectionSent, BufHandle{}, nil, s.sentSourcePeerStr, s.sentSourceMessageID)
 }
 
 // notificationDataCutFix is the command an operator runs after a NOTIFICATION's
@@ -1978,7 +1990,13 @@ func (s *Session) SendRawMessage(msgType uint8, payload []byte) error {
 		return err
 	}
 	s.writePending = true
-	return s.finishRawWrite(opaque)
+	if err := s.finishRawWrite(opaque); err != nil {
+		return err
+	}
+	if !opaque {
+		s.rawControlWritten(buf[:totalLen])
+	}
+	return nil
 }
 
 // writeRawPacketHeld writes payload, a full BGP packet, as it is and flushes it.
@@ -2027,7 +2045,41 @@ func (s *Session) writeRawPacketHeld(payload []byte) error {
 	if written != 0 {
 		s.writePending = true
 	}
-	return s.finishRawWrite(opaque)
+	if err := s.finishRawWrite(opaque); err != nil {
+		return err
+	}
+	if !opaque {
+		s.rawControlWritten(payload)
+	}
+	return nil
+}
+
+// rawControlWritten accounts for packet, one whole message other than an UPDATE
+// that the raw writer put on the socket, and publishes it when it is a
+// ROUTE-REFRESH. The caller MUST hold writeMu, and MUST NOT pass an opaque
+// packet (rawControlPacket), whose write ended the session.
+//
+// A ROUTE-REFRESH is the one control message Ze sends of its own accord through
+// the raw writer: the refresh commands, the queued BoRR and EoRR, and Ze's
+// requests for a peer's routes (sendRouteRefresh). An OPEN, KEEPALIVE or
+// NOTIFICATION comes here only from the raw command. It is not published,
+// because it is not the session's own: Graceful Restart and BMP would take an
+// injected OPEN for the one the session negotiated with.
+func (s *Session) rawControlWritten(packet []byte) {
+	if len(packet) == 0 {
+		return
+	}
+	s.noteControlWritten(len(packet))
+	if packet[message.HeaderLen-1] != byte(msgtype.TypeROUTEREFRESH) {
+		return
+	}
+	// The raw command can send a ROUTE-REFRESH cut short of the one
+	// <AFI, SAFI> it names (RFC 2918 Section 3), which no subscriber can read.
+	body := packet[message.HeaderLen:]
+	if _, err := message.UnpackRouteRefresh(body); err != nil {
+		return
+	}
+	s.publishControlSent(msgtype.TypeROUTEREFRESH, body)
 }
 
 // sendRouteRefresh writes frame, one complete ROUTE-REFRESH message, on the

@@ -1076,8 +1076,9 @@ func runRIBPlugin(conn net.Conn) int {
 
 	// Event subscriptions come from Stage 1 Receives (ribBusReceives in
 	// register.go), activated atomically at Stage 5 before SignalAPIReady so
-	// the RIB sees every sent/received event, validation/gate event, and
-	// replay-request from the first route onward. Request format=full for raw
+	// the RIB sees every sent and received UPDATE, every ROUTE-REFRESH a peer
+	// sends, every validation/gate event and every replay-request from the
+	// first route onward. Request format=full for raw
 	// bytes and enveloped delivery so dispatchText tells non-BGP events apart.
 	p.SetEventFormat("full")
 	p.SetEnvelope(true)

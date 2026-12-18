@@ -52,7 +52,17 @@ func ribBusReceives() []rpc.MessageReceiveDecl {
 			}},
 		},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventState},
-		{Message: bgpevents.Namespace + ":" + bgpevents.EventRefresh},
+		{
+			// Received alone. The RIB answers a peer's request and applies a
+			// peer's BoRR and EoRR to the routes that peer announced. Ze's own
+			// sent markers are neither: taken for the peer's, they purge those
+			// routes each time Ze answers a refresh (RFC 7313 Section 4).
+			Message: bgpevents.Namespace + ":" + bgpevents.EventRefresh,
+			Tags: []rpc.MessageTagDecl{{
+				Name:   events.TagDirection,
+				Values: []string{events.DirectionReceived},
+			}},
+		},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventNegotiated},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventEOR},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},

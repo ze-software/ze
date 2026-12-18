@@ -434,7 +434,7 @@ plugin. A plain `bgp` block leaves both optional producers disabled.
 
 `bgp { ls-export { } }` enables the internal exporter. Collector peers negotiate the
 `bgp-ls` family; by its registered participant defaults, `bgp-ls-export`
-receives `bgp:state` and `bgp:refresh` and sends `bgp:update` to collector
+receives `bgp:state` and received `bgp:refresh` and sends `bgp:update` to collector
 peers unless narrowed by a `bus` block. Each peer-up or BGP-LS refresh receives
 the current database.
 The exporter answers refreshes from its own topology snapshots. Receive-only

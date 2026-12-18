@@ -14,7 +14,7 @@ func disseminationDecls() []rpc.DisseminationDecl {
 	return []rpc.DisseminationDecl{{
 		Namespace: "bgp", Role: disseminationRole,
 		SourceReceive:      []string{"update-received", stateEvent},
-		DestinationReceive: []string{stateEvent, "refresh", "update-sent"},
+		DestinationReceive: []string{stateEvent, "refresh-received", "update-sent"},
 		DestinationSend:    []string{"update"},
 	}}
 }

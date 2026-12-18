@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -58,7 +59,15 @@ func lsExportBusSends() []rpc.MessageSendDecl {
 func lsExportBusReceives() []rpc.MessageReceiveDecl {
 	return []rpc.MessageReceiveDecl{
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventState},
-		{Message: bgpevents.Namespace + ":" + bgpevents.EventRefresh},
+		{
+			// Received alone: a collector asks for the topology again, and a
+			// request Ze sent it asks for nothing.
+			Message: bgpevents.Namespace + ":" + bgpevents.EventRefresh,
+			Tags: []rpc.MessageTagDecl{{
+				Name:   events.TagDirection,
+				Values: []string{events.DirectionReceived},
+			}},
+		},
 	}
 }
 

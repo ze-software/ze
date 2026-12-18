@@ -209,6 +209,9 @@ When `encoding json`:
 {"type":"bgp","bgp":{"message":{"type":"eorr","direction":"received"},"peer":{"address":"192.168.1.1","local":{"address":"192.168.1.2","as":65000},"remote":{"address":"192.168.1.1","as":65001}},"eorr":{"afi":"ipv4","safi":"unicast"}}}
 ```
 
+A message Ze sent has the same shape with `"direction":"sent"`, in this format
+and in the text one ([Process Protocol](process-protocol.md#5-stage-startup-protocol)).
+
 ---
 
 ## Design Decisions

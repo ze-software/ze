@@ -778,7 +778,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	}
 	if direction == rpc.DirectionSent {
 		if r.skipSentDelivery(receiver, msgType, filtered, peerInfo.AddressStr, peerInfo.Name) {
-			if !filtered && r.eventBus != nil {
+			if msgType == msgtype.TypeUPDATE && !filtered && r.eventBus != nil {
 				addrStr := peerInfo.AddressStr
 				if addrStr == "" {
 					addrStr = peerAddr.String()
@@ -1221,7 +1221,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	// consumers that just want to know an UPDATE arrived (without the wire
 	// payload) subscribe here. Plugins that need the full UPDATE go through
 	// the EventDispatcher delivery path instead.
-	if !filtered && r.eventBus != nil {
+	if msgType == msgtype.TypeUPDATE && !filtered && r.eventBus != nil {
 		// Use cached addrString when available to avoid per-message String() allocation.
 		var addrStr string
 		if hasPeer {

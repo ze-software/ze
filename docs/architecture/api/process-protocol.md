@@ -245,6 +245,28 @@ fields. Refresh eligibility is projected for each actual recipient on typed and
 JSON/text delivery; a sent control observation grants no received-refresh
 eligibility. Cached renderings distinguish owner from observer. A cache miss
 renders that recipient's exact event without growing the fixed cache.
+
+Every ROUTE-REFRESH Ze writes is published once as a `bgp:refresh` event in the
+`sent` direction, whichever path wrote it: a command, a request Ze makes itself,
+a marker bound to its destination session, or the raw command. The event's type
+is `refresh`, `borr` or `eorr`. It is published when the message is on the
+socket, so a BoRR or EoRR that waits behind the initial sync is published when
+the drain writes it, and a message whose write failed is never published. Of the
+other messages the raw command can inject, only an UPDATE is published: an
+injected OPEN is not the one the session negotiated with. Two forms of raw
+ROUTE-REFRESH are not published either: one cut short of its `<AFI, SAFI>`, and
+one in a packet that holds more than that message, which Ze does not read and
+which ends the session.
+
+A receiver that names no direction receives both. A plugin that acts on a
+peer's request or on its markers declares `direction` `received`, because Ze's
+own messages would pass for the peer's: `bgp-rib` would purge the peer's routes
+on the EoRR Ze sent. `bgp-rib`, `bgp-rs` and `bgp-ls-export` declare it, and
+`bgp-bmp` declares both directions for Route Mirroring.
+<!-- source: internal/component/bgp/reactor/session_write.go -- writeMessageHeld, rawControlWritten, publishControlSent -->
+<!-- source: internal/component/bgp/server/events.go -- onMessageSent -->
+<!-- test: internal/component/bgp/reactor/sent_refresh_event_test.go -- TestEveryRouteRefreshWrittenIsPublishedOnce, TestQueuedRefreshMarkersArePublishedWhenWritten -->
+<!-- test: internal/component/plugin/all/refresh_direction_test.go -- TestRefreshReceiversNameTheirDirection -->
 <!-- source: internal/component/bgp/reactor/peer_selected_state.go -- selectedStateDestination, selectedDestinationForSession -->
 <!-- source: internal/component/bgp/reactor/source_session.go -- sourceMessageCallback, messageReceiverForPeer -->
 <!-- source: internal/component/bgp/server/selected_state.go -- selectedStatePeer, selectedRefreshPeer -->

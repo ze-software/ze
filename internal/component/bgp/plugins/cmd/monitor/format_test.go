@@ -116,6 +116,16 @@ func TestFormatMonitorLineOther(t *testing.T) {
 			want: "recv RFRSH  10.0.0.1 AS65001",
 		},
 		{
+			name: "borr",
+			json: `{"type":"bgp","bgp":{"message":{"direction":"sent","type":"borr"},"peer":{"remote":{"address":"10.0.0.1","as":65001}}}}`,
+			want: "sent BORR   10.0.0.1 AS65001",
+		},
+		{
+			name: "eorr",
+			json: `{"type":"bgp","bgp":{"message":{"direction":"sent","type":"eorr"},"peer":{"remote":{"address":"10.0.0.1","as":65001}}}}`,
+			want: "sent EORR   10.0.0.1 AS65001",
+		},
+		{
 			name: "negotiated",
 			json: `{"type":"bgp","bgp":{"message":{"type":"negotiated"},"peer":{"remote":{"address":"10.0.0.1","as":65001}}}}`,
 			want: "---- NEGOT  10.0.0.1 AS65001",

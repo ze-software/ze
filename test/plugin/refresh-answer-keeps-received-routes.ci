@@ -1,0 +1,104 @@
+# QUESTION: When a peer that negotiated Enhanced Route Refresh asks Ze for its
+# routes, does the RIB keep the routes that peer announced?
+# A unit test cannot decide it: the BoRR and the EoRR of Ze's own answer are
+# written by the reactor and published as sent events, and whether the RIB takes
+# them for the peer's markers depends on the subscription the plugin server
+# builds from the RIB's declaration.
+#
+# RFC 7313 Section 4: "When a BGP speaker receives an EoRR message from a peer,
+# it MUST immediately remove any routes from the peer that are still marked as
+# stale for that <AFI, SAFI>."
+#
+# VALIDATES: the peer announces 10.0.0.0/24, then behind a fence route Ze sends
+# it (192.0.2.0/24) it sends a normal ROUTE-REFRESH. Ze answers BoRR, its route,
+# EoRR. The RIB still holds 10.0.0.0/24 from the peer.
+# PREVENTS: the RIB applying the markers Ze SENT to the routes it RECEIVED: the
+# sent BoRR marks every route of the peer stale and the sent EoRR purges them,
+# so a peer that asks for a refresh loses everything it announced.
+#
+# Red walk (the main thread's): drop the direction tag of bgp:refresh in
+# ribBusReceives, rebuild, and the last `has show rib bgp` step fails; restore,
+# rebuild, green.
+
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+# 10.0.0.0/24, then Ze's End-of-RIB.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C6336401180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Behind the fence route, a normal ROUTE-REFRESH for ipv4/unicast.
+expect=bgp:conn=1:seq=2:contains=18C00002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# Ze's answer: BoRR, the fence route, EoRR.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=4:contains=18C00002
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=stage-answered
+EOF_PEER
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.0.0/24
+route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 192.0.2.0/24
+await-file stage-answered
+# A second route and its count order this read after the RIB handled the events
+# of the answer: the RIB takes the sent UPDATE from the same queue as the markers.
+route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+has show rib bgp | limit peer 127.0.0.1 | advertised => 198.51.100.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.0.0/24
+say REFRESH-ANSWER: the peer's own route survived the answer to its refresh
+EOF_SCRIPT
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=REFRESH-ANSWER: the peer's own route survived the answer to its refresh
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

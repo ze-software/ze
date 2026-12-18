@@ -123,8 +123,8 @@ func redistExplicitSourceGrantServes(ctx context.Context, plugin *sdk.Plugin) er
 		bindings++
 		receive := slices.Clone(process.Receive)
 		slices.Sort(receive)
-		if !slices.Equal(receive, []string{"refresh", "state", "update"}) {
-			return fmt.Errorf("explicit source grant: receive %v, want exactly refresh, state, and update", receive)
+		if !slices.Equal(receive, []string{"refresh-received", "state", "update"}) {
+			return fmt.Errorf("explicit source grant: receive %v, want exactly refresh-received, state, and update", receive)
 		}
 		if len(process.Send) != 0 {
 			return fmt.Errorf("explicit source grant: unexpected send grants %v", process.Send)
@@ -139,6 +139,6 @@ func redistExplicitSourceGrantServes(ctx context.Context, plugin *sdk.Plugin) er
 	if bindings != 1 {
 		return fmt.Errorf("explicit source grant: got %d bgp-rib bindings, want 1", bindings)
 	}
-	fmt.Fprintln(os.Stderr, "EXPLICIT-SOURCE-GRANT: bindings=1 receive=[refresh state update] send=[] implicit=[] unresolved=[]")
+	fmt.Fprintln(os.Stderr, "EXPLICIT-SOURCE-GRANT: bindings=1 receive=[refresh-received state update] send=[] implicit=[] unresolved=[]")
 	return nil
 }

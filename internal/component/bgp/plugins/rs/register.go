@@ -31,8 +31,8 @@ func rsBusSends() []rpc.MessageSendDecl {
 }
 
 // rsBusReceives returns the bus messages bgp-rs receives. It excludes
-// update-filtered by design (RFC 7947 Section 2.1) and constrains update and
-// open to received direction only (server.go).
+// update-filtered by design (RFC 7947 Section 2.1) and constrains update,
+// open and refresh to received direction only (server.go).
 func rsBusReceives() []rpc.MessageReceiveDecl {
 	recvDir := func() []rpc.MessageTagDecl {
 		return []rpc.MessageTagDecl{{
@@ -44,7 +44,9 @@ func rsBusReceives() []rpc.MessageReceiveDecl {
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventUpdate, Tags: recvDir()},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventState},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventOpen, Tags: recvDir()},
-		{Message: bgpevents.Namespace + ":" + bgpevents.EventRefresh},
+		// Received alone: a request Ze sent one client is not that client's own,
+		// and asking the others for it would make Ze ask without end.
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventRefresh, Tags: recvDir()},
 		{Message: retention.Namespace + ":" + retention.EventType},
 		{Message: retention.Namespace + ":" + retention.CleanupEventType},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},

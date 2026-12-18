@@ -12,7 +12,7 @@ func disseminationDecls() []rpc.DisseminationDecl {
 		SourceReceive: []string{"update-received", eventState},
 		// OPEN supplies the destination ASN and families used by replay and
 		// forwarding; refresh requests read that same authorized state.
-		DestinationReceive: []string{eventState, "open-received", "refresh"},
+		DestinationReceive: []string{eventState, "open-received", "refresh-received"},
 		DestinationSend:    []string{"update"},
 	}}
 }

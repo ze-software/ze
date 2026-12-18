@@ -207,7 +207,7 @@ func isOrdinaryDisseminationHolder(p *BusParticipantInput) bool {
 // declaration for msg's namespace.
 //
 // For bgp-rib (SourceReceive: [update-received, state], DestinationReceive:
-// [state, refresh, update-sent]), this returns DirReceived for bgp:update and
+// [state, refresh-received, update-sent]), this returns DirReceived for bgp:update and
 // DirUnspecified for bgp:state and bgp:refresh.
 func ordinarySourceOnlyDirections(p *BusParticipantInput, msg string) events.Direction {
 	if len(p.Dissemination) == 0 {
