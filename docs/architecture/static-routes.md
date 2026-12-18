@@ -222,6 +222,7 @@ policy routing, routing rules, and a later VRF feature share the same registry.
 <!-- source: test/reload/static-route-in-new-table-reload.ci -- single-commit table and nested static reload -->
 <!-- source: test/reload/routing-table-reload.ci -- live routing-table reload -->
 <!-- source: test/plugin/show-rib-static-connected.ci -- show rib static across default and named tables -->
+<!-- source: test/static/routing-table-local-and-rule.ci -- nested local routes, auto-load, live reload, and show routing-rule -->
 
 The registry is a package-level `atomic.Pointer[Registry]`. A plugin registers
 itself in `init()`, which rules out constructor injection, and `bfdapi.GetService()`
@@ -474,6 +475,7 @@ plugin still runs static.
 <!-- source: internal/plugins/routingtable/register.go -- init, OptionalDependencies, ConfigNeeds -->
 <!-- source: internal/plugins/static/register.go -- init, HoldsBoot, BootHoldRoots, ConfigReads, verifyStaticSections -->
 <!-- test: internal/plugins/static/config_table_test.go TestStaticNestedTableAutoLoadAndLocal -->
+<!-- source: test/static/routing-table-local-and-rule.ci -- auto-loading static from routing-table nested static without a top-level static block -->
 
 Startup configuration validates and retains the initial route set without
 installing it. `OnStarted` binds the available BFD service; `OnAllPluginsReady`
