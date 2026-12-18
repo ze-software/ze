@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -175,7 +176,10 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	assert.GreaterOrEqual(t, forkedCalls.Load(), int32(1))
 	assert.Equal(t, "ok", firstRow.Status)
 
-	// Present builtin host figures arrived without telemetry export.
+	// Builtin host figures arrived without telemetry export. The host sampler
+	// reads procfs and statfs, so only Linux measures them. Every other system
+	// answers an empty snapshot, and its figures MUST be absent, never zero.
+	hostMeasured := runtime.GOOS == "linux"
 	for _, fig := range []string{
 		fleet.FigureMemoryUsed,
 		fleet.FigureMemoryTotal,
@@ -185,10 +189,12 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 		fleet.FigureUptime,
 	} {
 		_, present := firstRow.Figures[fig]
-		assert.True(t, present, "real host builtin figure %q must be present", fig)
+		assert.Equal(t, hostMeasured, present, "real host builtin figure %q must be present on Linux and absent elsewhere", fig)
 	}
-	assert.Greater(t, firstRow.Figures[fleet.FigureMemoryTotal], 0.0)
-	assert.Greater(t, firstRow.Figures[fleet.FigureStorageTotal], 0.0)
+	if hostMeasured {
+		assert.Greater(t, firstRow.Figures[fleet.FigureMemoryTotal], 0.0)
+		assert.Greater(t, firstRow.Figures[fleet.FigureStorageTotal], 0.0)
+	}
 
 	// Present forked plugin figure preserved a real measured zero.
 	routesVal, hasRoutes := firstRow.Figures[fleet.FigureRoutesHeld]
@@ -251,8 +257,8 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, memSeries, 2)
-	assert.False(t, memSeries[0].Gap)
-	assert.False(t, memSeries[1].Gap)
+	assert.Equal(t, !hostMeasured, memSeries[0].Gap)
+	assert.Equal(t, !hostMeasured, memSeries[1].Gap)
 
 	absentSeries, err := pluginserver.ManagedHistorySeries(allowAll, pluginserver.HistorySeriesQuery{
 		Device: "edge-mixed",
