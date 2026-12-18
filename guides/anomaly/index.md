@@ -24,7 +24,7 @@ The service is lazy and consumer-refcounted, so it costs nothing until a consume
 
 ```text
 show traffic feature
-show traffic feature 203.0.113.7   // one source
+show traffic feature | limit name 203.0.113.7   // one source
 ```
 
 The output lists the top source IPs by activity with their feature vector and a `degraded` flag when no data has arrived yet.
@@ -95,6 +95,12 @@ The `anomaly-shape` responder can act on confirmed source incidents. Destination
 <!-- source: internal/plugins/anomaly/shape/responder.go -- actsOn, onDetected -->
 
 ```text
+policy {
+    address-group protected {
+        cidr [ 192.0.2.0/24 2001:db8:5::/48 ];
+    }
+    address-group standby { }
+}
 anomaly {
     shape {
         mode shadow;        // default; armed installs live per-source rules
@@ -103,7 +109,7 @@ anomaly {
         limit-unit second;
         auto-revert-ttl 300;
         blast-radius-cap 16;
-        allowlist [ 192.0.2.0/24 ];
+        allowlist [ @protected @standby 198.51.100.7 ];
     }
 }
 ```
@@ -114,7 +120,11 @@ When armed, it installs a per-source firewall rule, a rate limit by default or a
 - **Timed auto-revert.** Every armed rule carries an `auto-revert-ttl`. The rule is withdrawn when the TTL elapses regardless of any clear event, and an ongoing incident extends the deadline. A cleared incident withdraws the rule early.
 - **Blast-radius cap.** At most `blast-radius-cap` sources are armed at once. Beyond the cap, arming is refused and logged.
 - **Kill switch.** Engaging the kill switch reverts every armed rule and forces the responder back to shadow.
-- **Allowlist.** Sources in the allowlist are never armed.
+- **Allowlist.** Sources overlapping any allowlist prefix are never armed. `allowlist` uses `policy:address-member`, so it accepts canonical IPv4 and IPv6 CIDR prefixes, bare host addresses (normalized to `/32` or `/128`), `@<name>` references to static CIDR `policy address-group` definitions, and lone `none` (protecting nobody). An empty placeholder group such as `@standby` is accepted beside real members and contributes nothing until filled, while an all-empty allowlist is refused. Malformed non-prefix entries are refused at validation and commit rather than silently dropped, and prefixes with host bits set are refused with the network address fix. Live `dns`, `url`, `country`, and `dynamic` groups are refused at commit.
+
+`anomaly-shape` reads `policy` through `ConfigReads` and registers the `"anomaly/shape"` scoped startup block. Editing a referenced `policy address-group` alone updates the active allowlist on reload. At daemon start, a bad group reference or malformed allowlist entry leaves only `anomaly/shape` off with `doctor-service-not-started` instead of running the responder with a narrowed allowlist, while unrelated services start. Commit, reload, and `ze config validate` refuse the same configuration strictly.
+<!-- source: internal/plugins/anomaly/shape/config.go -- ParseConfigWithGroups, parseShapeSections, resolveAllowlist, validateShapeTree -->
+<!-- source: internal/plugins/anomaly/shape/register.go -- init -->
 
 Inspect the responder state with:
 
@@ -160,7 +170,7 @@ The output reports the mode, configured action, kill-switch state, armed count, 
 | `auto-revert-ttl` | `300` | 5-3600 s | Safety ceiling; a rule is reverted this long after the last signal |
 | `blast-radius-cap` | `16` | 1-1024 | Maximum number of concurrent live actions |
 | `kill-switch` | `false` | bool | Revert all armed rules and force shadow mode |
-| `allowlist` | none | list of prefixes | Protected sources that are never armed |
+| `allowlist` | none | list of `policy:address-member` | Protected sources that are never armed (canonical prefixes, bare hosts, static `@group`, or lone `none`). Malformed entries and host bits are refused |
 
 ## See also
 

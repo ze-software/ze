@@ -54,20 +54,34 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>clear l2tp session id</code></dd></div>
-<div><dt>Usage</dt><dd><code>clear l2tp session id</code></dd></div>
+<div><dt>Usage</dt><dd><code>clear l2tp session id &lt;session-id&gt; [actor &lt;actor&gt;] [cause &lt;cause&gt;] [expected-id &lt;expected-id&gt;] [listener &lt;listener&gt;] [reason &lt;reason&gt;] [tunnel-id &lt;tunnel-id&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-l2tp:session-teardown</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save</dd></div>
+<div><dt>Pipes, when the answer has rows</dt><dd>status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
 <h3>Description</h3><p>Captures one original session, sends its CDN and confirms its local<br>physical cleanup before reporting success. Pass the local session ID:<br>clear l2tp session id &lt;id&gt; [expected-id &lt;birth&gt;] [tunnel-id &lt;tid&gt;]<br>[listener &lt;name-or-endpoint&gt;] [actor &lt;label&gt;] [reason &lt;text&gt;] [cause &lt;code&gt;].<br>The optional expected-id is the canonical immutable reference from the displayed<br>session; a stale reference refuses before audit or mutation. A listener name<br>resolves to its original bound endpoint. Unknown names and ambiguous selections<br>are refused. Quote reasons that contain another keyword.</p>
 <h3>Arguments</h3>
-<p>No command-specific arguments listed.</p>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>session-id</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Local session ID (1..65535).</td><td>The ID Ze assigned to the session. Zero is refused because RFC 2661
+reserves it.</td></tr>
+<tr><td><code>actor</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Audit actor label for this disconnect request.</td><td>The actor label recorded with the disconnect request. Authorization
+continues to use the authenticated caller.</td></tr>
+<tr><td><code>cause</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>RADIUS Disconnect-Cause audit value.</td><td>The RADIUS Disconnect-Cause audit value.</td></tr>
+<tr><td><code>expected-id</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Require the displayed immutable session reference.</td><td>Require the displayed immutable original reference. An ended
+original refuses instead of selecting a replacement with the same numeric IDs.</td></tr>
+<tr><td><code>listener</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Configured listener name or bound IP:port.</td><td>Configured listener name or bound IP:port from the listener inventory.
+Equal session and tunnel IDs on different listeners require this qualifier.</td></tr>
+<tr><td><code>reason</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Audit reason for clearing this session.</td><td>The free-text disconnect reason. The handler reads it up to the next
+audit keyword, so quote text that contains one.</td></tr>
+<tr><td><code>tunnel-id</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Original local tunnel ID.</td><td>Restrict selection to the local tunnel carrying the original session.
+A session ID shared by several tunnels requires this qualifier.</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>L2TP tunnel and session state</h3>
@@ -136,7 +150,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

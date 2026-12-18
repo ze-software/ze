@@ -131,11 +131,12 @@ Schema"). In Python, call `plugin.schema()` once for each module.
 
 Ze asks your plugin only for a command its Stage 1 `commands` list names.
 List each command your `-cmd` module defines, by its path, and register a
-handler. The entry needs no help text when the module carries it.
+handler. Put all help text on the YANG node.
 
 Every `ze:command` node your modules bring must be reached by a command your
 Stage 1 `commands` list declares: the declared command is the node's path, or
-a prefix of it that ends at a word boundary (`show acme-monitor` reaches
+the path of a shallower `ze:command` node it starts with on a word boundary
+(when `show acme-monitor` is itself a command node, it reaches
 `show acme-monitor status`). Ze sends a typed command to the longest
 registered command it starts with, whichever plugin registered it, so a node
 no declared command reaches could never be answered, and the start is refused:
@@ -152,11 +153,33 @@ registered before yours takes the node from your shorter one.
 command reaches in its `command-nodes-served` row, before the plugin is ever
 started ([testing.md](../testing/index.md)).
 
-A declared command with no `ze:command` node of its own is accepted, as it is
-for a plugin compiled into `ze`.
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandServed, unservedCommandRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, longestReach, ErrUnknownCommand -->
+The converse holds too: every command your Stage 1 `commands` list declares
+must be the path of a `ze:command` node, in a `-cmd` module your plugin sends
+or in `ze`'s own schema. Ze judges each word typed after a command against the
+leaves of its node, so a command with no node would have no grammar: every
+word typed after it would be refused, and help, completion and the command
+catalog would have nothing to read. The start is refused:
+
+```
+plugin "acme-monitor" declares command "show acme-monitor reset" at Stage 1, and no ze:command node has that path, in the modules it brings or in ze's own
+```
+
+The fix is the node: declare it in your `-cmd` module, with `ze:command` on it
+and a leaf for each word your handler reads. A node another external plugin
+brings is that plugin's, so it does not count for yours.
+`ze show plugin conformance run "<run string>"` reports such a command in its
+`commands-are-nodes` row ([testing.md](../testing/index.md)).
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandServed, unservedCommandRefusal, refuseNodelessCommands, commandNodePaths, nodelessCommandRefusal -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, longestReach, ErrUnknownCommand -->
 <!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
+
+A plugin compiled into `ze` is held to the same rule when `ze` is built. Each
+command its registration declares, and each builtin that forwards to one of
+its commands, must be the path of a `ze:command` node in the plugin's `-cmd`
+module, with a leaf for each word its handler reads.
+`TestEveryPluginCommandIsItsNodePath` fails for a compiled-in command with no
+such node.
+<!-- source: internal/component/plugin/server/grammar_audit_test.go -- TestEveryPluginCommandIsItsNodePath -->
 
 In Go:
 
@@ -311,6 +334,7 @@ three-byte word saying what the line IS:
 | `bad` | one record it rejected. The walk goes on |
 | `end` | the terminator, which ends the answer |
 | `wrn` | the terminator of a command that completed and states a warning |
+| `sum` | the terminator of a streamed answer that states scalars beside its rows, such as a count of them |
 | `nay` | the whole answer to a command text naming no command |
 
 The head carries a second three-byte word saying how the records read:
@@ -417,6 +441,11 @@ engine holds the whole answer:
 return "done", sdk.Records{Key: "sessions", Rows: sessionRows()}, nil
 ```
 
+Set `Scalars` to state a fact about the rows beside them, such as their count. The
+SDK calls it once, after the last row, and the answer carries what it returns
+beside `sessions` whether the walk was short or streamed.
+<!-- source: pkg/plugin/records.go -- Records.Scalars -->
+
 ```
 #17 top map 8:sessions 0:
 |   |   |   | |        |
@@ -493,30 +522,29 @@ The engine sends these fields in the `execute-command` RPC:
 
 ## CommandDecl Fields
 
-Each entry of the Stage 1 `commands` list has these fields. For a command
-your `-cmd` module defines, `Name` is all it needs: the module carries the
-help and the arguments.
+Each entry of the Stage 1 `commands` list has these fields. `Name` is the path
+of a `ze:command` node your `-cmd` module defines, and it is all the entry
+needs: the module carries the help and the arguments.
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
 
 | Field | Type | Required | Purpose |
 |-------|------|----------|---------|
 | `Name` | string | Yes | Command path (for example, `"show acme-monitor status"`). The first word MUST be one of the canonical verbs (`show`, `request`, `clear`, ...): the engine refuses any other name at registration |
-| `ShortHelp` | string | No | The one-line SUMMARY, shown wherever the command appears on one line. One line, at most 256 bytes |
-| `Description` | string | No | The LONG explanation this command's own help page prints, under the summary. At most 4096 bytes, newlines kept |
-| `Args` | []string | No | Argument names, for the help and completion of a command no module defines. Ze checks no value against them |
 | `Completable` | bool | No | Whether the command supports tab completion |
+| `Failures` | []CommandFailureDecl | No | Operational failures with a message, an optional explanation and a fix |
+| `Timeout` | int | No | Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default |
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | []string | No | The keys whose value holds an IP address or a prefix. Needs a `Shape` |
+| `Examples` | []CommandExampleDecl | No | Canonical example invocations (`Command` without a leading `ze ` prefix and single-line `Summary`), at most 16 entries per command |
+| `DefaultSelector` | string | Yes, when the command's `limit` operation has `Keys`, unless `DefaultSelectorChoices` is set | What one word typed after the command stands for: one of those keys, or `first` for the count of `\| first <n>`. Wire key `default-selector`. See "Typing Your `limit` Keys and the One-Word Spelling" |
+| `DefaultSelectorChoices` | []SelectorChoiceDecl | No | In place of `DefaultSelector`, two or more keys one word may be the value of, each `{Key, Kind}`, tried in order. Wire key `default-selector-choices`. Same section |
 
-`ShortHelp` and `Description` are two texts, and neither is derived from the
-other. Write the summary as one sentence a reader meets in a list. Write the
-explanation as the paragraphs they read when they ask about that one command.
-Declare no `Description` and the help page prints the summary alone.
-
-The wire keys are `short-help` and `description`. The spelling is `description`
-and not `help`, because `help` already names the summary in a completion row on
-this same protocol.
+A command's help, visibility and arguments live on its command node
+(`ze:help`, `description`, `ze:hidden true`, and a typed leaf for each
+argument), never in `CommandDecl`. Stage 1 decodes the declaration strictly,
+so a key it does not know is refused as an unknown key, naming the key.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
 ## Declaring What Your Answer Holds
 
@@ -532,11 +560,19 @@ CLI waits for the answer, then refuses from what it has in hand.
 | `map` | rows that carry their own keys, such as a map of name to object |
 | `tab` | rows read against the column names you declare |
 
+The command is declared at the path of its `ze:command` node, in the `-cmd`
+module the same registration sends (see "Declaring and Handling Commands"
+above); a command with no node fails startup. The examples below send that
+module too.
+
 ```go
 err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
     Commands: []sdk.CommandDecl{{
         Name:          "show my-plugin peers",
-        ShortHelp:     "Show the sessions",
         Shape:         "tab",
         Columns:       []string{"address", "state", "up"},
         AddressFields: []string{"address"},
@@ -566,6 +602,45 @@ every key of the answer and decorate each string that parses as an address.
 <!-- source: internal/component/command/pipe_resolve.go -- resolveJSON -->
 <!-- source: internal/component/command/pipe_origin.go -- originJSON -->
 
+## Declaring Canonical Command Examples
+
+Declare optional `Examples` on a `CommandDecl` so operators see verified example
+invocations in `show command help`, `ze help command`, `ze <cmd> --help`, and
+generated catalogs:
+
+```go
+err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{{
+        Name:    "show my-plugin peers",
+        Shape:   "tab",
+        Columns: []string{"address", "state", "up"},
+        Examples: []sdk.CommandExampleDecl{
+            {Command: "show my-plugin peers", Summary: "Show all sessions."},
+            {Command: "show my-plugin peers | json", Summary: "Show all sessions as JSON."},
+        },
+    }},
+})
+```
+<!-- source: pkg/plugin/sdk/sdk_types.go -- CommandExampleDecl, CommandDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- validateExampleDecls, registerPluginExamples -->
+<!-- source: internal/component/command/example.go -- ValidateCommandExamples, MaxExamplesPerCommand, MaxExampleFieldBytes -->
+
+The engine validates every declared example at Stage 1 before storage:
+
+- At most 16 examples per command (`command.MaxExamplesPerCommand`), each field
+  non-empty once whitespace is trimmed and 1 to 512 bytes
+  (`command.MaxExampleFieldBytes`).
+- Both `Command` and `Summary` MUST be single-line text with no control
+  characters (`< 0x20` or `0x7f`).
+- `Command` MUST omit any leading `ze ` prefix and MUST start with the owning
+  command path (exact match or followed by a space or `|`).
+- Duplicate `Command` values within one command are refused.
+<!-- source: internal/component/command/example.go -- ValidateCommandExamples -->
+
 ## Naming a Pipe Alias for Your Command
 
 A pipe alias is the word an operator types after the pipe character, standing
@@ -575,14 +650,18 @@ for an operator chain they would otherwise type in full. Declare one in the
 
 ```go
 err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin status".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
     Commands: []sdk.CommandDecl{
-        {Name: "show my-plugin status", ShortHelp: "Show current status"},
+        {Name: "show my-plugin status"},
     },
     Pipes: []sdk.PipeDecl{{
         Command:     "show my-plugin status",
         Name:        "totals",
         Description: "The counters, without the per-session rows",
-        Expansion:   "display sessions-total sessions-established",
+        Expansion:   "select sessions-total sessions-established",
     }},
 })
 ```
@@ -594,14 +673,19 @@ err := p.Run(ctx, &sdk.Registration{
 | `Description` | string | No | The line completion and `command help` show beside the name |
 | `Expansion` | string | Yes, for an alias | The operator chain the name stands for. An entry that states `Argument` instead is a pipe operation (below); an entry with both, or neither, is refused by name |
 | `Argument` | string | Yes, for an operation | What the words after the name may be; see "Declaring a Pipe Operation for Your Command" |
+| `Keys` | []string | No (`Argument: "text"` only) | Key tokens accepted as the first word of a keyed operation (`\| limit <key> <value>`): 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes). Enables Tab completion and key validation |
+| `KeyValues` | []KeyValueDecl | Yes, where `Keys` is | The value kind of each key, `{Key, Kind}`: the check Ze runs on the value before your handler is asked. When present it types every key of `Keys`. Wire key `key-values`. See "Typing Your `limit` Keys and the One-Word Spelling" |
+| `ReplacesAnswer` | bool | No | Set `ReplacesAnswer: true` when your custom operation returns a view such as totals. Your handler receives operations through that view. Ze runs later generic operators on its answer. Stage 1 refuses this setting on an alias, `limit` or a generic override. Wire key `replaces-answer`. |
 
 Three rules decide whether your command CAN have an alias.
 <!-- source: internal/component/command/alias.go -- RegisterPluginAliases, checkAlias -->
 
-- **The pipe layer selects. It does not compute.** `display` keeps named keys and
+- **The pipe layer selects. It does not compute.** `select` keeps named keys and
   drops the rest, and no operator renames a key, adds two numbers, or counts
   matching rows. Your handler MUST emit the aggregate fields beside the detail
-  rows, as siblings at one level. `show bgp rpki` is the worked example.
+  rows, as siblings at one level. `show host | cpu` (`get cpu`) is the
+  worked alias example, while `show bgp rpki | summary` uses a declared
+  `summary` override (`Argument: "none"`) to skip serializing `cache-servers`.
 - **The name MUST be free.** It cannot be a built-in operator name, a pipe filter
   name on an overlapping command path, or an alias name the exact same command
   path already carries. One refusal fails your whole Stage 1 registration.
@@ -638,6 +722,24 @@ Pipes: []sdk.PipeDecl{{
 `Argument` is what the words after the name may be: `none`, `optional`,
 `text`, `count` (a positive whole number), `fields` or `path`. Ze validates
 the typed words against it, so your handler never meets a missing number.
+For a keyed narrowing operation such as `| limit <key> <value>`, set
+`Argument: "text"` and list the accepted key names in `Keys`:
+
+```go
+Pipes: []sdk.PipeDecl{{
+    Command:     "show my-plugin sessions",
+    Name:        "limit",
+    Description: "Narrow sessions by peer or prefix",
+    Argument:    "text",
+    Keys:        []string{"peer", "prefix"},
+}},
+```
+
+Stage 1 enforces that `Keys` is set only when `Argument` is `"text"`.
+It allows at most 16 unique keys, each 1 to 64 bytes matching `[a-z][a-z0-9-]*`.
+After registration, Ze Tab-completes the declared keys after `| limit `.
+It rejects unknown keys and missing values before your handler runs.
+
 Your handler receives the operations the line typed in its `pipe` parameter,
 in order, each with its decoded words, and never among `args`. A word you
 declare is refused when typed as an argument, with the pipe form as the fix.
@@ -645,16 +747,343 @@ The rest of the chain, the generic operators, Ze applies to your answer.
 
 A declared operation is taken only while no generic operator precedes it:
 `show my-plugin sessions | table | top-talkers 5` is refused with the line
-reordered. You may declare a generic data operator's name (`count`, `first`,
-`last`, `match`, `display`, `fill`, `resolve`, `origin`) to compute it in the
-handler. Your answer is then held to the generic's shape: `count` answers one
-object holding an integer `count`, `first N` and `last N` at most N of your
-rows, the others your rows. A format, `no-more`, `save` or `log` cannot be
-declared. `show command help "<command>"` lists each operation with `source`
-`command` or `override`.
+reordered. A view that replaces your answer is the last operation you are
+handed: your override of `count`, `status` or `summary`, or an operation of
+your own name you declare with `"replaces-answer": true` (a counters or
+totals view, never `limit` and never an alias). After it, an operation of
+your own name is refused with the line fixed: `show my-plugin sessions |
+status | limit peer edge1` with `show my-plugin sessions | limit peer edge1 |
+status`, and a second view carrying the mark with the later view alone. A
+generic operator after it, `| where` included, runs over the view's answer.
+You can declare any overridable generic data operator's name
+(`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`,
+`sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`)
+to compute it in the handler. Your answer is then held to the generic's shape:
+
+- `count` answers one object holding an integer `count`.
+- `first N` and `last N` answer at most N of your rows.
+- `status` and `summary` answer one JSON object document.
+- `get`, `depth`, and `recursive` answer any valid structured JSON value.
+- The other row operators answer your rows.
+
+A format, an orientation modifier (`transpose`, `vertical`, `wide`), `no-more`,
+`save`, or `log` cannot be declared. `show command help "<command>"` lists each
+operation with `source` `command` or `override`.
+
+In-tree Go handlers that declare `depth`, `recursive`, or `get` for lazy
+evaluation read the parsed operations with `command.PipeDepth(ops)` and
+`command.PipeGetPaths(ops)` alongside `command.HasPipeOperation` and
+`command.PipeKeyValues`. External plugins read the same `Name` and `Args`
+entries from `pipe []sdk.PipeOperation` in `OnExecuteCommand`.
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl, PipeOperation, ExecuteCommandInput -->
 <!-- source: internal/component/command/pipe_filter_plugin.go -- RegisterPluginPipeFilters -->
+<!-- source: internal/component/command/pipe_filter.go -- PipeDepth, PipeGetPaths, HasPipeOperation, PipeKeyValues -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, CheckOverrideAnswer -->
+
+## Typing Your `limit` Keys and the One-Word Spelling
+
+A command with a keyed `limit` operation declares two more things (the
+one-word spelling takes one of two forms), so Ze
+judges every word typed after the command and your handler judges none:
+
+| Member | On | Wire key | What it declares |
+|--------|----|----------|------------------|
+| `KeyValues` | the `limit` entry of `Pipes` | `key-values` | The value kind of each key |
+| `DefaultSelector` | the command's entry of `Commands` | `default-selector` | What one word typed after the command stands for |
+| `DefaultSelectorChoices` | the command's entry of `Commands` | `default-selector-choices` | In place of `DefaultSelector`, the keys one word may stand for, tried in order |
+
+The command is the path of a `ze:command` node in the `-cmd` module the same
+registration sends in `Schemas`, as every declared command is.
+
+```go
+Commands: []sdk.CommandDecl{{
+    Name:            "show my-plugin sessions", // a ze:command node of the -cmd module in Schemas
+    DefaultSelector: "peer", // `show my-plugin sessions edge1` runs as `| limit peer edge1`
+}},
+Pipes: []sdk.PipeDecl{{
+    Command:   "show my-plugin sessions",
+    Name:      "limit",
+    Argument:  "text",
+    Keys:      []string{"peer"},
+    KeyValues: []rpc.KeyValueDecl{{Key: "peer", Kind: "name"}},
+}},
+```
+<!-- source: internal/plugins/vrrp/cmd_show.go -- commandDecls, pipeDecls: an in-tree plugin declaring both -->
+
+### The value kind of each key
+
+A value kind is a check that another package registered in the `ze` build:
+`name` for one word naming something you hold, or a kind such as an IP
+address or a BGP address family. Ze runs the key's check on
+`| limit <key> <value>` before your handler is asked, and refuses a value the
+check does not accept with the kind's own problem, why and fix, so an
+operator never gets an empty answer for a malformed value. Give every key of
+`Keys` a kind: `KeyValues` that leaves a key without one fails Stage 1, and
+Stage 1 does not yet refuse a keyed `limit` operation that sends no
+`KeyValues` at all. A kind no package in the
+build registers fails your Stage 1 registration, and that refusal lists the
+kinds the build holds. A kind accepts a value of the right form; whether you
+hold it (a peer that exists) is still your handler's answer.
+<!-- source: pkg/plugin/rpc/command_declarations.go -- KeyValueDecl, validateKeyValues -->
+<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations -->
+<!-- source: internal/component/command/value_kind.go -- ValueKind, JudgeKeyValue -->
+
+### The one-word spelling
+
+`DefaultSelector` names one of the keys of your `limit` operation, or
+`first`. One word typed after the command is then the value of that key, or
+the count of `| first <n>`, and Ze rewrites the line into its pipe form before
+your handler is asked: `show my-plugin sessions edge1` reaches your handler as
+`show my-plugin sessions | limit peer edge1`, judged by the key's kind. The
+word is judged in this order: a child command you registered under that name,
+then a view of the command (one of its pipe operations or aliases), then the
+selector's value. Any other word is refused, as every word a command does not
+take is. Two words are refused with the `| limit`
+form as the fix.
+
+A selector naming neither a key nor `first`, or one on a command whose
+`limit` operation declares no keys, fails Stage 1. A command with `limit` keys
+MUST declare one. Stage 1 does not yet refuse a command that declares none,
+and no word typed after such a command is read as a key's value.
+
+When one word may be the value of several keys, told apart by its form,
+declare `DefaultSelectorChoices` in place of `DefaultSelector`: the keys in the
+order they are tried, each `{Key, Kind}`. The word becomes the value of the
+first choice whose kind accepts it, and a word no choice accepts is refused,
+its fix the `| limit` form of the key the command's leftover-word redirect
+takes the word as (below), or else the first choice's pipe form. `Kind` empty judges the word by the key's own kind
+from `KeyValues`. A `Kind` of its own, a registered kind narrower than the
+key's, judges the word first, and the key's own kind then judges its answer,
+so the rewritten line passes what the pipe form typed in full passes. This is
+the same selector an in-process command declares with
+`command.SelectByFirstAccepting`.
+
+```go
+Commands: []sdk.CommandDecl{{
+    Name: "show my-plugin routes", // a ze:command node of the -cmd module in Schemas
+    // `show my-plugin routes 10.1.1.1` runs as `| limit covering 10.1.1.1`,
+    // `show my-plugin routes 10.0.0.0/8` as `| limit exact 10.0.0.0/8`.
+    DefaultSelectorChoices: []rpc.SelectorChoiceDecl{{Key: "covering"}, {Key: "exact"}},
+}},
+Pipes: []sdk.PipeDecl{{
+    Command:   "show my-plugin routes",
+    Name:      "limit",
+    Argument:  "text",
+    Keys:      []string{"covering", "exact"},
+    KeyValues: []rpc.KeyValueDecl{{Key: "covering", Kind: "ip-address"}, {Key: "exact", Kind: "ip-prefix"}},
+}},
+```
+
+Stage 1 refuses choices sent beside `DefaultSelector`, on a command whose
+`limit` operation declares no keys, or fewer than two of them (one key is
+`DefaultSelector`); a choice naming a key the `limit` operation does not
+declare, a key named twice, or a key with no kind in `KeyValues` (an untyped
+key would take every word and leave the choices after it unjudged); and a
+choice `Kind` that is not a lowercase token or that no package in the build
+registers.
+<!-- source: pkg/plugin/rpc/command_declarations.go -- DefaultSelectorFirst, validateDefaultSelector, validateSelectorChoices, SelectorChoiceDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations -->
+<!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, declaredSelector, SelectByFirstAccepting -->
+
+### The leftover-word redirect
+
+A word no choice takes is often the value of another of the command's keys:
+`show rib bgp member-a` names a peer, `show rib bgp 65000` an AS number. The
+command's owner declares which, beside its selector, as an ordered
+leftover-word redirect: each entry (`command.RedirectEntry`) the `limit` key
+the word is the value of, the value kind that recognises the word (looked up
+by name when the word is judged; empty, the key's own kind), and the sentence
+the refusal's why adds. The first entry whose kind takes the word, and whose
+key the command's `limit` declares with a kind that accepts it, decides the
+fix (`show rib bgp | limit peer member-a`). An entry naming no key and only a
+kind marks a mistyped form of the selector's own choices: a word it takes
+stops the search, and the fix shows the choices' forms. Ze reads no value
+kind for this: the order is the owner's, written once.
+
+A compiled-in plugin registers a command's redirect from `init()` with
+`command.RegisterLeftoverRedirect`, or on a protocol provider via
+`ProtocolProvider.Redirect` as BGP does for `show rib bgp` (`show_rib_provider.go`). An
+external plugin declares it at Stage 1 in `CommandDecl.LeftoverRedirect`
+(`leftover-redirect`), beside its `DefaultSelectorChoices`, each entry an
+`sdk.RedirectEntryDecl{Key, Kind, Why}`. Here the `limit` operation of the
+example above also declares the key `peer`, typed `name` in its `KeyValues`:
+
+```go
+Commands: []sdk.CommandDecl{{
+    Name:                   "show my-plugin routes",
+    DefaultSelectorChoices: []rpc.SelectorChoiceDecl{{Key: "covering"}, {Key: "exact"}},
+    // `show my-plugin routes edge1` is refused with the fix
+    // `show my-plugin routes | limit peer edge1`.
+    LeftoverRedirect: []sdk.RedirectEntryDecl{
+        {Key: "peer", Why: "a peer is selected by its name"},
+    },
+}},
+```
+
+The engine converts the entries in their declared order
+(`command.RedirectEntriesFromDecls`), records them under the plugin's name
+with its selector (`PluginCommandDeclaration.LeftoverRedirect`, recorded by
+`RegisterPluginCommandDeclarations`), and withdraws them with the plugin's
+other declarations when it stops. Every redirect, wherever it comes from, is
+judged by one shape check (`command.ValidateLeftoverRedirect`): each entry
+names a key or a kind, each a lowercase token, and no key twice. Stage 1 also
+refuses more than 16 entries, a `Why` that is empty, longer than 512 bytes or
+holds a control character, a key the command's own `limit` operation does
+not declare, and a kind no package in the build registers (the
+`command-declarations` check). For a compiled-in owner, its keys and kinds
+are judged once every registration has run.
+<!-- source: internal/component/command/leftover_redirect.go -- RedirectEntry, RegisterLeftoverRedirect, ValidateLeftoverRedirect, readRedirect -->
+<!-- source: internal/component/command/command_scope.go -- RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
+<!-- source: pkg/plugin/rpc/command_declarations.go -- validateLeftoverRedirect -->
+<!-- source: internal/component/plugin/server/startup.go -- validateLeftoverRedirectKinds -->
+<!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- init -->
+
+## Answering for Your Protocol on a Shared Command
+
+A command its owner opens to protocol providers
+(`command.RegisterProviderCommand`) answers for every protocol without naming
+any: the plugin that owns a protocol registers a provider on it, and a line
+that selects the protocol, with `| limit protocol <p>` or with the one word
+`<command> <p>` its selector rewrites to that stage, is answered by that
+provider. No command in the tree is open to providers yet: the examples use
+`show rib` and `bgp`, the command and the protocol it is built for. A provider
+(`command.ProtocolProvider`) declares:
+
+| Field | What it declares |
+|-------|------------------|
+| `Command` | The command path its owner opened |
+| `Protocol` | The protocol, as the redistribution protocol registry names it: a lowercase token of 1 to 64 bytes |
+| `HiddenCommand` | The command a line selecting the protocol is forwarded to |
+| `Keys` | The `limit` keys the provider adds, each with its value kind (`ProviderKey{Key, Kind}`) |
+| `Views` | The views the provider adds, each declared as a command declares its own pipe operations, without keys |
+| `Families` | The address families it answers; a line selecting it is refused a `\| limit family` outside them, and Tab offers only them. None narrows nothing |
+| `Redirect` | Its leftover-word redirect, read on a line that selects it, and, after the command's own, on a line that selects no protocol |
+
+The provider's keys and views join the command's only on a line that selects
+its protocol. On any other line they are refused, naming the protocol that
+owns them, with the line that selects it as the fix (`show rib | limit peer
+edge1` is fixed as `show rib bgp | limit peer edge1`), or, when several
+providers declare the name, the why naming each one's line and the fix
+`show command help "<command>"`, whose answer lists each provider's keys and
+views under its protocol. Tab and help read the same merged set.
+
+A compiled-in plugin registers its provider from `init()` with
+`command.RegisterProtocolProvider`. `command.RegisterPluginProtocolProviders`
+is the entry for a plugin owner, which records the providers under the
+owner's name and refuses the whole batch when one is refused, and
+`command.UnregisterPluginProtocolProviders` withdraws them; an external
+plugin reaches that entry through its Stage 1 `ProtocolProviders` member
+(below). Both entries judge a declaration with the one validator,
+`command.ValidateProtocolProvider` (the paths, the protocol, keys and kinds as
+lowercase tokens, views a command may declare, nothing named twice, the
+redirect's shape), then refuse a second provider of one command and protocol
+(the first keeps it), and a protocol or view named like a child command or a
+view of the command, a view shadowing a pipe alias, or a key the command's
+own `limit` declares; the plugin-owner entry also refuses a command not open
+to providers. A compiled-in registration cannot see what registers after it,
+so the test walk of every registered command judges, once every `init()` has
+run, whether the command is open, the protocol is registered, the hidden
+command exists, each kind is registered, each redirect key is declared, and
+each family is one the kind of the command's `| limit family` key accepts.
+<!-- source: internal/component/command/protocol_provider.go -- ProtocolProvider, ProviderKey, RegisterProviderCommand, RegisterProtocolProvider, RegisterPluginProtocolProviders, UnregisterPluginProtocolProviders, ValidateProtocolProvider -->
+<!-- source: internal/component/command/provider_merge.go -- operationsForProtocol, lineOperations.ownerRefusal, providerOperationEntries -->
+
+### Declaring a provider from an external plugin
+
+An external plugin declares its providers in the Stage 1 `ProtocolProviders`
+member, one `sdk.ProtocolProviderDecl` for each protocol, with the same fields
+as `command.ProtocolProvider`. The protocol must be a name this build of ze
+registers: a plugin cannot add a protocol name. The hidden command is one of
+the plugin's own commands, declared in the same message and hidden in its
+`-cmd` module:
+
+```yang
+container request {
+    config false;
+
+    container acme {
+        config false;
+        ze:hidden true;
+        ze:help "Plumbing of the acme plugin.";
+
+        container rib {
+            config false;
+            ze:command "acme:rib-query";
+            ze:help "Answer show rib for the acme protocol.";
+        }
+    }
+}
+```
+
+```go
+err := p.Run(ctx, &sdk.Registration{
+    Schemas: []sdk.SchemaDecl{
+        {Module: "acme-cmd", Namespace: "urn:acme:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{{Name: "request acme rib"}},
+    ProtocolProviders: []sdk.ProtocolProviderDecl{{
+        Command:       "show rib",
+        Protocol:      "as112", // a name ze registers that no other plugin provides
+        HiddenCommand: "request acme rib",
+        Keys:          []rpc.KeyValueDecl{{Key: "zone", Kind: "name"}},
+        Views:         []sdk.ProviderViewDecl{{Name: "served", Description: "Routes the acme servers announce.", Argument: "none"}},
+        Families:      []string{"ipv4/unicast", "ipv6/unicast"},
+        Redirect:      []sdk.RedirectEntryDecl{{Key: "zone", Why: "a zone is selected by its name"}},
+    }},
+})
+```
+
+`show rib as112 | limit zone example | served` and `show rib | limit protocol
+as112 | limit zone example | served` are the same line. After the operator's
+profile allows it, ze forwards the line to `request acme rib`, and the
+handler receives in `pipe`, in typed order, the operations the command and the
+provider declare, without the `limit protocol as112` stage that selected the
+provider:
+
+```go
+p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    if command != "request acme rib" {
+        return "", nil, fmt.Errorf("acme does not serve %q", command)
+    }
+    // pipe holds {limit [zone example]} then {served}.
+    return "done", acmeRoutes(pipe), nil
+})
+```
+
+Answer in the data format of the command the provider answers, so ze runs the
+other operations of the line over the answer as it does over the command's own
+answer. A line that selects no protocol, or another one, runs the command's
+own handler, and so does a line that selects `as112` while the plugin is
+stopped: ze removes its providers with its other declarations.
+
+An operator who types `request acme rib` is refused, with the line that
+selects the provider as the fix (`show rib | limit protocol as112`). Another
+plugin's dispatch of the hidden command still reaches it. The operator's
+profile judges the line as read, with the `limit protocol` stage first among
+the `limit` stages, so an entry that matches `show rib | limit protocol
+as112` governs every spelling of it, and the hidden command needs no entry of
+its own.
+
+Stage 1 refuses the provider (the `protocol-providers` check) when it fails
+`command.ValidateProtocolProvider`, and also when it declares more than 16
+providers in one message, or more than 16 keys, 32 views, 16 families or 16
+redirect entries on one provider; a view whose argument is not one a pipe
+operation states, or whose description is not one line of at most 256 bytes;
+a redirect `Why` that is empty, longer than 512 bytes or holds a control
+character; a protocol, key kind or redirect kind this build does not
+register; a redirect key that is neither one of the command's `limit` keys
+nor one of the provider's; a family neither registered nor declared in the
+same message's `Families`; and a hidden command the message does not declare,
+or whose node in the plugin's own modules is missing or not hidden. When ze
+registers the provider, it refuses what the registry already holds: a second
+provider of one command and protocol, a command not open to providers, and a
+name the command already holds. `docs/architecture/api/process-protocol.md`,
+"Protocol Provider Declaration (Stage 1)", gives the wire form.
+<!-- source: pkg/plugin/rpc/protocol_providers.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
+<!-- source: pkg/plugin/sdk/sdk_types.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
+<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
 
 ## Complex Responses
 
@@ -712,15 +1141,19 @@ come from the original terminator, rather than from the document's keys.
 
 ## Help Text
 
-Write the help in the `-cmd` module: `ze:help` for the one-line summary and
-`description` for the longer text, on each command container and each
-argument leaf. The usage of a refused line is derived from the leaves: its
-`fix:` line names each argument by what its type accepts, as above. A plugin
-writes no help command of its own. `ShortHelp` and `Description` on the
-Stage 1 entry are the help of a command no module defines. Where the module
-and the Stage 1 entry both give a text, every surface shows the module's: the
-session menu and its explanation, `system command help`, and the MCP, REST and
-gRPC command lists. A text the module leaves empty is filled from the entry.
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/doctor_delivery.go -- commandModelHelp.texts -->
-<!-- source: internal/test/externalyang/externalyang.go -- commandsText -->
+Write `ze:help` on each command and each container your module adds on
+the path to it. Keep the summary to one line of at most 256 bytes with no
+control characters. Use `description` for the explanation, up to 4096 bytes.
+A newline is the only control character allowed in the explanation.
+Stage 1 names the module and node if a required summary is missing or blank.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+
+Give each argument leaf its own summary and explanation. Ze derives the
+usage line from the leaves and prints it in the `fix:` for an invalid
+invocation. The session menu, `system command help`, MCP, REST and gRPC
+read the command's help from the same node. To hide a command from discovery,
+set `ze:hidden true` on it or on a parent to hide the whole branch.
+<!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
+<!-- source: internal/component/plugin/server/command_registry.go -- Register -->
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->

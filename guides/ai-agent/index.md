@@ -65,7 +65,7 @@ Ask it to use the ze skill, for example "use the ze skill and check my
 configuration". The agent reads the guide itself: the skill sends it to
 `ze cli -c "show skill | limit name ze"`, the guide built into your `ze`, which names the entry
 points (configuration validation, diagnostic codes, repair plans and the
-command reference from `ze help ai --json`). `ze show skills` lists the other
+command reference from `ze help ai '|' json`). `ze show skills` lists the other
 guides the binary carries, and the agent loads the one its task needs with
 `ze cli -c "show skill | limit name <name>"`. The guides come from the binary, so they change when
 you upgrade it.

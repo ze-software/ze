@@ -88,7 +88,7 @@
 <li>BGP <code>shutdown { message "..." }</code> holds a peer down, and sends the message when it closes the session (RFC 9003). <code>request peer &lt;peer&gt; disable [message]</code> and <code>request peer &lt;peer&gt; enable</code> do the same at runtime.</li>
 <li>BFD can be added, changed or removed on an established BGP peer without resetting the session, as FRR and BIRD do.</li>
 <li>OSPF over unnumbered point-to-point links: <code>ipv4 unnumbered &lt;donor&gt;</code> borrows the address of the named interface. Tested against FRR.</li>
-<li><code>clear bgp rib advertised &lt;peer&gt;</code> withdraws everything sent to a peer, and <code>show bgp peer * detail</code> gains <code>fsm-state</code>.</li>
+<li><code>clear bgp rib advertised &lt;peer&gt;</code> withdraws everything sent to a peer, and <code>show bgp peer</code> gains <code>fsm-state</code>.</li>
 <li>ExaBGP 6.0: the bridge handles <code>neighbor disable/enable</code>, <code>ping</code> and <code>flush adj-rib out</code>, and migration handles <code>as-set</code> and <code>tunnel-encapsulation</code>.</li>
 </ul>
 <p>Fixed:</p>
@@ -161,7 +161,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

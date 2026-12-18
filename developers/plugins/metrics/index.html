@@ -179,6 +179,12 @@ monotonically within a process. Ze therefore exports raw kernel counters as
 <code>GaugeVec</code> with the <code>_total</code> suffix so resets do not panic. Instantaneous queue
 depth and byte-backlog gauges (<code>qlen</code>, <code>backlog_bytes</code>) carry no <code>_total</code>
 suffix.</p>
+<p><strong>OS metrics Netdata naming contract:</strong> Host OS metrics exported by Ze follow
+Netdata's metric and label naming so dashboards built for Netdata work against
+Ze's Prometheus endpoint. No automated test compares Ze's exporter against a
+running Netdata instance: renaming an OS metric or label breaks external
+dashboards, and guides must not publish a hand-counted fixed metric total that
+drifts from the exporter.</p>
 <h3 id="subject-rules">Subject Rules</h3>
 <p>The subject is always a <strong>singular noun</strong> describing the category of thing measured.
 When the metric counts a quantity of that noun, the grammatical plural appears
@@ -1475,6 +1481,12 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>consumer</td>
 <td>system-dns registry: one per change of a consumer's published dns-source selection after its first, the router's under consumer <code>system</code></td>
 </tr>
+<tr>
+<td><code>ze_&lt;service&gt;_source_refused_total</code></td>
+<td>CounterVec</td>
+<td>reason</td>
+<td>service source access lists (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>gnmi</code>, <code>mcp</code>, <code>lg</code>, <code>prometheus</code>, <code>plugin_hub</code>, <code>bmp</code>, <code>image_server</code>, <code>tftp_server</code>, <code>l2tp</code>, <code>radius_coa</code>, <code>as112</code>, <code>geodns</code>, <code>dns_resolver</code>): one per connection, query, or datagram refused (<code>reason=denied</code> or <code>not-allowed</code>)</td>
+</tr>
 </tbody>
 </table>
 <p>The three iface link-event counters answer the same question from different
@@ -1887,7 +1899,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

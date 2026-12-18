@@ -45,6 +45,14 @@ The MCP server defaults to loopback. `bind-remote true` enables a configured
 non-loopback address, with authentication required. See
 [remote-access.md](../remote-access/index.md) for native TLS and tunnel deployments.
 
+`environment mcp` also accepts `allow-from` and `deny-from` from
+`policy:source-access` to filter client connections at `Accept` before HTTP
+(`ze_mcp_source_refused_total`), including when started via environment
+variables. Source access lists never relax authentication or TLS rules. See
+[Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/mcp/metrics.go -- CountSourceRefusal -->
+
 ## Authentication
 
 <!-- source: internal/component/mcp/auth.go -- AuthMode enum + Identity -->
@@ -511,9 +519,9 @@ declare writes no key, and neither is derived from the other.
 
 Every generated tool also takes an optional `pipe` argument: an ordered list
 of pipe operations applied to the answer, each `{"name": ..., "args": [...]}`.
-`{"action": "rib", "pipe": [{"name": "received"}, {"name": "count"}]}` on
-`ze_show_bgp` answers what `ze_execute` answers for
-`show bgp rib | received | count`. A name that is not one of the command's
+`{"pipe": [{"name": "limit", "args": ["protocol", "bgp"]}, {"name": "received"}, {"name": "count"}]}` on
+`ze_show_rib` answers what `ze_execute` answers for
+`show rib bgp | received | count`. A name that is not one of the command's
 pipe operations is refused with the valid list.
 <!-- source: internal/component/mcp/tools.go -- generatedCommand -->
 
@@ -553,8 +561,12 @@ naming the missing argument. See [MCP Elicitation](../elicitation/index.md).
 
 No parameters. Returns the full machine-readable reference for this daemon
 (CLI commands, daemon API endpoints with dispatch keys, plugins, address
-families, config services) as JSON. This is the same data as `ze help ai --json`,
-assembled from `internal/component/aihelp` so the CLI and MCP never diverge.
+families, config services) as JSON. It is the reference `ze help ai` answers
+(`ze help ai '|' json` prints it under the `command-reference` key), assembled
+by one function in `internal/component/aihelp` so the CLI and MCP never diverge.
+Every top-level key is present on every binary: a list the binary has nothing
+for, such as `families` on a build whose plugins handle no address family, is
+`[]`, never a missing key.
 An MCP client sees this tool in `tools/list` on connect, so it can discover the <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 instance's capabilities without out-of-band documentation.
 
@@ -563,21 +575,26 @@ instance's capabilities without out-of-band documentation.
 
 ## AI Help Reference
 
-`ze help ai` generates a machine-readable reference from the running binary.
-All data comes from the plugin registry, YANG schemas, and RPC registrations,
-so it is never out of date.
+`ze help ai` answers a machine-readable reference built from the running
+binary. All data comes from the plugin registry, YANG schemas, and RPC
+registrations, so it is never out of date. The answer is data: `| json`
+prints it, and the Markdown page the plain command prints is its text
+drawing, drawn from the answer alone, so the daemon form
+(`show command reference`) prints the same page. A section word narrows the
+reference to the fields its part of the page draws.
 
 | Command | Content |
 |---------|---------|
 | `ze help ai` | Summary with counts and quick start |
-| `ze help ai --json` | Machine-readable JSON with commands, RPCs, notifications, plugins, families, services. An RPC carries its one-line summary under `short-help` and its long explanation under `description`, and omits `description` when the module declares no `description`. Its `input` and `output` leaves, and a notification's `leaves`, carry the same two keys from the leaf's own `ze:help` and `description` |
+| `ze help ai '\|' json` | The whole reference as JSON, under `command-reference`: commands, RPCs, notifications, dispatch keys, plugins, families, builtin families, services. An RPC carries its one-line summary under `short-help` and its long explanation under `description`, and omits `description` when the module declares no `description`. Its `input` and `output` leaves, and a notification's `leaves`, carry the same two keys from the leaf's own `ze:help` and `description`. `modeled`, `builtin` and `read-only` mark an RPC a YANG module declares, one a builtin handler serves, and one whose dispatch key a read-only operator runs. A plugin carries its `rfcs`, and a service its leaves with type, default and summary, and its `env-vars` |
 | `ze help ai cli` | CLI subcommands (ze bgp, ze config, ...) |
 | `ze help ai api` | Daemon API commands with parameters (YANG RPCs) |
 | `ze help ai mcp` | MCP tools with parameters and examples |
 | `ze help ai dispatch` | Dispatch keys for daemon commands |
 | `ze help ai all` | Everything |
 
-The legacy flag form (`ze help --ai --api`) is still accepted as a hidden alias.
+A section's `| json` carries its section names under `sections` and only the
+keys of the fields that section draws; the whole reference carries every key. A flag is refused by name, with the command's help as the fix.
 
 ## Agent Tooling
 
@@ -586,9 +603,9 @@ Offline commands for agent-driven config validation and repair:
 | Command | Purpose |
 |---------|---------|
 | `ze cli -c "show config validation <file> \| json"` | Structured diagnostics with stable codes |
-| `ze show diagnostic [--json] <code>` | Explain a diagnostic code |
+| `ze show diagnostic <code> [\| json]` | Explain a diagnostic code |
 | `ze config fix --plan <file>` | Plan-only repair candidates |
-| `ze show skills [--json]` | List bundled agent skills |
+| `ze show skills`, `ze cli -c "show skills \| json"` | List bundled agent skills |
 | `ze cli -c "show skill [full] \| limit name <name>"` | Load version-matched skill content |
 | `ze show agent context` | The Ze version, whether the daemon answers, and the guide to read |
 | `ze create agent skill`, `ze show agent skill`, `ze delete agent skill [agent <name\|all>]` | Install, report and remove the `ze` stub skill in the caller's agent harnesses |

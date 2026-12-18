@@ -173,7 +173,7 @@ To exercise the full control-plane route path without kernel FIB programming, se
 </code></pre>
 <p>The overlay runs <code>bgp-rib</code>, <code>rib</code> (pulled in by <code>fib { dummy { } }</code>), a covering static route for the sender's next hop, and <code>fib-dummy</code>.
 Neither peer sets <code>rs-client true</code>, so <code>bgp-rib</code> owns best-path selection and dissemination.
-Around each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the perf runner reads <code>show fib dummy counters | json</code> before and after the pass.
+Around each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the perf runner reads <code>show fib dummy | counters | json</code> before and after the pass.
 It fails the pass as incomplete unless <code>routes-held</code> returns to its pre-pass value and both <code>installs</code> and <code>removals</code> rise by <code>routes * (1 + repeat)</code>.</p>
 <p>Each result JSON records its configuration directory in <code>config-dir</code>.
 Both <code>./le perf record history</code> and <code>./le perf record evidence</code> refuse any overlay result.
@@ -619,7 +619,7 @@ for details on environment variables (<code>DUT_ROUTES</code>, <code>DUT_REPEAT<
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

@@ -1,29 +1,33 @@
 # `request bgp adj-rib-in batch-validate`
 
-Apply up to 256 validation decisions in one call\.
+Apply a batch of validation decisions\.
 
 ## Ze command
 
 - Registry path: `request bgp adj-rib-in batch-validate`
-- Usage: `request bgp adj-rib-in batch-validate`
+- Usage: `request bgp adj-rib-in batch-validate [decision <decision>]`
 - Mode: Daemon
-- Wire method: `not listed`
+- Wire method: `ze-bgp:adj-rib-in-batch-validate`
 - Backends: any backend
-- Task support: optional: the MCP call is synchronous, which is the default
+- Task support: forbidden: the MCP server never answers with a task handle
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
+Applies several validation decisions at once\, at most 256 in one call\; a larger batch is refused\. Each decision is nine words\: the action\, the peer\, the family\, the prefix\, the path ID\, the state\, the message ID\, the peer owner and the connection ID\.
+
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `decision` | string | no | any value of this type | Validation decisions | The decisions\, nine words each\. The command refuses a word count that is not a multiple of nine\. |
 
 ## Mapping intents
 

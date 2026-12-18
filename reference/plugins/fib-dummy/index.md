@@ -9,7 +9,7 @@ FIB dummy: holds selected system RIB routes in memory and programs no forwarding
 | Registry area | FIB |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/fib/dummy` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ FIB dummy: holds selected system RIB routes in memory and programs no forwarding
 
 Package: `internal/plugins/fib/dummy`
 
-YANG files: `internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang`
+YANG files: `internal/plugins/fib/dummy/yang/ze-fib-dummy-cmd.yang`, `internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang`
 Metadata source: `Registration`

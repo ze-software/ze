@@ -5,17 +5,17 @@ Watch kernel networking changes in real time\.
 ## Ze command
 
 - Registry path: `monitor system netlink`
-- Usage: `monitor system netlink`
+- Usage: `monitor system netlink [route|link|address|all]`
 - Mode: Read\-only
 - Wire method: `ze-iface:monitor-system-netlink`
 - Backends: any backend
 - Task support: required: the MCP server always answers with a task handle
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: prefix\, gateway\, address
+- Column order: timestamp\, type\, action\, interface\, prefix\, gateway\, address\, state\, mtu\, mac\, table\, protocol\, scope\, priority\, interface\-index\, loopback
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none

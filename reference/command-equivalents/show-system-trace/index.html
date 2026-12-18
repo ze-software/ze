@@ -54,24 +54,22 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show system trace</code></dd></div>
-<div><dt>Usage</dt><dd><code>show system trace [id &lt;id&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show system trace</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-cmd:show-system-trace</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit id &lt;value&gt;</code>: Fetch one flight-recorder trace snapshot by ID</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Column order</dt><dd>enabled, min-age, max-bytes, snapshot-count, max-snapshots, auto-capture-errors, snapshots</dd></div>
 </dl>
-<h3>Description</h3><p>Inspect the always-on Go execution flight recorder and its in-memory<br>snapshot ring. Without an id, returns recorder status and snapshot metadata<br>without raw trace bytes. With &#39;id &lt;id&gt;&#39;, returns one snapshot with base64<br>Go execution trace bytes for &#39;go tool trace&#39;.</p>
+<h3>Description</h3><p>Inspect the always-on Go execution flight recorder and its in-memory<br>snapshot ring. Bare output returns recorder status and snapshot metadata<br>without raw trace bytes. Pipe through &#39;| limit id &lt;id&gt;&#39; to fetch one snapshot<br>with base64 Go execution trace bytes for &#39;go tool trace&#39;.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>id</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Snapshot identifier to fetch.</td><td>Snapshot identifier returned by &#39;show system trace&#39; or
-&#39;request system trace snapshot&#39;. When present, returns that snapshot&#39;s
-metadata and base64-encoded Go trace payload.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -136,7 +134,7 @@ metadata and base64-encoded Go trace payload.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

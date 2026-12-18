@@ -402,6 +402,11 @@ introspection or immediate per-token revocation at the authorization server.
 Rejected bearer credentials do not become audit actor names.</li>
 <li>JWKS refresh is rate-limited to 30 s minimum interval; an unknown-kid
 spray cannot trigger a JWKS-fetch flood against the AS.</li>
+<li>Add <code>allow-from</code> and <code>deny-from</code> under <code>environment mcp</code> to restrict which
+client addresses may connect to a remote MCP listener at <code>Accept</code> before
+HTTP (<code>ze_mcp_source_refused_total</code>); source lists supplement authentication
+and TLS and never replace them. See
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</li>
 </ul>
 </div>
 </div>
@@ -452,7 +457,7 @@ spray cannot trigger a JWKS-fetch flood against the AS.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

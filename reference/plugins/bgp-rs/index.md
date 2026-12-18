@@ -9,7 +9,7 @@ Route Server
 | Registry area | BGP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/rs` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ Route Server
 
 Package: `internal/component/bgp/plugins/rs`
 
-YANG files: `internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang`
+YANG files: `internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang`, `internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang`
 Metadata source: `Registration`

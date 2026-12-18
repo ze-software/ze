@@ -54,18 +54,19 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show mtu</code></dd></div>
-<div><dt>Usage</dt><dd><code>show mtu [host &lt;host&gt;] [search &lt;exhaustive&gt;] [view &lt;detail&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show mtu [host &lt;host&gt;] [search &lt;exhaustive&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-mtu:show-mtu</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>recursive</code>: Report every probe size tried and every reply received per target</dd></div>
 <div><dt>Answer shape</dt><dd>doc</dd></div>
 </dl>
-<h3>Description</h3><p>Measures the path MTU to every IPsec, GRE, VXLAN, WireGuard, and IP-in-IP<br>tunnel endpoint and to the reference address. It derives each tunnel ceiling<br>from live encapsulation state. It reports each tunnel interface as oversized,<br>tight, under-utilized, or correct, with the commands that fix it. The run<br>changes nothing on the router. With host &lt;address&gt;, Ze measures one address<br>instead of the tunnels.</p>
+<h3>Description</h3><p>Measures the path MTU to every IPsec, GRE, VXLAN, WireGuard, and IP-in-IP<br>tunnel endpoint and to the reference address. It derives each tunnel ceiling<br>from live encapsulation state. It reports each tunnel interface as oversized,<br>tight, under-utilized, or correct, with the commands that fix it. The run<br>changes nothing on the router. With host &lt;address&gt;, Ze measures one address<br>instead of the tunnels. Use &#39;| recursive&#39; to include every probe sent and<br>every reply received per target.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>host</code></td><td>union</td><td>no</td><td>any value of this type</td><td>Measure one address instead of the tunnel endpoints.</td><td>The value follows the host keyword and names one IPv4 or IPv6 address. Ze
@@ -75,9 +76,6 @@ reference address. Ze refuses a hostname because probes go to the typed address.
 probing every size on the wire: the path MTU the kernel remembered and the
 value a router reported are both discarded, so a stale or poisoned cache value
 cannot reach the answer.</td></tr>
-<tr><td><code>view</code></td><td>enum</td><td>no</td><td><code>detail</code></td><td>detail: report every probe sent and every reply received.</td><td>The bare word detail adds, per target, the size of every probe sent and
-the answer each one received, so an operator can follow how the value was
-found.</td></tr>
 </tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
@@ -143,7 +141,7 @@ found.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

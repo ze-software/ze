@@ -1,25 +1,27 @@
 # `show l2tp shaper`
 
-Show each shaped subscriber session with its download and upload rate\.
+Show each shaped subscriber session and its rates\.
 
 ## Ze command
 
 - Registry path: `show l2tp shaper`
 - Usage: `show l2tp shaper`
 - Mode: Read\-only
-- Wire method: `not listed`
+- Wire method: `ze-l2tp:shaper-show`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: subscriber\-id\, access\-type\, interface\, download\-rate\-bps\, upload\-rate\-bps\, tunnel\-id\, session\-id\, applied\-at
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
+
+Lists each shaped subscriber session with its download and upload rate\. The command takes no argument\: a word typed after it is refused\.
 
 ## Arguments
 

@@ -73,7 +73,7 @@ Being blunt about Ze's unfinished CLI and known bugs is only half the picture. W
 - **`openconfig/goyang`:** YANG RFC 7950 tests found five bugs, with fixes proposed in [`openconfig/goyang#317`](https://github.com/openconfig/goyang/pull/317) and [`openconfig/goyang#318`](https://github.com/openconfig/goyang/pull/318).
 - **VPP and `go.fd.io/govpp`:** Alongside our own VPP features (PPPoE, IPsec and policer extensions), testing led to patches in both VPP ([`third_party/vpp-patches/`](https://github.com/ze-software/ze/tree/main/third_party/vpp-patches)) and `govpp` socket handling.
 - **Charm (`charm.land/ssh`), `insomniacslk/dhcp`, `runc` and `gokrazy`:** We carry fixes for SSH shutdown error handling in Charm, `runc` and `gokrazy`, and keep a regression guard for a short-packet panic we hit in `insomniacslk/dhcp` before upstream fixed it.
-- **Interop peers and Linux kernel:** L2TP interop tests caught a concurrent map crash in `katalix/go-l2tp` ([`katalix/go-l2tp#11`](https://github.com/katalix/go-l2tp/pull/11)) and a reload issue in GoBGP, and our appliance kernel carries 22 patches under [`gokrazy/kernel/patches/`](https://github.com/ze-software/ze/tree/main/gokrazy/kernel/patches) for SRv6, MPLS, XFRM and PPP gaps found by our tests.
+- **Interop peers and Linux kernel:** L2TP interop tests caught a concurrent map crash in `katalix/go-l2tp` ([`katalix/go-l2tp#11`](https://github.com/katalix/go-l2tp/pull/11)) and a reload issue in GoBGP, and our appliance kernel carries 22 patches under [`deploy/kernel/runtime/patches/`](https://github.com/ze-software/ze/tree/main/deploy/kernel/runtime/patches) for SRv6, MPLS, XFRM and PPP gaps found by our tests.
 
 Every Go library change is kept as a version-stamped diff under [`internal/le/vendorpatch/patches/`](https://github.com/ze-software/ze/tree/main/internal/le/vendorpatch/patches) rather than a hidden fork. Once upstream ships a fix, we delete our patch.
 
@@ -113,47 +113,47 @@ set firewall table v4-input chain input type filter
 set firewall table v4-input chain input hook input
 set firewall table v4-input chain input priority 0
 set firewall table v4-input chain input policy drop
-set firewall table v4-input chain input term rule-1 from source-address 198.51.100.0/24
+set firewall table v4-input chain input term rule-1 when source-address 198.51.100.0/24
 set firewall table v4-input chain input term rule-1 then accept
-set firewall table v4-input chain input term rule-2 from destination-port 67-68
-set firewall table v4-input chain input term rule-2 from protocol udp
+set firewall table v4-input chain input term rule-2 when destination-port 67-68
+set firewall table v4-input chain input term rule-2 when protocol udp
 set firewall table v4-input chain input term rule-2 then accept
-set firewall table v4-input chain input term rule-3 from source-address 192.168.2.0/24
+set firewall table v4-input chain input term rule-3 when source-address 192.168.2.0/24
 set firewall table v4-input chain input term rule-3 then accept
-set firewall table v4-input chain input term rule-6 from source-address 203.0.113.0/24
+set firewall table v4-input chain input term rule-6 when source-address 203.0.113.0/24
 set firewall table v4-input chain input term rule-6 then accept
-set firewall table v4-input chain input term rule-7 from source-address 192.0.2.0/24
+set firewall table v4-input chain input term rule-7 when source-address 192.0.2.0/24
 set firewall table v4-input chain input term rule-7 then accept
-set firewall table v4-input chain input term rule-8 from protocol esp
+set firewall table v4-input chain input term rule-8 when protocol esp
 set firewall table v4-input chain input term rule-8 then accept
-set firewall table v4-input chain input term rule-9 from source-address 192.168.99.0/24
+set firewall table v4-input chain input term rule-9 when source-address 192.168.99.0/24
 set firewall table v4-input chain input term rule-9 then accept
-set firewall table v4-input chain input term rule-12 from destination-port 51820
-set firewall table v4-input chain input term rule-12 from protocol udp
+set firewall table v4-input chain input term rule-12 when destination-port 51820
+set firewall table v4-input chain input term rule-12 when protocol udp
 set firewall table v4-input chain input term rule-12 then accept
-set firewall table v4-input chain input term rule-13 from source-address 10.200.25.0/24
+set firewall table v4-input chain input term rule-13 when source-address 10.200.25.0/24
 set firewall table v4-input chain input term rule-13 then accept
-set firewall table v4-input chain input term rule-20 from protocol icmp
+set firewall table v4-input chain input term rule-20 when protocol icmp
 set firewall table v4-input chain input term rule-20 from icmp-type echo-request
 set firewall table v4-input chain input term rule-20 then accept
-set firewall table v4-input chain input term rule-25 from connection-state established,related
+set firewall table v4-input chain input term rule-25 when connection-state established,related
 set firewall table v4-input chain input term rule-25 then accept
 set firewall table v6-input family ip6
 set firewall table v6-input chain input type filter
 set firewall table v6-input chain input hook input
 set firewall table v6-input chain input priority 0
 set firewall table v6-input chain input policy drop
-set firewall table v6-input chain input term rule-10 from protocol icmpv6
+set firewall table v6-input chain input term rule-10 when protocol icmpv6
 set firewall table v6-input chain input term rule-10 then accept
-set firewall table v6-input chain input term rule-20 from source-address 2001:db8:400::1/128
-set firewall table v6-input chain input term rule-20 from destination-port 2222
-set firewall table v6-input chain input term rule-20 from protocol tcp
+set firewall table v6-input chain input term rule-20 when source-address 2001:db8:400::1/128
+set firewall table v6-input chain input term rule-20 when destination-port 2222
+set firewall table v6-input chain input term rule-20 when protocol tcp
 set firewall table v6-input chain input term rule-20 then accept
-set firewall table v6-input chain input term rule-30 from source-address 2001:db8:400::1/128
-set firewall table v6-input chain input term rule-30 from destination-port 19999
-set firewall table v6-input chain input term rule-30 from protocol tcp
+set firewall table v6-input chain input term rule-30 when source-address 2001:db8:400::1/128
+set firewall table v6-input chain input term rule-30 when destination-port 19999
+set firewall table v6-input chain input term rule-30 when protocol tcp
 set firewall table v6-input chain input term rule-30 then accept
-set firewall table v6-input chain input term rule-90 from connection-state established,related
+set firewall table v6-input chain input term rule-90 when connection-state established,related
 set firewall table v6-input chain input term rule-90 then accept
 set firewall table v6-input chain input term default-action then drop
 set firewall table v6-input chain input term default-action then counter
@@ -163,23 +163,23 @@ set firewall table wan-mss chain mss type filter
 set firewall table wan-mss chain mss hook forward
 set firewall table wan-mss chain mss priority -150
 set firewall table wan-mss chain mss policy accept
-set firewall table wan-mss chain mss term rule-5 from protocol tcp
-set firewall table wan-mss chain mss term rule-5 from input-interface br0
-set firewall table wan-mss chain mss term rule-5 from tcp-flags syn
+set firewall table wan-mss chain mss term rule-5 when protocol tcp
+set firewall table wan-mss chain mss term rule-5 when input-interface br0
+set firewall table wan-mss chain mss term rule-5 when tcp-flags syn
 set firewall table wan-mss chain mss term rule-5 then tcp-mss-set 1400
 set firewall table nat-source family ip
 set firewall table nat-source chain postrouting type nat
 set firewall table nat-source chain postrouting hook postrouting
 set firewall table nat-source chain postrouting priority 100
 set firewall table nat-source chain postrouting policy accept
-set firewall table nat-source chain postrouting term rule-5 from source-address 192.168.2.0/24
-set firewall table nat-source chain postrouting term rule-5 from output-interface pppoe0
+set firewall table nat-source chain postrouting term rule-5 when source-address 192.168.2.0/24
+set firewall table nat-source chain postrouting term rule-5 when output-interface pppoe0
 set firewall table nat-source chain postrouting term rule-5 then masquerade
-set firewall table nat-source chain postrouting term rule-10 from source-address 10.200.25.0/24
-set firewall table nat-source chain postrouting term rule-10 from output-interface pppoe0
+set firewall table nat-source chain postrouting term rule-10 when source-address 10.200.25.0/24
+set firewall table nat-source chain postrouting term rule-10 when output-interface pppoe0
 set firewall table nat-source chain postrouting term rule-10 then masquerade
-set firewall table nat-source chain postrouting term rule-15 from source-address 10.200.25.0/24
-set firewall table nat-source chain postrouting term rule-15 from output-interface br0
+set firewall table nat-source chain postrouting term rule-15 when source-address 10.200.25.0/24
+set firewall table nat-source chain postrouting term rule-15 when output-interface br0
 set firewall table nat-source chain postrouting term rule-15 then masquerade
 set environment log level info
 set environment ntp enabled enable
@@ -254,7 +254,7 @@ set vpn ipsec site-to-site peer management-bridge authentication certificate CPE
 set vpn ipsec site-to-site peer management-bridge vti bind vti0
 set pki ca mgmt-ca certificate <ca-certificate-der-base64>
 set pki certificate CPE-0001 certificate <device-certificate-der-base64>
-set pki certificate CPE-0001 private key <device-private-key>
+set pki certificate CPE-0001 private-key <device-private-key>
 set service dhcp-server enabled enable
 set service dhcp-server listen-interface br0
 set service dhcp-server shared-network LAN subnet 192.168.2.0/24 range 0 start 192.168.2.10

@@ -5,29 +5,27 @@ Show how many file descriptors the daemon has open\.
 ## Ze command
 
 - Registry path: `show system file-descriptors`
-- Usage: `show system file-descriptors [mode <summary|detail>]`
+- Usage: `show system file-descriptors`
 - Mode: Read\-only
 - Wire method: `ze-cmd:show-system-file-descriptors`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: total\, by\-type\, soft\-limit\, hard\-limit\, fds
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `recursive`: Include one row per open file descriptor beside the totals; `summary`: Show file descriptor totals by type and soft\/hard limits
 - Pipe aliases: none
 
-Summary mode\: totals by type \(socket\, pipe\, file\)\. Detail mode\: every fd with its path and type\. Linux only \(reads \/proc\/self\/fd\)\. Check this when you suspect fd exhaustion\.
+Returns totals by type \(socket\, pipe\, file\) and soft\/hard limits by default \(same as \'\| summary\'\)\. Pipe through \'\| recursive\' to append one row per open descriptor with its number\, target\, and type\. Linux only \(reads \/proc\/self\/fd\)\. Check this when you suspect fd exhaustion\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `mode` | enum | no | `summary`, `detail` | Display mode\. | The word is optional and the default is summary\. Detail keeps the totals and appends the descriptor rows\, so the output grows with the number of open files\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

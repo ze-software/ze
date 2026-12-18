@@ -9,7 +9,7 @@ System RIB: resolves authoritative routes and publishes forwarding changes
 | Registry area | RIB |
 | Kind | Runtime plugin |
 | Source path | `internal/component/sysrib` |
-| YANG modules | 2 |
+| YANG modules | 3 |
 
 ## Configuration
 
@@ -36,5 +36,5 @@ Order only when both plugins are selected; never auto-loads a plugin.
 
 Package: `internal/component/sysrib`
 
-YANG files: `internal/component/sysrib/yang/ze-rib-conf.yang`, `internal/component/sysrib/yang/ze-sysrib-api.yang`
+YANG files: `internal/component/sysrib/yang/ze-rib-conf.yang`, `internal/component/sysrib/yang/ze-sysrib-api.yang`, `internal/component/sysrib/yang/ze-sysrib-cmd.yang`
 Metadata source: `Registration`

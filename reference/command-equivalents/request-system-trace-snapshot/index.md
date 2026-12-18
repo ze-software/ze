@@ -14,14 +14,14 @@ Capture an execution trace snapshot from the flight recorder now\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
-Captures an execution trace snapshot from the daemon\'s rolling Go flight recorder into the in\-memory snapshot ring and returns its identifier and metadata\. Fetch the trace bytes with \'show system trace id \<id\>\'\.
+Captures an execution trace snapshot from the daemon\'s rolling Go flight recorder into the in\-memory snapshot ring and returns its identifier and metadata\. Fetch the trace bytes with \'show system trace \| limit id \<id\>\'\.
 
 ## Arguments
 

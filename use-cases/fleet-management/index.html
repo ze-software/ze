@@ -142,7 +142,7 @@ ze request fleet enable
 <p>When <code>edge-01</code> reconnects with a different active hash, the hub holds automatic pushes and records the divergence for explicit resolution:</p>
 <pre><code class="language-bash"># On the hub: inspect the masked diff and device/hub versions
 ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze show fleet divergence | limit name edge-01
 
 # Either adopt the device's emergency edit into the hub's authoritative copy:
 ze update fleet divergence name edge-01 adopt version &lt;device-version&gt;
@@ -152,9 +152,9 @@ ze request fleet divergence name edge-01 revert version &lt;device-version&gt; h
 </code></pre>
 <p>Both <code>adopt</code> and <code>revert</code> are hash-pinned against concurrent edits and recorded in <code>show audit</code>.</p>
 <h2 id="verification-commands">Verification commands</h2>
-<pre><code class="language-text">ze show fleet status
+<pre><code class="language-text">ze show fleet | status
 ze show fleet divergence list
-ze show fleet divergence name edge-01
+ze show fleet divergence | limit name edge-01
 ze config history client-edge-01.conf
 ze doctor
 </code></pre>
@@ -213,7 +213,7 @@ ze doctor
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

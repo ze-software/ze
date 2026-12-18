@@ -14,14 +14,14 @@ Print the licence texts of the third\-party works this binary carries\.
 - Answer shape: blob
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `name <value>`: Print the licence of the one work with this exact name\.
+- Command pipes: `limit name <value>`: Print the licence of the one work with this exact name \(quote names with spaces\)\.
 - Pipe aliases: none
 
-Prints one document\: for each distinct licence text\, the works it covers with their copyright lines and source location\, then the text as the works ship it\. The name pipe operation narrows it to one work\.
+Prints one document\: for each distinct licence text\, the works it covers with their copyright lines and source location\, then the text as the works ship it\. The limit name pipe operation narrows it to one work \(quote names containing spaces\)\.
 
 ## Arguments
 

@@ -59,7 +59,7 @@
                             <h2>Routing and first-hop redundancy</h2>
                             <p>VRRP is now available for IPv4 and IPv6. VRRPv3 follows RFC 9568 by default, with VRRPv2 available for IPv4 groups. Each group owns a virtual MAC through a macvlan device, installs and removes virtual addresses with state changes, sends gratuitous ARP or unsolicited Neighbor Advertisements on takeover, and exposes state through the CLI, web UI, metrics, and events. IPv6 Duplicate Address Detection is disabled on the VRRP macvlan so failover is immediate. VRRP also has its own <code>ze_vrrp</code> compile-time feature gate.</p>
 <p>BGP multipath selection now reaches the forwarding plane. Equal candidates are carried from the BGP RIB into the shared Loc-RIB, then installed as an ECMP group by the active FIB backend. A change to the sibling set updates the installed group even when the winning peer stays the same.</p>
-<p>Runtime route injection now preserves IPv6 next hops. Native IPv6 routes and IPv4 routes using an RFC 5549 or RFC 8950 extended next hop are stored with MP_REACH_NLRI and forwarded with the negotiated capability. The RIB also gained <code>show bgp rib rpf</code>, a longest-prefix reverse-path lookup for IPv4 and IPv6 families.</p>
+<p>Runtime route injection now preserves IPv6 next hops. Native IPv6 routes and IPv4 routes using an RFC 5549 or RFC 8950 extended next hop are stored with MP_REACH_NLRI and forwarded with the negotiated capability. The RIB also gained <code>show rib rpf</code>, a longest-prefix reverse-path lookup for IPv4 and IPv6 families.</p>
 <p>Long-Lived Graceful Restart stale routes now pass through their destination-specific egress decision during RIB readvertisement. LLGR peers receive the stale route, non-LLGR eBGP peers receive a withdrawal, and non-LLGR iBGP peers receive a de-preferred route with <code>NO_EXPORT</code> and <code>LOCAL_PREF=0</code>.</p>
                         </div>
                     </div>
@@ -137,7 +137,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

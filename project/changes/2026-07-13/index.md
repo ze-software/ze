@@ -8,7 +8,7 @@ VRRP is now available for IPv4 and IPv6. VRRPv3 follows RFC 9568 by default, wit
 
 BGP multipath selection now reaches the forwarding plane. Equal candidates are carried from the BGP RIB into the shared Loc-RIB, then installed as an ECMP group by the active FIB backend. A change to the sibling set updates the installed group even when the winning peer stays the same.
 
-Runtime route injection now preserves IPv6 next hops. Native IPv6 routes and IPv4 routes using an RFC 5549 or RFC 8950 extended next hop are stored with MP_REACH_NLRI and forwarded with the negotiated capability. The RIB also gained `show bgp rib rpf`, a longest-prefix reverse-path lookup for IPv4 and IPv6 families.
+Runtime route injection now preserves IPv6 next hops. Native IPv6 routes and IPv4 routes using an RFC 5549 or RFC 8950 extended next hop are stored with MP_REACH_NLRI and forwarded with the negotiated capability. The RIB also gained `show rib rpf`, a longest-prefix reverse-path lookup for IPv4 and IPv6 families.
 
 Long-Lived Graceful Restart stale routes now pass through their destination-specific egress decision during RIB readvertisement. LLGR peers receive the stale route, non-LLGR eBGP peers receive a withdrawal, and non-LLGR iBGP peers receive a de-preferred route with `NO_EXPORT` and `LOCAL_PREF=0`.
 

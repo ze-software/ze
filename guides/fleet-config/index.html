@@ -195,6 +195,11 @@ new secret.</li>
 <code>pki</code>) presents the new certificate from the next handshake without closing
 sessions already open; an undefined certificate name refuses the reload and
 keeps the running configuration.</li>
+<li>Changing <code>bus hub allow-from</code> or <code>deny-from</code> (or a referenced
+<code>policy address-group</code>) swaps the source-access policy atomically on the
+running hub listeners without rebinding or closing open sessions
+(<code>ze_plugin_hub_source_refused_total</code>); Ze's own forked plugins on loopback
+remain always admitted. See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</li>
 </ul>
 <p>Start the hub with <code>ze start</code>. A managed listener with no configured
 <code>certificate</code> uses this daemon's local CA. Export that CA's public certificate
@@ -377,10 +382,12 @@ with <code>ze data import</code>.</p>
 own configuration does not declare, as it refuses to import one. Add the
 <code>client</code> entry to the hub first. The client does not have to be connected: a
 client that is away gets the change the next time it connects.</p>
-<p>The history and the archive of a client's configuration use the same name:</p>
+<p>The history of a client's configuration uses the same name:</p>
 <pre><code class="language-bash">ze config history client-edge-01.conf
-ze config archive backup client-edge-01.conf
 </code></pre>
+<p><code>ze config archive &lt;name&gt;</code> is not per client: it asks the running hub to
+archive its own configuration to the named destination, and it refuses a
+configuration name after the destination.</p>
 <h2 id="when-the-hub-is-down">When the Hub Is Down</h2>
 <p>A client does not need its hub to run.</p>
 <table>
@@ -474,7 +481,7 @@ configuration, and applies it if it is a different one.</li>
 <a href="#when-a-client-holds">When a Client Holds</a>.</li>
 </ul>
 <h3 id="see-where-a-client-stands">See Where a Client Stands</h3>
-<pre><code class="language-bash">ze show fleet status
+<pre><code class="language-bash">ze show fleet | status
 </code></pre>
 <p>The answer says whether the client is managed, which hub its configuration
 names, and the two hashes that decide a hold. Three fields describe the hub
@@ -564,7 +571,7 @@ on the hub (see "Change a Client's Configuration").</p>
 <p>To change it on the client, take the client out of the fleet first:</p>
 <pre><code class="language-bash">ze request fleet disable
 </code></pre>
-<p>The client then accepts your change. <code>show fleet status</code> reports <code>frozen</code> as
+<p>The client then accepts your change. <code>show fleet | status</code> reports <code>frozen</code> as
 <code>false</code>. When the client rejoins with <code>request fleet enable</code>, it holds until
 its hub has the same configuration (see "When a Client Holds").</p>
 <p>The refusal covers the commands that record a new version of the
@@ -580,7 +587,7 @@ such as a write of the active version pointer back to an earlier version</li>
 compares its configuration with its hub's.</p>
 <p>A daemon that was started from a configuration file or from standard input,
 and not from its store, follows no hub. It refuses nothing: its input is its
-configuration. <code>show fleet status</code> reports <code>frozen</code> as <code>false</code> there, even
+configuration. <code>show fleet | status</code> reports <code>frozen</code> as <code>false</code> there, even
 when <code>managed</code> is <code>true</code>.</p>
 <h2 id="when-a-client-holds">When a Client Holds</h2>
 <p>A client remembers which configuration its hub last gave it. When the
@@ -602,14 +609,14 @@ a restart, as before.</p>
 <h3 id="see-that-a-client-holds">See That a Client Holds</h3>
 <p>On the client:</p>
 <pre><code class="language-bash">ze doctor
-ze show fleet status
+ze show fleet | status
 </code></pre>
 <p><code>ze doctor</code> reports <code>doctor-managed-diverged</code>, and its fix names the hub
 commands that end the hold, with the client's name and the hash of the
 configuration it runs: <code>show fleet divergence | limit name &lt;client&gt;</code>, then adopt or
 revert. For a configuration larger than 1 MiB, which the client does not send
 its hub, it names the two manual routes of "End the Hold" instead.
-<code>show fleet status</code> shows the hash of the configuration the client runs, the
+<code>show fleet | status</code> shows the hash of the configuration the client runs, the
 hash of the last one its hub gave it, and <code>diverged</code>. Both commands answer
 with the client running or stopped. A running client that refused its hub's
 configuration at its last fetch also shows <code>holding</code> in the <code>holding</code> field,
@@ -647,7 +654,7 @@ ze update fleet divergence name edge-01 adopt version &lt;device-version&gt;
 its copy the configuration it serves the client, and tells the client. The
 client finds that the hub now holds the configuration it runs, and it stops
 holding. It applies nothing: it already runs that configuration.
-<code>show fleet status</code> on the client no longer shows <code>diverged</code>, and the hub no
+<code>show fleet | status</code> on the client no longer shows <code>diverged</code>, and the hub no
 longer lists the client in <code>show fleet divergence list</code>.</p>
 <p>Adopt is refused, and writes nothing, when:</p>
 <ul>
@@ -664,7 +671,7 @@ you looked. The refusal names the hash the hub keeps. Read the show again</li>
 it is refused, fix <code>ze start</code>: only the running hub records the audit action
 <code>fleet-divergence-adopt</code>, so an adopt is taken only there. Adopt needs the
 edit permission, as every <code>update</code> command does, and the hub records it in
-its audit log (<code>show audit action fleet-divergence-adopt</code>).</p>
+its audit log (<code>show audit | limit action fleet-divergence-adopt</code>).</p>
 <p><strong>Keep it by hand.</strong> The hub keeps no copy, and there is nothing to adopt,
 when the configuration is larger than 1 MiB, when the hub or the client runs
 a version of Ze that does not send or keep the copy, or when the hub refused
@@ -676,7 +683,7 @@ the configuration it runs into a file named for the hub:</p>
 <pre><code class="language-bash">ze data import client-edge-01.conf
 </code></pre>
 <p>The hub tells the client, and the hold ends as it does for adopt. The file
-must be the client's configuration byte for byte. If <code>show fleet status</code> on the client still shows <code>diverged</code> after the
+must be the client's configuration byte for byte. If <code>show fleet | status</code> on the client still shows <code>diverged</code> after the
 import, the two copies differ.</p>
 <p>The client also tells the hub that it no longer holds, and the hub removes
 the <code>doctor-managed-client-rejected</code> row of that client from <code>show doctor</code>.</p>
@@ -689,7 +696,7 @@ ze request fleet divergence name edge-01 revert version &lt;device-version&gt; h
 </code></pre>
 <p>The hub stores your decision with its copy and tells the client. At its next
 fetch the client applies the configuration the hub serves it, in the same way
-as any change from its hub, and it stops holding: <code>show fleet status</code> on the
+as any change from its hub, and it stops holding: <code>show fleet | status</code> on the
 client no longer shows <code>diverged</code>, and the hub no longer lists the client. A
 client that is not connected takes the revert when it next connects, and the
 show answers <code>revert</code> <code>pending</code> until then.</p>
@@ -710,7 +717,7 @@ after you read the diff</li>
 <p>Revert is refused, and stores nothing, in the cases where adopt is refused,
 and when the hub holds no configuration for the client. It needs the hub to
 run: run it again after <code>ze start</code>. Revert needs the edit permission, and the
-hub records it in its audit log (<code>show audit action fleet-divergence-revert</code>).
+hub records it in its audit log (<code>show audit | limit action fleet-divergence-revert</code>).
 A client with a confirmed commit open refuses the revert as it refuses any
 change from its hub, and takes it at the fetch after the window closes.</p>
 <p><strong>Discard it by hand.</strong> A client whose copy the hub does not keep, or that
@@ -722,10 +729,10 @@ the hub sent:</p>
 <pre><code class="language-bash">ze request fleet disable
 ze config history edge-01.conf
 ze config rollback &lt;N&gt; edge-01.conf
-ze show fleet status
+ze show fleet | status
 ze request fleet enable
 </code></pre>
-<p><code>show fleet status</code> must no longer show <code>diverged</code> before the last command.
+<p><code>show fleet | status</code> must no longer show <code>diverged</code> before the last command.
 If it does, the restored version is not the one the hub sent, and the client
 holds again when it rejoins.</p>
 <p>The client then runs the configuration its hub last gave it, so it does not
@@ -756,27 +763,45 @@ All eleven hub commands work on every command surface (CLI, SSH,
 MCP, REST, gRPC, and the web command line), scoped locally to the devices the
 authenticated operator is authorized to read:</p>
 <pre><code>show fleet devices
-show fleet devices | label site=lon
+show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
 show fleet device inventory | limit name edge-01
 show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
-show fleet sample latest | rank cpu-used | first 10
-show fleet sample latest | label site=lon | reduce
-show fleet sample series | figure cpu-used | label site=lon | from 2026-11-24T00:00:00Z | until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample latest | limit rank cpu-used | first 10
+show fleet sample latest | limit label site=lon | reduce
+show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
 show fleet sample storage
 show fleet alarm
-show fleet alarm | hidden false
-show fleet alarm | hidden true
-show fleet alarm | severity critical | first 100
-show fleet alarm | kind device-offline | device edge-01
+show fleet alarm | limit hidden false
+show fleet alarm | limit hidden true
+show fleet alarm | limit severity critical | first 100
+show fleet alarm | limit kind device-offline | limit device edge-01
 show fleet alarm history | limit name edge-01
 show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
-show fleet audit | device edge-01 | type config.fetch
-show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-29T00:00:00Z
+show fleet audit | limit device edge-01 | limit type config.fetch
+show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
 </code></pre>
+<p>The pipe form above is the canonical spelling. Each of these commands also
+takes one word typed after it as the value of its default <code>| limit</code> key, and
+runs it as the pipe form: <code>show fleet device edge-01</code> runs as
+<code>show fleet device | limit name edge-01</code>, as do <code>show fleet device inventory</code>,
+<code>show fleet device health</code>, <code>show fleet alarm history</code> and
+<code>show fleet divergence</code> with a device name; <code>show fleet devices site=lon</code> runs
+as <code>show fleet devices | limit label site=lon</code>; and <code>show fleet alarm</code>,
+<code>show fleet audit</code>, <code>show fleet sample latest</code> and <code>show fleet sample series</code>
+take the word as <code>| limit device &lt;name&gt;</code>. A second word is refused, and the
+refusal gives the pipe form.</p>
+<p>Every <code>| limit</code> value is checked before the command runs. An alarm kind or
+severity the hub does not know, a figure that is not one of the sample
+figures, a label that is not <code>&lt;key&gt;=&lt;value&gt;</code>, an audit type that is not a
+dot-separated event type, or a time that is not RFC 3339 is refused with the
+form or the values the key accepts. A device name the hub does not hold is
+refused, never answered with an empty list, and the refusal lists up to 16 of
+the devices the hub holds that you may read. A device you may not read gets
+the same refusal, so it cannot be told from one the hub does not hold.</p>
 <h3 id="metric-history-settings">Metric History Settings</h3>
 <p>Configure device sampling and hub-side storage budgets under
 <code>bus { hub { history { ... } } }</code>:</p>
@@ -861,10 +886,12 @@ persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention unde
 narrow results, and every query is scoped to devices the caller is authorized to
 read:</p>
 <ul>
-<li><code>| device &lt;name&gt;</code> selects entries for one managed device.</li>
-<li><code>| type &lt;event-type&gt;</code> selects entries by dot-separated event type.</li>
-<li><code>| since &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or after the timestamp.</li>
-<li><code>| until &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or before the timestamp.</li>
+<li><code>| limit device &lt;name&gt;</code> selects entries for one managed device;
+<code>show fleet audit edge-01</code> is the short form of
+<code>show fleet audit | limit device edge-01</code>.</li>
+<li><code>| limit type &lt;event-type&gt;</code> selects entries by dot-separated event type.</li>
+<li><code>| limit since &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or after the timestamp.</li>
+<li><code>| limit until &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or before the timestamp.</li>
 </ul>
 <p>The hub records twelve built-in fleet audit event types:</p>
 <table>
@@ -967,8 +994,8 @@ both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
 <code>config-rejected</code>, and a local edit opens <code>config-diverged</code>), and clears
 automatically once the client and hub hash chains agree again. Use
-<code>show fleet alarm | hidden false</code> to view only visible alarms and
-<code>show fleet alarm | hidden true</code> to view only alarms hidden behind an open
+<code>show fleet alarm | limit hidden false</code> to view only visible alarms and
+<code>show fleet alarm | limit hidden true</code> to view only alarms hidden behind an open
 cause. When the device reconnects and <code>device-offline</code> clears, <code>component-down</code>
 and <code>component-degraded</code> lose <code>hidden-behind</code> and keep their original <code>since</code> if
 the component is still unhealthy; open <code>resource-high</code> occurrences close on
@@ -1166,7 +1193,7 @@ before they reconnect.</p>
 <tr>
 <td><code>doctor-managed-chain-drift</code> on the client or hub</td>
 <td>A managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (the client keeps running its last committed configuration, and the hub opens <code>config-resync-failed</code> for non-verify failures)</td>
-<td>Run <code>ze show fleet status</code> on the client and <code>ze show fleet alarm</code> / <code>ze show doctor</code> on the hub to see the chain hashes and failure cause, fix the reported issue, and let the client resync or reconnect</td>
+<td>Run <code>ze show fleet | status</code> on the client and <code>ze show fleet alarm</code> / <code>ze show doctor</code> on the hub to see the chain hashes and failure cause, fix the reported issue, and let the client resync or reconnect</td>
 </tr>
 <tr>
 <td><code>doctor-managed-chain-unreadable</code> on the client or hub</td>
@@ -1191,7 +1218,7 @@ before they reconnect.</p>
 <tr>
 <td><code>doctor-managed-audit-receipt-gap</code> on the client</td>
 <td>The device's offline fleet mode-change receipt outbox (<code>meta/managed/audit-receipts</code>) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or failed read or decode</td>
-<td>Run <code>ze show data check</code> and <code>ze show fleet status</code> on the device. Reconnect to the hub so the device drains pending receipts and reports any gap</td>
+<td>Run <code>ze show data check</code> and <code>ze show fleet | status</code> on the device. Reconnect to the hub so the device drains pending receipts and reports any gap</td>
 </tr>
 <tr>
 <td><code>doctor-managed-client-rejected</code> on the hub, the reason starts with <code>holding:</code></td>
@@ -1209,27 +1236,27 @@ before they reconnect.</p>
 <td>Add the <code>client</code> block to its configuration on the hub. Then run <code>ze init --managed --force</code> on the client, and start it</td>
 </tr>
 <tr>
-<td><code>show fleet status</code> shows <code>managed</code> false</td>
+<td><code>show fleet | status</code> shows <code>managed</code> false</td>
 <td>The client left the fleet with <code>request fleet disable</code>, and takes nothing from its hub</td>
 <td>Run <code>ze request fleet enable</code> on the client</td>
 </tr>
 <tr>
-<td><code>show fleet status</code> shows <code>managed</code> true and <code>client</code> <code>not-started</code></td>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>not-started</code></td>
 <td>The client was started outside the fleet, and <code>request fleet enable</code> ran after that</td>
 <td>Restart Ze on the client: the hub connection starts at <code>ze start</code></td>
 </tr>
 <tr>
-<td><code>show fleet status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code></td>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code></td>
 <td>The client's configuration names no hub</td>
 <td>See the <code>doctor-hub-client-missing</code> row</td>
 </tr>
 <tr>
-<td><code>show fleet status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code>, and the configuration names a hub</td>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code>, and the configuration names a hub</td>
 <td>The client left the fleet with <code>request fleet disable</code>, and <code>meta/instance/managed</code> was then written back to <code>true</code> with <code>ze data write</code> or <code>update data key</code>. A raw write starts no client</td>
 <td>Run <code>ze request fleet enable</code> on the client</td>
 </tr>
 <tr>
-<td><code>show fleet status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code>, and the client logged <code>config-hub-invalid</code> at start</td>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code>, and the client logged <code>config-hub-invalid</code> at start</td>
 <td>The client could not read the <code>client</code> block of its configuration, so it started no hub client</td>
 <td>Correct the <code>client</code> block in its configuration on the hub, and check it there with <code>ze config validate</code>. Then run <code>ze init --managed --force</code> on the client, and start it</td>
 </tr>
@@ -1454,7 +1481,7 @@ MIIB...
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

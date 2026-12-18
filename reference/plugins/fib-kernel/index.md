@@ -9,7 +9,7 @@ FIB kernel: programs OS routes from system RIB via netlink/route socket
 | Registry area | FIB |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/fib/kernel` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ FIB kernel: programs OS routes from system RIB via netlink/route socket
 
 Package: `internal/plugins/fib/kernel`
 
-YANG files: `internal/plugins/fib/kernel/yang/ze-fib-conf.yang`
+YANG files: `internal/plugins/fib/kernel/yang/ze-fib-conf.yang`, `internal/plugins/fib/kernel/yang/ze-fib-kernel-cmd.yang`
 Metadata source: `Registration`

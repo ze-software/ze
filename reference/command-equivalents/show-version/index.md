@@ -11,14 +11,14 @@ Show the running Ze version and build date\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `list`
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: version\, build
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `extensive`: Also show the build details\: commit\, Go toolchain\, platform and image
 - Pipe aliases: none
 
 You can verify which release is deployed on this box\.

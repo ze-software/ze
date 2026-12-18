@@ -17,9 +17,10 @@
 >   removed; local AS is now `session { asn { local ... } }` and peer groups are
 >   `group` blocks (see [configuration syntax changes](../../reference/deprecations/index.md)
 >   and [config syntax](https://github.com/ze-software/ze/blob/main/docs/architecture/config/syntax.md)).
-> - Shipped plugins can also run through `external` blocks. For the system RIB,
->   use `run "ze plugin rib"`. Its selected view and forwarding publication
->   use the authenticated process protocol described below.
+> - Shipped plugins can also run in their own process: `internal <name>;` with
+>   `process separate;`. For the system RIB, write `internal rib; process
+>   separate;`. Its selected view and forwarding publication use the
+>   authenticated process protocol described below.
 > - The source tree is organised under `internal/core`, `internal/component`, and
 >   `internal/plugins`; there is no `internal/bgp/...` layout as sketched below.
 >
@@ -547,7 +548,7 @@ Plugins subscribe to events during startup:
 
 ```
 # ze rib subscribes to BGP events
-request subscribe bgp.event.*
+request subscribe bgp event update
 ```
 
 ### Event Publishing

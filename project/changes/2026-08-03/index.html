@@ -60,7 +60,7 @@
                             <p>New:</p>
 <ul>
 <li>Prefix limits are per address family. <code>teardown</code>, <code>idle-timeout</code> and <code>updated</code> now sit per family, joined by a new <code>reconnect</code> leaf. <code>idle-timeout 0</code>, the default, holds the peer down rather than reconnecting, and that peer reads <code>idle-hold</code>. Set <code>prefix { reconnect backoff; }</code> for the previous behaviour.</li>
-<li><code>show bgp peer detail</code> reports ConnectRetryCounter, mandatory session attribute 2 in RFC 4271, which Ze did not have at all. It is also a gauge.</li>
+<li><code>show bgp peer</code> reports ConnectRetryCounter, mandatory session attribute 2 in RFC 4271, which Ze did not have at all. It is also a gauge.</li>
 <li><code>ze_bgp_announce_dropped_oversize_total</code> counts a route announcement dropped because it does not fit the output buffer. Its labels identify the forwarding path and processing stage. Previously, only a log line reported the drop.</li>
 <li>A peer can record every message it receives to a bounded file, and <code>ze-test replay</code> feeds that file back through the session with an injected clock. Off by default.</li>
 </ul>
@@ -203,7 +203,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

@@ -26,6 +26,13 @@ A filter word keeps the commands whose path holds it\, and the answer renders as
 
 No command-specific arguments listed.
 
+## Examples
+
+| Command | Summary |
+| --- | --- |
+| `help command` | List every command this binary carries with its summary\. |
+| `help command \| json` | Print the full command catalog as JSON\. |
+
 ## Mapping intents
 
 No vendor equivalent has been curated yet for this Ze command.

@@ -33,9 +33,9 @@ that every CLI interaction has an equivalent MCP call.
 ```
 ze help command              # full command catalog, filterable
 ze help command bgp          # filter to BGP-related commands
-ze help command --json       # machine-readable JSON (for tooling, wiki generation)
+ze help command '|' json     # machine-readable JSON (for tooling, wiki generation)
 ze help ai                   # AI-oriented summary with recipes and context
-ze help ai --json            # machine-readable JSON reference
+ze help ai '|' json          # machine-readable JSON reference
 ze help ai api               # daemon API endpoints (ze-bgp:*, ze-iface:*, ...)
 ```
 
@@ -63,7 +63,8 @@ command catalog` answers its catalog rows as data: it prints the table, and
 reference` answers its Markdown page as text, and the structured reference is
 the MCP `ze_reference` tool. A bare word means the
 same on every surface: `help command json` filters on the word `json`, and
-`help ai json` prints the summary.
+`help ai json` is refused, because `help ai` declares no argument that takes
+the word; `help ai` alone prints the summary.
 <!-- source: internal/plugins/help/register.go -- render, renderTo -->
 <!-- source: internal/plugins/help/help_command.go -- catalogAnswer, helpCommandAnswer, drawCatalog -->
 <!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, referenceAnswer -->
@@ -72,7 +73,7 @@ same on every surface: `help command json` filters on the word `json`, and
 
 ```
 ze cli -c "show config validation <file> | json"
-ze show diagnostic [--json] <diagnostic-code>
+ze show diagnostic <diagnostic-code> [| json]
 ze config fix --plan <file>
 ```
 
@@ -116,12 +117,14 @@ safety label such as `format-only`, `section-local`, `behavior-preserving` or
 A doctor diagnostic can also carry `fix`: the command or config statement the
 operator runs to clear the problem, held alone with no label of its own. It is
 not a repair ID and carries no safety label. The `ze doctor` text report draws
-it on a line of its own under the finding, opened by `fix:`, and JSON carries
-it under `fix` when the check names one. An entry of `show errors` and
-`show warnings` carries the same `fix` key when its producer named the
-command, and `show doctor`'s row for that event shows it as the fix line.
+it on a line of its own under the finding, opened by `fix:`, and
+`ze doctor | json` carries it under `fix` when the check names one. An entry
+of `show errors` and `show warnings` carries the same `fix` key when its
+producer named the command, and `show doctor`'s row for that event shows it
+as the fix line.
 <!-- source: internal/core/diagnostic/types.go -- Diagnostic -->
-<!-- source: internal/component/doctor/doctor.go -- outputText, outputJSON -->
+<!-- source: internal/component/doctor/doctor.go -- outputText -->
+<!-- source: internal/component/doctor/answer.go -- readinessPayload, renderDoctor -->
 <!-- source: internal/core/report/report.go -- Issue -->
 
 A transient code a component raises on the report bus (a plugin process that
@@ -135,7 +138,7 @@ reports the event under it.
 ```
 ze show skills
 ze cli -c "show skill | limit name ze-diagnostics"
-ze cli -c "show skill full | limit name ze"
+ze cli -c "show skill | limit name ze | recursive"
 ```
 
 The installed binary serves the workflow guides embedded when it was built.
@@ -145,10 +148,17 @@ Embedding fixes which text the binary serves. It does not check that every
 example describes the implemented behavior.
 <!-- source: internal/plugins/skills/main.go -- skillFS, showSkill -->
 
-Over the daemon (MCP, REST, gRPC, SSH, web) the expanded form is the model's
-flag leaf `full`, as in `show skill full | limit name ze`; the local `--full` means the same.
-<!-- source: internal/plugins/skills/yang/ze-skills-cmd.yang -- leaf full -->
-<!-- source: internal/plugins/skills/main.go -- showSkill -->
+Every route (the shell, MCP, REST, gRPC, SSH, web) asks for the expanded form
+with the `recursive` pipe operation, as in `show skill | limit name ze | recursive`.
+One word after the command is the skill's name (`show skill ze` runs as
+`show skill | limit name ze`). Every route answers JSON with `| json`, which
+prints `show skills` as a bare array of skill rows. Neither command declares a
+flag, so a flag is refused by name with the command's help as the fix, and a
+word neither command takes gets the dispatcher's refusal of a leftover word.
+<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillTokens -->
+<!-- source: internal/plugins/skills/register.go -- init -->
+<!-- source: internal/component/command/invocation_flags.go -- undeclaredFlagRefusal -->
+<!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
 
 ### Setting an agent up
 
@@ -292,7 +302,7 @@ the shared dispatcher:
 | Tool | Description |
 |------|-------------|
 | `ze_execute` | Dispatch a daemon command string, subject to the caller's permissions and the command's supported surface |
-| `ze_reference` | Reference assembled from this binary's registries and schemas; the same data as `ze help ai --json` |
+| `ze_reference` | Reference assembled from this binary's registries and schemas; the reference `ze help ai '\|' json` prints |
 | Generated tools | Command groups named from their registered paths, with an `action` enum where the group has named actions |
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, groupCommands, buildToolDef -->
 
@@ -324,10 +334,10 @@ surface through a self-describing interface that tools can discover at runtime.
 MCP tools use typed parameters where the registrations provide them and generic
 arguments otherwise. `system command list` reads the running daemon's builtin
 and plugin-declared command registries; `system command help name "<path>"`
-reads a command's help. The separate `show command list` lists builtins;
-`show command help <path>` can resolve both registries.
-<!-- source: internal/component/plugin/server/system.go -- commandRows, handleSystemCommandHelp -->
-<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandList, handleBgpCommandHelp -->
+reads a command's help, and `show command help <path>` can resolve both
+registries.
+<!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, commandRows, handleSystemCommandHelp -->
+<!-- source: internal/plugins/meta/cmd/help.go -- handleBgpCommandHelp -->
 
 The useful property is the shared surface: when a plugin or subsystem registers
 commands, YANG, RPCs, or events, the same metadata can feed CLI, web, generated

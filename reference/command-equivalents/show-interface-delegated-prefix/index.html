@@ -60,10 +60,12 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>address, prefix, delegated</dd></div>
+<div><dt>Column order</dt><dd>interface, unit, source, subnet-id, state, device, address, prefix, delegated</dd></div>
 </dl>
 <h3>Description</h3><p>One object per delegated-prefix entry of every enabled<br>unit, sorted by interface, unit and source: interface, unit, source (the<br>pppoe-client whose lease delegates the prefix), subnet-id, and state. state is<br>installed when the unit holds its address, which adds device, address (the<br>unit&#39;s address with its /64 length), prefix (the derived /64), delegated (the<br>whole delegated prefix), valid-lifetime and preferred-lifetime (whole seconds<br>remaining, 4294967295 meaning infinite). waiting means the source holds no<br>delegated prefix; too-small means the delegated prefix cannot hold the<br>subnet-id; not-installed means the address install failed. Each of those<br>three carries a reason, and the last two name the delegated prefix.</p>
 <h3>Arguments</h3>
@@ -132,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

@@ -226,9 +226,9 @@ in the build declares a config root at all.
 
 Inspect and validate a BGP group, then use Ze's dependency graph to prove which peers inherit the value before scheduling maintenance.
 
-[Download the asciicast recording](../../assets/demos/config-graph.cast?v=c0c287ab94) · [Plain-text transcript](../../assets/demos/config-graph.txt?v=7a64ac5a0c)
+[Download the asciicast recording](../../assets/demos/config-graph.cast?v=02a46f42ab) · [Plain-text transcript](../../assets/demos/config-graph.txt?v=7a64ac5a0c)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 1 minute 34 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 32 seconds.
 
 ```console
 An operator needs to change the transit group's remote ASN and identify every peer that inherits it before scheduling maintenance.

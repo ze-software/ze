@@ -75,6 +75,11 @@
 </ol></li>
 <li><a href="#mandatory-and-default">Mandatory and Default</a></li>
 <li><a href="#references">References</a></li>
+<li><a href="#using-policy-address-groups">Using Policy Address Groups</a>
+<ol>
+<li><a href="#resolved-projection-format">Resolved Projection Format</a></li>
+<li><a href="#group-only-reloads-rollback-and-static-limits">Group-Only Reloads, Rollback, and Static Limits</a></li>
+</ol></li>
 <li><a href="#extensions-that-name-a-registration">Extensions that name a registration</a></li>
 <li><a href="#best-practices">Best Practices</a></li>
 <li><a href="#example-complete-plugin-with-schema">Example: Complete Plugin with Schema</a>
@@ -501,6 +506,122 @@ leaf default-class {
 </code></pre>
 <p>A reference no YANG path can express, such as one into state a plugin holds,
 stays a string checked by a <code>ze:validate</code> function.</p>
+<h2 id="using-policy-address-groups">Using Policy Address Groups</h2>
+<p>An external plugin can accept operators' <code>policy address-group</code> definitions without
+writing Go code in the daemon or reading the <code>policy</code> section directly. Import
+<code>ze-policy-conf</code> and give your leaf, leaf-list, or list key the shared
+<code>policy:address-member</code> type (directly, through a derived typedef, or as a
+member of a <code>union</code>, including inside <code>augment</code> and <code>uses</code> blocks):</p>
+<pre><code class="language-yang">module acme-guard-conf {
+    namespace "urn:acme:guard";
+    prefix guard;
+    import ze-policy-conf { prefix policy; }
+
+    container acme-guard {
+        leaf-list allow {
+            type policy:address-member;
+        }
+    }
+}
+</code></pre>
+<p>Request only your own enclosing root in Stage 1 <code>WantsConfig</code>—for example,
+<code>"acme-guard"</code> for a top-level container, <code>"service/acme-monitor"</code> when
+augmenting a container under <code>service</code>, or <code>"service"</code> when augmenting a leaf
+directly onto <code>service</code> (<code>wants-config</code> paths can name a container or a YANG
+<code>list</code>, but cannot descend below a <code>list</code>). Do not add <code>"policy"</code> to <code>WantsConfig</code>. When Ze
+joins your module, it discovers every projected branch in the schema
+(<code>yang.NewProjectionPlan</code>) and attaches each path to the most specific
+requested root that covers it, recording an inferred read dependency on
+<code>policy</code> for your endpoint alone. That inferred read never grants ownership of
+<code>policy</code>, never adds doctor claims or auto-load edges, and never delivers raw
+<code>policy</code> data or diffs. If your module declares a projected leaf under a root
+that your Stage 1 <code>wants-config</code> omits, Ze refuses the declaration naming the
+module, the schema path, and the root to add. Offline commands such as
+<code>ze config validate</code> run your binary in query mode (<code>ZE_PLUGIN_MODE=declare</code>)
+and execute the same reference walk and host projection check
+(<code>Validator.ValidateProjections</code>) without starting your run loop.</p>
+<h3 id="resolved-projection-format">Resolved Projection Format</h3>
+<p>On Stage 2 <code>configure</code> and reload <code>config-verify</code>, each <code>ConfigSection</code> carries
+<code>root</code>, <code>data</code> (the original configuration tokens unchanged), and optional
+<code>resolved</code> (<code>json:"resolved,omitempty"</code>). On reload <code>config-apply</code>, each
+<code>ConfigDiffSection</code> carries <code>root</code>, <code>added</code>, <code>removed</code>, <code>changed</code>, and the same
+optional <code>resolved</code> field. For any root with a projection contract, <code>resolved</code>
+is a JSON string containing a deterministic JSON array of records ordered by
+schema path and then instance order; an empty array (<code>"[]"</code>) clears all previous
+answers for that root, and roots with no projection contract omit <code>resolved</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>JSON field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Record</td>
+<td><code>source</code></td>
+<td>Reference source name (<code>"policy-address-group"</code>)</td>
+</tr>
+<tr>
+<td>Record</td>
+<td><code>path</code></td>
+<td>Array of qualified path segments from root to leaf; a list key leaf includes both its entry segment and key leaf segment</td>
+</tr>
+<tr>
+<td>Record</td>
+<td><code>values</code></td>
+<td>Ordered array of projected values for the selected <code>policy:address-member</code> branch tokens</td>
+</tr>
+<tr>
+<td>Segment</td>
+<td><code>module</code>, <code>name</code>, <code>keys</code></td>
+<td>Owning YANG module name, node name, and (for list segments) canonical <code>keys</code> in schema key order, each <code>{module, name, value}</code></td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>position</code>, <code>token</code></td>
+<td>Zero-based index in the original leaf-list (preserving gaps for other union branches such as <code>any</code>) and the original stored token</td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>kind</code></td>
+<td>One of <code>"literal"</code>, <code>"literal-none"</code>, <code>"group"</code>, <code>"group-none"</code>, or <code>"empty-group"</code></td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>ipv4</code>, <code>ipv6</code></td>
+<td>Ordered canonical masked prefix arrays (<code>[]</code> when empty); when <code>inverted</code> is <code>true</code>, already complemented within each represented family</td>
+</tr>
+<tr>
+<td>Value</td>
+<td><code>inverted</code>, <code>has-ipv4</code>, <code>has-ipv6</code></td>
+<td>Whether the group carries <code>invert yes</code>, and which address families held members before inversion</td>
+</tr>
+</tbody>
+</table>
+<p>Treat <code>resolved</code> as a complete replacement for the root's projected values.
+Refuse the callback if a projected root arrives with a missing or malformed
+<code>resolved</code> payload; never fall back to interpreting <code>@name</code> tokens from <code>data</code>
+or granting access when resolution is absent. See
+<a href="../protocol/#stage-2-config-engine-to-plugin">Stage 2</a> for wire details.</p>
+<h3 id="group-only-reloads-rollback-and-static-limits">Group-Only Reloads, Rollback, and Static Limits</h3>
+<p>At commit, SIGHUP reload, and config restore, Ze compares running and candidate
+projections whenever either your requested root or <code>policy</code> changes. If an
+operator edits a referenced <code>policy address-group</code> without changing your own
+section, Ze still runs <code>config-verify</code> (with candidate <code>data</code> and <code>resolved</code>)
+and <code>config-apply</code> (a <code>ConfigDiffSection</code> carrying <code>root</code> and the full
+replacement <code>resolved</code>, with <code>added</code>, <code>removed</code>, and <code>changed</code> omitted). Changes
+to unrelated groups trigger no callback. If verification rejects, apply fails,
+or post-apply compensation restores the previous configuration, Ze re-evaluates
+the projection against the previous snapshot and delivers the previous <code>data</code>
+and previous <code>resolved</code> together so your plugin never observes a newer group
+mixed with older data.</p>
+<p>Host projection resolves through <code>policygroup.ResolveStatic</code>: only static <code>cidr</code>
+groups (including <code>none</code>, <code>invert yes</code>, and empty placeholders beside other
+members) are projected. A reference to a group backed by a live source (such as
+<code>dns</code> or <code>url</code>) is refused by the static reader with an operator error naming
+the group and its source.</p>
 <h2 id="extensions-that-name-a-registration">Extensions that name a registration</h2>
 <p>Four <code>ze:</code> extensions name something registered inside Ze rather than
 something your module defines. A name is held only when the component that
@@ -714,7 +835,7 @@ func main() {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

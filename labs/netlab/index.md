@@ -6,14 +6,14 @@ netlab starts three Ze nodes under containerlab from the supplied topology. A li
 
 `Daemon`
 
-The reference topology in `contrib/netlab/topology.yml` has three nodes. r1 and r2 share an internal link in AS 65001 and run iBGP, OSPF, IS-IS and BFD. r3, in AS 65002, is an eBGP peer of r1 on its own link, because netlab runs an IGP on internal links only. r1 also carries two static routes.
+The reference topology in `deploy/netlab/topology.yml` has three nodes. r1 and r2 share an internal link in AS 65001 and run iBGP, OSPF, IS-IS and BFD. r3, in AS 65002, is an eBGP peer of r1 on its own link, because netlab runs an IGP on internal links only. r1 also carries two static routes.
 
 To start the same topology by hand with netlab, check it, rebuild it and remove it, follow the [netlab guide](https://ze-software.net/guides/netlab/).
 
 - **What this lab tests:** Every declared BGP, OSPF, IS-IS and BFD adjacency, both static routes in the kernel FIB, and sourced loopback pings between every pair of nodes, when `./le test netlab run` exits 0 after teardown
 - **Environment:** Three Ze nodes under containerlab on a Docker host; netlab and containerlab run in a tool container
 - **Requires:** Docker access to a Ze Docker host, or QEMU for the disposable Ze Docker host
-- **Source:** [contrib/netlab/](https://github.com/ze-software/ze/tree/main/contrib/netlab)
+- **Source:** [deploy/netlab/](https://github.com/ze-software/ze/tree/main/deploy/netlab)
 
 ```
 # live check against a Ze Docker host
@@ -32,7 +32,7 @@ $ ./le test netlab check
 Docker access from a Ze source checkout. For the two live runs, Python, netlab and containerlab run in the tool container. The template check is different: it runs the netlab installed on the machine that invokes it, or the one named by `NETLAB=/path/to/netlab`, and a missing netlab is an error.
 
 - [internal/le/test/netlab/live.go live check](https://github.com/ze-software/ze/blob/main/internal/le/test/netlab/live.go)
-- [contrib/netlab/ daemon definition and templates](https://github.com/ze-software/ze/tree/main/contrib/netlab)
+- [deploy/netlab/ daemon definition and templates](https://github.com/ze-software/ze/tree/main/deploy/netlab)
 
 ## What has been tested.
 
@@ -41,7 +41,7 @@ The render check covers template rendering and parsing. The functional profile c
 | Statement | Evidence |
 | --- | --- |
 | netlab accepts the daemon definition and finds a template for each module | `netlab create` exits 0 on the reference topology, in `./le test netlab check` |
-| The render is valid ze configuration | `ze config validate` exits 0 on each file under `contrib/netlab/golden/` |
+| The render is valid ze configuration | `ze config validate` exits 0 on each file under `deploy/netlab/golden/` |
 | A daemon runs one of those renders and answers the show command with JSON | `test/plugin/netlab-lab-profile.ci` |
 | Every declared protocol reaches its healthy state, static routes reach the kernel FIB, and sourced loopback pings pass | `./le test netlab run` exits 0 after teardown |
 | Each declared feature passes netlab's own upstream integration suite | Not verified: no run here executes netlab's upstream integration suite. This is separate from the native reference-lab test |
@@ -58,7 +58,7 @@ To run the automated live checks from the source checkout against an existing Ze
 ./le test netlab run
 ```
 
-The automated run stages the node binary once for the Docker daemon's architecture, then packages it with the `lab` target in `docker/Dockerfile.runtime`. Its node build context contains only that binary and the runtime recipe; it does not compile Go inside Docker or send the source checkout. The manual source-building command in the [netlab guide](https://ze-software.net/guides/netlab/#step-1-build-the-image) remains available.
+The automated run stages the node binary once for the Docker daemon's architecture, then packages it with the `lab` target in `deploy/docker/Dockerfile.runtime`. Its node build context contains only that binary and the runtime recipe; it does not compile Go inside Docker or send the source checkout. The manual source-building command in the [netlab guide](https://ze-software.net/guides/netlab/#step-1-build-the-image) remains available.
 
 If Docker currently uses the distribution's kernel, use the disposable QEMU Docker host instead. This boots Ze's own system, forwards its Docker endpoint, and runs the same lab against it:
 
@@ -86,4 +86,4 @@ Before cleanup, a failed test run saves a private `diagnostics-*` directory insi
 ./le test netlab check
 ```
 
-It renders the templates with a real netlab, compares the result with `contrib/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error exit, never a skip. Use `./le test netlab update` to rewrite the golden files. `test/plugin/netlab-lab-profile.ci` is the other half and needs no netlab: it starts a daemon from a golden file and parses the show command output.
+It renders the templates with a real netlab, compares the result with `deploy/netlab/golden/`, and runs `ze config validate` on each golden file. A missing netlab is an error exit, never a skip. Use `./le test netlab update` to rewrite the golden files. `test/plugin/netlab-lab-profile.ci` is the other half and needs no netlab: it starts a daemon from a golden file and parses the show command output.

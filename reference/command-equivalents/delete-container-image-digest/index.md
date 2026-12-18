@@ -5,7 +5,7 @@ Delete the stored image a digest names\.
 ## Ze command
 
 - Registry path: `delete container image digest`
-- Usage: `delete container image digest <value>`
+- Usage: `delete container image digest <digest>`
 - Mode: Daemon
 - Wire method: `ze-container:delete-image`
 - Backends: any backend
@@ -14,7 +14,7 @@ Delete the stored image a digest names\.
 - Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
@@ -27,7 +27,7 @@ The one stored image the digest names is removed\. An image a configured contain
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `value` | string | yes | any value of this type | Digest of the image\. | A digest\, or a prefix of at least 12 hexadecimal digits that names one image\. The word after the digest keyword is the value\. |
+| `digest` | string | yes | any value of this type | Digest of the image\. | A digest\, or a prefix of at least 12 hexadecimal digits that names one image\, typed after the digest keyword\. The leaf repeats the command\'s last keyword\, so the usage line writes delete container image digest \<digest\>\. |
 
 ## Mapping intents
 

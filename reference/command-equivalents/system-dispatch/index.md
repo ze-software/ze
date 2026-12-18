@@ -5,7 +5,7 @@ Dispatch a text command through the command dispatcher\.
 ## Ze command
 
 - Registry path: `system dispatch`
-- Usage: `system dispatch`
+- Usage: `system dispatch [command <command>]`
 - Mode: Read\-only
 - Wire method: `ze-plugin:system-dispatch`
 - Backends: any backend
@@ -14,18 +14,20 @@ Dispatch a text command through the command dispatcher\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
-Ze joins the words after the keyword into one command string and runs it through the text dispatcher the CLI uses\. A plugin command is reachable this way\. With no dispatcher\, the command fails with \'dispatcher not available\'\.
+Ze runs the command line typed after the keyword through the text dispatcher the CLI uses\. A plugin command is reachable this way\. With no dispatcher\, the command fails with \'dispatcher not available\'\.
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `command` | string | no | any value of this type | Command line to dispatch | The command line to run\, as its words are typed\. No word in it is read as a keyword of this command\, so the line can hold the word command\. |
 
 ## Mapping intents
 

@@ -89,11 +89,11 @@ output. That output elects from admitted learned routes independently of the
 forwarding result. Export of a manual candidate requires an explicitly admitted
 origin or redistribution path.</p>
 <pre><code class="language-bash">ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42"
-ze cli -c "show bgp rib best | prefix 198.51.100.0/24"
-ze cli -c "show rib"
+ze cli -c "show rib bgp | limit prefix 198.51.100.0/24 | best"
+ze cli -c "show rib | best"
 </code></pre>
 <p>Withdraw the same candidate with the matching synthetic peer, family, and prefix:</p>
-<pre><code class="language-bash">ze cli -c "request bgp rib withdraw 192.0.2.10 ipv4/unicast 198.51.100.0/24"
+<pre><code class="language-bash">ze cli -c "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast 198.51.100.0/24"
 </code></pre>
 <p>The <code>bgp-rib</code> and <code>rib</code> plugins provide best-path and system-RIB selection.
 On Linux, the <code>fib-kernel</code> plugin programs selected routes through netlink.</p>
@@ -103,11 +103,11 @@ IPv4 unicast route can also use an IPv6 next hop when the destination peer
 negotiated Extended Next Hop, the RFC 8950 capability historically defined by
 RFC 5549.</p>
 <pre><code class="language-bash">ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 2001:db8::1"
-ze cli -c "show bgp rib best | prefix 198.51.100.0/24"
+ze cli -c "show rib bgp | limit prefix 198.51.100.0/24 | best"
 </code></pre>
 <p>Ze stores the MP_REACH attribute with the synthetic candidate and recovers the
-next hop when selecting and forwarding it. <code>show bgp rib best</code> and
-<code>show bgp rib | received</code> both display the recovered next hop: the attribute
+next hop when selecting and forwarding it. <code>show rib bgp | best</code> and
+<code>show rib bgp | received</code> both display the recovered next hop: the attribute
 renderer falls back to the stored MP_REACH_NLRI whenever the legacy IPv4-only
 NEXT_HOP attribute (type 3) is absent, which is the case for every IPv6 next
 hop, native or extended.</p>
@@ -115,7 +115,7 @@ hop, native or extended.</p>
 link-scope condition flips. When a kernel address or neighbor change alters the
 peer's link-local next hop, Ze rebuilds those direct rows through
 <code>request bgp rib refeed-local</code> before any family refresh bracket, while
-<code>show bgp rib | sent</code> continues to display the resolved IP next hop. If the
+<code>show rib bgp | advertised</code> continues to display the resolved IP next hop. If the
 refeed cannot complete, Ze reports the failure under
 <code>doctor-bgp-next-hop-readvertise</code> in <code>ze show doctor</code>.</p>
 <figure class="terminal-demo" data-terminal-demo="rib-fib">
@@ -136,7 +136,7 @@ refeed cannot complete, Ze reports the failure under
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/rib-fib.cast?v=8353460a42"
+      data-cast-src="../../assets/demos/rib-fib.cast?v=cfb3ee3b46"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -144,18 +144,18 @@ refeed cannot complete, Ze reports the failure under
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/rib-fib.cast?v=8353460a42">Download the asciicast</a> or
-      <a href="../../assets/demos/rib-fib.txt?v=d00d6fdb7c">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/rib-fib.cast?v=cfb3ee3b46">Download the asciicast</a> or
+      <a href="../../assets/demos/rib-fib.txt?v=429d8c44e7">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>1 minute 19 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/rib-fib.txt?v=d00d6fdb7c">Plain-text transcript</a>
+    <span>Ze dev-26.51.50</span><span>1 minute 16 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/rib-fib.txt?v=429d8c44e7">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
     <pre><code>$ ze cli -c &#39;request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42&#39;
-$ ze cli -c &#39;show bgp rib best | prefix 198.51.100.0/24 | no-more&#39;
+$ ze cli -c &#39;show rib bgp | best | limit prefix 198.51.100.0/24 | no-more&#39;
 198.51.100.0/24
 $ ip -details route show exact 198.51.100.0/24
 198.51.100.0/24 ... proto 250
@@ -438,8 +438,9 @@ mp ipv6/unicast add 2001:db8::/32                # Announce an IPv6 unicast pref
 mp ipv6/unicast eor                              # IPv6 unicast End-of-RIB marker
 </code></pre>
 <p>IPv4 unicast with an IPv6 next hop travels in MP_REACH_NLRI (RFC 8950), so it
-is written <code>next-hop &lt;ipv6-address&gt; mp ipv4/unicast add &lt;prefix&gt;</code>. The removed
-form <code>nlri &lt;family&gt;</code> is refused, and the error names the form to write.</p>
+is written <code>next-hop &lt;ipv6-address&gt; mp ipv4/unicast add &lt;prefix&gt;</code>. <code>nlri</code>
+takes no family: a family typed after it is refused as a word before <code>add</code> or
+<code>del</code>.</p>
 <p>Multiple families in one command:</p>
 <pre><code class="language-bash">nlri add 10.0.0.0/24 \
 mp ipv6/unicast add 2001:db8::/32
@@ -582,7 +583,7 @@ ships a Python launcher or helper.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

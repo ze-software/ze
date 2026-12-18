@@ -60,10 +60,11 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd><code>history</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Column order</dt><dd>status, backend, running-version, remote-version, update-available, last-check, download-status, staged-version, restart, server-paused, last-error</dd></div>
 </dl>
 <h3>Description</h3><p>Shows the active update backend, running version, latest available version, and<br>last check time. Package-managed DEB, RPM, and Homebrew installs report<br>package-manager ownership, refuse in-place binary mutations, and return the<br>host package-manager upgrade command.</p>
 <h3>Arguments</h3>
@@ -132,7 +133,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

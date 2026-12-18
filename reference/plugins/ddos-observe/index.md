@@ -1,6 +1,6 @@
 # `ddos-observe` plugin
 
-DDoS observability: incident store and show ddos status/incidents CLI
+DDoS observability: incident store and show ddos CLI
 
 ## At a glance
 

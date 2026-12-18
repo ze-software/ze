@@ -346,9 +346,25 @@ boundary, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process
 ## CLI
 
 ```
- $ ze cli -c "show bgp rib | received"
+$ ze cli -c "show rib bgp | received"
 # Shows routes with stale flag when applicable
+
+$ ze cli -c "show rib bgp | limit stale gr"
+# Shows routes held in their conventional GR stale period (stale level 1)
+
+$ ze cli -c "show rib bgp | limit stale llgr"
+# Shows LLGR-stale routes (stale level 2+, including routes received with LLGR_STALE)
 ```
+
+`show rib bgp | limit stale <gr|llgr>` narrows BGP RIB rows to one stale bucket:
+`gr` matches routes in their conventional Graceful Restart stale period (level
+1, below the LLGR depreference threshold), and `llgr` matches Long-Lived
+Graceful Restart stale routes (level 2 and above, combining retention stale
+level with received `LLGR_STALE` on received, candidate, and `| best` rows, or
+using the Adj-RIB-Out stale level on `| advertised` rows). Fresh routes (level
+0) match neither.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_filters.go -- routeStaleMatch, itemStaleLevel -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys -->
 
 ## Long-Lived Graceful Restart (RFC 9494)
 
@@ -565,9 +581,12 @@ A refresh without the community makes it a normal route again. When the route
 is advertised, the LLGR egress decision applies to it as to a route Ze marked
 itself: withdrawn toward an EBGP neighbor without LLGR, sent with NO_EXPORT and
 LOCAL_PREF 0 toward an IBGP one. That holds on every path that advertises it,
-listed under "Readvertising a Stale Route" below. The `show bgp rib` stale
-level still shows only the retention mark.
+listed under "Readvertising a Stale Route" below. The `show rib bgp` stale
+level still shows only the retention mark, while `show rib bgp | limit stale llgr`
+matches both retention level 2+ and received `LLGR_STALE` routes via
+`AdvertisedStaleLevel`.
 <!-- source: internal/component/bgp/plugins/gr/gr_ingress.go -- LLGRIngressFilter, llgrStaleFromSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_filters.go -- routeStaleMatch -->
 
 ### Long-Lived Stale Routes in the Filter Lists
 
@@ -834,3 +853,5 @@ current lifetime and creates no record.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`, both carrying keyed `list family` (`restart-time` inside `short-lived`; mandatory `stale-time` per family inside `long-lived`), with legacy `long-lived-stale-time`, top-level `restart-time`, and `family { name [...] }` removed | Putting `long-lived` outside `graceful-restart` (which would allow code 71 without code 64), using different `family` syntax between short-lived and long-lived, adding a `helper-only` flag when omitting `short-lived` already sends `0000`, or keeping a legacy fallback for `long-lived-stale-time` | 3c2a055fd9, plan/records/rfc-verdict-test-fix-pass-rulings.md | 2026-11-22 |
+| Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever `send-community`, `community-remove`, a `filter_community` `community { strip }`, a policy Set/Suppress or a raw-override policy response says: yes, unconditional on presence. A `send-community none` destination then receives COMMUNITIES holding LLGR_STALE alone. No config refusal for `community-remove ffff0006`: the runtime exemption makes it inert. Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept"). | Removing LLGR_STALE from a further-advertised route whose received COMMUNITIES carries it, through `send-community`, `community-remove`, a `community { strip }`, a policy Set or Suppress, or a raw-override policy response; preserving it only for routes Ze holds as LLGR-stale; refusing `community-remove ffff0006` at config load | plan/records/ruling-llgr-stale-preserved-unconditionally.md, 3a51a0d55e | 2026-10-14 |
+| Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard communities, the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress: the fix is folded into D5 of the graceful-restart RFC defects work, as "the Section 4.6 MUST on the very routes D4 starts sending". Thomas accepted this recommendation (voice-transcribed: "LDP, BFD, GR, Prefix-SID, accept"). | Sending such a route to that neighbour without NO_EXPORT because its `send-community` suppresses standard communities; recording the defect as a journal row in place of the fix | plan/records/ruling-llgr-no-export-survives-send-community.md, 3a51a0d55e | 2026-10-14 |

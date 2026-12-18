@@ -192,7 +192,7 @@ bgp {
 }
 ```
 
-`show bgp rpki status` reports the effective global actions (`actions`) and the resolved per-peer
+`show bgp rpki | status` reports the effective global actions (`actions`) and the resolved per-peer
 overrides with the source of each leaf (`peer-actions`). An entry names what it is: `"peer"`
 carries a remote address, and `"group"` carries a listen-range group's name and states what
 every session that group accepts inherits.
@@ -438,7 +438,7 @@ While a less-preferred cache holds the data, Ze asks each more-preferred cache
 that failed again when that cache's own Retry Interval runs out, not when the
 holder's Refresh Interval does. The first one that completes a full load takes
 over, and its set replaces the holder's. The holder itself is polled only at
-its Refresh Interval. `show bgp rpki status` reports `synced` true for exactly
+its Refresh Interval. `show bgp rpki | status` reports `synced` true for exactly
 the cache whose set validation uses.
 
 No poll asks a failed cache again before its own Retry Interval runs out. A
@@ -475,45 +475,77 @@ Query RPKI status through the ze CLI:
 
 | Command | Description |
 |---------|-------------|
-| `show bgp rpki` | Show the validation counters with one row for each cache server |
-| `show bgp rpki status` | Show RTR session count, sync state, VRP counts, and the effective actions |
-| `show bgp rpki cache` | Show cache server connection details |
-| `show bgp rpki roa` | Show ROA table summary, or the covering VRPs for a prefix |
-| `show bgp rpki summary` | Show validation statistics |
-| `show bgp rpki aspa` | Show the ASPA cache, or the providers for a customer AS |
+| `show bgp rpki` | Show the validation counters, effective actions, cache servers, and lazy ROA/ASPA counts |
+| `show bgp rpki \| status` | Show RTR session count, sync state, VRP counts, and the effective actions |
+| `show bgp rpki \| cache` | Show cache server connection details and RTR protocol timers |
+| `show bgp rpki \| roas` | Materialize ROA table entries (narrow with `\| limit prefix <pfx>` or `\| limit asn <asn>`) |
+| `show bgp rpki \| summary` | Show validation statistics without cache server rows |
+| `show bgp rpki \| aspas` | Materialize ASPA entries (narrow with `\| limit asn <customer-asn>`) |
 | `request bgp rpki validate <prefix> <origin-asn>` | Validate one prefix against the ROA cache |
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommand, overviewCommand, statusCommand, cacheCommand, roaCommand, summaryCommand, aspaCommand, validateCommand -->
+| `show rib bgp \| limit rpki <valid\|invalid\|not-found>` | Narrow BGP RIB routes by their RFC 6811 origin-validation state |
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommandWithPipes, statusCommand, cacheCommand, summaryCommand, validateCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand, roasViewCommand, aspasViewCommand -->
 
-`show bgp rpki aspa <customer-asn>` answers its one result under `entries`, in
-the same row shape the no-argument spelling writes, so `| count` and `| display`
-act on either. `found` stays beside the rows: it separates a customer with no
+`show rib bgp | limit rpki <valid|invalid|not-found>` narrows received,
+candidate, and `| best` BGP routes by their RFC 6811 origin-validation state
+against the receive store (`bgp-adj-rib-in`). It accepts only the three RFC 6811
+states (`valid`, `invalid`, `not-found`). It is refused when RPKI origin
+validation is disabled (even when the RIB is empty), when applied to
+`| advertised` or `| sent-received` scopes (because origin validation belongs to
+received paths rather than Adj-RIB-Out copies), or when the receive store cannot
+answer the validation state (stopped, unserved, or unavailable) rather than
+returning an empty or partial route list.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_filters.go -- rpkiFilter, validateRPKIStages, rpkiDisabledRefusal -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys -->
+
+A `| limit` narrows every VRP and ASPA counter of the answer, because
+`| limit` narrows the data before the command answers: the counters of
+`show bgp rpki | limit asn 65001` count the same VRPs and ASPA records as the
+`roas` and `aspas` rows beside them, and a `| limit` typed before `| status`
+or `| summary` narrows what the view counts.
+`show bgp rpki | limit prefix 192.0.2.0/24 | status` counts the VRPs covering
+192.0.2.0/24 (the ROAs `| roas | limit prefix 192.0.2.0/24` lists) and no ASPA
+record, since ASPA records are indexed by customer AS. `show bgp rpki | limit
+asn 65001 | status` counts the VRPs whose origin is AS65001 and the ASPA record
+of customer AS65001. The session, sync and action fields are not narrowed.
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- countsOf, overviewCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- statusCommand, summaryCommand, appendSummaryFields -->
+
+`request bgp rpki validate` takes exactly two words: a prefix in CIDR notation,
+then the origin AS in plain decimal or asdot. A word typed after the origin AS
+is refused rather than ignored, and so is a prefix or an AS number that does
+not parse, before the plugin is asked.
+<!-- source: internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang -- request bgp rpki validate -->
+<!-- source: internal/component/bgp/plugins/rpki/register_commands.go -- forwardRequestRPKIValidate -->
+
+`show bgp rpki | aspas | limit asn <customer-asn>` answers its one result under
+`entries`, in the same row shape as bare `show bgp rpki | aspas`, so `| count`
+and `| select` act on either. `found` stays beside the rows: it separates a
+customer with no
 ASPA record from an empty cache, which the row count alone cannot say.
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- aspaCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- aspasViewCommand -->
 
-`show bgp rpki` answers the counters and the cache server rows as siblings, so
-`show bgp rpki | summary` cuts it down to the counters alone. That name is a pipe
-alias the plugin declares over its own command, and it answers the same record
-`show bgp rpki summary` answers. The seven counters are `vrp-count`,
-`validation-enabled`, `sessions-total`, `sessions-established`,
-`sessions-synced`, `aspa-enabled` and `aspa-records`.
+`show bgp rpki` answers the counters and the cache server rows as siblings.
+Running `show bgp rpki | summary` returns the counters alone and skips serializing `cache-servers` on the server.
+`summary` is a standard catalog operator that the RPKI plugin overrides on `show bgp rpki`.
+The seven counters are `vrp-count`, `validation-enabled`, `sessions-total`, `sessions-established`, `sessions-synced`, `aspa-enabled`, and `aspa-records`.
 
 `validation-enabled` is true when validation is active and an unexpired payload
 set is available, including an authenticated empty set. It remains true while
 that set is retained across a transport change, and becomes false on expiration
 or when RPKI is disabled. It is not a claim that every prefix has a covering ROA.
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- summaryFieldNames, summaryAliasExpansion, appendSummaryFields -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryFieldNames, summaryCommand, appendSummaryFields -->
 
-A plugin's pipe alias lives in the daemon's registry. `ze cli` with no command
-argument expands the chain in the client process instead, so `| summary` comes
-back there as `pipe error: unknown pipe operator: summary`. Use
-`ze cli -c "..."` as above, or the interactive session a plain ssh client
-reaches. `show bgp rpki summary` works in every client.
+Because `summary` is a built-in catalog operator, every client recognizes `show bgp rpki | summary`.
+On `ze cli -c` and SSH sessions, the daemon runs the RPKI plugin's `summary` override directly.
+In a local client-side pipe chain, the generic `summary` operator produces the same top-level scalar counters from the `show bgp rpki` payload.
+<!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 
 Example:
 
 ```
-$ ze cli -c "show bgp rpki status | json compact"
+$ ze cli -c "show bgp rpki | status | json compact"
 {"running":true,"vrp-count-ipv4":3,"vrp-count-ipv6":0,"sessions":1,"sessions-synced":1,"synced":true,"aspa-enabled":false,"aspa-records":0,"cache-servers":[{"address":"192.0.2.1","port":3323,"state":"idle","synced":true,"version":2}],"actions":{"invalid":"reject","not-found":"accept","aspa-invalid":"reject","aspa-unknown":"accept"},"peer-actions":[]}
 ```
 
@@ -788,24 +820,25 @@ the check waits for a strictly newer event.
 
 Commit the RTR cache and validation binding live, distinguish Valid, NotFound and ineligible Invalid routes, diagnose a stopped cache, and restore synchronization.
 
-[Download the asciicast recording](../../assets/demos/rpki.cast?v=b62e61c1ee) · [Plain-text transcript](../../assets/demos/rpki.txt?v=37b95d3e88)
+[Download the asciicast recording](../../assets/demos/rpki.cast?v=5311553df1) · [Plain-text transcript](../../assets/demos/rpki.txt?v=5d20b7b4b8)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 35 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 38 seconds.
 
 ```console
 RPKI: live policy, failure diagnosis and recovery
 
 The lab has one running Ze, transit AS 65001 and a local test RTR cache.
-Before the change, inspect show bgp rpki status and the retained transit routes.
+Before the change, inspect show bgp rpki | status and the retained transit routes.
 Transit negotiated Route Refresh at boot; no RPKI topic binding was preloaded.
 
 $ ze-demo card topic-rpki lab
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | no-more'
 
 In the SSH editor, load the cache, validation policy and transit binding sections:
 $ ze-demo card topic-rpki overview
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/rpki/1-cache.conf
 ze# load file absolute merge topics/rpki/2-policy.conf
 ze# load file absolute merge topics/rpki/3-attach.conf
@@ -814,42 +847,42 @@ ze# commit now
 ze# exit
 ze> exit
 
-Inspect show bgp rpki status, show bgp rpki summary and show bgp adj-rib-in.
+Inspect show bgp rpki | status, show bgp rpki | summary and show rib bgp | adj-rib-in.
 The expected states are Valid for 9.43.0.0/24, NotFound for 11.43.0.0/24,
 and Invalid for 10.43.0.0/24. Invalid remains visible but ineligible.
-show bgp rpki roa 10.43.0.0/24 explains the origin mismatch: the VRP names
+show bgp rpki | roas | limit prefix 10.43.0.0/24 explains the origin mismatch: the VRP names
 AS 65099 while transit announces AS 65001.
 
 $ ze-demo card topic-rpki proof
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp rpki summary | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp rpki | summary | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | yaml | no-more'
 $ ze-demo card topic-rpki origin
-$ ze cli -c 'show bgp rpki roa 10.43.0.0/24 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | roas | limit prefix 10.43.0.0/24 | yaml | no-more'
 
 Capture this outage's log boundary, then stop only the RTR service with
 ze-demo run showcase-lab control rtr-cache stop.
-Use show log recent component bgp.rpki, show bgp rpki cache and status to
+Use show log recent | limit component bgp.rpki, show bgp rpki | cache and show bgp rpki | status to
 diagnose a failed poll newer than that boundary. Idle is the state between polls, not
 proof of an outage. The last complete VRP set remains valid until expiry.
 
 $ ze-demo card topic-rpki failure
 $ ze-demo run showcase-lab control rtr-cache stop
-$ ze cli -c 'show log recent component bgp.rpki level warn count 3 | yaml | no-more'
-$ ze cli -c 'show bgp rpki cache | yaml | no-more'
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | limit level warn | first 3 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | cache | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
 
 Restart the cache with ze-demo run showcase-lab control rtr-cache start.
 Require a sync-complete log strictly newer than this outage's failed poll and
-recheck the route states. show bgp peer detail transit exposes its counter;
+recheck the route states. show bgp peer | limit peer transit exposes its counter;
 the external fixture must also have accepted exactly one connection over the
 whole chapter, so replacing a Ze Peer cannot hide a reconnect.
 
 $ ze-demo card topic-rpki recovery
 $ ze-demo run showcase-lab control rtr-cache start
-$ ze cli -c 'show log recent component bgp.rpki count 4 | yaml | no-more'
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp peer detail transit | yaml | match connections-established | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | first 4 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp peer | limit peer transit | yaml | match connections-established | no-more'
 
 These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.
@@ -866,8 +899,8 @@ When the rpki plugin is not loaded, routes flow directly into Adj-RIB-In without
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | Routes delayed 30s then accepted | RPKI validation callback missing or unresponsive | Check process bindings and plugin logs; an empty or expired cache returns NotFound without this delay |
-| All routes Invalid | Wrong cache server data, or origin AS mismatch | Check `show bgp rpki roa` output, verify VRP coverage |
-| No VRPs loaded | Cache empty or RTR synchronization failed | Check `show bgp rpki status` and plugin logs; for TLS, check the named credentials, certificate chains, and DNS reference name |
+| All routes Invalid | Wrong cache server data, or origin AS mismatch | Check `show bgp rpki \| roas` output, verify VRP coverage |
+| No VRPs loaded | Cache empty or RTR synchronization failed | Check `show bgp rpki \| status` and plugin logs; for TLS, check the named credentials, certificate chains, and DNS reference name |
 | Routes accepted without validation | `bgp-rpki` endpoint not loaded or peer excluded by a `bus` filter override | Ensure `bgp-rpki` is loaded and no `bus` block excludes `/bus/endpoint/rpki` from receiving `bgp:update-received` and `bgp:state`; widening a peer's receive-only bus filter applies to a running session without resetting it when the peer supports Route Refresh or has announced no route yet; a peer without Route Refresh that has announced routes is restarted (see Bus Delivery) |
 
 
@@ -917,6 +950,6 @@ An unchanged Serial Query receives an empty delta. A changed serial receives
 Cache Reset, followed by the complete current set when the router sends Reset
 Query. This removes obsolete VRPs without keeping a second snapshot history.
 `--sync-release` still gates the first reply. Refresh and retry are the real
-protocol timers; the observer waits for `show bgp rpki cache` to publish the
+protocol timers; the observer waits for `show bgp rpki | cache` to publish the
 requested serial and checks the resulting received-route and socket state.
 <!-- source: internal/test/mock/rtr/current_vrps.go -- rtrMockReadVRPs, rtrMockFileQuery -->

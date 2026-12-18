@@ -81,7 +81,7 @@ addresses, or report-bus warnings.
 | | IPv6 default route from RA with configurable metric | have | |
 | | Routes carry `proto 253` (`ze-iface`), so a teardown removes only its own | have | <!-- source: internal/plugins/iface/netlink/manage_linux.go -- AddRoute stamps rtm_protocol, RemoveRoute matches on it --> |
 | | Learned default routes rank at metric 254, clear of a static route's metric | have | <!-- source: internal/component/iface/config.go -- defaultLearnedRouteMetric --> |
-| | DNS from DHCP and from PPPoE IPCP (RFC 1877) to `/tmp/resolv.conf`, tracked per lease and ordered DHCPv4, DHCPv6, PPP: a renewal or renegotiation without DNS, or a lease or session end, removes that lease's servers only | have | <!-- source: internal/component/config/system/resolv.go -- Resolvers --> |
+| | DNS from DHCP and from PPPoE IPCP (RFC 1877) into the in-memory resolver registry (and `resolv-conf-path` when configured off the appliance), tracked per lease and ordered DHCPv4, DHCPv6, PPP: a renewal or renegotiation without DNS, or a lease or session end, removes that lease's servers only | have | <!-- source: internal/component/config/system/resolv.go -- Resolvers --> |
 | | Hostname in DHCPv4 (option 12) | have | |
 | | Client-ID in DHCPv4 (option 61) | have | |
 | | DHCPv4 flags bits 1 to 15 sent as zero, even when the server's OFFER or ACK sets them (RFC 2131 section 2) | have | |
@@ -835,8 +835,8 @@ rather than shipping a kind nobody can create. Earlier images carried two of the
 nine, so a config Ze accepted produced a device that never appeared. Measured cost
 of the seven: vmlinuz grew 98304 bytes, 0.60%.
 
-<!-- source: gokrazy/kernel/runtime.config -- the seven tunnel symbols set to =y -->
-<!-- source: gokrazy/kernel/runtime.require -- the same seven pinned -->
+<!-- source: deploy/kernel/runtime/runtime.config -- the seven tunnel symbols set to =y -->
+<!-- source: deploy/kernel/runtime/runtime.require -- the same seven pinned -->
 <!-- source: test/plugin/iface-tunnel-kinds.ci -- every kind created on the appliance kernel -->
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list tunnel, choice kind, tunnel-v4-endpoints / tunnel-v6-endpoints groupings -->
@@ -933,8 +933,37 @@ interface {
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list wireguard, ze:sensitive on private-key and peer preshared-key, ze:listener on the list entry -->
 <!-- source: internal/component/iface/wireguard.go -- WireguardSpec / WireguardPeerSpec types -->
-<!-- source: internal/component/iface/config.go -- parseWireguardEntry, parseWireguardPeer -->
+<!-- source: internal/component/iface/config.go -- parseWireguardEntry, parseWireguardPeerWithOrigins, resolveWireguardAllowedIPs -->
+<!-- source: internal/component/iface/register.go -- BootHoldRoots -->
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexWireguardSpecs, wireguardSpecEqual -->
+
+### Allowed IPs and policy address groups
+
+Each peer's `allowed-ips` leaf-list uses `policy:address-member`, accepting
+canonical CIDR prefixes, bare hosts (normalized to `/32` or `/128`), lone
+`none`, and static `@<name>` references to `policy address-group` definitions
+delivered via `ConfigReads: ["policy"]`.
+
+- **Host bits refused:** a prefix with host bits set (such as `10.0.0.1/24`) is
+  refused at validation and commit with the exact repair command to set the
+  canonical network.
+- **No duplicate prefixes across peers:** after expanding all `@group`
+  references, two peers on the same WireGuard interface cannot carry the same
+  prefix (distinct more-specific prefixes on different peers remain allowed).
+- **Clearing allowed IPs:** setting `allowed-ips [ none ]`, referencing a group
+  holding `none`, or referencing an inverted group that evaluates to an empty
+  complement (`EmptyComplements`) alone replaces the peer's prefixes with an
+  empty allowed-IP list on the kernel device (`ReplacePeers: true`), rather than
+  retaining stale prefixes.
+- **Startup boot hold:** `interface` declares narrow
+  `BootHoldRoots: ["interface/wireguard"]` rather than a broad root-wide
+  `HoldsBoot`. A WireGuard peer referencing an unknown or invalid policy group
+  stops startup, while VPP startup pruning of kernel-only `interface/.../dhcp`
+  and `interface/tunnel/.../gre/ttl` remains unaffected.
+
+<!-- source: test/parse/wireguard-allowed-ips-group.ci -- WireGuard allowed-ips policy address-group resolution and host-bit refusal -->
+<!-- source: test/parse/wireguard-allowed-ips-duplicate.ci -- WireGuard duplicate prefix across peers refused after group expansion -->
+<!-- source: test/reload/wireguard-group-replace.ci -- WireGuard allowed-ips reload updates and clears kernel peer prefixes via policy group -->
 
 ### Key material and `$9$` encoding
 
@@ -1117,8 +1146,8 @@ that.
 
 `rdnss dns-source` chooses where the advertised resolvers come from: the
 `dns-source` list of `docs/features/dns-resolver.md`. `configured` is
-`server`, `received` is every IPv6 resolver Ze learned (DHCPv6, an accepted
-Router Advertisement, the host's resolv.conf), and `self` is the unit's own
+`server`, `received` is every IPv6 resolver Ze learned (DHCPv6 or an accepted
+Router Advertisement), and `self` is the unit's own
 global or unique-local address. `radius` is refused. With no `dns-source`
 the list is `source [ configured received ]`, `mode first-usable`: a unit
 with `server` set advertises exactly that, and a unit with none advertises
@@ -1330,10 +1359,11 @@ A `ze doctor` check (`doctor-iface-macvlan`) probes kernel macvlan capability
 
 A plugin compiled into ze that granted itself device name prefixes
 (`iface.MustGrantOwnedDeviceNames`, from its `init()`) can also own bridges and
-links. It asks for them through engine operations, so the same calls work when
-the plugin runs internal and when it runs as a separate process, and the owner
-is the plugin's authenticated name (`docs/architecture/api/process-protocol.md`,
-"Owned interface devices and firewall table contribution").
+links. The engine checks the grant against the plugin's compiled registration
+name, even when the endpoint uses an alias. To fork a plugin that holds a
+grant, configure `bus { endpoint <name> { internal <granted-plugin>; process separate; } }`.
+An `external` endpoint receives no grant, even when it runs the same binary.
+See [Owned interface devices and firewall table contribution](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#owned-interface-devices-and-firewall-table-contribution).
 
 **Bridges.** A plugin sends its complete set of bridges: name, MTU and
 addresses. Each name lies inside one of its granted prefixes. iface records the
@@ -1402,7 +1432,8 @@ macvlans.
 <!-- source: internal/component/iface/owned_bridge_link.go -- ReplaceOwnedBridges, CreateOwnedLink, RemoveOwnedLink, WithdrawOwnedDevices, reconcileOwnedBridges, reassertOwnedBridge, reconcileOwnedBridgeAddresses, forgetGoneOwnedLinks, deleteOwnedDevicesOnStop, closeBackendAfterOwnedDevices -->
 <!-- source: internal/component/iface/owned_namespace_linux.go -- openOwnedLinkNamespace -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOwnedDevices (bridge pass, orphan scan) -->
-<!-- source: internal/component/iface/device_owner.go -- ownedDevicePrefixes, refuseGrantedDeviceName, updateOwnedDeviceGauge -->
+<!-- source: internal/component/iface/device_owner.go -- ownedDevicePrefixes, refuseGrantedDeviceName, updateOwnedDeviceGauge, RefuseUngrantedDeviceOwner -->
+<!-- test: internal/component/iface/device_owner_test.go -- TestOwnedDeviceRefusalNamesForkedRegistration -->
 <!-- source: internal/component/iface/config.go -- refuseDuplicateInterfaceNames -->
 <!-- source: internal/component/iface/register.go -- the stop path -->
 <!-- source: internal/component/iface/cmd/owned_devices.go -- ownedDevicesCleanup -->

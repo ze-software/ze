@@ -16,7 +16,6 @@ what Ze has
 | Partial test coverage | 0 | of 39 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 39 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 81 | 81 of 102 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
-| Audit verdicts | 43 | of 39 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -36,7 +35,7 @@ what the cards above are counted against
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Mandatory requirements (MUST level) | 39 | of 48 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
+| Mandatory requirements (MUST level) | 39 | of 49 requirements this summary lists, at all levels | The RFC's MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements. |
 
 The 9 counts marked as a part above are the whole of the 39 mandatory requirements: they add up to 39. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.
 
@@ -55,7 +54,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -64,7 +63,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 |---|---|
 | Public row | BMP v3 |
 | Automatic checks | Included |
-| Requirements | 48 |
+| Requirements | 49 |
 | Mandatory requirements (MUST level) | 39 |
 | Not applicable, so out of scope | 0 |
 | Declared gaps | 0 |
@@ -114,7 +113,7 @@ Included in automatic checks: Ze implements the BMP sender and receiver under in
 ## Figures
 
 - **MUST bar**: Ze verified 39
-- **Overview bar**: Ze MUST verified 39, SHOULD verified 4, Not assessed 5
+- **Overview bar**: Ze MUST verified 39, SHOULD verified 4, Not assessed 6
 
 | Figure | Rows |
 |---|---|
@@ -134,7 +133,7 @@ Included in automatic checks: Ze implements the BMP sender and receiver under in
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
-| SHOULD / MAY rows | 9 |
+| SHOULD / MAY rows | 10 |
 | SHOULD verified | 4 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
@@ -144,7 +143,7 @@ Included in automatic checks: Ze implements the BMP sender and receiver under in
 | SHOULD not owed: not-applicable | 0 |
 | SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 5 |
+| SHOULD not assessed | 6 |
 | SHOULD not built | 0 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
@@ -194,6 +193,7 @@ Source: [data/rfc/rfc7854.json](../../../data/rfc/rfc7854.json).
 | `RFC7854-4.7-1` | If the BGP Message TLV occurs in the Route Mirroring message, it MUST occur last in the list of TLVs. (§4.7, Route Mirroring) | MUST | 4.7 | **positive:** `unit/verify` [`TestRFC7854ErroredMirrorWithPDUAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L120). **positive:** `unit/verify` [`TestRFC7854RouteMirroringBGPMessageTLVLast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L421). **negative:** `unit/verify` [`TestRFC7854MirrorBGPMessageNotLastEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L134) |
 | `RFC7854-4.7-2` | Code = 0: Errored PDU. The contained message was found to have some error that made it unusable, causing it to be treated-as- withdraw [RFC7606]. A BGP Message TLV MUST also occur in the TLV list. (§4.7, Route Mirroring) | MUST | 4.7 | **positive:** `unit/verify` [`TestRFC7854ErroredMirrorWithPDUAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L121). **negative:** `unit/verify` [`TestRFC7854ErroredMirrorWithoutPDUEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L146) |
 | `RFC7854-4.7-3` | Following the common BMP header and per-peer header is a set of TLVs that contain information about a message or set of messages. (§4.7, Route Mirroring) | MUST | 4.7 | **positive:** `unit/verify` [`TestRFC7854RouteMirroringIsThePerPeerHeaderThenTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L176). **negative:** `unit/verify` [`TestRFC7854RouteMirroringWhoseBodyIsNotTLVsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L209) |
+| `RFC7854-4.7-4` | A Route Mirroring message may be sent any time it would be legal to send a Route Monitoring message. (§4.7, Route Mirroring) | MAY | 4.7 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7854-4.8-1` | A BMP implementation MUST ignore unrecognized stat types on receipt, and likewise MUST ignore unexpected data in the Stat Data field. (§4.8, Stats Reports) | MUST | 4.8 | **positive:** `unit/verify` [`TestRFC7854UnrecognizedStatTypeIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L278). **negative:** `unit/verify` [`TestRFC7854TruncatedStatEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L290) |
 | `RFC7854-4.8-2` | However, if an SR message is transmitted, at least one statistic MUST be carried in it. (§4.8, Stats Reports) | MUST | 4.8 | **positive:** `unit/verify` [`TestRFC7854StatsReportCarriesAStatistic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L451). **negative:** `unit/verify` [`TestRFC7854SenderRefusesEmptyStatistics`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L175) |
 | `RFC7854-4.8-3` | Following the common BMP header and per-peer header is a 4-byte field that indicates the number of counters in the stats message where each counter is encoded as a TLV. (§4.8, Stats Reports) | MUST | 4.8 | **positive:** `unit/verify` [`TestRFC7854StatsReportCountNamesTheCountersThatFollow`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L238). **negative:** `unit/verify` [`TestRFC7854StatsReportCountDisagreeingWithItsCountersIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L270) |
@@ -216,7 +216,7 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 This is set to '3' for all messages defined in this specification. (§4.1, Common Header)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29. rfc7854_wire_header_test.go::TestRFC7854EveryTransmittedMessageCarriesVersion3AndItsTotalLength builds all seven types through the writers the sender calls (writeRouteMonitoring, writeStatisticsReport, writePeerDown, writePeerUp, writeInitiation, writeTermination, writeRouteMirroring) into a 0xA5-patterned buffer and requires octet 0 == 3 on each, so a writer that emits another version or leaves the octet unset goes red. The sentence binds the sender and no input can make it send another version; the negatives (header_test decode table #2, session_test TestBMPMalformedHeaderDrops) are the receiver refusing a version-2 header, the same rule read at the other end. The old decode-table positive stays tagged and proves only decode.
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_session_test.go::TestBMPMalformedHeaderDrops moved. Re-judged 2026-09-29. rfc7854_wire_header_test.go::TestRFC7854EveryTransmittedMessageCarriesVersion3AndItsTotalLength builds all seven types through the writers the sender calls (writeRouteMonitoring, writeStatisticsReport, writePeerDown, writePeerUp, writeInitiation, writeTermination, writeRouteMirroring) into a 0xA5-patterned buffer and requires octet 0 == 3 on each, so a writer that emits another version or leaves the octet unset goes red. The sentence binds the sender and no input can make it send another version; the negatives (header_test decode table #2, session_test TestBMPMalformedHeaderDrops) are the receiver refusing a version-2 header, the same rule read at the other end. The old decode-table positive stays tagged and proves only decode.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -266,7 +266,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field. (§4.2, Per-Peer Header)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 4.2 ('It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field.') at HEAD. parseIPInto (bmp_events.go) clears out[:12] and writes IPv4 into out[12:16], or writes full 16-byte IPv6 via As16(); writePeerHeader copies Address verbatim. Positive TestParseIPIntoIPv4 asserts all 12 leading bytes are zero and bytes 12..15 equal 192.168.1.1. Negative TestParseIPIntoIPv6 compares all 16 octets of 2001:db8::1 exactly against the full IPv6 representation rather than 12-byte zero padding.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/event_test.go::TestParseIPIntoIPv4, internal/component/bgp/plugins/bmp/event_test.go::TestParseIPIntoIPv6 moved. Independent re-audit against RFC 7854 Section 4.2 ('It is 4 bytes long if an IPv4 address is carried in this field (with the 12 most significant bytes zero-filled) and 16 bytes long if an IPv6 address is carried in this field.') at HEAD. parseIPInto (bmp_events.go) clears out[:12] and writes IPv4 into out[12:16], or writes full 16-byte IPv6 via As16(); writePeerHeader copies Address verbatim. Positive TestParseIPIntoIPv4 asserts all 12 leading bytes are zero and bytes 12..15 equal 192.168.1.1. Negative TestParseIPIntoIPv6 compares all 16 octets of 2001:db8::1 exactly against the full IPv6 representation rather than 12-byte zero padding.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -277,7 +277,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 An initiation message MUST be sent as the first message after the TCP session comes up. (§4.3, Initiation Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. collector reads the first message off a live TCP connection and asserts type Initiation; single-polarity marker
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects moved. collector reads the first message off a live TCP connection and asserts type Initiation; single-polarity marker
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -287,7 +287,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. coll
 
 The sysDescr and sysName Information TLVs MUST be sent, any others are optional. (§4.3, Initiation Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. live Initiation carries sysName equal to the system identity and a sysDescr; single-polarity marker
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderInitiation moved. live Initiation carries sysName equal to the system identity and a sysDescr; single-polarity marker
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -297,7 +297,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. live
 
 Sent OPEN Message: The full OPEN message transmitted by the monitored router to its peer. o Received OPEN Message: The full OPEN message received by the monitored router from its peer. (§4.10, Peer Up Notification)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 7854 Section 4.10: "Sent OPEN Message: The full OPEN message transmitted by the monitored router to its peer. o Received OPEN Message: The full OPEN message received by the monitored router from its peer." 238bdb62e9 (spec-refuse-instead-of-defaulting) changed PeerInfo/StructuredEvent PeerAS from uint32 to rpc.RemoteAS; the unit now writes rpc.RemoteASOf(N) where it wrote N, the same known peer AS, and no assertion, input byte or expected value changed (TestHandleSenderStatePeerUp, TestPeerUpOnCacheMissNeverReachesTheCollector). The second unit now builds its per-peer header through the test helper mustPeerHeader, which calls peerHeaderFromEvent and fails the test on its new refusal; the event has a known AS, so the written frame and the assertion that no Peer Up without both OPENs reaches the collector are the same. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-13 after the RFC 7854 Section 3.3 guard (no Peer Down for a peer never reported up). Positives unchanged: TestHandleSenderStatePeerUp and TestBMPSenderPeerUp echo both cached OPENs byte for byte. Negative TestPeerUpOnCacheMissNeverReachesTheCollector: up event with no OPEN cached, down event, then a Route Monitoring sentinel on the same FIFO queue; the first message read must be the sentinel, and a Peer Up is a named failure. Owner-approved marker change (sentinel replaces the Peer Down, which Section 3.3 no longer owes). Reviewer observed red with the guard removed (first message became the Peer Down), so the test still sees the whole queue head; a Peer Up emitted without both OPENs would be read first and fail.
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/event_test.go::TestHandleSenderStatePeerUp, internal/component/bgp/plugins/bmp/rfc7854_peerup_openless_test.go::TestPeerUpOnCacheMissNeverReachesTheCollector moved. Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 7854 Section 4.10: "Sent OPEN Message: The full OPEN message transmitted by the monitored router to its peer. o Received OPEN Message: The full OPEN message received by the monitored router from its peer." 238bdb62e9 (spec-refuse-instead-of-defaulting) changed PeerInfo/StructuredEvent PeerAS from uint32 to rpc.RemoteAS; the unit now writes rpc.RemoteASOf(N) where it wrote N, the same known peer AS, and no assertion, input byte or expected value changed (TestHandleSenderStatePeerUp, TestPeerUpOnCacheMissNeverReachesTheCollector). The second unit now builds its per-peer header through the test helper mustPeerHeader, which calls peerHeaderFromEvent and fails the test on its new refusal; the event has a known AS, so the written frame and the assertion that no Peer Up without both OPENs reaches the collector are the same. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-13 after the RFC 7854 Section 3.3 guard (no Peer Down for a peer never reported up). Positives unchanged: TestHandleSenderStatePeerUp and TestBMPSenderPeerUp echo both cached OPENs byte for byte. Negative TestPeerUpOnCacheMissNeverReachesTheCollector: up event with no OPEN cached, down event, then a Route Monitoring sentinel on the same FIFO queue; the first message read must be the sentinel, and a Peer Up is a named failure. Owner-approved marker change (sentinel replaces the Peer Down, which Section 3.3 no longer owes). Reviewer observed red with the guard removed (first message became the Peer Down), so the test still sees the whole queue head; a Peer Up emitted without both OPENs would be read first and fail.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -309,7 +309,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 Following the common BMP header and per-peer header is a BGP Update PDU. (§4.6, Route Monitoring)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Route Monitoring wraps the body in a full RFC 4271 header of type UPDATE; single-polarity marker
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderRouteMonitoring moved. Route Monitoring wraps the body in a full RFC 4271 header of type UPDATE; single-polarity marker
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -319,7 +319,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rout
 
 Reason indicates why the session was closed. (§4.9, Peer Down Notification)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 7854 Section 4.9: "Reason indicates why the session was closed." 238bdb62e9 (spec-refuse-instead-of-defaulting) changed PeerInfo/StructuredEvent PeerAS from uint32 to rpc.RemoteAS; the unit now writes rpc.RemoteASOf(N) where it wrote N, the same known peer AS, and no assertion, input byte or expected value changed (TestHandleSenderStatePeerDown). The reason-byte assertions are unchanged. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-18 (independent auditor, after 4ef90497c6). Section 4.9: "Reason indicates why the session was closed." The earlier finding (no unit tied a Reason to the cause, and peerDownFor never emitted reason 4) is fixed and now proven at both decision points. Reactor: TestPeerCloseNamesTheTransportLoss drops TCP under a running Peer and asserts rpc.ReasonTCPFailure with Event 18; TestPeerCloseNamesTheCongestionTeardownLocal drives congestionTeardownPeer and asserts rpc.ReasonLocalClose with Event 18, so ze closing the transport itself is not reported as the remote doing it. BMP: TestRFC7854PeerDownTransportLossIsReason4 asserts Reason 4 ("This includes any unexpected termination of the transport session") with no Data for rpc.ReasonTCPFailure. TestHandleSenderStatePeerDown (reason 2 for a NOTIFICATION close with no cached PDU) and TestBMPSenderPeerDown (round-trips a chosen byte) remain weak on their own. Seam not covered by a tagged unit: apiStateObserver.OnPeerClosed and server/events.go copying the reason and CloseFSMEvent into the StructuredEvent. Single-polarity annotation holds: every Peer Down is written with a reason byte.
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/event_test.go::TestHandleSenderStatePeerDown moved. Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 7854 Section 4.9: "Reason indicates why the session was closed." 238bdb62e9 (spec-refuse-instead-of-defaulting) changed PeerInfo/StructuredEvent PeerAS from uint32 to rpc.RemoteAS; the unit now writes rpc.RemoteASOf(N) where it wrote N, the same known peer AS, and no assertion, input byte or expected value changed (TestHandleSenderStatePeerDown). The reason-byte assertions are unchanged. Verdict unchanged: enforced. Earlier judgement follows. Re-judged 2026-10-18 (independent auditor, after 4ef90497c6). Section 4.9: "Reason indicates why the session was closed." The earlier finding (no unit tied a Reason to the cause, and peerDownFor never emitted reason 4) is fixed and now proven at both decision points. Reactor: TestPeerCloseNamesTheTransportLoss drops TCP under a running Peer and asserts rpc.ReasonTCPFailure with Event 18; TestPeerCloseNamesTheCongestionTeardownLocal drives congestionTeardownPeer and asserts rpc.ReasonLocalClose with Event 18, so ze closing the transport itself is not reported as the remote doing it. BMP: TestRFC7854PeerDownTransportLossIsReason4 asserts Reason 4 ("This includes any unexpected termination of the transport session") with no Data for rpc.ReasonTCPFailure. TestHandleSenderStatePeerDown (reason 2 for a NOTIFICATION close with no cached PDU) and TestBMPSenderPeerDown (round-trips a chosen byte) remain weak on their own. Seam not covered by a tagged unit: apiStateObserver.OnPeerClosed and server/events.go copying the reason and CloseFSMEvent into the StructuredEvent. Single-polarity annotation holds: every Peer Down is written with a reason byte.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -333,7 +333,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The router MAY send a Termination message prior to closing the session. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29: the stale unit TestSenderStopSendsTerminationToCollector changed only by an added RFC7854-4.5-5 tag comment; body unchanged. It still requires the collector to read a Termination through stop() racing holdConnection, and the writeTerminationLocked break recorded under RFC7854-4.5-5 on this same unit was observed red. sender_test.go::TestBMPSenderTermination covers the encoder, no record. {single-polarity: positive} holds for a MAY that ze always exercises.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector, internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderTermination moved. Re-judged 2026-09-29: the stale unit TestSenderStopSendsTerminationToCollector changed only by an added RFC7854-4.5-5 tag comment; body unchanged. It still requires the collector to read a Termination through stop() racing holdConnection, and the writeTerminationLocked break recorded under RFC7854-4.5-5 on this same unit was observed red. sender_test.go::TestBMPSenderTermination covers the encoder, no record. {single-polarity: positive} holds for a MAY that ze always exercises.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -344,7 +344,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 No BMP message is ever sent from the monitoring station to the monitored router. (§3.2, Connection Establishment and Termination)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. receiver loop driven with Initiation and Termination writes zero bytes toward the router end; single-polarity marker
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_session_test.go::TestBMPReceiverUnidirectional moved. receiver loop driven with Initiation and Termination writes zero bytes toward the router end; single-polarity marker
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -354,7 +354,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rece
 
 Reason 1: The local system closed the session. Following the Reason is a BGP PDU containing a BGP NOTIFICATION message that would have been sent to the peer. o Reason 2: The local system closed the session. No notification message was sent. Following the reason code is a 2-byte field containing the code corresponding to the Finite State Machine (FSM) Event that caused the system to close the session (see Section 8.1 of [RFC4271]). Two bytes both set to 0 are used to indicate that no relevant Event code is defined. o Reason 3: The remote system closed the session with a notification message. Following the Reason is a BGP PDU containing the BGP NOTIFICATION message as received from the peer. (§4.9, Peer Down Notification)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-18 (independent auditor, after ecba2d9147). Section 4.9: "Reason 2: The local system closed the session.  No notification message was sent.  Following the reason code is a 2-byte field containing the code corresponding to the Finite State Machine (FSM) Event that caused the system to close the session", and the figure gives "Data (present if Reason = 1, 2 or 3)". The two data units now feed the close reasons the reactor sends: TestRFC7854PeerDownCarriesTheDataItsReasonRequires feeds rpc.ReasonNotification with a sent and a received NOTIFICATION and asserts reasons 1 and 3 with Data equal to the exact NOTIFICATION PDU, and rpc.ReasonLocalClose on FSMEvent 18 and asserts reason 2 with Data 0012, red if peerDownFor (bmp_events.go) writes constant zero octets or drops the event. TestRFC7854PeerDownOmitsDataWhereTheReasonHasNone asserts reason 5 for rpc.ReasonPeerRemoved and reason 4 for rpc.ReasonTCPFailure on event 18, each with no Data, so an encoder that always appends the event code goes red; its tag claim names reason 5 only and the body proves more. TestRFC7854PeerDownLocalCloseCarriesTheFSMEvent is unchanged. Residual seam as before: which event closed the session is the reactor's answer (sessionCloseFor), and the copy of CloseFSMEvent into StructuredEvent.FSMEvent (server/events.go) has no unit; these units set FSMEvent directly.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go::TestRFC7854PeerDownCarriesTheDataItsReasonRequires, internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go::TestRFC7854PeerDownOmitsDataWhereTheReasonHasNone moved. Re-judged 2026-10-18 (independent auditor, after ecba2d9147). Section 4.9: "Reason 2: The local system closed the session.  No notification message was sent.  Following the reason code is a 2-byte field containing the code corresponding to the Finite State Machine (FSM) Event that caused the system to close the session", and the figure gives "Data (present if Reason = 1, 2 or 3)". The two data units now feed the close reasons the reactor sends: TestRFC7854PeerDownCarriesTheDataItsReasonRequires feeds rpc.ReasonNotification with a sent and a received NOTIFICATION and asserts reasons 1 and 3 with Data equal to the exact NOTIFICATION PDU, and rpc.ReasonLocalClose on FSMEvent 18 and asserts reason 2 with Data 0012, red if peerDownFor (bmp_events.go) writes constant zero octets or drops the event. TestRFC7854PeerDownOmitsDataWhereTheReasonHasNone asserts reason 5 for rpc.ReasonPeerRemoved and reason 4 for rpc.ReasonTCPFailure on event 18, each with no Data, so an encoder that always appends the event code goes red; its tag claim names reason 5 only and the body proves more. TestRFC7854PeerDownLocalCloseCarriesTheFSMEvent is unchanged. Residual seam as before: which event closed the session is the reactor's answer (sessionCloseFor), and the copy of CloseFSMEvent into StructuredEvent.FSMEvent (server/events.go) has no unit; these units set FSMEvent directly.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -366,7 +366,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 Likewise, the monitoring station MUST close the TCP session after receiving a termination message. (§4.5, Termination Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. receiver closes after reading a Termination with the router end held open (well under the read deadline) and drops the router; without a Termination two valid messages leave the session open
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverKeepsSessionWithoutTermination, internal/component/bgp/plugins/bmp/rfc7854_termination_close_test.go::TestBMPReceiverClosesAfterTermination moved. receiver closes after reading a Termination with the router end held open (well under the read deadline) and drops the router; without a Termination two valid messages leave the session open
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -377,7 +377,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rece
 
 It MAY periodically send Stats Reports or even new Initiation messages, according to configuration. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports, internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport moved. statistics-timeout 1 through the reload rail yields two reports about one interval apart; statistics-timeout 0 yields none
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -388,7 +388,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. stat
 
 It subsequently sends a Peer Up message over the BMP session for each of its monitored BGP peers that is in the Established state. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29. The wrong tags on TestConcurrentDumpsStayAddressedToTheirOwnCollector are gone. rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers primes a new collector (primeSender) over one Established peer and one peer that exchanged OPENs and sent an UPDATE but never reported Up; it counts Peer Ups per address on the collector's bytes: exactly 1 for the Established peer, 0 for the other, and the first message is the Peer Up. A producer that announced every peer with cached OPENs, or none, goes red.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers, internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers#2 moved. Re-judged 2026-09-29. The wrong tags on TestConcurrentDumpsStayAddressedToTheirOwnCollector are gone. rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers primes a new collector (primeSender) over one Established peer and one peer that exchanged OPENs and sent an UPDATE but never reported Up; it counts Peer Ups per address on the collector's bytes: exactly 1 for the Established peer, 0 for the other, and the first message is the Peer Up. A producer that announced every peer with cached OPENs, or none, goes red.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -399,7 +399,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 It subsequently sends a Peer Up message over the BMP session for each of its monitored BGP peers that is in the Established state. It follows by sending the contents of its Adj- RIBs-In (pre-policy, post-policy, or both, see Section 5) encapsulated in Route Monitoring messages. (§3.3, Lifecycle of a BMP Session)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29. rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp reads the same two-peer session in order: no Route Monitoring before the Peer Up, the Established peer's received route (exact UPDATE body announceBody(1)) arrives as a pre-policy Route Monitoring (L clear, the default pre-policy selection), and nothing is dumped for the peer that never reached Established. Order, content and scope of the Adj-RIB-In dump are each asserted.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp, internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp#2 moved. Re-judged 2026-09-29. rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp reads the same two-peer session in order: no Route Monitoring before the Peer Up, the Established peer's received route (exact UPDATE body announceBody(1)) arrives as a pre-policy Route Monitoring (L clear, the default pre-policy selection), and nothing is dumped for the peer that never reached Established. Order, content and scope of the Adj-RIB-In dump are each asserted.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -410,7 +410,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The sysDescr and sysName Information TLVs MUST be sent, any others are optional. (§4.3, Initiation Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29. Both clauses now hold both polarities. Sender: rfc7854_test.go TestRFC7854InitiationCarriesSysDescr and the new rfc7854_session_opening_test.go::TestRFC7854InitiationCarriesSysName decode the Initiation sendInitiation writes and require exactly one sysName (type 2) and a sysDescr (type 1). Receiver: TestRFC7854InitiationMissingSysDescrEndsSession and TestBMPInitiationMissingSysNameEndsSession (tag added) each send an Initiation missing one TLV and require the session closed (decodeInitiation checks each independently); TestRFC7854InitiationEmptyIdentityValuesAccepted keeps presence, not length, as the test.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854InitiationCarriesSysName, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854InitiationCarriesSysDescr moved. Re-judged 2026-09-29. Both clauses now hold both polarities. Sender: rfc7854_test.go TestRFC7854InitiationCarriesSysDescr and the new rfc7854_session_opening_test.go::TestRFC7854InitiationCarriesSysName decode the Initiation sendInitiation writes and require exactly one sysName (type 2) and a sysDescr (type 1). Receiver: TestRFC7854InitiationMissingSysDescrEndsSession and TestBMPInitiationMissingSysNameEndsSession (tag added) each send an Initiation missing one TLV and require the session closed (decodeInitiation checks each independently); TestRFC7854InitiationEmptyIdentityValuesAccepted keeps presence, not length, as the test.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -424,7 +424,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 Retries MUST be subject to some variety of backoff. (§3.2, Connection Establishment and Termination)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. nextReconnectWait doubles and caps at reconnectMax; a refused dial is not retried before the base wait even when the port reopens early
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryBackoffDoubles, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff moved. nextReconnectWait doubles and caps at reconnectMax; a refused dial is not retried before the base wait even when the port reopens early
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -435,7 +435,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. next
 
 The router MUST also restrict the rate at which sessions may be established. (§3.2, Connection Establishment and Termination)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. after the collector closes a session the sender reconnects, and not before the base wait since the first session
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited#2 moved. after the collector closes a session the sender reconnects, and not before the base wait since the first session
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -446,7 +446,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. afte
 
 Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer (§3.3, Lifecycle of a BMP Session, and restated in the Route Monitoring section)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5. Positives: rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message Adj-RIB-In replay stream (Peer Up, surviving route only, IPv4 EOR, IPv6 EOR); rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB proves against a gated queued stand-in RIB that nothing is written before RIB delivery and the exact 5-message Loc-RIB stream is Peer Up, 2 non-EOR routes, then IPv4 and IPv6 EORs; test/plugin/bmp-locrib-dump-order.ci and bmp-locrib-forked-rib.ci prove end-to-end SIGHUP loc-rib dump ordering (Peer Up -> 10.20.30.0/24 -> IPv4+IPv6 EORs, failing immediately if any EOR precedes the route) for internal and forked bgp-rib. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves session isolation and no EOR on incremental UPDATE; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB, test/plugin/bmp-locrib-dump-order.ci, test/plugin/bmp-locrib-forked-rib.ci moved. Independent re-audit against RFC 7854 Section 3.3 ('Once it has sent all the routes for a given peer, it MUST send an End-of-RIB message for that peer') and Section 5. Positives: rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily asserts the exact 4-message Adj-RIB-In replay stream (Peer Up, surviving route only, IPv4 EOR, IPv6 EOR); rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB proves against a gated queued stand-in RIB that nothing is written before RIB delivery and the exact 5-message Loc-RIB stream is Peer Up, 2 non-EOR routes, then IPv4 and IPv6 EORs; test/plugin/bmp-locrib-dump-order.ci and bmp-locrib-forked-rib.ci prove end-to-end SIGHUP loc-rib dump ordering (Peer Up -> 10.20.30.0/24 -> IPv4+IPv6 EORs, failing immediately if any EOR precedes the route) for internal and forked bgp-rib. Negatives: TestRFC7854AdjReplayCompletionIsSessionScoped proves session isolation and no EOR on incremental UPDATE; TestRFC7854IncompleteAdjReplayCannotClaimCompletion proves replayErr emits zero EORs and closes the collector.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -461,7 +461,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 A BMP implementation MUST ignore unrecognized message types upon receipt. (§4.1, Common Header)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. type 200 is skipped and the following Termination is consumed; a malformed Peer Up still ends the session
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854MalformedKnownTypeStillEndsSession, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedMessageTypeIgnored moved. type 200 is skipped and the following Termination is consumed; a malformed Peer Up still ends the session
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -472,7 +472,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. type
 
 The remaining bits are reserved for future use. They MUST be transmitted as 0 and their values MUST be ignored on receipt. (§4.2, Per-Peer Header)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. transmitted Route Monitoring on both directions has reserved bits 0; a Peer Up with every reserved bit set is accepted and its defined flags decode unchanged
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854ReservedFlagsIgnoredOnReceipt, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854ReservedFlagsTransmittedAsZero moved. transmitted Route Monitoring on both directions has reserved bits 0; a Peer Up with every reserved bit set is accepted and its defined flags decode unchanged
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -494,7 +494,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 If multiple strings are included, their ordering MUST be preserved when they are reported. (§4.4, Information TLV)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Initiation and Peer Up strings reach the command output in transmitted order, with duplicates kept
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsKeepDuplicates, internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationStringsReportedInOrder, internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsKeepDuplicates, internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854PeerUpStringsReportedInOrder moved. Initiation and Peer Up strings reach the command output in transmitted order, with duplicates kept
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -507,7 +507,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Init
 
 Type = 1: sysDescr. The Information field contains an ASCII string whose value MUST be set to be equal to the value of the sysDescr MIB-II [RFC1213] object. (§4.4, Information TLV)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. sysDescr carries the running build and uname sysname, release and machine, the MIB-II sysDescr content; it changes when the build identity changes
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationDescribesRunningSystem, internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationDescriptionChangesWithBuild moved. sysDescr carries the running build and uname sysname, release and machine, the MIB-II sysDescr content; it changes when the build identity changes
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -518,7 +518,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sysD
 
 Type = 2: sysName. The Information field contains an ASCII string whose value MUST be set to be equal to the value of the sysName MIB-II [RFC1213] object. (§4.4, Information TLV)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. sysName is the configured host.domain FQDN, the MIB-II sysName convention, survives rollback, and follows a configuration change
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationSystemNameChanges, internal/component/bgp/plugins/bmp/rfc7854_identity_test.go::TestRFC7854InitiationUsesConfiguredSystemName moved. sysName is the configured host.domain FQDN, the MIB-II sysName convention, survives rollback, and follows a configuration change
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -529,7 +529,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sysN
 
 Once the router has sent a termination message, it MUST close the TCP session without sending any further messages. (§4.5, Termination Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. after stop() the collector reads the Termination then EOF; a Peer Up afterwards is refused with errNotConnected
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TerminationThenCloseAndSilence, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TerminationThenCloseAndSilence#2 moved. after stop() the collector reads the Termination then EOF; a Peer Up afterwards is refused with errNotConnected
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -562,7 +562,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 Although use of this message is RECOMMENDED, a monitoring station must always be prepared for the session to terminate with no message. (§4.5, Termination Message)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Station clause: termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination sends Initiation + Peer Up, confirms one router and one peer held, closes the pipe with no Termination, and requires handleSession to return with zero routers and zero peers (record: removeRouter break observed red). RECOMMENDED clause: sender_queue_test.go::TestSenderStopSendsTerminationToCollector reads a Termination on the collector side through stop() racing holdConnection (record: writeTerminationLocked break observed red). {single-polarity: positive} holds: the sentence permits the no-message close, so no non-compliant router input exists for the station to refuse.
+Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination moved. Station clause: termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination sends Initiation + Peer Up, confirms one router and one peer held, closes the pipe with no Termination, and requires handleSession to return with zero routers and zero peers (record: removeRouter break observed red). RECOMMENDED clause: sender_queue_test.go::TestSenderStopSendsTerminationToCollector reads a Termination on the collector side through stop() racing holdConnection (record: writeTerminationLocked break observed red). {single-polarity: positive} holds: the sentence permits the no-message close, so no non-compliant router input exists for the station to refuse.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -573,7 +573,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Stat
 
 If the BGP Message TLV occurs in the Route Mirroring message, it MUST occur last in the list of TLVs. (§4.7, Route Mirroring)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. transmitted Route Mirroring ends with the BGP Message TLV; Information then BGP Message is accepted, BGP Message then Information ends the session
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RouteMirroringBGPMessageTLVLast moved. transmitted Route Mirroring ends with the BGP Message TLV; Information then BGP Message is accepted, BGP Message then Information ends the session
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -607,7 +607,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 A BMP implementation MUST ignore unrecognized stat types on receipt, and likewise MUST ignore unexpected data in the Stat Data field. (§4.8, Stats Reports)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. unknown stat type 60000 and a 3-octet counter are consumed and the session survives; a stat length past the report end still ends it
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TruncatedStatEndsSession, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedStatTypeIgnored moved. unknown stat type 60000 and a 3-octet counter are consumed and the session survives; a stat length past the report end still ends it
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -618,7 +618,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. unkn
 
 However, if an SR message is transmitted, at least one statistic MUST be carried in it. (§4.8, Stats Reports)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. a transmitted report carries one statistic; an empty report is refused before it reaches the collector
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854StatsReportCarriesAStatistic moved. a transmitted report carries one statistic; an empty report is refused before it reaches the collector
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -651,7 +651,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 Pre-policy routes MUST have their L flag clear in the BMP header (see Section 4), post-policy routes MUST have their L flag set. (§5, Route Monitoring)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29 (the negative unit gained the RFC7854-5-4 tag line only; assertions unchanged). rfc7854_test.go::TestRFC7854LFlagFollowsPolicy: received announce and withdraw leave with L clear, sent with L set. ::TestRFC7854LFlagNotDecidedByBody: one body streamed on both sides leaves L clear received and L set sent, so the flag follows the direction (policy stage) and not the message. Ze sends no post-policy Adj-RIB-In; its L-set stream is the RFC 8671 Adj-RIB-Out (O and L set, peerHeaderFromEvent).
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854LFlagFollowsPolicy, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854LFlagNotDecidedByBody moved. Re-judged 2026-09-29 (the negative unit gained the RFC7854-5-4 tag line only; assertions unchanged). rfc7854_test.go::TestRFC7854LFlagFollowsPolicy: received announce and withdraw leave with L clear, sent with L set. ::TestRFC7854LFlagNotDecidedByBody: one body streamed on both sides leaves L clear received and L set sent, so the flag follows the direction (policy stage) and not the message. Ze sends no post-policy Adj-RIB-In; its L-set stream is the RFC 8671 Adj-RIB-Out (O and L set, peerHeaderFromEvent).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -662,7 +662,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 If the implementation is able to provide information about when routes were received, it MAY provide such information in the BMP Timestamp field. Otherwise, the BMP Timestamp field MUST be set to 0, indicating that time is not available. (§5, Route Monitoring)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. replayed routes and EORs with unknown receipt time carry 0.0; a known receipt time survives replay exactly
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854KnownRouteTimeSurvivesReplay, internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854UnknownRouteTimeIsZero moved. replayed routes and EORs with unknown receipt time carry 0.0; a known receipt time survives replay exactly
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -673,7 +673,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. repl
 
 The withdraw MUST have its L flag set to correspond to that of any previous announcement (§5, Route Monitoring)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. First verdict 2026-09-29 (first clause of the §5 sentence; the twice-sent-withdraw clause left with retired RFC7854-5-3). Producer peerHeaderFromEvent sets L only on the sent direction, so a route's announcement and its withdraw take their L from the same direction. Positive rfc7854_test.go::TestRFC7854LFlagFollowsPolicy: a received withdraw carries L clear like a received announce, a sent withdraw L set like a sent announce. Negative ::TestRFC7854LFlagNotDecidedByBody: the same withdraw body on both sides gets L clear and L set, so a withdraw cannot carry the other side's flag. Both observed red under the peerHeaderFromEvent break. The test does not pair one announce with its own withdraw by prefix; the direction is the only input L reads, so no pairing can diverge.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854LFlagFollowsPolicy, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854LFlagNotDecidedByBody moved. First verdict 2026-09-29 (first clause of the §5 sentence; the twice-sent-withdraw clause left with retired RFC7854-5-3). Producer peerHeaderFromEvent sets L only on the sent direction, so a route's announcement and its withdraw take their L from the same direction. Positive rfc7854_test.go::TestRFC7854LFlagFollowsPolicy: a received withdraw carries L clear like a received announce, a sent withdraw L set like a sent announce. Negative ::TestRFC7854LFlagNotDecidedByBody: the same withdraw body on both sides gets L clear and L set, so a withdraw cannot carry the other side's flag. Both observed red under the peerHeaderFromEvent break. The test does not pair one announce with its own withdraw by prefix; the direction is the only input L reads, so no pairing can diverge.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -684,7 +684,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 When a change occurs to a route, such as an attribute change, the router must update the monitoring station with the new attribute. (§5, Route Monitoring)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. rfc7854_replay_test.go::TestRFC7854ChangedAttributesCanReturnToEarlierValue receives one prefix three times with ORIGIN IGP, INCOMPLETE, IGP and requires exactly three Route Monitoring messages, each body byte-equal to the UPDATE carrying that ORIGIN, so a sender that suppresses or dedupes the return to an earlier value fails (record: handleSenderUpdate break observed red). One attribute (ORIGIN) samples 'such as an attribute change'. {single-polarity: positive} holds: every route change is compliant input to the router, which has no refusal path.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854ChangedAttributesCanReturnToEarlierValue moved. rfc7854_replay_test.go::TestRFC7854ChangedAttributesCanReturnToEarlierValue receives one prefix three times with ORIGIN IGP, INCOMPLETE, IGP and requires exactly three Route Monitoring messages, each body byte-equal to the UPDATE carrying that ORIGIN, so a sender that suppresses or dedupes the return to an earlier value fails (record: handleSenderUpdate break observed red). One attribute (ORIGIN) samples 'such as an attribute change'. {single-polarity: positive} holds: every route change is compliant input to the router, which has no refusal path.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -694,7 +694,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rfc7
 
 Since in this case no transport session actually exists, the Local and Remote Port fields of the Peer Up message MUST be set to 0. (§8.2, Peer Up Notification)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Loc-RIB instance Peer Up carries ports 0/0; a BGP peer's Peer Up carries its real 179/40000
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854BGPPeerUpCarriesTransportPorts, internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854LocRIBPeerUpPortsZero moved. Loc-RIB instance Peer Up carries ports 0/0; a BGP peer's Peer Up carries its real 179/40000
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

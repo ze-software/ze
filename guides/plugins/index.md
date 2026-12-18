@@ -17,7 +17,7 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 | Monitor only (no route export) | No optional plugin required | BGP loads `bgp-rib`; peer bindings determine which events it stores and whether it may send updates |
 | Interface-aware BGP | `iface` + `bgp-rib` | React to OS interface changes -- start/stop BGP listeners when addresses appear/disappear |
 | Static routes | (auto-loaded) | Config-driven static routes with ECMP, weighted load balancing, BFD failover. A main-table route competes with other protocols on `rib { distance { static } }` and the FIB plugin programs the winner; a named-table route is programmed directly. [Guide](../static-routes/index.md) |
-| Route policy library | `policy` (auto-loaded) | Owns the top-level `policy {}` root, discovers its filter types from the `ze:filter` YANG marker, and holds the route field vocabulary filter chains are checked against. A `policy {}` section loads it, and so does every protocol with a filter attachment, because each lists it in `Dependencies` |
+| Policy library | `policy` (auto-loaded) | Owns `policy {}`, including address groups. It discovers filter types from the `ze:filter` YANG marker and defines the route fields filter chains can use. A `policy {}` section loads it, as does every protocol with a filter attachment through `Dependencies`. Ze refuses to start if the selected data plane would drop any part of `policy {}` |
 | OSPFv2 edge plugin | (auto-loaded) | `ospf {}` starts the native OSPFv2 edge plugin, validates router-id/area/interface config, opens raw IPv4 sockets for active links, runs the Interface and Neighbor State Machines, and handles LSDB flooding |
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_capture.go -- commitAdvertise -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
@@ -40,7 +40,9 @@ The config tree reports the path of every non-empty list beside its
 containers, which is what lets a list path match.
 <!-- source: internal/component/config/tree.go -- collectPaths -->
 <!-- source: internal/plugins/policyroute/register.go -- configRoot -->
-<!-- source: internal/component/policy/register.go -- init, PluginName, RootName -->
+<!-- source: internal/component/policy/register.go -- init, PluginName -->
+<!-- source: internal/component/policy/registry.go -- RootName -->
+<!-- source: internal/component/config/dataplane_start_exclude.go -- leavesOutBootHolder -->
 <!-- source: internal/plugins/ospf/neighbor/table.go -- Table, Hello -->
 <!-- source: internal/plugins/ospf/neighbor/dd.go -- HandleDBDesc -->
 <!-- source: internal/plugins/ospf/lsdb/lsdb.go -- LSDB -->
@@ -544,7 +546,7 @@ participant and is not gated by this: their authority is the one AAA checks.
 
 For `cli:show bgp peer` reads from external endpoints (including ExaBGP scripts
 running under `ze exabgp plugin` that issue `show neighbor`, `peer show`, or
-`status`), the peer-detail handler enforces the same canonical per-peer bus
+`status`), the peer handler enforces the same canonical per-peer bus
 grant so a restricted endpoint sees only the peers its compiled bus policy
 admits. See [ExaBGP Compatibility Wrapper — `show neighbor` and `peer show`](https://github.com/ze-software/ze/blob/main/docs/architecture/exabgp-bridge.md#show-neighbor-and-peer-show-are-answered-by-the-bridge)
 for the wrapper's reply profiles, configuration allowlist, and standalone
@@ -557,7 +559,7 @@ peer. A send command with no identified sender increments once with participant
 
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers, handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, collectAuthorizedSessionFacts, buildSessionFactsResponse -->
 
 ### Reading the delivery graph
 
@@ -666,7 +668,7 @@ A reason string reaches CLI output as data, so never put a secret in one.
 | Plugin | Purpose | Registered Bus Defaults |
 |--------|---------|-------------------------|
 | `bgp-rib` | Mandatory Route Information Base with in-memory sent-history replay on reconnect | Receives `bgp:update`, `bgp:state`, `bgp:refresh`, and sends `bgp:update`, `bgp:refresh` (auto-loaded with `bgp {}`) |
-| `bgp-adj-rib-in` | Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for `rs-client true` peers) | Receives `bgp:update-received`, `bgp:update-filtered-received`, `bgp:state` (declared via `bus { endpoint ... }`) |
+| `bgp-adj-rib-in` | Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for `rs-client true` peers, reads `policy` via `ConfigReads` for `community-list`/`as-path-list` inspection, and asks `bgp-rib` for path selection via `request bgp rib query-selected`) | Receives `bgp:update-received`, `bgp:update-filtered-received`, `bgp:state`, sends `cli:request bgp rib query-selected` (declared via `bus { endpoint ... }`) |
 | `bgp-rs` | Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the `bgp-rib`-elected route when sources contest a prefix | Receives `bgp:update-received`, `bgp:state`, `bgp:open-received`, `bgp:refresh`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
 | `bgp-rr` | Route reflector (RFC 4456) | Receives `bgp:update-received`, `bgp:state`, `bgp:open-received`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
 | `bgp-watchdog` | Deferred route announcement | Receives `bgp:state` and sends `bgp:update` (declared via `bus { endpoint ... }`) |
@@ -730,7 +732,7 @@ address. A session whose events named it nothing is selected by no name.
 | `bgp-hostname` | FQDN capability | No bus messages |
 | `bgp-softver` | Software version capability | No bus messages |
 | `bgp-llnh` | Link-local next-hop (RFC 2545) | No bus messages |
-| `bgp-bmp` | BMP receiver + sender (RFC 7854) | Receives `bgp:state`, `bgp:update`, `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh` (auto-loaded with `bmp {}`) |
+| `bgp-bmp` | BMP receiver + sender (RFC 7854); collector supports [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) (`ConfigReads` on `policy`) | Receives `bgp:state`, `bgp:update`, `bgp:open`, `bgp:notification`, `bgp:keepalive`, `bgp:refresh` (auto-loaded with `bmp {}`) |
 <!-- source: internal/component/bgp/plugins/gr/register.go -- bgp-gr registration -->
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- bgp-rpki registration -->
 <!-- source: internal/component/bgp/plugins/rpki_decorator/register.go -- bgp-rpki-decorator registration -->
@@ -774,19 +776,21 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 | `iface-ra` | IPv6 Router Advertisement sender (RFC 4861): advertises prefixes, flags, and RDNSS resolvers (RFC 8106) on a LAN unit. Hosts autoconfigure addresses, learn a default router, and learn resolvers. Linux and kernel backend only. [Guide](../configuration-model/index.md#ipv6-router-advertisements) | -- (Config-driven, raw ICMPv6 socket per unit) |
 | `rib` | System RIB: resolves authoritative routes and publishes forwarding changes | Internal or external; no peer binding |
 | `fib-kernel` | FIB kernel: programs OS routes from system RIB via netlink | -- (Bus events, no peer binding) |
-| `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
+| `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy \| counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
 | `fib-p4` | FIB P4: programs P4 switch from system RIB via gRPC/P4Runtime (noop backend) | -- (Bus events, no peer binding) |
 | `fib-vpp` | FIB VPP: programs VPP FIB from system RIB via GoVPP. MPLS label push (IPRouteAddDel with LabelStack), swap/pop (MplsRouteAddDel), interface enable (SwInterfaceSetMplsEnable). | -- (Bus events, no peer binding) |
+| `address-group` | Sourced `policy address-group` owner (`url`, `dns`, and `country` RIR delegated statistics, `system address-group` defaults, and `system rir delegation-source` `file`/`verify-md5`): downloads HTTP/HTTPS prefix lists with conditional `ETag`/`Last-Modified` requests, resolves DNS names through `resolve:dns` on TTL, fetches or locally imports the five RIR delegated-extended files into chunked `statestore` keys, persists raw datasets and bounded change history, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. Auto-loads only when a `url`, `dns`, or `country` group or `system address-group` is configured (`ConfigReads` on `policy` and `system/rir`) | -- (Config-driven, `resolve:dns`, `address-group:dataset-stored`) |
 | `firewall-vpp` | VPP ACL backend for firewall: translates ze Match/Action types to VPP ACL rules, read-merge-write bindings preserving foreign ACLs | -- (registered as firewall backend) |
+| `firewall-wireguard` | Firewall-enforced [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md#wireguard-source-access-through-the-firewall) for `interface wireguard <name>`: augments WireGuard interfaces with `allow-from`/`deny-from` (`ConfigReads` on `policy`), lowers disjoint winning regions into reserved table `ze_wireguard_source_access`, holds boot on data-plane mismatch | -- (Config-driven, depends on firewall, in-process only) |
 | `policy-routes` | Policy-based routing via nftables packet marking and kernel ip rules. Steers traffic to alternate routing tables or next-hops based on L3/L4 match criteria. [Guide](../policy-routing/index.md) | -- (Config-driven, depends on firewall) |
 | `sysctl` | Kernel tunable management: three-layer precedence (config > transient > default), restore on stop. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. User-defined profiles. | -- (Bus events, CLI commands) |
 | `dhcpserver` | DHCP server (RFC 2131/2132) with PXE boot support (RFC 4578): pool management, lease tracking, static mappings, PXE option injection (options 43/60/66/67/93) for BIOS/UEFI bootfile selection; option 6 from the subnet's `dns-source` list (default `source [ configured received ]`: the subnet's `dns-server`, else the learned resolvers) | -- (Config-driven, UDP listener) |
-| `tftpserver` | Read-only TFTP server (RFC 1350): serves bootloader files for PXE provisioning in 512-byte blocks with stop-and-wait ACK, concurrent transfer limiting, path traversal protection | -- (Config-driven, UDP listener on port 69) |
-| `imageserver` | HTTP image server for PXE provisioning: serves gokrazy disk images, installer boot files, and pre-provisioned zefs databases with SSH credentials. Own HTTP listener, path traversal protection, Range request support | -- (Config-driven, HTTP listener) |
-| `geodns` | GeoDNS server (RFC 1035): DNS answers selected by client source IP. Client IP from EDNS0 client-subnet (RFC 7871) or packet source; CIDR longest-prefix selects a named host-set (A/AAAA/SRV records); synthesizes SOA/NS/glue. `show geodns`, `ze_geodns_*` metrics, UDP+TCP listeners (default 127.0.0.1:5300); compile-out-able with the `ze_geodns` build tag <!-- source: feature-gates.txt -- ze_geodns --> | -- (Config-driven, UDP+TCP listeners) |
-| `as112` | AS112 anycast DNS node (RFC 7534, RFC 7535): authoritative-only sink for misdirected RFC 1918 / link-local reverse-DNS queries plus the EMPTY.AS112.ARPA DNAME-redirection zone. Four fixed anycast host addresses (never operator-typed) registered via the iface address-ownership registry, `IP_FREEBIND` listeners, optional `allow-from` client-source access list (loopback always permitted). `show as112`, `request as112 healthcheck` (one-shot DNS probe), `ze_as112_*` metrics, UDP+TCP listeners on port 53. Now also a BGP redistribute source: `redistribute { destination bgp { import as112 } }` originates the four covering prefixes into BGP, with `asn` (origin AS, default 112), `community`, and a `watchdog` health-gate under `service { as112 }`. <!-- source: internal/plugins/as112/redistribute.go -- registerAS112Sources --> | -- (Config-driven, UDP+TCP listeners) |
-| `dnsresolver` | LAN DNS resolver (RFC 1035, RFC 2181), configured under `service { dns-resolver }`: UDP and TCP listeners on the addresses the operator names, an `allow-from` client prefix list, an ordered `forward server` list, and a `forward dns-source` list that chooses the upstreams from those servers and the resolvers Ze learned (default `source [ configured received ]`, `mode first-usable`; `docs/features/dns-resolver.md`). A commit is refused for a wildcard listener address, for an enabled resolver with no `allow-from` prefix, and for one with no forward server whose `forward dns-source` names no `received` source. A query from an allowed client with RD set is answered from the cache or forwarded to the upstream servers in order, and SERVFAIL is returned when no upstream gives a usable answer within the timeout and the per-query work budget <!-- source: internal/plugins/dnsresolver/config.go -- parseConfig, checkEnabled --> <!-- source: internal/plugins/dnsresolver/resolve.go -- resolve, forward --> | -- (Config-driven, UDP+TCP listeners) |
-| `traffic-usage` | eBPF TCX per-(port, protocol) and opt-in per-IP byte accounting (IPv4 and IPv6, monitoring only). Pure-Go assembled eBPF (cilium/ebpf asm.Instructions, no C/clang). Prometheus `ze_traffic_usage_*` metrics, `show traffic usage [name <interface>]`. Linux >= 6.6. [Guide](../traffic-usage/index.md) | -- (Config-driven, Bus events) |
+| `tftpserver` | Read-only TFTP server (RFC 1350): serves bootloader files for PXE provisioning in 512-byte blocks with stop-and-wait ACK, concurrent transfer limiting, path traversal protection, and [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) (`ConfigReads` on `policy`; refused clients get TFTP `ERROR 2`) | -- (Config-driven, UDP listener on port 69) |
+| `imageserver` | HTTP image server for PXE provisioning: serves gokrazy disk images, installer boot files, and pre-provisioned zefs databases with SSH credentials. Own HTTP listener, path traversal protection, Range request support, and [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) (`ConfigReads` on `policy`) | -- (Config-driven, HTTP listener) |
+| `geodns` | GeoDNS server (RFC 1035): DNS answers selected by client source IP. Client IP from EDNS0 client-subnet (RFC 7871) or packet source; CIDR longest-prefix selects a named host-set (A/AAAA/SRV records); synthesizes SOA/NS/glue; [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) (`ConfigReads` on `policy`; refused clients get `RCODE REFUSED`). `show geodns`, `ze_geodns_*` metrics, UDP+TCP listeners (default 127.0.0.1:5300); compile-out-able with the `ze_geodns` build tag <!-- source: feature-gates.txt -- ze_geodns --> | -- (Config-driven, UDP+TCP listeners) |
+| `as112` | AS112 anycast DNS node (RFC 7534, RFC 7535): authoritative-only sink for misdirected RFC 1918 / link-local reverse-DNS queries plus the EMPTY.AS112.ARPA DNAME-redirection zone. Four fixed anycast host addresses (never operator-typed) registered via the iface address-ownership registry, `IP_FREEBIND` listeners, shared `allow-from`/`deny-from` [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) (`ConfigReads` on `policy`; loopback and the four anycast addresses always permitted). `show as112`, `request as112 healthcheck` (one-shot DNS probe), `ze_as112_*` metrics, UDP+TCP listeners on port 53. Now also a BGP redistribute source: `redistribute { destination bgp { import as112 } }` originates the four covering prefixes into BGP, with `asn` (origin AS, default 112), `community`, and a `watchdog` health-gate under `service { as112 }`. <!-- source: internal/plugins/as112/redistribute.go -- registerAS112Sources --> | -- (Config-driven, UDP+TCP listeners) |
+| `dnsresolver` | LAN DNS resolver (RFC 1035, RFC 2181), configured under `service { dns-resolver }`: UDP and TCP listeners on the addresses the operator names, [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) that read address groups from `policy` through `ConfigReads`, an ordered `forward server` list, and a `forward dns-source` list that chooses the upstreams from those servers and the resolvers Ze learned (default `source [ configured received ]`, `mode first-usable`; `docs/features/dns-resolver.md`). A commit is refused for a wildcard listener address, for an enabled resolver with no allowed address, and for one with no forward server whose `forward dns-source` names no `received` source. A query from an allowed client with RD set is answered from the cache or forwarded to the upstream servers in order, and SERVFAIL is returned when no upstream gives a usable answer within the timeout and the per-query work budget <!-- source: internal/plugins/dnsresolver/config.go -- parseConfig, checkEnabled --> <!-- source: internal/plugins/dnsresolver/resolve.go -- resolve, forward --> | -- (Config-driven, UDP+TCP listeners) |
+| `traffic-usage` | eBPF TCX per-(port, protocol) and opt-in per-IP byte accounting (IPv4 and IPv6, monitoring only). Pure-Go assembled eBPF (cilium/ebpf asm.Instructions, no C/clang). Prometheus `ze_traffic_usage_*` metrics, `show traffic usage [| limit name <interface>]`. Linux >= 6.6. [Guide](../traffic-usage/index.md) | -- (Config-driven, Bus events) |
 | `container` | OCI containers run by Ze itself, configured under `container { instance <name> }`. Today the plugin holds the config root with the `enabled` leaf, the command `request container restart name <name>`, its doctor codes and the kernel requirement for a hard CPU limit. A start path exists and is not yet proven on a real kernel. The default daemon build and the appliance build link the image store, which fetches images: `show container list`, `show container image list` and `create container image reference` answer, the store's other commands refuse as not implemented, and a container that declares volumes is refused at start. Compile-out-able with the `ze_container` build tag <!-- source: feature-gates.txt -- ze_container --> <!-- source: internal/component/plugin/all/all_ze_container.go -- imagestore import --> <!-- source: internal/plugins/container/imagestore/store.go -- notImplemented, ListImages --> <!-- source: internal/plugins/container/imagestore/fetch.go -- FetchImage --> <!-- source: internal/plugins/container/imagestore/resolve.go -- volumesNotImplemented --> | -- (Config-driven) |
 <!-- source: internal/plugins/container/register.go -- registerContainer -->
 <!-- source: internal/plugins/trafficusage/register.go -- traffic-usage registration -->
@@ -805,14 +809,17 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 <!-- source: internal/plugins/fib/p4/register.go -- fib-p4 registration -->
 <!-- source: internal/plugins/fib/kernel/register.go -- fib-kernel registration -->
 <!-- source: internal/plugins/fib/dummy/register.go -- init, commandDecls -->
+<!-- source: internal/plugins/addressgroup/register.go -- address-group registration -->
 <!-- source: internal/plugins/firewall/vpp/register.go -- firewall-vpp backend registration -->
+<!-- source: internal/component/firewall/plugins/wireguard/register.go -- firewall-wireguard registration -->
+<!-- source: internal/plugins/imageserver/register.go -- imageserver registration -->
 
 ### L2TP
 
 | Plugin | Description |
 |--------|-------------|
 | `l2tp-auth-local` | Static user/password authentication for L2TP PPP sessions (PAP/CHAP-MD5/MS-CHAPv2) |
-| `l2tp-auth-radius` | RADIUS authentication (Access-Request), accounting (Start/Stop/Interim-Update), CoA/DM listener, and Access-Accept attribute extraction (Framed-IP-Address, Framed-Pool, Framed-MTU, Session-Timeout, Idle-Timeout, Filter-Id, Acct-Interim-Interval) |
+| `l2tp-auth-radius` | RADIUS authentication (Access-Request), accounting (Start/Stop/Interim-Update), CoA/DM listener with [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) (`ConfigReads` on `policy`, narrowing configured servers only per RFC 5176 Section 6.1), and Access-Accept attribute extraction (Framed-IP-Address, Framed-Pool, Framed-MTU, Session-Timeout, Idle-Timeout, Filter-Id, Acct-Interim-Interval) |
 | `l2tp-pool` | Bitmap-backed IPv4 address pool with default and named pools; Framed-IP-Address chooses an address and reserves any containing pool, Framed-Pool selects the gateway and DNS profile; IPCP DNS from the pool's `dns-source` list (default `source [ radius configured received ]`: the Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server, else `dns-primary`/`dns-secondary`, else the learned resolvers) |
 | `l2tp-shaper` | TC traffic shaping (TBF/HTB) on pppN interfaces with configured default rates, RADIUS CoA rate updates, and initial rate from Filter-Id at session establishment |
 
@@ -863,7 +870,7 @@ Bus topics published:
 The `rib` plugin consumes the daemon Loc-RIB's selected routes, after import
 policy and administrative-distance selection. It resolves next hops, retains
 equal-cost paths, and publishes forwarding changes through its authenticated
-output lease. `show rib candidates` queries the daemon's full candidate table,
+output lease. `show rib` queries the daemon's full candidate table,
 including hidden and standby paths, in either placement.
 <!-- source: internal/component/sysrib/register.go -- runRouteViewPlugin, routeViewCommandHandler -->
 <!-- source: internal/component/sysrib/route_view_client.go -- openRouteViewClient -->
@@ -1313,7 +1320,7 @@ when any listed community value is present in the matching attribute type
 
 Separate from the tag/strip community plugin (`bgp-filter-community`) because
 intent differs: `community-match` supplies named pure-data sets for statement
-matching (and `show bgp rib | community-list`), while `bgp-filter-community`
+matching (and `show rib bgp | limit community-list`), while `bgp-filter-community`
 enforces ingress community hygiene and RFC 7999 agreement checks. They coexist
 in the same deployment.
 
@@ -1590,10 +1597,14 @@ Declare them and the CLI publishes the pipe operators your command supports, and
 refuses the others BY NAME before your handler runs. Declare nothing and the CLI
 waits for the answer, then refuses from what it has in hand.
 
+The command is the path of a `ze:command` node in the `-cmd` module the same
+`Registration` sends in `Schemas`; a declared command with no node fails
+startup
+([plugin-development/commands](../../developers/plugins/commands/index.md#declaring-and-handling-commands)).
+
 ```go
 Commands: []sdk.CommandDecl{{
-	Name:          "my-plugin peers",
-	ShortHelp:     "Show the sessions",
+	Name:          "show my-plugin peers", // a ze:command node of the -cmd module in Schemas
 	Shape:         "tab",
 	Columns:       []string{"address", "state", "up"},
 	AddressFields: []string{"address"},
@@ -1612,20 +1623,23 @@ field list, the bounds and the four refusals are in
 
 A plugin declares a CLI pipe alias in the `Pipes` list of the same
 `Registration`. An alias is the word an operator types after the pipe character,
-and it stands for an operator chain. The BGP RPKI plugin declares `summary` on
-`show bgp rpki`, so `show bgp rpki | summary` answers the counters without the
-cache server rows.
+and it stands for an operator chain. For standard catalog operators such as
+`summary`, declare a pipe operation override (`Argument: "none"`) instead of an
+alias. The BGP RPKI plugin declares a `summary` override on `show bgp rpki`, so
+`show bgp rpki | summary` returns the seven counters directly and skips
+`cache-servers` serialization.
 
 ```go
 Pipes: []sdk.PipeDecl{{
 	Command:     "my-plugin status",
 	Name:        "totals",
 	Description: "The counters, without the per-session rows",
-	Expansion:   "display sessions-total sessions-established",
+	Expansion:   "select sessions-total sessions-established",
 }},
 ```
 <!-- source: pkg/plugin/sdk/sdk_types.go -- PipeDecl, Registration -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- overviewCommand, summaryAliasExpansion -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand -->
 
 The pipe layer selects and re-sequences. It renames no key, adds no numbers and
 counts no matching rows. So your handler MUST emit the aggregate fields beside
@@ -1819,8 +1833,8 @@ Use `--name <name>` to set a custom plugin name for the session.
 <!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->
 
 The engine assigns each SSH plugin connection its own authorization identity.
-An SDK client can dispatch `show command list` from its `OnStarted` callback
-when it declares `cli:show command list` in its Stage 1 sends and the bus
+An SDK client can dispatch `system command list` from its `OnStarted` callback
+when it declares `cli:system command list` in its Stage 1 sends and the bus
 policy permits it. The command permission lasts for that connection.
 <!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->

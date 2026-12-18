@@ -190,14 +190,14 @@ secrets {
 }
 </code></pre>
 <h2 id="verification-commands">Verification commands</h2>
-<pre><code class="language-text">show vpn ipsec status
-show vpn ipsec sa
-show vpn ipsec peer name responder
+<pre><code class="language-text">show vpn ipsec | status
+show vpn ipsec
+show vpn ipsec | limit peer responder
 show vpn ipsec dataplane sa
 show vpn ipsec dataplane policy
 show vpn ipsec dataplane drift
 show interface type wireguard
-show static
+show rib static
 </code></pre>
 <p><code>show vpn ipsec dataplane drift</code> compares the IKE engine's installed state against kernel XFRM SAs and policies and exits non-zero if they diverge.</p>
 <h2 id="lab-evidence">Lab evidence</h2>
@@ -257,7 +257,7 @@ show static
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

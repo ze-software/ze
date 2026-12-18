@@ -69,12 +69,12 @@
 </thead>
 <tbody>
 <tr>
-<td><code>show bgp peer</code></td>
-<td>List peers (brief; narrow with <code>| limit peer &lt;sel&gt;</code>)</td>
+<td><code>show bgp</code></td>
+<td>The whole BGP data: the speaker figures and every configured peer's row under <code>peers</code>; <code>| summary</code> for the BGP summary, <code>| status</code> for the health check</td>
 </tr>
 <tr>
-<td><code>show bgp peer | extensive</code></td>
-<td>Show peer details and statistics (narrow with <code>| limit peer &lt;sel&gt;</code>)</td>
+<td><code>show bgp peer</code></td>
+<td>The peer rows as a list, each with <code>name</code>, <code>address</code>, and every detail field, the route counts <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code> included (narrow with <code>| limit peer &lt;sel&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>)</td>
 </tr>
 <tr>
 <td><code>request peer &lt;addr&gt; teardown &lt;code&gt;</code></td>
@@ -102,15 +102,19 @@
 </tr>
 <tr>
 <td><code>show bgp peer | limit peer &lt;addr&gt; | capabilities</code></td>
-<td>Show negotiated capabilities (also <code>show bgp | capabilities</code>)</td>
+<td>Show negotiated capabilities (omit <code>| limit peer</code> for all peers)</td>
 </tr>
 <tr>
 <td><code>show bgp peer | limit peer &lt;addr&gt; | statistics</code></td>
-<td>Show per-peer update statistics with rates (also <code>show bgp | statistics</code>)</td>
+<td>Show per-peer update statistics with rates (omit <code>| limit peer</code> for all peers)</td>
 </tr>
 <tr>
-<td><code>show bgp</code></td>
-<td>BGP summary table with statistics</td>
+<td><code>show bgp | status</code></td>
+<td>Speaker health rollups and non-established peer count</td>
+</tr>
+<tr>
+<td><code>show bgp | summary</code></td>
+<td>Compact BGP summary table with statistics</td>
 </tr>
 </tbody>
 </table>
@@ -146,11 +150,11 @@
 </thead>
 <tbody>
 <tr>
-<td><code>show bgp rib | received [| limit peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
+<td><code>show rib bgp [| limit peer &lt;selector&gt;] [| limit family &lt;family&gt;] | received</code></td>
 <td>Show Adj-RIB-In</td>
 </tr>
 <tr>
-<td><code>show bgp rib | sent [| limit peer &lt;selector&gt;] [| family &lt;family&gt;]</code></td>
+<td><code>show rib bgp [| limit peer &lt;selector&gt;] [| limit family &lt;family&gt;] | advertised</code></td>
 <td>Show Adj-RIB-Out</td>
 </tr>
 <tr>
@@ -166,7 +170,7 @@
 <td>Insert route into Adj-RIB-In (no live session needed)</td>
 </tr>
 <tr>
-<td><code>request bgp rib withdraw &lt;peer&gt; &lt;family&gt; &lt;prefix&gt;</code></td>
+<td><code>request bgp rib withdraw peer &lt;peer&gt; &lt;family&gt; &lt;prefix&gt;</code></td>
 <td>Remove route from Adj-RIB-In</td>
 </tr>
 </tbody>
@@ -242,7 +246,7 @@
 </tr>
 <tr>
 <td><code>request commit eor &lt;name&gt;</code></td>
-<td>Send End-of-RIB for window</td>
+<td>End window, send updates, then End-of-RIB</td>
 </tr>
 <tr>
 <td><code>request commit rollback &lt;name&gt;</code></td>
@@ -253,8 +257,8 @@
 <td>Show commit status</td>
 </tr>
 <tr>
-<td><code>request commit withdraw &lt;name&gt;</code></td>
-<td>Withdraw all routes in window</td>
+<td><code>request commit withdraw &lt;name&gt; route &lt;prefix&gt;</code></td>
+<td>Queue one prefix withdrawal in window</td>
 </tr>
 <tr>
 <td><code>request commit list</code></td>
@@ -330,7 +334,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

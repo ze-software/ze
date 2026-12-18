@@ -21,7 +21,7 @@ pipe operations.
 | Tool | Description |
 |------|-------------|
 | `ze_execute` | Dispatch a supported daemon command string with the caller's permissions. |
-| `ze_reference` | Reference assembled from this binary's registries and schemas; the same JSON data as `ze help ai --json`. |
+| `ze_reference` | Reference assembled from this binary's registries and schemas; the reference `ze help ai '\|' json` prints under its `command-reference` key. |
 | Generated groups | Discover current names and action/input schemas through `tools/list`; do not assume a route-specific tool name. <!-- doc-links: ignore (MCP method name, not a path) --> |
 
 `ze_execute` and `ze_reference` are the fixed tools. Generated tool groups read
@@ -29,8 +29,9 @@ the live command list at `tools/list` time. Groups with named actions expose an 
 `action` enum; selector parameters appear only where the command supports them.
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, groupCommands, buildToolDef -->
 
-A plugin command registered with `Hidden` true reaches no tool list. The flag
-already removed the command from completion and from help, and `buildCommandMeta`
+A command whose node, or an ancestor, carries `ze:hidden` reaches no tool
+list, a plugin's command as any other. The flag already removed the command
+from completion and from help, and `buildCommandMeta`
 is the one source both the MCP tool list and the API command list read, so the
 skip covers both surfaces.
 
@@ -82,15 +83,16 @@ A secret is not enough for a listener off loopback. A non-loopback MCP listener 
 ```
 ze help ai              # summary
 ze help ai all          # detailed listings and authored guidance
-ze help ai --json       # registry-derived JSON reference
+ze help ai '|' json     # registry-derived JSON reference
 ze help ai api          # daemon RPCs, update syntax, families and plugins
 ```
 
 The listings come from the binary's registrations and schemas. Recipes and
 explanations are maintained text, not a guarantee that every example is current.
-`ze_reference` returns the JSON reference inside MCP text content. The legacy
-`ze help --ai` flag form is still accepted.
-<!-- source: internal/plugins/help/help_ai.go -- renderAIHelpDocument, printSummary -->
+`ze help ai` answers the reference as data, and its Markdown page is the text
+drawing of that data. `ze_reference` returns the JSON reference inside MCP text
+content.
+<!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, drawReferencePage, drawSummary -->
 <!-- source: internal/component/mcp/tools.go -- toolHandlers, TextResult -->
 
 ## Example: AI-Driven Route Announcement
@@ -100,7 +102,7 @@ An AI assistant connected via MCP can:
 1. Read `tools/list` and call `ze_reference` to discover this daemon's commands. <!-- doc-links: ignore (MCP method name, not a path) -->
 2. Call `ze_execute` with `show bgp peer` to inspect configured peers.
 3. Announce through `ze_execute` with `send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24`.
-4. Call `ze_execute` with `show bgp rib | sent | limit peer peer1 | family ipv4/unicast` to inspect that peer's sent routes.
+4. Call `ze_execute` with `show rib bgp | limit peer peer1 | limit family ipv4/unicast | advertised` to inspect that peer's sent routes.
 5. If withdrawal is needed, use the current `send bgp` withdrawal grammar through `ze_execute`, rather than assuming a `ze_withdraw` tool exists.
 
 Current results use MCP text-content envelopes. JSON references and rendered

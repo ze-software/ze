@@ -7,7 +7,7 @@ Ze is being checked against the RFCs it implements, one MUST at a time, and that
 New:
 
 - Prefix limits are per address family. `teardown`, `idle-timeout` and `updated` now sit per family, joined by a new `reconnect` leaf. `idle-timeout 0`, the default, holds the peer down rather than reconnecting, and that peer reads `idle-hold`. Set `prefix { reconnect backoff; }` for the previous behaviour.
-- `show bgp peer detail` reports ConnectRetryCounter, mandatory session attribute 2 in RFC 4271, which Ze did not have at all. It is also a gauge.
+- `show bgp peer` reports ConnectRetryCounter, mandatory session attribute 2 in RFC 4271, which Ze did not have at all. It is also a gauge.
 - `ze_bgp_announce_dropped_oversize_total` counts a route announcement dropped because it does not fit the output buffer. Its labels identify the forwarding path and processing stage. Previously, only a log line reported the drop.
 - A peer can record every message it receives to a bounded file, and `ze-test replay` feeds that file back through the session with an injected clock. Off by default.
 

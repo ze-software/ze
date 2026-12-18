@@ -85,7 +85,7 @@ and fleet deployment.</p>
 <p>The self-update feature extends ze's periodic version check (which only reports
 availability) to a full signed update cycle:</p>
 <ol>
-<li><strong>Check &amp; verify manifest:</strong> fetch the signed JSON manifest from a configured URL, verify the OpenSSH <code>ssh-ed25519</code> SSHSIG signature against trusted keys under namespace <code>ze-update@ze-software.net</code>, and verify OS, arch, build flavor, and strictly newer release order (<code>YY.MM.DD</code> or <code>YY.MM.DD.N</code>)</li>
+<li><strong>Check &amp; verify manifest:</strong> fetch the signed JSON manifest from a configured URL, verify the OpenSSH <code>ssh-ed25519</code> SSHSIG signature against trusted keys under namespace <code>ze-update@ze-software.net</code>, and verify OS, arch, build flavor, and strictly newer release order (<code>YY.WW.DR</code>: ISO week-year, ISO week, ISO weekday, release within the day)</li>
 <li><strong>Download:</strong> fetch the signed release <code>.tar.gz</code> archive into a dot-prefixed temporary file in the Ze home (<code>&lt;prefix&gt;/lib/ze/</code>), stopping immediately if the body exceeds the signed statement size (capped at 500 MB)</li>
 <li><strong>Verify:</strong> compute streaming SHA-256 during download and compare against the signed statement digest (and re-hash the held archive again right before unpacking after any maintenance-window wait)</li>
 <li><strong>Stage:</strong> unpack only the members under <code>usr/local/lib/ze/&lt;release&gt;/</code> (or <code>lib/ze/&lt;release&gt;/</code>) into a dot-prefixed staging directory inside the Ze home — skipping the archive's launcher member and refusing path traversal, links, devices, FIFOs, or setuid/setgid bits — verify <code>&lt;staging&gt;/ze version</code>, and atomically rename the staging directory to <code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/</code> beside the running version</li>
@@ -99,11 +99,11 @@ an updated launcher). Every path — automatic <code>auto-apply</code>, manual <
 <h2 id="server-setup">Server Setup</h2>
 <h3 id="ze-update-serve">ze update serve</h3>
 <p>Ze includes a standalone update server for build infrastructure:</p>
-<pre><code>ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
+<pre><code>ze update serve --archive /path/to/ze_26.50.31_linux_amd64.tar.gz --listen :8080
 </code></pre>
 <p>Before starting, sign the release archive on the build host so <code>&lt;archive&gt;.statement</code> and
 <code>&lt;archive&gt;.statement.sig</code> sit beside it:</p>
-<pre><code>ze appliance sign binary /path/to/ze_26.12.03_linux_amd64.tar.gz version 26.12.03
+<pre><code>ze appliance sign binary /path/to/ze_26.50.31_linux_amd64.tar.gz version 26.50.31
 </code></pre>
 <p>When <code>--archive</code> is omitted, <code>ze update serve</code> looks for <code>&lt;executable&gt;.tar.gz</code>
 first and falls back to <code>&lt;executable&gt;</code>. If either <code>.statement</code> or <code>.statement.sig</code>
@@ -138,7 +138,7 @@ the archive changes on disk (rebuild), re-sign it and restart the server.</p>
 <p>A running daemon can serve the same endpoints itself, from any command surface
 (<code>ze cli</code>, SSH, the web, REST, gRPC, MCP):</p>
 <pre><code>update serve                                                                # answers {"running": false, "paused": false}
-update serve start listen :8080 archive /path/to/ze_26.12.03_linux_amd64.tar.gz
+update serve start listen :8080 archive /path/to/ze_26.50.31_linux_amd64.tar.gz
 update serve pause                                                          # toggles the pause, answers the state it left
 update serve stop                                                           # answers once the server has ended
 </code></pre>
@@ -175,13 +175,13 @@ OpenSSH SSHSIG namespace <code>ze-update@ze-software.net</code> with SHA-512 and
 <code>ssh-ed25519</code> key:</p>
 <pre><code class="language-json">{
     "format": "ze-update-statement-1",
-    "version": "26.05.20",
+    "version": "26.21.31",
     "os": "linux",
     "arch": "amd64",
     "flavor": "distro",
     "sha256": "a1b2c3d4...64hex",
     "size": 52428800,
-    "minimum-version": "26.04.01",
+    "minimum-version": "26.14.31",
     "issued": "2026-05-20T12:00:00Z"
 }
 </code></pre>
@@ -422,7 +422,7 @@ including failures with their reason. History survives restarts.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

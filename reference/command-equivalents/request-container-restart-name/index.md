@@ -5,7 +5,7 @@ Stop the named container\, then start it again\.
 ## Ze command
 
 - Registry path: `request container restart name`
-- Usage: `request container restart name <value>`
+- Usage: `request container restart name <name>`
 - Mode: Daemon
 - Wire method: `ze-container:request-restart`
 - Backends: any backend
@@ -14,8 +14,8 @@ Stop the named container\, then start it again\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -27,7 +27,7 @@ A running container is stopped\, with its stop signal and then a kill after its 
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `value` | string | yes | any value of this type | Name of the container\. | The name of a configured container\, as its instance entry spells it\. The word after the name keyword is the value\. |
+| `name` | string | yes | any value of this type | Name of the container\. | The name of a configured container\, as its instance entry spells it\. It is typed after the name keyword\, which the leaf repeats\. |
 
 ## Mapping intents
 

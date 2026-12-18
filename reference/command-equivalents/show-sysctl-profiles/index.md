@@ -1,25 +1,27 @@
 # `show sysctl profiles`
 
-List all registered sysctl profiles
+List all registered sysctl profiles\.
 
 ## Ze command
 
 - Registry path: `show sysctl profiles`
 - Usage: `show sysctl profiles`
 - Mode: Read\-only
-- Wire method: `not listed`
+- Wire method: `ze-sysctl:show-sysctl-profiles`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: name\, keys\, builtin\, description
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit profile <value>`: Show the detail of one sysctl profile
 - Pipe aliases: none
+
+Lists every registered sysctl profile with its keys\, whether it is built in and its description\. One word typed after the command is the profile it narrows to\, run as \| limit profile \<name\>\; any other word is refused\.
 
 ## Arguments
 

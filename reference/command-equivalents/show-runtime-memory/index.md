@@ -11,14 +11,14 @@ Show the Go runtime allocator memory stats\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: alloc\, heap\-in\-use\, heap\-alloc\, sys\, total\-alloc\, heap\-objects\, stack\-in\-use\, num\-gc\, gc\-cpu\-pct
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon
+- Command pipes: `limit plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon
 - Pipe aliases: none
 
 Returns allocated bytes\, heap in\-use\, total allocations\, GC cycles\, and last GC pause duration\. Compare over time to spot leaks\. For the OS\-level process memory \(RSS\/VSZ\) use \'show system memory\'\.

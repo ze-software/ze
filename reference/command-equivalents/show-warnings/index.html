@@ -60,12 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit source &lt;value&gt;</code>: Filter active warnings by source subsystem</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>raised, updated, severity, source, code, subject, message, fix, operation-id</dd></div>
 </dl>
-<h3>Description</h3><p>Displays any conditions that need your attention (degraded peers,<br>resource limits approaching, etc.). Use &#39;source &lt;name&gt;&#39; to filter<br>to a single subsystem.</p>
+<h3>Description</h3><p>Displays any conditions that need your attention (degraded peers,<br>resource limits approaching, etc.). Pipe through &#39;| limit source &lt;name&gt;&#39; to<br>narrow to a single subsystem.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -138,7 +140,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

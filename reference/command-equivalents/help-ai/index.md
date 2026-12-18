@@ -26,6 +26,13 @@ The sections are cli\, api\, mcp\, dispatch and all\, and the answer renders as 
 
 No command-specific arguments listed.
 
+## Examples
+
+| Command | Summary |
+| --- | --- |
+| `help ai api` | Print the daemon API section of the agent reference\. |
+| `help ai \| json` | Print the whole agent reference as JSON\. |
+
 ## Mapping intents
 
 No vendor equivalent has been curated yet for this Ze command.

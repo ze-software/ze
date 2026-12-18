@@ -81,7 +81,7 @@ Operators migrating from the removed `bgp-persist` plugin must remove its
 instance and replace its peer bindings with RIB bindings; there is no config
 alias. See [migration instructions](../plugins/index.md#migrating-from-bgp-persist).
 
-Use `show bgp rib status`, the peer RIB commands, warnings, and the receiving
+Use `show rib bgp | status`, `show rib bgp | limit peer <sel>`, warnings, and the receiving
 peer's routes to inspect replay results. A session-ready report means replay
 attempts finished, not that every historical route was delivered.
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ConfigRoots -->

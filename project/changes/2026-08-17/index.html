@@ -59,9 +59,9 @@
                             <h2>🖥️ CLI and APIs</h2>
                             <p>New:</p>
 <ul>
-<li><code>show bgp</code> now gives the BGP overview. Add <code>| summary</code> for totals or <code>| peers</code> for one row per peer.</li>
-<li><code>show bgp rib</code> emits each route as it is read and labels it with <code>peer</code> and <code>direction</code>. Use <code>| display &lt;field&gt;...</code>, <code>| fill [alpha] [reverse]</code> or <code>| save &lt;path&gt;</code> to select fields, restore fields or save the result.</li>
-<li><code>ze help command "&lt;path&gt;" --json</code> now reports <code>operators</code>, <code>answer-shape</code> and <code>pipe-aliases</code> for each command.</li>
+<li><code>show bgp peer</code> now gives the BGP overview. Add <code>| summary</code> for totals.</li>
+<li><code>show rib bgp</code> emits each route as it is read and labels it with <code>peer</code> and <code>direction</code>. Use <code>| display &lt;field&gt;...</code>, <code>| fill [alpha] [reverse]</code> or <code>| save &lt;path&gt;</code> to select fields, restore fields or save the result.</li>
+<li><code>ze help command "&lt;path&gt;" '|' json</code> now reports <code>operators</code>, <code>answer-shape</code> and <code>pipe-aliases</code> for each command.</li>
 </ul>
 <p>Fixed:</p>
 <ul>
@@ -142,7 +142,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

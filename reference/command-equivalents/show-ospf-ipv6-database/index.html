@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show ospf ipv6 database - Command Equivalents - Ze</title>
-        <meta name="description" content="Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340)." />
+        <meta name="description" content="Show the OSPFv3 (IPv6) link-state database, where | recursive decodes each LSA (RFC 5340)." />
         <meta property="og:title" content="show ospf ipv6 database - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340)." />
+        <meta property="og:description" content="Show the OSPFv3 (IPv6) link-state database, where | recursive decodes each LSA (RFC 5340)." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show ospf ipv6 database - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340)." />
+        <meta name="twitter:description" content="Show the OSPFv3 (IPv6) link-state database, where | recursive decodes each LSA (RFC 5340)." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,32 +48,28 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show ospf ipv6 database</h1>
-    <p>Show the OSPFv3 (IPv6) link-state database with each native scope-aware LSA decoded (RFC 5340).</p>
+    <p>Show the OSPFv3 (IPv6) link-state database, where | recursive decodes each LSA (RFC 5340).</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show ospf ipv6 database</code></dd></div>
-<div><dt>Usage</dt><dd><code>show ospf ipv6 database [address-family &lt;ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show ospf ipv6 database</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-ospf:show-ospfv3-database</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>detail</code> <code>extended</code> <code>router</code> <code>router-information</code> <code>scope</code> <code>segment-routing</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>router-information</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand nested OSPF details up to depth N<br><code>limit &lt;address-family|type|scope&gt; &lt;value&gt;</code>: Narrow OSPFv3 LSAs by address-family, type, or scope<br><code>recursive</code>: Expand full OSPF details recursively</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
-<div><dt>Column order</dt><dd>address-family, instance-id</dd></div>
+<div><dt>Column order</dt><dd>address-family, instance-id, lsas</dd></div>
 </dl>
-<h3>Description</h3><p>Base types decode into named fields; unknown function codes fall back to a<br>scope-aware header + body-hex view (spec-ospf-ext-14).</p>
+<h3>Description</h3><p>Lists every native OSPFv3 LSA with its scope-aware header. Expand with<br>| depth 2 or | recursive to decode each body (base types, RFC 8362 extended LSAs,<br>and unknown function codes as body-hex). Narrow with | limit address-family &lt;af&gt;,<br>| limit type &lt;type&gt; (including router and extended), or | limit scope &lt;link|area|as&gt;.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>address-family</code></td><td>enum</td><td>no</td><td><code>ipv6-unicast</code> <code>ipv6-multicast</code> <code>ipv4-unicast</code> <code>ipv4-multicast</code></td><td>Limit the answer to one OSPFv3 address family.</td><td>Without it the view answers for every running OSPFv3 address family, and
-each row names its address-family and instance-id. With it the view answers for that one
-family. A family that is not running is refused, and the refusal names the running ones;
-show ospf ipv6 instance lists them too.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>OSPF link-state database</h3>
@@ -142,7 +138,7 @@ show ospf ipv6 instance lists them too.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

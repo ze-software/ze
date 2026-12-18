@@ -54,23 +54,23 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show neighbor</code></dd></div>
-<div><dt>Usage</dt><dd><code>show neighbor [family &lt;ipv4|ipv6|any|all&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show neighbor</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-iface:show-neighbor</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit family &lt;value&gt;</code>: Narrow neighbors by address family (ipv4, ipv6, any, all)</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>address</dd></div>
+<div><dt>Column order</dt><dd>address, mac-address, device, family, state</dd></div>
 </dl>
-<h3>Description</h3><p>Lists IPv4 ARP and IPv6 ND entries with MAC addresses and<br>states. Pass ipv4 or ipv6 to filter by address family. No argument shows both.<br>For the IPv4-only view, &#39;show arp&#39; is a shortcut.</p>
+<h3>Description</h3><p>Lists IPv4 ARP and IPv6 ND entries with MAC addresses and<br>states. Narrow by address family with &#39;| limit family &lt;ipv4|ipv6|any|all&gt;&#39;.<br>Without a pipe, shows both families. For the IPv4-only view, &#39;show arp&#39; is a<br>shortcut.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>family</code></td><td>enum</td><td>no</td><td><code>ipv4</code> <code>ipv6</code> <code>any</code> <code>all</code></td><td>Address family filter</td><td>Selects the address family the answer carries. The default
-when it is absent is both families.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>IPv6 neighbor discovery cache</h3>
@@ -141,7 +141,7 @@ when it is absent is both families.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

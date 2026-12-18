@@ -147,8 +147,8 @@ interfaces print as one <code>interface</code> block with one row each, <code>in
 <p>When the interface is a <code>pppoe-client</code> the configuration declares, the route
 waits for the session rather than failing. It is committed while the session is
 down (at boot, before the access concentrator answers, or in the same commit
-that adds the client), and <code>show static</code> lists it with the next-hop inactive and
-not skipped. Once the session's device is up, the route is installed through it;
+that adds the client), and <code>show rib static</code> lists it with the next-hop inactive,
+not selected and not skipped. Once the session's device is up, the route is installed through it;
 when the session drops it is removed, and when the session comes back it is
 installed again, with no reload. This holds in the main table and in a named
 table. An interface the configuration does not declare is resolved at commit
@@ -321,10 +321,21 @@ rule with <code>when { tag [ 4242 ]; } action deny;</code> hides every static ro
 tag, so it never meets a <code>tag</code> condition; <code>tag 0</code> is a real tag.
 <a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">Route Policy at the Loc-RIB</a> covers the chains.</p>
 <h2 id="cli">CLI</h2>
-<pre><code>ze&gt; show static
+<pre><code>ze&gt; show rib static
+ze&gt; show rib static | skipped
+ze&gt; show rib static | limit table lns
 </code></pre>
-<p>Shows all configured static routes with their prefixes, next-hops,
-weights, and BFD status in JSON format.</p>
+<p><code>show rib static</code> lists every configured static route, in the main table and in
+named tables, the routes Ze skipped included, as rows of <code>show rib</code>: one row per
+next hop, and one for a blackhole or reject route. A row is <code>selected</code> when
+static installed that next hop. <code>table</code> is <code>default</code> for the main table and the
+routing-table name otherwise. The static fields sit under <code>attributes</code>: the
+<code>forwarding-action</code>, the next hop's <code>weight</code>, <code>bfd-profile</code> and <code>active</code> flag,
+the route's <code>tag</code> and <code>description</code>, a named table's <code>table-id</code>, and a skipped
+route's <code>skip-reason</code>. <code>| skipped</code> keeps only the routes Ze could not program,
+and the <code>| limit</code> keys of <code>show rib</code> narrow the rows as they do there.</p>
+<p>Bare <code>show rib</code> lists only the routes the Loc-RIB holds, so it shows neither a
+named-table route nor a skipped one: <code>show rib static</code> is where they appear.</p>
 <h2 id="route-programming">Route programming</h2>
 <p>A main-table route is programmed with <code>RTPROT_ZE</code> (protocol 250) by the FIB
 plugin. A named-table route is programmed with <code>RTPROT_STATIC</code> (protocol 251) by
@@ -386,7 +397,7 @@ alone:</p>
 </code></pre>
 <p>A reload that changes <code>rib { distance { static } }</code> leaves such a route at its
 own number.</p>
-<p><code>show rib</code> reports the winner per prefix with the protocol that holds it.</p>
+<p><code>show rib | best</code> reports the winner per prefix with the protocol that holds it.</p>
 <h2 id="redistribute">Redistribute</h2>
 <p>Static routes register as protocol "static" in the redistribute
 framework. BGP redistribute can import static routes:</p>
@@ -449,7 +460,7 @@ import it into BGP or OSPF, and the more specific routes keep forwarding.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

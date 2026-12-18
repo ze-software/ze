@@ -56,18 +56,19 @@
 <div><dt>Registry path</dt><dd><code>show fib dummy</code></dd></div>
 <div><dt>Usage</dt><dd><code>show fib dummy</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-fib:show-fib-dummy</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill, resolve, origin</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>counters</code>: Show the route and label counters fib-dummy holds and programs nowhere</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Address fields</dt><dd>prefix, next-hop</dd></div>
 <div><dt>Column order</dt><dd>table, prefix, protocol, route-type, next-hop, interface, paths, programmed</dd></div>
 </dl>
-<h3>Description</h3><p>Lists every best route the system RIB selected and handed to fib-dummy. Each row is held in memory only and written to no forwarding table, so every row carries programmed=no. Named-table static routes, policy routing, the IPsec tunnel-source guard, and interface addresses are outside the system RIB and untouched.</p>
+<h3>Description</h3><p>Lists every best route the system RIB selected and handed to fib-dummy. Each<br>row is held in memory only and written to no forwarding table, so every row carries<br>programmed=no. The counters view (| counters) reads the held-route and label-refusal<br>counters. Named-table static routes, policy routing, the IPsec tunnel-source guard and<br>interface addresses are outside the system RIB, and fib-dummy leaves them untouched. The<br>command takes no argument: a word typed after it is refused, except counters, which runs<br>that view.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -134,7 +135,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

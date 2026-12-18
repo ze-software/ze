@@ -8,17 +8,17 @@ Figures as of the last build, read from [data/rfc/profiles/fttx-edge.json](../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 472, OS testing gap 120, Not assessed 1, Not built 183
-- **Overview bar**: Ze MUST verified 472, SHOULD verified 14, Not owed 2, Tests awaiting verification 1, OS testing gap 120, Not assessed 340, Not built 186
+- **MUST bar**: Ze verified 475, OS testing gap 120, Not assessed 1, Not built 183
+- **Overview bar**: Ze MUST verified 475, SHOULD verified 14, Not owed 2, Tests awaiting verification 1, OS testing gap 120, Not assessed 340, Not built 186
 
 | Figure | Rows |
 |---|---|
 | RFCs | 20 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 778 |
-| MUST rows kept (the MUST bar) | 776 |
-| Ze verified | 472 |
+| MUST rows | 781 |
+| MUST rows kept (the MUST bar) | 779 |
+| Ze verified | 475 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 120 |
@@ -88,7 +88,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|---|
 | [RFC 2308](../../rfc2308/) | Negative Caching of DNS Queries (DNS NCACHE) | Ze verified 8, Not built 4 | Ze MUST verified 8, Not assessed 4, Not built 6 | fttx-edge: required by standards/rfc/short/rfc2308.md |
 | [RFC 5072](../../rfc5072/) | IP Version 6 over PPP | Ze verified 14, Not built 2 | Ze MUST verified 14, Not assessed 12, Not built 2 | fttx-edge: required by standards/rfc/short/rfc5072.md |
-| [RFC 9915](../../rfc9915/) | Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | Ze verified 85, OS testing gap 3, Not built 38 | Ze MUST verified 85, OS testing gap 3, Not built 38 | fttx-edge: required by standards/rfc/short/rfc9915.md |
+| [RFC 9915](../../rfc9915/) | Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | Ze verified 88, OS testing gap 3, Not built 38 | Ze MUST verified 88, OS testing gap 3, Not built 38 | fttx-edge: required by standards/rfc/short/rfc9915.md |
 
 ### Level 5
 

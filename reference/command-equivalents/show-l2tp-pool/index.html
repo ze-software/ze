@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show l2tp pool - Command Equivalents - Ze</title>
-        <meta name="description" content="Show the IPv4 and IPv6 subscriber address pools and what each has allocated." />
+        <meta name="description" content="Show the subscriber address pools and their allocations." />
         <meta property="og:title" content="show l2tp pool - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show the IPv4 and IPv6 subscriber address pools and what each has allocated." />
+        <meta property="og:description" content="Show the subscriber address pools and their allocations." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show l2tp pool - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show the IPv4 and IPv6 subscriber address pools and what each has allocated." />
+        <meta name="twitter:description" content="Show the subscriber address pools and their allocations." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show l2tp pool</h1>
-    <p>Show the IPv4 and IPv6 subscriber address pools and what each has allocated.</p>
+    <p>Show the subscriber address pools and their allocations.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -56,15 +56,18 @@
 <div><dt>Registry path</dt><dd><code>show l2tp pool</code></dd></div>
 <div><dt>Usage</dt><dd><code>show l2tp pool</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-l2tp:pool-show</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Address fields</dt><dd>gateway, range-start, range-end, dns-primary, dns-secondary, address, block</dd></div>
+<div><dt>Column order</dt><dd>gateway, range-start, range-end, total, allocated, available, dns-primary, dns-secondary, sessions, ipv6-pd, named-pools, named-ipv6-pools</dd></div>
 </dl>
+<h3>Description</h3><p>Shows the IPv4 and IPv6 subscriber address pools and what each has allocated.<br>The command takes no argument: a word typed after it is refused.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -131,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

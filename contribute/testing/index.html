@@ -66,8 +66,10 @@ directives, fuzz target list), see <code>docs/functional-tests.md</code>.</p>
 <li><a href="#plugin-transport-fixtures">Plugin transport fixtures</a></li>
 <li><a href="#kernel-tests-in-a-user-namespace">Kernel tests in a user namespace</a></li>
 <li><a href="#fixture-environment-isolation">Fixture environment isolation</a></li>
+<li><a href="#command-payload-contract-checks">Command payload contract checks</a></li>
 </ol></li>
 <li><a href="#functional-tests-ci-files">Functional tests (.ci files)</a></li>
+<li><a href="#plugin-smoke-tests-le-test-smoke">Plugin smoke tests (./le test smoke)</a></li>
 <li><a href="#mutation-tests-gomu">Mutation tests (gomu)</a></li>
 <li><a href="#interop-and-integration-tests">Interop and integration tests</a></li>
 </ol></li>
@@ -384,6 +386,25 @@ runtime scratch files follow the same ignore policy. Both binaries receive the
 same explicit fixture root. Stdout equality remains exact; stderr keeps only
 the existing program-name normalization. Concurrent developer edits are not
 fixture inputs.</p>
+<h4 id="command-payload-contract-checks">Command payload contract checks</h4>
+<p>Display command handler tests call <code>commandtest.AssertCommandPayloadContract</code>
+against the raw JSON payload a handler emits. Use
+<code>commandtest.CheckCommandPayloadContract</code> when a test inspects diagnostics
+directly.</p>
+<p>The helper verifies that the command declares an <code>answer-shape</code> and wraps <code>tab</code>
+and <code>map</code> rows in a named JSON list envelope. It rejects bare JSON arrays and
+identity-keyed row maps. It checks lowercase kebab-case JSON keys recursively
+and confirms declared <code>column-orders</code>, <code>address-fields</code>, and pipe-alias fields
+appear when rows are present. Handler tests also check <code>| text</code>, <code>| table</code>,
+<code>| json</code>, <code>| yaml</code>, and <code>| transpose</code> rendering. Only the helper's own
+tests can set <code>SkipPipeRender</code> to isolate the structural checks.</p>
+<p>Some nested address fields appear only when a collection has entries or
+the operator expands it. Use <code>commandtest.CheckCommandPayloadVariants</code> for
+these commands. Name the optional address fields and supply a populated
+answer from the same command followed by its bare, empty or filtered
+answers. The populated answer must emit <strong>every</strong> declared address field.
+The helper checks each answer independently and permits only the named
+addresses to be absent where it would normally check field presence.</p>
 <h3 id="functional-tests-ci-files">Functional tests (<code>.ci</code> files)</h3>
 <p>These spin up real Ze processes and test behavior end-to-end: does the config
 parse, does the BGP session establish, does the plugin produce the right output.</p>
@@ -483,6 +504,44 @@ time").</p>
 ./le test functional gating
 ./le test functional exabgp
 </code></pre>
+<h3 id="plugin-smoke-tests-le-test-smoke">Plugin smoke tests (<code>./le test smoke</code>)</h3>
+<p>Smoke tests start each selected shipped plugin from its own
+<code>&lt;package&gt;/testdata/smoke.ci</code> fixture against a <code>-race</code> <code>ze</code> binary. Each run
+verifies that the plugin stays <code>Running</code> in <code>show system subsystem list | json</code>
+across a hold window. A run fails on any crash record, runtime crash signature,
+startup refusal, mid-hold exit, or unclean stop.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>When to run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>./le test smoke run</code></td>
+<td>Day to day after you change plugin or dependency code. Selects only plugins whose dependency closure intersects the change set (or every plugin when <code>cmd/ze</code> changed). <span class="ev-src"><span class="ev-ref"><code>internal/component/plugin/</code></span></span></td>
+</tr>
+<tr>
+<td><code>./le test smoke run plugin &lt;name&gt;</code></td>
+<td>Day to day to smoke-test one or more specific registered plugins (<code>plugin</code> repeats)</td>
+</tr>
+<tr>
+<td><code>./le test smoke check</code></td>
+<td>Whenever you add, move, or edit a plugin or its fixture. Fast read-only completeness and directive check. <span class="ev-src"><span class="ev-ref"><code>testdata/smoke.ci</code></span></span></td>
+</tr>
+<tr>
+<td><code>./le test smoke selftest</code></td>
+<td>After you change the smoke harness, recover sites, or crash detection. Runs the <code>zetest</code>-only <code>fakecrash</code> plugin through every fault class and clean mode</td>
+</tr>
+<tr>
+<td><code>./le test smoke all</code></td>
+<td>Release and CI only. Runs every registered shipped plugin in both process modes plus the combined case. Do not run day to day</td>
+</tr>
+</tbody>
+</table>
+<p>Full architecture and fixture directives are in
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/testing/smoke-run.md" target="_blank" rel="noopener"><code>../architecture/testing/smoke-run.md</code></a>.</p>
 <h3 id="mutation-tests-gomu">Mutation tests (gomu)</h3>
 <p>Coverage tells you which lines ran. Mutation testing tells you whether the tests
 would notice if those lines did something different.
@@ -752,7 +811,7 @@ set. <code>./le go lint run</code> therefore runs more than one.</p>
 <tr>
 <td>3..N</td>
 <td>one for each row of <code>FLAVORS</code>. <span class="ev-src"><span class="ev-ref"><code>internal/le/go/lint.Answer</code></span></span></td>
-<td><code>ze_installer</code>, <code>ze_distro</code>, <code>ze_appliance</code>, <code>ze_setup</code>, <code>tinygo</code>, and the capability tags (<code>debug</code>, <code>race</code>, <code>live</code>, ...). Also the Linux architectures no other pass compiles: <code>linux/amd64</code>, <code>linux/arm64</code> and <code>linux/riscv64</code>. Also the <code>compile-out</code> build, which drops every feature gate and keeps <code>ze_core</code> alone</td>
+<td><code>ze_installer</code>, <code>ze_distro</code>, <code>ze_appliance</code>, <code>ze_setup</code>, <code>tinygo</code>, and the capability tags (<code>debug</code>, <code>race</code>, <code>live</code>, ..., and <code>routerlab</code>, which selects the router lab's Chrome boot tests). Also the Linux architectures no other pass compiles: <code>linux/amd64</code>, <code>linux/arm64</code> and <code>linux/riscv64</code>. Also the <code>compile-out</code> build, which drops every feature gate and keeps <code>ze_core</code> alone</td>
 </tr>
 </tbody>
 </table>
@@ -970,7 +1029,7 @@ could not read) or a child that never started means that pass checked nothing.
 The driver names those passes on their own line, <code>lint: N pass(es) did not complete and linted nothing</code>, and records the cause in the pass's <code>error</code>
 field, so a stopped pass never reads as one more red with findings.</p>
 <p>The driver then asserts coverage. Every tracked Go file must be loaded by some
-pass. The exceptions are <code>vendor/</code>, <code>gokrazy/modcache/</code>, and the <code>//go:build ignore</code> files that belong to no build. <code>./le go lint run</code> executes the
+pass. The exceptions are <code>vendor/</code>, <code>third_party/gokrazy/modcache/</code>, and the <code>//go:build ignore</code> files that belong to no build. <code>./le go lint run</code> executes the
 native plan and returns its flavor rows as structured output; <code>./le go lint run</code>
 retains the established target interface.</p>
 <p>Two files are still outside it, and the driver names both on every run.
@@ -1220,6 +1279,22 @@ negotiated link-local address pair.</p>
 <td><code>./le test bgp plugin 42</code></td>
 </tr>
 <tr>
+<td>Smoke-test changed or named plugins</td>
+<td><code>./le test smoke run</code>, or <code>./le test smoke run plugin &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td>Check every shipped plugin has a valid smoke fixture</td>
+<td><code>./le test smoke check</code></td>
+</tr>
+<tr>
+<td>Prove the smoke harness catches every fault class</td>
+<td><code>./le test smoke selftest</code></td>
+</tr>
+<tr>
+<td>Run the full plugin smoke population (release and CI only)</td>
+<td><code>./le test smoke all</code></td>
+</tr>
+<tr>
 <td>Run a component group</td>
 <td><code>./le test unit bgp</code></td>
 </tr>
@@ -1286,7 +1361,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

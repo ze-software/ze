@@ -373,7 +373,7 @@ route-path overlay:</p>
 Neither peer sets <code>rs-client true</code>, so <code>bgp-rib</code> owns best-path selection and dissemination.
 A covering static route for <code>172.31.0.10/32</code> resolves the sender's BGP next hop.
 The loopback SSH CLI account lets the runner query <code>fib-dummy</code>.</p>
-<p>When the mounted <code>ze.conf</code> configures <code>fib { dummy { } }</code>, <code>Runner.measureDUT</code> reads <code>show fib dummy counters | json</code> before and after each pass.
+<p>When the mounted <code>ze.conf</code> configures <code>fib { dummy { } }</code>, <code>Runner.measureDUT</code> reads <code>show fib dummy | counters | json</code> before and after each pass.
 After each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the runner polls until <code>routes-held</code> returns to its pre-pass value.
 It checks that <code>installs</code> and <code>removals</code> each rose by <code>routes * (1 + repeat)</code> (one warmup plus <code>DUT_REPEAT</code> measured iterations).
 Any shortfall, timeout, or failed counter read marks the pass incomplete and excludes it from comparison reports.
@@ -786,7 +786,7 @@ result inconclusive and say which answer is missing.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

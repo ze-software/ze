@@ -59,6 +59,7 @@
 <li><a href="#offline-data-access">Offline data access</a></li>
 <li><a href="#connection">Connection</a></li>
 <li><a href="#override-hostport">Override Host/Port</a></li>
+<li><a href="#ssh-source-access-lists">SSH source access lists</a></li>
 </ol></li>
 <li><a href="#signals">Signals</a>
 <ol>
@@ -102,7 +103,7 @@
 <p>Ze exposes its CLI over SSH. <code>ze cli</code>, <code>ze cli -c</code>, and <code>ze signal</code> commands connect to this server. Most <code>ze show</code> subcommands do too, except local ones (version, bgp decode/encode, env, schema, yang, completion) which run in-process.</p>
 <p>If a session reaches an internal Ze defect, only that session ends: its user
 reads on the session that an internal defect ended it and which
-<code>ze show crashes name &lt;record&gt;</code> command prints the crash record, and the session
+<code>ze show crashes | limit name &lt;record&gt;</code> command prints the crash record, and the session
 exits with status 1. A defect met while a login is checked refuses that login.
 The listener and every other session keep running, and each such panic is
 logged, crash recorded, and counted in
@@ -367,6 +368,13 @@ work through the same parser. Loopback keeps its existing local trust policy;
 <pre><code class="language-bash">ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
     ./ze cli --remote router.example:2222 --user operator -c "show version"
 </code></pre>
+<h3 id="ssh-source-access-lists">SSH source access lists</h3>
+<p>Add <code>allow-from</code> and <code>deny-from</code> under <code>environment ssh</code> to restrict which
+client addresses may open SSH sessions. Refused clients are closed at <code>Accept</code>
+before the SSH banner (<code>ze_ssh_source_refused_total</code>), list edits apply live
+without rebinding or dropping open sessions, and a plain commit that would lock
+out your own SSH source address is refused unless you use <code>commit confirmed</code>.
+See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h2 id="signals">Signals</h2>
 <h3 id="via-ssh-preferred">Via SSH (preferred)</h3>
 <table>
@@ -573,13 +581,12 @@ else
 fi
 </code></pre>
 <h3 id="peer-health">Peer Health</h3>
-<pre><code class="language-bash">ze cli -c "show bgp peer"       # brief peer list with state
-ze cli -c "show bgp"            # summary table with uptime and prefix counts
+<pre><code class="language-bash">ze cli -c "show bgp peer"            # peer rows with uptime and prefix counts
 </code></pre>
 <p>Run <code>ze show doctor</code> against the running daemon when a peer is missing routes.
 If a listener failed, its row names the local address, port and bind error.
 A BFD failure names the peer and says whether strict mode holds it down.
-Inspect its profile and liveness with <code>ze show bfd sessions</code>. A family absent
+Inspect its profile and liveness with <code>ze show bfd</code>. A family absent
 from negotiation needs attention on the remote peer or removal from the local
 peer's configuration.</p>
 <p>A plugin-readiness error names the missing process. A peer listed alongside
@@ -758,7 +765,7 @@ ze env get ze.log              # details for one var
 </tr>
 <tr>
 <td><code>ze config edit -f &lt;file&gt;</code></td>
-<td>Edit a loose file without opening its store</td>
+<td>Edit a loose file without opening its store; a name the store holds as a stored config is refused</td>
 </tr>
 <tr>
 <td><code>--plugin &lt;name&gt;</code></td>
@@ -950,7 +957,7 @@ refuses to load without it.</p>
 <pre><code class="language-bash">ze cli -c "request log level bgp.fsm debug"
 </code></pre>
 <p>Then run the live event stream or BGP dashboard inside an interactive <code>ze cli</code> session:</p>
-<pre><code>monitor event include state
+<pre><code>monitor event | limit event state
 monitor bgp
 </code></pre>
 </li>
@@ -1061,17 +1068,17 @@ message when it sent one:</p>
 <ol>
 <li>
 <p><strong>Check RIB plugin is loaded and bound:</strong></p>
-<pre><code class="language-bash">ze cli -c "show bgp rib status"
+<pre><code class="language-bash">ze cli -c "show rib bgp | status"
 </code></pre>
 </li>
 <li>
 <p><strong>Check peer is sending updates</strong> inside an interactive <code>ze cli</code> session (or open <code>monitor bgp</code>):</p>
-<pre><code>monitor event peer transit-a include update direction received
+<pre><code>monitor event | limit peer transit-a | limit event update | limit direction received
 </code></pre>
 </li>
 <li>
 <p><strong>Check RPKI validation:</strong> If bgp-rpki is loaded, routes may be pending validation. Check:</p>
-<pre><code class="language-bash">ze cli -c "show bgp rpki status"
+<pre><code class="language-bash">ze cli -c "show bgp rpki | status"
 </code></pre>
 </li>
 </ol>
@@ -1110,19 +1117,19 @@ path is printed at startup.</p>
 summaries use the <code>daemon</code> facility and <code>crit</code> severity.</p>
 <p><strong>CLI (online, daemon running):</strong></p>
 <pre><code>show crashes           # list crash files with timestamps
-show crashes latest    # display most recent crash report
+show crashes | latest    # display most recent crash report
 </code></pre>
 <p><strong>CLI (works with or without a daemon; falls back to in-process read when the daemon is down):</strong></p>
-<pre><code>ze show crashes          # list crash files (JSON)
-ze show crashes latest   # display most recent crash report
+<pre><code>ze show crashes            # list crash files, in your default format (text unless ze.cli.format says otherwise)
+ze show crashes | json     # the same listing as JSON
+ze show crashes | latest   # display most recent crash report
 </code></pre>
 <h3 id="collecting-debug-information">Collecting Debug Information</h3>
 <p>For bug reports, collect:</p>
 <pre><code class="language-bash">ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp peer"       # peer states
-ze cli -c "show bgp"            # session summary
+ze cli -c "show bgp peer"      # peer states and session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)
 </code></pre>
@@ -1175,7 +1182,7 @@ ze signal quit                 # goroutine dump (kills daemon!)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

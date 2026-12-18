@@ -1351,6 +1351,14 @@
       "gated": true
     },
     {
+      "stem": "rfc6891",
+      "file": "data/rfc/rfc6891.json",
+      "title": "Extension Mechanisms for DNS (EDNS(0))",
+      "walked": true,
+      "enrolment": "enrolled",
+      "gated": true
+    },
+    {
       "stem": "rfc6911",
       "file": "data/rfc/rfc6911.json",
       "title": "RADIUS Attributes for IPv6 Access Networks",
@@ -1949,6 +1957,22 @@
       "walked": true,
       "enrolment": "enrolled",
       "gated": true
+    },
+    {
+      "stem": "rfc9110",
+      "file": "data/rfc/rfc9110.json",
+      "title": "HTTP Semantics",
+      "walked": false,
+      "enrolment": "out-of-scope",
+      "gated": false
+    },
+    {
+      "stem": "rfc9111",
+      "file": "data/rfc/rfc9111.json",
+      "title": "HTTP Caching",
+      "walked": false,
+      "enrolment": "out-of-scope",
+      "gated": false
     },
     {
       "stem": "rfc9117",

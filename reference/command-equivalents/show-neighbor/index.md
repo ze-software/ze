@@ -5,29 +5,27 @@ Show the ARP and neighbor discovery table\.
 ## Ze command
 
 - Registry path: `show neighbor`
-- Usage: `show neighbor [family <ipv4|ipv6|any|all>]`
+- Usage: `show neighbor`
 - Mode: Read\-only
 - Wire method: `ze-iface:show-neighbor`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: address
+- Column order: address\, mac\-address\, device\, family\, state
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit family <value>`: Narrow neighbors by address family \(ipv4\, ipv6\, any\, all\)
 - Pipe aliases: none
 
-Lists IPv4 ARP and IPv6 ND entries with MAC addresses and states\. Pass ipv4 or ipv6 to filter by address family\. No argument shows both\. For the IPv4\-only view\, \'show arp\' is a shortcut\.
+Lists IPv4 ARP and IPv6 ND entries with MAC addresses and states\. Narrow by address family with \'\| limit family \<ipv4\|ipv6\|any\|all\>\'\. Without a pipe\, shows both families\. For the IPv4\-only view\, \'show arp\' is a shortcut\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `family` | enum | no | `ipv4`, `ipv6`, `any`, `all` | Address family filter | Selects the address family the answer carries\. The default when it is absent is both families\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

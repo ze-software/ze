@@ -81,10 +81,10 @@ Use `show audit` from the daemon CLI or `ze show audit` from the shell:
 
 ```
 ze show audit
-ze show audit action config-commit
-ze show audit actor alice
-ze show audit surface web count 20
-ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
+ze show audit | limit action config-commit
+ze show audit | limit actor alice
+ze show audit | limit surface web | first 20
+ze show audit | limit since 2026-05-24T10:00:00Z | limit until 2026-05-24T11:00:00Z
 ```
 
 The response is structured data with `entries` and `count`. Filters can be combined. Time filters use RFC 3339 timestamps.
@@ -144,10 +144,10 @@ Examples:
 
 ```
 ze show fleet audit
-ze show fleet audit | device edge-01
-ze show fleet audit | type config.fetch
-ze show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-28T12:00:00Z
-ze show fleet audit | device edge-01 | json compact
+ze show fleet audit | limit device edge-01
+ze show fleet audit | limit type config.fetch
+ze show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-28T12:00:00Z
+ze show fleet audit | limit device edge-01 | json compact
 ```
 
 ### Per-Device Authorization
@@ -156,7 +156,13 @@ To read fleet audit rows, a user profile must allow both `show fleet audit` and
 `show fleet device | limit name <device>` for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
 restricted user never sees rows for unauthorized devices or hub-wide events.
-Filtering by a denied device returns the same empty result as an unknown device.
+Filtering by a device the hub does not hold, when no row matches, is refused
+rather than answered with an empty list, and the refusal lists up to 16 of the
+devices the hub holds that the user may read. A denied device gets the same
+refusal as an unknown one. `ze show fleet audit edge-01` is the short form of
+`ze show fleet audit | limit device edge-01`.
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit -->
+<!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
 
 ### Retention Configuration
 

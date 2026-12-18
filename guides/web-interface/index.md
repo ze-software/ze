@@ -69,6 +69,14 @@ environment {
 ```
 <!-- source: internal/component/web/yang/ze-web-conf.yang -- web container, server list -->
 
+Add `allow-from` and `deny-from` under `environment web` to restrict which
+client addresses may reach the web UI; refused connections close at `Accept`
+before TLS and increment `ze_web_source_refused_total`, and a plain commit from
+the web UI that would exclude the committing client's address is refused unless
+`commit confirmed` is used. See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/web/yang/ze-web-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/web/metrics.go -- countWebSourceRefusal -->
+
 ### When the web server cannot start
 
 Ze always starts so you can still reach the router to fix its configuration. When the web configuration cannot be served, only the web server or the breaching address stays down. Ze and its other services keep running, and Ze logs an error with the fix and reports it in `ze doctor`.
@@ -77,7 +85,7 @@ Ze always starts so you can still reach the router to fix its configuration. Whe
 |-----------------|----------------------|----------------|
 | `ze.web.listen` does not parse | The web server is not started, even when `environment web` names addresses | `doctor-service-not-started` |
 | `environment web certificate` is not defined in `pki` | `LoadConfigForStart` drops the `environment web` block in memory without rewriting the stored file, and the web server is not started | `doctor-service-not-started` (and `doctor-tls-reference` offline) |
-| The named `certificate` cannot be presented (for example, missing `private { key }` or an unresolved `ze.web.certificate`) | The web server is not started, and Ze never falls back to a self-signed certificate | `doctor-tls-reference` |
+| The named `certificate` cannot be presented (for example, missing `private-key` or an unresolved `ze.web.certificate`) | The web server is not started, and Ze never falls back to a self-signed certificate | `doctor-tls-reference` |
 | An insecure web listener binds a non-loopback address | Only the breaching address is not started, while loopback addresses keep running | `doctor-service-not-started` |
 
 A reload carrying any of these problems is refused as a whole, and the running web server keeps its current configuration. `ze config validate` and commit also refuse an undefined `certificate` name.
@@ -489,11 +497,17 @@ changes, and validation issues. Compare the candidate with the running
 configuration, saved draft, a saved revision or a user's changes. A revision
 selection keeps its identity when a newer revision is saved.
 
-**Editing sessions** lists session identifiers and pending-change counts.
-Accounts with edit permission can disconnect another session; use Discard for
-your own changes. **Display preferences** changes the shared editor's columns
-and diagnostic presentation for your account. These inspection and preference
-controls are available to read-only accounts.
+**Editing sessions** runs `show sessions`, which lists session identifiers and
+pending-change counts. Accounts with edit permission can drop the changes of
+another session with **Discard session**, which runs
+`discard session <session-id>`; use Discard for your own changes. Discarding a
+session drops only that session's pending changes, and the account's other
+sessions keep theirs. An id that no session holds, and your own session, are
+refused with the fix. **Display preferences** changes the shared editor's
+columns and diagnostic presentation for your account. These inspection and
+preference controls are available to read-only accounts.
+<!-- source: internal/component/web/graphical_inspection.go -- graphicalInspectionWords -->
+
 
 Open **Inspect supplied configuration** to inspect a local file or pasted text
 without loading it into your candidate. Choose the inspection, then select a
@@ -640,10 +654,15 @@ The editor manager allows up to 50 concurrent user sessions. Idle sessions (no a
 
 Reopening an evicted editor or reconnecting after a daemon restart restores
 your saved and unsaved web changes. Review, pending counts, save and commit
-refer to those resumed changes. Other users' changes and your SSH sessions
+refer to those resumed changes, including on a page that was already open
+when the daemon restarted: **Review & Commit** there lists the same changes a
+reloaded page does. Other users' changes and your SSH sessions
 remain separate. If the stored intent cannot be read or recovery cannot finish,
-the page refuses to open; repair the reported problem, then reload `/show/`.
+the page and the review refuse to open; repair the reported problem, then
+reload `/show/`.
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
+<!-- source: internal/component/web/editor.go -- Diff -->
+<!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
 
 ## Browser CLI
 

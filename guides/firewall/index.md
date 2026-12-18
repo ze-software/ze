@@ -1,11 +1,16 @@
 # Firewall
 
 Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG
-section. The abstract data model describes matches (from) and actions (then);
+section. The abstract data model describes matches (when) and actions (then);
 the kernel firewall backend lowers them to nftables kernel expressions.
 
+Before upgrading, rename the match block in each firewall term from
+`from` to `when` in saved configurations and automation, including `set`
+commands. Keep the conditions and the `then` block intact. Ze rejects the old
+keyword. Removing the conditions would create a catch-all within the same scope.
+
 <!-- source: internal/component/firewall/model.go -- Match and Action type definitions -->
-<!-- source: internal/component/firewall/config.go -- parseFromBlock, parseThenBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseThenBlock -->
 <!-- source: internal/component/firewall/engine.go -- runEngine, OnConfigure, OnConfigApply -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftables expression lowering -->
 
@@ -35,8 +40,9 @@ still starts after VPP when a `vpp {}` block runs it. In a build without
 
 `firewall backend` must match `interface backend` whenever a `firewall` block is
 configured, `firewall backend` is set explicitly, or a firewall table producer
-(`control-plane-protection`, `ddos-local`, `anomaly-shape`, or
-`flowspec-firewall`, including via `--plugin`) is active:
+(`control-plane-protection`, `ddos-local`, `anomaly-shape`,
+`flowspec-firewall` including via `--plugin`, or `firewall-wireguard` when a
+WireGuard interface configures `allow-from`/`deny-from`) is active:
 
 - Under `interface backend vpp`, leaving `firewall backend` at `kernel` is
   refused at `ze config validate`, commit, reload, and daemon start, with
@@ -164,7 +170,7 @@ firewall {
             priority 0;
             policy drop;
             term allow-ssh {
-                from {
+                when {
                     destination-port 22;
                     protocol tcp;
                 }
@@ -237,6 +243,26 @@ block removes its terms; the table goes with the last GTSM peer. The full list o
 [table ownership](https://github.com/ze-software/ze/blob/main/docs/architecture/firewall/table-ownership-and-shutdown-flush.md).
 <!-- source: internal/component/gtsm/gtsm.go -- FilterTables, peerTerms -->
 
+WireGuard source access lists (`interface wireguard <name> allow-from` and
+`deny-from`, owned by the `firewall-wireguard` plugin) publish the reserved
+`inet` input-hook table `ze_wireguard_source_access` (`policy accept`). Because
+the kernel or VPP holds the WireGuard UDP socket rather than Ze, the plugin
+lowers disjoint winning allow and deny regions per address family into
+per-interface interval sets and terms matching UDP to that interface's explicit
+`listen-port`: counted drop from `wg_<name>_deny_v4`/`_v6`, accept from
+`wg_<name>_allow_v4`/`_v6`, and counted default drop (`wg_<name>_default_drop`)
+whenever `allow-from` is written. Terms carry no connection-state match so a
+newly denied peer is dropped even with an active flow. Inspect the table with
+`show firewall ruleset | limit name wireguard_source_access`; removing the last
+list withdraws the table. `ze doctor` checks kernel readback through
+`wireguard-source-access-table` (`doctor-wireguard-access-missing`), and a
+data-plane mismatch between `interface backend` and `firewall backend` refuses
+commit, reload, validation, and startup. See
+[Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md#wireguard-source-access-through-the-firewall).
+<!-- source: internal/component/firewall/plugins/wireguard/table.go -- tableName, buildTables -->
+<!-- source: internal/component/firewall/plugins/wireguard/register_tables.go -- init -->
+<!-- source: internal/component/firewall/plugins/wireguard/doctor.go -- checkWireguardAccessTable, doctorWireguardAccessMissingCode -->
+
 ### Table Families
 
 `inet` (dual-stack), `ip`, `ip6`, `arp`, `bridge`, `netdev`.
@@ -245,8 +271,8 @@ A table of family `arp` sees the ARP header where the other families see the
 IP header, so a match that reads the IP header or the transport header behind
 it is refused there at verify: `source-address`, `destination-address`,
 `source-port`, `destination-port`, `protocol`, `connection-state`,
-`connection-mark`, `tcp-flags`, a named-set match, and the IRR and
-domain-group leaves. The error names the leaf and says "family arp carries no
+`connection-mark`, `tcp-flags`, a named-set match, and the IRR
+leaves. The error names the leaf and says "family arp carries no
 IP header"; move the term to a table of family `ip`, `ip6` or `inet`.
 `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
 <!-- source: internal/component/firewall/validate.go -- validateMatch, ipHeaderMatchLeaf -->
@@ -254,7 +280,8 @@ IP header"; move the term to a table of family `ip`, `ip6` or `inet`.
 A table name a feature installs is reserved for that feature, in every
 family, whether or not the feature is configured. A table of yours whose
 kernel name (`ze_` + its name) is one of them, such as `vrrp`,
-`vrrp_owner_arp`, `vrrp_owner_nd`, `copp` or `iface_rpf`, is refused at
+`vrrp_owner_arp`, `vrrp_owner_nd`, `copp`, `iface_rpf` or
+`wireguard_source_access`, is refused at
 verify with the owner that holds it: two owners in one kernel table would
 overwrite each other's chains. Rename the table. The reserved set depends on the
 features your build includes, because a feature compiled out of the build
@@ -271,17 +298,17 @@ Rule 2.
 
 `input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`.
 
-## Match Types (from block)
+## Match Types (when block)
 
 | Config key | Match | Example |
 |------------|-------|---------|
-| `source-address` | IP prefixes or hosts (a leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ 10.0.0.0/8 192.0.2.1 ];` |
-| `destination-address` | IP prefixes or hosts (a leaf-list) | `destination-address 192.168.1.0/24;` |
-| `source-port` | Port or range | `source-port 1024-65535;` |
-| `destination-port` | Port or range | `destination-port 22;` or `destination-port 80,443;` |
+| `source-address` | IP prefixes, hosts, `@address-group`, or `none` (a leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ @noc 192.0.2.1 ];` |
+| `destination-address` | IP prefixes, hosts, `@address-group`, or `none` (a leaf-list) | `destination-address 192.168.1.0/24;` or `destination-address @servers;` |
+| `source-port` | Port, range, comma-list, or `@port-group` | `source-port 1024-65535;` or `source-port @ephemeral;` |
+| `destination-port` | Port, range, comma-list, or `@port-group` | `destination-port 22;` or `destination-port 80,443;` or `destination-port @web;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
-| `input-interface` | Interface name, prefix wildcard, or `@ifname-set` | `input-interface eth0;` or `input-interface @lan-ifs;` |
-| `output-interface` | Interface name, prefix wildcard, or `@ifname-set` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
+| `input-interface` | Interface name, prefix wildcard, or `@interface-group` | `input-interface eth0;` or `input-interface @lan-ifs;` |
+| `output-interface` | Interface name, prefix wildcard, or `@interface-group` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type (name or number) | `icmpv6-type nd-neighbor-solicit;` |
 | `hop-limit` | Exact IPv6 hop limit (0-255, `ip6`/`inet`, kernel only) | `hop-limit 255;` |
@@ -290,10 +317,11 @@ Rule 2.
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
 | `dscp` | DSCP value (name or number) | `dscp ef;` |
 | `tcp-flags` | TCP header flags | `tcp-flags syn;` |
-| `source-address @set` | Named set lookup | `source-address @blocked;` |
 | `destination-local` | The destination is an address this router holds (no value) | `destination-local;` |
 
-<!-- source: internal/component/firewall/config.go -- parseFromBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseNonAddressWhenBlock -->
+<!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf, ResolvePortMatch, ResolveInterfaceMatch -->
+<!-- source: test/parse/firewall-nft-accepts-basic.ci -- basic firewall config validation with chains, terms, policy groups, and port lists -->
 
 `destination-local` matches a packet addressed to the router itself: its
 destination is an address the kernel holds on one of the router's interfaces
@@ -313,7 +341,7 @@ firewall {
             priority -100;
             policy accept;
             term publish-web {
-                from {
+                when {
                     protocol tcp;
                     destination-port 8080;
                     destination-local;
@@ -333,7 +361,7 @@ family `ip` or `ip6`, and verify refuses it in `inet`, `arp`, `bridge` and
 with the `ip` and `ip6` ones, so a dual-stack port is published by one term in
 an `ip` table and one in an `ip6` table. The `vpp` backend refuses it at commit, because a VPP ACL has no
 lookup of the router's own addresses.
-<!-- source: internal/component/firewall/config.go -- parseFromBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock -->
 <!-- source: internal/component/firewall/validate.go -- validateMatch -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerDestinationLocalMatch -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch -->
@@ -345,38 +373,44 @@ example, `source-address 10.10.10.1/30` is refused because it matches the networ
 The same rule applies to IPv6. To match one host,
 you may write `/32` or `/128`, or type the bare host address (`10.44.0.15` or
 `2001:db8::1`); Ze stores and presents a bare host address as `/32` or `/128`.
-Named-set references such as `source-address @trusted-hosts` keep their existing
-behavior.
+Policy address-group references such as `source-address @trusted-hosts` resolve
+from `policy { address-group ... }` and can stand alone or beside literal
+prefixes.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
+<!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue -->
+<!-- source: test/parse/firewall-prefix-canonical-accepted.ci -- canonical prefixes, hosts, default routes, and policy group references accepted -->
 
-Both leaves are leaf-lists, so one term can match several prefixes and hosts.
-A packet matches when its address falls in any member:
+Both leaves are leaf-lists, so one term can match several prefixes, hosts, and
+`@address-group` references. A packet matches when its address falls in any
+member:
 
 ```
 term trusted {
-    from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
+    when { source-address [ @noc 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
     then { accept; }
 }
 ```
 
-One member is written without brackets, `source-address 10.0.0.0/8;`, as
-before. In the config editor, `set ... from source-address 10.9.0.0/16` adds
-one member, `delete ... from source-address 10.9.0.0/16` removes one, and
-`insert` places one before or after another. Each member follows the rules
-above, and verify refuses the list, with the editor commands that repair it,
-when it holds more than 128 members, IPv4 and IPv6 members together (the fix
-copies the term and deletes the other family's members from each copy), a
-member with host bits set (the fix deletes it and sets its network), a member
-that repeats or sits inside another member (the fix deletes it), or a `@set`
-reference beside other members (a named set is the only member of its match).
-The kernel backend programs several members as one anonymous interval set. A
-named set remains the better choice for a long list, or for one that several
-terms share.
+One member is written without brackets, `source-address 10.0.0.0/8;` or
+`source-address @noc;`, as before. In the config editor,
+`set ... when source-address 10.9.0.0/16` adds one member,
+`delete ... when source-address 10.9.0.0/16` removes one, and `insert` places
+one before or after another. Written lists hold at most 128 written entries
+(group expansion does not count against the 128 written-member limit; each
+expanded family holds up to 65,536 prefixes). Literal members keep their checks
+and exact repair commands: verify refuses a literal with host bits set, a
+literal that repeats or sits inside another literal, or literal IPv4 and IPv6
+members written together (use a dual-family `policy address-group` to match
+both families in one `inet` term). A lone `@group` lowers to a shared named
+kernel set per usable family; a mixed list of groups and literals collapses
+covered prefixes per family and lowers to a masked compare (one prefix) or an
+anonymous constant interval set (several prefixes).
 <!-- source: internal/component/firewall/address_list.go -- ParseAddressList, maxAddressPrefixes, splitTermFix -->
-<!-- source: internal/component/firewall/config.go -- parseFromBlock, parseAddressMatch -->
+<!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf, LowerAddressLeafForFamily, CollapsePrefixes -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddrListMatch, addrListSetElements -->
+<!-- source: test/parse/firewall-address-list-rejected.ci -- address leaf-list refusals and mixed literal + @group acceptance -->
 
 `show firewall` and the web firewall page display an address or port list
 joined with a comma and a space (`10.0.0.0/8, 192.0.2.1/32`).
@@ -473,7 +507,7 @@ backend, Ze lowers `tcp-flags` to TCP ACL flag masks. The
 leaf is valid in `ip`, `ip6`, and `inet` tables, and verify refuses it in
 `arp` tables.
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- typedef tcp-flags, leaf tcp-flags -->
-<!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseFromBlock -->
+<!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseWhenBlock -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 
@@ -517,6 +551,7 @@ client.
 | `counter` | Count packets/bytes | `counter;` |
 | `log` | Log packet | `log { prefix "DROPPED"; }` |
 | `limit-rate` | Rate limit | `limit-rate { rate 10/second; burst 5; }` |
+| `add-to-group` | Learn packet source or destination address into a `dynamic` policy address group (filter chains, `kernel` backend only) | `add-to-group { group @recent; field source; }` |
 | `exclude` | Skip NAT (Return) | `exclude;` |
 
 ### TCP MSS Clamping
@@ -562,7 +597,7 @@ firewall {
             priority 0;
             policy accept;
             term clamp {
-                from {
+                when {
                     output-interface "pppoe*";
                     protocol tcp;
                 }
@@ -616,7 +651,7 @@ firewall {
             priority -100;
             policy accept;
             term skip-local {
-                from {
+                when {
                     destination-address 10.0.0.0/8;
                 }
                 then {
@@ -624,7 +659,7 @@ firewall {
                 }
             }
             term dnat-web {
-                from {
+                when {
                     destination-port 80;
                 }
                 then {
@@ -646,43 +681,60 @@ then {
 }
 ```
 
-## Named Sets
+## Policy Groups and Generated Kernel Sets
+
+Named address, port, and interface lists live once under `policy` instead of
+being duplicated inside each firewall table. Firewall terms reference them by
+`@name`, and the firewall builds the required table-local nftables sets
+automatically:
 
 ```
+policy {
+    address-group trusted-nets {
+        cidr [ 192.0.2.0/24 198.51.100.1 2001:db8:100::/48 ];
+    }
+    address-group standby { }
+    address-group quarantine {
+        cidr [ none ];
+    }
+    port-group web {
+        port [ 80 443 8080-8090 ];
+    }
+    interface-group uplinks {
+        interface [ eth0 eth1 ];
+    }
+}
 firewall {
     backend kernel;
     table wan {
         family inet;
-        set blocked {
-            type ipv4;
-            flags-timeout;
-            element 10.0.0.1 {}
-            element 10.0.0.2 {
-                timeout 3600;
-            }
-        }
-        set trusted-nets {
-            type ipv4;
-            flags-interval;
-            element 192.0.2.0/24 {}
-            element 198.51.100.1 {}
-        }
         chain input {
             type filter;
             hook input;
             priority 0;
             policy drop;
             term allow-trusted {
-                from {
+                when {
+                    input-interface @uplinks;
+                    protocol tcp;
                     source-address @trusted-nets;
+                    destination-port @web;
                 }
                 then {
                     accept;
                 }
             }
-            term block-list {
-                from {
-                    source-address @blocked;
+            term drop-standby {
+                when {
+                    source-address [ @standby 10.0.0.0/8 ];
+                }
+                then {
+                    drop;
+                }
+            }
+            term drop-quarantine {
+                when {
+                    source-address @quarantine;
                 }
                 then {
                     drop;
@@ -692,52 +744,123 @@ firewall {
     }
 }
 ```
-<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- list set, flags-interval, flags-timeout -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-group, list port-group, list interface-group -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- grouping when-block, source-address, destination-address, source-port, destination-port, input-interface, output-interface -->
+<!-- source: test/firewall/firewall-match-in-set-addr.ci -- policy address-group match lowered to nftables set lookup -->
+<!-- source: test/firewall/firewall-match-in-set-port.ci -- policy port-group match lowered to inet_service set lookup -->
+<!-- source: test/firewall/firewall-set-interval-cidr.ci -- IPv4 and IPv6 CIDR prefixes and bare hosts lowered to interval sets -->
+<!-- source: test/firewall/firewall-vyos-feedback.ci -- bare host normalization, overlapping group warning, interface-group lookup, and IPv6 hop-limit -->
 
-`flags-interval` enables CIDR prefix ranges on `ipv4` and `ipv6` sets. A
-`flags-interval` set accepts canonical CIDR prefixes (for example
-`192.0.2.0/24` or `2001:db8::/32`), bare host addresses (for example
-`198.51.100.1`), and adjacent non-overlapping prefixes. The `kernel` backend
-expands each element into numerically sorted half-open intervals in nftables.
-When a set combines `flags-interval` and `flags-timeout`, Ze attaches each
-per-element timeout to the interval start element.
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements -->
+### Generated set names, flags, and dual-family twins
 
-`ze config validate`, commit, and reload enforce set-flag and element rules
-before apply:
+When a term references a lone `@group`, the firewall builds one shared named
+set in that table per usable family and reuses it across terms in the same
+table. The firewall selects the kernel set type and flags itself — `flags
+interval` for address sets and for port sets that contain at least one range,
+and no `timeout`, `dynamic`, or `constant` flag:
 
-- **Contradictory flags:** `flags-constant` cannot combine with `flags-dynamic`
-  or `flags-timeout`.
-- **Element timeout without `flags-timeout`:** Any element with a non-zero
-  `timeout` requires `flags-timeout;` on the enclosing set.
-- **CIDR prefix without `flags-interval`:** A CIDR prefix element on an `ipv4`
-  or `ipv6` set requires `flags-interval;`.
-- **Canonical prefixes:** A CIDR prefix with host bits set (for example
-  `192.0.2.5/24`) is refused with its canonical network (`192.0.2.0/24`).
-- **Address family and zones:** Every element in an `ipv4` or `ipv6` set must
-  match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6
-  address.
-- **Overlapping intervals:** Overlapping prefixes or host addresses inside a
-  `flags-interval` set (for example `192.168.0.0/16` and `192.168.8.0/24`) are
+| Policy group kind | Kernel set name | nftables type and flags |
+|---|---|---|
+| `policy address-group <name>` (IPv4) | `pg4_<name>` | `ipv4_addr`, `flags interval` |
+| `policy address-group <name>` (IPv6) | `pg6_<name>` | `ipv6_addr`, `flags interval` |
+| `policy port-group <name>` | `pgp_<name>` | `inet_service`, `flags interval` when any entry is a range |
+| `policy interface-group <name>` | `pgi_<name>` | `ifname` (exact interface names, no `*` wildcard) |
+| Any group whose prefixed name exceeds 255 bytes | `pgh_<sha256-hex>` | Same type and flags; collisions between distinct origins are refused at verify |
+| Present address leaf resolving to nobody (`none`, `@quarantine`, or empty complement) | `pg4__empty`, `pg6__empty` | Empty `ipv4_addr`/`ipv6_addr` interval set; always evaluates false while preserving rule position and counters |
+
+In an `inet` table, a term whose address match resolves to both IPv4 and IPv6
+emits two adjacent rules in order: `<term>` for IPv4 and `<term>_v6` for IPv6,
+each keeping the term's non-address matches, actions, and counters. A term
+whose table family (`ip` or `ip6`), single-family match (`icmp-type`, `dscp`,
+`icmpv6-type`, `hop-limit`), single-family NAT target (`snat`/`dnat`), or
+single-family peer address predicate narrows the term to one family narrows a
+dual-family group to that family, and refuses any nonempty single-family group
+that has zero members in that family — even beside usable literals or another
+compatible group. Two address leaves whose surviving families do not intersect
+are refused naming both leaves.
+<!-- source: internal/component/firewall/policy_group.go -- GroupSetName, EmptyAddressSet, BuildAddressGroupSet, BuildPortGroupSet, BuildInterfaceGroupSet, ResolveTermAddressFamilies, LowerAddressLeafForFamily -->
+<!-- source: internal/component/firewall/config.go -- parseTermForTableWithDatasets, buildAddressTerm -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, portRangeSetElements -->
+
+### Empty placeholders, explicit `none`, and mixed lists
+
+- **Standby empty groups:** A defined empty `policy address-group standby { }`
+  may stand beside other members (such as `[ @standby 10.0.0.0/8 ]`). It
+  contributes zero prefixes until an operator adds members to `standby`, at
+  which point committing the group alone updates the firewall without editing
+  the term. Referencing an empty group alone is refused at commit.
+- **Explicit `none`:** Writing `source-address [ none ]` or referencing a group
+  whose `cidr` holds `none` (such as `@quarantine`) is accepted even on a `drop`
+  or `reject` term. The firewall lowers it to a lookup against `pg4__empty` (and
+  `pg6__empty` in `inet`), which matches no packet and keeps the term's place
+  and counters. Beside real members, a group holding `none` contributes zero
+  prefixes.
+- **Overlapping prefixes:** Overlapping prefixes or host addresses inside a
+  `policy address-group` (for example `10.0.0.0/8` and `10.0.0.0/16`) are
   accepted in configuration. The `kernel` backend coalesces overlapping ranges
   into sorted, non-overlapping half-open intervals in nftables so the kernel
-  matches their union, and `ze doctor` reports the overlap as a warning
-  (`doctor-firewall-set-overlap`) — suggesting removal when one element fully
-  includes the other, or the minimal replacement CIDR prefix(es) covering the
-  union when two ranges partially overlap. Adjacent non-overlapping intervals
-  (for example `192.0.2.0/25` and `192.0.2.128/25`) remain separate and produce
-  no warning.
-
+  matches their union, and `ze doctor` reports one deduplicated warning per
+  `(group, wider, narrower)` under `firewall-set-overlap`
+  (`doctor-firewall-set-overlap`) — even when several firewall tables reference
+  the same group — with the fix `delete policy address-group <name> cidr
+  <narrower>` (or replacement CIDRs when ranges partially overlap). Adjacent
+  non-overlapping prefixes produce no warning. Overlapping literal members
+  written directly on a term remain refused at commit by `ParseAddressList`.
+- **Commit-only semantics:** Firewall term leaves accept only static policy
+  groups whose members are present in the commit (`cidr`, `port`, `interface`).
+  Unused valid group definitions (including `policy mark-group` and `policy
+  mac-group`, which no firewall match reads yet) create no kernel sets.
+<!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets, diagnoseOverlappingIntervalSetsWithExtras, formatPolicyGroupOverlapDiagnostic -->
 <!-- source: internal/component/firewall/model.go -- Set.Validate, Set.OverlappingIntervals, validateFlags, validateElements, validateCIDRElement -->
-<!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets -->
 
-If a startup configuration file holds an invalid firewall set, `ze start`
-refuses to start and exits 1, naming the set, the element and the fix: the
-firewall is an essential service, and a router that came up without it would
-be unfiltered. `ze config validate` refuses the same file with the same fix,
-and `ze doctor` reports it under `config-plugin-verify`. A reload with an
-invalid set is refused as a whole so active rules stay in force.
+If a startup configuration file holds an invalid firewall rule or references an
+unknown policy group, `ze start` refuses to start and exits 1, naming the leaf,
+the fault, and the fix: the firewall is an essential service, and a router that
+came up without it would be unfiltered. `ze config validate` refuses the same
+file with the same fix, and `ze doctor` reports it under
+`config-plugin-verify`. A reload with an invalid change is refused as a whole so
+active rules stay in force.
 <!-- source: internal/component/firewall/engine.go -- configureAtStart, VerifyConfig -->
+<!-- source: test/firewall/firewall-set-flags-validate.ci -- invalid firewall config and unknown policy group stop boot and validate with exit 1 -->
+<!-- source: test/parse/firewall-address-group-term.ci -- firewall term referencing policy address-group validates -->
+<!-- source: test/parse/firewall-set-list-removed.ci -- removed firewall table set list refused by schema -->
+<!-- source: test/parse/firewall-address-group-empty-alone.ci -- empty policy address-group alone refused on accept and drop terms -->
+<!-- source: test/parse/firewall-address-group-none.ci -- explicit none and none address-group accepted on firewall terms -->
+<!-- source: test/firewall/address-group-sets.ci -- firewall policy address-group, port-group, empty set, and twin rule lowering in kernel -->
+<!-- source: test/reload/firewall-address-group-edit.ci -- policy-only group edit reloads firewall kernel sets without editing terms -->
+<!-- source: test/reload/group-definition-start.ci -- startup and forked delivery behavior for bad policy group definitions -->
+
+### Converting from `firewall table <t> set <name>`
+
+Operator-declared sets inside `firewall table <t> set <name>` are removed and
+refused as an unknown node at validation and startup. Move each set definition
+under `policy` by type and keep the `@<name>` reference on the firewall term:
+
+| Former `firewall table <t> set <name>` type | Replacement under `policy` | Notes |
+|---|---|---|
+| `type ipv4` or `type ipv6` (with or without `flags-interval`) | `policy address-group <name> { cidr [ ... ]; }` | IPv4 and IPv6 prefixes and bare hosts may share one group; the firewall sets `flags interval` automatically. Keep prefixes canonical (no host bits). |
+| `type inet-service` | `policy port-group <name> { port [ ... ]; }` | Accepts single ports (`80`) and inclusive ranges (`8080-8090`), one per entry; the firewall sets `flags interval` when any range is present. |
+| `type ifname` | `policy interface-group <name> { interface [ ... ]; }` | Exact Linux interface names (1-15 bytes, no `*` wildcard). |
+| `type mark` | `policy mark-group <name> { mark [ ... ]; }` | Unsigned 32-bit decimal or `0x` hex marks without masks (definition only; no firewall match reads it yet). |
+| `type ether` | `policy mac-group <name> { mac [ ... ]; }` | Six colon-separated hex octets (definition only; no firewall match reads it yet). |
+
+If two firewall tables previously declared sets with the same name and equal
+members of the same kind, merge them into one policy group. If their members
+differed, give each distinct policy group its own name and update the `@name`
+references per table.
+
+**Why per-entry `timeout` is not converted:** Static policy groups hold values
+without per-entry expiry. Under Ze's whole-table reconcile model, a static
+element `timeout` previously restarted on every firewall apply and never
+provided durable expiry. Converting a timed set element silently into a
+permanent static member would change a temporary block or allow into a
+permanent rule, so timed `firewall table ... set ... element ... timeout`
+blocks are refused rather than silently converted. The kernel-facing `Set`
+model retains flag and timeout support for internal producers and future
+dynamic sets.
+<!-- source: internal/component/firewall/config.go -- parseTableWithDatasets -->
+<!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement -->
+<!-- source: test/firewall/firewall-set-element-timeout.ci -- kernel-model set element timeout readback preserved via fixture -->
 
 ## Control-plane protection (CoPP)
 
@@ -750,19 +873,38 @@ ports (179 unless `protected-port` says otherwise), as RFC 7454 Section 4
 recommends:
 
 - an established or related connection is accepted;
-- a connection from a `trusted-source` prefix is accepted;
+- a connection from a `trusted-source` prefix or `@<address-group>` is accepted;
 - a connection from a configured BGP neighbor is accepted: the `remote ip` of
-  each static peer and the `range` of each dynamic group, read from the `bgp`
-  configuration, so adding or removing a peer updates the list on reload;
+  each static peer and the `range` of each dynamic group (including any
+  `@<address-group>` in `range`), read from the `bgp` and `policy`
+  configurations, so adding or removing a peer or editing a referenced group
+  updates the list on reload;
 - TCP to a protected port from any other source is counted and dropped.
 
 ```
 set control-plane-protection bgp rate 100/second
+set control-plane-protection bgp trusted-source @noc
 set control-plane-protection bgp trusted-source 203.0.113.10/32
 ```
 
+`trusted-source` uses the shared `policy:address-member` type. The `copp`
+plugin declares `policy` beside `bgp` in `ConfigReads`, so a policy-only edit
+updates both `trusted-source` terms and BGP dynamic neighbor ranges on reload.
+Identical resolved prefixes (including complemented prefixes from `invert yes`)
+are deduplicated into unique `trusted-<prefix>` terms. Bare host addresses
+normalize to `/32` or `/128`. Literal prefixes with host bits set (such as
+`198.51.100.7/24`), unknown or live-source groups, and lists holding only empty
+placeholder groups are refused with an exact repair command. Explicit `none`, a
+group holding `cidr [ none ]`, or an inverted group covering its whole
+represented family (`Resolution.EmptyComplements`) adds no trusted terms while
+keeping independent BGP neighbor rules intact. At startup, an invalid
+`control-plane-protection` block is excluded as its own service block under
+`doctor-service-not-started`.
+<!-- source: internal/plugins/copp/register.go -- init, verifyCoppConfig -->
+<!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseTrustedSources, parseNeighborSources -->
+
 `rate` is optional and limits new connections from the neighbors only.
-`over-limit-policy` defaults to `drop`; set `accept` to observe a new rate
+`over-limit-policy` defaults to `drop`. Set `accept` to observe a new rate
 before you enforce it. Neither setting admits an unknown source. Without the
 `control-plane-protection bgp` container Ze builds no access list. The chain
 policy stays `accept`, so SSH, ICMP and every port the table does not name stay
@@ -774,7 +916,7 @@ Changed from earlier builds, for a configuration you carry forward:
 | Before | Now |
 |--------|-----|
 | `rate` was mandatory | `rate` is optional; without it the table is the access list alone |
-| `over-limit-policy` defaulted to `accept`, which counted and admitted | it defaults to `drop`; write `accept` to keep the old behaviour |
+| `over-limit-policy` defaulted to `accept`, which counted and admitted | it defaults to `drop`; write `accept` to keep the old behavior |
 | a trusted term's name carried the prefix as written, `trusted-192.0.2.0/24` | it is `trusted-192.0.2.0-24`: `/` and `:` are written `-`, because the firewall's name check refuses both |
 | any source could open a connection to a protected port | only a configured neighbor or a `trusted-source` can |
 <!-- source: internal/plugins/copp/config.go -- parseRateLimit -->
@@ -836,7 +978,7 @@ without asking the IRR server again.
 
 1. Fetch prefix data: `update irr asn 13335`
 2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
-3. Commit a term whose from-block names the ASN:
+3. Commit a term whose when-block names the ASN:
 
 ```
 firewall {
@@ -849,7 +991,7 @@ firewall {
             priority 0;
             policy drop;
             term from-cloudflare {
-                from {
+                when {
                     source-asn 13335;
                 }
                 then {
@@ -1000,36 +1142,126 @@ Same fail-closed semantics apply: config commit rejects if any bound AS-SET
 has no cached prefix data. Removing an interface binding removes its filter
 on the next apply.
 
-## DNS-Sourced Address Groups
+## Sourced Address Groups (URL, DNS, and Country)
 
-<!-- source: internal/component/firewall/plugins/domain/domain.go -- firewall-domain plugin entry point -->
+<!-- source: internal/plugins/addressgroup/owner.go -- owner, run, refreshDNSUnit, refreshRIRRegistry, rebuildCountryGroup -->
+<!-- source: internal/plugins/addressgroup/fetch.go -- fetchURL -->
+<!-- source: internal/plugins/addressgroup/iso3166.go -- validateCountryCodes, validateRIRImportFilename -->
+<!-- source: internal/plugins/addressgroup/rir_parse.go -- parseRIRDelegatedFile, ipv4RangeToPrefixes, parseCompanionMD5 -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRHTTP, fetchRIRLocal, readRootRegularFile -->
+<!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore, storeFile, reconcileRegistry, gcRegistryChunks, gcUnusedAll -->
+<!-- source: internal/component/firewall/sourced_reader.go -- verifyCandidate, onNotice -->
+<!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
 
-A domain group holds one or more DNS names, and its nftables set holds the
-addresses those names resolve to. The `firewall-domain` plugin asks the daemon's
-resolver for each name, programs the answers, and asks again when that answer
-expires. An operator who wants to permit or deny a service that publishes its
-addresses in DNS writes the name once instead of transcribing addresses and
-re-transcribing them each time they move.
+A `policy address-group` can load members from a remote prefix list (`url`),
+from DNS names (`dns`), or from Regional Internet Registry (RIR) statistics
+(`country`). The `address-group` plugin downloads URL lists on a configurable
+interval and resolves DNS names through the daemon's shared resolver on each
+answer's TTL. It also fetches the five RIR delegated-extended files (AFRINIC,
+APNIC, ARIN, LACNIC, and RIPE NCC). It stores validated raw datasets in Ze's
+managed store and notifies the firewall on `address-group:dataset-stored`.
+Firewall terms reference sourced groups as `@<name>` on `source-address` and
+`destination-address`. The firewall follows each refresh automatically with no
+config commit.
 
-A permit rule keyed on a DNS name trusts whoever controls that name. Ze caps
-what one name may contribute at 64 addresses per family and honors the hub's
-DNSSEC setting, and it does not otherwise constrain what a name resolves to.
-That is an operator decision, and `dnssecDecision` does no signature validation
-of its own: it sets the EDNS0 DO bit and trusts an upstream validating resolver.
+Each group carries at most one member source (`cidr`, `url`, `dns`, or
+`country`). To combine two sources or combine a feed with static prefixes,
+define separate groups and list them together (for example
+`source-address [ @drop-list 192.0.2.0/24 ]`). An optional `invert yes` on the
+group complements each represented family at the interval level in nftables. An
+empty or unavailable source never produces a universal match.
+
+### Security Considerations
+
+- **Trust boundary:** A permit rule keyed on a `url`, `dns`, or `country`
+  address group trusts the upstream feed that supplies it. For `https://` URLs
+  and remote RIR feeds, Ze verifies the TLS certificate chain and hostname
+  against the system trust store. It disables HTTP redirects and environment
+  proxies, and it resolves non-IP hostnames exclusively through the hub DNS
+  resolver (never `/etc/resolv.conf`). Ze enforces a 64 MiB decompressed body
+  cap and refuses any list over 500,000 raw prefixes per family whole rather
+  than truncating it. For local RIR `file` imports, Ze opens one clean filename
+  under `<config-dir>/rir-import/` through `os.Root` with `O_NOFOLLOW` and
+  requires a regular file. For DNS, Ze caps each name at 64 addresses per family
+  and honors the hub resolver's DNSSEC setting (`DO` bit toward an upstream
+  validating resolver).
+- **Registration country is not physical geolocation:** RIR delegated-extended
+  files record the country of the organization that registered an address block.
+  They do not establish the physical location of a device or user sending a
+  packet. Do not read a `country` group as physical geolocation.
+- **Hold-back blast radius:** On a cold start or after `clear policy
+  address-group <name>`, any firewall table referencing an unpopulated sourced
+  group is held back whole until the group has a stored dataset (matching
+  `dropTablesMissingAProvidedSet`). Every other table in the configuration is
+  programmed normally, and the held-back table is reported with a WARN log,
+  report-bus warning, and `ze doctor` finding (`doctor-firewall-sourced-group-pending`).
+  Because holding back a table withholds every other rule in that same table
+  until the feed lands, place baseline safety and management rules in a
+  separate firewall table from sourced-group rules.
 
 ### Operator Workflow
 
-1. Resolve the group: `update firewall domain-group cdn`
-2. Inspect what it holds: `show firewall domain-group cdn`
-3. Commit a term whose from-block names the group:
+1. Define the sourced groups under `policy` and commit them (or let the initial
+   fetch complete). For `country` groups, add `system rir delegation-source`
+   only when you override a registry's default published HTTPS URL with a mirror
+   or a local air-gapped file:
+
+```
+system {
+    address-group {
+        refresh-interval 3600;
+        country-refresh-interval 86400;
+        retry-interval 60;
+    }
+    rir {
+        delegation-source ripencc {
+            url "https://mirror.example.net/delegated-ripencc-extended-latest";
+            verify-md5 true;
+        }
+        delegation-source arin {
+            file "delegated-arin-extended-latest";
+            verify-md5 false;
+        }
+    }
+}
+policy {
+    address-group drop-list {
+        url https://lists.example.net/drop.txt;
+        refresh-interval 1800;
+        retry-interval 60;
+    }
+    address-group cdn {
+        dns [ api.example.com cdn.example.com ];
+        ttl-floor 300;
+    }
+    address-group home {
+        country [ NL BE ];
+    }
+    address-group abroad {
+        country [ US ];
+    }
+    address-group outside-home {
+        country [ NL ];
+        invert yes;
+    }
+}
+```
+
+2. Fetch or resolve immediately (optional if the first scheduled run has
+   already completed) and inspect what is stored:
+   - `update policy address-group drop-list`
+   - `show policy address-group drop-list`
+   - `update policy address-group cdn`
+   - `show policy address-group cdn`
+   - `update policy address-group home`
+   - `show policy address-group home`
+3. Commit firewall terms referencing the groups with `@<name>`. Naming one
+   group on `source-address` and another on `destination-address` creates two
+   distinct sets and requires a packet to match both:
 
 ```
 firewall {
     backend kernel;
-    domain-group cdn {
-        domain-names [ api.example.com cdn.example.com ];
-        ttl-floor 300;
-    }
     table wan {
         family inet;
         chain input {
@@ -1037,12 +1269,37 @@ firewall {
             hook input;
             priority 0;
             policy drop;
+            term block-feed {
+                when {
+                    source-address @drop-list;
+                }
+                then {
+                    drop;
+                }
+            }
             term from-cdn {
-                from {
-                    source-domain-group cdn;
+                when {
+                    source-address @cdn;
                 }
                 then {
                     accept;
+                }
+            }
+            term home-to-abroad {
+                when {
+                    source-address @home;
+                    destination-address @abroad;
+                }
+                then {
+                    accept;
+                }
+            }
+            term block-outside-home {
+                when {
+                    source-address @outside-home;
+                }
+                then {
+                    drop;
                 }
             }
         }
@@ -1050,131 +1307,356 @@ firewall {
 }
 ```
 
-Resolve the group first. The commit is refused while its names have never
-resolved, and the refusal names the group and the command that resolves it. A
-term reaches the kernel as two rules, one for the IPv4 addresses and one for the
-IPv6 addresses, so the table family must be `inet`. After every name and family
-has a saved empty answer, both rules and their empty sets stay installed, even
-when the DNS server later fails to answer.
+Populate the group before you commit a firewall term that references it. A live
+commit fails while a referenced sourced group has no stored dataset for its
+current source, and the error names `update policy address-group <name>`.
+Editing `url`, `dns`, `country`, or `system rir delegation-source` on a
+referenced group also fails at commit because the new source identity has no
+stored dataset yet. Add a new group with the new source, fetch it, and switch
+the references.
 
-The sets belong to the `firewall-domain` plugin, not to the table that names
-them, so the same hold-back behavior the IRR section describes applies here.
+In an `inet` table, a term referencing a sourced group lowers to named
+interval sets per family (`pg4_<name>` and `pg6_<name>`) with an adjacent
+IPv6 twin rule (`<term>_v6`). For mixed lists containing any sourced group
+beside literals or other groups, the firewall builds one private named
+interval set per table, term, field, and family bounded at 500,000 merged
+intervals per family.
 
 ### Config Leaves
 
 | Leaf | Type | Description |
 |------|------|-------------|
-| `domain-group <name>` | list | An address group whose members are what its DNS names resolve to |
-| `domain-names` | leaf-list of string (1-255) | The DNS names whose addresses fill the group |
-| `ttl-floor` | uint32 (1-86400), units seconds | Shortest interval Ze waits before resolving a name again. Default 60 |
-| `source-domain-group` | string (1-64) | Match source address against the group's addresses |
-| `destination-domain-group` | string (1-64) | Match destination address against the group's addresses |
+| `policy address-group <name> url` | string (`http://` or `https://`, 1..2048) | Plain-text address/prefix list URL (blank and `#` lines skipped; first field before whitespace or `;` parsed). Refuses userinfo and other schemes |
+| `policy address-group <name> refresh-interval` | uint32 (60..604800), seconds | Seconds between URL refreshes after success. Inherits `system address-group refresh-interval` (default `3600`) |
+| `policy address-group <name> retry-interval` | uint32 (10..86400), seconds | Initial URL retry delay after failure; doubles with up to 20% jitter up to `refresh-interval`. Inherits `system address-group retry-interval` (default `60`) |
+| `policy address-group <name> dns` | leaf-list of DNS names (1..253) | DNS names resolved through Ze's hub resolver (`A` and `AAAA`, up to 64 addresses per name and family) |
+| `policy address-group <name> ttl-floor` | uint32 (1..86400), seconds | Shortest interval Ze waits before re-querying a DNS name, even on TTL 0. Default `60` (ceiling 24 hours) |
+| `policy address-group <name> country` | leaf-list of ISO 3166-1 alpha-2 codes | Assigned uppercase two-letter ISO 3166-1 alpha-2 registration country codes (for example `NL`, `BE`, `US`, `GB`). Refuses duplicates, lowercase, unknown codes, and `EU`/`AP`/`UK` |
+| `system address-group refresh-interval` | uint32 (60..604800), seconds | System-wide default URL refresh interval. Default `3600` |
+| `system address-group country-refresh-interval` | uint32 (60..604800), seconds | System-wide default refresh interval for the five RIR delegated-extended files used by `country` groups. Default `86400` |
+| `system address-group retry-interval` | uint32 (10..86400), seconds | System-wide default initial retry delay for URL and RIR fetches. Default `60` |
+| `system rir delegation-source <registry> url` | string (HTTPS or loopback HTTP) | Override URL for one RIR (`afrinic`, `apnic`, `arin`, `lacnic`, or `ripencc`). Mutually exclusive with `file`. Defaults to the registry's published HTTPS URL |
+| `system rir delegation-source <registry> file` | string (1..255, single clean filename) | Local RIR delegated-extended filename inside `<config-dir>/rir-import/`. Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url` |
+| `system rir delegation-source <registry> verify-md5` | boolean | Verify companion `.md5` (`<url>.md5` or `<file>.md5`, 4 KiB cap) for transfer consistency. Defaults to `true` |
 
-### Refresh Schedule
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group, system rir delegation-source file/verify-md5 -->
+<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
 
-Each name is re-resolved on its OWN answer TTL, and each family keeps its own
-schedule: a name with an A record at 60 seconds and an AAAA record at an hour is
-asked for on both clocks, and a change in one family does not reprogram the
-other. `ttl-floor` is the shortest Ze will wait whatever the answer says. A TTL
-of 0 means "do not cache" rather than "expired now", so it waits the floor too
-and does not spin.
+### Registration-Country Sources (RIR Delegated Statistics)
 
-Ze programs the sets when addresses change or the last missing answer completes
-an empty group. A name that keeps answering the same addresses costs one query
-and one write of its stored expiry (Restart and Recovery, below).
+**Registration country versus physical geolocation:** A `country` address group
+reads the five free RIR delegated-extended statistics files (`afrinic`, `apnic`,
+`arin`, `lacnic`, and `ripencc`). Those files record the legal country of the
+organization that registered each allocation or assignment. They do not record
+where a device or user sits physically. An anycast block, cloud network, or
+multinational allocation can appear under its holder's registration country
+rather than the packet's geographic origin.
 
-### What a Failed Lookup Does
+**Country code rules (`EU`, `AP`, and `UK`):** In configuration, `country [ ... ]`
+accepts only the 249 officially assigned uppercase ISO 3166-1 alpha-2 country
+codes (for example `NL`, `BE`, `US`, and `GB`). Validation and commit refuse
+lowercase codes, duplicates, unknown codes, and non-ISO regional or legacy RIR
+markers (`EU`, `AP`, and `UK`). Typing `UK` explains that RIR `UK` rows are not
+merged into `GB` and suggests `GB`. During RIR file parsing, Ze accepts rows
+that carry `EU`, `AP`, `UK`, or a blank country field (`available` and
+`reserved` rows). It counts them toward file summary totals and skips them for
+every ISO country bucket.
 
-The response code decides, and the four outcomes are different:
+**Sources, mirrors, local files, and MD5 verification:** Ze shares one download
+per registry across every configured `country` group. Unconfigured registries
+read their official published HTTPS URLs with companion `.md5` verification
+enabled (`verify-md5 true`). To mirror one or more registries over HTTPS (or
+loopback HTTP), configure `system rir delegation-source <registry> url <url>`.
+For air-gapped hosts, place regular files inside `<config-dir>/rir-import/` and
+configure `system rir delegation-source <registry> file <filename>`. Set
+`verify-md5 false` only when a trusted mirror or local import omits `.md5`
+files. HTTPS certificate verification, redirect refusal, proxy disablement, the
+64 MiB decompressed cap, and strict RIR format checks remain active regardless
+of `verify-md5`.
 
-| The answer | What Ze does |
-|------------|--------------|
-| NOERROR | The addresses are what the group holds. An empty answer is an empty set for that family |
-| NXDOMAIN | The name is gone. Its addresses are emptied and the change is recorded |
-| SERVFAIL, REFUSED, any other code | The server could not answer. The last good addresses stay |
-| No answer at all | The query never reached a server. The last good addresses stay |
+**Parsing, merging, and interval-level inversion:** Ze parses version `2` and
+`2.3` RIR headers and verifies `asn`, `ipv4`, and `ipv6` summary totals across
+all rows. It decomposes non-power-of-two IPv4 host counts into exact minimal
+CIDR covers (failing the file on uint32 overflow past `255.255.255.255`). It
+validates IPv6 prefix lengths (`0..128`) with host bits masked. Any malformed
+header, summary mismatch, checksum failure, or unreadable row fails the whole
+registry fetch. That registry keeps its last good copy in force while other
+registries refresh as usual.
 
-Only NXDOMAIN empties a set, because only NXDOMAIN says something about the
-NAME. Emptying on a SERVFAIL would enforce a DNS outage: for a permit rule that
-blocks every source the rule was written to allow.
+A `country` group publishes only when all five registries hold valid data
+matching their configured sources. The selected codes must yield at least one
+prefix across IPv4 or IPv6, and zero records refuses publication even under
+`invert yes`. With `invert yes`, the owner stores raw prefixes and a raw family
+bitmap. The firewall computes the complement directly at the nftables half-open
+interval level (`N` disjoint intervals yield at most `N+1` intervals), so large
+IPv6 countries stay compact.
 
-Addresses are removed on purpose with `clear firewall domain-group <name>`,
-which drops them from memory and from zefs and re-applies the tables. Use it
-when a name is gone upstream for good.
+<!-- source: internal/plugins/addressgroup/iso3166.go -- iso3166Entries, validateCountryCodes, validateRIRImportFilename -->
+<!-- source: internal/plugins/addressgroup/rir_parse.go -- parseRIRDelegatedFile, parseRIRDataRow, isToleratedRIRCountryField, ipv4RangeToPrefixes, parseCompanionMD5 -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRHTTP, fetchRIRLocal, readRootRegularFile -->
+<!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore.allReady, rirStore.mergeCountries -->
 
-### The Change Log
+### URL Conditional Requests, Parsing, and Failures
 
-Every change in what a name resolves to is appended to
-`<config-dir>/firewall-domain-group.dns.jsonl`, one JSON object per line,
-carrying the group, the name, the family, the addresses before, the addresses
-after, and the time. It answers "what did this name point at last week".
+Ze stores the server's `ETag` and `Last-Modified` validators alongside the
+dataset and sends `If-None-Match` and `If-Modified-Since` on subsequent
+refreshes (RFC 9110 §13.1.2, RFC 9111 §4.3.1). On a matching `304 Not
+Modified`, Ze updates stored validation metadata without re-parsing or
+notifying consumers; on a mismatched validator in a `304`, Ze keeps the stored
+dataset, records `revalidate-mismatch`, and immediately runs one unconditional
+`GET`.
 
-Only a CHANGE is recorded. A refresh that confirmed the same addresses writes
-nothing. The log keeps its most recent 10000 records and drops the oldest past
-that, so a name whose addresses rotate cannot fill the disk.
+Invalid lines in a `200` response are skipped and counted (`unparsed-lines`
+and `first-bad-line` in `show policy address-group`). A response yielding zero
+usable members (`failed-empty`), exceeding the 64 MiB decompressed cap
+(`failed-truncated`), exceeding 500,000 raw prefixes per family
+(`failed-oversize`), returning a redirect or non-200 status, or failing TLS or
+transport keeps the last good stored dataset enforced and retries with
+exponential backoff up to `refresh-interval`.
 
-It is deliberately not the operator audit log (`<config>.audit.jsonl`). That log
-records operator actions and is bounded by how often a person acts; a rotating
-name is neither, and sharing the file would evict commit history.
+### DNS Refresh Schedule and Outcomes
 
-### Restart and Recovery
+Each `(group, name, family)` tuple keeps its own TTL-driven schedule clamped
+between `ttl-floor` and 24 hours, so an `A` record with a 60-second TTL and an
+`AAAA` record with a 3600-second TTL refresh independently.
 
-Resolved addresses are kept in zefs, so a box that reboots with its upstream DNS
-unreachable programs its domain-group sets from what it learned last time and
-resumes filtering without waiting for a query.
+| The DNS answer | What Ze does |
+|----------------|--------------|
+| `NOERROR` | Replaces that name and family's addresses. An empty `NOERROR` records an empty family answer |
+| `NXDOMAIN` | Empties only that name's addresses and records the change |
+| `SERVFAIL`, `REFUSED`, other codes | Keeps the last good addresses for that name and family |
+| Transport error or timeout | Keeps the last good addresses for that name and family |
 
-Each stored answer also keeps when it expires: the time it arrived plus its TTL,
-never less than `ttl-floor` and never more than a day. A restart asks again
-only for the names whose stored answer has expired, and asks for each of the
-others when its own expiry comes, so a reboot enforces the same addresses it
-enforced before. Every answer renews the stored expiry, including one that
-confirms the same addresses, so a name at the 60-second floor writes its entry
-up to 1,440 times a day per family. A name stored by a Ze that predates the
-expiry is asked for once at start.
+Only authoritative `NXDOMAIN` empties a DNS name's addresses, so a DNS server
+outage never empties an active firewall rule. Once every configured name and
+family holds a saved empty answer, Ze publishes an empty dataset (which
+remains nobody even under `invert yes`) so the rule stays installed.
 
-The plugin runs as its own
-process: a panic while handling an answer costs one refresh cycle rather than
-the process, and a crash starts the plugin again with the cache intact: the
-plugin declares `failure-policy: restart`, and the cache is in the shared zefs
-store rather than in the process.
+### Clearing Stored Data
+
+Run `clear policy address-group <name>` to remove a sourced group's stored
+dataset, validators, and DNS answers on purpose. Ze cancels any in-flight fetch,
+writes a clear tombstone that pauses polling, and emits the removal notice. Then
+it waits on the firewall clear barrier so tables naming the group are withdrawn
+(`doctor-firewall-sourced-group-pending`), and it reports storage and
+enforcement outcomes separately. On a `country` group, clear removes only that
+group's derived dataset and pointer, and it keeps the shared raw RIR manifests
+and chunks for other configured `country` groups. Polling resumes only when you
+run `update policy address-group <name>`, which rebuilds a `country` group from
+valid stored RIR inputs or fetches missing registries first. When no `country`
+group remains in configuration, garbage collection removes the unused RIR
+manifests and chunks.
+
+### Change History and Restart Recovery
+
+Every membership change is recorded in a bounded JSON-lines history ring in
+Ze's managed state store under `meta/address-group/history/{group}` (64 KiB
+cap, separate from the operator audit log) and viewed with
+`show policy address-group <name> | get history`. Confirming refreshes that do
+not change membership write no history entry.
+
+Datasets, pointers, validators, DNS answers, and chunked raw RIR files all live
+in `statestore`. A router that restarts with upstream URLs, DNS servers, or RIR
+servers unreachable programs its firewall sets from stored copies before any
+network fetch runs. On restart, URL groups and RIR registries resume at their
+stored next refresh time, and DNS entries re-query only after their stored
+`expires-at` passes. The firewall keeps enforcing stored copies even while the
+`address-group` plugin is stopped.
 
 ### Observability
 
-`show firewall domain-group [<name>]` reports each group with its names, the
-addresses being enforced per family, when those addresses were recorded
-(`last-resolved`), and what the last answer said. A family reads `missing` until
-it has been asked for once, which is a different fact from a family that
-answered and holds nothing.
+- **`show policy address-group [<name>]`** reports each configured sourced
+  group with `source`, `members-ipv4`, `members-ipv6`, `fetched-at`,
+  `validated-at`, `last-outcome`, `next-attempt`, `stale-since`,
+  `unparsed-lines`, `first-bad-line`, nested `registries`, nested `members`, and
+  `history`. For `country` groups, `registries` carries `registry`, `source`,
+  `fetched-at`, `file-date`, `records`, and `last-error`. Use
+  `show policy address-group <name> | get members`, `| get registries`, or
+  `| get history` to drill in.
+- **`show firewall ruleset`** displays the supplying DNS name beside each
+  address of a DNS-sourced `policy address-group` set through the `address-group`
+  show enricher.
+- **`ze doctor`** reports owner diagnostics (`doctor-address-group-stale`,
+  `doctor-address-group-no-data`, `doctor-address-group-unreadable`,
+  `doctor-address-group-unsaved`, `doctor-address-group-change-log`,
+  `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`). For
+  `country` groups, those findings cover per-RIR fetch, checksum, parse,
+  corruption, and blocked-GC failures and name the registry, redacted URL or
+  file path, data age, and fix. Firewall consumer diagnostics report
+  `doctor-firewall-sourced-group-pending`,
+  `doctor-firewall-sourced-group-unreadable`, and
+  `doctor-firewall-sourced-group-apply-failed`. Run `ze show diagnostic <code>`
+  for the full explanation.
+- **Prometheus metrics:** `ze_address_group_refresh_outcomes_total{source,outcome}`
+  (`source` is `url`, `dns`, or `country`),
+  `ze_address_group_members{group,family}`, and
+  `ze_address_group_data_age_seconds{group}`.
 
-`ze doctor` reports four codes:
+<!-- source: internal/plugins/addressgroup/dns_schedule.go -- dnsSchedule, reset -->
+<!-- source: internal/plugins/addressgroup/changelog.go -- historyStore -->
+<!-- source: internal/plugins/addressgroup/doctor.go -- checkAddressGroupData, answerDoctorCheck, addressGroupDiagnosticCodes -->
+<!-- source: internal/plugins/addressgroup/metrics.go -- setMetricsRegistry -->
+<!-- source: internal/plugins/addressgroup/enrich.go -- enrichShow -->
+<!-- source: internal/component/firewall/register_doctor_codes.go -- codeSourcedGroupPending, codeSourcedGroupUnreadable, codeSourcedGroupApplyFailed -->
 
-- `doctor-firewall-domain-group-no-data`: a referenced group has no addresses,
-  so the rules naming it filter nothing.
-- `doctor-firewall-domain-group-stale-data`: a name in a referenced group has
-  not resolved for more than a day, and Ze is still enforcing the addresses it
-  learned before.
-- `doctor-firewall-domain-group-unreadable-data`: a stored answer of a
-  referenced group cannot be read, so its name's addresses are missing from the
-  set until the next answer rewrites it. `update firewall domain-group <name>`
-  resolves it now.
-- `doctor-firewall-domain-group-unsaved-answer`: an answer could not be
-  written to the store. The name goes on enforcing the addresses it held
-  before, and a restart does not have the newer answer. The finding names the
-  store error. Fix that cause, then run `update firewall domain-group <name>`.
-  The next write that succeeds clears the finding. Only the running daemon
-  reports this one, because only the plugin's process knows the write failed.
+## Dynamic Address Groups (Packet-Learned)
 
-Run `ze show diagnostic <code>` for the full description. Four metrics carry the same
-state: `ze_firewall_domain_group_addresses_cached`,
-`ze_firewall_domain_group_refresh_outcomes_total` (labels `unchanged`,
-`changed`, `nxdomain`, `error`, `panic`),
-`ze_firewall_domain_group_last_refresh_timestamp`, which moves only when a
-refresh changed the addresses, and `ze_firewall_domain_group_data_age_seconds`.
+A firewall filter term can learn a matched packet's source or destination
+address into a bounded, timed `policy address-group`. Other terms and chains in
+the same firewall table then match that `@<name>` group immediately.
 
-<!-- source: internal/component/firewall/plugins/domain/schedule.go -- per-name, per-family TTL schedule -->
-<!-- source: internal/component/firewall/plugins/domain/changelog.go -- the bounded JSON-lines change log -->
-<!-- source: internal/component/firewall/plugins/domain/doctor.go -- checkDomainGroupData -->
-<!-- source: internal/component/firewall/plugins/domain/doctor.go -- unsavedAnswerFindings -->
+```
+policy {
+    address-group scanners {
+        dynamic {
+            family ipv4;
+            timeout 60;
+            size 4096;
+        }
+    }
+}
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain detect {
+            type filter;
+            hook input;
+            priority -10;
+            policy accept;
+            term learn-scanner {
+                when {
+                    protocol tcp;
+                    destination-port 23;
+                }
+                then {
+                    add-to-group {
+                        group @scanners;
+                        field source;
+                    }
+                    drop;
+                }
+            }
+        }
+        chain filter {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term block-known-scanners {
+                when {
+                    source-address @scanners;
+                }
+                then {
+                    drop;
+                }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
+<!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, BuildDynamicAddressGroupSet -->
+
+### Config Leaves
+
+| Leaf | Type | Description |
+|------|------|-------------|
+| `policy address-group <name> dynamic family` | `ipv4` or `ipv6` (mandatory) | Single address family stored in the dynamic set. Must match the firewall table and terms that read or populate it |
+| `policy address-group <name> dynamic timeout` | uint32 (`1..86400`), seconds (mandatory) | Sliding expiry lifetime in seconds for each learned address |
+| `policy address-group <name> dynamic size` | uint32 (`1..65536`), entries (mandatory) | Maximum number of distinct host addresses stored in the kernel set |
+| `firewall table <t> chain <c> term <n> then add-to-group group` | `@<name>` (mandatory) | Target `dynamic` policy address group. Refuses literals, `none`, unknown names, placeholders, and non-dynamic groups |
+| `firewall table <t> chain <c> term <n> then add-to-group field` | `source` or `destination` (mandatory) | Packet address field to learn (`ip saddr`/`ip6 saddr` or `ip daddr`/`ip6 daddr`) |
+
+The `dynamic` container is mutually exclusive with `cidr`, `url`, `dns`, and
+`country`. A `dynamic` group starts empty and matches nobody until the first
+packet insertion.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
+<!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet, ResolveWithPacketSets -->
+
+### Sliding Expiry, Saturation, and Single-Counter Accounting
+
+Every `add-to-group` action lowers to `expr.Dynset` with
+`NFT_DYNSET_OP_UPDATE`. Each successful insertion sets the address deadline to
+now plus `timeout`, and any writer chain in the table can renew the same
+address. A read-only lookup never extends the deadline. A refresh of an
+existing address uses no extra slot and succeeds even when the set is full.
+
+When the set reaches `size`, the kernel rejects new addresses and never removes
+existing entries. Ze places the `expr.Dynset` insertion rule in a synthetic
+`_ze_dyn_` helper chain ahead of a separate final verdict rule. As a result, a
+full set never skips `accept`, `drop`, or `reject`. Ze suppresses automatic
+counters on synthetic dispatch and insertion rules so each matched packet
+increments the operator term's counter once.
+<!-- source: internal/component/firewall/dynamic_group.go -- buildTermWithDynamicHelpers -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddToGroup -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- nftBatch.addChainRules -->
+
+### Single-Table Sharing, Inversion, and Companion Actions
+
+- **Single firewall table per group:** Linux `nf_tables` scopes every kernel
+  set strictly to one table, so each `dynamic` group belongs to at most one
+  firewall table. Every chain in that table shares one kernel set immediately,
+  and the table must contain at least one `add-to-group` writer term. Ze
+  refuses two firewall tables that reference the same `dynamic` group at
+  `ze config validate`, commit, reload, and startup. Place the sharing chains
+  in one `inet` table instead.
+- **`invert yes` is refused:** Ze refuses `invert yes` on any `dynamic` group
+  at `ze config validate`, commit, reload, and startup. Linux `nf_tables`
+  negated set lookup (`NFT_LOOKUP_F_INV`) matches every packet on an empty set
+  and exposes no atomic packet-path check for non-empty sets. Remove `invert
+  yes` or use a non-dynamic source (`cidr`, `dns`, `url`, or `country`).
+- **Allowed companion actions:** Combine `add-to-group` in the same `then`
+  block with `accept`, `drop`, `reject`, `log`, `mark-set`,
+  `connection-mark-set`, `dscp-set`, `counter`, or fall-through (no terminal
+  verdict).
+- **Refused companion actions and limits:** `add-to-group` is valid only in
+  filter chains. Ze refuses `add-to-group` beside `limit-rate` (move the rate
+  limit to a preceding chain), `return`, `jump`, `goto` (split into separate
+  terms), or NAT and `notrack` actions. Operator chain names cannot start with
+  `_ze_dyn_`. Total chain jump depth (including generated `_ze_dyn_` helper
+  chains) is bounded to 16 frames (`NFT_JUMP_STACK_SIZE`).
+- **Consumers and backend support:** Only firewall term matches and
+  `add-to-group` accept `dynamic` groups. Service lists, policy routes, BGP,
+  and route policy refuse them. Only the Linux `kernel` backend supports
+  `dynamic` groups and `add-to-group`, and the `vpp` backend refuses both at
+  verify and commit.
+<!-- source: internal/component/firewall/dynamic_group.go -- validateDynamicSingleTable, validateDynamicTableWriters, validateAddToGroupCompanions, validateTableJumpDepth, refuseReservedDynamicChainPrefix -->
+<!-- source: internal/core/policygroup/packetset.go -- PacketSetUnsupportedError -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify -->
+
+### Reload Preservation, Non-Persistence, and Inspection
+
+Unrelated firewall reloads and stored-feed refreshes update a table carrying
+surviving `dynamic` sets in place inside one atomic netlink batch. Learned
+entries keep their remaining deadlines, and insertions racing the reload are
+retained.
+
+- **Timeout edits:** Existing entries keep their remaining deadlines while
+  later insertions and refreshes apply the new timeout.
+- **Size or family edits:** Linux `nf_tables` makes `size` and key type
+  immutable after set creation, so Ze recreates and flushes that set inside the
+  same atomic batch.
+- **Runtime-only state:** Learned membership lives only in the Linux kernel and
+  does not persist across reboot or daemon shutdown.
+
+Inspect live occupancy and remaining entry lifetimes with `show firewall group`
+or `show firewall ruleset`:
+
+```
+ze show firewall group
+ze show firewall group scanners
+ze show firewall ruleset wan
+```
+
+For `dynamic` sets, both commands query live kernel set elements. They report
+`dynamic`, `size`, `timeout`, occupancy `count`, and `elements` with each
+entry's remaining `expires` duration. Synthetic `_ze_dyn_` helper chains are
+hidden from `show firewall ruleset` and drift audits.
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply, nftBatch.applyTableInPlace -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- backend.PrepareTableRestore, stageNftRestoreBatchInPlace -->
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.ReadDynamicSetElements, raiseTableChains, raiseKernelSet -->
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
 
 ## VPP Backend: Compatibility and Limits
 
@@ -1199,7 +1681,7 @@ term.
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
 | `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`) | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
-| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
+| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->
@@ -1209,8 +1691,8 @@ term.
 
 | Command | Description |
 |---------|-------------|
-| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
-| `show firewall group [<name>]` | List applied named sets or show the elements of one set (`kernel` backend) |
+| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset, per-term counters, and sets (with live occupancy and `expires` for `dynamic` sets) for a table (`kernel` backend) |
+| `show firewall group` | List applied named sets with live `count` for `dynamic` sets. `\| limit name <name>` shows static or live kernel elements with remaining `expires` (`kernel` backend) |
 | `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |
@@ -1220,9 +1702,9 @@ term.
 | `update irr all` | Fetch every referenced list again now |
 | `clear irr asn <N>` | Remove an ASN's binding and stored list |
 | `clear irr as-set <name>` | Remove an AS-SET's stored list |
-| `show firewall domain-group [<name>]` | Show what each domain group's DNS names resolve to |
-| `update firewall domain-group <name>` | Resolve a domain group's names now and program its set |
-| `clear firewall domain-group <name>` | Remove a domain group's cached addresses |
+| `show policy address-group [<name>]` | Show sourced (`url`, `dns`, and `country`) policy address-group status, per-RIR status rows, members, and change history |
+| `update policy address-group <name>` | Fetch a URL list, resolve DNS names, or refresh RIR country inputs for a sourced policy address group immediately |
+| `clear policy address-group <name>` | Clear a sourced policy address group's stored members and pause automatic polling (retaining shared RIR inputs for other country groups) |
 
 <!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- show firewall ruleset, group, trace, system conntrack -->
 

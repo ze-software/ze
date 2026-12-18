@@ -74,9 +74,12 @@ Linux kernel data plane.</p>
 the configuration roots it governs. When a secondary selector is active (set
 explicitly, governing a present config root, or followed by an active table
 producer), its value must match the primary data plane (<code>interface backend</code>).
-An unused secondary selector at its default refuses nothing. Setting any
-selector leaf to a value that no backend in this build registers is refused
-with the schema default as the fix.</p>
+An unused secondary selector at its default refuses nothing. A selector leaf
+whose value no backend in this build registers is refused, whether the value
+is written or is the schema default. The fix sets the schema default when this
+build registers it, and otherwise the first registered backend in name order.
+A build that registers no backend for the selector has no value to set, so the
+fix is <code>ze show plugin list</code>, which lists the plugins the build carries.</p>
 <table>
 <thead>
 <tr>
@@ -199,6 +202,13 @@ match <code>interface backend</code>.</p>
 <td>local DDoS mitigation registers firewall tables</td>
 </tr>
 <tr>
+<td><code>firewall-wireguard</code></td>
+<td><code>interface wireguard</code></td>
+<td><code>firewall backend</code></td>
+<td>predicate matches config</td>
+<td>WireGuard source access lists register firewall tables</td>
+</tr>
+<tr>
 <td><code>flowspec-firewall</code></td>
 <td><code>flowspec-firewall</code></td>
 <td><code>firewall backend</code></td>
@@ -307,16 +317,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/firewall/table/chain/term/from/connection-mark</code></td>
-<td><code>firewall backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/firewall/table/chain/term/from/hop-limit</code></td>
-<td><code>firewall backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/firewall/table/chain/term/then/connection-mark-set</code></td>
 <td><code>firewall backend</code></td>
 <td><code>kernel</code></td>
@@ -328,6 +328,16 @@ annotation are not restricted by this walk.</p>
 </tr>
 <tr>
 <td><code>/firewall/table/chain/term/then/tcp-mss-clamp-to-pmtu</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/firewall/table/chain/term/when/connection-mark</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/firewall/table/chain/term/when/hop-limit</code></td>
 <td><code>firewall backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -840,7 +850,7 @@ backend verifier and stay hand-written beside their source anchors:</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

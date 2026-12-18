@@ -760,6 +760,13 @@ comparison. The detailed source evidence remains in the appendices below.</p>
 <td>Evidence exists for all three.</td>
 </tr>
 <tr>
+<td>Per-service source access lists</td>
+<td class="cell-yes">✓</td>
+<td class="cell-partial">∿</td>
+<td class="cell-yes">✓</td>
+<td>Ze shares one <code>policy:source-access</code> (<code>allow-from</code>/<code>deny-from</code>, <code>@group</code>, longest-prefix, self-lockout guard) across all 18 client-facing services; VyOS exposes per-service source lists selectively; freeRtr services take an <code>access-class</code>.</td>
+</tr>
+<tr>
 <td>Local users/passwords/keys/OTP</td>
 <td class="cell-yes">✓</td>
 <td class="cell-yes">✓</td>
@@ -2304,6 +2311,14 @@ about non-BGP router OS breadth.</p>
 <td>VyOS exposes most SSH hardening knobs. Ze SSH is integrated with AAA dispatcher. freeRtr SSH appears as generic server security mode.</td>
 </tr>
 <tr>
+<td>Per-service source access lists</td>
+<td>Restricting client-facing services by source IP/prefix or named address group</td>
+<td>Ze applies one shared <code>policy:source-access</code> YANG grouping (<code>allow-from</code> and <code>deny-from</code>, accepting bare hosts, canonical CIDRs, lone <code>none</code>, and <code>@name</code> references to <code>policy address-group</code>) across all 18 client-facing services (SSH, web, REST, gRPC, gNMI, MCP, looking glass, Prometheus, plugin hub, BMP, image server, DNS resolver, AS112, GeoDNS, L2TP, TFTP, RADIUS CoA, and WireGuard). Longest-prefix wins with deny resolving ties; socket services enforce in process with atomic reload and commit lockout protection, while WireGuard lowers into reserved firewall table <code>ze_wireguard_source_access</code>. <span class="ev-src"><span class="ev-ref"><code>internal/component/policy/yang/ze-policy-conf.yang</code></span><span class="ev-ref"><code>internal/core/sourceaccess/policy.go</code></span><span class="ev-ref"><code>internal/core/sourceaccess/listener.go</code></span><span class="ev-ref"><code>internal/core/sourceaccess/commit_guard.go</code></span><span class="ev-ref"><code>internal/component/firewall/plugins/wireguard/table.go</code></span><span class="ev-ref"><code>docs/guide/source-access-lists.md</code></span></span></td>
+<td>VyOS exposes per-service source filters selectively (<code>service dns forwarding allow-from</code>, <code>service https allow-client address</code>, <code>service ssh dynamic-protection allow-from</code> in) and relies on general firewall input rules for most other services. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/service_ssh.xml.in:83-143</code></span></span></td>
+<td>freeRtr generic services accept an <code>access-class</code> referencing an access-list. <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/serv/servGeneric.java</code></span></span></td>
+<td>Ze and freeRtr apply a uniform source-filter model across services; Ze adds longest-prefix allow/deny precedence, shared <code>policy address-group</code> reuse, and remote-commit self-lockout protection across management surfaces.</td>
+</tr>
+<tr>
 <td>Users/authentication</td>
 <td>Local users, passwords, keys, OTP</td>
 <td>Ze local AAA backend uses built-in bcrypt user authentication according to comments and is registered priority 200 fallback; appliance init hashes password with bcrypt and writes <code>password.hash</code> as a secret. <span class="ev-src"><span class="ev-ref"><code>internal/component/authz/register.go:43-72</code></span><span class="ev-ref"><code>internal/appliance/cmd_init.go:128-146</code></span></span></td>
@@ -2690,7 +2705,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Completion and help</td>
 <td>Generated command reference</td>
-<td>Ze <code>ze help command [filter] [--json]</code> walks YANG verbs plus offline local commands and emits command catalog entries. <span class="ev-src"><span class="ev-ref"><code>cmd/ze/help_command.go:1-54,73-127</code></span></span></td>
+<td>Ze <code>ze help command [filter] [| json]</code> walks YANG verbs plus offline local commands and emits command catalog entries. <span class="ev-src"><span class="ev-ref"><code>cmd/ze/help_command.go:1-54,73-127</code></span></span></td>
 <td>VyOS Makefile generates config node templates and op-mode templates from XML, and exports <code>op_cache.json</code>. README says all raw <code>node.def</code> files are generated from unified XML. <span class="ev-src"><span class="ev-ref"><code>Makefile:29-63</code></span><span class="ev-ref"><code>README.md:34-43</code></span></span></td>
 <td><code>userHelp</code> builds help trees and generates YANG via <code>getYang</code>, <code>userNetconf.makeYang</code> builds YANG from config help/context, (<code>makeYang</code> at <code>:104</code>). <span class="ev-src"><span class="ev-ref"><code>src/org/freertr/user/userHelp.java:1249</code></span><span class="ev-ref"><code>src/org/freertr/user/userNetconf.java:87-139</code></span></span></td>
 <td>VyOS generates command implementation templates and op cache, not necessarily final human docs in this repo. Ze directly exposes a command catalog.</td>
@@ -3081,7 +3096,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Container support</td>
 <td>Build or runtime container image</td>
-<td><code>docker/Dockerfile</code> builds the deployment image directly with Go, version/build-date arguments, and tags derived from <code>feature-gates.txt</code>. Host inventory exposes a <code>container</code> platform type.</td>
+<td><code>deploy/docker/Dockerfile</code> builds the deployment image directly with Go, version/build-date arguments, and tags derived from <code>feature-gates.txt</code>. Host inventory exposes a <code>container</code> platform type.</td>
 <td>VyOS package-smoketest runs inside privileged container with sysctl option; runtime podman containers configured by; package deps include many container-related tools elsewhere in <code>debian/control</code>, but podman dep line not in the read segment. <span class="ev-src"><span class="ev-ref"><code>.github/workflows/package-smoketest.yml:129-132</code></span><span class="ev-ref"><code>src/conf_mode/container.py:1-223</code></span></span></td>
 <td>builds Debian-based freeRtr container, installs JRE, DPDK, OVS, downloads router artifacts, sets env and CMD; configures interfaces and starts router. <span class="ev-src"><span class="ev-ref"><code>misc/docker/Dockerfile:1-29</code></span><span class="ev-ref"><code>misc/docker/scripts/freertr.sh:1-83</code></span></span></td>
 <td>All three have container evidence. VyOS supports configured runtime containers; freeRtr and Ze have project container images/builds.</td>
@@ -3347,7 +3362,7 @@ about non-BGP router OS breadth.</p>
 <tr>
 <td>Testing</td>
 <td>Topology and interop tests</td>
-<td>Native Docker interop against FRR, BIRD, GoBGP, ExaBGP, and strongSwan is implemented by <code>internal/le/interoplab/bgp</code>, <code>internal/le/interoplab/ipsec</code>, and the action table in; <span data-ze-stat="interop.scenarios_display">450+</span> scenarios across <span data-ze-stat="interop.suite_count">8</span> lab suites cover routing, VPNs, access and multi-node topologies. <span class="ev-src"><span class="ev-ref"><code>internal/le/integration/gates.go</code></span></span></td>
+<td>Native Docker interop against FRR, BIRD, GoBGP, ExaBGP, and strongSwan is implemented by <code>internal/le/interoplab/bgp</code>, <code>internal/le/interoplab/ipsec</code>, and the action table in; <span data-ze-stat="interop.scenarios_display">460+</span> scenarios across <span data-ze-stat="interop.suite_count">8</span> lab suites cover routing, VPNs, access and multi-node topologies. <span class="ev-src"><span class="ev-ref"><code>internal/le/integration/gates.go</code></span></span></td>
 <td>GitHub workflow builds a custom ISO and runs smoketests in containers with privileged options; VPP smoketest and config-load jobs, <code>:225-252</code>, <code>:325-352</code>. Topology/interop beyond QEMU/VPP smoketest not found in inspected <code>vyos-1x</code> source. <span class="ev-src"><span class="ev-ref"><code>.github/workflows/package-smoketest.yml:150-183</code>, <code>:192-218</code></span></span></td>
 <td>Readme says <code>img</code> VM images are used for interop and dataplane testing; tester can launch multiple routers with generated ports and captures, selftest/topology scripts and. <span class="ev-src"><span class="ev-ref"><code>readme.md:55-60</code></span><span class="ev-ref"><code>src/org/freertr/user/userTester.java:36-48</code>, <code>:1437-1440</code>, <code>:2422-2429</code></span><span class="ev-ref"><code>src/t*.sh</code></span><span class="ev-ref"><code>cfg/*.tst</code></span></span></td>
 <td>Ze has most explicit source docs for third-party interop.</td>
@@ -3675,7 +3690,7 @@ about non-BGP router OS breadth.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

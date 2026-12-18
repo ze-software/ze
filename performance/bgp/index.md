@@ -88,7 +88,7 @@ PERF_CONFIGS_DIR=test/perf/configs-route-path ./le perf run dut ze
 
 The overlay runs `bgp-rib`, `rib` (pulled in by `fib { dummy { } }`), a covering static route for the sender's next hop, and `fib-dummy`.
 Neither peer sets `rs-client true`, so `bgp-rib` owns best-path selection and dissemination.
-Around each pass (`live-forwarding` and `rib-propagation`), the perf runner reads `show fib dummy counters | json` before and after the pass.
+Around each pass (`live-forwarding` and `rib-propagation`), the perf runner reads `show fib dummy | counters | json` before and after the pass.
 It fails the pass as incomplete unless `routes-held` returns to its pre-pass value and both `installs` and `removals` rise by `routes * (1 + repeat)`.
 
 Each result JSON records its configuration directory in `config-dir`.

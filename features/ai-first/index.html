@@ -82,9 +82,9 @@ that every CLI interaction has an equivalent MCP call.</p>
 <h2 id="self-describing-command-reference">Self-Describing Command Reference</h2>
 <pre><code>ze help command              # full command catalog, filterable
 ze help command bgp          # filter to BGP-related commands
-ze help command --json       # machine-readable JSON (for tooling, wiki generation)
+ze help command '|' json     # machine-readable JSON (for tooling, wiki generation)
 ze help ai                   # AI-oriented summary with recipes and context
-ze help ai --json            # machine-readable JSON reference
+ze help ai '|' json          # machine-readable JSON reference
 ze help ai api               # daemon API endpoints (ze-bgp:*, ze-iface:*, ...)
 </code></pre>
 <p>The command and RPC listings are assembled from the binary's plugin registry,
@@ -105,10 +105,11 @@ flags of the local <code>ze help</code> command only. On every other surface <co
 <code>show command catalog bgp | json</code> gives the same rows as JSON. <code>show command reference</code> answers its Markdown page as text, and the structured reference is
 the MCP <code>ze_reference</code> tool. A bare word means the
 same on every surface: <code>help command json</code> filters on the word <code>json</code>, and
-<code>help ai json</code> prints the summary.</p>
+<code>help ai json</code> is refused, because <code>help ai</code> declares no argument that takes
+the word; <code>help ai</code> alone prints the summary.</p>
 <h2 id="structured-diagnostics">Structured Diagnostics</h2>
 <pre><code>ze cli -c "show config validation &lt;file&gt; | json"
-ze show diagnostic [--json] &lt;diagnostic-code&gt;
+ze show diagnostic &lt;diagnostic-code&gt; [| json]
 ze config fix --plan &lt;file&gt;
 </code></pre>
 <p>The validation verdict is a record the pipe layer renders, so <code>| json</code>,
@@ -137,10 +138,11 @@ safety label such as <code>format-only</code>, <code>section-local</code>, <code
 <p>A doctor diagnostic can also carry <code>fix</code>: the command or config statement the
 operator runs to clear the problem, held alone with no label of its own. It is
 not a repair ID and carries no safety label. The <code>ze doctor</code> text report draws
-it on a line of its own under the finding, opened by <code>fix:</code>, and JSON carries
-it under <code>fix</code> when the check names one. An entry of <code>show errors</code> and
-<code>show warnings</code> carries the same <code>fix</code> key when its producer named the
-command, and <code>show doctor</code>'s row for that event shows it as the fix line.</p>
+it on a line of its own under the finding, opened by <code>fix:</code>, and
+<code>ze doctor | json</code> carries it under <code>fix</code> when the check names one. An entry
+of <code>show errors</code> and <code>show warnings</code> carries the same <code>fix</code> key when its
+producer named the command, and <code>show doctor</code>'s row for that event shows it
+as the fix line.</p>
 <p>A transient code a component raises on the report bus (a plugin process that
 ended unasked, a refused plugin request) is registered by its owner as an
 event code, so <code>ze show diagnostic &lt;code&gt;</code> describes it and <code>show doctor</code>
@@ -148,15 +150,20 @@ reports the event under it.</p>
 <h2 id="bundled-skills">Bundled Skills</h2>
 <pre><code>ze show skills
 ze cli -c "show skill | limit name ze-diagnostics"
-ze cli -c "show skill full | limit name ze"
+ze cli -c "show skill | limit name ze | recursive"
 </code></pre>
 <p>The installed binary serves the workflow guides embedded when it was built.
 They cover diagnostics, config, commands and agent edit loops, so an agent can
 load the guide relevant to its task without fetching a separate version.
 Embedding fixes which text the binary serves. It does not check that every
 example describes the implemented behavior.</p>
-<p>Over the daemon (MCP, REST, gRPC, SSH, web) the expanded form is the model's
-flag leaf <code>full</code>, as in <code>show skill full | limit name ze</code>; the local <code>--full</code> means the same.</p>
+<p>Every route (the shell, MCP, REST, gRPC, SSH, web) asks for the expanded form
+with the <code>recursive</code> pipe operation, as in <code>show skill | limit name ze | recursive</code>.
+One word after the command is the skill's name (<code>show skill ze</code> runs as
+<code>show skill | limit name ze</code>). Every route answers JSON with <code>| json</code>, which
+prints <code>show skills</code> as a bare array of skill rows. Neither command declares a
+flag, so a flag is refused by name with the command's help as the fix, and a
+word neither command takes gets the dispatcher's refusal of a leftover word.</p>
 <h3 id="setting-an-agent-up">Setting an agent up</h3>
 <p>These commands set an AI coding agent up to use Ze. For the step-by-step
 how-to, with the command's output and the Codex trust step, see
@@ -280,7 +287,7 @@ the shared dispatcher:</p>
 </tr>
 <tr>
 <td><code>ze_reference</code></td>
-<td>Reference assembled from this binary's registries and schemas; the same data as <code>ze help ai --json</code></td>
+<td>Reference assembled from this binary's registries and schemas; the reference <code>ze help ai '|' json</code> prints</td>
 </tr>
 <tr>
 <td>Generated tools</td>
@@ -309,8 +316,8 @@ surface through a self-describing interface that tools can discover at runtime.
 MCP tools use typed parameters where the registrations provide them and generic
 arguments otherwise. <code>system command list</code> reads the running daemon's builtin
 and plugin-declared command registries; <code>system command help name "&lt;path&gt;"</code>
-reads a command's help. The separate <code>show command list</code> lists builtins;
-<code>show command help &lt;path&gt;</code> can resolve both registries.</p>
+reads a command's help, and <code>show command help &lt;path&gt;</code> can resolve both
+registries.</p>
 <p>The useful property is the shared surface: when a plugin or subsystem registers
 commands, YANG, RPCs, or events, the same metadata can feed CLI, web, generated
 references, automation, authorization, audit, and diagnostics.</p>
@@ -353,7 +360,7 @@ references, automation, authorization, audit, and diagnostics.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

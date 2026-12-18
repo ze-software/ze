@@ -14,14 +14,14 @@ Show the latest metric observations reported by managed devices\.
 - Answer shape: tab
 - Address fields: none
 - Column order: device\, status\, connected\, declared\, has\-report\, received\-at\, age\-seconds\, device\-time\, labels\, figures\, unsupported\; figure\, unit\, aggregation\, value\, ratio\, contributors\, missing
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `device <value>`: Select one managed device by exact registry name; `figure <value>`: Select one registered sample figure; `label <value>`: Select managed devices with this key\=value label; `rank <value>`: Sort measured devices descending by one figure; `reduce`: Fold selected observations across matching devices
+- Command pipes: `limit <device|figure|label|rank> <value>`: Narrow or rank latest observations by device\, figure\, label\, or rank; `reduce`: Fold selected observations across matching devices
 - Pipe aliases: none
 
-Show the latest metric observations reported by authorized managed devices\, with hub receipt time\, age\, availability status\, and registered figures\. Narrow\, rank\, or fold observations with command\-specific pipe filters such as device\, label\, figure\, reduce\, and rank\.
+Show the latest metric observations reported by authorized managed devices\, with hub receipt time\, age\, availability status\, and registered figures\. Narrow\, rank\, or fold observations with \| limit device\/label\/figure\/rank and \| reduce\.
 
 ## Arguments
 

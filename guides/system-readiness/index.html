@@ -77,11 +77,11 @@
 </ol></details></nav><div class="doc-body">
 <h2 id="offline-ze-doctor">Offline: <code>ze doctor</code></h2>
 <p>Run <code>ze doctor</code> before starting the daemon to verify the environment is ready.
-Add <code>--json</code> for machine-readable output with stable diagnostic codes.</p>
+Add <code>'|' json</code> after the command (<code>ze doctor '|' json</code>) for machine-readable output with stable diagnostic codes.</p>
 <pre><code>ze doctor
-ze doctor --json
-ze doctor --json config /path/to/config.conf
-ze doctor --json kernel-capabilities
+ze doctor '|' json
+ze doctor config /path/to/config.conf '|' json
+ze doctor kernel-capabilities '|' json
 </code></pre>
 <p>With no argument, <code>ze doctor</code> checks the active config in the store. <code>config &lt;file&gt;</code> names a config file to check instead, and <code>config -</code> reads it from
 stdin. The file is always the value of the <code>config</code> keyword: a bare path such as
@@ -237,7 +237,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-plugin-command-not-registered</code></td>
-<td>Inside the daemon only: a command or deprecated alias a running plugin declared was refused because another plugin, or a builtin, owns the name. A warning naming both, fixed by removing or renaming one of them</td>
+<td>Inside the daemon only: a command a running plugin declared was refused because another plugin, or a builtin, owns the name. A warning naming both, fixed by removing or renaming one of them</td>
 </tr>
 <tr>
 <td><code>doctor-plugin-subscription-dropped</code></td>
@@ -273,7 +273,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-command-handler-hung</code></td>
-<td>Inside the daemon only: a built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines mode blocked</code></td>
+<td>Inside the daemon only: a built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines | limit mode blocked</code></td>
 </tr>
 <tr>
 <td><code>doctor-daemon-stall-detected</code></td>
@@ -328,6 +328,10 @@ the message (JSON carries it under <code>fix</code>):</p>
 <td><code>environment ssh login-mode</code> or <code>ze.ssh.login-mode</code> names no mode, so plain SSH logins open operational instead of the mode asked for. A warning naming the value and the fix</td>
 </tr>
 <tr>
+<td><code>doctor-monitor-session-failed</code></td>
+<td>Inside the daemon only: a monitor started from an interactive SSH or <code>ze cli</code> session failed after its operator could no longer see it (its <code>| save</code> files not written once the monitor was stopped, its error arriving after the stop, or its <code>.ze-save-</code> temporary files not removed). An error event, at most one per minute, fixed by reading <code>ze show log recent | limit level warn | limit component hub.ssh</code></td>
+</tr>
+<tr>
 <td><code>doctor-listen-unavailable</code></td>
 <td>Port binding</td>
 </tr>
@@ -372,6 +376,10 @@ the message (JSON carries it under <code>fix</code>):</p>
 <td>A BGP peer or dynamic group range with <code>connection ttl</code> (RFC 5082 GTSM) whose kernel state is short: inside the daemon (<code>show doctor</code>), the host route carrying hop limit 255, or a <code>ze_gtsm</code> term the daemon published (the listen-port drop or a related-ICMP drop), is missing from the kernel. The report names each missing term and the fix, a restart of Ze worded for this process (<code>sudo systemctl restart ze</code> only when ze runs under ze.service, otherwise <code>ze signal stop</code>, then a start the way ze was started), because a reload leaves an unchanged peer set alone. In <code>ze doctor</code>, before a start, the kernel resolves no route to the peer, so that route cannot be installed at apply</td>
 </tr>
 <tr>
+<td><code>doctor-wireguard-access-missing</code></td>
+<td>A WireGuard interface configures <code>allow-from</code> or <code>deny-from</code>, but the reserved <code>ze_wireguard_source_access</code> table, chain, term, or set enforcing that list is missing from the kernel firewall readback (or cannot be read). Fix: restart Ze or run <code>ze config validate</code> as reported</td>
+</tr>
+<tr>
 <td><code>doctor-vpp-unreachable</code></td>
 <td>VPP API socket (Linux, post-release)</td>
 </tr>
@@ -409,7 +417,7 @@ ze request support archive --module config,routes,log-ring,watchdog
 ze request support archive --exclude crashes
 ze request support archive --since 1h
 ze request support archive --sensitive --reason "ticket-1234"
-ze request support archive --json
+ze request support archive '|' json
 </code></pre>
 <p>Secrets stay out by default unless <code>--sensitive</code> is passed. Local runs write <code>ze-support-&lt;hostname&gt;-&lt;timestamp&gt;.tar.gz</code> to disk and report <code>archive-path</code>. Remote runs over SSH, MCP, REST, or gRPC save the archive in the daemon store and return <code>archive-key</code>. Operators read the stored archive with <code>show data cat | limit key &lt;key&gt;</code>.</p>
 <h2 id="runtime-show-health">Runtime: <code>show health</code></h2>
@@ -501,7 +509,7 @@ resolves). Example: <code>doctor-bgp-session-stuck</code> clears when the peer r
 show warnings | json
 show errors
 show errors | json
-show warnings source bgp
+show warnings | limit source bgp
 </code></pre>
 <h3 id="report-bus-codes">Report Bus Codes</h3>
 <table>
@@ -638,7 +646,7 @@ show warnings source bgp
 <td><code>doctor-bfd-send-failed</code></td>
 <td>bfd</td>
 <td>warning</td>
-<td>The transport refused a BFD packet of a session: a Control packet (the peer takes the session Down when its Detection Time passes), an Echo packet (the session goes Down with Echo Function Failed) or the return of the peer's Echo packet (the peer's echo function fails). The subject names the peer, VRF, hop mode, local discriminator and packet kind; the fix is <code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code> for a session bound to an interface, which shows the subnets the peer must be on, else <code>ze show bfd session address &lt;peer&gt;</code>. Each kind is raised at most once a minute per session and cleared when a packet of that kind is sent, the session is removed, or none has been refused for two minutes</td>
+<td>The transport refused a BFD packet of a session: a Control packet (the peer takes the session Down when its Detection Time passes), an Echo packet (the session goes Down with Echo Function Failed) or the return of the peer's Echo packet (the peer's echo function fails). The subject names the peer, VRF, hop mode, local discriminator and packet kind; the fix is <code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code> for a session bound to an interface, which shows the subnets the peer must be on, else <code>ze show bfd | limit address &lt;peer&gt;</code>. Each kind is raised at most once a minute per session and cleared when a packet of that kind is sent, the session is removed, or none has been refused for two minutes</td>
 </tr>
 <tr>
 <td><code>doctor-bfd-auth-seq-unsaved</code></td>
@@ -680,13 +688,13 @@ show warnings source bgp
 <td><code>doctor-plugin-restart-overlap</code></td>
 <td>plugin</td>
 <td>error</td>
-<td>A plugin was restarted before ze finished stopping its previous process (2s after the stop for a forked plugin, 1s for one in the daemon). The message says what was left: an engine that had not returned or a process that had not exited, which may hold the same resources as the replacement, or only the event delivery or stderr relay of one that had ended. ze takes no further step to end it, and a second restart does not help, because it replaces the new process. The fix shows what is left: <code>ze show system goroutines full</code> for a plugin in the daemon, <code>ze show log recent component plugin.relay</code> for a forked plugin</td>
+<td>A plugin was restarted before ze finished stopping its previous process (2s after the stop for a forked plugin, 1s for one in the daemon). The message says what was left: an engine that had not returned or a process that had not exited, which may hold the same resources as the replacement, or only the event delivery or stderr relay of one that had ended. ze takes no further step to end it, and a second restart does not help, because it replaces the new process. The fix shows what is left: <code>ze show system goroutines | limit mode full</code> for a plugin in the daemon, <code>ze show log recent | limit component plugin.relay</code> for a forked plugin</td>
 </tr>
 <tr>
 <td><code>doctor-plugin-stop-unfinished</code></td>
 <td>plugin</td>
 <td>error</td>
-<td>An external plugin ze started at boot, before it parsed the whole configuration, was stopped (it sent no declaration, the parsed configuration no longer names it, or its startup phase was refused) and had not finished stopping within its bound (2s after the stop for a forked plugin). ze went on and removed it from the plugins it runs. The message says what was left: a process that had not exited, which ze had sent the kill and which may still be running, or only the event delivery or stderr relay of one that had ended. ze takes no further step to end it. The fix shows what is left: <code>ze show log recent component plugin.relay</code> for a forked plugin, <code>ze show system goroutines full</code> for a plugin in the daemon</td>
+<td>An external plugin ze started at boot, before it parsed the whole configuration, was stopped (it sent no declaration, the parsed configuration no longer names it, or its startup phase was refused) and had not finished stopping within its bound (2s after the stop for a forked plugin). ze went on and removed it from the plugins it runs. The message says what was left: a process that had not exited, which ze had sent the kill and which may still be running, or only the event delivery or stderr relay of one that had ended. ze takes no further step to end it. The fix shows what is left: <code>ze show log recent | limit component plugin.relay</code> for a forked plugin, <code>ze show system goroutines | limit mode full</code> for a plugin in the daemon</td>
 </tr>
 <tr>
 <td><code>doctor-config-reload-refused</code></td>
@@ -722,7 +730,7 @@ show warnings source bgp
 <td><code>doctor-managed-chain-drift</code></td>
 <td>managed</td>
 <td>warning</td>
-<td>Fleet (Experimental). A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject <code>chain</code> with fix <code>ze show fleet status</code> and cleared automatically when a later resync or reconnect converges (<code>persistChainState</code>)</td>
+<td>Fleet (Experimental). A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject <code>chain</code> with fix <code>ze show fleet | status</code> and cleared automatically when a later resync or reconnect converges (<code>persistChainState</code>)</td>
 </tr>
 <tr>
 <td><code>doctor-daemon-stall-detected</code></td>
@@ -734,13 +742,13 @@ show warnings source bgp
 <td><code>doctor-command-handler-hung</code></td>
 <td>command</td>
 <td>error</td>
-<td>A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines mode blocked</code></td>
+<td>A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines | limit mode blocked</code></td>
 </tr>
 <tr>
 <td><code>doctor-internal-defect</code></td>
 <td><code>&lt;component&gt;</code></td>
 <td>error</td>
-<td>A network-input task boundary (<code>taskguard</code>) recovered a panic, or an internal BGP buffer or encoder defect occurred. Fix names <code>ze show crashes name &lt;record&gt;</code> or <code>ze show log recent level err</code></td>
+<td>A network-input task boundary (<code>taskguard</code>) recovered a panic, or an internal BGP buffer or encoder defect occurred. Fix names <code>ze show crashes | limit name &lt;record&gt;</code> or <code>ze show log recent | limit level err</code></td>
 </tr>
 <tr>
 <td><code>iface-errors</code></td>
@@ -912,7 +920,7 @@ is present and emits the registered code.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

@@ -25,6 +25,13 @@ Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native lin
 - Required dependency for: None
 - Optional dependency for: [`bgp-ls-export`](../bgp-ls-export/index.md)
 
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: [`interface`](../interface/index.md)
+- Starts before: None
+
 ## Repository artifacts
 
 Package: `internal/plugins/isis`

@@ -5,29 +5,27 @@ View saved crash reports\, and whether kernel capture is armed\.
 ## Ze command
 
 - Registry path: `show crashes`
-- Usage: `show crashes [name <name>]`
+- Usage: `show crashes`
 - Mode: Read\-only
 - Wire method: `ze-crashes:show-crashes`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: crashes\, count\, dir\, readiness\, message\, content
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `latest`: Read the newest stored crash report; `limit name <value>`: Read one stored crash report by its file name
 - Pipe aliases: none
 
-Without arguments\, lists every stored report with its kind\: \'panic\' for a Go panic this daemon caught\, \'kernel\' for a kernel fault recovered from the reserved region on the following boot\. The listing also carries a readiness block\, which reports configured and armed separately because the reservation is a kernel boot argument and a commit alone does not arm it\. Use \'latest\' to see the newest report or \'name \<filename\>\' to print one\. Send the output to support when reporting a crash\.
+Lists every stored report with its kind\: \'panic\' for a Go panic this daemon caught\, \'kernel\' for a kernel fault recovered from the reserved region on the following boot\. The listing also carries a readiness block\, which reports configured and armed separately because the reservation is a kernel boot argument and a commit alone does not arm it\. Pipe through \'\| latest\' to read the newest report or \'\| limit name \<filename\>\' to print one\. Send the output to support when reporting a crash\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | no | any value of this type | Crash report name \(used with \'name \<filename\>\'\)\. | The file name of one stored report\, as the listing prints it\. Ze reads that file from the crash directory and prints it\. A name holding a slash or \'\.\.\' is refused\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

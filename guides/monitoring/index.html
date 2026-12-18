@@ -72,6 +72,7 @@
 <li><a href="#contained-panics">Contained Panics</a></li>
 <li><a href="#pppoe-client-ipv6-metrics">PPPoE Client IPv6 Metrics</a></li>
 <li><a href="#loc-rib-import-policy-metrics">Loc-RIB Import Policy Metrics</a></li>
+<li><a href="#service-source-access-refusal-metrics">Service Source Access Refusal Metrics</a></li>
 <li><a href="#aaa-login-service-and-management-login-refusal-metrics">AAA Login-Service and Management Login Refusal Metrics</a></li>
 <li><a href="#bgp-metrics">BGP Metrics</a>
 <ol>
@@ -84,6 +85,7 @@
 <li><a href="#attribute-index">Attribute Index</a></li>
 <li><a href="#egress-modification-failures">Egress Modification Failures</a></li>
 <li><a href="#well-known-community-suppressions">Well-Known Community Suppressions</a></li>
+<li><a href="#adj-rib-out-silences">Adj-RIB-Out Silences</a></li>
 <li><a href="#as-set-withdrawals">AS_SET Withdrawals</a></li>
 <li><a href="#announces-refused-for-size">Announces Refused For Size</a></li>
 <li><a href="#sends-refused-by-the-bus-filter">Sends Refused By The Bus Filter</a></li>
@@ -96,8 +98,24 @@
 <li><a href="#single-command">Single Command</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="live-peer-dashboard">Live Peer Dashboard</h2>
-<pre><code>ze cli -c "monitor bgp"
+<p>Start an interactive session with <code>ze cli</code> (or SSH to the router) and type:</p>
+<pre><code>monitor bgp
 </code></pre>
+<p>Only the bare <code>monitor bgp</code> opens the dashboard. A line with anything after
+it, such as <code>monitor bgp | limit peer 192.0.2.1</code> or <code>monitor bgp 192.0.2.1</code>,
+streams BGP events narrowed by its filters (see <a href="#filters">Filters</a>), the same
+stream <code>ssh router 'monitor bgp | limit peer 192.0.2.1'</code> prints. Every other
+monitor typed in an interactive session runs that monitor's own stream too:
+<code>monitor system netlink</code> shows kernel events and <code>monitor event</code> events of
+every namespace. Outside an interactive session, <code>ze cli -c "monitor bgp"</code>
+streams BGP events.</p>
+<p>The dashboard, and the <code>monitor ping</code> and <code>monitor traceroute</code> views, are
+authorized as the command you typed, the same way the streams are: a user
+whose authorization profile denies <code>monitor bgp</code> sees the authorization
+refusal and no dashboard opens, even when the profile allows the <code>show bgp peer</code>
+the dashboard reads. The
+command is recorded in the accounting log from the moment the view opens to
+the moment it closes.</p>
 <p>The dashboard refreshes every second and shows router identity plus a sortable, color-coded peer table with update rates. Keys: j/k moves, s/S sorts, Enter opens detail, and Esc exits.</p>
 <p>The State column shows the BGP session FSM. The Reason column shows the reason
 code and, while a retry is pending, the seconds remaining at the last poll.
@@ -123,6 +141,8 @@ notice. Ping and traceroute log views use the same allowance.</p>
 bytes written by a supported <code>| save</code> pipe keep their existing complete-output
 behavior. Save the output when you need a record longer than the visible tail.</p>
 <h3 id="filters">Filters</h3>
+<p>A stream is narrowed by <code>| limit</code> operations after the command, each key given
+at most once:</p>
 <table>
 <thead>
 <tr>
@@ -134,28 +154,30 @@ behavior. Save the output when you need a record longer than the visible tail.</
 <tbody>
 <tr>
 <td><code>peer</code></td>
-<td><code>peer upstream1</code></td>
-<td>Show events for one peer</td>
+<td><code>| limit peer upstream1</code></td>
+<td>Show events for the peers a selector matches, as <code>show bgp peer | limit peer</code> reads it: an address, a name, a list, a glob or <code>as&lt;N&gt;</code>, and <code>!</code> excludes</td>
 </tr>
 <tr>
-<td><code>include</code></td>
-<td><code>include update,state</code></td>
-<td>Filter by event type (comma-separated)</td>
+<td><code>event</code></td>
+<td><code>| limit event update,state</code></td>
+<td>Keep the listed event types (comma-separated)</td>
 </tr>
 <tr>
-<td><code>exclude</code></td>
-<td><code>exclude keepalive</code></td>
-<td>Exclude event types</td>
+<td><code>event</code></td>
+<td><code>| limit event !keepalive</code></td>
+<td>Leave the listed event types out</td>
 </tr>
 <tr>
 <td><code>direction</code></td>
-<td><code>direction received</code></td>
+<td><code>| limit direction received</code></td>
 <td>Only received or sent events</td>
 </tr>
 </tbody>
 </table>
+<p>One word after <code>monitor event</code> is the event selection: <code>monitor event update</code>
+streams as <code>monitor event | limit event update</code>.</p>
 <p>Combine filters:</p>
-<pre><code>ze cli -c "monitor event peer upstream1 include update direction received"
+<pre><code>ze cli -c "monitor event | limit peer upstream1 | limit event update | limit direction received"
 </code></pre>
 <h3 id="event-types">Event Types</h3>
 <table>
@@ -355,6 +377,16 @@ to inspect the retained Linux cause.</p>
 <td><code>server</code></td>
 <td><span class="ev-src"><span class="ev-ref"><code>127.0.0.1:9273</code></span></span></td>
 <td>Listener list. Explicit <code>0.0.0.0</code> binds all interfaces</td>
+</tr>
+<tr>
+<td><code>allow-from</code></td>
+<td>unset</td>
+<td>Allowed scraper hosts, prefixes, <code>@group</code> references, or lone <code>none</code> (<a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>)</td>
+</tr>
+<tr>
+<td><code>deny-from</code></td>
+<td>unset</td>
+<td>Denied scraper hosts, prefixes, <code>@group</code> references, or lone <code>none</code> (longest-prefix wins; deny wins ties)</td>
 </tr>
 <tr>
 <td><code>path</code></td>
@@ -983,7 +1015,7 @@ lifetimes that remain.</p>
 <p>An import chain (<code>&lt;protocol&gt; filter import</code>, <code>rib filter import</code>) can hide a
 path: the Loc-RIB keeps it but never selects it. These two series count what
 the chains hid, labelled by the protocol that offered the path. What each
-hidden path is and which chain hid it: <code>show rib candidates prefix &lt;prefix&gt;</code>
+hidden path is and which chain hid it: <code>show rib &lt;prefix&gt;</code>
 (<a href="https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md" target="_blank" rel="noopener">route policy</a>).</p>
 <table>
 <thead>
@@ -1006,6 +1038,128 @@ hidden path is and which chain hid it: <code>show rib candidates prefix &lt;pref
 <td>counter</td>
 <td><code>source</code>, <code>chain</code> (<code>source</code> or <code>central</code>)</td>
 <td>Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes</td>
+</tr>
+</tbody>
+</table>
+<h3 id="service-source-access-refusal-metrics">Service Source Access Refusal Metrics</h3>
+<p>Every socket service with <code>allow-from</code> and <code>deny-from</code> exports a counter vector
+labeled by <code>reason</code> (<code>denied</code> when a <code>deny-from</code> prefix wins or ties, or
+<code>not-allowed</code> when no <code>allow-from</code> prefix matches or the peer address is
+unreadable). Refusals are counted rather than logged at warn or error level per
+connection so floods do not saturate logs. WireGuard source-access drops are
+enforced in the firewall and counted on each term in
+<code>show firewall ruleset | limit name wireguard_source_access</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Metric</th>
+<th>Labels</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH</td>
+<td><code>ze_ssh_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before SSH banner</td>
+</tr>
+<tr>
+<td>Web UI</td>
+<td><code>ze_web_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before TLS</td>
+</tr>
+<tr>
+<td>REST API</td>
+<td><code>ze_rest_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before HTTP</td>
+</tr>
+<tr>
+<td>gRPC API</td>
+<td><code>ze_grpc_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before HTTP/2</td>
+</tr>
+<tr>
+<td>gNMI</td>
+<td><code>ze_gnmi_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before HTTP/2</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td><code>ze_mcp_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before HTTP</td>
+</tr>
+<tr>
+<td>Looking glass</td>
+<td><code>ze_lg_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before TLS</td>
+</tr>
+<tr>
+<td>Prometheus exporter</td>
+<td><code>ze_prometheus_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before HTTP</td>
+</tr>
+<tr>
+<td>Plugin hub</td>
+<td><code>ze_plugin_hub_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before TLS (forked plugins always admitted)</td>
+</tr>
+<tr>
+<td>BMP collector</td>
+<td><code>ze_bmp_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before BMP session</td>
+</tr>
+<tr>
+<td>Image server</td>
+<td><code>ze_image_server_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Closed before HTTP</td>
+</tr>
+<tr>
+<td>TFTP server</td>
+<td><code>ze_tftp_server_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Answered TFTP <code>ERROR 2</code></td>
+</tr>
+<tr>
+<td>L2TP</td>
+<td><code>ze_l2tp_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Silently dropped on listening UDP socket</td>
+</tr>
+<tr>
+<td>RADIUS CoA / DM</td>
+<td><code>ze_radius_coa_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Silently discarded (RFC 5176 Section 6.1)</td>
+</tr>
+<tr>
+<td>AS112</td>
+<td><code>ze_as112_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Silently dropped (HTTP <code>403</code> on DoH)</td>
+</tr>
+<tr>
+<td>GeoDNS</td>
+<td><code>ze_geodns_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Answered <code>RCODE REFUSED</code></td>
+</tr>
+<tr>
+<td>LAN DNS resolver</td>
+<td><code>ze_dns_resolver_source_refused_total</code></td>
+<td><code>reason</code></td>
+<td>Answered <code>RCODE REFUSED</code>; <code>ze_dns_resolver_refused_total{reason="acl"}</code> counts both reasons together</td>
 </tr>
 </tbody>
 </table>
@@ -1249,7 +1403,7 @@ which is what makes the value a history rather than a flag.</p>
 <p>It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to <code>rate()</code>. Use
 the value directly, not a rate: it already IS a count.</p>
-<p>Read the same number per peer with <code>show bgp peer | limit peer &lt;address&gt; | extensive</code>, field
+<p>Read the same number per peer with <code>show bgp peer | limit peer &lt;address&gt;</code>, field
 <code>connect-retry-counter</code>.</p>
 <h4 id="startup-and-connection-timing">Startup and Connection Timing</h4>
 <table>
@@ -1428,6 +1582,50 @@ NO_EXPORT_SUBCONFED was not advertised to a peer that community forbids. One
 observation is one destination, so a route withheld from 20 peers counts 20. The
 suppression is not configurable and is never logged per route, so this counter is
 the only place an operator sees it.</p>
+<h4 id="adj-rib-out-silences">Adj-RIB-Out Silences</h4>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_bgp_adj_rib_out_suppressed_total</code></td>
+<td>counter</td>
+<td><code>peer</code></td>
+<td>Routes not sent to the peer because it already held them with the same attributes</td>
+</tr>
+<tr>
+<td><code>ze_bgp_adj_rib_out_withheld_total</code></td>
+<td>counter</td>
+<td><code>peer</code></td>
+<td>Route withdrawals not sent to the peer because the session had advertised nothing for them to name</td>
+</tr>
+<tr>
+<td><code>ze_bgp_adj_rib_out_held_for_rib_total</code></td>
+<td>counter</td>
+<td><code>peer</code></td>
+<td>Direct route withdrawals held back from the peer because the RIB's selected route holds the prefix</td>
+</tr>
+</tbody>
+</table>
+<p>Each counter names one reason a route produced no UPDATE toward a peer, so a
+peer that received nothing can be told apart from a route that was dropped.
+A suppression is a duplicate: the announcement matches what the peer already
+holds, and resending it would change nothing. A withheld withdrawal arrives
+before the session advertised any route, so there is nothing for it to
+withdraw (RFC 4271 Section 4.3); <code>send bgp</code> answers it with a warning naming the
+peer. A withdrawal held for the RIB is a direct withdrawal of a prefix whose
+route on the peer is the RIB's selection, not a direct one, so the withdrawal
+has nothing of its own to take away; the command answers that the RIB's
+selected route holds this prefix on the peer.</p>
+<p>The counters are refreshed with the other periodic peer metrics, so a scrape
+can trail the event by one refresh interval. They keep counting across session
+resets and are removed with the peer.</p>
 <h4 id="as-set-withdrawals">AS_SET Withdrawals</h4>
 <table>
 <thead>
@@ -1815,15 +2013,15 @@ persistence metrics:</p>
 <hr>
 <h2 id="single-command">Single Command</h2>
 <p>For scripting, use <code>-c</code> to execute a single command and exit:</p>
-<pre><code>ze cli -c "show bgp"
-ze cli -c "show bgp rib | received"
-ze cli -c "show bgp rpki status"
+<pre><code>ze cli -c "show bgp peer"
+ze cli -c "show rib bgp | received"
+ze cli -c "show bgp rpki | status"
 </code></pre>
 <p>A monitor given to <code>-c</code> runs until you stop it. Ctrl+C, or a SIGTERM from a
 script, ends it: every <code>| save</code> file then holds the events shown, and <code>ze cli</code>
 exits 0. A save file is written whole when the monitor ends, never while it
 runs; a stream the daemon or the connection breaks writes no file.</p>
-<pre><code>ze cli -c "monitor event include state | match up | save events.log"
+<pre><code>ze cli -c "monitor event | limit event state | match up | save events.log"
 </code></pre>
 </div>
 </div>
@@ -1874,7 +2072,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

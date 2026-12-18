@@ -19,14 +19,14 @@ origin or redistribution path.
 
 ```bash
 ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42"
-ze cli -c "show bgp rib best | prefix 198.51.100.0/24"
-ze cli -c "show rib"
+ze cli -c "show rib bgp | limit prefix 198.51.100.0/24 | best"
+ze cli -c "show rib | best"
 ```
 
 Withdraw the same candidate with the matching synthetic peer, family, and prefix:
 
 ```bash
-ze cli -c "request bgp rib withdraw 192.0.2.10 ipv4/unicast 198.51.100.0/24"
+ze cli -c "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast 198.51.100.0/24"
 ```
 
 The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection.
@@ -44,12 +44,12 @@ RFC 5549.
 
 ```bash
 ze cli -c "request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 2001:db8::1"
-ze cli -c "show bgp rib best | prefix 198.51.100.0/24"
+ze cli -c "show rib bgp | limit prefix 198.51.100.0/24 | best"
 ```
 
 Ze stores the MP_REACH attribute with the synthetic candidate and recovers the
-next hop when selecting and forwarding it. `show bgp rib best` and
-`show bgp rib | received` both display the recovered next hop: the attribute
+next hop when selecting and forwarding it. `show rib bgp | best` and
+`show rib bgp | received` both display the recovered next hop: the attribute
 renderer falls back to the stored MP_REACH_NLRI whenever the legacy IPv4-only
 NEXT_HOP attribute (type 3) is absent, which is the case for every IPv6 next
 hop, native or extended.
@@ -63,7 +63,7 @@ Direct announcements sent with `nhop self` keep their `self` intent across IPv6
 link-scope condition flips. When a kernel address or neighbor change alters the
 peer's link-local next hop, Ze rebuilds those direct rows through
 `request bgp rib refeed-local` before any family refresh bracket, while
-`show bgp rib | sent` continues to display the resolved IP next hop. If the
+`show rib bgp | advertised` continues to display the resolved IP next hop. If the
 refeed cannot complete, Ze reports the failure under
 `doctor-bgp-next-hop-readvertise` in `ze show doctor`.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectDirectRefeedRowsLocked, refeedLocal, refeedLocalRow -->
@@ -75,13 +75,13 @@ refeed cannot complete, Ze reports the failure under
 
 Inject one route, inspect BGP best-path selection, and verify Linux installed it with Ze's route protocol ID. Validation also proves withdrawal removes it.
 
-[Download the asciicast recording](../../assets/demos/rib-fib.cast?v=8353460a42) · [Plain-text transcript](../../assets/demos/rib-fib.txt?v=d00d6fdb7c)
+[Download the asciicast recording](../../assets/demos/rib-fib.cast?v=cfb3ee3b46) · [Plain-text transcript](../../assets/demos/rib-fib.txt?v=429d8c44e7)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 1 minute 19 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 1 minute 16 seconds.
 
 ```console
 $ ze cli -c 'request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42'
-$ ze cli -c 'show bgp rib best | prefix 198.51.100.0/24 | no-more'
+$ ze cli -c 'show rib bgp | best | limit prefix 198.51.100.0/24 | no-more'
 198.51.100.0/24
 $ ip -details route show exact 198.51.100.0/24
 198.51.100.0/24 ... proto 250
@@ -284,8 +284,9 @@ mp ipv6/unicast eor                              # IPv6 unicast End-of-RIB marke
 ```
 
 IPv4 unicast with an IPv6 next hop travels in MP_REACH_NLRI (RFC 8950), so it
-is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. The removed
-form `nlri <family>` is refused, and the error names the form to write.
+is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. `nlri`
+takes no family: a family typed after it is refused as a word before `add` or
+`del`.
 
 Multiple families in one command:
 

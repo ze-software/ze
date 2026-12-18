@@ -57,12 +57,14 @@ commands.</p>
 <li><a href="#authentication">Authentication</a>
 <ol>
 <li><a href="#startup-output-and-remedies">Startup output and remedies</a></li>
+<li><a href="#source-access-lists">Source access lists</a></li>
 </ol></li>
 <li><a href="#rest-endpoints">REST Endpoints</a>
 <ol>
 <li><a href="#command-execution">Command execution</a></li>
 <li><a href="#convenience-routes">Convenience routes</a></li>
 <li><a href="#config-editing">Config editing</a></li>
+<li><a href="#a-path-that-is-not-a-route">A path that is not a route</a></li>
 <li><a href="#documentation">Documentation</a></li>
 </ol></li>
 <li><a href="#grpc-services">gRPC Services</a>
@@ -100,7 +102,7 @@ ze.api-server.rest.listen=127.0.0.1:8081
 <pre><code>curl http://localhost:8081/api/v1/commands
 curl -X POST http://localhost:8081/api/v1/execute \
     -H "Content-Type: application/json" \
-    -d '{"command":"show bgp"}'
+    -d '{"command":"show bgp peer"}'
 </code></pre>
 <p>Open interactive docs: <a href="http://localhost:8081/api/v1/docs" target="_blank" rel="noopener">http://localhost:8081/api/v1/docs</a></p>
 <h2 id="authentication">Authentication</h2>
@@ -162,6 +164,14 @@ request stays read-only, so Ze denies writes before command authorization.</p>
 <p>The per-user count includes surviving zefs users and config users. To leave
 single-token or NONE mode, add a config user or run <code>ze init</code>. To keep shared
 credentials, set <code>ze.api-server.token</code>.</p>
+<h3 id="source-access-lists">Source access lists</h3>
+<p>Both <code>environment api-server rest</code> and <code>environment api-server grpc</code> accept
+<code>allow-from</code> and <code>deny-from</code> from <code>policy:source-access</code> to filter clients at
+<code>Accept</code> before HTTP or HTTP/2 framing (<code>ze_rest_source_refused_total</code>,
+<code>ze_grpc_source_refused_total</code>). Source access lists do not replace token or
+per-user authentication, and a plain commit over REST or gRPC that would
+exclude the committing client's address is refused. See
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h2 id="rest-endpoints">REST Endpoints</h2>
 <h3 id="command-execution">Command execution</h3>
 <table>
@@ -200,10 +210,11 @@ credentials, set <code>ze.api-server.token</code>.</p>
 </tr>
 </tbody>
 </table>
-<p>A plugin command registered with <code>Hidden</code> true is absent from
+<p>A command whose node, or an ancestor, carries <code>ze:hidden</code> is absent from
 <code>/api/v1/commands</code>, as it is from completion, from help, and from the MCP tool
-list. <code>buildCommandMeta</code> is the one source those surfaces read, so the flag has
-one meaning everywhere.</p>
+list, a plugin's command as any other. <code>buildCommandMeta</code> reads that flag
+through the command registry, which reads it from the node, and it is the one
+source those surfaces read, so the flag has one meaning everywhere.</p>
 <p>Each command in the list, and the object that <code>/api/v1/commands/{path}</code>
 returns, carries the keys <code>name</code>, <code>short-help</code>, <code>description</code>, <code>read-only</code>
 and <code>params</code>. Each entry in <code>params</code> carries <code>name</code>, <code>type</code>, <code>short-help</code>,
@@ -212,7 +223,7 @@ keyword the value follows, and <code>flag</code> is <code>true</code> when the k
 the argument. Empty <code>short-help</code>, <code>description</code>, <code>params</code> and <code>anchor</code> values,
 and a <code>false</code> <code>flag</code>, are omitted. <code>read-only</code> and <code>required</code> are always sent.</p>
 <pre><code class="language-json">{
-  "name": "show bgp rib",
+  "name": "show rib",
   "short-help": "Show routes",
   "read-only": true,
   "params": [{"name": "family", "type": "string", "required": false}]
@@ -220,16 +231,16 @@ and a <code>false</code> <code>flag</code>, are omitted. <code>read-only</code> 
 </code></pre>
 <p>POST <code>/api/v1/execute</code> body:</p>
 <pre><code class="language-json">{
-  "command": "show bgp rib",
+  "command": "show rib",
   "params": {"family": "ipv4/unicast"}
 }
 </code></pre>
 <p>The optional <code>pipe</code> list applies pipe operations to the answer, in order, as
 if typed after the command. This body answers what
-<code>show bgp rib | received | count</code> answers:</p>
+<code>show rib bgp | received | count</code> answers:</p>
 <pre><code class="language-json">{
-  "command": "show bgp rib",
-  "pipe": [{"name": "received"}, {"name": "count"}]
+  "command": "show rib",
+  "pipe": [{"name": "limit", "args": ["protocol", "bgp"]}, {"name": "received"}, {"name": "count"}]
 }
 </code></pre>
 <p>Each element holds a <code>name</code> and an optional <code>args</code> array, one word per
@@ -244,8 +255,9 @@ too. An element key other than <code>name</code> and <code>args</code> is refuse
 }
 </code></pre>
 <h3 id="convenience-routes">Convenience routes</h3>
-<p>Most convenience routes map to the generic Execute endpoint internally. The
-refresh row gives the required generic Execute command instead.</p>
+<p>Each convenience route maps to the generic Execute endpoint internally. A
+peer name that holds a pipe or a quote is sent quoted, so it stays one
+selector value.</p>
 <table>
 <thead>
 <tr>
@@ -258,12 +270,12 @@ refresh row gives the required generic Execute command instead.</p>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/v1/peers</code></td>
-<td><code>show bgp</code></td>
+<td><code>show bgp peer</code></td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/v1/peers/{name}</code></td>
-<td><code>show bgp peer | limit peer {name} | extensive</code></td>
+<td><code>show bgp peer | limit peer {name}</code></td>
 </tr>
 <tr>
 <td><code>DELETE</code></td>
@@ -272,18 +284,18 @@ refresh row gives the required generic Execute command instead.</p>
 </tr>
 <tr>
 <td><code>POST</code></td>
-<td><code>/api/v1/peers/{name}/refresh</code></td>
-<td>Use <code>/api/v1/execute</code> with <code>request peer {name} refresh {family}</code></td>
+<td><code>/api/v1/peers/{name}/refresh/{family}</code></td>
+<td><code>request peer {name} refresh family {family}</code></td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/v1/rib/{family}</code></td>
-<td><code>show bgp rib | family {family}</code></td>
+<td><code>show rib | limit protocol bgp | limit family {family} | sent-received</code></td>
 </tr>
 <tr>
 <td><code>GET</code></td>
 <td><code>/api/v1/rib/{family}/best</code></td>
-<td><code>show bgp rib best | family {family}</code></td>
+<td><code>show rib | limit protocol bgp | limit family {family} | best</code></td>
 </tr>
 <tr>
 <td><code>GET</code></td>
@@ -302,6 +314,22 @@ refresh row gives the required generic Execute command instead.</p>
 </tr>
 </tbody>
 </table>
+<p>A ROUTE-REFRESH asks the peer to re-send exactly one address family, so the
+refresh route ends with it: <code>POST /api/v1/peers/edge1/refresh/ipv4/unicast</code>.
+The slash of the family may also be sent escaped (<code>ipv4%2Funicast</code>). A family
+this router does not know is refused with <code>400</code> before anything is sent, and
+the refusal lists the families it knows. Its fix offers <code>ipv4/unicast</code>, or the
+first family in name order in a build without it. A peer segment that is
+empty (<code>/api/v1/peers/%2Frefresh/ipv4/unicast</code>) or holds whitespace is
+refused with <code>400</code> before anything is sent: the refusal names
+<code>GET /api/v1/peers</code>, which lists the configured peer names, and its fix is
+<code>POST /api/v1/peers/{name}/refresh/&lt;family&gt;</code> with the family asked, or with
+the family the unknown-family refusal offers when the family asked is not one
+this router knows.
+<code>POST /api/v1/peers/{name}/refresh</code>
+with no family is not a route and answers <code>404</code>, whose fix is the refresh
+route for the same peer with a family (<a href="#a-path-that-is-not-a-route">A path that is not a
+route</a>).</p>
 <h3 id="config-editing">Config editing</h3>
 <table>
 <thead>
@@ -374,6 +402,45 @@ REST answers HTTP 400, and gRPC answers <code>InvalidArgument</code>. gNMI <code
 same editor and answers <code>InvalidArgument</code> with the same refusal. A commit
 that refuses a value leaves the running configuration unchanged; the refusal
 follows <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#value-refusals" target="_blank" rel="noopener">Value refusals</a>.</p>
+<h3 id="a-path-that-is-not-a-route">A path that is not a route</h3>
+<p>A path under <code>/api/v1/commands/</code>, under <code>POST /api/v1/peers/</code>, or under
+<code>GET</code> or <code>POST /api/v1/config/sessions/</code> that no route serves answers <code>404</code>
+with an operator error: the first line names the method and the path asked,
+the second names the route served under that prefix, and the last line is the
+served route closest to what was asked.</p>
+<table>
+<thead>
+<tr>
+<th>Asked</th>
+<th>Fix line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /api/v1/peers/edge1/refresh</code></td>
+<td><code>fix: POST /api/v1/peers/edge1/refresh/ipv4/unicast</code></td>
+</tr>
+<tr>
+<td><code>GET /api/v1/commands/show/nothing</code></td>
+<td><code>fix: GET /api/v1/commands?prefix=show</code></td>
+</tr>
+<tr>
+<td><code>GET /api/v1/commands/nonexistent/cmd</code></td>
+<td><code>fix: GET /api/v1/commands</code></td>
+</tr>
+<tr>
+<td><code>GET /api/v1/config/sessions/abc/dif</code></td>
+<td><code>fix: GET /api/v1/config/sessions/abc/diff</code></td>
+</tr>
+<tr>
+<td><code>POST /api/v1/config/sessions/abc/comit</code></td>
+<td><code>fix: POST /api/v1/config/sessions/abc/commit</code></td>
+</tr>
+</tbody>
+</table>
+<p>A fix keeps the peer name and the session id that were asked, and writes the
+published placeholder (<code>{name}</code>, <code>{id}</code>) when the path named none. A path
+outside these prefixes gets the HTTP server's own <code>404 page not found</code>.</p>
 <h3 id="documentation">Documentation</h3>
 <table>
 <thead>
@@ -409,7 +476,7 @@ Bearer authentication policy as the API when auth is configured.</p>
 <p>Every path the document publishes is a route the server answers. A command
 has no path of its own: every command runs through <code>POST /api/v1/execute</code>, so
 the document publishes each command as a schema under <code>components.schemas</code>,
-keyed by its camel-case name (<code>show bgp rib</code> is <code>showBgpRib</code>). That schema is
+keyed by its camel-case name (<code>show rib</code> is <code>showRib</code>). That schema is
 the request body that runs the command: <code>command</code> fixed to the command's
 name, its parameters under <code>params</code>, and the optional <code>pipe</code> list.</p>
 <p>Each command schema carries the two help texts the command declares. The
@@ -473,6 +540,18 @@ must be authenticated and must configure TLS with both <code>tls-cert</code> and
 </tbody>
 </table>
 <p><code>CommandResponse.data</code> is JSON-encoded bytes for identical content with REST.</p>
+<p><code>DescribeCommand</code> answers a path that no command has with <code>NOT_FOUND</code>. Its
+message is an operator error, as REST's <code>404</code> for the same path: the path
+asked, why, and the <code>ListCommands</code> call that lists the commands, filtered on
+the first word asked when a command starts with it.</p>
+<pre><code>no command is registered at "bgp nothing"
+ze.api.v1.ZeService/DescribeCommand describes one command this router registers, its path being the command's words separated by spaces; the commands that start with "bgp" are listed by the fix
+fix: ze.api.v1.ZeService/ListCommands {"prefix":"bgp"}
+</code></pre>
+<p>The fix is the method and the JSON request as <code>grpcurl</code> takes them:
+<code>grpcurl -d '{"prefix":"bgp"}' localhost:50051 ze.api.v1.ZeService/ListCommands</code>.
+When no command starts with the first word, or the path holds no word, the
+fix is the unfiltered <code>ze.api.v1.ZeService/ListCommands {}</code>.</p>
 <h3 id="zeconfigservice">ZeConfigService</h3>
 <p>Typed config session management (same semantics as REST config sessions).</p>
 <table>
@@ -513,20 +592,20 @@ must be authenticated and must configure TLS with both <code>tls-cert</code> and
 <p>Pass the same <code>Bearer username:password</code> or <code>Bearer &lt;token&gt;</code> as REST, via
 the <code>authorization</code> metadata key:</p>
 <pre><code class="language-python">metadata = [('authorization', 'Bearer alice:password123')]
-stub.Execute(CommandRequest(command='show bgp'), metadata=metadata)
+stub.Execute(CommandRequest(command='show bgp peer'), metadata=metadata)
 </code></pre>
 <p><code>CommandRequest</code> carries the same optional pipe list as REST execute, as
 <code>repeated PipeOperation pipe</code>, each with a <code>name</code> and <code>repeated string args</code>;
 <code>Execute</code> and <code>Stream</code> both apply it:</p>
-<pre><code class="language-python">stub.Execute(CommandRequest(command='show bgp rib',
-    pipe=[PipeOperation(name='received'), PipeOperation(name='count')]), metadata=metadata)
+<pre><code class="language-python">stub.Execute(CommandRequest(command='show rib',
+    pipe=[PipeOperation(name='limit', args=['protocol', 'bgp']), PipeOperation(name='received'), PipeOperation(name='count')]), metadata=metadata)
 </code></pre>
 <h3 id="grpc-reflection">gRPC reflection</h3>
 <p>Reflection is enabled by default. Discover the schema with <code>grpcurl</code> on a
 plaintext loopback listener:</p>
 <pre><code>grpcurl -plaintext localhost:50051 list
 grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
-grpcurl -plaintext -d '{"command":"show bgp"}' \
+grpcurl -plaintext -d '{"command":"show bgp peer"}' \
     -H "authorization: Bearer alice:password123" \
     localhost:50051 ze.api.v1.ZeService/Execute
 </code></pre>
@@ -733,7 +812,7 @@ dispatcher command strings.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

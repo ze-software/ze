@@ -54,27 +54,22 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show system kernel-log</code></dd></div>
-<div><dt>Usage</dt><dd><code>show system kernel-log [level &lt;emerg|alert|crit|err|warning|notice|info|debug&gt;] [count &lt;count&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show system kernel-log</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-host:show-system-kernel-log</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>first &lt;value&gt;</code>: Return at most N newest kernel log messages (1-10000, default 50)<br><code>limit level &lt;value&gt;</code>: Filter kernel log messages by maximum syslog level</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>level, sequence, timestamp-us, message, level-num; count, entries</dd></div>
 </dl>
-<h3>Description</h3><p>Reads from /dev/kmsg. Filter by syslog level (emerg through debug) and limit<br>with count. Without count, you get the newest 50 messages. Linux only. Useful<br>for spotting NIC errors or OOM events.</p>
+<h3>Description</h3><p>Reads from /dev/kmsg. Filter by syslog level with &#39;| limit level &lt;emerg|alert|crit|err|warning|notice|info|debug|0..7&gt;&#39; and bound message count with &#39;| first &lt;n&gt;&#39; (1 to 10000, default 50). Linux only. Useful for spotting NIC errors or OOM events.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>level</code></td><td>enum</td><td>no</td><td><code>emerg</code> <code>alert</code> <code>crit</code> <code>err</code> <code>warning</code> <code>notice</code> <code>info</code> <code>debug</code></td><td>Filter by syslog level.</td><td>The word is the highest syslog level to show, and every more severe level
-is included with it. A digit from 0 to 7 is accepted in its place. Absent, or not a
-known level, nothing is filtered.</td></tr>
-<tr><td><code>count</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Maximum number of messages.</td><td>The value is from 1 to 10000 and the default is 50. Ze reads the whole ring
-buffer, applies the level filter, then keeps the newest count messages. A value outside
-the range is ignored and the default applies.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -139,7 +134,7 @@ the range is ignored and the default applies.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

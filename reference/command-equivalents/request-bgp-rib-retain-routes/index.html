@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>request bgp rib retain-routes - Command Equivalents - Ze</title>
-        <meta name="description" content="Retain peer routes: &lt;selector&gt; [on-down] [family ...]; on-down delegates unretained withdrawals to the forwarding owner" />
+        <meta name="description" content="Retain the routes of a peer across its restart." />
         <meta property="og:title" content="request bgp rib retain-routes - Command Equivalents - Ze" />
-        <meta property="og:description" content="Retain peer routes: &lt;selector&gt; [on-down] [family ...]; on-down delegates unretained withdrawals to the forwarding owner" />
+        <meta property="og:description" content="Retain the routes of a peer across its restart." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="request bgp rib retain-routes - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Retain peer routes: &lt;selector&gt; [on-down] [family ...]; on-down delegates unretained withdrawals to the forwarding owner" />
+        <meta name="twitter:description" content="Retain the routes of a peer across its restart." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,25 +48,30 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">request bgp rib retain-routes</h1>
-    <p>Retain peer routes: &lt;selector&gt; [on-down] [family ...]; on-down delegates unretained withdrawals to the forwarding owner</p>
+    <p>Retain the routes of a peer across its restart.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>request bgp rib retain-routes</code></dd></div>
-<div><dt>Usage</dt><dd><code>request bgp rib retain-routes</code></dd></div>
+<div><dt>Usage</dt><dd><code>request bgp rib retain-routes &lt;selector&gt; [on-down] [family &lt;family&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-bgp:rib-retain-routes</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
-<div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
+<div><dt>Task support</dt><dd>forbidden: the MCP server never answers with a task handle</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save</dd></div>
+<div><dt>Pipes, when the answer has rows</dt><dd>status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
+<h3>Description</h3><p>Graceful restart (RFC 4724) keeps a restarting peer&#39;s routes rather than<br>removing them when its session drops. The peers come first, then on-down, then the families<br>to keep, each a word of its own. on-down hands the withdrawals of the routes not kept to the<br>forwarding owner.</p>
 <h3>Arguments</h3>
-<p>No command-specific arguments listed.</p>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>selector</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Peer address or selector</td><td>The peers whose routes are retained.</td></tr>
+<tr><td><code>on-down</code></td><td>flag</td><td>no</td><td>any value of this type</td><td>Delegate the withdrawals of unretained routes</td><td>Given, the routes not retained are withdrawn by the forwarding owner.</td></tr>
+<tr><td><code>family</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Address families, such as ipv4/unicast ipv6/unicast</td><td>The families retained, each a word of its own. Absent, every family.</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -131,7 +136,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

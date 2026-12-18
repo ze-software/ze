@@ -24,9 +24,9 @@ the same configuration and demonstration fragments as this continuous recording.
 
 Migrate ExaBGP, operate the BGP dashboard, then configure, prove, diagnose and repair eight features in one continuous session without restarting Ze.
 
-[Download the asciicast recording](../../assets/demos/showcase.cast?v=5467b91040) · [Plain-text transcript](../../assets/demos/showcase.txt?v=93d50f400c)
+[Download the asciicast recording](../../assets/demos/showcase.cast?v=36d62413cd) · [Plain-text transcript](../../assets/demos/showcase.txt?v=3f3f4ecd66)
 
-Recorded with Ze dev-26.12.03 in a Linux namespace lab using Ze recorder. Duration: 22 minutes 5 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 22 minutes 44 seconds.
 
 ```console
 One running router, eight live configuration topics
@@ -75,71 +75,79 @@ $ ze-demo card showcase intro
 $ ze exabgp migrate /src/demos/terminal/showcase/exabgp.conf
 $ ze-demo card showcase bgp
 $ sshpass -e ssh ze-demo
-ze# exit
 ze> monitor bgp
 ze> exit
 
 RPKI live configuration, outage diagnosis and recovery:
 $ ze-demo card topic-rpki lab
+ze> configure
 ze# load file absolute merge topics/rpki/1-cache.conf
 ze# load file absolute merge topics/rpki/2-policy.conf
 ze# load file absolute merge topics/rpki/3-attach.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | yaml | no-more'
 $ ze-demo run showcase-lab control rtr-cache stop
-$ ze cli -c 'show log recent component bgp.rpki level warn count 3 | yaml | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | limit level warn | first 3 | yaml | no-more'
 $ ze-demo run showcase-lab control rtr-cache start
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
 
 IRR live configuration, wrong AS-SET and repaired route decisions:
 $ ze-demo card topic-irr lab
+ze> configure
 ze# load file absolute merge topics/irr/1-server.conf
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# load file absolute merge topics/irr/3-import.conf
 ze# show | compare
 ze# commit now
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
+ze> configure
 ze# load file absolute merge topics/irr/4-wrong-as-set.conf
 ze# commit now
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
+ze> configure
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# commit now
 $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 BFD opt-in, link failure and session recovery:
 $ ze-demo card topic-bfd overview
+ze> configure
 ze# load file absolute merge topics/bfd/1-profile.conf
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 $ ze-demo run showcase-lab control frr down
-$ ze cli -c 'show bgp peer 172.29.0.2 history | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | history | no-more'
 $ ze-demo run showcase-lab control frr up
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 
 OSPF adjacency, Hello mismatch diagnosis and recovery:
 $ ze-demo card topic-ospf overview
+ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show rib ospf | no-more'
+ze> configure
 ze# load file absolute merge topics/ospf/3-mismatch.conf
 ze# commit now
-$ ze cli -c 'show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval | no-more'
+$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
+ze> configure
 ze# load file absolute merge topics/ospf/4-recovery.conf
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 
 IPsec live tunnel, proposal mismatch and protected traffic recovery:
 $ ze-demo card topic-ipsec lab
+ze> configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
 ze# load file absolute merge topics/ipsec/2-esp.conf
 ze# load file absolute merge topics/ipsec/3-peer.conf
@@ -148,12 +156,14 @@ ze# show | compare
 ze# commit now
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo run showcase-lab control vpn ping
+ze> configure
 ze# load file absolute merge topics/ipsec/5-mismatch.conf
 ze# commit now
-$ ze cli -c 'show vpn ipsec peer name responder | no-more'
-$ ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
+$ ze cli -c 'show vpn ipsec | limit peer responder | no-more'
+$ ze cli -c 'show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane drift | yaml | no-more'
+ze> configure
 ze# load file absolute merge topics/ipsec/2-esp.conf
 ze# commit now
 $ ze cli -c 'clear vpn ipsec sa peer responder | no-more'
@@ -162,34 +172,37 @@ $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 
 VRRP tracked preference, reduced-priority takeover and recovery:
 $ ze-demo card topic-vrrp overview
+ze> configure
 ze# load file absolute merge topics/vrrp/1-group.conf
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ze-demo run showcase-lab control tracked-uplink down
 $ ip link show zetrk1
 $ ze-demo run showcase-lab control keepalived stop
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ze-demo run showcase-lab control keepalived start
 $ ze-demo run showcase-lab control tracked-uplink up
-$ ze cli -c 'show vrrp statistics | no-more'
+$ ze cli -c 'show vrrp | statistics | no-more'
 
 Traffic accounting, heavier senders and settled counters:
 $ ze-demo card topic-traffic overview
+ze> configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
 ze# commit now
 $ ip netns exec traffic-peer ping -c 3 -W 2 10.77.0.1
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 $ ze-demo run showcase-lab control traffic burst
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_bytes_total label interface traffic0 label src_ip 10.77.0.2 | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'
 $ ze-demo run showcase-lab control traffic stop
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 
 Confirmed commit rollback and explicit acceptance:
 $ ze-demo card topic-commit-confirmed lab
+ze> configure
 ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
@@ -217,9 +230,9 @@ $ ze-demo card showcase recap
 
 Use type-ahead filtering and drill-down navigation in Ze's interactive command launcher.
 
-[Download the asciicast recording](../../assets/demos/launcher.cast?v=3e0679653a) · [Plain-text transcript](../../assets/demos/launcher.txt?v=0399dbc59f)
+[Download the asciicast recording](../../assets/demos/launcher.cast?v=ce8175dd5b) · [Plain-text transcript](../../assets/demos/launcher.txt?v=0399dbc59f)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 1 minute 57 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 52 seconds.
 
 ```console
 $ ze
@@ -237,13 +250,12 @@ Press Escape to move back through the menu and return to the shell.
 
 Connect to Ze over SSH, open the live BGP dashboard, sort peers, and inspect one session.
 
-[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=964160968e) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=86542601eb)
+[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=699b284491) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=4f47cea2bb)
 
-Recorded with Ze dev-26.12.03 on macOS and Linux using Ze recorder. Duration: 37 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 33 seconds.
 
 ```console
 $ ssh ze-demo
-ze# exit
 ze> monitor bgp
 
 The dashboard polls three local BGP sessions. Press "s" to sort by the next column, use the arrow keys to select a peer, and press Enter for live session details. Press Escape to return and "q" to leave the dashboard.
@@ -256,9 +268,9 @@ The dashboard polls three local BGP sessions. Press "s" to sort by the next colu
 
 Create the ZeFS database, edit the active configuration through Ze's SSH management plane, and verify the committed setting.
 
-[Download the asciicast recording](../../assets/demos/zefs-config.cast?v=d5973a2454) · [Plain-text transcript](../../assets/demos/zefs-config.txt?v=2674c1918e)
+[Download the asciicast recording](../../assets/demos/zefs-config.cast?v=efff51174e) · [Plain-text transcript](../../assets/demos/zefs-config.txt?v=f3fd9f09d3)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 2 minutes 16 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 2 minutes 24 seconds.
 
 ```console
 $ ze init
@@ -273,24 +285,25 @@ $ ze config list
 ze.conf
 $ ze data check
 
-$ ssh ze-demo show bgp
+$ ssh ze-demo 'show bgp | summary'
 
 $ ssh ze-demo
+ze> configure
 ze# set environment cli format default table
 ze# show | compare
 ze# commit now
 Session committed
 ze# exit
 ze> exit
-$ ze cli -c 'show bgp'
-$ ze cli -c 'show bgp | text'
-$ ze cli -c 'show bgp | display router-id local-as peers-established'
-$ ze cli -c 'show bgp | display router-id | fill alpha'
-$ ze cli -c 'show bgp | peers'
+$ ze cli -c 'show bgp | summary'
+$ ze cli -c 'show bgp | summary | text'
+$ ze cli -c 'show bgp | select router-id local-as peers-established'
+$ ze cli -c 'show bgp | select router-id | fill alpha'
+$ ze cli -c 'show bgp peer'
 $ ze cli -c 'show bgp | raw' | head -14
-$ ze cli -c 'show bgp | raw' | ze pipe text
+$ ze cli -c 'show bgp | summary | raw' | ze pipe text
 
-`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `show bgp | text` is Ze's own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Three commands in the middle choose WHICH of that payload to read. `display` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. `peers` is an alias, which is a name for a pipe expression, so one word answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.
+`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary, `show bgp | summary`, uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `| text` is Ze's own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Two commands in the middle choose WHICH of that payload to read. `select` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. The peers are their own subject, so `show bgp peer` answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.
 ```
 
 
@@ -300,9 +313,9 @@ $ ze cli -c 'show bgp | raw' | ze pipe text
 
 Run an allowed NOC command, then show Ze explicitly refuse a known state-changing command.
 
-[Download the asciicast recording](../../assets/demos/rbac.cast?v=79bdeaa07a) · [Plain-text transcript](../../assets/demos/rbac.txt?v=d2a17306f1)
+[Download the asciicast recording](../../assets/demos/rbac.cast?v=08ca191f80) · [Plain-text transcript](../../assets/demos/rbac.txt?v=d2a17306f1)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 1 minute 36 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 34 seconds.
 
 ```console
 $ ze config show rbac.conf system authorization profile read-only
@@ -331,14 +344,14 @@ The recording displays the command restriction and the NOC user's profile bindin
 
 Run Ze's live traceroute through a deterministic Linux network-namespace lab.
 
-[Download the asciicast recording](../../assets/demos/traceroute.cast?v=62346c593a) · [Plain-text transcript](../../assets/demos/traceroute.txt?v=2b9d95cc69)
+[Download the asciicast recording](../../assets/demos/traceroute.cast?v=514b0e2748) · [Plain-text transcript](../../assets/demos/traceroute.txt?v=218424e1bb)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 33 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 32 seconds.
 
 ```console
 $ ssh ze-demo
-ze# run show traceroute 192.0.2.53
-ze# run monitor traceroute 192.0.2.53
+ze> show traceroute 192.0.2.53
+ze> monitor traceroute 192.0.2.53
 
 The destination and router live in an isolated Linux network-namespace lab. Ze sends real ICMP probes, then shows the same path as a one-shot trace and as a continuously refreshed loss and latency table. No public DNS or Internet route is used.
 ```
@@ -350,9 +363,9 @@ The destination and router live in an isolated Linux network-namespace lab. Ze s
 
 Change a YANG-backed setting, review the generated diff, commit the draft, and verify the active value.
 
-[View the WebP screenshot](../../assets/demos/web-config.webp?v=dd251ea02c) · [Plain-text transcript](../../assets/demos/web-config.txt?v=a614767cf2)
+[View the WebP screenshot](../../assets/demos/web-config.webp?v=cc1c81754e) · [Plain-text transcript](../../assets/demos/web-config.txt?v=a614767cf2)
 
-Recorded with Ze 26.10.24 on macOS and Linux using agent-browser 0.26.0 / Playwright 1.55.0 CDP. Duration: 58 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using agent-browser 0.26.0 / Playwright 1.55.0 CDP. Duration: 58 seconds.
 
 ```console
 Ze web configuration demo
@@ -376,14 +389,14 @@ Expected result: Ze commits the browser user's isolated draft and the active YAN
 
 Load a risky hostname change over SSH, observe automatic rollback, then accept a second change and prove it persists on the same running router.
 
-[Download the asciicast recording](../../assets/demos/commit-confirmed.cast?v=8a0a534d94) · [Plain-text transcript](../../assets/demos/commit-confirmed.txt?v=74b77a20fb)
+[Download the asciicast recording](../../assets/demos/commit-confirmed.cast?v=2f457c6d9f) · [Plain-text transcript](../../assets/demos/commit-confirmed.txt?v=abc89d4000)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 1 minute 52 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 1 minute 54 seconds.
 
 ```console
 Commit confirmed: rollback and acceptance on the running router
 
-Connect with sshpass -e ssh ze-demo. The SSH editor starts from edge-original.
+Connect with sshpass -e ssh ze-demo and type configure. The editor starts from edge-original.
 Load topics/commit-confirmed/1-trial-host.conf, review
 show | compare, then run commit confirmed 15. Ze's timeout is in seconds,
 unlike Junos commit confirmed, whose timeout is in minutes.
@@ -391,20 +404,21 @@ unlike Junos commit confirmed, whose timeout is in minutes.
 $ ze-demo card topic-commit-confirmed lab
 $ ze-demo card topic-commit-confirmed overview
 $ sshpass -e ssh ze-demo
-ze# show system host
+ze> configure
+ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
 ze# commit confirmed 15
 
 Show the active edge-trial value, then deliberately leave the change
-unaccepted. Wait for the actual automatic rollback notice. Inspect show
-system host for edge-original, the empty show | compare view, and
+unaccepted. Wait for the actual automatic rollback notice. Use show system
+to check that host is edge-original, then check the empty show | compare view and
 show | changes for the explicit No pending changes response.
 
-ze# show system host
+ze# show system
 
 After the automatic rollback:
-ze# show system host
+ze# show system
 ze# show | compare
 ze# show | changes
 
@@ -418,7 +432,7 @@ ze# commit confirmed 15
 ze# commit accept
 
 After waiting beyond the deadline:
-ze# show system host
+ze# show system
 
 Leave the editor and run:
 ze# exit
@@ -442,24 +456,25 @@ must succeed before this source is published as a recording.
 
 Commit the RTR cache and validation binding live, distinguish Valid, NotFound and ineligible Invalid routes, diagnose a stopped cache, and restore synchronization.
 
-[Download the asciicast recording](../../assets/demos/rpki.cast?v=b62e61c1ee) · [Plain-text transcript](../../assets/demos/rpki.txt?v=37b95d3e88)
+[Download the asciicast recording](../../assets/demos/rpki.cast?v=5311553df1) · [Plain-text transcript](../../assets/demos/rpki.txt?v=5d20b7b4b8)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 35 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 38 seconds.
 
 ```console
 RPKI: live policy, failure diagnosis and recovery
 
 The lab has one running Ze, transit AS 65001 and a local test RTR cache.
-Before the change, inspect show bgp rpki status and the retained transit routes.
+Before the change, inspect show bgp rpki | status and the retained transit routes.
 Transit negotiated Route Refresh at boot; no RPKI topic binding was preloaded.
 
 $ ze-demo card topic-rpki lab
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | no-more'
 
 In the SSH editor, load the cache, validation policy and transit binding sections:
 $ ze-demo card topic-rpki overview
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/rpki/1-cache.conf
 ze# load file absolute merge topics/rpki/2-policy.conf
 ze# load file absolute merge topics/rpki/3-attach.conf
@@ -468,42 +483,42 @@ ze# commit now
 ze# exit
 ze> exit
 
-Inspect show bgp rpki status, show bgp rpki summary and show bgp adj-rib-in.
+Inspect show bgp rpki | status, show bgp rpki | summary and show rib bgp | adj-rib-in.
 The expected states are Valid for 9.43.0.0/24, NotFound for 11.43.0.0/24,
 and Invalid for 10.43.0.0/24. Invalid remains visible but ineligible.
-show bgp rpki roa 10.43.0.0/24 explains the origin mismatch: the VRP names
+show bgp rpki | roas | limit prefix 10.43.0.0/24 explains the origin mismatch: the VRP names
 AS 65099 while transit announces AS 65001.
 
 $ ze-demo card topic-rpki proof
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp rpki summary | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp rpki | summary | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | yaml | no-more'
 $ ze-demo card topic-rpki origin
-$ ze cli -c 'show bgp rpki roa 10.43.0.0/24 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | roas | limit prefix 10.43.0.0/24 | yaml | no-more'
 
 Capture this outage's log boundary, then stop only the RTR service with
 ze-demo run showcase-lab control rtr-cache stop.
-Use show log recent component bgp.rpki, show bgp rpki cache and status to
+Use show log recent | limit component bgp.rpki, show bgp rpki | cache and show bgp rpki | status to
 diagnose a failed poll newer than that boundary. Idle is the state between polls, not
 proof of an outage. The last complete VRP set remains valid until expiry.
 
 $ ze-demo card topic-rpki failure
 $ ze-demo run showcase-lab control rtr-cache stop
-$ ze cli -c 'show log recent component bgp.rpki level warn count 3 | yaml | no-more'
-$ ze cli -c 'show bgp rpki cache | yaml | no-more'
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | limit level warn | first 3 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | cache | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
 
 Restart the cache with ze-demo run showcase-lab control rtr-cache start.
 Require a sync-complete log strictly newer than this outage's failed poll and
-recheck the route states. show bgp peer detail transit exposes its counter;
+recheck the route states. show bgp peer | limit peer transit exposes its counter;
 the external fixture must also have accepted exactly one connection over the
 whole chapter, so replacing a Ze Peer cannot hide a reconnect.
 
 $ ze-demo card topic-rpki recovery
 $ ze-demo run showcase-lab control rtr-cache start
-$ ze cli -c 'show log recent component bgp.rpki count 4 | yaml | no-more'
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp peer detail transit | yaml | match connections-established | no-more'
+$ ze cli -c 'show log recent | limit component bgp.rpki | first 4 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp peer | limit peer transit | yaml | match connections-established | no-more'
 
 These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.
@@ -516,9 +531,9 @@ must succeed before this source is published as a recording.
 
 Load the local test IRR server, AS-SET and import policy over SSH, prove route acceptance and refusal, then diagnose and repair a wrong AS-SET without restarting Ze.
 
-[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=20eb104aee) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=cc64033bb9)
+[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=0531d39ffe) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=70bec97915)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 36 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 28 seconds.
 
 ```console
 IRR: live import filtering and repair
@@ -533,6 +548,7 @@ $ ze cli -c 'show bgp irr | yaml | no-more'
 Load three sections in one SSH candidate:
 $ ze-demo card topic-irr overview
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/irr/1-server.conf
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# load file absolute merge topics/irr/3-import.conf
@@ -542,16 +558,16 @@ ze# exit
 ze> exit
 
 The customer announces both disputed routes and two controls. Inspect show bgp
-irr, show bgp irr prefix customer and show bgp irr check customer for each prefix.
+irr, show bgp irr | prefixes | limit peer customer and show bgp irr check customer for each prefix.
 Adj-RIB-In must contain 10.0.0.0/24 and the final accepted 10.0.1.0/24 control,
 but omit both 192.168.0.0/24 and the wrong-set 192.0.2.0/24 control.
 
 $ ze-demo card topic-irr proof
 $ ze cli -c 'show bgp irr | yaml | no-more'
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 Load 4-wrong-as-set.conf in the SSH editor and commit. The local AS-V4ONLY
 object is valid, but its 192.0.2.0/24 prefix does not authorize this customer.
@@ -561,14 +577,15 @@ control arrives can the absence of both 10.0 routes prove refusal, not delay.
 
 $ ze-demo card topic-irr failure
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/irr/4-wrong-as-set.conf
 ze# show | compare
 ze# commit now
 ze# exit
 ze> exit
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 Load 2-as-set.conf again and commit the repair. Run update irr as-set
 AS-TEST, then ze-demo run showcase-lab control customer reannounce. Inspect
@@ -577,6 +594,7 @@ The wrong-set control and outside route must be absent. Ze stays running.
 
 $ ze-demo card topic-irr recovery
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# show | compare
 ze# commit now
@@ -585,7 +603,7 @@ ze> exit
 $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.
@@ -598,13 +616,13 @@ must succeed before this source is published as a recording.
 
 Inject one route, inspect BGP best-path selection, and verify Linux installed it with Ze's route protocol ID. Validation also proves withdrawal removes it.
 
-[Download the asciicast recording](../../assets/demos/rib-fib.cast?v=8353460a42) · [Plain-text transcript](../../assets/demos/rib-fib.txt?v=d00d6fdb7c)
+[Download the asciicast recording](../../assets/demos/rib-fib.cast?v=cfb3ee3b46) · [Plain-text transcript](../../assets/demos/rib-fib.txt?v=429d8c44e7)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 1 minute 19 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 1 minute 16 seconds.
 
 ```console
 $ ze cli -c 'request bgp rib inject 192.0.2.10 ipv4/unicast 198.51.100.0/24 origin igp nexthop 127.0.0.1 med 42'
-$ ze cli -c 'show bgp rib best | prefix 198.51.100.0/24 | no-more'
+$ ze cli -c 'show rib bgp | best | limit prefix 198.51.100.0/24 | no-more'
 198.51.100.0/24
 $ ip -details route show exact 198.51.100.0/24
 198.51.100.0/24 ... proto 250
@@ -629,16 +647,12 @@ The route enters Ze's BGP RIB, wins best-path selection, reaches the protocol-in
 
 Show one BGP peer as hierarchical blocks and set commands, round-trip between both with identical canonical output, then compose match and count over Ze's plugin registry.
 
-[Download the asciicast recording](../../assets/demos/config-views.cast?v=d6617d0c82) · [Plain-text transcript](../../assets/demos/config-views.txt?v=9f1109a1a7)
+[Download the asciicast recording](../../assets/demos/config-views.cast?v=1bf7ab4c04) · [Plain-text transcript](../../assets/demos/config-views.txt?v=50dfd3fb49)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 1 minute 57 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 53 seconds.
 
 ```console
 $ ze config show router.conf bgp peer transit-a
-attach process bgp-rib {
-    receive [ update state refresh ]
-    send update
-}
 connection {
     local ip 192.0.2.1
     remote ip 192.0.2.2
@@ -653,8 +667,6 @@ session {
     }
 }
 $ ze config migrate format set router.conf 2>/dev/null | ze pipe match 'bgp peer transit-a'
-set bgp peer transit-a attach process bgp-rib receive [ update state refresh ]
-set bgp peer transit-a attach process bgp-rib send update
 set bgp peer transit-a connection local ip 192.0.2.1
 set bgp peer transit-a connection remote ip 192.0.2.2
 set bgp peer transit-a session asn local 65000
@@ -679,9 +691,9 @@ Hierarchical and set syntax are alternate presentations of the same parsed confi
 
 Commit BFD onto an established FRR BGP peer, cut the link, inspect diagnostics and peer history, then restore both sessions without restarting Ze.
 
-[Download the asciicast recording](../../assets/demos/bfd-failover.cast?v=041056d852) · [Plain-text transcript](../../assets/demos/bfd-failover.txt?v=7f978ea5b7)
+[Download the asciicast recording](../../assets/demos/bfd-failover.cast?v=993f78b1a2) · [Plain-text transcript](../../assets/demos/bfd-failover.txt?v=e6bae0f753)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 2 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 6 seconds.
 
 ```console
 BFD live opt-in and link-failure walkthrough
@@ -689,36 +701,37 @@ BFD live opt-in and link-failure walkthrough
 Lab: one running Ze router and its established FRR BGP peer at 172.29.0.2.
 $ ze-demo card topic-bfd overview
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
-$ ze cli -c 'show bfd sessions | no-more'
+$ ze cli -c 'show bfd | no-more'
 $ ip netns exec showcase-frr vtysh -c 'show bgp neighbor 172.29.0.1 json'
 
 Load: profile fast and peer frr BFD binding, section by section in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/bfd/1-profile.conf
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now
 
-Proof: show bfd sessions/profile/session and BGP detail expose Up, real packet counts and the negotiated hold timer.
+Proof: show bfd/profile/session and BGP detail expose Up, real packet counts and the negotiated hold timer.
 $ ze-demo card topic-bfd proof
-$ ze cli -c 'show bfd profile name fast | no-more'
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 detail | no-more'
+$ ze cli -c 'show bfd profile | limit name fast | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'
 $ ip netns exec showcase-frr vtysh -c 'show bgp neighbor 172.29.0.1 json'
 
 Failure: bring frr0 down; inspect detection-expired transition, BFD Down notification and BGP history before hold expiry.
 $ ze-demo card topic-bfd failure
 $ ze-demo run showcase-lab control frr down
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 detail | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 history | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | history | no-more'
 
 Fix: observe released-session retirement, restore frr0, require BFD Up and BGP Established, and print the same shown PID.
 $ ze-demo card topic-bfd fix
-$ ze cli -c 'show bfd sessions | no-more'
+$ ze cli -c 'show bfd | no-more'
 $ ze-demo run showcase-lab control frr up
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 detail | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-bfd recap
 ```
@@ -730,9 +743,9 @@ $ ze-demo card topic-bfd recap
 
 Commit OSPF live, follow a Full neighbor through the router database to its loopback route, then diagnose and repair mismatched Hello timers.
 
-[Download the asciicast recording](../../assets/demos/ospf-adjacency.cast?v=9f6571a72e) · [Plain-text transcript](../../assets/demos/ospf-adjacency.txt?v=47ced42968)
+[Download the asciicast recording](../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6) · [Plain-text transcript](../../assets/demos/ospf-adjacency.txt?v=3ec1aff462)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 57 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 8 seconds.
 
 ```console
 OSPF live adjacency and Hello-mismatch walkthrough
@@ -744,38 +757,41 @@ $ ze cli -c 'show ospf neighbor | no-more'
 
 Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now
 
-Proof: show ospf neighbor detail, database router and route connect Full to the Router-LSA and loopback next hop.
+Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
 $ ze-demo card topic-ospf proof
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf interface detail | no-more'
-$ ze cli -c 'show ospf database router | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show ospf database | limit type router | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 
 Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
 $ ze-demo card topic-ospf failure
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ospf/3-mismatch.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf interface detail | no-more'
-$ ze cli -c 'show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 
 Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.
 $ ze-demo card topic-ospf fix
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ospf/4-recovery.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf database router | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf database | limit type router | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-ospf recap
 ```
@@ -787,9 +803,9 @@ $ ze-demo card topic-ospf recap
 
 Commit IKE, ESP, selectors and XFRM routing over SSH, prove kernel SPIs with protected traffic, diagnose an ESP mismatch, and restore the tunnel.
 
-[Download the asciicast recording](../../assets/demos/ipsec.cast?v=55dd94b16e) · [Plain-text transcript](../../assets/demos/ipsec.txt?v=a76f3239ba)
+[Download the asciicast recording](../../assets/demos/ipsec.cast?v=5856f34c8f) · [Plain-text transcript](../../assets/demos/ipsec.txt?v=1a816631f8)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 37 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 44 seconds.
 
 ```console
 Native IKEv2 and Linux IPsec, configured live
@@ -807,6 +823,7 @@ commit now. The sections define IKE, ESP, authenticated peer and selectors,
 and the route through vpn-xfrm (if-id 42).
 
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
 ze# load file absolute merge topics/ipsec/2-esp.conf
 ze# load file absolute merge topics/ipsec/3-peer.conf
@@ -817,11 +834,11 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec proof
-$ ze cli -c 'show vpn ipsec status | no-more'
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | status | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo run showcase-lab control vpn ping
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 
 The kernel SPIs must match the negotiated Child SA. The protected ping
 must succeed and the same inbound SA's packets-in must increase.
@@ -831,6 +848,7 @@ the far end offers AES-256. IKE can stay established while no Child SA exists.
 
 $ ze-demo card topic-ipsec failure
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ipsec/5-mismatch.conf
 ze# show | compare
 ze# commit now
@@ -838,8 +856,8 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec diagnosis
-$ ze cli -c 'show vpn ipsec peer name responder | no-more'
-$ ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
+$ ze cli -c 'show vpn ipsec | limit peer responder | no-more'
+$ ze cli -c 'show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane drift | yaml | no-more'
 
@@ -851,6 +869,7 @@ Verify the new kernel SPIs, successful protected ping and increasing packets-in.
 The shown Ze process is never restarted.
 
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ipsec/2-esp.conf
 ze# show | compare
 ze# commit now
@@ -858,7 +877,7 @@ ze# exit
 ze> exit
 $ ze cli -c 'clear vpn ipsec sa peer responder | no-more'
 $ ze-demo run showcase-lab control vpn ping
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo card topic-ipsec recap
 
@@ -876,9 +895,9 @@ https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/
 
 Enable eBPF accounting on the running router, attribute an unexpected ICMP and HTTP burst to its source and port, stop the sender, and observe recovery.
 
-[Download the asciicast recording](../../assets/demos/traffic-anomaly.cast?v=03bee0a1e6) · [Plain-text transcript](../../assets/demos/traffic-anomaly.txt?v=5204b50e70)
+[Download the asciicast recording](../../assets/demos/traffic-anomaly.cast?v=6640ca2def) · [Plain-text transcript](../../assets/demos/traffic-anomaly.txt?v=4ed9e52a82)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 7 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 11 seconds.
 
 ```console
 Traffic usage live attribution walkthrough
@@ -890,6 +909,7 @@ $ ze cli -c 'show traffic usage | no-more'
 
 Load: bounded eBPF accounting and traffic0 attachment in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
@@ -900,22 +920,22 @@ Long shell commands below quote their first painted-row prefix, not invented out
 $ ze-demo card topic-traffic proof
 $ ip netns exec traffic-peer ping -c 3 -W 2 10.77.0.1
 $ ip netns exec traffic-peer curl --fail --silent --show-error --max-time 5
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 
 Failure: bounded heavier senders increase those specific totals in successive snapshots; filtered metrics identify the source.
 $ ze-demo card topic-traffic failure
 $ ze-demo run showcase-lab control traffic burst
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_bytes_total label interface traffic0 label src_ip 10.77.0.2 | no-more'
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 8080 label protocol tcp
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 0 label protocol icmp
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label dst_port 8080 label protocol tcp | limit name ze_traffic_usage_ingress_port
+$ ze cli -c 'show metrics label interface traffic0 label dst_port 0 label protocol icmp | limit name ze_traffic_usage_ingress_port
 
 Fix: stop the senders and require cumulative totals to settle for two seconds within ten seconds, without resetting counters or replacing Ze.
 $ ze-demo card topic-traffic fix
 $ ze-demo run showcase-lab control traffic stop
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-traffic recap
 ```
@@ -927,9 +947,9 @@ $ ze-demo card topic-traffic recap
 
 Commit VRRP and uplink tracking live, observe priority reduction and backup demotion, then prove master failover and recovery while the shown Ze stays running.
 
-[Download the asciicast recording](../../assets/demos/vrrp-tracking.cast?v=8f94901773) · [Plain-text transcript](../../assets/demos/vrrp-tracking.txt?v=c78f20a487)
+[Download the asciicast recording](../../assets/demos/vrrp-tracking.cast?v=16f6a28ce2) · [Plain-text transcript](../../assets/demos/vrrp-tracking.txt?v=03066538bd)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 28 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 30 seconds.
 
 ```console
 VRRP tracking and peer-failover walkthrough
@@ -941,6 +961,7 @@ $ ze cli -c 'show vrrp | no-more'
 
 Load: gateway group and tracked zetrk1 decrement 150 in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/vrrp/1-group.conf
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
@@ -948,20 +969,20 @@ ze# commit now
 
 Proof: show vrrp, kernel VIP ownership, virtual MAC and a real reachability probe.
 $ ze-demo card topic-vrrp proof
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip -br address show
 $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
 
 Failure: uplink down makes Ze Backup at 50; stopping only keepalived makes Ze Master at 50.
 $ ze-demo card topic-vrrp failure
 $ ze-demo run showcase-lab control tracked-uplink down
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip link show zetrk1
 $ ip -n showcase-vrrp -br address show
 $ ping -I zeptrk0 -c 3 -W 2 203.0.113.1
 $ ze-demo card topic-vrrp takeover
 $ ze-demo run showcase-lab control keepalived stop
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip -br address show
 $ ip -n showcase-vrrp -br address show
 $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
@@ -969,11 +990,11 @@ $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
 Fix: restart keepalived (Ze Backup 50), restore uplink (Ze Master 200), inspect statistics and reachability with the same shown PID.
 $ ze-demo card topic-vrrp fix
 $ ze-demo run showcase-lab control keepalived start
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip -n showcase-vrrp -br address show
 $ ze-demo run showcase-lab control tracked-uplink up
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
-$ ze cli -c 'show vrrp statistics | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | statistics | no-more'
 $ ip -br link show
 $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
@@ -987,20 +1008,20 @@ $ ze-demo card topic-vrrp recap
 
 Use Ze's offline command fallback to read the complete kernel, CPU, and memory inventory in human-readable structured output.
 
-[Download the asciicast recording](../../assets/demos/host-inventory.cast?v=a255ffa316) · [Plain-text transcript](../../assets/demos/host-inventory.txt?v=5b221c4c0f)
+[Download the asciicast recording](../../assets/demos/host-inventory.cast?v=b1b4c516ad) · [Plain-text transcript](../../assets/demos/host-inventory.txt?v=c197a8f8ea)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 1 minute 13 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 1 minute 11 seconds.
 
 ```console
 An operator needs to inspect an unfamiliar Linux host before starting Ze.
 
-$ ze show host kernel | ze pipe yaml
+$ ze show host '|' kernel '|' yaml
 The complete live kernel inventory is displayed.
 
-$ ze show host cpu | ze pipe yaml
+$ ze show host '|' cpu '|' yaml
 The complete CPU topology, model, core, and thread inventory is displayed.
 
-$ ze show host memory | ze pipe yaml
+$ ze show host '|' memory '|' yaml
 The complete memory capacity, availability, cache, swap, and ECC inventory is displayed.
 
 The commands work without a running Ze daemon. Every field returned by `ze show host` remains visible and machine-readable.
@@ -1013,9 +1034,9 @@ The commands work without a running Ze daemon. Every field returned by `ze show 
 
 Inspect and validate a BGP group, then use Ze's dependency graph to prove which peers inherit the value before scheduling maintenance.
 
-[Download the asciicast recording](../../assets/demos/config-graph.cast?v=c0c287ab94) · [Plain-text transcript](../../assets/demos/config-graph.txt?v=7a64ac5a0c)
+[Download the asciicast recording](../../assets/demos/config-graph.cast?v=02a46f42ab) · [Plain-text transcript](../../assets/demos/config-graph.txt?v=7a64ac5a0c)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 1 minute 34 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 32 seconds.
 
 ```console
 An operator needs to change the transit group's remote ASN and identify every peer that inherits it before scheduling maintenance.

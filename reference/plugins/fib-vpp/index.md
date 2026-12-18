@@ -9,7 +9,7 @@ FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API
 | Registry area | FIB |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/fib/vpp` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API
 
 Package: `internal/plugins/fib/vpp`
 
-YANG files: `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang`
+YANG files: `internal/plugins/fib/vpp/yang/ze-fib-vpp-cmd.yang`, `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang`
 Metadata source: `Registration`

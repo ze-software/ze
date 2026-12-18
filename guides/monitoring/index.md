@@ -5,9 +5,33 @@ Ze provides real-time BGP event monitoring and a live peer dashboard through the
 
 ## Live Peer Dashboard
 
+Start an interactive session with `ze cli` (or SSH to the router) and type:
+
 ```
-ze cli -c "monitor bgp"
+monitor bgp
 ```
+
+Only the bare `monitor bgp` opens the dashboard. A line with anything after
+it, such as `monitor bgp | limit peer 192.0.2.1` or `monitor bgp 192.0.2.1`,
+streams BGP events narrowed by its filters (see [Filters](#filters)), the same
+stream `ssh router 'monitor bgp | limit peer 192.0.2.1'` prints. Every other
+monitor typed in an interactive session runs that monitor's own stream too:
+`monitor system netlink` shows kernel events and `monitor event` events of
+every namespace. Outside an interactive session, `ze cli -c "monitor bgp"`
+streams BGP events.
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- sshMonitorSessionFactory -->
+<!-- source: internal/component/cli/model_monitor.go -- startMonitorSession -->
+
+The dashboard, and the `monitor ping` and `monitor traceroute` views, are
+authorized as the command you typed, the same way the streams are: a user
+whose authorization profile denies `monitor bgp` sees the authorization
+refusal and no dashboard opens, even when the profile allows the `show bgp peer`
+the dashboard reads. The
+command is recorded in the accounting log from the moment the view opens to
+the moment it closes.
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- sshLiveViewAdmission -->
+<!-- source: internal/component/cli/view_admission.go -- openTypedView, viewAccounting -->
+
 
 The dashboard refreshes every second and shows router identity plus a sortable, color-coded peer table with update rates. Keys: j/k moves, s/S sorts, Enter opens detail, and Esc exits.
 
@@ -53,17 +77,24 @@ behavior. Save the output when you need a record longer than the visible tail.
 
 ### Filters
 
+A stream is narrowed by `| limit` operations after the command, each key given
+at most once:
+
 | Filter | Example | Description |
 |--------|---------|-------------|
-| `peer` | `peer upstream1` | Show events for one peer |
-| `include` | `include update,state` | Filter by event type (comma-separated) |
-| `exclude` | `exclude keepalive` | Exclude event types |
-| `direction` | `direction received` | Only received or sent events |
+| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp peer \| limit peer` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
+| `event` | `\| limit event update,state` | Keep the listed event types (comma-separated) |
+| `event` | `\| limit event !keepalive` | Leave the listed event types out |
+| `direction` | `\| limit direction received` | Only received or sent events |
+
+One word after `monitor event` is the event selection: `monitor event update`
+streams as `monitor event | limit event update`.
+<!-- source: internal/component/bgp/plugins/cmd/monitor/register.go -- registerMonitorLimits -->
 
 Combine filters:
 
 ```
-ze cli -c "monitor event peer upstream1 include update direction received"
+ze cli -c "monitor event | limit peer upstream1 | limit event update | limit direction received"
 ```
 
 ### Event Types
@@ -244,6 +275,8 @@ telemetry {
 |------|---------|-------------|
 | `enabled` | false | Enable Prometheus HTTP endpoint |
 | `server` | `127.0.0.1:9273` | Listener list. Explicit `0.0.0.0` binds all interfaces |
+| `allow-from` | unset | Allowed scraper hosts, prefixes, `@group` references, or lone `none` ([Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md)) |
+| `deny-from` | unset | Denied scraper hosts, prefixes, `@group` references, or lone `none` (longest-prefix wins; deny wins ties) |
 | `path` | `/metrics` | HTTP metrics path |
 | `basic-auth/enabled` | false | Require HTTP Basic Authentication for metrics and health endpoints |
 | `basic-auth/realm` | `ze prometheus` | Basic Auth realm |
@@ -428,7 +461,7 @@ at zero from the moment the component has a metrics registry.
 | `vrrp` | `receive` | One received advertisement, dropped: the virtual router's socket reader reads the next one, and its state is unchanged |
 <!-- source: internal/plugins/vrrp/transport/panic_guard.go -- receiveGuard -->
 | `vrrp` | `advertisement` | One virtual router: it runs Shutdown (an Active router resigns with Priority 0) and Startup, re-entering as Backup, or as Active when it owns the address; every other virtual router is untouched |
-<!-- source: internal/plugins/vrrp/panic_guard.go -- advertGuard, restartAfterDefect -->
+<!-- source: internal/plugins/vrrp/panic_guard.go -- advertPanics, restartAfterDefect -->
 | `radius` | `read` | One answer from a RADIUS server, dropped: the client's reader reads the next one, and the request it answered retransmits and fails over as on a timeout |
 <!-- source: internal/component/radius/panic_guard.go -- readTask -->
 | `radius-coa` | `request` | One CoA-Request or Disconnect-Request: answered with a NAK carrying Error-Cause 506 (Resources Unavailable) when it had been authenticated, dropped otherwise; the listener serves the next one |
@@ -476,7 +509,7 @@ lifetimes that remain.
 An import chain (`<protocol> filter import`, `rib filter import`) can hide a
 path: the Loc-RIB keeps it but never selects it. These two series count what
 the chains hid, labelled by the protocol that offered the path. What each
-hidden path is and which chain hid it: `show rib candidates prefix <prefix>`
+hidden path is and which chain hid it: `show rib <prefix>`
 ([route policy](https://github.com/ze-software/ze/blob/main/docs/guide/route-policy.md)).
 
 | Metric | Type | Labels | Description |
@@ -484,6 +517,55 @@ hidden path is and which chain hid it: `show rib candidates prefix <prefix>`
 | `ze_rib_policy_hidden_paths` | gauge | `source` | Paths of that source the Loc-RIB holds hidden now |
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
+
+### Service Source Access Refusal Metrics
+
+Every socket service with `allow-from` and `deny-from` exports a counter vector
+labeled by `reason` (`denied` when a `deny-from` prefix wins or ties, or
+`not-allowed` when no `allow-from` prefix matches or the peer address is
+unreadable). Refusals are counted rather than logged at warn or error level per
+connection so floods do not saturate logs. WireGuard source-access drops are
+enforced in the firewall and counted on each term in
+`show firewall ruleset | limit name wireguard_source_access`.
+
+| Service | Metric | Labels | Notes |
+|---------|--------|--------|-------|
+| SSH | `ze_ssh_source_refused_total` | `reason` | Closed before SSH banner |
+| Web UI | `ze_web_source_refused_total` | `reason` | Closed before TLS |
+| REST API | `ze_rest_source_refused_total` | `reason` | Closed before HTTP |
+| gRPC API | `ze_grpc_source_refused_total` | `reason` | Closed before HTTP/2 |
+| gNMI | `ze_gnmi_source_refused_total` | `reason` | Closed before HTTP/2 |
+| MCP | `ze_mcp_source_refused_total` | `reason` | Closed before HTTP |
+| Looking glass | `ze_lg_source_refused_total` | `reason` | Closed before TLS |
+| Prometheus exporter | `ze_prometheus_source_refused_total` | `reason` | Closed before HTTP |
+| Plugin hub | `ze_plugin_hub_source_refused_total` | `reason` | Closed before TLS (forked plugins always admitted) |
+| BMP collector | `ze_bmp_source_refused_total` | `reason` | Closed before BMP session |
+| Image server | `ze_image_server_source_refused_total` | `reason` | Closed before HTTP |
+| TFTP server | `ze_tftp_server_source_refused_total` | `reason` | Answered TFTP `ERROR 2` |
+| L2TP | `ze_l2tp_source_refused_total` | `reason` | Silently dropped on listening UDP socket |
+| RADIUS CoA / DM | `ze_radius_coa_source_refused_total` | `reason` | Silently discarded (RFC 5176 Section 6.1) |
+| AS112 | `ze_as112_source_refused_total` | `reason` | Silently dropped (HTTP `403` on DoH) |
+| GeoDNS | `ze_geodns_source_refused_total` | `reason` | Answered `RCODE REFUSED` |
+| LAN DNS resolver | `ze_dns_resolver_source_refused_total` | `reason` | Answered `RCODE REFUSED`; `ze_dns_resolver_refused_total{reason="acl"}` counts both reasons together |
+
+<!-- source: internal/core/sourceaccess/policy.go -- Counters.Admit -->
+<!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->
+<!-- source: internal/component/web/metrics.go -- countWebSourceRefusal -->
+<!-- source: internal/component/api/rest/metrics.go -- countRESTSourceRefusal -->
+<!-- source: internal/component/api/grpc/metrics.go -- countGRPCSourceRefusal -->
+<!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, sourceRefusedTotal -->
+<!-- source: internal/component/mcp/metrics.go -- CountSourceRefusal -->
+<!-- source: internal/component/lg/metrics.go -- countLGSourceRefusal -->
+<!-- source: internal/component/telemetry/exporter/server.go -- ze_prometheus_source_refused_total -->
+<!-- source: internal/component/plugin/ipc/source_access.go -- SetHubAccessMetrics -->
+<!-- source: internal/component/bgp/plugins/bmp/metrics.go -- metricBMPSourceRefused -->
+<!-- source: internal/plugins/imageserver/metrics.go -- metricImageServerSourceRefused -->
+<!-- source: internal/plugins/tftpserver/metrics.go -- ze_tftp_server_source_refused_total -->
+<!-- source: internal/component/l2tp/reader_metrics.go -- countSourceRefusal -->
+<!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
+<!-- source: internal/plugins/as112/metrics.go -- sourceRefused -->
+<!-- source: internal/plugins/geodns/metrics.go -- sourceRefused -->
+<!-- source: internal/plugins/dnsresolver/metrics.go -- buildMetrics, countSourceRefusal -->
 
 ### AAA Login-Service and Management Login Refusal Metrics
 
@@ -586,7 +668,7 @@ It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to `rate()`. Use
 the value directly, not a rate: it already IS a count.
 
-Read the same number per peer with `show bgp peer | limit peer <address> | extensive`, field
+Read the same number per peer with `show bgp peer | limit peer <address>`, field
 `connect-retry-counter`.
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleOpen -->
@@ -669,6 +751,31 @@ observation is one destination, so a route withheld from 20 peers counts 20. The
 suppression is not configurable and is never logged per route, so this counter is
 the only place an operator sees it.
 <!-- source: internal/component/bgp/reactor/forward_wellknown.go -- wellKnownAllowsEgress -->
+
+#### Adj-RIB-Out Silences
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_bgp_adj_rib_out_suppressed_total` | counter | `peer` | Routes not sent to the peer because it already held them with the same attributes |
+| `ze_bgp_adj_rib_out_withheld_total` | counter | `peer` | Route withdrawals not sent to the peer because the session had advertised nothing for them to name |
+| `ze_bgp_adj_rib_out_held_for_rib_total` | counter | `peer` | Direct route withdrawals held back from the peer because the RIB's selected route holds the prefix |
+
+Each counter names one reason a route produced no UPDATE toward a peer, so a
+peer that received nothing can be told apart from a route that was dropped.
+A suppression is a duplicate: the announcement matches what the peer already
+holds, and resending it would change nothing. A withheld withdrawal arrives
+before the session advertised any route, so there is nothing for it to
+withdraw (RFC 4271 Section 4.3); `send bgp` answers it with a warning naming the
+peer. A withdrawal held for the RIB is a direct withdrawal of a prefix whose
+route on the peer is the RIB's selection, not a direct one, so the withdrawal
+has nothing of its own to take away; the command answers that the RIB's
+selected route holds this prefix on the peer.
+
+The counters are refreshed with the other periodic peer metrics, so a scrape
+can trail the event by one refresh interval. They keep counting across session
+resets and are removed with the peer.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- exportAdjRIBOutCounters, updatePeriodicMetrics -->
+<!-- source: internal/component/bgp/reactor/adj_rib_out.go -- recordSuppressed, recordWithheld, recordHeldForRIB -->
 
 #### AS_SET Withdrawals
 
@@ -827,9 +934,9 @@ Untrusted wire parse errors and IKE datagram send failures are counted here rath
 For scripting, use `-c` to execute a single command and exit:
 
 ```
-ze cli -c "show bgp"
-ze cli -c "show bgp rib | received"
-ze cli -c "show bgp rpki status"
+ze cli -c "show bgp peer"
+ze cli -c "show rib bgp | received"
+ze cli -c "show bgp rpki | status"
 ```
 
 A monitor given to `-c` runs until you stop it. Ctrl+C, or a SIGTERM from a
@@ -838,6 +945,6 @@ exits 0. A save file is written whole when the monitor ends, never while it
 runs; a stream the daemon or the connection breaks writes no file.
 
 ```
-ze cli -c "monitor event include state | match up | save events.log"
+ze cli -c "monitor event | limit event state | match up | save events.log"
 ```
 <!-- source: internal/component/cli/client/main.go -- Run, Execute, StreamMonitor -->

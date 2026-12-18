@@ -143,7 +143,7 @@
 <li>Per-element timeouts in firewall sets never reached the kernel.</li>
 <li>The policy-routing plugin built a chain type nftables accepts only on OUTPUT, so the kernel refused it and took the plugin down at startup.</li>
 <li>A DDoS mitigation for an unresolvable victim installed an unconditional drop of all forwarded traffic while logging that a drop rule was installed. It now refuses and logs at error, leaving any prior narrow rule intact.</li>
-<li>One unresolvable static route no longer fails the whole <code>static</code> section: what resolves is applied, the rest is reported through <code>show static skipped</code> and a doctor check, and retried next apply.</li>
+<li>One unresolvable static route no longer fails the whole <code>static</code> section: what resolves is applied, the rest is reported through <code>show rib static | skipped</code> and a doctor check, and retried next apply.</li>
 </ul>
                         </div>
                     </div>
@@ -216,7 +216,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

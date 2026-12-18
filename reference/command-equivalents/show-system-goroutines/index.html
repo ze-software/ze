@@ -54,25 +54,21 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show system goroutines</code></dd></div>
-<div><dt>Usage</dt><dd><code>show system goroutines [mode &lt;summary|blocked|full&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show system goroutines</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-cmd:show-system-goroutines</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>plugin &lt;value&gt;</code>: Inspect a running plugin process by endpoint name instead of the daemon</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit &lt;plugin|mode&gt; &lt;value&gt;</code>: Select the goroutine view by mode (summary, blocked, full), or inspect a running plugin process by endpoint name<br><code>recursive</code>: Dump every goroutine stack, up to 16 MB (same as | limit mode full)<br><code>summary</code>: Show the goroutine total and the count per state (the default)</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
 </dl>
-<h3>Description</h3><p>Modes: summary (groups by state), blocked (only lock/channel waiters),<br>full (all stacks). Default: summary. Share the output with support<br>when the daemon stops responding.</p>
+<h3>Description</h3><p>Returns the goroutine total and a count per state by default (same as<br>&#39;| summary&#39;). Pipe through &#39;| limit mode blocked&#39; to list waiting goroutines,<br>&#39;| recursive&#39; to dump every goroutine stack (up to 16 MB), or &#39;| limit plugin &lt;name&gt;&#39;<br>to inspect a running plugin process. Share the output with support when the daemon<br>stops responding.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>mode</code></td><td>enum</td><td>no</td><td><code>summary</code> <code>blocked</code> <code>full</code></td><td>Display mode.</td><td>The word is optional and the default is summary. The blocked list carries
-each waiting goroutine with its id, its state and its stack, after the same totals. A
-full dump is one text block of up to 16 MB, so keep it for a hang.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -137,7 +133,7 @@ full dump is one text block of up to 16 MB, so keep it for a hang.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

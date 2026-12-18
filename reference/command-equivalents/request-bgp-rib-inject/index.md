@@ -5,7 +5,7 @@ Inject a synthetic route into the Adj\-RIB\-In\.
 ## Ze command
 
 - Registry path: `request bgp rib inject`
-- Usage: `request bgp rib inject`
+- Usage: `request bgp rib inject <peer> <family> <prefix> [origin <origin>] [nhop <nhop>] [nexthop <nexthop>] [aspath <aspath>] [localpref <localpref>] [med <med>]`
 - Mode: Daemon
 - Wire method: `ze-bgp:rib-inject`
 - Backends: any backend
@@ -14,18 +14,28 @@ Inject a synthetic route into the Adj\-RIB\-In\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
-Behaves as if the route was received from a peer\. Use this for testing policy filters or simulating route announcements\.
+Behaves as if the route was received from a peer\. Use this for testing policy filters or simulating route announcements\. The peer\, the family and the prefix come first\, in that order\; each attribute after them is typed after its keyword\.
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `peer` | union | yes | any value of this type | Peer address label | The address the route is filed under\. No session is needed\. |
+| `family` | string | yes | any value of this type | Address family\, such as ipv4\/unicast | A simple prefix family\: IPv4 or IPv6\, unicast or multicast\. |
+| `prefix` | string | yes | any value of this type | CIDR prefix\, such as 10\.0\.0\.0\/24 | The prefix in CIDR form\, encoded as the route\'s NLRI\. |
+| `origin` | string | no | any value of this type | Origin\: igp\, egp or incomplete | igp\, egp or incomplete\. Absent\, the route carries igp\. |
+| `nhop` | union | no | any value of this type | Next\-hop IP address | The next hop\. An IPv6 value for an IPv4 prefix needs extended\-nexthop\. |
+| `nexthop` | union | no | any value of this type | Next\-hop IP address | The next hop under its long spelling\. Give nhop or nexthop\, not both\. |
+| `aspath` | string | no | any value of this type | AS path\, such as 64500\,64501 | The ASNs of the AS\_PATH in order\, separated by commas\. |
+| `localpref` | uint | no | any value of this type | LOCAL\_PREF value | The LOCAL\_PREF value\. Absent\, the route carries none\. |
+| `med` | uint | no | any value of this type | MULTI\_EXIT\_DISC value | The MULTI\_EXIT\_DISC value\. Absent\, the route carries none\. |
 
 ## Mapping intents
 

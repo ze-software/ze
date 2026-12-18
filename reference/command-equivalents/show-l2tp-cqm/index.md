@@ -1,6 +1,6 @@
 # `show l2tp cqm`
 
-Show subscriber line quality \(CQM latency buckets\)\.
+Show subscriber line quality \(CQM latency buckets\)\, narrowed by \| limit login \<login\>\.
 
 ## Ze command
 
@@ -11,17 +11,17 @@ Show subscriber line quality \(CQM latency buckets\)\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: login\, last\-state\, echo\-count\, avg\-rtt\-ms\, bucket\-count\, start\, state\, min\-rtt\-ms\, max\-rtt\-ms
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit login <value>`: Narrow L2TP line\-quality output by subscriber login
 - Pipe aliases: none
 
-Pass a login name for one subscriber or \'summary\' for an overview\. Use it to diagnose a poor subscriber experience\.
+Without a pipe\, summarizes every tracked login\. Narrow with \'\| limit login \<login\>\' for the latency buckets of one subscriber\. Use it to diagnose a poor subscriber experience\.
 
 ## Arguments
 

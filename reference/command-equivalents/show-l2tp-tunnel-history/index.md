@@ -1,6 +1,6 @@
 # `show l2tp tunnel history`
 
-Show state transitions for a tunnel over time\.
+Show state transitions for one L2TP tunnel \(narrow with \| limit id \<id\>\)\.
 
 ## Ze command
 
@@ -11,17 +11,17 @@ Show state transitions for a tunnel over time\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: timestamp\, from\, to\, trigger
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit id <value>`: Narrow L2TP display output by local tunnel or session ID
 - Pipe aliases: none
 
-Timestamped FSM entries showing how the tunnel reached its current state\. Use this to diagnose a tunnel establishment failure\.
+Timestamped FSM entries showing how the tunnel selected with \'\| limit id \<id\>\' reached its current state\. Use this to diagnose a tunnel establishment failure\.
 
 ## Arguments
 

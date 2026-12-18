@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "0c87c13cc23fa7c014908671652a500a17b9dc08fe21b38e7de6d8d1b5b2dfc9"
+      "sha256": "70d22d90af9bb79365603c5170b012ec4c698e75e2ecf7c43fc62ba843a412aa"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "62e08d9ef546b06e9c3aa0b6a51d7f3c8e1393323e39dbf1d4b0c3d216bd09da",
-      "revision": "ab1b1789a4c5407911863004f13d2ef0cf594a87"
+      "sha256": "4066ede7f867b8617cf11f1d2ba41928475afea8f3951337629a988a5f29aa93",
+      "revision": "1a339c001c97c3d7307d05c52cb6a6485f515e39"
     },
     {
       "label": "Proposed release layers",
@@ -1661,10 +1661,10 @@
     },
     {
       "stem": "rfc6891",
-      "title": "",
-      "aggregate": "",
-      "summary": false,
-      "walked": false,
+      "title": "Extension Mechanisms for DNS (EDNS(0))",
+      "aggregate": "dns",
+      "summary": true,
+      "walked": true,
       "component": []
     },
     {
@@ -1693,9 +1693,9 @@
     },
     {
       "stem": "rfc9110",
-      "title": "",
-      "aggregate": "",
-      "summary": false,
+      "title": "HTTP Semantics",
+      "aggregate": "management",
+      "summary": true,
       "walked": false,
       "component": [
         "rfc5280",
@@ -1704,9 +1704,9 @@
     },
     {
       "stem": "rfc9111",
-      "title": "",
-      "aggregate": "",
-      "summary": false,
+      "title": "HTTP Caching",
+      "aggregate": "management",
+      "summary": true,
       "walked": false,
       "component": [
         "rfc5280",
@@ -11314,7 +11314,7 @@
         "gated": false,
         "text": "The FQDN Capability SHOULD only be used for displaying the hostname and/or domain name of a speaker in order to make troubleshooting easier. (§4)",
         "section": "4",
-        "status": "proof-pending"
+        "status": "ze-proven"
       }
     ],
     "openconfig-gnmi-authentication": [
@@ -23237,7 +23237,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two FIB backends. On Linux a lower layer performs it, Linux MPLS with Ze's MPLS IP MTU kernel patch (net/mpls/af_mpls.c, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch, mpls_mtu_output), linux:CONFIG_MPLS_IP_MTU; internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop, and a labeled packet too big to forward whose payload is neither IPv4 nor IPv6 is freed with no ICMP sent; no value ze writes decides the discard. The VPP path is unverified: on the VPP backend (fib-vpp, ze_vpp feature gate) internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap or pop as two routes in MPLS table 0, one per S-bit value, and ze writes the S=1 payload protocol and uniform-mode labels that VPP acts on, but no test against a running VPP shows VPP meeting this obligation on them"
+          "reason": "a gap in proof on one of the two FIB backends. On Linux a lower layer performs it, Linux MPLS with Ze's MPLS IP MTU kernel patch (net/mpls/af_mpls.c, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch, mpls_mtu_output), linux:CONFIG_MPLS_IP_MTU; internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop, and a labeled packet too big to forward whose payload is neither IPv4 nor IPv6 is freed with no ICMP sent; no value ze writes decides the discard. The VPP path is unverified: on the VPP backend (fib-vpp, ze_vpp feature gate) internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap or pop as two routes in MPLS table 0, one per S-bit value, and ze writes the S=1 payload protocol and uniform-mode labels that VPP acts on, but no test against a running VPP shows VPP meeting this obligation on them"
         }
       },
       {
@@ -23293,7 +23293,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_mtu_output (net/mpls/af_mpls.c) transmits a labeled datagram that fits unchanged. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP transmits a fitting labeled datagram unfragmented"
+          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_mtu_output (net/mpls/af_mpls.c) transmits a labeled datagram that fits unchanged. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP transmits a fitting labeled datagram unfragmented"
         }
       },
       {
@@ -23305,7 +23305,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_forward (net/mpls/af_mpls.c) judges a labeled datagram too big against the smaller of the output device MTU and the route MTU. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows how VPP judges a labeled datagram too big"
+          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_forward (net/mpls/af_mpls.c) judges a labeled datagram too big against the smaller of the output device MTU and the route MTU. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows how VPP judges a labeled datagram too big"
         }
       },
       {
@@ -23317,7 +23317,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and for a too-big IPv4 datagram mpls_mtu_output (net/mpls/af_mpls.c) strips the stack, answers DF-set with ICMP Fragmentation Needed carrying the MTU less the label bytes, and fragments DF-clear ones with the label header on each. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP runs this algorithm"
+          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and for a too-big IPv4 datagram mpls_mtu_output (net/mpls/af_mpls.c) strips the stack, answers DF-set with ICMP Fragmentation Needed carrying the MTU less the label bytes, and fragments DF-clear ones with the label header on each. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP runs this algorithm"
         }
       },
       {
@@ -23329,7 +23329,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_mtu_output (net/mpls/af_mpls.c) subtracts the label stack bytes from the MTU before ip_frag_init, so each fragment is N bytes under the frame payload size before its labels are prepended. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP sizes its fragments this way"
+          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_mtu_output (net/mpls/af_mpls.c) subtracts the label stack bytes from the MTU before ip_frag_init, so each fragment is N bytes under the frame payload size before its labels are prepended. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP sizes its fragments this way"
         }
       },
       {
@@ -23341,7 +23341,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_mtu_output (net/mpls/af_mpls.c) answers a too-big DF-set IPv4 datagram with ICMP Fragmentation Needed and frees it unforwarded. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP refuses to forward it"
+          "reason": "a gap in proof on one of the two FIB backends. The Linux path is the verified half: under linux:CONFIG_MPLS_IP_MTU (Ze's MPLS IP MTU kernel patch, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes the RTAX_MTU from the LSP path MTU, with the output device MTU, the value that decides too big, and mpls_mtu_output (net/mpls/af_mpls.c) answers a too-big DF-set IPv4 datagram with ICMP Fragmentation Needed and frees it unforwarded. The VPP push path is unverified: fib-vpp (internal/plugins/fib/vpp/register.go, ze_vpp feature gate) is a shipped FIB backend, and internal/plugins/fib/vpp/fibvpp.go::processMPLSChange hands every labeled route to internal/plugins/fib/vpp/mpls.go::addMPLSRoute, which installs a labeled push in VPP that no test verifies (internal/plugins/fib/vpp/mpls.go::addLabelRoutes installs the transit swap and pop in MPLS table 0 the same way, with no MTU and no test against a running VPP), and the push carries no MTU, so nothing shows VPP refuses to forward it"
         }
       },
       {
@@ -23353,7 +23353,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "on Ze's kernel the MPLS IP MTU patch (gokrazy/kernel/patches/0002-mpls-ip-mtu.patch, mpls_mtu_output) performs step 3 for a too-big labeled IPv6 datagram, stripping the stack and sending ICMPv6 Packet Too Big with the MTU less the label bytes, but never step 4: it drops a datagram of 1280 octets or less that carries a fragment header instead of fragmenting it (row RFC3032-3.5-2). internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and installs nothing that changes this"
+          "reason": "on Ze's kernel the MPLS IP MTU patch (deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch, mpls_mtu_output) performs step 3 for a too-big labeled IPv6 datagram, stripping the stack and sending ICMPv6 Packet Too Big with the MTU less the label bytes, but never step 4: it drops a datagram of 1280 octets or less that carries a fragment header instead of fragmenting it (row RFC3032-3.5-2). internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and installs nothing that changes this"
         }
       },
       {
@@ -23365,7 +23365,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "the MPLS IP MTU patch (gokrazy/kernel/patches/0002-mpls-ip-mtu.patch, mpls_mtu_output) answers every too-big labeled IPv6 datagram with ICMPv6 Packet Too Big and drops it, so a datagram of 1280 octets or less with a fragment header is never fragmented and forwarded with its label header. internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and installs nothing that changes this"
+          "reason": "the MPLS IP MTU patch (deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch, mpls_mtu_output) answers every too-big labeled IPv6 datagram with ICMPv6 Packet Too Big and drops it, so a datagram of 1280 octets or less with a fragment header is never fragmented and forwarded with its label header. internal/plugins/fib/kernel/mplsentry_linux.go::addMPLSSwap installs the transit swap or pop and installs nothing that changes this"
         }
       },
       {
@@ -24138,7 +24138,7 @@
         "status": "os-gap",
         "annotation": {
           "kind": "lower-layer",
-          "reason": "Linux MPLS forwarding with Ze's MPLS IP MTU kernel patch (net/mpls/af_mpls.c, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), linux:CONFIG_MPLS_IP_MTU; internal/plugins/rsvpte/fib.go::programSwap installs the swap with the LSP path MTU, which internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes as the route's RTAX_MTU, and the patched mpls_forward fragments a DF-clear IPv4 datagram larger than that budget and labels each fragment, and refuses to forward a DF-set one, answering ICMP Fragmentation Needed; the MTU is the state Ze installs this behaviour reads. Owed tag on that installed value: internal/plugins/fib/kernel/mplstransitmtu_linux_test.go (TestTransitRouteMTUFollowsTheProbe), which reads the transit route's MTU back",
+          "reason": "Linux MPLS forwarding with Ze's MPLS IP MTU kernel patch (net/mpls/af_mpls.c, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), linux:CONFIG_MPLS_IP_MTU; internal/plugins/rsvpte/fib.go::programSwap installs the swap with the LSP path MTU, which internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes as the route's RTAX_MTU, and the patched mpls_forward fragments a DF-clear IPv4 datagram larger than that budget and labels each fragment, and refuses to forward a DF-set one, answering ICMP Fragmentation Needed; the MTU is the state Ze installs this behaviour reads. Owed tag on that installed value: internal/plugins/fib/kernel/mplstransitmtu_linux_test.go (TestTransitRouteMTUFollowsTheProbe), which reads the transit route's MTU back",
           "producer": "internal/plugins/rsvpte/fib.go::programSwap"
         }
       },
@@ -24151,7 +24151,7 @@
         "status": "os-gap",
         "annotation": {
           "kind": "lower-layer",
-          "reason": "Linux MPLS forwarding with Ze's MPLS IP MTU kernel patch (net/mpls/af_mpls.c, gokrazy/kernel/patches/0002-mpls-ip-mtu.patch), linux:CONFIG_MPLS_IP_MTU; internal/plugins/rsvpte/fib.go::programSwap installs the swap with the LSP path MTU, which internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes as the route's RTAX_MTU, and the patched mpls_forward refuses to forward an IPv6 datagram larger than that budget, answering ICMPv6 Packet Too Big; the MTU is the state Ze installs this behaviour reads. Owed tag on that installed value: internal/plugins/fib/kernel/mplstransitmtu_linux_test.go (TestTransitRouteMTUFollowsTheProbe), which reads the transit route's MTU back",
+          "reason": "Linux MPLS forwarding with Ze's MPLS IP MTU kernel patch (net/mpls/af_mpls.c, deploy/kernel/runtime/patches/0002-mpls-ip-mtu.patch), linux:CONFIG_MPLS_IP_MTU; internal/plugins/rsvpte/fib.go::programSwap installs the swap with the LSP path MTU, which internal/plugins/fib/kernel/mplsentry_linux.go::transitRouteMTU writes as the route's RTAX_MTU, and the patched mpls_forward refuses to forward an IPv6 datagram larger than that budget, answering ICMPv6 Packet Too Big; the MTU is the state Ze installs this behaviour reads. Owed tag on that installed value: internal/plugins/fib/kernel/mplstransitmtu_linux_test.go (TestTransitRouteMTUFollowsTheProbe), which reads the transit route's MTU back",
           "producer": "internal/plugins/rsvpte/fib.go::programSwap"
         }
       },
@@ -32029,7 +32029,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "partial",
-          "reason": "tested \"If the SA requires a port value other than ANY or OPAQUE\"; gap \"an arriving fragment without ports MUST be discarded\"; the tags prove that the entry Ze hands the kernel carries the exact port and that a port with a bit outside its mask is refused rather than widened (internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams). The discard of a fragment arriving on the SA is the kernel's state-scope check over the scope internal/component/ike/engine/child_scope.go::childStateScope installs with non-initial-fragment permission false (gokrazy/kernel/patches/0003-xfrm-state-scope.patch); no tagged test sends a fragment without ports on such an SA, nor asserts that installed permission, and the sibling and multi-pair probes (TestRFC4301SiblingSAsKeepInboundSelectorsBound, TestRFC4301MultipairSAsRejectSiblingScope) are untagged and unobserved; plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md",
+          "reason": "tested \"If the SA requires a port value other than ANY or OPAQUE\"; gap \"an arriving fragment without ports MUST be discarded\"; the tags prove that the entry Ze hands the kernel carries the exact port and that a port with a bit outside its mask is refused rather than widened (internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams). The discard of a fragment arriving on the SA is the kernel's state-scope check over the scope internal/component/ike/engine/child_scope.go::childStateScope installs with non-initial-fragment permission false (deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch); no tagged test sends a fragment without ports on such an SA, nor asserts that installed permission, and the sibling and multi-pair probes (TestRFC4301SiblingSAsKeepInboundSelectorsBound, TestRFC4301MultipairSAsRejectSiblingScope) are untagged and unobserved; plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md",
           "tested": "If the SA requires a port value other than ANY or OPAQUE",
           "gap": "an arriving fragment without ports MUST be discarded",
           "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams"
@@ -32655,7 +32655,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "partial",
-          "reason": "tested \"an SA with non-trivial port (or ICMP type/code or MH type) selector values\"; gap \"a receiver MUST discard non-initial fragments that arrive on\"; the tags prove that the inbound entry keeps its exact port, that a widened port is refused (internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams), and that the responder narrows away a port 0 or ICMP type 0 code 0 selector every fragment matches (narrowSelectors). Ze never negotiates NON_FIRST_FRAGMENTS_ALSO, and internal/component/ike/engine/child_scope.go::childStateScope installs every Child SA's complete scope with non-initial-fragment permission false, which the kernel's state-scope check (gokrazy/kernel/patches/0003-xfrm-state-scope.patch) enforces; no tagged test sends a non-initial fragment on an exact-port SA under that production permission and observes the discard (the fragment packet tests use fragmentPermittedChild, which grants it), and the sibling and multi-pair probes TestRFC4301SiblingSAsKeepInboundSelectorsBound and TestRFC4301MultipairSAsRejectSiblingScope are untagged and unobserved; plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md",
+          "reason": "tested \"an SA with non-trivial port (or ICMP type/code or MH type) selector values\"; gap \"a receiver MUST discard non-initial fragments that arrive on\"; the tags prove that the inbound entry keeps its exact port, that a widened port is refused (internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams), and that the responder narrows away a port 0 or ICMP type 0 code 0 selector every fragment matches (narrowSelectors). Ze never negotiates NON_FIRST_FRAGMENTS_ALSO, and internal/component/ike/engine/child_scope.go::childStateScope installs every Child SA's complete scope with non-initial-fragment permission false, which the kernel's state-scope check (deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch) enforces; no tagged test sends a non-initial fragment on an exact-port SA under that production permission and observes the discard (the fragment packet tests use fragmentPermittedChild, which grants it), and the sibling and multi-pair probes TestRFC4301SiblingSAsKeepInboundSelectorsBound and TestRFC4301MultipairSAsRejectSiblingScope are untagged and unobserved; plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md",
           "tested": "an SA with non-trivial port (or ICMP type/code or MH type) selector values",
           "gap": "a receiver MUST discard non-initial fragments that arrive on",
           "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams"
@@ -32672,7 +32672,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "partial",
-          "reason": "tested \"discard non-initial fragments that do not comply with the security policy applied to the overall packet\"; gap \"the receiver\"; the packet tests prove it for a tunnel-mode Child SA delivering to this node: the fragments of a compliant inner packet are reassembled and delivered, and those of a packet whose source is outside the selector are discarded by the SA's own selector (XfrmInStateMismatch +1), on the state internal/component/ike/engine/child.go::installChildDataplane installs. The gateway receiver is not proven: no tagged test sends the fragments of a non-compliant inner packet on an SA whose decapsulated packet Ze forwards, where the kernel checks FWD after K3's fragment guard gathers it (gokrazy/kernel/patches/0005-xfrm-fragment-guard.patch); plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md",
+          "reason": "tested \"discard non-initial fragments that do not comply with the security policy applied to the overall packet\"; gap \"the receiver\"; the packet tests prove it for a tunnel-mode Child SA delivering to this node: the fragments of a compliant inner packet are reassembled and delivered, and those of a packet whose source is outside the selector are discarded by the SA's own selector (XfrmInStateMismatch +1), on the state internal/component/ike/engine/child.go::installChildDataplane installs. The gateway receiver is not proven: no tagged test sends the fragments of a non-compliant inner packet on an SA whose decapsulated packet Ze forwards, where the kernel checks FWD after K3's fragment guard gathers it (deploy/kernel/runtime/patches/0005-xfrm-fragment-guard.patch); plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md",
           "tested": "discard non-initial fragments that do not comply with the security policy applied to the overall packet",
           "gap": "the receiver",
           "producer": "internal/component/ike/engine/child.go::installChildDataplane"
@@ -37366,7 +37366,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "both Router Solicitation readers count every packet the ICMPv6 type filter passes as a solicitation and check none of Hop Limit 255, Code 0, ICMP length or option lengths; internal/plugins/iface/ra/sender_linux.go::readSolicitations, internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop"
+          "reason": "the LAN Router Solicitation reader counts every packet the ICMPv6 type filter passes as a solicitation and checks none of Hop Limit 255, Code 0, ICMP length or option lengths: internal/plugins/iface/ra/sender_linux.go::readSolicitations; the subscriber reader already discards such packets, internal/component/l2tp/ppp/kernel/ipv6.go::(*ipv6Carrier).ReadRS calling internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation before internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop is told of a solicitation, but no test is tagged for this requirement on that path"
         }
       },
       {
@@ -37519,7 +37519,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "Ze's own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop does the same on L2TP sessions, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap"
+          "reason": "Ze's own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop reports every valid one on L2TP and PPPoE subscriber sessions, where nothing reads the forwarding state, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap"
         }
       },
       {
@@ -37531,7 +37531,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "both Router Solicitation readers count every packet the ICMPv6 type filter passes as a solicitation and check none of Hop Limit 255, Code 0, ICMP length or option lengths; internal/plugins/iface/ra/sender_linux.go::readSolicitations, internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop"
+          "reason": "the LAN Router Solicitation reader counts every packet the ICMPv6 type filter passes as a solicitation and checks none of Hop Limit 255, Code 0, ICMP length or option lengths: internal/plugins/iface/ra/sender_linux.go::readSolicitations; the subscriber reader already discards such packets, internal/component/l2tp/ppp/kernel/ipv6.go::(*ipv6Carrier).ReadRS calling internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation before internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop is told of a solicitation, but no test is tagged for this requirement on that path"
         }
       },
       {
@@ -37706,7 +37706,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a unit with router-advertisement enabled advertises whatever the interface forwarding state; internal/plugins/iface/ra/doctor.go only reports forwarding off (design decision D-6), so a node acting as a host still sends Router Advertisements"
+          "reason": "a unit with router-advertisement enabled advertises whatever the interface forwarding state; internal/plugins/iface/ra/doctor.go only reports forwarding off (design decision D-6), and the subscriber sender internal/component/l2tp/ppp/ra_send.go::raSenderLoop reads no forwarding state at all, so a node acting as a host still sends Router Advertisements"
         }
       },
       {
@@ -37730,7 +37730,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "no sender watches the forwarding state; when forwarding is turned off on an interface that stays an advertising interface, internal/plugins/iface/ra/sender_linux.go keeps advertising the configured Router Lifetime rather than zero"
+          "reason": "no sender watches the forwarding state; when forwarding is turned off on an interface that stays an advertising interface, internal/plugins/iface/ra/sender_linux.go keeps advertising the configured Router Lifetime rather than zero, and so does internal/component/l2tp/ppp/ra_send.go::raSenderLoop on a subscriber session"
         }
       },
       {
@@ -37742,7 +37742,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "Ze's own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop does the same on L2TP sessions, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap"
+          "reason": "Ze's own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop reports every valid one on L2TP and PPPoE subscriber sessions, where nothing reads the forwarding state, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap"
         }
       },
       {
@@ -53332,6 +53332,30 @@
         "status": "proof-pending"
       },
       {
+        "rid": "RFC6549-3.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Base IPv4 Multicast Instance - This IPv4 instance corresponds to the separate IPv4 routing table used for the Reverse Path Forwarding (RPF) checking performed on IPv4 multicast traffic. (§3.2; indicative prose, no BCP 14 keyword: the assigned meaning of Instance ID 1, read as binding the table that instance's routes are installed into)",
+        "section": "3.2",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "every OSPFv2 engine installs its SPF routes into ipv4/unicast whatever its Instance ID (internal/plugins/ospf/multiaf.go engine.installFamily returns family.IPv4Unicast for the OSPFv2 codec), so an Instance ID 1 engine's routes enter the unicast table and steer unicast forwarding, and no separate multicast RPF table exists; plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md"
+        }
+      },
+      {
+        "rid": "RFC6549-3.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "Base IPv4 In-band Management Instance - This IPv4 instance corresponds to a separate IPv4 routing table used for network management applications. (§3.2; indicative prose, no BCP 14 keyword: the assigned meaning of Instance ID 2, read as binding the table that instance's routes are installed into)",
+        "section": "3.2",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "every OSPFv2 engine installs its SPF routes into ipv4/unicast whatever its Instance ID (internal/plugins/ospf/multiaf.go engine.installFamily), so an Instance ID 2 engine's routes enter the unicast table and no separate management table exists; plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md"
+        }
+      },
+      {
         "rid": "RFC6549-6-1",
         "level": "SHOULD",
         "gated": false,
@@ -54569,6 +54593,372 @@
         "gated": false,
         "text": "An implementation MAY provide configuration options to control which routes the lookup is applied to (Section 2)",
         "section": "2",
+        "status": "not-assessed"
+      }
+    ],
+    "rfc6891": [
+      {
+        "rid": "RFC6891-5-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5)",
+        "section": "5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If an OPT record is present in a received request, compliant responders MUST include an OPT record in their respective responses. (§6.1.1)",
+        "section": "6.1.1",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "the authoritative responder omits it: internal/core/dnsserver/handler.go::Authoritative never reads the request's OPT and adds none, internal/plugins/as112 adds none, and internal/plugins/geodns adds one only through internal/core/dnsserver/client.go::EchoSubnet when the query carried a well-formed client-subnet option; the recursive responder meets it through internal/core/dnsserver/recursive.go::setReplyOPT; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-6.1.1-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1)",
+        "section": "6.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.1-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1)",
+        "section": "6.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.1-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a query message with more than one OPT RR is received, a FORMERR (RCODE=1) MUST be returned. (§6.1.1)",
+        "section": "6.1.1",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "internal/core/dnsserver/handler.go::Authoritative never counts OPT RRs and answers such a query as any other, so geodns and as112 return no FORMERR; internal/core/dnsserver/recursive.go::Recursive returns it; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-6.1.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "NAME | domain name | MUST be 0 (root domain) (§6.1.2)",
+        "section": "6.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "Each option MUST be treated as a bit field. (§6.1.2)",
+        "section": "6.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2)",
+        "section": "6.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a responder does not implement the VERSION level of the request, then it MUST respond with RCODE=BADVERS. (§6.1.3)",
+        "section": "6.1.3",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "internal/core/dnsserver/handler.go::Authoritative never reads the OPT VERSION, so geodns and as112 answer a version 1 query as a version 0 one; internal/core/dnsserver/recursive.go::Recursive returns BADVERS; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-6.1.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "All responses MUST be limited in format to the VERSION level of the request (§6.1.3)",
+        "section": "6.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Values lower than 512 MUST be treated as equal to 512. (§6.2.3)",
+        "section": "6.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.3-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3)",
+        "section": "6.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.6-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6)",
+        "section": "6.2.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.6-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6)",
+        "section": "6.2.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.6-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6)",
+        "section": "6.2.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-7-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7)",
+        "section": "7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-7-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7)",
+        "section": "7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-7-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Responders that choose not to implement the protocol extensions defined in this document MUST respond with a return code (RCODE) of FORMERR to messages containing an OPT record in the additional section and MUST NOT include an OPT record in the response. (§7)",
+        "section": "7",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "internal/core/dnsserver/handler.go::Authoritative implements no part of EDNS for as112 and none but the client-subnet echo for geodns, yet answers a query carrying an OPT normally rather than with FORMERR; AC-8 makes Authoritative implement EDNS, which takes every Ze responder out of this sentence's condition; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-7-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7)",
+        "section": "7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-7-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "If this occurs, the response MUST include an OPT record. (§7)",
+        "section": "7",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "internal/plugins/geodns/server.go::answerQuery answers a malformed client-subnet option with FORMERR and adds no OPT, and internal/core/dnsserver/handler.go::Authoritative adds none after it; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-7-6",
+        "level": "MUST",
+        "gated": true,
+        "text": "The minimal response MUST be the DNS header, question section, and an OPT record. (§7)",
+        "section": "7",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "a reply of internal/core/dnsserver/handler.go::Authoritative to a query that carried an OPT has no OPT unless geodns echoed a client subnet, so as112's minimal reply is the header and question alone; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-7-7",
+        "level": "MUST",
+        "gated": true,
+        "text": "This MUST also occur when a truncated response (using the DNS header's TC bit) is returned. (§7)",
+        "section": "7",
+        "status": "not-built",
+        "annotation": {
+          "kind": "gap",
+          "reason": "internal/core/dnsserver/handler.go::send truncates the authoritative datagram reply, which carries no OPT to keep unless geodns echoed a client subnet; plan/release/fixes/spec-network-services-one-off-defects.md AC-8"
+        }
+      },
+      {
+        "rid": "RFC6891-1-1",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "their use in the future SHOULD only be considered after careful evaluation of the deployment hindrances. (§1)",
+        "section": "1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-3-1",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "Flags SHOULD be used only when necessary for DNS resolution to function. (§3)",
+        "section": "3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-5-2",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "As such, proposals that contemplate extended labels SHOULD weigh this deployment cost against the possibility of implementing functionality in other ways. (§5)",
+        "section": "5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.3-3",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "but the VERSION of each response SHOULD be the highest implementation level of the responder. (§6.1.3)",
+        "section": "6.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.2-4",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "Implementers SHOULD analyse this choice and the impact on both endpoints. (§6.2.2)",
+        "section": "6.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.3-3",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "The requestor SHOULD place a value in this field that it can actually receive. (§6.2.3)",
+        "section": "6.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.3-4",
+        "level": "SHOULD NOT",
+        "gated": false,
+        "text": "For example, if a requestor sits behind a firewall that will block fragmented IP packets, a requestor SHOULD NOT choose a value that will cause fragmentation. (§6.2.3)",
+        "section": "6.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.3-5",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "Where fragmentation is not a concern, use of bigger values SHOULD be considered by implementers. (§6.2.3)",
+        "section": "6.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.3-6",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "Implementations SHOULD use their largest configured or implemented values as a starting point in an EDNS transaction in the absence of previous knowledge about the destination server. (§6.2.3)",
+        "section": "6.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.5-2",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "A requestor SHOULD choose to use a fallback mechanism that begins with a large size, such as 4096. (§6.2.5)",
+        "section": "6.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.5-3",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "If that fails, a fallback around the range of 1280-1410 bytes SHOULD be tried, as it has a reasonable chance to fit within a single Ethernet frame. (§6.2.5)",
+        "section": "6.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.6-4",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "Middleboxes that have additional functionality, such as answering queries or acting as intelligent forwarders, SHOULD be able to process the OPT record and act based on its contents. (§6.2.6)",
+        "section": "6.2.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.1-5",
+        "level": "MAY",
+        "gated": false,
+        "text": "An OPT pseudo-RR (sometimes called a meta-RR) MAY be added to the additional data section of a request. (§6.1.1)",
+        "section": "6.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.1-6",
+        "level": "MAY",
+        "gated": false,
+        "text": "The OPT RR MAY be placed anywhere within the additional data section. (§6.1.1)",
+        "section": "6.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.1.3-4",
+        "level": "MAY",
+        "gated": false,
+        "text": "A requestor's version numbering strategy MAY ideally be a run-time configuration option. (§6.1.3)",
+        "section": "6.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.2-1",
+        "level": "MAY",
+        "gated": false,
+        "text": "If a requestor detects that the remote end does not support EDNS(0), it MAY issue queries without an OPT record. (§6.2.2)",
+        "section": "6.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.2-2",
+        "level": "MAY",
+        "gated": false,
+        "text": "It MAY cache this knowledge for a brief time in order to avoid fallback delays in the future. (§6.2.2)",
+        "section": "6.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.2-3",
+        "level": "MAY",
+        "gated": false,
+        "text": "If an implementation detects that some servers for the zone support EDNS(0) while others would force the use of TCP to fetch all data, preference MAY be given to servers that support EDNS(0). (§6.2.2)",
+        "section": "6.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.5-1",
+        "level": "MAY",
+        "gated": false,
+        "text": "A requestor MAY choose to implement a fallback to smaller advertised sizes to work around firewall or other network limitations. (§6.2.5)",
+        "section": "6.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC6891-6.2.5-4",
+        "level": "MAY",
+        "gated": false,
+        "text": "Failing that, a requestor MAY choose a 512-byte packet, which with large answers may cause a TCP retry. (§6.2.5)",
+        "section": "6.2.5",
         "status": "not-assessed"
       }
     ],
@@ -64000,6 +64390,14 @@
         "status": "ze-proven"
       },
       {
+        "rid": "RFC7854-4.7-4",
+        "level": "MAY",
+        "gated": false,
+        "text": "A Route Mirroring message may be sent any time it would be legal to send a Route Monitoring message. (§4.7, Route Mirroring)",
+        "section": "4.7",
+        "status": "not-assessed"
+      },
+      {
         "rid": "RFC7854-4.8-1",
         "level": "MUST",
         "gated": true,
@@ -66013,7 +66411,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "yangToList tolerates a keyless config list and leaf-lists are neither deduplicated nor defaulted; plan/release/fixes/spec-config-yang-list-key-leaf-list.md"
+          "reason": "the schema build checks a leaf-list's default statements against its type but stores none on the leaf-list node, so no default value is ever in use; plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md"
         }
       },
       {
@@ -66041,7 +66439,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "yangToList tolerates a keyless config list and leaf-lists are neither deduplicated nor defaulted; plan/release/fixes/spec-config-yang-list-key-leaf-list.md"
+          "reason": "yangToList builds a configuration list that declares no key, and list update in ze-bgp-conf.yang is one; plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md"
         }
       },
       {
@@ -75385,6 +75783,2266 @@
         "status": "not-assessed"
       }
     ],
+    "rfc9110": [
+      {
+        "rid": "RFC9110-2.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate protocol elements that do not match the grammar defined by the corresponding ABNF rules. (§2.2)",
+        "section": "2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-2.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Within a given message, a sender MUST NOT generate protocol elements or syntax alternatives that are only allowed to be generated by participants in other roles (i.e., a role that the sender does not have for that message). (§2.2)",
+        "section": "2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-2.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "At a minimum, a recipient MUST be able to parse and process protocol element lengths that are at least as long as the values that it generates for those same protocol elements in other messages. (§2.3)",
+        "section": "2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-2.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST interpret a received protocol element according to the semantics defined for it by this specification, including extensions to this specification, unless the recipient has determined (through experience or configuration) that the sender incorrectly implements what is implied by those semantics. (§2.4)",
+        "section": "2.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-3.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "As a result, a server MUST NOT assume that two requests on the same connection are from the same user agent unless the connection is secured and specific to that agent. (§3.3)",
+        "section": "3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.2.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate an \"http\" URI with an empty host identifier. (§4.2.1)",
+        "section": "4.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.2.1-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient that processes such a URI reference MUST reject it as invalid. (§4.2.1)",
+        "section": "4.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.2.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate an \"https\" URI with an empty host identifier. (§4.2.2)",
+        "section": "4.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.2.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient that processes such a URI reference MUST reject it as invalid. (§4.2.2)",
+        "section": "4.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.2.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client MUST ensure that its HTTP requests for an \"https\" resource are secured, prior to being communicated, and that it only accepts secured responses to those requests. (§4.2.2)",
+        "section": "4.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.2.4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate the userinfo subcomponent (and its \"@\" delimiter) when an \"http\" or \"https\" URI reference is generated within a message as a target URI or field value. (§4.2.4)",
+        "section": "4.2.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "To establish a secured connection to dereference a URI, a client MUST verify that the service's identity is an acceptable match for the URI's origin server. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "In general, a client MUST verify the service identity using the verification process defined in Section 6 of [RFC6125]. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "The client MUST construct a reference identity from the service's host: if the host is a literal IP address (Section 4.3.5), the reference identity is an IP-ID, otherwise the host is a name and the reference identity is a DNS-ID. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A reference identity of type CN-ID MUST NOT be used by clients. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the certificate is not valid for the target URI's origin, a user agent MUST either obtain confirmation from the user before proceeding (see Section 3.5) or terminate the connection with a bad certificate error. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-6",
+        "level": "MUST",
+        "gated": true,
+        "text": "Automated clients MUST log the error to an appropriate audit log (if available) (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-9",
+        "level": "MUST",
+        "gated": true,
+        "text": "MUST provide a setting which enables it. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A proxy MUST forward unrecognized header fields unless the field name is listed in the Connection header field (Section 7.6.1) or the proxy is specifically configured to block, or otherwise transform, such fields. (§5.1)",
+        "section": "5.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The order in which field lines with the same name are received is therefore significant to the interpretation of the field value; a proxy MUST NOT change the order of these field line values when forwarding a message. (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.3-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "This means that, aside from the well-known exception noted below, a sender MUST NOT generate multiple field lines with the same name in a message (whether in the headers or trailers) or append a field line when a field line of the same name already exists in the message, unless that field's definition allows multiple field line values to be recombined as a comma-separated list (i.e., at least one alternative of the field's definition allows a comma-separated list, such as an ABNF rule of #(values) defined in Section 5.6.1). (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.3-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT apply a request to the target resource until it receives the entire request header section, since later header field lines might include conditionals, authentication credentials, or deliberately misleading duplicate header fields that could impact request processing. (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that receives a request header field line, field value, or set of fields larger than it wishes to process MUST respond with an appropriate 4xx (Client Error) status code. (§5.4)",
+        "section": "5.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.5-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "When a specific version of HTTP allows such whitespace to appear in a message, a field parsing implementation MUST exclude such whitespace prior to evaluating the field value. (§5.5)",
+        "section": "5.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.5-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "Field values containing CR, LF, or NUL characters are invalid and dangerous, due to the varying ways that implementations might parse and interpret those characters; a recipient of CR, LF, or NUL within a field value MUST either reject the message or replace each of those characters with SP before further processing or forwarding of that message. (§5.5)",
+        "section": "5.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.1.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "In any production that uses the list construct, a sender MUST NOT generate empty list elements. (§5.6.1.1)",
+        "section": "5.6.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.1.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST parse and ignore a reasonable number of empty list elements: enough to handle common mistakes by senders that merge values, but not so much that they could be used as a denial-of- service mechanism. (§5.6.1.2)",
+        "section": "5.6.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.1.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "In other words, a recipient MUST accept lists that satisfy the following syntax: (§5.6.1.2)",
+        "section": "5.6.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate BWS in messages. (§5.6.3)",
+        "section": "5.6.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST parse for such bad whitespace and remove it before interpreting the protocol element. (§5.6.3)",
+        "section": "5.6.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Recipients that process the value of a quoted-string MUST handle a quoted-pair as if it were replaced by the octet following the backslash. (§5.6.4)",
+        "section": "5.6.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.7-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient that parses a timestamp value in an HTTP field MUST accept all three HTTP-date formats. (§5.6.7)",
+        "section": "5.6.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.7-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "When a sender generates a field that contains one or more timestamps defined as HTTP-date, the sender MUST generate those timestamps in the IMF-fixdate format. (§5.6.7)",
+        "section": "5.6.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.7-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate additional whitespace in an HTTP-date beyond that specifically included as SP in the grammar. (§5.6.7)",
+        "section": "5.6.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-5.6.7-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "Recipients of a timestamp value in rfc850-date format, which uses a two-digit year, MUST interpret a timestamp that appears to be more than 50 years in the future as representing the most recent year in the past that had the same last two digits. (§5.6.7)",
+        "section": "5.6.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "However, a client MUST retain knowledge of the request when parsing, interpreting, or caching a corresponding response. (§6)",
+        "section": "6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT send a version to which it is not conformant. (§6.2)",
+        "section": "6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT send a version to which it is not conformant. (§6.2)",
+        "section": "6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.5.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate a trailer field unless the sender knows the corresponding header field name's definition permits the field to be sent in trailers. (§6.5.1)",
+        "section": "6.5.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.5.1-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A recipient MUST NOT merge a trailer field into a header section unless the recipient understands the corresponding header field definition and that definition explicitly permits and defines how trailer field values can be safely merged. (§6.5.1)",
+        "section": "6.5.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.5.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Trailer fields that might be generated more than once during a message MUST be defined as a list-based field even if each member value is only processed once per field line received. (§6.5.2)",
+        "section": "6.5.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.6.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "An origin server with a clock (as defined in Section 5.6.7) MUST generate a Date header field in all 2xx (Successful), 3xx (Redirection), and 4xx (Client Error) responses (§6.6.1)",
+        "section": "6.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.6.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server without a clock MUST NOT generate a Date header field. (§6.6.1)",
+        "section": "6.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.6.1-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient with a clock that receives a response message without a Date header field MUST record the time it was received and append a corresponding Date header field to the message's header section if it is cached or forwarded downstream. (§6.6.1)",
+        "section": "6.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "These forms MUST NOT be used with other methods. (§7.1)",
+        "section": "7.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A user agent MUST generate a Host header field in a request unless it sends that information as an \":authority\" pseudo-header field. (§7.2)",
+        "section": "7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Unless the connection is from a trusted gateway, an origin server MUST reject a request if any scheme-specific requirements for the target URI are not met. (§7.4)",
+        "section": "7.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "In particular, a request for an \"https\" resource MUST be rejected unless it has been received over a connection that has been secured via a certificate valid for that target URI's origin, as defined by Section 4.2.2. (§7.4)",
+        "section": "7.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "An intermediary not acting as a tunnel MUST implement the Connection header field, as specified in Section 7.6.1, and exclude fields from being forwarded that are only intended for the incoming connection. (§7.6)",
+        "section": "7.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An intermediary MUST NOT forward a message to itself unless it is protected from an infinite request loop. (§7.6)",
+        "section": "7.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "When a field aside from Connection is used to supply control information for or about the current connection, the sender MUST list the corresponding field name within the Connection header field. (§7.6.1)",
+        "section": "7.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.1-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "Intermediaries MUST parse a received Connection header field before a message is forwarded and, for each connection-option in this field, remove any header or trailer field(s) from the message with the same name as the connection-option, and then remove the Connection header field itself (or replace it with the intermediary's own control options for the forwarded message). (§7.6.1)",
+        "section": "7.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT send a connection option corresponding to a field that is intended for all recipients of the content. (§7.6.1)",
+        "section": "7.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Each intermediary that receives a TRACE or OPTIONS request containing a Max-Forwards header field MUST check and update its value prior to forwarding the request. (§7.6.2)",
+        "section": "7.6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "If the received value is zero (0), the intermediary MUST NOT forward the request (§7.6.2)",
+        "section": "7.6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "instead, the intermediary MUST respond as the final recipient. (§7.6.2)",
+        "section": "7.6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.2-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the received Max-Forwards value is greater than zero, the intermediary MUST generate an updated Max-Forwards field in the forwarded message with a field value that is the lesser of a) the received value decremented by one (1) or b) the recipient's maximum supported value for Max-Forwards. (§7.6.2)",
+        "section": "7.6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A proxy MUST send an appropriate Via header field, as described below, in each message that it forwards. (§7.6.3)",
+        "section": "7.6.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "An HTTP-to-HTTP gateway MUST send an appropriate Via header field in each inbound request message (§7.6.3)",
+        "section": "7.6.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.3-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT combine members that have different received-protocol values. (§7.6.3)",
+        "section": "7.6.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.7-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT change the host name if the target URI contains a fully qualified domain name. (§7.7)",
+        "section": "7.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.7-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT modify the \"absolute-path\" and \"query\" parts of the received target URI when forwarding it to the next inbound server except as required by that forwarding protocol. (§7.7)",
+        "section": "7.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.7-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT transform the content (Section 6.4) of a response message that contains a no-transform cache directive (Section 5.2.2.6 of [CACHING]). (§7.7)",
+        "section": "7.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that sends a 101 (Switching Protocols) response MUST send an Upgrade header field to indicate the new protocol(s) to which the connection is being switched (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "if multiple protocol layers are being switched, the sender MUST list the protocols in layer-ascending order. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT switch to a protocol that was not indicated by the client in the corresponding request's Upgrade header field. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that sends a 426 (Upgrade Required) response MUST send an Upgrade header field to indicate the acceptable protocols, in order of descending preference. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-5",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT switch protocols unless the received message semantics can be honored by the new protocol; an OPTIONS request can be honored by any protocol. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-6",
+        "level": "MUST",
+        "gated": true,
+        "text": "A sender of Upgrade MUST also send an \"Upgrade\" connection option in the Connection header field (Section 7.6.1) to inform intermediaries not to forward this field. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-7",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that receives an Upgrade header field in an HTTP/1.0 request MUST ignore that Upgrade field. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.8-8",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a server receives both an Upgrade and an Expect header field with the \"100-continue\" expectation (Section 10.1.1), the server MUST send a 100 (Continue) response before sending a 101 (Switching Protocols) response. (§7.8)",
+        "section": "7.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.3.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The message body is itself a protocol element; a sender MUST generate only CRLF to represent line breaks between body parts. (§8.3.3)",
+        "section": "8.3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If one or more encodings have been applied to a representation, the sender that applied the encodings MUST generate a Content-Encoding header field that lists the content codings in the order in which they were applied. (§8.4)",
+        "section": "8.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "a server MUST NOT send Content-Length in such a response unless its field value equals the decimal number of octets that would have been sent in the content of a response if the same request had used the GET method. (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "a server MUST NOT send Content-Length in such a response unless its field value equals the decimal number of octets that would have been sent in the content of a 200 (OK) response to the same request. (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-5",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT send a Content-Length header field in any response with a status code of 1xx (Informational) or 204 (No Content). (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-6",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT send a Content-Length header field in any 2xx (Successful) response to a CONNECT request (Section 9.3.6). (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-7",
+        "level": "MUST",
+        "gated": true,
+        "text": "Since there is no predefined limit to the length of content, a recipient MUST anticipate potentially large decimal numerals and prevent parsing errors due to integer conversion overflows or precision loss due to integer conversion (Section 17.5). (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-8",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "As a result, a sender MUST NOT forward a message with a Content- Length header field value that is known to be incorrect. (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-9",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Likewise, a sender MUST NOT forward a message with a Content-Length header field value that does not match the ABNF above (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.7-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "An origin server that receives a Content-Location field in a request message MUST treat the information as transitory request context rather than as metadata to be saved verbatim as part of the representation. (§8.7)",
+        "section": "8.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.7-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "However, an origin server MUST NOT use such context information to alter the request semantics. (§8.7)",
+        "section": "8.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.8.2.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server with a clock (as defined in Section 5.6.7) MUST NOT generate a Last-Modified date that is later than the server's time of message origination (Date, Section 6.6.1). (§8.8.2.1)",
+        "section": "8.8.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.8.2.1-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the last modification time is derived from implementation-specific metadata that evaluates to some time in the future, according to the origin server's clock, then the origin server MUST replace that value with the message origination date. (§8.8.2.1)",
+        "section": "8.8.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.8.2.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server without a clock MUST NOT generate a Last-Modified date for a response unless that date value was assigned to the resource by some other system (presumably one with a clock). (§8.8.2.1)",
+        "section": "8.8.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.8.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If an origin server provides an entity tag for a representation and the generation of that entity tag does not satisfy all of the characteristics of a strong validator (Section 8.8.1), then the origin server MUST mark the entity tag as weak by prefixing its opaque value with \"W/\" (case-sensitive). (§8.8.3)",
+        "section": "8.8.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "All general-purpose servers MUST support the methods GET and HEAD. (§9.1)",
+        "section": "9.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.2.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the purpose of such a resource is to perform an unsafe action, then the resource owner MUST disable or disallow that action when it is accessed using a safe request method. (§9.2.1)",
+        "section": "9.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.2.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT automatically retry non-idempotent requests. (§9.2.2)",
+        "section": "9.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The HEAD method is identical to GET except that the server MUST NOT send content in the response. (§9.3.2)",
+        "section": "9.3.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the target resource does not have a current representation and the PUT successfully creates one, then the origin server MUST inform the user agent by sending a 201 (Created) response. (§9.3.4)",
+        "section": "9.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the target resource does have a current representation and that representation is successfully modified in accordance with the state of the enclosed representation, then the origin server MUST send either a 200 (OK) or a 204 (No Content) response to indicate successful completion of the request. (§9.3.4)",
+        "section": "9.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.4-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server MUST NOT send a validator field (Section 8.8), such as an ETag or Last-Modified field, in a successful response to PUT unless the request's representation data was saved without any transformation applied to the content (i.e., the resource's new representation data is identical to the content received in the PUT request) and the validator field value reflects the new representation. (§9.3.4)",
+        "section": "9.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.4-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the origin server will not make the requested PUT state change to the target resource and instead wishes to have it applied to a different resource, such as when the resource has been moved to a different URI, then the origin server MUST send an appropriate 3xx (Redirection) response (§9.3.4)",
+        "section": "9.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.6-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "There is no default port; a client MUST send the port number even if the CONNECT request is based on a URI reference that contains an authority component with an elided port (Section 4.1). (§9.3.6)",
+        "section": "9.3.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.6-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server MUST reject a CONNECT request that targets an empty or invalid port number, typically by responding with a 400 (Bad Request) status code. (§9.3.6)",
+        "section": "9.3.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.6-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A tunnel is closed when a tunnel intermediary detects that either side has closed its connection: the intermediary MUST attempt to send any outstanding data that came from the closed side to the other side, close both connections, and then discard any remaining data left undelivered. (§9.3.6)",
+        "section": "9.3.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.6-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT send any Transfer-Encoding or Content-Length header fields in a 2xx (Successful) response to CONNECT. (§9.3.6)",
+        "section": "9.3.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.6-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client MUST ignore any Content-Length or Transfer-Encoding header fields received in a successful response to CONNECT. (§9.3.6)",
+        "section": "9.3.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.7-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT generate a Max-Forwards header field while forwarding a request unless that request was received with a Max-Forwards field. (§9.3.7)",
+        "section": "9.3.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.7-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client that generates an OPTIONS request containing content MUST send a valid Content-Type header field describing the representation media type. (§9.3.7)",
+        "section": "9.3.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.8-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT generate fields in a TRACE request containing sensitive data that might be disclosed by the response. (§9.3.8)",
+        "section": "9.3.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.8-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT send content in a TRACE request. (§9.3.8)",
+        "section": "9.3.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT generate a 100-continue expectation in a request that does not include content. (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client that will wait for a 100 (Continue) response before sending the request content MUST send an Expect header field containing a 100-continue expectation. (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that receives a 100-continue expectation in an HTTP/1.0 request MUST ignore that expectation. (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that sends a 100 (Continue) response MUST ultimately send a final status code, once it receives and processes the request content, unless the connection is closed prematurely. (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "Upon receiving an HTTP/1.1 (or later) request that has a method, target URI, and complete header section that contains a 100-continue expectation and an indication that request content will follow, an origin server MUST send either: (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-6",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The origin server MUST NOT wait for the content before sending the 100 (Continue) response. (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.1-7",
+        "level": "MUST",
+        "gated": true,
+        "text": "Upon receiving an HTTP/1.1 (or later) request that has a method, target URI, and complete header section that contains a 100-continue expectation and indicates a request content will follow, a proxy MUST either: (§10.1.1)",
+        "section": "10.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A user agent MUST NOT include the fragment and userinfo components of the URI reference [URI], if any, when generating the Referer field value. (§10.1.3)",
+        "section": "10.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the target URI was obtained from a source that does not have its own URI (e.g., input from the user keyboard, or an entry within the user's bookmarks/favorites), the user agent MUST either exclude the Referer header field or send it with a value of \"about:blank\". (§10.1.3)",
+        "section": "10.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.3-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A user agent MUST NOT send a Referer header field in an unsecured HTTP request if the referring resource was accessed with a secure protocol. (§10.1.3)",
+        "section": "10.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A sender of TE MUST also send a \"TE\" connection option within the Connection header field (Section 7.6.1) to inform intermediaries not to forward this field. (§10.1.4)",
+        "section": "10.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.5-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "a sender MUST NOT generate advertising or other nonessential information within the product identifier. (§10.1.5)",
+        "section": "10.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.2.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "An origin server MUST generate an Allow header field in a 405 (Method Not Allowed) response (§10.2.1)",
+        "section": "10.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.2.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT modify the Allow header field -- it does not need to understand all of the indicated methods in order to handle them according to the generic message handling rules. (§10.2.1)",
+        "section": "10.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.2.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the Location value provided in a 3xx (Redirection) response does not have a fragment component, a user agent MUST process the redirection as if the value inherits the fragment component of the URI reference used to generate the target URI (i.e., the redirection inherits the original reference's fragment, if any). (§10.2.2)",
+        "section": "10.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-11.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Authentication parameters are name/value pairs, where the name token is matched case-insensitively and each parameter name MUST only occur once per challenge. (§11.2)",
+        "section": "11.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-11.5-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "For historical reasons, a sender MUST only generate the quoted-string syntax. (§11.5)",
+        "section": "11.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-11.6.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server generating a 401 (Unauthorized) response MUST send a WWW- Authenticate header field containing at least one challenge. (§11.6.1)",
+        "section": "11.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-11.6.1-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy forwarding a response MUST NOT modify any WWW-Authenticate header fields in that response. (§11.6.1)",
+        "section": "11.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-11.6.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy forwarding a request MUST NOT modify any Authorization header fields in that request. (§11.6.2)",
+        "section": "11.6.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-11.7.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A proxy MUST send at least one Proxy-Authenticate header field in each 407 (Proxy Authentication Required) response that it generates. (§11.7.1)",
+        "section": "11.7.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-12.4.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender of qvalue MUST NOT generate more than three digits after the decimal point. (§12.4.2)",
+        "section": "12.4.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-12.5.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "In order to avoid confusion with issues related to media types, servers that fail a request with a 415 status for reasons unrelated to content codings MUST NOT include the Accept- Encoding header field. (§12.5.3)",
+        "section": "12.5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-12.5.4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A user agent that does not provide such control to the user MUST NOT send an Accept- Language header field. (§12.5.4)",
+        "section": "12.5.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-12.5.5-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT generate \"*\" in a Vary field value. (§12.5.5)",
+        "section": "12.5.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-12.5.5-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "To inform cache recipients that they MUST NOT use this response to satisfy a later request unless the later request has the same values for the listed header fields as the original request (Section 4.1 of [CACHING]) or reuse of the response has been validated by the origin server. (§12.5.5)",
+        "section": "12.5.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "An origin server MUST use the strong comparison function when comparing entity tags for If-Match (Section 8.8.3.2), since the client intends this precondition to prevent the method from being applied if there have been any changes to the representation data. (§13.1.1)",
+        "section": "13.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.1-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "When an origin server receives a request that selects a representation and that request includes an If-Match header field, the origin server MUST evaluate the If-Match condition per Section 13.2 prior to performing the method. (§13.1.1)",
+        "section": "13.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server that evaluates an If-Match condition MUST NOT perform the requested method if the condition evaluates to false. (§13.1.1)",
+        "section": "13.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST use the weak comparison function when comparing entity tags for If-None-Match (Section 8.8.3.2), since weak entity tags can be used for cache validation even if there have been changes to the representation data. (§13.1.2)",
+        "section": "13.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "When an origin server receives a request that selects a representation and that request includes an If-None-Match header field, the origin server MUST evaluate the If-None-Match condition per Section 13.2 prior to performing the method. (§13.1.2)",
+        "section": "13.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.2-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server that evaluates an If-None-Match condition MUST NOT perform the requested method if the condition evaluates to false (§13.1.2)",
+        "section": "13.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.2-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "instead, the origin server MUST respond with either a) the 304 (Not Modified) status code if the request method is GET or HEAD or b) the 412 (Precondition Failed) status code for all other request methods. (§13.1.2)",
+        "section": "13.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST ignore If-Modified-Since if the request contains an If-None-Match header field; the condition in If-None-Match is considered to be a more accurate replacement for the condition in If- Modified-Since, and the two are only combined for the sake of interoperating with older intermediaries that might not implement If-None-Match. (§13.1.3)",
+        "section": "13.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST ignore the If-Modified-Since header field if the received field value is not a valid HTTP-date, the field value has more than one member, or if the request method is neither GET nor HEAD. (§13.1.3)",
+        "section": "13.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.3-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST ignore the If-Modified-Since header field if the resource does not have a modification date available. (§13.1.3)",
+        "section": "13.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.3-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST interpret an If-Modified-Since field value's timestamp in terms of the origin server's clock. (§13.1.3)",
+        "section": "13.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST ignore If-Unmodified-Since if the request contains an If-Match header field; the condition in If-Match is considered to be a more accurate replacement for the condition in If-Unmodified- Since, and the two are only combined for the sake of interoperating with older intermediaries that might not implement If-Match. (§13.1.4)",
+        "section": "13.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST ignore the If-Unmodified-Since header field if the received field value is not a valid HTTP-date (including when the field value appears to be a list of dates). (§13.1.4)",
+        "section": "13.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.4-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST ignore the If-Unmodified-Since header field if the resource does not have a modification date available. (§13.1.4)",
+        "section": "13.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.4-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient MUST interpret an If-Unmodified-Since field value's timestamp in terms of the origin server's clock. (§13.1.4)",
+        "section": "13.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.4-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "When an origin server receives a request that selects a representation and that request includes an If-Unmodified-Since header field without an If-Match header field, the origin server MUST evaluate the If-Unmodified-Since condition per Section 13.2 prior to performing the method. (§13.1.4)",
+        "section": "13.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.4-6",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server that evaluates an If-Unmodified-Since condition MUST NOT perform the requested method if the condition evaluates to false. (§13.1.4)",
+        "section": "13.1.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT generate an If-Range header field in a request that does not contain a Range header field. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server MUST ignore an If- Range header field received in a request that does not contain a Range header field. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "An origin server MUST ignore an If-Range header field received in a request for a target resource that does not support Range requests. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT generate an If-Range header field containing an entity tag that is marked as weak. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-5",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client MUST NOT generate an If- Range header field containing an HTTP-date unless the client has no entity tag for the corresponding representation and the date is a strong validator in the sense defined by Section 8.8.2.2. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-6",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that receives an If-Range header field on a Range request MUST evaluate the condition per Section 13.2 prior to performing the method. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.5-7",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient of an If-Range header field MUST ignore the Range header field if the If-Range condition evaluates to false. (§13.1.5)",
+        "section": "13.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.2.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Except when excluded below, a recipient cache or origin server MUST evaluate received request preconditions after it has successfully performed its normal request checks and just before it would process the request content (if any) or perform the action associated with the request method. (§13.2.1)",
+        "section": "13.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.2.1-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server MUST ignore all received preconditions if its response to the same request without those conditions, prior to processing the request content, would have been a status code other than a 2xx (Successful) or 412 (Precondition Failed). (§13.2.1)",
+        "section": "13.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.2.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server that is not the origin server for the target resource and cannot act as a cache for requests on the target resource MUST NOT evaluate the conditional request header fields defined by this specification (§13.2.1)",
+        "section": "13.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.2.1-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "it MUST forward them if the request is forwarded, since the generating client intends that they be evaluated by a server that can provide a current representation. (§13.2.1)",
+        "section": "13.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.2.1-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "Likewise, a server MUST ignore the conditional request header fields defined by this specification when received with a request method that does not involve the selection or modification of a selected representation, such as CONNECT, OPTIONS, or TRACE. (§13.2.1)",
+        "section": "13.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.2.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A recipient cache or origin server MUST evaluate the request preconditions defined by this specification in the following order: (§13.2.2)",
+        "section": "13.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.1.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Since there is no predefined limit to the length of content, recipients MUST anticipate potentially large decimal numerals and prevent parsing errors due to integer conversion overflows. (§14.1.2)",
+        "section": "14.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server MUST ignore a Range header field received with a request method that is unrecognized or for which range handling is not defined. (§14.2)",
+        "section": "14.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "An origin server MUST ignore a Range header field that contains a range unit it does not understand. (§14.2)",
+        "section": "14.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Conversely, a client MUST NOT assume that receiving an Accept-Ranges field means that future range requests will return partial responses. (§14.3)",
+        "section": "14.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "If a 206 (Partial Content) response contains a Content-Range header field with a range unit (Section 14.1) that the recipient does not understand, the recipient MUST NOT attempt to recombine it with a stored representation. (§14.4)",
+        "section": "14.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server MUST ignore a Content-Range header field received in a request with a method for which Content-Range support is not defined. (§14.4)",
+        "section": "14.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-14.4-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The recipient of an invalid Content-Range MUST NOT attempt to recombine the received content with a stored representation. (§14.4)",
+        "section": "14.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "However, a client MUST understand the class of any status code, as indicated by the first digit, and treat an unrecognized status code as being equivalent to the x00 status code of that class. (§15)",
+        "section": "15",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Since HTTP/1.0 did not define any 1xx status codes, a server MUST NOT send a 1xx response to an HTTP/1.0 client. (§15.2)",
+        "section": "15.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client MUST be able to parse one or more 1xx responses received prior to a final response, even if the client does not expect one. (§15.2)",
+        "section": "15.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A proxy MUST forward 1xx responses unless the proxy itself requested the generation of the 1xx response. (§15.2)",
+        "section": "15.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.2.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The server MUST generate an Upgrade header field in the response that indicates which protocol(s) will be in effect after this response. (§15.2.2)",
+        "section": "15.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.6-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Since the 205 status code implies that no additional content will be provided, a server MUST NOT generate content in a 205 response. (§15.3.6)",
+        "section": "15.3.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client MUST inspect a 206 response's Content-Type and Content-Range field(s) to determine what parts are enclosed and whether additional requests are needed. (§15.3.7)",
+        "section": "15.3.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "A server that generates a 206 response MUST generate the following header fields, in addition to those required in the subsections below, if the field would have been sent in a 200 (OK) response to the same request: Date, Cache-Control, ETag, Expires, Content-Location, and Vary. (§15.3.7)",
+        "section": "15.3.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Otherwise, a sender MUST generate all of the representation header fields that would have been sent in a 200 (OK) response to the same request. (§15.3.7)",
+        "section": "15.3.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a single part is being transferred, the server generating the 206 response MUST generate a Content-Range header field, describing what range of the selected representation is enclosed, and a content consisting of the range. (§15.3.7.1)",
+        "section": "15.3.7.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If multiple parts are being transferred, the server generating the 206 response MUST generate \"multipart/byteranges\" content, as defined in Section 14.6, and a Content-Type header field containing the \"multipart/byteranges\" media type and its required boundary parameter. (§15.3.7.2)",
+        "section": "15.3.7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "To avoid confusion with single-part responses, a server MUST NOT generate a Content-Range header field in the HTTP header section of a multiple part response (this field will be sent in each part instead). (§15.3.7.2)",
+        "section": "15.3.7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Within the header area of each body part in the multipart content, the server MUST generate a Content-Range header field corresponding to the range being enclosed in that body part. (§15.3.7.2)",
+        "section": "15.3.7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.2-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A server MUST NOT generate a multipart response to a request for a single range, since a client that does not request multiple parts might not support multipart responses. (§15.3.7.2)",
+        "section": "15.3.7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.2-5",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A client that cannot process a \"multipart/byteranges\" response MUST NOT generate a request that asks for multiple ranges. (§15.3.7.2)",
+        "section": "15.3.7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.2-6",
+        "level": "MUST",
+        "gated": true,
+        "text": "A client that receives a multipart response MUST inspect the Content-Range header field present in each body part in order to determine which range is contained in that body part; a client cannot rely on receiving the same ranges that it requested, nor the same order that it requested. (§15.3.7.2)",
+        "section": "15.3.7.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If all of the matching stored responses are 206 responses, then the stored response with the most recent header fields is used as the source of header fields for the combined response, except that the client MUST use other header fields provided in the new response, aside from Content-Range, to replace all instances of the corresponding header fields in the stored response. (§15.3.7.3)",
+        "section": "15.3.7.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the union consists of the entire range of the representation, then the client MUST process the combined response as if it were a complete 200 (OK) response, including a Content-Length header field that reflects the complete length. (§15.3.7.3)",
+        "section": "15.3.7.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.3.7.3-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Otherwise, the client MUST process the set of continuous ranges as one of the following: an incomplete 200 (OK) response if the combined response is a prefix of the representation, a single 206 (Partial Content) response containing \"multipart/byteranges\" content, or multiple 206 (Partial Content) responses, each with one continuous range that is indicated by a Content-Range header field. (§15.3.7.3)",
+        "section": "15.3.7.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.4.5-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The server generating a 304 response MUST generate any of the following header fields that would have been sent in a 200 (OK) response to the same request: (§15.4.5)",
+        "section": "15.4.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.4.8-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The 307 (Temporary Redirect) status code indicates that the target resource resides temporarily under a different URI and the user agent MUST NOT change the request method if it performs an automatic redirection to that URI. (§15.4.8)",
+        "section": "15.4.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.5.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 11.6.1) containing at least one challenge applicable to the target resource. (§15.5.2)",
+        "section": "15.5.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.5.6-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The origin server MUST generate an Allow header field in a 405 response containing a list of the target resource's currently supported methods. (§15.5.6)",
+        "section": "15.5.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.5.8-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The proxy MUST send a Proxy-Authenticate header field (Section 11.7.1) containing a challenge applicable to that proxy for the request. (§15.5.8)",
+        "section": "15.5.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.5.20-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A proxy MUST NOT generate a 421 response. (§15.5.20)",
+        "section": "15.5.20",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-15.5.22-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The server MUST send an Upgrade header field in a 426 response to indicate the required protocol(s) (Section 7.8). (§15.5.22)",
+        "section": "15.5.22",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.1.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "HTTP method registrations MUST include the following fields: (§16.1.1)",
+        "section": "16.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.2.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A registration MUST include the following fields: (§16.2.1)",
+        "section": "16.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.3.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "It MUST conform to the field-name syntax defined in Section 5.1 (§16.3.1)",
+        "section": "16.3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.4.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Registrations MUST include the following fields: (§16.4.1)",
+        "section": "16.4.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.4.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "HTTP authentication is presumed to be stateless: all of the information necessary to authenticate a request MUST be provided in the request, rather than be dependent on the server remembering prior requests. (§16.4.2)",
+        "section": "16.4.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.4.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "New schemes MUST NOT use it in a way incompatible with that definition. (§16.4.2)",
+        "section": "16.4.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.5.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Registration of an HTTP Range Unit MUST include the following fields: (§16.5.1)",
+        "section": "16.5.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.6.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Content coding registrations MUST include the following fields: (§16.6.1)",
+        "section": "16.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.6.1-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Names of content codings MUST NOT overlap with names of transfer codings (per the \"HTTP Transfer Coding Registry\" located at \u003chttps://www.iana.org/assignments/http-parameters/\u003e) unless the encoding transformation is identical (as is the case for the compression codings defined in Section 8.4.1). (§16.6.1)",
+        "section": "16.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.6.1-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Values to be added to this namespace require IETF Review (see Section 4.8 of [RFC8126]) and MUST conform to the purpose of content coding defined in Section 8.4.1. (§16.6.1)",
+        "section": "16.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.7-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "The registration MUST name a responsible party for the registration. (§16.7)",
+        "section": "16.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.7-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "The registration MUST name a point of contact. (§16.7)",
+        "section": "16.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-7",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "SHOULD terminate the connection (with a bad certificate error). (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.1.5-1",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "A sender SHOULD limit generated product identifiers to what is necessary to identify the product (§10.1.5)",
+        "section": "10.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-13.1.2-2",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "When a client desires to update one or more stored responses that have entity tags, the client SHOULD generate an If-None-Match header field containing a list of those entity tags when making a GET request; this allows recipient servers to send a 304 (Not Modified) response to indicate when one of those stored responses matches the selected representation. (§13.1.2)",
+        "section": "13.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-16.3.1-2",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "it SHOULD be restricted to just letters, digits, and hyphen ('-') characters, with the first character being a letter. (§16.3.1)",
+        "section": "16.3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-4.3.4-8",
+        "level": "MAY",
+        "gated": false,
+        "text": "Automated clients MAY provide a configuration setting that disables this check (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-6.6.1-2",
+        "level": "MAY",
+        "gated": false,
+        "text": "MAY generate a Date header field in 1xx (Informational) and 5xx (Server Error) responses. (§6.6.1)",
+        "section": "6.6.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-7.6.3-3",
+        "level": "MAY",
+        "gated": false,
+        "text": "MAY send a Via header field in forwarded response messages. (§7.6.3)",
+        "section": "7.6.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-1",
+        "level": "MAY",
+        "gated": false,
+        "text": "A server MAY send a Content-Length header field in a response to a HEAD request (Section 9.3.2) (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-3",
+        "level": "MAY",
+        "gated": false,
+        "text": "A server MAY send a Content-Length header field in a 304 (Not Modified) response to a conditional GET request (Section 15.4.5) (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-8.6-10",
+        "level": "MAY",
+        "gated": false,
+        "text": "a recipient of a Content-Length header field value consisting of the same decimal value repeated as a comma-separated list (e.g, \"Content-Length: 42, 42\") MAY either reject the message as invalid or replace that invalid field value with a single instance of the decimal value, since this likely indicates that a duplicate was generated or combined by an upstream message processor. (§8.6)",
+        "section": "8.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-9.3.4-5",
+        "level": "MAY",
+        "gated": false,
+        "text": "the user agent MAY then make its own decision regarding whether or not to redirect the request. (§9.3.4)",
+        "section": "9.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9110-10.2.1-2",
+        "level": "MAY",
+        "gated": false,
+        "text": "MAY do so in any other response. (§10.2.1)",
+        "section": "10.2.1",
+        "status": "not-assessed"
+      }
+    ],
+    "rfc9111": [
+      {
+        "rid": "RFC9111-1.2.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a cache receives a delta-seconds value greater than the greatest integer it can represent, or if any of its subsequent calculations overflows, the cache MUST consider the value to be 2147483648 (2^31) or the greatest positive integer it can conveniently represent. (§1.2.2)",
+        "section": "1.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT store a response to a request unless: (§3)",
+        "section": "3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Caches MUST include all received response header fields -- including unrecognized ones -- when storing a response; this assures that new HTTP header fields can be successfully deployed. (§3.1)",
+        "section": "3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.1-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Header fields that are specific to the proxy that a cache uses when forwarding a request MUST NOT be stored, unless the cache incorporates the identity of the proxy into the cache key. (§3.1)",
+        "section": "3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.1-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "Caches MUST NOT combine trailer fields with header fields. (§3.1)",
+        "section": "3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "When doing so, the cache MUST add each header field in the provided response to the stored response, replacing field values that are already present, with the following exceptions: (§3.2)",
+        "section": "3.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "However, a cache MUST NOT store incomplete or partial-content responses if it does not support the Range and Content-Range header fields or if it does not understand the range units used in those fields. (§3.3)",
+        "section": "3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.3-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT use an incomplete response to answer requests unless the response has been made complete, or the request is partial and specifies a range wholly within the incomplete response. (§3.3)",
+        "section": "3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.3-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT send a partial response to a client without explicitly marking it using the 206 (Partial Content) status code. (§3.3)",
+        "section": "3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "When combining the new response with one or more stored responses, a cache MUST update the stored response header fields using the header fields provided in the new response, as per Section 3.2. (§3.4)",
+        "section": "3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-3.5-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A shared cache MUST NOT use a cached response to a request with an Authorization header field (Section 11.6.2 of [HTTP]) to satisfy any subsequent request unless the response contains a Cache-Control field with a response directive (Section 5.2.2) that allows it to be stored by a shared cache, and the cache conforms to the requirements of that directive for that response. (§3.5)",
+        "section": "3.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "When presented with a request, a cache MUST NOT reuse a stored response unless: (§4)",
+        "section": "4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "When a stored response is used to satisfy a request without validation, a cache MUST generate an Age header field (Section 5.1), replacing any present in the response with a value equal to the stored response's current_age; see Section 4.2.3. (§4)",
+        "section": "4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache MUST write through requests with methods that are unsafe (Section 9.2.1 of [HTTP]) to the origin server; i.e., a cache is not allowed to generate a reply to such a request before having forwarded the request and having received a corresponding response. (§4)",
+        "section": "4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "When more than one suitable response is stored, a cache MUST use the most recent one (as determined by the Date header field). (§4)",
+        "section": "4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4-5",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache without a clock (Section 5.6.7 of [HTTP]) MUST revalidate stored responses upon every use. (§4)",
+        "section": "4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "When a cache receives a request that can be satisfied by a stored response and that stored response contains a Vary header field (Section 12.5.5 of [HTTP]), the cache MUST NOT use that stored response without revalidation unless all the presented request header fields nominated by that Vary field value match those fields in the original request (i.e., the request that caused the cached response to be stored). (§4.1)",
+        "section": "4.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a cache recipient's internal implementation of time has less resolution than the value of an HTTP-date, the recipient MUST internally represent a parsed Expires date as the nearest time equal to or earlier than the received value. (§4.2)",
+        "section": "4.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache recipient MUST NOT allow local time zones to influence the calculation or comparison of an age or expiration time. (§4.2)",
+        "section": "4.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.2.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT use heuristics to determine freshness when an explicit expiration time is present in the stored response. (§4.2.2)",
+        "section": "4.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.2.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache MUST interpret this value relative to the time the request was initiated, not the time that the response was received. (§4.2.3)",
+        "section": "4.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.2.4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT generate a stale response if it is prohibited by an explicit in-protocol directive (e.g., by a no-cache response directive, a must-revalidate response directive, or an applicable s-maxage or proxy-revalidate response directive; see Section 5.2.2). (§4.2.4)",
+        "section": "4.2.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.2.4-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT generate a stale response unless it is disconnected or doing so is explicitly permitted by the client or origin server (e.g., by the max-stale request directive in Section 5.2.1, extension directives such as those defined in [RFC5861], or configuration in accordance with an out-of-band contract). (§4.2.4)",
+        "section": "4.2.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.1-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "MUST send the relevant entity tags (using If-Match, If-None-Match, or If-Range) if the entity tags were provided in the stored response(s) being validated. (§4.3.1)",
+        "section": "4.3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A cache MUST NOT evaluate conditional header fields that only apply to an origin server, occur in a request with semantics that cannot be satisfied with a cached response, or occur in a request with a target resource for which it has no stored responses; such preconditions are likely intended for some other (inbound) server. (§4.3.2)",
+        "section": "4.3.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "If a stored response contains only partial content, the cache MUST NOT include its entity tag in the union unless the request is for a range that would be fully satisfied by that partial stored response. (§4.3.2)",
+        "section": "4.3.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the response to the forwarded request is 304 (Not Modified) and has an ETag field value with an entity tag that is not in the client's list, the cache MUST generate a 200 (OK) response for the client by reusing its corresponding stored response, as updated by the 304 response metadata (Section 4.3.4). (§4.3.2)",
+        "section": "4.3.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "Instead, the cache MUST use the full response to satisfy the request. (§4.3.3)",
+        "section": "4.3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "If none of the initial set contains at least one of the same strong validators, then the cache MUST NOT use the new response to update any stored responses. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.4-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "For each stored response identified, the cache MUST update its header fields with the header fields provided in the 304 (Not Modified) response, as per Section 3.2. (§4.3.4)",
+        "section": "4.3.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.5-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a cache updates a stored response with the metadata provided in a HEAD response, the cache MUST use the header fields provided in the HEAD response to update the stored response (see Section 3.2). (§4.3.5)",
+        "section": "4.3.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache MUST invalidate the target URI (Section 7.1 of [HTTP]) when it receives a non-error status code in response to an unsafe request method (including methods whose safety is unknown). (§4.4)",
+        "section": "4.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.4-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "However, a cache MUST NOT trigger an invalidation under these conditions if the origin (Section 4.3.1 of [HTTP]) of the URI to be invalidated differs from that of the target URI (Section 7.1 of [HTTP]). (§4.4)",
+        "section": "4.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A proxy, whether or not it implements a cache, MUST pass cache directives through in forwarded messages, regardless of their significance to that application, since the directives might apply to all recipients along the request/response chain. (§5.2)",
+        "section": "5.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.1.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate the quoted-string form. (§5.2.1.1)",
+        "section": "5.2.1.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.1.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate the quoted-string form. (§5.2.1.2)",
+        "section": "5.2.1.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.1.3-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate the quoted-string form. (§5.2.1.3)",
+        "section": "5.2.1.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.1.5-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The no-store request directive indicates that a cache MUST NOT store any part of either this request or any response to it. (§5.2.1.5)",
+        "section": "5.2.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.1.5-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "\"MUST NOT store\" in this context means that the cache MUST NOT intentionally store the information in non-volatile storage (§5.2.1.5)",
+        "section": "5.2.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.1.5-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "MUST make a best- effort attempt to remove the information from volatile storage as promptly as possible after forwarding it. (§5.2.1.5)",
+        "section": "5.2.1.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache MUST obey the Cache-Control directives defined in this section. (§5.2.2)",
+        "section": "5.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.1-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate the quoted-string form. (§5.2.2.1)",
+        "section": "5.2.2.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.2-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The must-revalidate response directive indicates that once the response has become stale, a cache MUST NOT reuse that response to satisfy another request until it has been successfully validated by the origin, as defined by Section 4.3. (§5.2.2.2)",
+        "section": "5.2.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.2-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "In all circumstances, a cache MUST NOT ignore the must-revalidate directive (§5.2.2.2)",
+        "section": "5.2.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.2-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "in particular, if a cache is disconnected, the cache MUST generate an error response rather than reuse the stale response. (§5.2.2.2)",
+        "section": "5.2.2.2",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.4-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The no-cache response directive, in its unqualified form (without an argument), indicates that the response MUST NOT be used to satisfy any other request without forwarding it for validation and receiving a successful response; see Section 4.3. (§5.2.2.4)",
+        "section": "5.2.2.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.5-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The no-store response directive indicates that a cache MUST NOT store any part of either the immediate request or the response (§5.2.2.5)",
+        "section": "5.2.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.5-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "MUST NOT use the response to satisfy any other request. (§5.2.2.5)",
+        "section": "5.2.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.5-3",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "\"MUST NOT store\" in this context means that the cache MUST NOT intentionally store the information in non-volatile storage (§5.2.2.5)",
+        "section": "5.2.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.5-4",
+        "level": "MUST",
+        "gated": true,
+        "text": "MUST make a best- effort attempt to remove the information from volatile storage as promptly as possible after forwarding it. (§5.2.2.5)",
+        "section": "5.2.2.5",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.6-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The no-transform response directive indicates that an intermediary (regardless of whether it implements a cache) MUST NOT transform the content, as defined in Section 7.7 of [HTTP]. (§5.2.2.6)",
+        "section": "5.2.2.6",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.7-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The unqualified private response directive indicates that a shared cache MUST NOT store the response (i.e., the response is intended for a single user). (§5.2.2.7)",
+        "section": "5.2.2.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.7-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "If a qualified private response directive is present, with an argument that lists one or more field names, then only the listed header fields are limited to a single user: a shared cache MUST NOT store the listed header fields if they are present in the original response (§5.2.2.7)",
+        "section": "5.2.2.7",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.8-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "The proxy-revalidate response directive indicates that once the response has become stale, a shared cache MUST NOT reuse that response to satisfy another request until it has been successfully validated by the origin, as defined by Section 4.3. (§5.2.2.8)",
+        "section": "5.2.2.8",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.10-1",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A shared cache MUST NOT reuse a stale response with s-maxage to satisfy another request until it has been successfully validated by the origin, as defined by Section 4.3. (§5.2.2.10)",
+        "section": "5.2.2.10",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.10-2",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "A sender MUST NOT generate the quoted-string form. (§5.2.2.10)",
+        "section": "5.2.2.10",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache MUST ignore unrecognized cache directives. (§5.2.3)",
+        "section": "5.2.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.4-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A registration MUST include the following fields: (§5.2.4)",
+        "section": "5.2.4",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.3-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "A cache recipient MUST interpret invalid date formats, especially the value \"0\", as representing a time in the past (i.e., \"already expired\"). (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.3-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "If a response includes a Cache-Control header field with the max-age directive (Section 5.2.2.1), a recipient MUST ignore the Expires header field. (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.3-3",
+        "level": "MUST",
+        "gated": true,
+        "text": "Likewise, if a response includes the s-maxage directive (Section 5.2.2.10), a shared cache recipient MUST ignore the Expires header field. (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.3-4",
+        "level": "MUST NOT",
+        "gated": true,
+        "text": "An origin server without a clock (Section 5.6.7 of [HTTP]) MUST NOT generate an Expires header field unless its value represents a fixed time in the past (always expired) or its value has been associated with the resource by a system with a clock. (§5.3)",
+        "section": "5.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.1-2",
+        "level": "SHOULD",
+        "gated": false,
+        "text": "SHOULD send the Last-Modified value (using If-Modified-Since) if the request is not for a subrange, a single stored response is being validated, and that response contains a Last-Modified value. (§4.3.1)",
+        "section": "4.3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.1-3",
+        "level": "MAY",
+        "gated": false,
+        "text": "MAY send the Last-Modified value (using If-Unmodified-Since or If- Range) if the request is for a subrange, a single stored response is being validated, and that response contains only a Last- Modified value (not an entity tag). (§4.3.1)",
+        "section": "4.3.1",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-4.3.3-2",
+        "level": "MAY",
+        "gated": false,
+        "text": "The cache MAY store such a full response, subject to its constraints (see Section 3). (§4.3.3)",
+        "section": "4.3.3",
+        "status": "not-assessed"
+      },
+      {
+        "rid": "RFC9111-5.2.2.7-3",
+        "level": "MAY",
+        "gated": false,
+        "text": "MAY store the remainder of the response message without those header fields, subject the constraints defined in Section 3. (§5.2.2.7)",
+        "section": "5.2.2.7",
+        "status": "not-assessed"
+      }
+    ],
     "rfc9117": [
       {
         "rid": "RFC9117-4.1-1",
@@ -83265,6 +85923,14 @@
         }
       },
       {
+        "rid": "RFC9915-16.2-2",
+        "level": "MUST",
+        "gated": true,
+        "text": "Servers MUST discard any Solicit messages that do not include a Client Identifier option or that do include a Server Identifier option. (§16.2)",
+        "section": "16.2",
+        "status": "ze-proven"
+      },
+      {
         "rid": "RFC9915-16.3-1",
         "level": "MUST",
         "gated": true,
@@ -84136,6 +86802,14 @@
         }
       },
       {
+        "rid": "RFC9915-18.3.2-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "For any IA_PD option (see Section 21.21) in the Request message to which the server cannot assign any delegated prefixes, the server MUST return the IA_PD option in the Reply message with no prefixes in the IA_PD and with a Status Code option containing status code NoPrefixAvail in the IA_PD. (§18.3.2)",
+        "section": "18.3.2",
+        "status": "ze-proven"
+      },
+      {
         "rid": "RFC9915-18.3.5-1",
         "level": "MUST NOT",
         "gated": true,
@@ -84147,6 +86821,14 @@
           "polarity": "negative",
           "reason": "a lease with a non-zero valid lifetime is recorded in every exchange test"
         }
+      },
+      {
+        "rid": "RFC9915-18.3.9-1",
+        "level": "MUST",
+        "gated": true,
+        "text": "If the server will not assign any prefixes to an IA_PD in subsequent Request messages from the client, the server MUST include the IA_PD option (see Section 21.21) in the Advertise message with no prefixes in the IA_PD option and a Status Code option encapsulated in the IA_PD containing status code NoPrefixAvail. (§18.3.9)",
+        "section": "18.3.9",
+        "status": "ze-proven"
       },
       {
         "rid": "RFC9915-20.2-1",
@@ -84970,6 +87652,41 @@
       "source": "plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md"
     },
     {
+      "spec": "bmp-sflow-export-rfc-defects",
+      "stem": "rfc7854",
+      "rid": "RFC7854-4.7-4",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md"
+    },
+    {
+      "spec": "config-yang-rpc-mandatory-defaults",
+      "stem": "rfc7950",
+      "rid": "RFC7950-7.14.2-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md"
+    },
+    {
+      "spec": "config-yang-rpc-mandatory-defaults",
+      "stem": "rfc7950",
+      "rid": "RFC7950-7.14.3-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md"
+    },
+    {
+      "spec": "config-yang-rpc-mandatory-defaults",
+      "stem": "rfc7950",
+      "rid": "RFC7950-8.1-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md"
+    },
+    {
+      "spec": "config-yang-rpc-mandatory-defaults",
+      "stem": "rfc7950",
+      "rid": "RFC7950-7.5.3-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md"
+    },
+    {
       "spec": "network-services-1-iface-dataplane-defects",
       "stem": "rfc2131",
       "rid": "RFC2131-4.1-7",
@@ -84982,6 +87699,104 @@
       "rid": "RFC2131-4.1-15",
       "kind": "declared-requirement",
       "source": "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-6.1.1-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-6.1.1-4",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-6.1.3-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-3",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-5",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-6",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-7",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc4035",
+      "rid": "RFC4035-3-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc4035",
+      "rid": "RFC4035-3-2",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md"
+    },
+    {
+      "spec": "pki-certificate-issuance-rfc5280",
+      "stem": "rfc5280",
+      "rid": "RFC5280-4.1.2.4-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
+    },
+    {
+      "spec": "pki-certificate-issuance-rfc5280",
+      "stem": "rfc5280",
+      "rid": "RFC5280-4.2.1.6-8",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
+    },
+    {
+      "spec": "pki-certificate-issuance-rfc5280",
+      "stem": "rfc5280",
+      "rid": "RFC5280-4.2.1.6-9",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
+    },
+    {
+      "spec": "pki-certificate-issuance-rfc5280",
+      "stem": "rfc5280",
+      "rid": "RFC5280-4.2.1.6-11",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
+    },
+    {
+      "spec": "rfc4861-ze-owned-must-gaps",
+      "stem": "rfc4861",
+      "rid": "RFC4861-6.1.1-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md"
     },
     {
       "spec": "rfc4861-ze-owned-must-gaps",
@@ -85035,6 +87850,13 @@
     {
       "spec": "rfc4861-ze-owned-must-gaps",
       "stem": "rfc4861",
+      "rid": "RFC4861-6.2.6-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md"
+    },
+    {
+      "spec": "rfc4861-ze-owned-must-gaps",
+      "stem": "rfc4861",
       "rid": "RFC4861-7.2.6-1",
       "kind": "declared-requirement",
       "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md"
@@ -85047,39 +87869,11 @@
       "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md"
     },
     {
-      "spec": "bgp-otc-internet-facing-edge",
-      "stem": "rfc9234",
-      "rid": "RFC9234-5-9",
+      "spec": "srv6-evpn-label-width",
+      "stem": "rfc9252",
+      "rid": "RFC9252-6.2-1",
       "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-bgp-otc-internet-facing-edge.md"
-    },
-    {
-      "spec": "pki-certificate-issuance-rfc5280",
-      "stem": "rfc5280",
-      "rid": "RFC5280-4.1.2.4-1",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
-    },
-    {
-      "spec": "pki-certificate-issuance-rfc5280",
-      "stem": "rfc5280",
-      "rid": "RFC5280-4.2.1.6-8",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
-    },
-    {
-      "spec": "pki-certificate-issuance-rfc5280",
-      "stem": "rfc5280",
-      "rid": "RFC5280-4.2.1.6-9",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
-    },
-    {
-      "spec": "pki-certificate-issuance-rfc5280",
-      "stem": "rfc5280",
-      "rid": "RFC5280-4.2.1.6-11",
-      "kind": "declared-requirement",
-      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md"
+      "source": "plan/release/fixes/spec-srv6-evpn-label-width.md"
     },
     {
       "spec": "fib-lfa-backup-takeover",
@@ -85477,6 +88271,20 @@
       "spec": "config-yang-rfc7950-structural-conformance",
       "stem": "rfc7950",
       "rid": "RFC7950-7.3-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md"
+    },
+    {
+      "spec": "config-yang-rfc7950-structural-conformance",
+      "stem": "rfc7950",
+      "rid": "RFC7950-7.7.2-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md"
+    },
+    {
+      "spec": "config-yang-rfc7950-structural-conformance",
+      "stem": "rfc7950",
+      "rid": "RFC7950-7.8.2-1",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md"
     },
@@ -85969,6 +88777,20 @@
       "rid": "RFC2328-C.1-1",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-ospf-rfc1583-compatibility.md"
+    },
+    {
+      "spec": "ospfv3-views-every-address-family-ospfv2-instances",
+      "stem": "rfc6549",
+      "rid": "RFC6549-3.2-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md"
+    },
+    {
+      "spec": "ospfv3-views-every-address-family-ospfv2-instances",
+      "stem": "rfc6549",
+      "rid": "RFC6549-3.2-2",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md"
     },
     {
       "spec": "pppoe-ncp-timeout-leaf",
@@ -88049,6 +90871,78 @@
       "note": "Named as plan/immediate/spec-vrrp-owner-arp-rfc-defects.md; this citation does not establish sole implementation ownership."
     },
     {
+      "spec": "ospfv3-views-every-address-family-ospfv2-instances",
+      "stem": "rfc6549",
+      "rid": "RFC6549-3.2-1",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6549.md",
+      "note": "Named as plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "ospfv3-views-every-address-family-ospfv2-instances",
+      "stem": "rfc6549",
+      "rid": "RFC6549-3.2-2",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6549.md",
+      "note": "Named as plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-6.1.1-1",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-6.1.1-4",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-6.1.3-1",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-3",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-5",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-6",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
+      "spec": "network-services-one-off-defects",
+      "stem": "rfc6891",
+      "rid": "RFC6891-7-7",
+      "kind": "summary-gap-citation",
+      "source": "standards/rfc/short/rfc6891.md",
+      "note": "Named as plan/release/fixes/spec-network-services-one-off-defects.md; this citation does not establish sole implementation ownership."
+    },
+    {
       "spec": "router-advertisement-options-out-of-scope",
       "stem": "rfc7084",
       "rid": "RFC7084-4.3-12",
@@ -88177,20 +91071,20 @@
       "note": "Named as plan/release/fixes/spec-config-yang-list-key-leaf-list.md; this citation does not establish sole implementation ownership."
     },
     {
-      "spec": "config-yang-list-key-leaf-list",
+      "spec": "config-yang-rfc7950-structural-conformance",
       "stem": "rfc7950",
       "rid": "RFC7950-7.7.2-1",
       "kind": "summary-gap-citation",
       "source": "standards/rfc/short/rfc7950.md",
-      "note": "Named as plan/release/fixes/spec-config-yang-list-key-leaf-list.md; this citation does not establish sole implementation ownership."
+      "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
-      "spec": "config-yang-list-key-leaf-list",
+      "spec": "config-yang-rfc7950-structural-conformance",
       "stem": "rfc7950",
       "rid": "RFC7950-7.8.2-1",
       "kind": "summary-gap-citation",
       "source": "standards/rfc/short/rfc7950.md",
-      "note": "Named as plan/release/fixes/spec-config-yang-list-key-leaf-list.md; this citation does not establish sole implementation ownership."
+      "note": "Named as plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md; this citation does not establish sole implementation ownership."
     },
     {
       "spec": "config-yang-when-unique-choice",
@@ -88821,9 +91715,24 @@
       "spec": "bmp-sflow-export-rfc-defects"
     },
     {
+      "source": "plan/release/fixes/spec-config-yang-rpc-mandatory-defaults.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "config-yang-rpc-mandatory-defaults"
+    },
+    {
       "source": "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md",
       "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
       "spec": "network-services-1-iface-dataplane-defects"
+    },
+    {
+      "source": "plan/release/fixes/spec-network-services-one-off-defects.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "network-services-one-off-defects"
+    },
+    {
+      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "pki-certificate-issuance-rfc5280"
     },
     {
       "source": "plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md",
@@ -88831,14 +91740,9 @@
       "spec": "rfc4861-ze-owned-must-gaps"
     },
     {
-      "source": "plan/release/fixes/spec-bgp-otc-internet-facing-edge.md",
+      "source": "plan/release/fixes/spec-srv6-evpn-label-width.md",
       "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "bgp-otc-internet-facing-edge"
-    },
-    {
-      "source": "plan/release/fixes/spec-pki-certificate-issuance-rfc5280.md",
-      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
-      "spec": "pki-certificate-issuance-rfc5280"
+      "spec": "srv6-evpn-label-width"
     },
     {
       "source": "plan/release/fixes/spec-fib-lfa-backup-takeover.md",
@@ -89038,6 +91942,11 @@
       "source": "plan/post-release/features/spec-ospf-rfc1583-compatibility.md",
       "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
       "spec": "ospf-rfc1583-compatibility"
+    },
+    {
+      "source": "plan/post-release/features/spec-ospfv3-views-every-address-family-ospfv2-instances.md",
+      "message": "RFC gaps unjudged, the revision's standards/rfc/ corpus did not load: standards/iso/short/iso10589.md: Meta field `IP support` names enrolment, support, obsolescence, an aggregate or a use case in a spelling nothing reads, so the row would be skipped in silence. The labels this reader knows are ['Aggregate', 'Aggregate tier', 'Declined features', 'Enrolment', 'Enrolment reason', 'Implementation', 'Implementation reason', 'Optional use cases', 'Support', 'Support area', 'Support name', 'Use cases', 'Ze roles'], plus `Obsoletes` and `Obsoleted by` with an optional qualifier",
+      "spec": "ospfv3-views-every-address-family-ospfv2-instances"
     },
     {
       "source": "plan/post-release/features/spec-pppoe-ncp-timeout-leaf.md",
@@ -89652,6 +92561,7 @@
       "required": [
         "rfc1035",
         "rfc2181",
+        "rfc6891",
         "rfc2308",
         "rfc2782",
         "rfc4033",
@@ -89786,7 +92696,10 @@
         "rfc7235",
         "rfc7617"
       ],
-      "optional": []
+      "optional": [
+        "rfc9110",
+        "rfc9111"
+      ]
     },
     {
       "id": "mpls",
@@ -89954,5 +92867,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "ab1b1789a4c5407911863004f13d2ef0cf594a87"
+  "roadmap-revision": "1a339c001c97c3d7307d05c52cb6a6485f515e39"
 }

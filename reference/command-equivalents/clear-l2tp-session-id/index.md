@@ -5,7 +5,7 @@ Disconnect one subscriber session\.
 ## Ze command
 
 - Registry path: `clear l2tp session id`
-- Usage: `clear l2tp session id`
+- Usage: `clear l2tp session id <session-id> [actor <actor>] [cause <cause>] [expected-id <expected-id>] [listener <listener>] [reason <reason>] [tunnel-id <tunnel-id>]`
 - Mode: Daemon
 - Wire method: `ze-l2tp:session-teardown`
 - Backends: any backend
@@ -14,8 +14,8 @@ Disconnect one subscriber session\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -25,7 +25,15 @@ Captures one original session\, sends its CDN and confirms its local physical cl
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `session-id` | string | yes | any value of this type | Local session ID \(1\.\.65535\)\. | The ID Ze assigned to the session\. Zero is refused because RFC 2661 reserves it\. |
+| `actor` | string | no | any value of this type | Audit actor label for this disconnect request\. | The actor label recorded with the disconnect request\. Authorization continues to use the authenticated caller\. |
+| `cause` | uint | no | any value of this type | RADIUS Disconnect\-Cause audit value\. | The RADIUS Disconnect\-Cause audit value\. |
+| `expected-id` | string | no | any value of this type | Require the displayed immutable session reference\. | Require the displayed immutable original reference\. An ended original refuses instead of selecting a replacement with the same numeric IDs\. |
+| `listener` | string | no | any value of this type | Configured listener name or bound IP\:port\. | Configured listener name or bound IP\:port from the listener inventory\. Equal session and tunnel IDs on different listeners require this qualifier\. |
+| `reason` | string | no | any value of this type | Audit reason for clearing this session\. | The free\-text disconnect reason\. The handler reads it up to the next audit keyword\, so quote text that contains one\. |
+| `tunnel-id` | string | no | any value of this type | Original local tunnel ID\. | Restrict selection to the local tunnel carrying the original session\. A session ID shared by several tunnels requires this qualifier\. |
 
 ## Mapping intents
 

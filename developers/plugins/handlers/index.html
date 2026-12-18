@@ -69,6 +69,7 @@ They are registered on the <code>sdk.Plugin</code> before calling <code>Run()</c
 <li><a href="#route-filters">Route filters</a></li>
 <li><a href="#onbye">OnBye</a></li>
 <li><a href="#onstarted">OnStarted</a></li>
+<li><a href="#onroutingactivate">OnRoutingActivate</a></li>
 <li><a href="#nlri-handlers">NLRI Handlers</a></li>
 </ol></li>
 <li><a href="#pre-run-configuration">Pre-Run Configuration</a>
@@ -108,13 +109,13 @@ p.DeclareAppliesNothing("why a reload has nothing for this plugin to apply")
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
 p.OnBye(func(reason string) error { ... })
 
-// Post-startup callback (safe to make engine calls here)
+// Post-startup callbacks (safe to make engine calls here)
 p.OnStarted(func(ctx context.Context) error { ... })
+p.OnRoutingActivate(func(ctx context.Context) error { ... })
 
 // NLRI handlers
 p.OnEncodeNLRI(func(family string, args []string) (string, error) { ... })
 p.OnDecodeNLRI(func(family string, hex string) (any, error) { ... })
-p.OnDecodeCapability(func(code uint8, hex string) (any, error) { ... })
 
 p.Run(ctx, &amp;sdk.Registration{...})
 </code></pre>
@@ -166,6 +167,11 @@ owned until that return.</p>
 <td><code>Data</code></td>
 <td><code>string</code></td>
 <td>JSON-encoded config data</td>
+</tr>
+<tr>
+<td><code>Resolved</code></td>
+<td><code>string</code></td>
+<td>Read-only JSON array for a root with <a href="../protocol/#stage-2-config-engine-to-plugin">projected references</a></td>
 </tr>
 </tbody>
 </table>
@@ -404,8 +410,16 @@ panics on a nil one.</p>
 <td><code>string</code></td>
 <td>JSON-encoded changed config</td>
 </tr>
+<tr>
+<td><code>Resolved</code></td>
+<td><code>string</code></td>
+<td>Full replacement of the projected values. <code>[]</code> clears them</td>
+</tr>
 </tbody>
 </table>
+<p>A change to a referenced definition can produce a diff with only <code>Root</code> and
+<code>Resolved</code>. When the root has projected references, refuse missing or malformed
+answers even if the config data alone would be valid.</p>
 <h3 id="declareappliesnothing">DeclareAppliesNothing</h3>
 <p>A plugin that declares <code>WantsConfig</code> but holds nothing a reload can apply says
 so in place of an apply handler. Use it when the plugin reads no leaf of its
@@ -731,6 +745,27 @@ a refusal during configure. Engine calls from <code>OnShareRegistry</code> still
 the callback's response, so they belong in <code>OnStarted</code>.</p>
 <p>For example, the VPP plugin calls its runtime’s <code>Start</code> method from
 <code>OnStarted</code> after the ready acknowledgement.</p>
+<h3 id="onroutingactivate">OnRoutingActivate</h3>
+<p>Called for routing protocol plugins that defer opening sockets, forming
+adjacencies, or installing startup routes until interfaces and hub management
+(AAA and SSH) are running. Registering <code>OnRoutingActivate</code> makes the Go SDK
+set <code>defer-routing-activate: true</code> in Stage 1 automatically. Pair it with
+<code>RoutingDistanceKey</code> in <code>sdk.Registration</code> (matching <code>[a-z][a-z0-9-]*</code>, length
+1 to 64).</p>
+<pre><code class="language-go">p.OnRoutingActivate(func(ctx context.Context) error {
+    return engine.OpenSocketsAndStart(ctx)
+})
+
+err := p.Run(ctx, &amp;sdk.Registration{
+    RoutingDistanceKey: "my-igp",
+})
+</code></pre>
+<p>During boot and reload auto-load, the engine calls <code>OnRoutingActivate</code> in
+ascending configured <code>rib distance</code> order with a one-second start-to-start
+stagger across distinct protocols. On a crash restart after initial boot
+activation has started, the engine calls <code>OnRoutingActivate</code> immediately with
+zero stagger. Returning a non-nil error refuses activation unconditionally and
+aborts startup or rolls back the live reload.</p>
 <h3 id="nlri-handlers">NLRI Handlers</h3>
 <p>Plugins that handle address families register encode/decode handlers.</p>
 <p>The decode handler takes a third argument, <code>addPath</code>. It states whether each
@@ -750,15 +785,10 @@ p.OnDecodeNLRI(func(family string, hex string, addPath bool) (any, error) {
     result, err := decodeFlowSpec(family, hex, addPath)
     return result, err
 })
-
-// Decode capability from hex to data structure (SDK marshals once)
-p.OnDecodeCapability(func(code uint8, hex string) (any, error) {
-    if code == 73 { // FQDN
-        return decodeFQDN(hex)
-    }
-    return nil, fmt.Errorf("unknown capability code: %d", code)
-})
 </code></pre>
+<p>The SDK has no capability decode handler. A plugin decodes a capability only
+for <code>ze bgp decode --plugin</code>, through its <code>--decode</code> line mode
+(<code>docs/plugin-development/protocol.md</code>, "Runtime Callbacks (Engine to Plugin)").</p>
 <h2 id="pre-run-configuration">Pre-Run Configuration</h2>
 <p>These methods configure the plugin before calling <code>Run()</code>:</p>
 <h3 id="declaring-event-subscriptions">Declaring event subscriptions</h3>
@@ -839,10 +869,10 @@ metadata, bounds and acknowledgment contract.</p>
 <pre><code class="language-go">status, data, err := p.DispatchCommand(ctx, "rib adjacent inbound show")
 </code></pre>
 <p>Send the line an operator types, pipe chain included:
-<code>show bgp rib | received | first 3 | count</code>. The engine hands the command the
+<code>show rib bgp | received | first 3 | count</code>. The engine hands the command the
 operations it declares and runs the rest of the chain over the answer, the
 same as on every other surface. A selection word typed as an argument
-(<code>show bgp rib received</code>) is refused, with the pipe form as the fix. A pipe
+(<code>show rib bgp received</code>) is refused, with the pipe form as the fix. A pipe
 inside double quotes is an ordinary argument value.</p>
 <p>A command that completed and stated a warning answers status <code>warning</code>. The
 warning text, one line per entry, comes with <code>DispatchCommandResult</code>:</p>
@@ -968,7 +998,7 @@ return fmt.Errorf("validation failed")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

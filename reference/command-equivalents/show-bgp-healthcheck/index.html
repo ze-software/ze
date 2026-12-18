@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show bgp healthcheck - Command Equivalents - Ze</title>
-        <meta name="description" content="Show healthcheck probe status" />
+        <meta name="description" content="Show healthcheck probe status." />
         <meta property="og:title" content="show bgp healthcheck - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show healthcheck probe status" />
+        <meta property="og:description" content="Show healthcheck probe status." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show bgp healthcheck - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show healthcheck probe status" />
+        <meta name="twitter:description" content="Show healthcheck probe status." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show bgp healthcheck</h1>
-    <p>Show healthcheck probe status</p>
+    <p>Show healthcheck probe status.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -56,17 +56,27 @@
 <div><dt>Registry path</dt><dd><code>show bgp healthcheck</code></dd></div>
 <div><dt>Usage</dt><dd><code>show bgp healthcheck</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-bgp:show-healthcheck</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Answer shape</dt><dd>map</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Narrow healthcheck probes by probe name<br><code>status</code>: Show healthcheck probe health rollups by state<br><code>summary</code>: Show compact healthcheck probe counts</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>name, group, state, command, interval, rise, fall, up-metric, down-metric, disabled-metric</dd></div>
 </dl>
+<h3>Description</h3><p>Shows each configured probe with its watchdog group, its FSM state, its<br>command and its timing and metric parameters, wrapped in a probes array. One word typed after the command is the<br>probe it narrows to, run as | limit name &lt;name&gt;, or one of its views, | status or<br>| summary; any other word is refused.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Examples</h3>
+<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>
+<tr><td><code>show bgp healthcheck</code></td><td>Show all healthcheck probes and their FSM state</td></tr>
+<tr><td><code>show bgp healthcheck | limit name web</code></td><td>Show one healthcheck probe by name</td></tr>
+<tr><td><code>show bgp healthcheck | status</code></td><td>Show healthcheck probe health rollups</td></tr>
+<tr><td><code>show bgp healthcheck | summary</code></td><td>Show compact healthcheck probe counts</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -131,7 +141,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

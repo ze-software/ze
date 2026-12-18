@@ -40,7 +40,7 @@ Query the API:
 curl http://localhost:8081/api/v1/commands
 curl -X POST http://localhost:8081/api/v1/execute \
     -H "Content-Type: application/json" \
-    -d '{"command":"show bgp"}'
+    -d '{"command":"show bgp peer"}'
 ```
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 
@@ -117,6 +117,19 @@ single-token or NONE mode, add a config user or run `ze init`. To keep shared
 credentials, set `ze.api-server.token`.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig API auth mode output -->
 
+### Source access lists
+
+Both `environment api-server rest` and `environment api-server grpc` accept
+`allow-from` and `deny-from` from `policy:source-access` to filter clients at
+`Accept` before HTTP or HTTP/2 framing (`ze_rest_source_refused_total`,
+`ze_grpc_source_refused_total`). Source access lists do not replace token or
+per-user authentication, and a plain commit over REST or gRPC that would
+exclude the committing client's address is refused. See
+[Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/api/rest/yang/ze-rest-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/api/grpc/yang/ze-grpc-conf.yang -- uses policy:source-access -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
 ## REST Endpoints
 
 ### Command execution
@@ -129,10 +142,11 @@ credentials, set `ze.api-server.token`.
 | `GET` | `/api/v1/execute/stream?command=...` | Stream a registered streaming command, for example `monitor event`, as Server-Sent Events. It uses the same handler registry, authorization, and accounting path as SSH monitor commands. |
 | `GET` | `/api/v1/complete?partial=...` | Tab completion (future) |
 
-A plugin command registered with `Hidden` true is absent from
+A command whose node, or an ancestor, carries `ze:hidden` is absent from
 `/api/v1/commands`, as it is from completion, from help, and from the MCP tool
-list. `buildCommandMeta` is the one source those surfaces read, so the flag has
-one meaning everywhere.
+list, a plugin's command as any other. `buildCommandMeta` reads that flag
+through the command registry, which reads it from the node, and it is the one
+source those surfaces read, so the flag has one meaning everywhere.
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta: the Hidden skip -->
 
 Each command in the list, and the object that `/api/v1/commands/{path}`
@@ -145,7 +159,7 @@ and a `false` `flag`, are omitted. `read-only` and `required` are always sent.
 
 ```json
 {
-  "name": "show bgp rib",
+  "name": "show rib",
   "short-help": "Show routes",
   "read-only": true,
   "params": [{"name": "family", "type": "string", "required": false}]
@@ -157,18 +171,18 @@ and a `false` `flag`, are omitted. `read-only` and `required` are always sent.
 POST `/api/v1/execute` body:
 ```json
 {
-  "command": "show bgp rib",
+  "command": "show rib",
   "params": {"family": "ipv4/unicast"}
 }
 ```
 
 The optional `pipe` list applies pipe operations to the answer, in order, as
 if typed after the command. This body answers what
-`show bgp rib | received | count` answers:
+`show rib bgp | received | count` answers:
 ```json
 {
-  "command": "show bgp rib",
-  "pipe": [{"name": "received"}, {"name": "count"}]
+  "command": "show rib",
+  "pipe": [{"name": "limit", "args": ["protocol", "bgp"]}, {"name": "received"}, {"name": "count"}]
 }
 ```
 Each element holds a `name` and an optional `args` array, one word per
@@ -189,22 +203,42 @@ Response:
 
 ### Convenience routes
 
-Most convenience routes map to the generic Execute endpoint internally. The
-refresh row gives the required generic Execute command instead.
+Each convenience route maps to the generic Execute endpoint internally. A
+peer name that holds a pipe or a quote is sent quoted, so it stays one
+selector value.
 
 | Method | Path | Maps to |
 |--------|------|---------|
-| `GET` | `/api/v1/peers` | `show bgp` |
-| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name} \| extensive` |
+| `GET` | `/api/v1/peers` | `show bgp peer` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name}` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
-| `POST` | `/api/v1/peers/{name}/refresh` | Use `/api/v1/execute` with `request peer {name} refresh {family}` |
-| `GET` | `/api/v1/rib/{family}` | `show bgp rib \| family {family}` |
-| `GET` | `/api/v1/rib/{family}/best` | `show bgp rib best \| family {family}` |
+| `POST` | `/api/v1/peers/{name}/refresh/{family}` | `request peer {name} refresh family {family}` |
+| `GET` | `/api/v1/rib/{family}` | `show rib \| limit protocol bgp \| limit family {family} \| sent-received` |
+| `GET` | `/api/v1/rib/{family}/best` | `show rib \| limit protocol bgp \| limit family {family} \| best` |
 | `GET` | `/api/v1/system/version` | `show version` |
 | `GET` | `/api/v1/system/status` | `show status` |
 | `POST` | `/api/v1/system/reload` | `request reload` |
 <!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerRefresh -->
 <!-- source: internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang -- module ze-refresh-cmd; internal/component/bgp/plugins/route_refresh/handler/refresh.go -- handleRefreshMarker -->
+
+A ROUTE-REFRESH asks the peer to re-send exactly one address family, so the
+refresh route ends with it: `POST /api/v1/peers/edge1/refresh/ipv4/unicast`.
+The slash of the family may also be sent escaped (`ipv4%2Funicast`). A family
+this router does not know is refused with `400` before anything is sent, and
+the refusal lists the families it knows. Its fix offers `ipv4/unicast`, or the
+first family in name order in a build without it. A peer segment that is
+empty (`/api/v1/peers/%2Frefresh/ipv4/unicast`) or holds whitespace is
+refused with `400` before anything is sent: the refusal names
+`GET /api/v1/peers`, which lists the configured peer names, and its fix is
+`POST /api/v1/peers/{name}/refresh/<family>` with the family asked, or with
+the family the unknown-family refusal offers when the family asked is not one
+this router knows.
+`POST /api/v1/peers/{name}/refresh`
+with no family is not a route and answers `404`, whose fix is the refresh
+route for the same peer with a family ([A path that is not a
+route](#a-path-that-is-not-a-route)).
+<!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerRefresh, refreshFamilyError, refreshPeerError -->
+<!-- source: internal/core/family/registry.go -- SuggestedFamilyName -->
 
 ### Config editing
 
@@ -252,6 +286,27 @@ follows [Value refusals](https://github.com/ze-software/ze/blob/main/docs/archit
 <!-- source: internal/component/cli/editor_commands.go -- SetValue -->
 <!-- source: internal/component/api/config_session.go -- Set, SetSegments -->
 
+### A path that is not a route
+
+A path under `/api/v1/commands/`, under `POST /api/v1/peers/`, or under
+`GET` or `POST /api/v1/config/sessions/` that no route serves answers `404`
+with an operator error: the first line names the method and the path asked,
+the second names the route served under that prefix, and the last line is the
+served route closest to what was asked.
+
+| Asked | Fix line |
+|-------|----------|
+| `POST /api/v1/peers/edge1/refresh` | `fix: POST /api/v1/peers/edge1/refresh/ipv4/unicast` |
+| `GET /api/v1/commands/show/nothing` | `fix: GET /api/v1/commands?prefix=show` |
+| `GET /api/v1/commands/nonexistent/cmd` | `fix: GET /api/v1/commands` |
+| `GET /api/v1/config/sessions/abc/dif` | `fix: GET /api/v1/config/sessions/abc/diff` |
+| `POST /api/v1/config/sessions/abc/comit` | `fix: POST /api/v1/config/sessions/abc/commit` |
+
+A fix keeps the peer name and the session id that were asked, and writes the
+published placeholder (`{name}`, `{id}`) when the path named none. A path
+outside these prefixes gets the HTTP server's own `404 page not found`.
+<!-- source: internal/component/api/rest/server.go -- commandNotFound, peerRouteNotFound, configSessionRouteNotFound -->
+
 ### Documentation
 
 | Path | Description |
@@ -272,7 +327,7 @@ Bearer authentication policy as the API when auth is configured.
 Every path the document publishes is a route the server answers. A command
 has no path of its own: every command runs through `POST /api/v1/execute`, so
 the document publishes each command as a schema under `components.schemas`,
-keyed by its camel-case name (`show bgp rib` is `showBgpRib`). That schema is
+keyed by its camel-case name (`show rib` is `showRib`). That schema is
 the request body that runs the command: `command` fixed to the command's
 name, its parameters under `params`, and the optional `pipe` list.
 
@@ -321,6 +376,23 @@ Generic command execution and discovery.
 
 `CommandResponse.data` is JSON-encoded bytes for identical content with REST.
 
+`DescribeCommand` answers a path that no command has with `NOT_FOUND`. Its
+message is an operator error, as REST's `404` for the same path: the path
+asked, why, and the `ListCommands` call that lists the commands, filtered on
+the first word asked when a command starts with it.
+
+```
+no command is registered at "bgp nothing"
+ze.api.v1.ZeService/DescribeCommand describes one command this router registers, its path being the command's words separated by spaces; the commands that start with "bgp" are listed by the fix
+fix: ze.api.v1.ZeService/ListCommands {"prefix":"bgp"}
+```
+
+The fix is the method and the JSON request as `grpcurl` takes them:
+`grpcurl -d '{"prefix":"bgp"}' localhost:50051 ze.api.v1.ZeService/ListCommands`.
+When no command starts with the first word, or the path holds no word, the
+fix is the unfiltered `ze.api.v1.ZeService/ListCommands {}`.
+<!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.commandNotFound; internal/component/api/engine.go -- APIEngine.CommandNotFound -->
+
 ### ZeConfigService
 
 Typed config session management (same semantics as REST config sessions).
@@ -341,7 +413,7 @@ the `authorization` metadata key:
 
 ```python
 metadata = [('authorization', 'Bearer alice:password123')]
-stub.Execute(CommandRequest(command='show bgp'), metadata=metadata)
+stub.Execute(CommandRequest(command='show bgp peer'), metadata=metadata)
 ```
 
 `CommandRequest` carries the same optional pipe list as REST execute, as
@@ -349,8 +421,8 @@ stub.Execute(CommandRequest(command='show bgp'), metadata=metadata)
 `Execute` and `Stream` both apply it:
 
 ```python
-stub.Execute(CommandRequest(command='show bgp rib',
-    pipe=[PipeOperation(name='received'), PipeOperation(name='count')]), metadata=metadata)
+stub.Execute(CommandRequest(command='show rib',
+    pipe=[PipeOperation(name='limit', args=['protocol', 'bgp']), PipeOperation(name='received'), PipeOperation(name='count')]), metadata=metadata)
 ```
 <!-- source: api/proto/ze.proto -- CommandRequest, PipeOperation -->
 
@@ -362,7 +434,7 @@ plaintext loopback listener:
 ```
 grpcurl -plaintext localhost:50051 list
 grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
-grpcurl -plaintext -d '{"command":"show bgp"}' \
+grpcurl -plaintext -d '{"command":"show bgp peer"}' \
     -H "authorization: Bearer alice:password123" \
     localhost:50051 ze.api.v1.ZeService/Execute
 ```

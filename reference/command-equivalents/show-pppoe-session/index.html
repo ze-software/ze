@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show pppoe session - Command Equivalents - Ze</title>
-        <meta name="description" content="Show full detail for one PPPoE session (narrow with | limit id &lt;id&gt;)." />
+        <meta name="description" content="List PPPoE sessions, or show one (narrow with | limit id &lt;id&gt;)." />
         <meta property="og:title" content="show pppoe session - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show full detail for one PPPoE session (narrow with | limit id &lt;id&gt;)." />
+        <meta property="og:description" content="List PPPoE sessions, or show one (narrow with | limit id &lt;id&gt;)." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show pppoe session - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show full detail for one PPPoE session (narrow with | limit id &lt;id&gt;)." />
+        <meta name="twitter:description" content="List PPPoE sessions, or show one (narrow with | limit id &lt;id&gt;)." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show pppoe session</h1>
-    <p>Show full detail for one PPPoE session (narrow with | limit id &lt;id&gt;).</p>
+    <p>List PPPoE sessions, or show one (narrow with | limit id &lt;id&gt;).</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -60,17 +60,22 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>limit id &lt;value&gt;</code>: Narrow PPPoE session detail by local session ID</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit id &lt;value&gt;</code>: Narrow the PPPoE session list to one session by local session ID</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>sid, state, mac, interface, service-name, ppp-interface, unit, interface-index, created-at</dd></div>
 </dl>
-<h3>Description</h3><p>Narrow by local session ID with &#39;| limit id &lt;id&gt;&#39;. Returns<br>discovery tags, LCP/NCP state, assigned addresses, and traffic counters. Zero is<br>refused because RFC 2516 reserves it, and an unknown id is refused with &#39;no<br>session with sid&#39;. List all sessions with show pppoe sessions.</p>
+<h3>Description</h3><p>Without a pipe, lists every live PPPoE session, one row each:<br>session ID, state, client MAC, access interface, service name, PPP interface and<br>unit, and creation time. Narrow to one session with &#39;| limit id &lt;id&gt;&#39;. Zero is<br>refused because RFC 2516 reserves it, and an unknown id is refused with &#39;no<br>session with sid&#39;.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
-<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
+<article class="cmd-detail-card"><h2>Mapping intents</h2>
+<section class="cmd-intent"><h3>PPPoE subscriber sessions</h3>
+<p><strong>Category:</strong> VPN and access</p>
+</section>
+</article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
@@ -133,7 +138,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

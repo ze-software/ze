@@ -73,7 +73,7 @@ Wire output:
 - Per-element timeouts in firewall sets never reached the kernel.
 - The policy-routing plugin built a chain type nftables accepts only on OUTPUT, so the kernel refused it and took the plugin down at startup.
 - A DDoS mitigation for an unresolvable victim installed an unconditional drop of all forwarded traffic while logging that a drop rule was installed. It now refuses and logs at error, leaving any prior narrow rule intact.
-- One unresolvable static route no longer fails the whole `static` section: what resolves is applied, the rest is reported through `show static skipped` and a doctor check, and retried next apply.
+- One unresolvable static route no longer fails the whole `static` section: what resolves is applied, the rest is reported through `show rib static | skipped` and a doctor check, and retried next apply.
 
 ## 🛠️ Configuration and operations
 

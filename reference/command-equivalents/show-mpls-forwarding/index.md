@@ -5,29 +5,27 @@ Show MPLS forwarding entries installed in the data plane\.
 ## Ze command
 
 - Registry path: `show mpls forwarding`
-- Usage: `show mpls forwarding [limit <limit>]`
+- Usage: `show mpls forwarding`
 - Mode: Read\-only
 - Wire method: `ze-mpls:show-forwarding`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: fec\, next\-hop
+- Column order: in\-label\, fec\, operation\, out\-labels\, next\-hop\, device
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `first <value>`: Cap the number of MPLS forwarding entries read
 - Pipe aliases: none
 
-Each entry shows the incoming label\, swap\/push\/pop operation\, and outgoing next\-hop\. Ze reads the data plane that \'interface backend\' selects\: the kernel MPLS table\, or VPP MPLS table 0\. Pass \'limit N\' to cap large tables\.
+Each entry shows the incoming label\, swap\/push\/pop operation\, and outgoing next\-hop\. Ze reads the data plane that \'interface backend\' selects\: the kernel MPLS table\, or VPP MPLS table 0\. Use \'\| first \<n\>\' to cap large tables\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `limit` | uint | no | any value of this type | Maximum number of entries\. | The value is a positive integer\. Ze returns at most that many entries and sets truncated to true when the data plane holds more\. Absent\, the value is 100000\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

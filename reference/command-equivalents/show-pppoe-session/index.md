@@ -1,6 +1,6 @@
 # `show pppoe session`
 
-Show full detail for one PPPoE session \(narrow with \| limit id \<id\>\)\.
+List PPPoE sessions\, or show one \(narrow with \| limit id \<id\>\)\.
 
 ## Ze command
 
@@ -11,17 +11,17 @@ Show full detail for one PPPoE session \(narrow with \| limit id \<id\>\)\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: sid\, state\, mac\, interface\, service\-name\, ppp\-interface\, unit\, interface\-index\, created\-at
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `limit id <value>`: Narrow PPPoE session detail by local session ID
+- Command pipes: `limit id <value>`: Narrow the PPPoE session list to one session by local session ID
 - Pipe aliases: none
 
-Narrow by local session ID with \'\| limit id \<id\>\'\. Returns discovery tags\, LCP\/NCP state\, assigned addresses\, and traffic counters\. Zero is refused because RFC 2516 reserves it\, and an unknown id is refused with \'no session with sid\'\. List all sessions with show pppoe sessions\.
+Without a pipe\, lists every live PPPoE session\, one row each\: session ID\, state\, client MAC\, access interface\, service name\, PPP interface and unit\, and creation time\. Narrow to one session with \'\| limit id \<id\>\'\. Zero is refused because RFC 2516 reserves it\, and an unknown id is refused with \'no session with sid\'\.
 
 ## Arguments
 
@@ -29,7 +29,9 @@ No command-specific arguments listed.
 
 ## Mapping intents
 
-No vendor equivalent has been curated yet for this Ze command.
+### PPPoE subscriber sessions
+
+Category: VPN and access
 
 ## Vendor equivalents
 

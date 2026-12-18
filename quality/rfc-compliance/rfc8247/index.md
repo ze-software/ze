@@ -161,20 +161,20 @@ Source: [data/rfc/rfc8247.json](../../../data/rfc/rfc8247.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC8247-2.1-1` | Algorithms that are not AEAD MUST be used in conjunction with one of the integrity algorithms in Section 2.3. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L71). **negative:** `unit/verify` [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L64) |
-| `RFC8247-2.1-2` | ENCR_AES_CBC is raised from SHOULD+ for 128-bit keys and MAY for 256-bit keys in [RFC4307] to MUST. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L95). **negative:** `unit/verify` [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L127) |
-| `RFC8247-2.1-3` | It provides no meaningful security whatsoever and, therefore, MUST NOT be implemented. (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L175). **negative:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L159) |
-| `RFC8247-2.1-4` | This was fixed and this document now lists ENCR_NULL as MUST NOT. (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L177). **negative:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L167) |
-| `RFC8247-2.2-1` | PRF_HMAC_SHA2_256 MUST be implemented in order to replace SHA1 and PRF_HMAC_SHA1. (§2.2) | MUST | 2.2 | **positive:** `unit/verify` [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L189). **negative:** `unit/verify` [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L217) |
+| `RFC8247-2.1-1` | Algorithms that are not AEAD MUST be used in conjunction with one of the integrity algorithms in Section 2.3. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L72). **negative:** `unit/verify` [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L65) |
+| `RFC8247-2.1-2` | ENCR_AES_CBC is raised from SHOULD+ for 128-bit keys and MAY for 256-bit keys in [RFC4307] to MUST. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L82). **negative:** `unit/verify` [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L146) |
+| `RFC8247-2.1-3` | It provides no meaningful security whatsoever and, therefore, MUST NOT be implemented. (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L127). **negative:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L111) |
+| `RFC8247-2.1-4` | This was fixed and this document now lists ENCR_NULL as MUST NOT. (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L129). **negative:** `unit/verify` [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L119) |
+| `RFC8247-2.2-1` | PRF_HMAC_SHA2_256 MUST be implemented in order to replace SHA1 and PRF_HMAC_SHA1. (§2.2) | MUST | 2.2 | **positive:** `unit/verify` [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L141). **negative:** `unit/verify` [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L169) |
 | `RFC8247-2.2-2` | PRF_HMAC_SHA1 has been downgraded from MUST in RFC 4307 to MUST-, as cryptographic attacks against SHA1 are increasing, resulting in an industry-wide trend to deprecate its usage. (§2.2) | MUST | 2.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** MUST- means the same as MUST (Section 1.1), and ze's IKE PRF registry holds HMAC-SHA2-256, 384 and 512 only; internal/component/ike/crypto/transform.go prfRegistry |
-| `RFC8247-2.2-3` | PRF_HMAC_MD5 has been downgraded from MAY in RFC 4307 to MUST NOT. (§2.2) | MUST NOT | 2.2 | **positive:** `unit/verify` [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L253). **negative:** `unit/verify` [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L234) |
-| `RFC8247-2.3-1` | AUTH_HMAC_SHA2_256_128 MUST be implemented in order to replace AUTH_HMAC_SHA1_96. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L266). **negative:** `unit/verify` [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L294) |
+| `RFC8247-2.2-3` | PRF_HMAC_MD5 has been downgraded from MAY in RFC 4307 to MUST NOT. (§2.2) | MUST NOT | 2.2 | **positive:** `unit/verify` [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L205). **negative:** `unit/verify` [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L186) |
+| `RFC8247-2.3-1` | AUTH_HMAC_SHA2_256_128 MUST be implemented in order to replace AUTH_HMAC_SHA1_96. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L218). **negative:** `unit/verify` [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L246) |
 | `RFC8247-2.3-2` | AUTH_HMAC_SHA1_96 has been downgraded from MUST in RFC 4307 to MUST- as cryptographic attacks against SHA1 are increasing, resulting in an industry-wide trend to deprecate its usage. (§2.3) | MUST | 2.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** MUST- means the same as MUST (Section 1.1), and AUTH_HMAC_SHA1_96 sits in the ESP-only registry, so an IKE SA can neither offer nor accept it; internal/component/ike/crypto/transform.go espOnlyIntegrityRegistry |
-| `RFC8247-2.3-3` | These have been downgraded to MUST NOT. (§2.3) | MUST NOT | 2.3 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L344). **negative:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L335) |
-| `RFC8247-2.3-4` | AUTH_HMAC_MD5_96 is also demoted to MUST NOT. (§2.3) | MUST NOT | 2.3 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L346). **negative:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L340) |
-| `RFC8247-2.4-1` | Group 14 or the 2048-bit MODP Group is raised from SHOULD+ in RFC 4307 to MUST as a replacement for the 1024-bit MODP Group. (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L358). **negative:** `unit/verify` [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L400) |
-| `RFC8247-2.4-2` | It has, therefore, been downgraded to MUST NOT. (§2.4) | MUST NOT | 2.4 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L438). **negative:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L430) |
-| `RFC8247-2.4-3` | This has resulted in group 22 to be demoted to MUST NOT. (§2.4) | MUST NOT | 2.4 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L440). **negative:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L434) |
+| `RFC8247-2.3-3` | These have been downgraded to MUST NOT. (§2.3) | MUST NOT | 2.3 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L296). **negative:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L287) |
+| `RFC8247-2.3-4` | AUTH_HMAC_MD5_96 is also demoted to MUST NOT. (§2.3) | MUST NOT | 2.3 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L298). **negative:** `unit/verify` [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L292) |
+| `RFC8247-2.4-1` | Group 14 or the 2048-bit MODP Group is raised from SHOULD+ in RFC 4307 to MUST as a replacement for the 1024-bit MODP Group. (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L310). **negative:** `unit/verify` [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L352) |
+| `RFC8247-2.4-2` | It has, therefore, been downgraded to MUST NOT. (§2.4) | MUST NOT | 2.4 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L390). **negative:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L382) |
+| `RFC8247-2.4-3` | This has resulted in group 22 to be demoted to MUST NOT. (§2.4) | MUST NOT | 2.4 | **positive:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L392). **negative:** `unit/verify` [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L386) |
 | `RFC8247-3.1-1` | RSA Digital Signature is widely deployed and, therefore, kept for interoperability. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC8247LegacyRSAVerifiesSHA1`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L246). **positive:** `unit/verify` [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L71). **negative:** `unit/verify` [`TestRFC8247LegacyRSAVerifiesSHA1`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L247). **negative:** `unit/verify` [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L72) |
 | `RFC8247-3.1-2` | Shared Key Message Integrity Code is widely deployed and mandatory to implement in the IKEv2 in RFC 7296. The status remains MUST. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC8247SharedKeyAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L39). **negative:** `unit/verify` [`TestRFC8247SharedKeyAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L56) |
 | `RFC8247-3.1.1-1` | IKEv2 [RFC7296] mandates support for the RSA keys of the bit size 1024 or 2048 (§3.1.1) | MUST | 3.1.1 | **positive:** `unit/verify` [`TestRFC8247RSAKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L78). **negative:** `unit/verify` [`TestRFC8247RSAKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L88) |
@@ -208,8 +208,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L65) | unit/verify | revert, verified |
+| positive | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L72) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.1-2`](#rfc8247-2.1-2)
 
@@ -219,8 +219,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L127) | unit/verify | revert, verified |
-| positive | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L95) | unit/verify | revert, verified |
+| negative | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L82) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.1-3`](#rfc8247-2.1-3)
 
@@ -230,8 +230,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L159) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L175) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L111) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L127) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.1-4`](#rfc8247-2.1-4)
 
@@ -241,8 +241,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L177) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L119) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L129) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.2-1`](#rfc8247-2.2-1)
 
@@ -252,8 +252,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L217) | unit/verify | revert, verified |
-| positive | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L189) | unit/verify | revert, verified |
+| negative | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L169) | unit/verify | revert, verified |
+| positive | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L141) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.2-2`](#rfc8247-2.2-2)
 
@@ -271,8 +271,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L234) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L253) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L186) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L205) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.3-1`](#rfc8247-2.3-1)
 
@@ -282,8 +282,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L294) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L266) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L246) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L218) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.3-2`](#rfc8247-2.3-2)
 
@@ -301,8 +301,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L335) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L344) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L287) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L296) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.3-4`](#rfc8247-2.3-4)
 
@@ -312,8 +312,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L340) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L346) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L292) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L298) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.4-1`](#rfc8247-2.4-1)
 
@@ -323,8 +323,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L400) | unit/verify | revert, verified |
-| positive | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L358) | unit/verify | revert, verified |
+| negative | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L352) | unit/verify | revert, verified |
+| positive | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L310) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.4-2`](#rfc8247-2.4-2)
 
@@ -334,8 +334,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L430) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L438) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L382) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L390) | unit/verify | revert, verified |
 
 ### [`RFC8247-2.4-3`](#rfc8247-2.4-3)
 
@@ -345,8 +345,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L434) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L440) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L386) | unit/verify | revert, verified |
+| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L392) | unit/verify | revert, verified |
 
 ### [`RFC8247-3.1-1`](#rfc8247-3.1-1)
 

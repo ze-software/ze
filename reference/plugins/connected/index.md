@@ -9,7 +9,7 @@ Connected routes: redistribute directly connected interface prefixes
 | Registry area | Connected |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/connected` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -36,5 +36,5 @@ Order only when both plugins are selected; never auto-loads a plugin.
 
 Package: `internal/plugins/connected`
 
-YANG files: `internal/plugins/connected/yang/ze-connected-conf.yang`
+YANG files: `internal/plugins/connected/yang/ze-connected-cmd.yang`, `internal/plugins/connected/yang/ze-connected-conf.yang`
 Metadata source: `Registration`

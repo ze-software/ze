@@ -12,13 +12,13 @@ List the hub\'s managed devices\.
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
-- Address fields: none
+- Address fields: source\-address
 - Column order: name\, connected\, config\-state\, labels\, hub\-version\, device\-version\, last\-fetch\, last\-fetch\-result\, connected\-since\, last\-seen\, source\-address\, ever\-connected\, diverged\, removed
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `label <value>`: Select devices with this key\=value label
+- Command pipes: `limit label <value>`: Select devices with a key\=value label
 - Pipe aliases: none
 
 List the devices this hub declares or remembers\.

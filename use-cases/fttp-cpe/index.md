@@ -87,7 +87,7 @@ firewall {
             priority -300;
             policy accept;
             term pppoe0-mss {
-                from { output-interface pppoe0; protocol tcp; }
+                when { output-interface pppoe0; protocol tcp; }
                 then { tcp-mss-set 1400; }
             }
         }
@@ -100,7 +100,7 @@ firewall {
             priority 100;
             policy accept;
             term rule-100-a {
-                from { output-interface pppoe0; source-address 192.168.50.0/24; }
+                when { output-interface pppoe0; source-address 192.168.50.0/24; }
                 then { masquerade; }
             }
         }

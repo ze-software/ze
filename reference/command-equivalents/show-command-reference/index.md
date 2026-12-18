@@ -11,10 +11,10 @@ Print the agent reference this binary builds from its own registries\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: blob
+- Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save

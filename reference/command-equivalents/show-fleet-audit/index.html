@@ -60,14 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>device &lt;value&gt;</code>: Select fleet audit entries for one managed device<br><code>since &lt;value&gt;</code>: Select fleet audit entries at or after an RFC 3339 timestamp<br><code>type &lt;value&gt;</code>: Select fleet audit entries by dot-separated event type<br><code>until &lt;value&gt;</code>: Select fleet audit entries at or before an RFC 3339 timestamp</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit &lt;device|since|type|until&gt; &lt;value&gt;</code>: Narrow fleet audit entries by device, since, type, or until</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>seq, event-time, receipt-time, type, device, actor, surface, outcome, version, previous-version, diagnostic-code, summary, metadata</dd></div>
 </dl>
-<h3>Description</h3><p>Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with command-specific pipe filters: device, type, since, and until.</p>
+<h3>Description</h3><p>Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit device/type/since/until.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

@@ -534,7 +534,7 @@ SPF), resolves the IPv6 next-hop, and installs IPv6 routes into the kernel FIB
 through the same Loc-RIB path as IPv4 (declared IS-IS distance, default 115, tagged
 <code>RTPROT_ze</code>).</li>
 </ul>
-<p>Inspect the installed IPv6 routes with <code>show isis route ipv6</code>.</p>
+<p>Inspect the installed IPv6 routes with <code>show rib isis | limit family ipv6/unicast</code>.</p>
 <p><strong>Wide metrics only.</strong> The TLV 236 prefix metric is a full 32-bit value. A prefix
 advertised with a metric greater than <code>MAX_V6_PATH_METRIC</code> (<code>0xFE000000</code>) is
 decoded but excluded from normal SPF (RFC 5308 sec 2), so it never enters the
@@ -554,13 +554,14 @@ blackholing that traffic. The correct fix for non-congruent deployments is RFC
 For the common congruent dual-stack deployment, single-topology is correct and
 simpler.</p>
 <h2 id="observing-and-clearing-is-is">Observing and clearing IS-IS</h2>
-<p>The IS-IS engine exposes its state through <code>show isis &lt;noun&gt;</code>, and two runtime
-actions reset operational state without touching the configuration.</p>
+<p>The IS-IS engine exposes its state through <code>show isis &lt;noun&gt;</code> and its computed
+routes through <code>show rib isis</code>, and two runtime actions reset operational state
+without touching the configuration.</p>
 <pre><code>show isis neighbor            # adjacencies: system-id, interface, level, state, hold time
 show isis database            # LSDB summary (one row per LSP)
-show isis database detail     # LSDB with each LSP's TLVs decoded
-show isis route               # IS-IS-computed IPv4 routes
-show isis route ipv6          # IS-IS-computed IPv6 routes
+show isis database | recursive     # LSDB with each LSP's TLVs decoded
+show rib isis | limit family ipv4/unicast    # IS-IS-computed IPv4 routes
+show rib isis | limit family ipv6/unicast    # IS-IS-computed IPv6 routes
 show isis interface           # circuits: type, metric, hello/hold, passive, DIS, adjacency count
 show isis hostname            # system-id -&gt; dynamic hostname (TLV 137, RFC 5301)
 show isis spf-log             # recent SPF runs: time, level, trigger, duration, node count
@@ -569,8 +570,19 @@ clear isis adjacency all      # tear down every adjacency; they re-form from the
                               # (clear isis adjacency alone is refused: everything needs all)
 clear isis counters           # reset the SPF-run log
 </code></pre>
+<p>Select a neighbor's system ID to see all its adjacencies across circuits
+and levels. A full LSP ID, including the pseudonode and fragment numbers,
+finds matching link-state packets at both levels. Each pair below gives
+the same result.</p>
+<pre><code class="language-text">show isis neighbor 0001.0002.000a
+show isis neighbor | limit system-id 0001.0002.000a
+show isis interface eth0
+show isis interface | limit name eth0
+show isis database 0001.0002.000a.00-01
+show isis database | limit lsp-id 0001.0002.000a.00-01
+</code></pre>
 <h3 id="which-lsps-are-this-nodes-own">Which LSPs are this node's own</h3>
-<p>Every row of <code>show isis database</code> and <code>show isis database detail</code> carries an
+<p>Every row of <code>show isis database</code> and <code>show isis database | recursive</code> carries an
 <code>own</code> field. It is <code>true</code> on the LSPs this node originated and <code>false</code> on the
 LSPs it learned from a neighbour. The field is named <code>own</code> in the text column and
 in the JSON key, so the two forms of the output use one word for it.</p>
@@ -646,9 +658,13 @@ the suspension changes nothing. The control against a hostile claim is IS-IS
 authentication.</p>
 <p>The regeneration counts on <code>ze_isis_lsp_originations_total{level}</code>, which counts
 every own-LSP origination, refreshes and regenerations included.</p>
-<p>Every <code>show isis ...</code> command routes its JSON through the pipe machinery, so you
-can append <code>| json</code>, <code>| table</code>, <code>| text</code>, <code>| count</code>, <code>| match &lt;pat&gt;</code>,
-<code>| resolve</code>, or <code>| origin</code>. <code>clear isis adjacency all</code> forces a full re-learn (LSP
+<p>Every <code>show isis ...</code> command supports <code>| status</code> and <code>| summary</code>. Use
+<code>| json</code> or <code>| text</code> to choose the output format. For answers with rows,
+use <code>| table</code>, <code>| count</code> or <code>| match &lt;pat&gt;</code>. Of the <code>show isis</code> commands, only
+<code>show isis neighbor</code> declares address fields for <code>| resolve</code> and <code>| origin</code>.
+The IS-IS routes of <code>show rib isis</code> carry <code>show rib</code>'s address fields,
+<code>prefix</code> and <code>next-hop</code>.</p>
+<p><code>clear isis adjacency all</code> forces a full re-learn (LSP
 re-origination + SPF re-run) without closing the circuit; <code>clear isis counters</code>
 clears only the observational SPF-run history (the Prometheus series are
 monotonic process counters and are intentionally not reset).</p>
@@ -746,7 +762,7 @@ level or the interface is removed. Check the interface with
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

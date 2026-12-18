@@ -54,24 +54,23 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show mpls forwarding</code></dd></div>
-<div><dt>Usage</dt><dd><code>show mpls forwarding [limit &lt;limit&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show mpls forwarding</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-mpls:show-forwarding</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>first &lt;value&gt;</code>: Cap the number of MPLS forwarding entries read</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>fec, next-hop</dd></div>
+<div><dt>Column order</dt><dd>in-label, fec, operation, out-labels, next-hop, device</dd></div>
 </dl>
-<h3>Description</h3><p>Each entry shows the incoming label, swap/push/pop operation, and outgoing<br>next-hop. Ze reads the data plane that &#39;interface backend&#39; selects: the kernel MPLS<br>table, or VPP MPLS table 0. Pass &#39;limit N&#39; to cap large tables.</p>
+<h3>Description</h3><p>Each entry shows the incoming label, swap/push/pop operation, and outgoing<br>next-hop. Ze reads the data plane that &#39;interface backend&#39; selects: the kernel MPLS<br>table, or VPP MPLS table 0. Use &#39;| first &lt;n&gt;&#39; to cap large tables.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>limit</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Maximum number of entries.</td><td>The value is a positive integer. Ze returns at most that many
-entries and sets truncated to true when the data plane holds more. Absent, the value
-is 100000.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>MPLS, LDP, and RSVP-TE state</h3>
@@ -140,7 +139,7 @@ is 100000.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

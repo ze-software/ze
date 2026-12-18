@@ -35,6 +35,7 @@ three-byte word saying what the line IS:
 | `bad` | one record it rejected. The walk goes on |
 | `end` | the terminator, which ends the answer |
 | `wrn` | the terminator of a command that completed and states a warning |
+| `sum` | the terminator of a streamed answer that states scalars beside its rows, such as a count of them |
 | `nay` | the whole answer to a command text naming no command |
 
 The head carries a second three-byte word saying how the records read:
@@ -199,6 +200,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `resolver-caches` | `[]string` | Resolver caches the plugin holds clients for: `peeringdb`, `irr`, `cymru`. Set by `OnResolverCacheClear`; any other name is refused |
 | `enrichers` | `[]EnricherDecl` | Show enrichers the plugin provides |
 | `pipes` | `[]PipeDecl` | CLI pipe aliases the plugin names for its own commands, and the pipe operations its handler runs |
+| `protocol-providers` | `[]ProtocolProviderDecl` | The protocols the plugin answers on a command another owner opened to providers (`show rib`): each names the `command`, the `protocol` (a name ze registered), the `hidden-command` a selecting line is forwarded to (a command of this message whose node carries `ze:hidden`), and the `keys`, `views`, `families` and `redirect` it adds. At most 16 providers, 16 keys, 32 views, 16 families and 16 redirect entries each; a view description is one line of at most 256 bytes; each `why` 1 to 512 bytes with no control character. A view argument a pipe operation does not state, a protocol, kind, redirect key or family ze does not know, or a hidden command this message does not declare or does not hide, fails Stage 1 (the `protocol-providers` check); a second provider of one command and protocol, or a name the command already holds, fails it when ze registers the provider. Ze removes the providers when the plugin stops. An operator line that selects the protocol is forwarded to the hidden command (`docs/plugin-development/commands.md`, "Declaring a provider from an external plugin") |
 | `claims` | `[]string` | Exclusive runtime roles the plugin takes over |
 | `participant-nodes` | `[]ParticipantNodeDecl` | YANG schema nodes whose configured entries are participants of this plugin's kind on the message bus (empty means `/bus/endpoint/<name>`) |
 | `sends` | `[]MessageSendDecl` | Bus messages (`<namespace>:<name>` or `cli:<prefix>`) this participant may send, with tags and default destinations |
@@ -210,6 +212,15 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `started-handler` | `bool` | You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted |
 | `signals-session-ready` | `bool` | Your routes belong to a peer's initial routing update, and you report `plugin session ready` once they are out ("The session-ready report") |
 | `fences-live-forwards` | `bool` | Hold live changes behind initial replay until the session-ready report; requires `signals-session-ready` |
+| `routing-distance-key` | `string` | Optional `rib distance` key for routing protocol apply ordering (lowercase identifier `[a-z][a-z0-9-]*`, length 1 to 64). Stage 1 refuses malformed or unknown keys fail-closed against the linked `rib distance` YANG schema |
+| `defer-routing-activate` | `bool` | Wait for `ze-plugin-callback:routing-activate` until the engine opens this protocol's slot for sockets or sessions. Requires `routing-distance-key` (or a compiled `RoutingDistance` declaration). The Go SDK sets it automatically when `OnRoutingActivate` is registered |
+
+Stage 1 validation (`validateRoutingDistanceDecl`) refuses malformed or unknown
+`routing-distance-key` values against the linked `rib distance` schema, and
+refuses `defer-routing-activate: true` when no routing distance key is declared.
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl -->
+<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl -->
 
 **Ze reads every key of a declaration, and refuses one it does not know.** A
 key ze skipped would start your plugin without what the key declares, so a key
@@ -219,11 +230,6 @@ plugin and this section. The daemon, `show plugin declarations` and the
 conformance check read a declaration the same way. A declaration that carries
 no `protocol-version` gets the version refusal instead, the one that names its
 real problem ("The protocol version", below).
-
-The modules were once one object under `schema`. Ze reads no value under that
-key, and a declaration that carries it is refused with the fix: send
-`"schemas":[{"module":...,"namespace":...,"yang-text":...}]` in place of
-`"schema":{...}`.
 
 **Replay settlement and `current-export-offer` negotiate in opposite directions.**
 In its Stage 1 answer (`DeclareRegistrationOutput`), a host whose `update-route`
@@ -238,7 +244,7 @@ declares `"current-export-offer": true` only when it registers
 key at Stage 1 instead of starting the exporter without the callback, while
 plugins that omit `current-export-offer` work unchanged on both old and new
 hosts.
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredSchemaRefusal, ReplayResultVersionV1, DeclareRegistrationOutput -->
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, ReplayResultVersionV1, DeclareRegistrationOutput -->
 <!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
 <!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
@@ -314,46 +320,45 @@ Only an Internal runner can use its compiled defaults.
 
 Each `CommandDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl, CommandTimeoutCeilingSeconds -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
+<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `name` | `string` | Command path the plugin serves |
-| `short-help` | `string` | The one-line SUMMARY. Every surface that shows the command on one line reads it. One line, at most 256 bytes, no control character |
-| `description` | `string` | The LONG explanation the command's own help page prints. At most 4096 bytes, newlines kept, every other control character refused |
-| `args` | `[]string` | Argument names, for the help and completion of a command no module defines. A command a `-cmd` module defines takes its arguments from the module's leaves ([commands.md](../commands/index.md)) |
 | `completable` | `bool` | Whether the command supports tab completion |
-| `hidden` | `bool` | Whether the command is left out of help and completion |
-| `deprecated-names` | `[]string` | Older spellings that still reach this command |
 | `shape` | `string` | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
-| `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no licence to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `examples` | `[]CommandExampleDecl` | Each example gives a command line without a leading `ze ` and a one-line summary |
+| `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
+| `default-selector-choices` | `[]SelectorChoiceDecl` | In place of `default-selector`, list two or more typed keys in order. The first key whose type accepts the word takes its value |
+| `leftover-redirect` | `[]RedirectEntryDecl` | Where a word left over after the command goes: each entry names a `\| limit` key, a value kind or both, and a one-line `why`. The first entry that takes the word decides the key the refusal's fix names. At most 16 entries; each `why` 1 to 512 bytes with no control character; each key one of the command's `\| limit` keys; each key and kind a lowercase token, no key twice, every entry naming a key or a kind, and each kind one ze registers. A longer list, a bad `why`, an undeclared key, a malformed entry or an unknown kind fails Stage 1 (the `command-declarations` check). Ze records the redirect under the plugin's name and removes it when the plugin stops |
 
-The last five (`shape`, `columns`, `address-fields`, `failures` and
-`timeout`) are optional and additive. A plugin that sends none keeps the behavior it had before
-they existed. A plugin that sends one the engine refuses fails Stage 1 and does
-not start.
+If `| limit` has keys, supply either `default-selector` or
+`default-selector-choices`. Omit both when there are no keys.
+<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations -->
 
-`short-help` and `description` are two texts and neither is derived from the
-other. The key is `description` and not `help`, because `help` already names the
-SUMMARY in a completion row on this same protocol. A command entry that
-still carries `help`, the summary's spelling before `short-help`, fails Stage
-1 with an error that names `short-help`. A plugin that sends
-`short-help` and no `description` renders with its summary and an empty
-explanation. That is what every plugin written before `description` existed
-sends. An empty `description` NEVER renders as an empty summary.
+Help, visibility and arguments are declared on the command's node in its
+`-cmd` module: `ze:help` for the one-line summary, `description` for the
+explanation, `ze:hidden true` to hide the command and its descendants, and a
+leaf for each argument with its type and constraints. Stage 1 decodes the
+declaration strictly: a key it does not know in a `commands` entry gets the
+ordinary unknown-key refusal, which names the key and the section of this
+page that lists the keys.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
-`validateHelpDecls` reads both texts before any conversion. It refuses a text
-past its bound, and a control character the text's shape does not allow. The
-summary reaches the tab-separated shell-completion format and the one-line
-terminal candidate. A newline, a tab or an ESC in it breaks the format for
-every row that follows. The alias `description` below is held to the same
-one-line rule. `validateFailureDecls` (the `command-failures` Stage 1 check)
-enforces the same one-line control-character ban and byte bounds on every
-`failures` entry (`message`, optional `why`, `fix`), along with the 64-entry
-limit and duplicate rejection, before storage.
+The `help-texts` check requires a nonblank summary on each external command
+and each parent container that no compiled-in module defines. Use at most
+256 bytes and no control characters. The explanation can include newlines
+but no other control characters. Its limit is 4096 bytes.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+
+The pipe alias description also fits on one line. The `command-failures`
+check enforces the one-line rule and byte limits for each failure field
+and refuses duplicate entries or more than 64 entries.
+<!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, validatePipeDecls -->
 
 Each `PipeDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->
@@ -366,6 +371,9 @@ Each `PipeDecl` has these fields:
 | `description` | `string` | The one-line summary completion and `command help` show beside the name. At most 256 bytes, no control character |
 | `expansion` | `string` | An alias: the operator chain the name stands for, as an operator would type it |
 | `argument` | `string` | An operation: what the words after the name may be, one of `none`, `optional`, `text`, `count` (a positive whole number), `fields` (field names) or `path` |
+| `keys` | `[]string` | Keyed operation: 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes) accepted as `<key>` in `\| <name> <key> <value>`. Permitted only when `argument` is `text` |
+| `key-values` | `[]KeyValueDecl` | The value kind of each key, `{key, kind}` (`{"key":"prefix","kind":"ip-prefix"}`): the check the daemon runs on `\| <name> <key> <value>` before your command runs. Permitted only where `keys` is; when present it types every key. An undeclared key, a key named twice and a kind no package in the build registers fail Stage 1 (the `command-declarations` check) |
+| `replaces-answer` | `boolean` | Set to `true` for a custom operation that replaces the answer with a view, such as totals. This is the last operation sent to the handler. Later generic operators run on that view. Stage 1 refuses the flag on an alias, `limit` or a generic override. Defaults to `false`. |
 
 An entry states exactly one of `expansion` and `argument`; both, or neither,
 is refused by name. With `argument` the entry is a pipe OPERATION the
@@ -375,12 +383,15 @@ and sends the operation in the `pipe` list of `execute-command`
 for an operation typed with none), which the Go SDK hands the
 `OnExecuteCommand` handler as its `pipe` parameter. The words never reach
 `args`, and the daemon runs every generic operation after them over the
-answer. A name a generic operator holds is refused, except `count`, `first`,
-`last` and `match`, which a command may override with the generic's own
-argument kind and answer shape. A name an alias of an overlapping path or a
+answer. A command may override a generic operator only where the catalog
+allows it. The override must keep the generic's argument kind and answer
+shape and cannot declare keys. The catalog determines which overrides
+replace the answer. A name an alias of an overlapping path or a
 global alias holds, a command path that already holds another owner's
-operations, and one name twice in one message are refused too, and nothing of
-the list is recorded.
+operations, one name twice in one message, and an operation or alias named
+like a child command of its command (a word typed after the command runs the
+child first, so the view would answer only through the pipe) are refused too,
+and nothing of the list is recorded.
 
 A pipe alias SELECTS and re-sequences the answer the command already returned.
 It renames no key, sums no numbers and counts no rows, so the command MUST emit
@@ -478,9 +489,13 @@ each a `[]string`.
 **Wire example:**
 
 ```
-#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"commands":[{"name":"flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
+#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"schemas":[{"module":"flow-export-cmd","namespace":"urn:example:flow-export:cmd","yang-text":"module flow-export-cmd { namespace \"urn:example:flow-export:cmd\"; prefix fe; import ze-extensions { prefix ze; } container show { config false; container flowspec { config false; ze:help \"Inspect FlowSpec.\"; description \"Check the FlowSpec service and its rules.\"; container status { config false; ze:command \"flow-export:show-flowspec-status\"; ze:help \"Show FlowSpec status.\"; description \"Check whether the FlowSpec service is running.\"; } } } }"}],"commands":[{"name":"show flowspec status"}],"wants-config":["bgp"]}
 #1 ok {"protocol-version":1,"plugin-name":"flow-export"}
 ```
+
+The `schemas` entry is the plugin's `-cmd` module, whose `ze:command` node is
+the path of the command it declares: Stage 1 refuses a declared command that
+is the path of no `ze:command` node ([commands.md](../commands/index.md)).
 
 **The protocol version.** The engine answers Stage 1 with the version both
 sides speak from then on: the lower of the plugin's `protocol-version` and its
@@ -518,6 +533,29 @@ Each `ConfigSection` has:
 |-------|------|-------------|
 | `root` | `string` | Config root name (e.g., `"bgp"`) |
 | `data` | `string` | JSON-encoded config data |
+| `resolved` | `string` | JSON array of resolved references for a projected root. Omitted for other roots |
+
+If your external module uses a projected type, request the enclosing root
+in `wants-config`. Keep the tokens in `data` unchanged. Read `resolved` as a
+complete replacement for this root, including on verify and apply. An empty
+array clears previous answers. Refuse the callback if a required answer is
+missing or malformed. Never infer permission from the original token.
+
+Each record has a `source`, a `path` and ordered `values`. Each path segment
+gives `module` and `name`. List segments also give `keys` in schema order,
+each with `module`, `name` and `value`. Records follow schema path order,
+then instance order. Each selected token keeps its original zero-based
+`position`, including when other union branches have no record.
+
+The `policy-address-group` source gives each value a `token`, a `kind`
+(`literal`, `literal-none`, `group`, `group-none` or `empty-group`) and
+ordered `ipv4` and `ipv6` prefix arrays. The `has-ipv4` and `has-ipv6`
+flags describe membership before inversion. If `inverted` is true the
+arrays already hold the complement for each represented family.
+<!-- source: internal/component/config/yang/projection_walk.go -- projectionRecord, projectionSegment, projectionValue -->
+<!-- source: internal/component/config/yang/projection.go -- ProjectionAnswer, Project -->
+<!-- source: internal/component/policy/register_projection.go -- projectAddressGroup -->
+<!-- test: internal/component/policy/address_projection_test.go TestAddressProjectionMixed -->
 
 **Wire example:**
 
@@ -659,10 +697,13 @@ arguments and returns the exit code:
 
 ```go
 // declaration is what this plugin provides. It is a pure value: no file, no
-// socket, no goroutine.
+// socket, no goroutine. cmdYANG is a -cmd module whose one ze:command node is
+// the path of the declared command, `show acme-monitor status`: Stage 1
+// refuses a command with no node, and a node no declared command reaches.
 func declaration() *sdk.Registration {
     return &sdk.Registration{
-        Commands: []sdk.CommandDecl{{Name: "show acme-monitor status", ShortHelp: "Show monitor status"}},
+        Schemas:  []sdk.SchemaDecl{{Module: "acme-monitor-cmd", Namespace: "urn:acme:monitor:cmd", YANGText: cmdYANG}},
+        Commands: []sdk.CommandDecl{{Name: "show acme-monitor status"}},
     }
 }
 
@@ -751,7 +792,6 @@ each wire method to its registered handler.
 | `ze-plugin-callback:execute-command` | `OnExecuteCommand` | `ExecuteCommandInput` | a record answer | Run a command |
 | `ze-plugin-callback:encode-nlri` | `OnEncodeNLRI` | `EncodeNLRIInput` | `EncodeNLRIOutput` | Encode NLRI |
 | `ze-plugin-callback:decode-nlri` | `OnDecodeNLRI` | `DecodeNLRIInput` | `DecodeNLRIOutput` | Decode NLRI |
-| `ze-plugin-callback:decode-capability` | `OnDecodeCapability` | `DecodeCapabilityInput` | `{"json":...}` | Decode a capability |
 | `ze-plugin-callback:config-verify` | `OnConfigVerify` | `ConfigVerifyInput` | `ConfigVerifyOutput` | Verify candidate config |
 | `ze-plugin-callback:config-apply` | `OnConfigApply` | `ConfigApplyInput` | `ConfigApplyOutput` | Apply a config diff |
 | `ze-plugin-callback:config-rollback` | `OnConfigRollback` | `{"transaction-id":"..."}` | None | Roll back a config transaction. Reaches the handler only while an apply this plugin accepted is neither committed nor rolled back |
@@ -771,6 +811,7 @@ each wire method to its registered handler.
 | `ze-plugin-callback:doctor-check` | `OnDoctorCheck` | `DoctorCheckInput` | `DoctorCheckOutput` | Run a doctor check. Each answered diagnostic carries `code`, `severity`, `message`, and `fix`: the command or config statement that clears the problem, alone and with no label (`show rpki cache`, not `fix: show rpki cache`). Set `fix` on every finding a command can clear; ze draws it on a line of its own under the message on every surface, and omits the key when you leave it empty |
 | `ze-plugin-callback:resolver-cache-clear` | `OnResolverCacheClear` | `ResolverCacheClearInput` | `ResolverCacheClearOutput` | Clear a declared resolver cache of the plugin's current clients, answering the entries removed |
 | `ze-plugin-callback:enrich-show` | `OnEnrichShow` | `EnrichShowInput` | `EnrichShowOutput` | Add data to show output |
+| `ze-plugin-callback:routing-activate` | `OnRoutingActivate` | `rpc.RoutingActivateInput` (empty) | `rpc.RoutingActivateOutput` (empty) | Activate a deferred routing protocol in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes complete |
 | `ze-plugin-callback:post-startup` | `OnAllPluginsReady` | None | None | Signal that all plugins are ready |
 | No wire method (DirectBridge only) | `OnStructuredEvent` | `[]any` of `*rpc.StructuredEvent` | None | Deliver structured events without JSON |
 | `ze-plugin-callback:drain` | `OnDrain` | `rpc.DrainInput` | `rpc.DrainOutput` | Pre-stop routing drain before daemon teardown (`kind`: `stop` or `restart`, optional `restart-cause`: `in-place` or `reboot`, and `deadline`). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind `drain` in state `stopping` is refused by the event loop |
@@ -778,6 +819,14 @@ each wire method to its registered handler.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigComplete, operation callback registration -->
 <!-- source: pkg/plugin/rpc/types.go -- ConfigCompleteInput, ConfigCompleteOutput -->
 <!-- source: pkg/plugin/sdk/sdk_origin_admission_lookup.go -- OnOriginAdmissionLookup -->
+
+No runtime callback decodes a BGP capability. A plugin decodes capabilities
+only for `ze bgp decode --plugin`, which runs it with `--decode` and writes
+`decode capability <code> <hex>` lines to its stdin; it answers each with
+`decoded json <json>` or `decoded unknown` on stdout. A plugin ze does not
+carry is named by its path. The request and answer formats are in
+`docs/architecture/api/process-protocol.md`, "Capability Decode API".
+<!-- source: internal/component/bgp/cli/decode_plugin.go -- capabilityDecodeRequest, invokePluginPath, parseDecodedJSON -->
 
 An `OnConfigComplete` handler automatically declares `config-completion` in
 Stage 1. Its context carries the absolute `deadline-ms` work bound. Complete
@@ -1256,7 +1305,7 @@ its UPDATE if the validator runs ahead of `bgp-adj-rib-in` ingestion.
 A decision with `MsgID` zero is unversioned: it applies only to a pending or
 installed route currently stored for that source. When no route is stored, it is
 not buffered, is dropped, and is counted in `BatchValidateResult.Dropped`
-(`dropped`) and in `show bgp adj-rib-in status` (`validation-decisions-dropped`);
+(`dropped`) and in `show rib bgp | adj-rib-in | status` (`validation-decisions-dropped`);
 any route arriving later resolves on its own verdict or the fail-open timeout.
 <!-- source: pkg/plugin/rpc/bridge.go -- ValidationDecision, BatchValidateResult -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- BatchValidate -->
@@ -1429,8 +1478,8 @@ requires non-null `protocol` and `distance`, including an explicit zero distance
 Malformed values leave the current decoded value unchanged.
 <!-- source: pkg/plugin/rpc/route_view_codec.go -- RouteViewPath.UnmarshalJSON, RouteViewDistance.UnmarshalJSON -->
 
-Candidate scans use their own snapshot and cursor. Their entries preserve the
-existing `show rib candidates` JSON, including hidden paths and a present zero
+Candidate scans use their own snapshot and cursor. Each entry is one prefix and
+every path offered for it, its own equal-cost next hops, hidden paths and a present zero
 tag. A candidate scan does not feed selection. `distances` carries a complete
 protocol distance declaration and an ordered operation ID. Its acknowledgment
 follows authoritative application and reselection.
@@ -1580,8 +1629,11 @@ an error from `Run()` with context like `"stage 1 (declare-registration): ..."`.
 Unknown methods are rejected with `"unknown method: <method>"`.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, bridgeEventLoop -->
 
-**Connection errors:** EOF or closed connection during the event loop is treated as
-clean shutdown (engine closes socket to signal exit).
+**Connection errors:** When the SDK is waiting for a callback, the engine
+closes the socket to signal a clean shutdown. Canceling `Run` also stops the
+loop cleanly when that cancellation interrupts a synchronous callback reply.
+A reply that fails to write while `Run` is still active returns an error,
+including when the peer disconnects during the callback.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, isConnectionClosed -->
 
 **Config reload errors:** `config-verify` and `config-apply` return structured results

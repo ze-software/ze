@@ -54,26 +54,23 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show ospf ipv6 neighbor</code></dd></div>
-<div><dt>Usage</dt><dd><code>show ospf ipv6 neighbor [address-family &lt;ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show ospf ipv6 neighbor</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-ospf:show-ospfv3-neighbor</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>detail</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand nested OSPF details up to depth N<br><code>limit &lt;address-family|router-id|interface&gt; &lt;value&gt;</code>: Narrow neighbors by router ID or interface or address family<br><code>recursive</code>: Expand full OSPF details recursively</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
-<div><dt>Column order</dt><dd>address-family, instance-id</dd></div>
+<div><dt>Address fields</dt><dd>address</dd></div>
+<div><dt>Column order</dt><dd>address-family, instance-id, router-id, interface, state, area, priority, dead-time, dr, bdr</dd></div>
 </dl>
-<h3>Description</h3><p>Each neighbor carries the link-local address as its identity, the<br>adjacency state, the DR and BDR by Router ID, and the dead time.</p>
+<h3>Description</h3><p>Each neighbor carries the link-local address as its identity, the<br>adjacency state, the DR and BDR by Router ID, and the dead time. Narrow with<br>| limit address-family &lt;af&gt; and expand full DD sequence, decoded Options<br>(R/V6/E/N/AF), list sizes, and last NSM event with | depth 2 or | recursive.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>address-family</code></td><td>enum</td><td>no</td><td><code>ipv6-unicast</code> <code>ipv6-multicast</code> <code>ipv4-unicast</code> <code>ipv4-multicast</code></td><td>Limit the answer to one OSPFv3 address family.</td><td>Without it the view answers for every running OSPFv3 address family, and
-each row names its address-family and instance-id. With it the view answers for that one
-family. A family that is not running is refused, and the refusal names the running ones;
-show ospf ipv6 instance lists them too.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>OSPF neighbor state</h3>
@@ -142,7 +139,7 @@ show ospf ipv6 instance lists them too.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

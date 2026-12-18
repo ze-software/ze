@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show bgp rpki - Command Equivalents - Ze</title>
-        <meta name="description" content="Show RPKI validation counters with one row for each cache server" />
+        <meta name="description" content="Show RPKI validation counters, actions and RTR cache servers." />
         <meta property="og:title" content="show bgp rpki - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show RPKI validation counters with one row for each cache server" />
+        <meta property="og:description" content="Show RPKI validation counters, actions and RTR cache servers." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show bgp rpki - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show RPKI validation counters with one row for each cache server" />
+        <meta name="twitter:description" content="Show RPKI validation counters, actions and RTR cache servers." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show bgp rpki</h1>
-    <p>Show RPKI validation counters with one row for each cache server</p>
+    <p>Show RPKI validation counters, actions and RTR cache servers.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -56,20 +56,31 @@
 <div><dt>Registry path</dt><dd><code>show bgp rpki</code></dd></div>
 <div><dt>Usage</dt><dd><code>show bgp rpki</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-bgp:show-rpki</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill, resolve, origin</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Pipe aliases</dt><dd><code>summary</code>: The validation counters, without the cache server rows (<code>display vrp-count validation-enabled sessions-total sessions-established sessions-synced aspa-enabled aspa-records</code>)</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand nested structures up to depth N<br><code>get &lt;value&gt;</code>: Extract a nested branch or lazy ROA/ASPA table<br><code>limit &lt;prefix|asn&gt; &lt;value&gt;</code>: Narrow ROA or ASPA entries by prefix or ASN<br><code>recursive</code>: Expand all nested structures including lazy ROA and ASPA tables<br><code>status</code>: Show RPKI health, cache session status, and effective actions<br><code>summary</code>: The validation counters, without the cache server rows</dd></div>
+<div><dt>Pipe aliases</dt><dd><code>aspas</code>: Materialize ASPA records (narrow with | limit asn) (<code>get aspas</code>)<br><code>cache</code>: Show RTR cache server sessions with protocol details (<code>get cache-servers</code>)<br><code>roas</code>: Materialize ROA table entries (narrow with | limit prefix or | limit asn) (<code>get roas</code>)</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Address fields</dt><dd>address</dd></div>
-<div><dt>Column order</dt><dd>address, port, state, synced, version</dd></div>
+<div><dt>Column order</dt><dd>address, port, preference, state, synced, version, session-id, serial, refresh-interval, retry-interval, expire-interval</dd></div>
 </dl>
+<h3>Description</h3><p>Shows the RPKI validation counters, the effective origin and ASPA actions,<br>the RTR cache server sessions and the ROA and ASPA counts. One word typed after the<br>command is the prefix it narrows to, run as | limit prefix &lt;prefix&gt;, or one of its views<br>such as | status, | summary, | cache, | roas or | aspas; any other word is refused.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Examples</h3>
+<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>
+<tr><td><code>show bgp rpki</code></td><td>Show RPKI validation overview and RTR cache servers</td></tr>
+<tr><td><code>show bgp rpki | status</code></td><td>Show RPKI health and cache session rollups</td></tr>
+<tr><td><code>show bgp rpki | summary</code></td><td>Show concise RPKI validation counters</td></tr>
+<tr><td><code>show bgp rpki | cache</code></td><td>Show RTR cache server sessions with protocol timers</td></tr>
+<tr><td><code>show bgp rpki | roas | limit prefix 192.0.2.0/24</code></td><td>Show covering ROAs for a prefix</td></tr>
+<tr><td><code>show bgp rpki | aspas | limit asn 65001</code></td><td>Show ASPA providers for a customer ASN</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>RPKI cache and validation session state</h3>
@@ -144,7 +155,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

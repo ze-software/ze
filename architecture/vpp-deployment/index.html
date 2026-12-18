@@ -90,6 +90,7 @@ VyOS VPP integration, and GoVPP documentation.</p>
 </ol></li>
 <li><a href="#hardware-reference">Hardware Reference</a></li>
 <li><a href="#what-vpp-does-not-provide">What VPP Does NOT Provide</a></li>
+<li><a href="#facts">Facts</a></li>
 <li><a href="#design-decisions">Design decisions</a></li>
 </ol></details></nav><div class="doc-body">
 <p>Full article archive: <code>~/Code/site/ipng.ch/articles/</code> (external, not checked in)
@@ -1032,6 +1033,55 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 <li>DPDK/RDMA NIC drivers only (not all hardware supported).</li>
 <li>Minimum 4 physical CPU cores, 8 GB RAM.</li>
 </ul>
+<h2 id="facts">Facts</h2>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Source</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VPP v26.06 <code>sflow_plugin.so</code> attaches on the <code>device-input</code> feature arc before <code>ip4-inacl</code>/<code>ip6-inacl</code>, selects packets using an O(1) per-worker skip counter whose cost does not grow with flow count, and delivers sampled packet headers over Linux <code>psample</code> generic netlink multicast (<code>PSAMPLE_CMD_SAMPLE</code>), whereas <code>flowprobe</code> maintains a per-flow hash table.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/node.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/sflow_netlink.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/flowprobe/node.c</td>
+<td>verified: read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code>. <span class="ev-src"><span class="ev-ref"><code>sflow/node.c</code></span><span class="ev-ref"><code>sflow/sflow.c</code></span><span class="ev-ref"><code>sflow/sflow_netlink.c</code></span><span class="ev-ref"><code>flowprobe/node.c</code></span></span></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>sflow_enable_disable</code> (per <code>hw_if_index</code>), global settings <code>sflow_sampling_rate_set</code>/<code>_get</code>, <code>sflow_header_bytes_set</code>/<code>_get</code>, <code>sflow_direction_set</code>/<code>_get</code>, <code>sflow_drop_monitoring_set</code>/<code>_get</code>, <code>sflow_polling_interval_set</code>/<code>_get</code>, and <code>sflow_interface_dump</code>/<code>_details</code>; <code>sflow_node_ingress_egress</code> populates <code>sample.input_if_index</code> from <code>vnet_get_sup_hw_interface</code>'s <code>hw_if_index</code> (falling back to <code>sw_if_index[VLIB_RX]</code>), and <code>send_packet_sample</code> emits <code>PSAMPLE_CMD_SAMPLE</code> carrying <code>PSAMPLE_ATTR_SAMPLE_GROUP</code>, <code>PSAMPLE_ATTR_IIFINDEX</code>, <code>PSAMPLE_ATTR_OIFINDEX</code>, <code>PSAMPLE_ATTR_ORIGSIZE</code>, <code>PSAMPLE_ATTR_GROUP_SEQ</code>, <code>PSAMPLE_ATTR_SAMPLE_RATE</code>, <code>PSAMPLE_ATTR_DATA</code>, and <code>PSAMPLE_ATTR_PROTO</code>. <span class="ev-src"><span class="ev-ref"><code>src/plugins/sflow/sflow.api</code></span></span></td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/sflow.api, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/node.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/sflow.c</td>
+<td>verified: <code>sflow.api</code> (lines 37-284), <code>node.c</code> (lines 103-127), and <code>sflow.c</code> (lines 308-350) read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>linux-cp</code> punts locally destined IPv4/IPv6 control-plane packets (such as BGP TCP/179) to the paired Linux TAP interface without decrementing IPv4 TTL or IPv6 Hop-Limit, and injects locally originated replies onto the physical port without decrementing TTL/Hop-Limit.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/</td>
+<td>unverified: reading pinned VPP v26.06 punt/inject nodes and running Child 1's real-VPP <code>TestVPPBGPCoPPAndGTSMWiring</code> test (sending TTL=255 and TTL=254 BGP packets across <code>ze-vpp-deployment</code>) settles TTL/Hop-Limit preservation. <span class="ev-src"><span class="ev-ref"><code>src/plugins/linux-cp/</code></span></span></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 native <code>vnet/dev</code> devices are configured in <code>startup.conf</code> under <code>devices { dev pci/&lt;addr&gt; { driver &lt;name&gt; port &lt;n&gt; {. } } }</code> or attached via (<code>dev_attach</code>, <code>dev_detach</code>, <code>dev_create_port_if</code>, <code>dev_remove_port_if</code>); <code>dev-config</code> logs parse or attach errors without aborting VPP startup. <span class="ev-src"><span class="ev-ref"><code>src/vnet/dev/dev.api</code></span></span></td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/dev/config.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/dev/dev.api</td>
+<td>verified: (lines 225-295) and read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code>. <span class="ev-src"><span class="ev-ref"><code>src/vnet/dev/config.c</code></span><span class="ev-ref"><code>src/vnet/dev/dev.api</code></span></span></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 registers the OCTEON 10 native driver as <code>octeon</code> only when built with <code>VPP_PLATFORM_NAME=octeon10</code> (or <code>octeon9</code>) and Marvell's <code>octeon-roc</code> headers and static library (<code>libocteon-roc.a</code>); its <code>eth_pause_frame</code> device and port argument defaults to <code>false</code> (<code>is_pause_frame_enable = false</code>), and <code>oct_port_pause_flow_control_init()</code> runs only when explicitly enabled.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/drivers/octeon/CMakeLists.txt, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/drivers/octeon/init.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/drivers/octeon/port.c</td>
+<td>verified: <code>CMakeLists.txt</code> (lines 4-20), <code>init.c</code> (lines 79-83, 113-117, 585-588), and <code>port.c</code> (lines 140, 148-150, 248-253) read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>On an Asterfusion ET2700-2P2S (Marvell OCTEON 10 CN103, 8 Neoverse N2 cores, 16-48 GB RAM), the real sustainable IMIX forwarding rate with a full BGP table (at least 1.2M IPv4 and 300k IPv6 routes), both one-way and bidirectional, is unknown until measured on a loan unit.</td>
+<td>third_party/vpp-patches-v26.06/Dockerfile</td>
+<td>unverified: full-table IMIX forwarding benchmark (unidirectional and bidirectional) on a real ET2700-2P2S loan unit settles the forwarding rate</td>
+<td>2026-12-18</td>
+</tr>
+</tbody>
+</table>
 <h2 id="design-decisions">Design decisions</h2>
 <table>
 <thead>
@@ -1184,7 +1234,7 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 12:20 UTC</span>
                 </div>
             </div>
         </footer>

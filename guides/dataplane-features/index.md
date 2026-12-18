@@ -22,9 +22,12 @@ Each component with pluggable forwarding backends declares a selector leaf and
 the configuration roots it governs. When a secondary selector is active (set
 explicitly, governing a present config root, or followed by an active table
 producer), its value must match the primary data plane (`interface backend`).
-An unused secondary selector at its default refuses nothing. Setting any
-selector leaf to a value that no backend in this build registers is refused
-with the schema default as the fix.
+An unused secondary selector at its default refuses nothing. A selector leaf
+whose value no backend in this build registers is refused, whether the value
+is written or is the schema default. The fix sets the schema default when this
+build registers it, and otherwise the first registered backend in name order.
+A build that registers no backend for the selector has no value to set, so the
+fix is `ze show plugin list`, which lists the plugins the build carries.
 
 | Selector | Role | Governed roots | Schema default | Registered backends |
 |----------|------|----------------|----------------|---------------------|
@@ -62,6 +65,7 @@ match `interface backend`.
 | `anomaly-shape` | `anomaly shape` | `firewall backend` | config root present | anomaly shaping registers firewall tables |
 | `copp` | `control-plane-protection` | `firewall backend` | config root present | control-plane protection registers firewall tables |
 | `ddos-local` | `ddos local` | `firewall backend` | config root present | local DDoS mitigation registers firewall tables |
+| `firewall-wireguard` | `interface wireguard` | `firewall backend` | predicate matches config | WireGuard source access lists register firewall tables |
 | `flowspec-firewall` | `flowspec-firewall` | `firewall backend` | plugin selected in config or `--plugin` | flowspec-firewall registers firewall tables |
 
 ## Fixed-Plane and Host-Side Features
@@ -97,11 +101,11 @@ annotation are not restricted by this walk.
 | YANG path | Selector | Supported backends |
 |-----------|----------|--------------------|
 | `/container/network` | `interface backend` | `kernel` |
-| `/firewall/table/chain/term/from/connection-mark` | `firewall backend` | `kernel` |
-| `/firewall/table/chain/term/from/hop-limit` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/connection-mark-set` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/notrack` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/tcp-mss-clamp-to-pmtu` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/connection-mark` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/hop-limit` | `firewall backend` | `kernel` |
 | `/firewall/table/flowtable` | `firewall backend` | `kernel` |
 | `/interface/bridge` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv4/dhcp` | `interface backend` | `kernel` |

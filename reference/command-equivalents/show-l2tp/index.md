@@ -10,18 +10,18 @@ L2TP tunnel\, session\, and subscriber state\.
 - Wire method: `ze-l2tp:summary`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `config`, `cqm`, `echo`, `health`, `listeners`, `observer`, `reliable`, `session`, `sessions`, `statistics`, `tunnel`, `tunnels`
-- Answer shape: not declared
+- Subcommands: `config`, `cqm`, `echo`, `health`, `listeners`, `observer`, `pool`, `reliable`, `session`, `shaper`, `tunnel`
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: tunnel\-count\, session\-count\, listener\-count\, captured\-at\, tunnels\-active\, sessions\-active
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `statistics`: Show aggregate L2TP protocol counters
 - Pipe aliases: none
 
-Without a subcommand\, shows a summary of tunnels and sessions\.
+Without a subcommand\, shows a summary of tunnels and sessions\. Pipe to \'\| statistics\' for aggregate L2TP protocol counters\.
 
 ## Arguments
 

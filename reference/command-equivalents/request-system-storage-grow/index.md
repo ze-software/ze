@@ -14,14 +14,14 @@ Grow the persistent storage to the size of its disk\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
-Extends the persistent partition to the end of its disk and grows its filesystem to the partition\, with no reboot\. The answer carries the sizes before and after\. A system whose storage already uses the whole disk gets that answer and nothing is written\. Read the current sizes with \'show host storage\'\.
+Extends the persistent partition to the end of its disk and grows its filesystem to the partition\, with no reboot\. The answer carries the sizes before and after\. A system whose storage already uses the whole disk gets that answer and nothing is written\. Read the current sizes with \'show host \| storage\'\.
 
 ## Arguments
 

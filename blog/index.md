@@ -2,6 +2,10 @@
 
 Design notes, deep dives, and engineering essays on how Ze is built. For week-by-week shipping notes, read the [changelog](../project/changes/).
 
+## Latest article
+
+- [Putting Ze on my home router hardware](testing-ze-on-my-home-router/index.md) (2026-12-07): Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.
+
 ## Architecture and performance
 
 Memory reuse, wire formats, and configuration design inside Ze.
@@ -29,4 +33,4 @@ How Ze is built with AI: repository conventions, development rules, and generate
 - [Keeping documentation in step with the code](reference-from-the-system/index.md) (2026-08-22): Ze generates public reference from its code and records, with links to the decisions behind them. Operators and future AI sessions can use the same maintained account of the system.
 - [AI coding has not had its Rails moment](ai-coding-has-not-had-its-rails-moment/index.md) (2026-08-10): AI coding needs shared conventions for connecting requirements and design decisions to their implementation, and for keeping those relationships current.
 - [The repository is half the AI harness](the-repository-is-the-ai-harness/index.md) (2026-08-09): Ze's development rules define what an AI agent must achieve and how to check the result, including the qualities a working demonstration can leave untested.
-- [AI slop is human slop](ai-slop-is-the-wrong-test/index.md) (2026-08-03): AI often writes better code than I would, and far more tests per feature. I judge that code by what it does and the evidence behind it, and remain responsible for what Ze releases.
+- [AI slop is human slop](ai-slop-is-the-wrong-test/index.md) (2026-08-03): Slop happens when a human ships unchecked code, whether a person or an AI wrote it. Ze uses coding agents heavily, so every change has to pass protocol tests, independent review and engineering judgement.

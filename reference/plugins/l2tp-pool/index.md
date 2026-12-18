@@ -9,7 +9,7 @@ IPv4 address and IPv6 prefix pool for L2TP PPP sessions
 | Registry area | L2TP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/l2tp/plugins/pool` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ IPv4 address and IPv6 prefix pool for L2TP PPP sessions
 
 Package: `internal/component/l2tp/plugins/pool`
 
-YANG files: `internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang`
+YANG files: `internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-cmd.yang`, `internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang`
 Metadata source: `Registration`

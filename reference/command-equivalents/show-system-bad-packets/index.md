@@ -5,29 +5,27 @@ Show recently captured malformed or offending wire packets\.
 ## Ze command
 
 - Registry path: `show system bad-packets`
-- Usage: `show system bad-packets [count <count>]`
+- Usage: `show system bad-packets`
 - Mode: Read\-only
 - Wire method: `ze-cmd:show-system-bad-packets`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: peer
+- Column order: id\, captured\-at\, protocol\, peer\, message\-type\, action\, reason\, length\, truncated\, hex
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `protocol <value>`: Filter captured bad packets to one protocol
+- Command pipes: `first <value>`: Limit returned bad packet records to the newest N entries \(1\-16\); `limit protocol <value>`: Narrow captured bad packets to one protocol
 - Pipe aliases: none
 
-Returns the bounded in\-memory ring of recent offending wire frames captured on malformed\-message\, RFC 7606\, and task\-panic recovery paths \(newest first\, up to 16 records\, each payload capped at 4096 bytes\)\. Pipe through \'\| protocol \<name\>\' to filter to one protocol\.
+Returns the bounded in\-memory ring of recent offending wire frames captured on malformed\-message\, RFC 7606\, and task\-panic recovery paths \(newest first\, up to 16 records\, each payload capped at 4096 bytes\)\. Pipe through \'\| limit protocol \<name\>\' to filter to one protocol and \'\| first \<1\.\.16\>\' to limit count\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `count` | uint | no | any value of this type | Maximum number of bad packet records to return \(1\-16\)\. | Maximum number of bad packet records to return \(1 to 16\, default 16\)\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

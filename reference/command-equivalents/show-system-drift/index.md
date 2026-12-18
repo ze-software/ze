@@ -11,17 +11,17 @@ Check intended state against live dataplane state for drift\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: subsystem\, status\, checked\, drifted\, truncated\, findings\, error
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `subsystem <value>`: Filter drift check to one registered subsystem
+- Command pipes: `limit subsystem <value>`: Narrow the drift check to one registered subsystem
 - Pipe aliases: none
 
-Runs read\-only dataplane drift checks comparing Ze\'s intended state against live programmed kernel or VPP state across every registered subsystem\. Pipe through \'\| subsystem \<name\>\' to inspect one registered subsystem\.
+Runs read\-only dataplane drift checks comparing Ze\'s intended state against live programmed kernel or VPP state across every registered subsystem\. Pipe through \'\| limit subsystem \<name\>\' to inspect one registered subsystem\.
 
 ## Arguments
 

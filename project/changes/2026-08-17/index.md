@@ -6,9 +6,9 @@ The CLI gained a clearer BGP workflow, traffic tools gained history and source-A
 
 New:
 
-- `show bgp` now gives the BGP overview. Add `| summary` for totals or `| peers` for one row per peer.
-- `show bgp rib` emits each route as it is read and labels it with `peer` and `direction`. Use `| display <field>...`, `| fill [alpha] [reverse]` or `| save <path>` to select fields, restore fields or save the result.
-- `ze help command "<path>" --json` now reports `operators`, `answer-shape` and `pipe-aliases` for each command.
+- `show bgp peer` now gives the BGP overview. Add `| summary` for totals.
+- `show rib bgp` emits each route as it is read and labels it with `peer` and `direction`. Use `| display <field>...`, `| fill [alpha] [reverse]` or `| save <path>` to select fields, restore fields or save the result.
+- `ze help command "<path>" '|' json` now reports `operators`, `answer-shape` and `pipe-aliases` for each command.
 
 Fixed:
 

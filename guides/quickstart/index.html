@@ -94,7 +94,7 @@ repository using <code>./le build release</code> (see
 </blockquote>
 <p>Every Linux and macOS release channel (whether built locally or downloaded from
 <a href="https://github.com/ze-software/ze/releases" target="_blank" rel="noopener">GitHub Releases</a> once the first
-version ships, using CalVer <code>YY.MM.DD</code> or <code>YY.MM.DD.N</code>) uses the same versioned
+version ships, named <code>YY.WW.DR</code>: ISO week-year, ISO week, ISO weekday, release within the day) uses the same versioned
 layout: a POSIX sh launcher at <code>&lt;prefix&gt;/bin/ze</code> and one directory per release
 under <code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/ze</code>.</p>
 <h3 id="debian-and-ubuntu-deb">Debian and Ubuntu (<code>.deb</code>)</h3>
@@ -219,8 +219,8 @@ address once before starting the peers: <code>sudo ifconfig lo0 alias 127.0.0.2<
 <p>Run these commands in the same shell. If a listener is still starting, inspect
 the log files and retry the command after it is ready.</p>
 <pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
 </code></pre>
 <p>The peer list must show an established session. The r1 received RIB must contain
 <code>198.51.100.0/24</code>; r2 must contain <code>192.0.2.0/24</code>. A configured peer or an open
@@ -284,7 +284,7 @@ explicit blob artifact for appliance builders.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/zefs-config.cast?v=d5973a2454"
+      data-cast-src="../../assets/demos/zefs-config.cast?v=efff51174e"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -292,13 +292,13 @@ explicit blob artifact for appliance builders.</p>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/zefs-config.cast?v=d5973a2454">Download the asciicast</a> or
-      <a href="../../assets/demos/zefs-config.txt?v=2674c1918e">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/zefs-config.cast?v=efff51174e">Download the asciicast</a> or
+      <a href="../../assets/demos/zefs-config.txt?v=f3fd9f09d3">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>2 minutes 16 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/zefs-config.txt?v=2674c1918e">Plain-text transcript</a>
+    <span>Ze dev-26.51.50</span><span>2 minutes 24 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/zefs-config.txt?v=f3fd9f09d3">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
@@ -314,24 +314,25 @@ $ ze config list
 ze.conf
 $ ze data check
 
-$ ssh ze-demo show bgp
+$ ssh ze-demo &#39;show bgp | summary&#39;
 
 $ ssh ze-demo
+ze&gt; configure
 ze# set environment cli format default table
 ze# show | compare
 ze# commit now
 Session committed
 ze# exit
 ze&gt; exit
-$ ze cli -c &#39;show bgp&#39;
-$ ze cli -c &#39;show bgp | text&#39;
-$ ze cli -c &#39;show bgp | display router-id local-as peers-established&#39;
-$ ze cli -c &#39;show bgp | display router-id | fill alpha&#39;
-$ ze cli -c &#39;show bgp | peers&#39;
+$ ze cli -c &#39;show bgp | summary&#39;
+$ ze cli -c &#39;show bgp | summary | text&#39;
+$ ze cli -c &#39;show bgp | select router-id local-as peers-established&#39;
+$ ze cli -c &#39;show bgp | select router-id | fill alpha&#39;
+$ ze cli -c &#39;show bgp peer&#39;
 $ ze cli -c &#39;show bgp | raw&#39; | head -14
-$ ze cli -c &#39;show bgp | raw&#39; | ze pipe text
+$ ze cli -c &#39;show bgp | summary | raw&#39; | ze pipe text
 
-`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `show bgp | text` is Ze&#39;s own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Three commands in the middle choose WHICH of that payload to read. `display` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. `peers` is an alias, which is a name for a pipe expression, so one word answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.</code></pre>
+`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary, `show bgp | summary`, uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `| text` is Ze&#39;s own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Two commands in the middle choose WHICH of that payload to read. `select` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. The peers are their own subject, so `show bgp peer` answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.</code></pre>
   </details>
 </figure>
 <h2 id="minimal-config">Minimal Config</h2>
@@ -471,8 +472,8 @@ level=INFO  msg="peer connecting" subsystem=bgp.reactor peer=test-peer address=1
 # List peers
 ./ze cli -c "show bgp peer"
 
-# Show peer details
-./ze cli -c "show bgp peer | limit peer test-peer | extensive"
+# Show one peer's details
+./ze cli -c "show bgp peer test-peer"
 
 # Watch live events (streams until Ctrl-C)
 ./ze cli -c "monitor event"
@@ -570,7 +571,7 @@ announce a route; the address split is what keeps it working when you do.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

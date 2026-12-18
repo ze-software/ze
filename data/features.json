@@ -3,14 +3,20 @@
     {
       "id": "core",
       "heading": "Built for demanding operators.",
-      "lead": "Ze starts with a configuration and protocol engine. The shipped network operating system adds BGP, interface management, FIB programming, plugins, operator tools, a minimal appliance runtime, and diagnostics as one product.",
+      "lead": "First-release ready: complete in scope and either Supported (all six automated gates passed) or Stub-backed where no live third-party dependency can be tested against.",
       "note": null
     },
     {
-      "id": "experimental",
-      "heading": "Experimental and growing.",
-      "lead": "These features have code, but still need production testing or have unfinished parts.",
-      "note": "Before these features can be recommended for production, they need deployment testing, reliability or security improvements, or unfinished behavior completed and tested. The feature status page explains what remains for each one. Configuration may change."
+      "id": "complete",
+      "heading": "Feature-complete, pre-release.",
+      "lead": "These features implement their full declared scope and run today, while still marked experimental before clearing all six automated Supported gates.",
+      "note": "No feature is claimed as [Supported](../reference/feature-status/#term-supported) until its recorded real-path runs, RFC proof and release defect checks all pass. The [feature status page](../reference/feature-status/) shows the exact evidence for every declaration."
+    },
+    {
+      "id": "partial",
+      "heading": "Implemented with known gaps.",
+      "lead": "These features have working code and can be evaluated today, with specific named scope gaps or unfinished parts.",
+      "note": "Each entry on the [feature status page](../reference/feature-status/) lists the exact scope gaps that remain. Configuration may change before a feature reaches [Supported](../reference/feature-status/#term-supported)."
     }
   ],
   "cards": [

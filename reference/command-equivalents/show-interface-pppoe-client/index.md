@@ -11,11 +11,11 @@ Show PPPoE client sessions\, the DNS servers they learned and their delegated pr
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: local\-ip\, peer\-ip
+- Column order: name\, state\, source\-interface\, ppp\-interface\, session\-id\, local\-ip\, peer\-ip\, uptime\, dns\-servers\, delegated\-prefixes
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none

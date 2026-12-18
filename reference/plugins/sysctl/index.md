@@ -9,7 +9,7 @@ Kernel tunable management: three-layer precedence, restore on stop
 | Registry area | Sysctl |
 | Kind | Runtime plugin |
 | Source path | `internal/component/sysctl` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ Kernel tunable management: three-layer precedence, restore on stop
 
 Package: `internal/component/sysctl`
 
-YANG files: `internal/component/sysctl/yang/ze-sysctl-conf.yang`
+YANG files: `internal/component/sysctl/yang/ze-sysctl-cmd.yang`, `internal/component/sysctl/yang/ze-sysctl-conf.yang`
 Metadata source: `Registration`

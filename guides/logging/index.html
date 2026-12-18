@@ -142,16 +142,20 @@ level again. <code>show log levels</code> reports it as <code>disabled</code>, a
 started disabled through <code>ze.log.&lt;subsystem&gt;=disabled</code> is listed the same way,
 so the runtime command can enable it. A level set at runtime is lost on
 restart.</p>
+<p>A plugin's level also governs the ERROR line its panic guard writes when it
+contains a Ze defect, after every start of the plugin: <code>request log level ospf disabled</code> silences that line too. The crash record, the
+<code>ze_task_panics_total</code> count and the <code>show errors</code> event are kept whatever the
+level (<code>docs/architecture/diagnostics/crash-capture.md</code>, "Recovered panics").</p>
 <h3 id="recent-entries-show-log-recent">Recent Entries (<code>show log recent</code>)</h3>
-<p><code>show log recent</code> reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so <code>show log recent level err</code> retains recent faults.</p>
+<p><code>show log recent</code> reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so <code>show log recent | limit level err</code> retains recent faults.</p>
 <pre><code class="language-bash">ze show log recent
-ze show log recent level err count 50
-ze show log recent component bgp.reactor
-ze show log recent | operation &lt;id&gt;
-ze show log recent | plugin &lt;name&gt;
-ze show log recent level warn | plugin &lt;name&gt; | operation &lt;id&gt;
+ze show log recent | limit level err | first 50
+ze show log recent | limit component bgp.reactor
+ze show log recent | limit operation &lt;id&gt;
+ze show log recent | limit plugin &lt;name&gt;
+ze show log recent | limit level warn | limit plugin &lt;name&gt; | limit operation &lt;id&gt;
 </code></pre>
-<p>Narrow results with <code>level &lt;debug|info|warn|err&gt;</code>, <code>component &lt;name&gt;</code>, <code>count &lt;N&gt;</code>, <code>| operation &lt;id&gt;</code>, and <code>| plugin &lt;name&gt;</code>. The <code>| plugin &lt;name&gt;</code> and <code>| operation &lt;id&gt;</code> pipes compose on the same command line. When an external plugin RPC fails or times out, <code>| plugin &lt;name&gt;</code> returns a non-lethal host snapshot (<code>fallback: true</code>, <code>fallback-reason</code>, Linux <code>/proc/&lt;pid&gt;</code> stats, and up to 32 <code>stderr-tail</code> lines) and sends no signal to the plugin process.</p>
+<p>Narrow results with <code>| limit level &lt;debug|info|warn|err&gt;</code>, <code>| limit component &lt;name&gt;</code>, <code>| first &lt;N&gt;</code>, <code>| limit operation &lt;id&gt;</code>, and <code>| limit plugin &lt;name&gt;</code>. The <code>| limit plugin &lt;name&gt;</code> and <code>| limit operation &lt;id&gt;</code> pipes compose on the same command line. When an external plugin RPC fails or times out, <code>| limit plugin &lt;name&gt;</code> returns a non-lethal host snapshot (<code>fallback: true</code>, <code>fallback-reason</code>, Linux <code>/proc/&lt;pid&gt;</code> stats, and up to 32 <code>stderr-tail</code> lines) and sends no signal to the plugin process.</p>
 <h3 id="repeated-warning-and-error-backoff">Repeated Warning and Error Backoff</h3>
 <p>Identical <code>warn</code> and <code>err</code> records match on level, message, and structured attributes. The first occurrence emits immediately. Later repeats back off exponentially so a fault does not flood the console or evict earlier entries from the fault ring. Each subsystem logger tracks up to 256 distinct recent messages, from a 2-second interval up to 15 minutes.</p>
 <p>When a message emits again after Ze suppresses repeats, it carries <code>suppressed=&lt;N&gt;</code> with the skipped repeat count. After a quiet period of one minute or twice the current interval, whichever is longer, the interval resets so a later outage logs immediately. <code>info</code> records are not throttled. The <code>debug</code> level (at startup or via <code>request log level &lt;subsystem&gt; debug</code>) bypasses backoff and clears prior suppression state. Multi-line plugin panic dumps relayed through <code>plugin.relay</code> bypass backoff so identical stack frames stay intact.</p>
@@ -467,7 +471,7 @@ ze cli -c "show log levels"    # show runtime log levels
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

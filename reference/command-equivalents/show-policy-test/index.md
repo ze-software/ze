@@ -11,11 +11,11 @@ Dry\-run a BGP UPDATE through a policy chain \(read\-only\, safe\)\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `filter`, `route-kind`, `source-asn4`, `update`
-- Answer shape: not declared
-- Address fields: none
+- Answer shape: doc
+- Address fields: peer
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: `limit peer <value>`: Narrow policy inspection by peer selector

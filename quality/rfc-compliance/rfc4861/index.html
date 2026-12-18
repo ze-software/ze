@@ -644,7 +644,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4861-4.6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> both Router Solicitation readers count every packet the ICMPv6 type filter passes as a solicitation and check none of Hop Limit 255, Code 0, ICMP length or option lengths; internal/plugins/iface/ra/sender_linux.go::readSolicitations, internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the LAN Router Solicitation reader counts every packet the ICMPv6 type filter passes as a solicitation and checks none of Hop Limit 255, Code 0, ICMP length or option lengths: internal/plugins/iface/ra/sender_linux.go::readSolicitations; the subscriber reader already discards such packets, internal/component/l2tp/ppp/kernel/ipv6.go::(*ipv6Carrier).ReadRS calling internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation before internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop is told of a solicitation, but no test is tagged for this requirement on that path</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4861-4.6.1-1">RFC4861-4.6.1-1</code></td><td colspan="3"><span class="rfc-subject">These options MUST be silently ignored for other Neighbor Discovery messages. (§4.6.1)</span></td></tr>
 <tr><td></td>
@@ -761,7 +761,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4861-6.1.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop does the same on L2TP sessions, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop reports every valid one on L2TP and PPPoE subscriber sessions, where nothing reads the forwarding state, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4861-6.1.1-2">RFC4861-6.1.1-2</code></td><td colspan="3"><span class="rfc-subject">A router MUST silently discard any received Router Solicitation messages that do not satisfy all of the following validity checks: (§6.1.1)</span></td></tr>
 <tr><td></td>
@@ -770,7 +770,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4861-6.1.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> both Router Solicitation readers count every packet the ICMPv6 type filter passes as a solicitation and check none of Hop Limit 255, Code 0, ICMP length or option lengths; internal/plugins/iface/ra/sender_linux.go::readSolicitations, internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the LAN Router Solicitation reader counts every packet the ICMPv6 type filter passes as a solicitation and checks none of Hop Limit 255, Code 0, ICMP length or option lengths: internal/plugins/iface/ra/sender_linux.go::readSolicitations; the subscriber reader already discards such packets, internal/component/l2tp/ppp/kernel/ipv6.go::(*ipv6Carrier).ReadRS calling internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation before internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop is told of a solicitation, but no test is tagged for this requirement on that path</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4861-6.1.1-3">RFC4861-6.1.1-3</code></td><td colspan="3"><span class="rfc-subject">The contents of the Reserved field, and of any unrecognized options, MUST be ignored. (§6.1.1)</span></td></tr>
 <tr><td></td>
@@ -916,7 +916,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4861-6.2.4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> a unit with router-advertisement enabled advertises whatever the interface forwarding state; internal/plugins/iface/ra/doctor.go only reports forwarding off (design decision D-6), so a node acting as a host still sends Router Advertisements</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a unit with router-advertisement enabled advertises whatever the interface forwarding state; internal/plugins/iface/ra/doctor.go only reports forwarding off (design decision D-6), and the subscriber sender internal/component/l2tp/ppp/ra_send.go::raSenderLoop reads no forwarding state at all, so a node acting as a host still sends Router Advertisements</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4861-6.2.5-1">RFC4861-6.2.5-1</code></td><td colspan="3"><span class="rfc-subject">In addition, the host MUST ensure that subsequent Neighbor Advertisement messages sent from the interface have the Router flag set to zero. (§6.2.5)</span></td></tr>
 <tr><td></td>
@@ -934,7 +934,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4861-6.2.5-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> no sender watches the forwarding state; when forwarding is turned off on an interface that stays an advertising interface, internal/plugins/iface/ra/sender_linux.go keeps advertising the configured Router Lifetime rather than zero</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> no sender watches the forwarding state; when forwarding is turned off on an interface that stays an advertising interface, internal/plugins/iface/ra/sender_linux.go keeps advertising the configured Router Lifetime rather than zero, and so does internal/component/l2tp/ppp/ra_send.go::raSenderLoop on a subscriber session</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4861-6.2.6-1">RFC4861-6.2.6-1</code></td><td colspan="3"><span class="rfc-subject">A host MUST silently discard any received Router Solicitation messages. (§6.2.6)</span></td></tr>
 <tr><td></td>
@@ -943,7 +943,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4861-6.2.6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop does the same on L2TP sessions, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop reports every valid one on L2TP and PPPoE subscriber sessions, where nothing reads the forwarding state, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4861-6.2.6-2">RFC4861-6.2.6-2</code></td><td colspan="3"><span class="rfc-subject">In all cases, Router Advertisements sent in response to a Router Solicitation MUST be delayed by a random time between 0 and MAX_RA_DELAY_TIME seconds. (§6.2.6)</span></td></tr>
 <tr><td></td>
@@ -2469,7 +2469,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc4861-4.6-1"><code>RFC4861-4.6-1</code></a> Nodes MUST silently discard an ND packet that contains an option with length zero. (§4.6)</td>
 <td>{gap}, no test</td>
-<td>both Router Solicitation readers count every packet the ICMPv6 type filter passes as a solicitation and check none of Hop Limit 255, Code 0, ICMP length or option lengths; internal/plugins/iface/ra/sender_linux.go::readSolicitations, internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop</td>
+<td>the LAN Router Solicitation reader counts every packet the ICMPv6 type filter passes as a solicitation and checks none of Hop Limit 255, Code 0, ICMP length or option lengths: internal/plugins/iface/ra/sender_linux.go::readSolicitations; the subscriber reader already discards such packets, internal/component/l2tp/ppp/kernel/ipv6.go::(*ipv6Carrier).ReadRS calling internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation before internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop is told of a solicitation, but no test is tagged for this requirement on that path</td>
 </tr>
 <tr><td><a href="#rfc4861-4.6.1-1"><code>RFC4861-4.6.1-1</code></a> These options MUST be silently ignored for other Neighbor Discovery messages. (§4.6.1)</td>
 <td>no test</td>
@@ -2505,11 +2505,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc4861-6.1.1-1"><code>RFC4861-6.1.1-1</code></a> Hosts MUST silently discard any received Router Solicitation Messages. (§6.1.1)</td>
 <td>{gap}, no test</td>
-<td>Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop does the same on L2TP sessions, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</td>
+<td>Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop reports every valid one on L2TP and PPPoE subscriber sessions, where nothing reads the forwarding state, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</td>
 </tr>
 <tr><td><a href="#rfc4861-6.1.1-2"><code>RFC4861-6.1.1-2</code></a> A router MUST silently discard any received Router Solicitation messages that do not satisfy all of the following validity checks: (§6.1.1)</td>
 <td>{gap}, no test</td>
-<td>both Router Solicitation readers count every packet the ICMPv6 type filter passes as a solicitation and check none of Hop Limit 255, Code 0, ICMP length or option lengths; internal/plugins/iface/ra/sender_linux.go::readSolicitations, internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop</td>
+<td>the LAN Router Solicitation reader counts every packet the ICMPv6 type filter passes as a solicitation and checks none of Hop Limit 255, Code 0, ICMP length or option lengths: internal/plugins/iface/ra/sender_linux.go::readSolicitations; the subscriber reader already discards such packets, internal/component/l2tp/ppp/kernel/ipv6.go::(*ipv6Carrier).ReadRS calling internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation before internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop is told of a solicitation, but no test is tagged for this requirement on that path</td>
 </tr>
 <tr><td><a href="#rfc4861-6.1.2-1"><code>RFC4861-6.1.2-1</code></a> A node MUST silently discard any received Router Advertisement messages that do not satisfy all of the following validity checks: (§6.1.2)</td>
 <td>no test</td>
@@ -2533,7 +2533,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc4861-6.2.4-1"><code>RFC4861-6.2.4-1</code></a> A host MUST NOT send Router Advertisement messages at any time. (§6.2.4)</td>
 <td>{gap}, no test</td>
-<td>a unit with router-advertisement enabled advertises whatever the interface forwarding state; internal/plugins/iface/ra/doctor.go only reports forwarding off (design decision D-6), so a node acting as a host still sends Router Advertisements</td>
+<td>a unit with router-advertisement enabled advertises whatever the interface forwarding state; internal/plugins/iface/ra/doctor.go only reports forwarding off (design decision D-6), and the subscriber sender internal/component/l2tp/ppp/ra_send.go::raSenderLoop reads no forwarding state at all, so a node acting as a host still sends Router Advertisements</td>
 </tr>
 <tr><td><a href="#rfc4861-6.2.5-1"><code>RFC4861-6.2.5-1</code></a> In addition, the host MUST ensure that subsequent Neighbor Advertisement messages sent from the interface have the Router flag set to zero. (§6.2.5)</td>
 <td>{gap}, no test</td>
@@ -2541,11 +2541,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc4861-6.2.5-2"><code>RFC4861-6.2.5-2</code></a> In such cases, subsequent Router Advertisements MUST set the Router Lifetime field to zero. (§6.2.5)</td>
 <td>{gap}, no test</td>
-<td>no sender watches the forwarding state; when forwarding is turned off on an interface that stays an advertising interface, internal/plugins/iface/ra/sender_linux.go keeps advertising the configured Router Lifetime rather than zero</td>
+<td>no sender watches the forwarding state; when forwarding is turned off on an interface that stays an advertising interface, internal/plugins/iface/ra/sender_linux.go keeps advertising the configured Router Lifetime rather than zero, and so does internal/component/l2tp/ppp/ra_send.go::raSenderLoop on a subscriber session</td>
 </tr>
 <tr><td><a href="#rfc4861-6.2.6-1"><code>RFC4861-6.2.6-1</code></a> A host MUST silently discard any received Router Solicitation messages. (§6.2.6)</td>
 <td>{gap}, no test</td>
-<td>Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_linux.go::rsReaderLoop does the same on L2TP sessions, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</td>
+<td>Ze&#39;s own raw ICMPv6 sockets receive and answer Router Solicitations whatever the interface forwarding state: internal/plugins/iface/ra/sender_linux.go::openRASocket joins all-routers and accepts every Router Solicitation, readSolicitations reports each one to the send loop, and internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop reports every valid one on L2TP and PPPoE subscriber sessions, where nothing reads the forwarding state, so a node acting as a host answers instead of discarding; this is the receive side of the RFC4861-6.2.4-1 gap</td>
 </tr>
 <tr><td><a href="#rfc4861-6.2.6-5"><code>RFC4861-6.2.6-5</code></a> Router Solicitations in which the Source Address is the unspecified address MUST NOT update the router&#39;s Neighbor Cache; solicitations with a proper source address update the Neighbor Cache as follows. (§6.2.6)</td>
 <td>no test</td>
@@ -4429,7 +4429,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

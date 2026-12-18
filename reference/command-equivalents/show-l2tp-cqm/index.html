@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show l2tp cqm - Command Equivalents - Ze</title>
-        <meta name="description" content="Show subscriber line quality (CQM latency buckets)." />
+        <meta name="description" content="Show subscriber line quality (CQM latency buckets), narrowed by | limit login &lt;login&gt;." />
         <meta property="og:title" content="show l2tp cqm - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show subscriber line quality (CQM latency buckets)." />
+        <meta property="og:description" content="Show subscriber line quality (CQM latency buckets), narrowed by | limit login &lt;login&gt;." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show l2tp cqm - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show subscriber line quality (CQM latency buckets)." />
+        <meta name="twitter:description" content="Show subscriber line quality (CQM latency buckets), narrowed by | limit login &lt;login&gt;." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show l2tp cqm</h1>
-    <p>Show subscriber line quality (CQM latency buckets).</p>
+    <p>Show subscriber line quality (CQM latency buckets), narrowed by | limit login &lt;login&gt;.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -60,12 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit login &lt;value&gt;</code>: Narrow L2TP line-quality output by subscriber login</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>login, last-state, echo-count, avg-rtt-ms, bucket-count, start, state, min-rtt-ms, max-rtt-ms</dd></div>
 </dl>
-<h3>Description</h3><p>Pass a login name for one subscriber or &#39;summary&#39; for<br>an overview. Use it to diagnose a poor subscriber experience.</p>
+<h3>Description</h3><p>Without a pipe, summarizes every tracked login. Narrow with<br>&#39;| limit login &lt;login&gt;&#39; for the latency buckets of one subscriber. Use it to<br>diagnose a poor subscriber experience.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

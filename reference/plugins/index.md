@@ -1,6 +1,6 @@
 # Plugin catalog
 
-97 runtime plugins generated from `data/plugin-registry.json`. 77 runtime plugins declare configuration roots and 79 ship YANG modules.
+98 runtime plugins generated from `data/plugin-registry.json`. 78 runtime plugins declare configuration roots and 80 ship YANG modules.
 
 The HTML page includes browser-side search across name, purpose, config roots, dependencies, YANG files, and source directories. Clicking a plugin opens its generated local detail page.
 
@@ -142,7 +142,7 @@ Generated group for registry entries mapped to the DDoS area. Config roots: `ddo
 | [`ddos-flowspec`](ddos-flowspec/index.md) | DDoS FlowSpec/RTBH responder: upstream mitigation with leak-probe clear | `ddos/flowspec` | None | `internal/plugins/ddos/flowspec` |
 | [`ddos-flowtriq`](ddos-flowtriq/index.md) | DDoS incident reporter for Flowtriq cloud API | `ddos/flowtriq` | None | `internal/plugins/ddos/flowtriq` |
 | [`ddos-local`](ddos-local/index.md) | DDoS local responder: on-host nftables drop on attack detection | `ddos/local` | `firewall` | `internal/plugins/ddos/local` |
-| [`ddos-observe`](ddos-observe/index.md) | DDoS observability: incident store and show ddos status/incidents CLI | `ddos/observe` | None | `internal/plugins/ddos/observe` |
+| [`ddos-observe`](ddos-observe/index.md) | DDoS observability: incident store and show ddos CLI | `ddos/observe` | None | `internal/plugins/ddos/observe` |
 
 ## Environment
 
@@ -170,7 +170,6 @@ Generated group for registry entries mapped to the Firewall area. Config roots: 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
 | [`firewall`](firewall/index.md) | Packet filter and NAT rules (nftables on Linux) | `firewall`, `system/conntrack` | None | `internal/component/firewall` |
-| [`firewall-domain`](firewall-domain/index.md) | DNS-sourced address groups for firewall rules | `firewall` | `firewall` | `internal/component/firewall/plugins/domain` |
 | [`firewall-irr`](firewall-irr/index.md) | IRR-based prefix-list filtering for firewall rules | `firewall` | `firewall`, `irr` | `internal/component/firewall/plugins/irr` |
 
 ## Flow Export
@@ -197,12 +196,14 @@ Generated group for registry entries mapped to the IS-IS area. Config roots: `is
 |--------|----------|--------|------------|-------------|
 | [`isis`](isis/index.md) | Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP | `isis` | `sysctl`, `policy` | `internal/plugins/isis` |
 
+- [`isis`](isis/index.md): Start after `interface` (order only).
 ## Interface
 
-Generated group for registry entries mapped to the Interface area. Config roots: `interface`. Source area: `internal/component/iface`, `internal/plugins/iface`, `internal/plugins/vrrp`.
+Generated group for registry entries mapped to the Interface area. Config roots: `interface`. Source area: `internal/component/firewall`, `internal/component/iface`, `internal/plugins/iface`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
+| [`firewall-wireguard`](firewall-wireguard/index.md) | Firewall-enforced source access lists for WireGuard interfaces | `interface/wireguard` | `firewall` | `internal/component/firewall/plugins/wireguard` |
 | [`iface-dhcp`](iface-dhcp/index.md) | DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal | None | `interface` | `internal/plugins/iface/dhcp` |
 | [`iface-ra`](iface-ra/index.md) | Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861) | None | `interface` | `internal/plugins/iface/ra` |
 | [`interface`](interface/index.md) | OS network interface monitoring and management | `interface` | `sysctl` | `internal/component/iface` |
@@ -340,10 +341,11 @@ Generated group for registry entries mapped to the Sysctl area. Config roots: `s
 
 ## System
 
-Generated group for registry entries mapped to the System area. Config roots: `system`. Source area: `internal/plugins/irr`.
+Generated group for registry entries mapped to the System area. Config roots: `system`. Source area: `internal/plugins/addressgroup`, `internal/plugins/irr`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
+| [`address-group`](address-group/index.md) | Sourced policy address-group owner: fetches URL lists, resolves DNS names, imports RIR country tables, and persists datasets for consumers | `system/address-group` | None | `internal/plugins/addressgroup` |
 | [`irr`](irr/index.md) | IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer enforces | `system/irr` | None | `internal/plugins/irr` |
 
 ## Traffic

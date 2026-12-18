@@ -110,11 +110,19 @@ checks needed for the current diff and is a stage of Thomas's release check, <co
 </tr>
 <tr>
 <td><code>./le doc index check</code></td>
-<td>Documentation source paths and claimed symbols resolve</td>
+<td>Documentation source paths and claimed symbols resolve across <code>docs/</code>, <code>features/</code>, and. <span class="ev-src"><span class="ev-ref"><code>ai/patterns/</code></span><span class="ev-ref"><code>ai/doors/</code></span></span></td>
 </tr>
 <tr>
 <td><code>./le doc check links</code></td>
 <td>Tracked path citations resolve</td>
+</tr>
+<tr>
+<td><code>./le doc check hierarchy</code></td>
+<td><code>door-targets</code>, <code>readme-coverage</code>, <code>readme-links</code>, <code>root-reachability</code>, <code>index-paths</code>, and <code>subsystem-readme</code> across (<code>system.md</code>), <code>docs/</code>, <code>docs/</code> index READMEs (<code>standards/</code>), and all required code-tree directories (<code>internal/</code>, <code>cmd/*</code>, <code>pkg/*</code>, <code>deploy</code>, <code>test</code>, <code>examples/plugin</code>). <span class="ev-src"><span class="ev-ref"><code>ai/doors/</code></span><span class="ev-ref"><code>ai/INDEX.md</code></span><span class="ev-ref"><code>ai/patterns/</code></span><span class="ev-ref"><code>ai/doors/</code></span><span class="ev-ref"><code>ai/digests/</code></span></span></td>
+</tr>
+<tr>
+<td><code>./le doc coverage check</code></td>
+<td>Enforces the shrink-only baseline, refusing new uncovered subsystems, missing <code>README.md</code>, catch-all <code>core-design.md</code> primary docs, uncovered CLI-root/plugin registries, stale baseline entries, and baseline growth. <span class="ev-src"><span class="ev-ref"><code>ai/doc-coverage-baseline.txt</code></span></span></td>
 </tr>
 <tr>
 <td><code>./le ai digest</code></td>
@@ -134,9 +142,12 @@ checks needed for the current diff and is a stage of Thomas's release check, <co
 </tr>
 </tbody>
 </table>
-<p><code>./le doc check all</code> combines documentation drift, command validation, the two
-command help gates, and source-anchor validation. <code>./le doc wiring</code> is the changed-file-aware
-pre-commit gate.</p>
+<p><code>./le doc check all</code> runs 15 stages in order: documentation drift, the
+YANG/handler command contract, the command usage contract, command help shape,
+source-anchor validation, the five rule checks (render, round-trip, gate map,
+format, and digest), both discovery indexes (<code>ai/DOCS-TO-CODE.md</code> and
+<code>ai/CODE-TO-DOCS.md</code>), the documentation hierarchy check (<code>./le doc check hierarchy</code>), the documentation coverage baseline check (<code>./le doc coverage check</code>), the problem journal report, and digest anchor validation.
+<code>./le doc wiring</code> is the changed-file-aware pre-commit gate.</p>
 <p>Among its checks, the added-symbol wiring check judges exported symbols the
 change adds under <code>internal/</code> or <code>cmd/</code>. It refuses a symbol when no non-test Go
 file under <code>internal/</code>, <code>cmd/</code> or <code>pkg/</code> names it on a line other than its
@@ -192,8 +203,12 @@ a failed stage; this is not a claim that one interrupt cancels that whole sequen
 <td><code>./le doc ste review-changed</code></td>
 </tr>
 <tr>
-<td>After editing any file under <code>docs/</code></td>
-<td><code>./le doc check all</code></td>
+<td>After editing any file under <code>docs/</code>, <code>features/</code>. <span class="ev-src"><span class="ev-ref"><code>ai/patterns/</code></span><span class="ev-ref"><code>ai/doors/</code></span><span class="ev-ref"><code>standards/README.md</code></span><span class="ev-ref"><code>ai/INDEX.md</code></span></span></td>
+<td><code>./le doc check all</code> (includes <code>./le doc check hierarchy</code>)</td>
+</tr>
+<tr>
+<td>After adding, moving, or removing a Markdown page under <code>docs/</code>, <code>standards/</code>. <span class="ev-src"><span class="ev-ref"><code>ai/patterns/</code></span><span class="ev-ref"><code>ai/doors/</code></span><span class="ev-ref"><code>ai/digests/</code></span></span></td>
+<td><code>./le doc check hierarchy</code></td>
 </tr>
 <tr>
 <td>After adding or removing a plugin</td>
@@ -266,7 +281,7 @@ including files not yet committed. It uses the documentation index's source
 population by asking the index's own <code>SkipsDir</code> for every directory, so the two
 walks cannot drift apart. That walk does not enter dot-prefixed directories,
 <code>vendor</code>, <code>tmp</code>, <code>testdata</code> or <code>node_modules</code> at any depth, nor the top-level
-<code>gokrazy/modcache</code> and <code>cache</code> (the build cache, whose stdpatch trees link into
+<code>third_party/gokrazy/modcache</code> and <code>cache</code> (the build cache, whose stdpatch trees link into
 whichever machine's GOROOT built them). Runtime evidence, module cache copies
 and build cache links therefore contribute neither targets nor read failures,
 while a package merely named <code>cache</code> is still counted. The Go
@@ -294,7 +309,7 @@ FAILED: 30 problem(s)
 <li>YANG declares a command but no Go code registered an RPC or local handler -&gt; dead command</li>
 <li>RPC handler registered but YANG doesn't declare it -&gt; command unreachable from CLI</li>
 <li>A local handler (<code>command.MustRegisterLocal*</code>) whose path no YANG command node declares -&gt; command missing from the tree</li>
-<li>An rpc whose published wire method no handler serves -&gt; <code>ze schema methods</code> and <code>ze help ai --json</code> publish a method the daemon answers with "unknown method". The method is the one <code>yang.PublishedRPCs</code> gives it: the <code>ze:command</code> method of the node whose <code>ze:rpc</code> points at it. An rpc no node points at, and that declares no <code>ze:method</code>, is published under no name and is named as "(no ze:command node points at it)". The row names the wire method, the rpc and the module</li>
+<li>An rpc whose published wire method no handler serves -&gt; <code>ze schema methods</code> and <code>ze help ai '|' json</code> publish a method the daemon answers with "unknown method". The method is the one <code>yang.PublishedRPCs</code> gives it: the <code>ze:command</code> method of the node whose <code>ze:rpc</code> points at it. An rpc no node points at, and that declares no <code>ze:method</code>, is published under no name and is named as "(no ze:command node points at it)". The row names the wire method, the rpc and the module</li>
 <li>A wire method under a prefix its package does not own -&gt; two subsystems can then spell one method, and the clash is found only when the daemon refuses to start (<code>ErrWireMethodHeld</code>). The prefix a package owns is <code>pluginserver.OwnerPrefix</code> of the package that called <code>RegisterRPCs</code>: <code>ze-</code> and the directory directly under <code>internal/component/</code> or <code>internal/plugins/</code>, <code>-cmd</code> dropped (<code>docs/architecture/api/wire-format.md</code>, "Method Naming"). The row names the method, the registering package and the prefix it owns; rename the method in the <code>ze:command</code> node and the <code>WireMethod</code> literal together. A node no builtin handler serves is judged by the package that called <code>RegisterModule</code> for its module, and its row names that module</li>
 </ul>
 <p>A run that loads no <code>-api</code> module is an error rather than a pass, because it
@@ -350,7 +365,7 @@ with its own <code>ze:method</code>. Every
 loaded module is walked, so a module whose name carries no <code>-api</code> suffix is
 judged with the rest. An offline local command declares its help in a
 <code>registry.Meta</code> beside its handler and reaches no YANG module at all, and
-<code>ze help command --json</code> merges it with the tree (<code>internal/plugins/help/help_command.go</code>,
+<code>ze help command '|' json</code> merges it with the tree (<code>internal/plugins/help/help_command.go</code>,
 <code>collectCommands</code>). A CONFIG node declares its help in a <code>-conf</code> module, and
 <code>entryShortHelp</code> (<code>internal/component/cli/completer.go</code>) puts it on the row
 under the completion menu.</p>
@@ -390,12 +405,12 @@ over statement keywords answers correctly.</p>
 <tr>
 <td>A <code>leaf</code> in a <code>-cmd.yang</code> module</td>
 <td>The two caps, off the command tree (<code>arguments</code>, <code>helpshape.go</code>), once for each declaration</td>
-<td><code>argDefFor</code> passes the leaf's <code>ze:help</code> to the constructor as <code>ArgOptions.ShortHelp</code> (<code>ArgDef.ShortHelp()</code>), which <code>ze help command --json</code>, the web form and the site catalog print. A leaf a container above the command declares is judged under that container, not once for each command that inherits it. The report prints <code>Argument texts judged</code> and <code>Argument texts with a summary</code></td>
+<td><code>argDefFor</code> passes the leaf's <code>ze:help</code> to the constructor as <code>ArgOptions.ShortHelp</code> (<code>ArgDef.ShortHelp()</code>), which <code>ze help command '|' json</code>, the web form and the site catalog print. A leaf a container above the command declares is judged under that container, not once for each command that inherits it. The report prints <code>Argument texts judged</code> and <code>Argument texts with a summary</code></td>
 </tr>
 <tr>
 <td>A <code>leaf</code> under an <code>rpc</code> input or output, or under a <code>notification</code>, in any module</td>
 <td>The two caps, off <code>ExtractRPCs</code> and <code>ExtractNotifications</code> (<code>leaves</code>, <code>helpshape.go</code>)</td>
-<td>The leaf's <code>ze:help</code> reaches <code>ze help ai --json</code>, the MCP tool <code>title</code> and the gRPC schema. The report prints <code>RPC leaf texts judged</code> and <code>Notification leaf texts judged</code>, each with its <code>with a summary</code> line</td>
+<td>The leaf's <code>ze:help</code> reaches <code>ze help ai '|' json</code>, the MCP tool <code>title</code> and the gRPC schema. The report prints <code>RPC leaf texts judged</code> and <code>Notification leaf texts judged</code>, each with its <code>with a summary</code> line</td>
 </tr>
 <tr>
 <td>An <code>rpc</code></td>
@@ -447,7 +462,7 @@ comment is neither, so all three passes were reverted.</p>
 </tr>
 <tr>
 <td><code>description-cap</code></td>
-<td>A long text past <code>command.MaxDescriptionBytes</code>, which is the bound <code>validateHelpDecls</code> holds a plugin's declaration to</td>
+<td>A long text past <code>command.MaxDescriptionBytes</code>, the same limit that <code>refuseNodeHelp</code> checks on an external plugin's command node</td>
 </tr>
 </tbody>
 </table>
@@ -616,10 +631,12 @@ labels (<code>docs/contributing/feature-maturity.md</code>).</p>
 schema/handler packages, loads the YANG modules, and walks the schema tree
 looking for <code>ze:command</code> extensions. For each extension it checks
 <code>registry.CollectRPCHandlers()</code> for a matching method name.</p>
-<p><code>./le doc index check</code> scans every Markdown source anchor under <code>docs/</code> and
-refuses a missing source path or symbol. <code>./le doc index update</code> regenerates
-the two documentation indexes.</p>
-<p>One walk of <code>docs/</code> feeds the path and symbol checks. An anchor is
+<p><code>./le doc index check</code> scans every Markdown source anchor across <code>anchorDirs</code>
+(<code>docs/</code>, <code>ai/patterns/</code>, <code>features/</code>, and <code>ai/doors/</code>) and refuses a missing
+source path or undeclared symbol. <code>./le doc index update</code> regenerates the two
+unified bidirectional indexes (<code>ai/CODE-TO-DOCS.md</code> and <code>ai/DOCS-TO-CODE.md</code>)
+from the union of <code>// Design:</code> headers and `` anchors.</p>
+<p>One walk of <code>anchorDirs</code> feeds the path and symbol checks. An anchor is
 <code>&lt;!-- source: &lt;path&gt; -- Sym1, Sym2 --&gt;</code>. <code>internal/le/doc/index.CheckCodeIndex</code>
 keeps an identifier or dotted method chain from the claim and compares it with
 the declarations in the anchored Go file. The scan is independent of build
@@ -689,8 +706,10 @@ behavior a claim states MUST edit the page, in the same work as the code
 the defect this check exists to find.</p>
 <p><code>internal/le/doc/check.Answer</code> walks the instruction corpus for paths,
 <code>// Design:</code> targets and hook names. Its last two checks do not use that
-corpus. <code>sweep_tracked</code> reads every file <code>git ls-files</code> names, one time, and
-<code>check_ignore_reasons</code> and <code>check_tracked_citations</code> share that one walk.
+corpus. <code>sweepTracked</code> in <code>internal/le/doc/check/links.go</code> reads every file
+<code>git ls-files</code> names, one time, and checks both <code>doc-links: ignore</code> marker
+reasons (<code>ignoreMarkers</code> and <code>markerReason</code>) and dead path citations
+(<code>citation.Paths</code> and <code>pathResolves</code>) in that single walk.
 Check 4 reports a <code>doc-links: ignore</code> marker that states no reason, because a
 marker outside the walked corpus suppresses nothing and nobody audits it.
 Check 5 reports a path reference that does not resolve, in any tracked file.
@@ -707,9 +726,30 @@ does not hold, so the baseline only shrinks.</p>
 when a baseline pair is no longer needed. The command does not rewrite the
 shared baseline, so one session cannot absorb another session's unfinished
 edits.</p>
-<p>The three roots outside the tracked citation scan are <code>vendor/</code>,
-<code>third_party/</code>, and <code>plan/handover/</code>: the first two hold another repository's
-files, while the last records an earlier tree.</p>
+<p><code>citation.Excluded</code> in <code>internal/le/doc/citation/policed.go</code> keeps external,
+record, and frozen trees out of the tracked citation scan: <code>vendor/</code>,
+<code>third_party/</code>, the <code>plan/</code> record trees (<code>plan/handover/</code>, <code>plan/journal/</code>,
+<code>plan/known-failures/</code>, <code>plan/learned/</code>, <code>plan/audits/</code>, <code>plan/records/</code>, and
+<code>spec-*</code> files across every spec bucket), frozen site fixtures
+(<code>internal/le/site/testdata/</code>), and the pinned benchmark input
+(<code>test/perf/filter-a6/textera_bench_test.go.txt</code>). <code>citation.Policed</code> keeps live
+instruction files matching <code>citation.CorpusGlobs</code> (<code>plan/README.md</code>, the two
+spec templates, and the learned indexes) policed even where they sit inside an
+excluded tree.</p>
+<p><code>./le doc check hierarchy</code> enforces six invariants across the documentation
+hierarchy: <code>door-targets</code> verifies every <code>&lt;!-- door-base: --&gt;</code> path in
+<code>ai/doors/*.md</code> resolves on disk; <code>readme-coverage</code> verifies every directory
+under <code>docs/</code> with non-gitignored Markdown carries a <code>README.md</code> linking its
+direct pages and child directories, and checks the same direct coverage for the
+non-<code>docs/</code> index READMEs (<code>ai/patterns/</code>, <code>ai/doors/</code>, <code>ai/digests/</code>, and
+<code>standards/</code>); <code>readme-links</code> verifies every local link in those index READMEs
+resolves on disk; <code>root-reachability</code> walks links from <code>docs/README.md</code> to every
+non-gitignored page under <code>docs/</code>; <code>index-paths</code> verifies every backticked
+Markdown path in <code>ai/INDEX.md</code> resolves from the repository root; and
+<code>subsystem-readme</code> verifies every required subsystem and code-tree directory
+(<code>internal/</code>, <code>cmd/*</code>, <code>pkg/*</code>, <code>deploy</code>, <code>test</code>, <code>examples/plugin</code>) carries a
+valid <code>README.md</code> naming a dedicated primary design document under
+<code>docs/architecture/</code> (never catch-all <code>core-design.md</code>).</p>
 <p><code>internal/le/doc/consistency</code> parses <code>// Design:</code>, <code>// Detail:</code>, <code>// Overview:</code>, and
 <code>// Related:</code> comments, checks their symmetry, and reports references to
 packages that no longer exist.</p>
@@ -744,9 +784,8 @@ belong in that package's <code>testdata/</code> directory.</p>
 <ul>
 <li><code>ai/rules/writing.md</code> -- canonical documentation rules,
 including the BLOCKING Documentation Update Checklist for specs</li>
-<li><code>ai/rules/repo-maintenance.md</code> -- required discovery updates when new
+<li><code>ai/rules/repo-maintenance.md</code> -- required discovery updates and native gates when new
 checks, tools, or verification gates are added</li>
-<li><code>ai/rules/repo-maintenance.md</code> -- which native gates enforce which rules</li>
 <li><code>internal/le/doc/check</code> and <code>internal/le/doc/wiring</code> -- documentation checks,
 command validation, and changed-file wiring</li>
 </ul>
@@ -763,7 +802,7 @@ command validation, and changed-file wiring</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

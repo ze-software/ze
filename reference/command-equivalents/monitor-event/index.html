@@ -60,12 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>required: the MCP server always answers with a task handle</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit &lt;peer|event|direction&gt; &lt;value&gt;</code>: Stream only the events of the peers, event types or direction named</dd></div>
+<div><dt>Answer shape</dt><dd>map</dd></div>
+<div><dt>Column order</dt><dd>type, bgp</dd></div>
 </dl>
-<h3>Description</h3><p>Shows a real-time feed of internal events. Filter with include &lt;pattern&gt; or<br>exclude &lt;pattern&gt; to focus on what matters. Patterns match event type names.</p>
+<h3>Description</h3><p>Shows a real-time feed of internal events. Narrow it with | limit event<br>&lt;types&gt; to keep the listed event types, or | limit event !&lt;types&gt; to leave<br>them out, and with | limit peer &lt;selector&gt; and | limit direction received or<br>sent. One word after the command is the event selection.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

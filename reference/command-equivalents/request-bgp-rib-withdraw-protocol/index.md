@@ -1,29 +1,34 @@
-# `request bgp rib withdraw-protocol`
+# `request bgp rib withdraw protocol`
 
-Withdraw all routes for a peer under a protocol
+Withdraw all routes of a peer under a protocol\.
 
 ## Ze command
 
-- Registry path: `request bgp rib withdraw-protocol`
-- Usage: `request bgp rib withdraw-protocol`
+- Registry path: `request bgp rib withdraw protocol`
+- Usage: `request bgp rib withdraw protocol <protocol> <peer-key>`
 - Mode: Daemon
-- Wire method: `not listed`
+- Wire method: `ze-bgp:rib-withdraw-protocol`
 - Backends: any backend
-- Task support: optional: the MCP call is synchronous, which is the default
+- Task support: forbidden: the MCP server never answers with a task handle
 - Subcommands: none: this command takes no subcommand
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
+Removes every route a protocol filed under one peer key\, as BMP does when a monitored peer goes down\. The protocol comes first\, then the peer key\.
+
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `protocol` | string | yes | any value of this type | Protocol name | The protocol the routes were filed under\. |
+| `peer-key` | string | yes | any value of this type | Peer key | The key the protocol filed the peer\'s routes under\. |
 
 ## Mapping intents
 

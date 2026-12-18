@@ -1,0 +1,12 @@
+{
+  "stem": "rfc9110",
+  "title": "HTTP Semantics",
+  "walked": false,
+  "requirements": 216,
+  "implementer": "third-party",
+  "implemented": false,
+  "must": null,
+  "should": null,
+  "proven-by-kind": null,
+  "unmet": []
+}

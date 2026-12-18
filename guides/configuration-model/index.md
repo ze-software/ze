@@ -210,6 +210,279 @@ binds it exactly as it binds a peer in the same AS.
 
 <!-- source: internal/component/bgp/reactor/session_open_validation.go — validateOpenIdentifier; internal/component/bgp/reactor/peer.go — sessionPeerAS; internal/component/bgp/reactor/session_as_migration.go — isIBGPWith; internal/component/bgp/message/open.go — ValidateBGPIdentifier; internal/component/bgp/reactor/session.go — detectCollision; internal/component/bgp/reactor/config.go — parseRouterID -->
 
+## Address groups
+
+Define a group once under `policy`. An address list that accepts groups
+can then refer to it as `@noc`. For example, this group holds one IPv4
+network, one IPv6 network and a single IPv4 host.
+
+```text
+policy {
+    address-group noc {
+        cidr [ 198.51.100.0/24 2001:db8:100::/48 192.0.2.7 ];
+    }
+    address-group standby { }
+    address-group quarantine { cidr [ none ]; }
+}
+```
+
+Ze stores a bare host with its host prefix length, `/32` for IPv4 and
+`/128` for IPv6. Write the network address when you give a prefix length.
+A group cannot include another group.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-group -->
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
+
+Use `[ @noc @standby ]` to reserve a place for future addresses. Adding
+a member to `standby` changes every list that refers to it. Ze refuses
+`[ @standby ]` while the group is empty. To match nobody on purpose,
+write `[ none ]` or refer to `@quarantine`. The literal `none` must stand
+alone. A group that holds `none` can appear beside other members.
+<!-- source: internal/core/policygroup/resolve.go -- resolveList -->
+<!-- source: internal/component/policy/address_group.go -- checkEmptyGroups -->
+<!-- test: internal/component/policy/address_group_test.go TestEmptyGroupBesideMembers -->
+
+To match addresses outside a network, write
+`address-group outside { cidr [ 192.0.2.0/24 ]; invert yes; }` under
+`policy`. This group matches all other IPv4 addresses and no IPv6
+addresses. Ze inverts the whole group within each address family present
+in it. You cannot invert an empty group or a group that holds `none`.
+<!-- source: internal/core/policygroup/source.go -- inspect -->
+<!-- source: internal/core/policygroup/resolve.go -- expand -->
+
+An address group can instead populate its members from a live HTTP/HTTPS list
+(`url`), from DNS names (`dns`), or from Regional Internet Registry (RIR)
+registration-country files (`country`), owned by the `address-group` plugin,
+with system-wide refresh and retry defaults under `system address-group`:
+
+```text
+system {
+    address-group {
+        refresh-interval 3600;
+        country-refresh-interval 86400;
+        retry-interval 60;
+    }
+}
+policy {
+    address-group drop-list {
+        url https://lists.example.net/drop.txt;
+        refresh-interval 1800;
+        retry-interval 60;
+    }
+    address-group partners {
+        dns [ api.partner.example ];
+        ttl-floor 300;
+    }
+    address-group home {
+        country [ NL BE ];
+    }
+}
+```
+
+Each populated group carries at most one source (`cidr`, `url`, `dns`,
+`country`, or `dynamic`). To combine sources, name multiple groups in the
+consumer leaf. `country` accepts only assigned uppercase ISO 3166-1 alpha-2
+country codes (for example `NL`, `BE`, `US`, and `GB`) and refuses `EU`, `AP`,
+and `UK`. It matches RIR registration records rather than physical device
+geolocation. Firewall terms follow `url`, `dns`, and `country` refreshes
+without a commit (see
+[Sourced Address Groups](../firewall/index.md#sourced-address-groups-url-dns-and-country)).
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
+
+Consumers that read members only from the commit refuse sourced and `dynamic`
+groups at commit and in `ze config validate`, naming the group, leaf, reason,
+and fix. Those consumers include policy routes, service source access lists,
+WireGuard `allowed-ips`, BGP prefix lists, and route policy.
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
+
+An address group can also declare a packet-learned `dynamic` source for
+firewall filter terms on the Linux `kernel` backend. Populate it with
+`add-to-group` in a `then` block and match it by `@<name>` in any chain of the
+same firewall table:
+
+```text
+policy {
+    address-group recent {
+        dynamic {
+            family ipv4;
+            timeout 60;
+            size 4096;
+        }
+    }
+}
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term learn {
+                when {
+                    protocol tcp;
+                    destination-port 23;
+                }
+                then {
+                    add-to-group {
+                        group @recent;
+                        field source;
+                    }
+                    drop;
+                }
+            }
+            term block-recent {
+                when {
+                    source-address @recent;
+                }
+                then {
+                    drop;
+                }
+            }
+        }
+    }
+}
+```
+
+All three leaves under `dynamic` are mandatory: `family` (`ipv4` or `ipv6`),
+`timeout` (`1..86400` seconds), and `size` (`1..65536` entries). `add-to-group`
+requires `group @<name>` and `field` (`source` or `destination`). A `dynamic`
+group cannot combine with `invert yes`, belongs to at most one firewall table,
+and does not persist across reboot or daemon shutdown (see
+[Dynamic Address Groups](../firewall/index.md#dynamic-address-groups-packet-learned)).
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
+<!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, validateDynamicSingleTable -->
+<!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet -->
+
+### Typed policy groups
+
+Alongside `address-group`, `policy` defines four typed scalar groups, each with
+its own `@<name>` namespace and tab completion scoped to its kind:
+
+- `port-group <name> { port [ 80 443 8080-8090 ]; }` (`policy:port-member`) —
+  single decimal ports and inclusive ranges (`1-65535`), one per entry (no
+  comma-lists).
+- `interface-group <name> { interface [ eth0 eth1 ]; }`
+  (`policy:interface-member`) — exact Linux interface names (`1-15` bytes, no
+  trailing `*` wildcard).
+- `mark-group <name> { mark [ 100 0x200 ]; }` (`policy:mark-member`) —
+  unsigned 32-bit decimal or `0x` hex marks without masks (definition only; no
+  firewall match reads it yet).
+- `mac-group <name> { mac [ 00:11:22:33:44:55 ]; }` (`policy:mac-member`) —
+  six colon-separated hex octets (definition only; no firewall match reads it
+  yet).
+
+Operator-defined `firewall table <t> set <name>` blocks are removed; firewall
+terms, policy routes, container `port-blocked` checks, and WireGuard
+`allowed-ips` all reference these `policy` groups via `@<name>` (see the
+[Firewall guide](../firewall/index.md#converting-from-firewall-table-t-set-name)).
+<!-- source: internal/component/policy/typed_group.go -- portGroupReference, interfaceGroupReference, markGroupReference, macGroupReference -->
+<!-- source: internal/core/policygroup/typed.go -- ResolvePort, ResolveInterface, KindPort, KindInterface, KindMark, KindMAC -->
+<!-- source: test/parse/typed-policy-groups.ci -- typed policy groups grammar, kind isolation, and deletion/emptying refusals -->
+
+### Service source access lists
+
+Every client-facing service container accepts `allow-from` and `deny-from`
+from the shared `policy:source-access` grouping: SSH, web UI, REST, gRPC,
+gNMI, MCP, looking glass, Prometheus exporter, plugin hub, BMP collector,
+image server, LAN DNS resolver, AS112, GeoDNS, L2TP, TFTP server, RADIUS
+CoA/DM, and WireGuard (`interface wireguard <name>`, when the
+`firewall-wireguard` plugin is linked). Both leaves accept bare hosts,
+canonical CIDR prefixes, lone `none`, and static `@name` references to
+`policy address-group`. Longest-prefix wins with deny resolving ties,
+commits swap policies live without rebinding sockets, and remote management
+commits refuse self-lockout unless confirmed with `commit confirmed`.
+See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) for the full
+service table, startup behavior, and WireGuard firewall lowering.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access -->
+<!-- source: internal/core/sourceaccess/policy.go -- Build, checkLists.lookup -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
+### BGP, route-policy, MRT, CoPP, and looking-glass consumers
+
+Eight routing, recording, control-plane, and display paths accept `@<name>`
+references to static CIDR `policy address-group` definitions through the shared
+`policy:address-member` type:
+
+| Config path | Shape | Behavior |
+|-------------|-------|----------|
+| `bgp group <name> connection remote range` | leaf-list | Expands `@group` through `config.BGPRemoteRanges` for dynamic BGP peer admission, bus participants, GTSM, and CoPP neighbor derivation. A dynamic group with `none`, a group holding `none`, or an empty complement stays a valid dormant template admitting zero peers, while an absent `range` is refused |
+| `bgp [group [peer]] blackhole prefixes` | leaf-list | Resolves `@group` at each inheritance level before cumulative merging across RIB, RPKI, community filtering, announcement, and diagnostic readers. `none` or an empty complement adds zero authorizations and creates no default `65535:666` agreement |
+| `policy prefix-list <name> entry <entry> prefix` | scalar leaf | Expands each member of `@group` (in IPv4 and IPv6, including `invert yes` complements) with that entry's `ge` and `le` bounds. Refuses the candidate if any member fails the bounds or if `ge > le` |
+| `policy statement <name> rule <rule> when prefix <member>` | list key | Expands each `@group` key with its own `ge` and `le` bounds. Literal `none` is refused as a key, while `@group` holding `none` or an empty complement stays present as a false condition |
+| `policy statement <name> rule <rule> when next-hop` | leaf-list | Matches any route whose next hop lies inside a resolved member prefix. `none` or an empty complement keeps the condition false |
+| `mrt peer-filter` | leaf-list | Matches BGP peer addresses by prefix containment across resolved members. Present `none` or an empty complement fails closed and records zero peer messages |
+| `control-plane-protection bgp trusted-source` | leaf-list | Deduplicates resolved prefixes into `trusted-<prefix>` terms. `none` or an empty complement adds zero trusted terms while keeping BGP neighbor rules intact |
+| `environment looking-glass next-hop-range <member>` | list key | Applies the entry's `name` to every expanded range, refuses duplicate expanded ranges across distinct keys, and enforces 256 written entries and 256 expanded ranges independently |
+
+All eight paths require static commit-only groups (refusing live `dns`, `url`,
+`country`, or `dynamic` groups), normalize bare host addresses to `/32` or `/128`, and
+refuse explicit prefixes with host bits set (`rename` repair for keyed paths,
+delete/set for leaf-lists). Editing a referenced `policy address-group` alone
+updates all active consumers on reload.
+<!-- source: internal/component/config/bgp_neighbor_sources.go -- BGPRemoteRanges, BGPNeighborSources -->
+<!-- source: internal/component/bgp/blackholecfg/blackholecfg.go -- Extract, Raw.Resolve, Parse -->
+<!-- source: internal/component/policy/match_prefix.go -- CompilePrefixEntries, ExpandPrefixBounds, ParsePrefixBounds -->
+<!-- source: internal/component/policy/match_route.go -- CompileNextHopPrefixes -->
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
+<!-- source: internal/plugins/mrt/component.go -- New, Component.shouldRecord -->
+<!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseTrustedSources -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges -->
+
+### Service and protocol consumers
+
+Seven detection, DNS, MPLS, and IPsec paths also accept `@<name>` references to
+static CIDR `policy address-group` definitions through `policy:address-member`:
+
+| Config path | Shape | Behavior |
+|-------------|-------|----------|
+| `anomaly shape allowlist` | leaf-list | Protects overlapping sources of either family. Refuses malformed non-prefix entries instead of dropping them. Accepts `@standby` beside real members and lone `none`. See [Behavioral Anomaly Detection](../anomaly/index.md) |
+| `ddos detect policy rule <prefix>` | list key | Expands each `@group` key to one rule per member carrying the entry's `action`, `match`, and `scope` (with defaults). Merges identical settings, refuses colliding prefixes with different settings naming both keys, keeps single-member semantics on `match source`, accepts `@standby` beside real keys and `@group` holding `none`/empty complement, and refuses bare `none` as a key. See [DDoS Detection and Auto-Mitigation](../ddos-mitigation/index.md#traffic-policy) |
+| `service geodns source <prefix>` | list key | Expands each `@group` key to one client-IP source entry per member pointing at the entry's `host-set` (validated by YANG `leafref`). Merges identical `(prefix, host-set)` pairs, refuses conflicting host-sets for the same canonical prefix naming both keys, accepts `@standby` beside real keys and `@group` holding `none`/empty complement, and refuses bare `none` as a key |
+| `rsvp-te reservation-policy rule <index> sender-prefix` / `endpoint-prefix` | single leaves | Matches any IPv4 member of `@group` per side (mixed groups keep their IPv4 members, nonempty IPv6-only values including `cidr [ ::/0 ]; invert yes;` are refused ahead of empty complements). Omitting a leaf matches any address, while `none`, `@nobody`, or an IPv4 empty complement matches nobody even on `deny`. See [RSVP-TE](../rsvp-te/index.md#reservation-policy) |
+| `vpn ipsec site-to-site peer <name> authentication certificate-url-allow` | leaf-list | Adds resolved prefixes to the Hash-and-URL fetcher exceptions and `ze doctor` checks. Accepts `@standby` beside real members and lone `none`. Requires `hash-and-url true`. See [Native IKEv2 and IPsec](../ipsec/index.md#hash-and-url-certificates) |
+| `vpn ipsec policy <name> local prefix` / `remote prefix` | single leaves | Projects distinct same-family `(local, remote)` pairs into flat XFRM SPD entries up to 256 pairs per entry (`MaxSPDPolicyPairs`), keeping direction, ports, ICMP masks, and transit projections. Checks family compatibility ahead of empty-complement inertness. Explicit nobody or a family-compatible empty complement makes the entry inert (even for `discard`). See [Native IKEv2 and IPsec](../ipsec/index.md#security-policy-database-entries) |
+| `vpn ipsec site-to-site peer <name> traffic-selector <n> local prefix` / `remote prefix` | single leaves | Expands distinct same-family pairs up to 64 pairs per peer (`MaxPeerTrafficSelectorPairs`) in one TSi/TSr set. Keeps transport mode at one entry and one host pair, checks family compatibility ahead of empty complements, and refuses an explicitly written list yielding zero total pairs. See [Native IKEv2 and IPsec](../ipsec/index.md#traffic-selectors-and-narrowing) |
+
+GeoDNS `source` uses `@group` keys directly with the existing `host-set`
+reference and longest-prefix matching:
+
+```text
+policy {
+    address-group eu {
+        cidr [ 192.0.2.0/24 2001:db8:e::/48 ];
+    }
+    address-group standby { }
+}
+service {
+    geodns {
+        source @eu {
+            host-set eu;
+        }
+        source @standby {
+            host-set eu;
+        }
+    }
+}
+```
+
+All seven consumers require static commit-only `cidr` groups (refusing `dns`,
+`url`, `country`, and `dynamic` groups), normalize bare hosts to `/32` or
+`/128`, refuse explicit prefixes with host bits set (`rename` repair for keyed
+paths, delete/set for leaves), and reload live when only a referenced `policy
+address-group` changes. At daemon start, a group or consumer failure isolates
+only the owning scoped block (`anomaly/shape`, `ddos/detect`, `service/geodns`,
+`rsvp-te`, or `vpn/ipsec`) under `doctor-service-not-started` while unrelated
+services start.
+<!-- source: internal/plugins/anomaly/shape/config.go -- ParseConfigWithGroups, resolveAllowlist, validateShapeTree -->
+<!-- source: internal/plugins/ddos/detect/config.go -- parsePolicyWithGroups, mergeExpandedRule, ruleCollisionError, validateDetectTree -->
+<!-- source: internal/plugins/geodns/source.go -- parseGeoDNSSources, expandGeoDNSSources, sourceCollisionError, validateGeoDNSSources -->
+<!-- source: internal/plugins/rsvpte/policy.go -- parseReservationPolicy, parseReservationPolicySide, validateRSVPTEReservationPolicy -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxPeerTrafficSelectorPairs, MaxSPDPolicyPairs -->
+<!-- source: internal/component/ike/ipsec/config_auth_policy.go -- parseCertificatePolicy -->
+<!-- source: internal/component/ike/ipsec/spd_policy.go -- parseSPDPolicy, SPDPolicy.EffectivePairs -->
+<!-- source: internal/component/ike/ipsec/traffic_selector.go -- parseTrafficSelectors -->
+
 ## Loc-RIB Import Filters
 
 `isis`, `ospf`, `static` and `connected` each accept a
@@ -630,9 +903,11 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
 | `srv6-sid-resolvability { ignore; family <name> { ignore; } }` | Local policy for RFC 9252 Sections 5 and 6 SRv6 Service SID resolvability before BGP best-path selection. When omitted everywhere, Ze enforces strict resolvability and excludes any path whose reconstructed Service SID has no covering route in the Loc-RIB (retaining it in Adj-RIB-In for automatic recovery when locator reachability changes). Setting `ignore true` (or `family <name> { ignore true; }` for a registered address family such as `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, `ipv4/unicast`, `ipv6/unicast`, or `l2vpn/evpn`) bypasses the BGP pre-selection reachability check at that scope so paths can win best-path and be propagated (for example on a route reflector or when an alternate steering mechanism reaches the egress PE); `sysrib` keeps its single-SID FIB guard as defense-in-depth, and neither RFC 9252 Section 7 SID validity nor RFC 4271 `NEXT_HOP` resolvability is bypassed. Settable at `bgp`, `group`, `peer`, and `group/peer` scopes; most-specific wins (`peer family` > `peer` > `group family` > `group` > `bgp family` > `bgp` > strict default `false`). Reload and rollback re-evaluate retained routes immediately | No (default: strict resolvability enforced) |
+| `session { enforce-first-as; }` | Check that the leftmost AS in the AS_PATH an EBGP peer sends is that peer's AS, and handle a route that fails as withdrawn (RFC 4271 Section 6.3, RFC 7606 Section 7.2). Set it to `false` on a peer or group whose route server does not prepend its own AS, as RFC 7947 Section 2.2.2.2 allows; a peer's value beats its group's. No effect on IBGP. A session configured with `role { import rs-client; }` skips the check whatever the leaf says. Changing it restarts the session, so the peer sends every route again and each is judged under the new setting | No (default: `true`) |
 | `session { flowspec-redirect-next-hop; }` | Enable the draft-simpson-idr-flowspec-redirect-02 Section 3 extension on this peer or group: carry a 4- or 16-octet MP_REACH_NLRI next hop when advertising or forwarding a FlowSpec route that carries the 0x0800 redirect/copy-to-IP-next-hop community. When `false` (the default), Ze enforces RFC 8955 Section 4 unconditionally and emits a zero-length next hop on every FlowSpec route. `ze exabgp migrate` enables this leaf automatically for migrated neighbors with Simpson redirect routes or an API process on a FlowSpec family | No (default: `false`) |
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerFromTree, parsePeerSettings; internal/component/bgp/yang/ze-bgp-conf.yang -- peer-fields, container timer -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
+<!-- source: internal/component/bgp/reactor/session_validation.go -- firstASPeer -->
 <!-- source: internal/component/bgp/plugins/rib/rib_flowspec_redirect.go -- parseFlowSpecRedirectConfig, flowSpecRedirectRefused -->
 <!-- source: internal/component/bgp/plugins/rib/rib_srv6_resolvability_config.go -- parseSRv6ResolvabilityConfig, srv6SIDResolvabilityIgnoredLocked -->
 <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- srv6-sid-resolvability-fields -->
@@ -783,9 +1058,9 @@ The leaf changes the text alone. The wire value is the same 4-octet number
 
 The notation reaches every AS number an operator reads:
 
-- `show bgp rib`
-- `show bgp`, `show bgp peer`, and `show bgp peer | extensive`
-- `show bgp rpki roa` and `show bgp rpki aspa`
+- `show rib bgp`
+- `show bgp peer`
+- `show bgp rpki | roas` and `show bgp rpki | aspas`
 - `show bgp irr`
 - the CLI dashboard
 - the looking glass
@@ -946,7 +1221,7 @@ separate condition from RFC 7999 Section 3.3.
 | Leaf-list | Meaning |
 |-----------|---------|
 | `communities` | The communities this session agreed to honor. `blackhole` and `65535:666` are the same well-known value; any `ASN:VAL` works. Unset means the well-known value when `prefixes` is set, and nothing otherwise |
-| `prefixes` | The prefixes this peer is authorized to advertise. A received blackhole is honored only when one of them covers it and is equal or shorter, which is RFC 7999 Section 3.3's first condition. An empty list authorizes nothing |
+| `prefixes` | The prefixes this peer is authorized to advertise. Accepts canonical CIDR prefixes, bare host addresses (normalized to `/32` or `/128`), `@<address-group>` references, and literal `none`. Each level resolves before cumulative merging. A received blackhole is honored only when an authorized prefix covers it and is equal or shorter, which is RFC 7999 Section 3.3's first condition. Prefixes with host bits set are refused, and an empty list or explicit `none` authorizes nothing |
 
 The following examples deliberately accept imports from the peer. The blackhole
 agreement does not replace RFC 8212 import policy. Naming the prefixes a peer
@@ -1426,7 +1701,8 @@ negotiated ADD-PATH identifiers, including zero, distinguish paths. A withdrawal
 for another family, RD or Path Identifier cannot release that slot.
 Both modes use the family's withdrawal framing; `offered` still subtracts each
 withdrawal event rather than checking whether its route was held.
-<!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry, prefixSetWalk.identity, prefixSetWalk.visit -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry -->
+<!-- source: internal/component/bgp/reactor/session_prefix_set.go -- prefixSetWalk.identity, prefixSetWalk.visit -->
 
 Pick `offered` to bound how much a peer may SEND you, announcement by
 announcement, and accept that a peer which re-announces will reach the bound
@@ -1434,12 +1710,13 @@ without ever holding that many routes. Pick `installed` to bound how many
 distinct prefixes a peer may advertise to you at once, which is the number that
 stops moving when the peer only churns attributes.
 
-Neither value is the size of the RIB, and neither is the number
-`show bgp` reports. Both counts are taken before import policy runs.
-`show bgp` reports `routes-received` and `routes-accepted`, and both are
-the Adj-RIB-In size AFTER that policy, because Ze stores no route the policy
-rejected. A peer whose prefixes the policy rejects therefore reads lower there
-than in either count. Neither value changes enforcement, either: both drop the
+Neither value is the size of the RIB. Both counts are taken before import
+policy runs. `show bgp peer` reports `routes-accepted`, the Adj-RIB-In size
+AFTER that policy, because Ze stores no route the policy rejected, so a peer
+whose prefixes the policy rejects reads lower there than in either count. It
+also reports `routes-received`, the routes the peer holds before that policy,
+each counted once: the number `installed` judges, which the session now keeps
+for every family whatever its `count` setting. Neither value changes enforcement, either: both drop the
 same UPDATE whole, and both send the same NOTIFICATION under `teardown true`.
 
 `installed` keeps one entry per prefix for that family, so it costs memory in
@@ -1568,28 +1845,42 @@ Use `resolve peeringdb max-prefix <asn>` to look up prefix limits, then apply th
 
 ### RIR Delegation Sources
 
-`update resolve rir` refreshes the ASN-to-registry table from the five registry
-delegation files. Name a URL per registry to read a mirror instead:
+`update resolve rir` and `country`-sourced `policy address-group` definitions
+share the five Regional Internet Registry delegated-extended statistics files
+configured under `system rir`. Override any registry with a mirror URL or a
+local air-gapped file instead of its default published HTTPS URL:
 
 ```
 system {
     rir {
-        delegation-source ripencc { url "https://mirror.example.com/delegated-ripencc-extended-latest"; }
-        delegation-source arin { url "https://mirror.example.com/delegated-arin-extended-latest"; }
+        delegation-source ripencc {
+            url "https://mirror.example.com/delegated-ripencc-extended-latest";
+            verify-md5 true;
+        }
+        delegation-source arin {
+            file "delegated-arin-extended-latest";
+            verify-md5 false;
+        }
     }
 }
 ```
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `delegation-source <registry>` | the registry's own file | One block per registry, keyed by `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. |
-| `url` | none | Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is the router itself. |
+| `delegation-source <registry>` | the registry's published HTTPS URL | One block per registry, keyed by `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. |
+| `url` | none | Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is loopback. Mutually exclusive with `file`. |
+| `file` | none | Single clean relative filename inside `<config-dir>/rir-import/` for local or air-gapped import (`address-group` plugin). Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url`. |
+| `verify-md5` | `true` | Verify companion `.md5` checksum (`<url>.md5` or `<file>.md5`, 4 KiB cap) before Ze accepts the file (`address-group` plugin). Set `false` only for a trusted mirror or local import without `.md5` files. |
 
 A registry with no block is read from the file it publishes, so mirroring one
 blocked registry takes one block rather than five. The sources are read when
-`update resolve rir` runs, so a block committed after startup needs no restart,
-and the stored table records the URLs that run read.
+`update resolve rir` runs and on every `address-group` config reload, so a block
+committed after startup needs no restart. The stored ASN delegation table
+records the URLs that run read.
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system/rir/delegation-source -->
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- augment system rir delegation-source file, verify-md5 -->
+<!-- source: internal/plugins/addressgroup/config.go -- resolveRIRSources, parseOneRIRSourceEntry -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRLocal, readRootRegularFile -->
 <!-- source: internal/component/config/validators.go -- ValidateFetchURL -->
 
 ## Hardware Tuning
@@ -1773,7 +2064,7 @@ bgp {
 }
 ```
 
-Inspect retained routes with `show bgp adj-rib-in pre-policy` (`| peer`, `| family`, `| exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
+Inspect retained routes with `show rib bgp | pre-policy` (`| limit peer` with any peer selector, `| limit asn`, `| limit family`, `| limit exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- container pre-policy-rib -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
@@ -1920,10 +2211,17 @@ gating BGP's own Adj-RIB-In on one dropped every received route, so the
 
 Named pure-data prefix sets live under `policy { prefix-list NAME { ... } }`
 and are referenced from `policy { statement }` rules via `when { prefix-list NAME; }`.
-Each list holds ordered named `entry` blocks carrying a CIDR `prefix` and
-optional `ge`/`le` bounds. Entries carry no `action`: a route prefix belongs to
-the list when any entry matches it, and the referencing `statement` rule decides
-whether to `accept`, `deny`, `next`, or `continue`.
+Each list holds ordered named `entry` blocks carrying a `prefix` (canonical
+CIDR prefix, bare host address normalized to `/32` or `/128`,
+`@<address-group>`, or `none`) and optional `ge`/`le` bounds. Entries carry no
+`action`: a route prefix belongs to the list when any entry matches it, and the
+referencing `statement` rule decides whether to `accept`, `deny`, `next`, or
+`continue`. When an entry names `@<address-group>`, every expanded member
+across both address families (including complemented prefixes from
+`invert yes`) must satisfy that entry's `ge` and `le` bounds, and prefixes with
+host bits set are refused.
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
+<!-- source: internal/component/policy/match_prefix.go -- ExpandPrefixBounds, ParsePrefixBounds -->
 
 ```text
 policy {
@@ -2065,7 +2363,7 @@ survive restarts and the filter enforces the stored lists with no query at start
 | Command | Purpose |
 |---------|---------|
 | `show bgp irr` | Per-ASN status: AS-SET, prefix count, the stored copy enforced (server, generation, checked-at, refreshed-at) |
-| `show bgp irr prefix <peer>` | List all prefixes for a peer |
+| `show bgp irr \| prefixes \| limit peer <peer>` | List all prefixes for a peer |
 | `show bgp irr check <peer> <prefix>` | Test if a prefix would be accepted |
 | `update irr all` | Fetch and store every AS-SET a consumer names, now |
 | `update irr asn <asn>` | Fetch and store the AS-SET of one AS number |
@@ -2268,10 +2566,14 @@ Each rule has:
 
 - optional `when { ... }` conditions (every named condition must hold; values
   within one condition are alternatives; omitted `when` matches every route).
-  On BGP chains, `when` accepts inline `prefix <cidr> { ge; le; }`, `prefix-list`,
-  `as-path`, `as-path-length`, `reject-asn`, `community-match`, inline
-  `community`, `large-community`, `extended-community`, `rpki-validation-state`,
-  `family`, `protocol`, and `next-hop`.
+  On BGP chains, `when` accepts inline `prefix <member> { ge; le; }` (where
+  `<member>` is a canonical CIDR prefix, bare host, or `@<address-group>` with
+  per-key `ge`/`le` bounds validated across every expanded member including
+  `invert yes` complements), `prefix-list`, `as-path`, `as-path-length`,
+  `reject-asn`, `community-match`, inline `community`, `large-community`,
+  `extended-community`, `rpki-validation-state`, `family`, `protocol`, and
+  `next-hop` (canonical prefixes, bare hosts, `@<address-group>`, or `none`).
+  Literal prefixes with host bits set are refused.
 - optional `set`, `del`, `increment`, or `decrement` operations. Only present
   leaves are applied; undeclared attributes pass through unchanged.
 - mandatory `action`:
@@ -2421,8 +2723,8 @@ the error names what that build accepts.
 
 **A withheld route is not a dropped route.** Ze declines the FIB write and
 changes nothing else. The route stays in the Loc-RIB, whichever protocol
-produced it, and `show rib` and `show ecmp-groups` still report it with the
-equal-cost paths that competed for the prefix. It still competes on
+produced it, and `show rib | best` and `show rib | ecmp` still report it with
+the equal-cost paths that competed for the prefix. It still competes on
 administrative distance, and it still wins when its distance is the lower one.
 `redistribute` still moves it into another protocol, and every reader of the
 Loc-RIB still sees it. Only `system-rib/best-change`, the stream the FIB writers
@@ -2513,7 +2815,7 @@ If routes from an earlier `fib-kernel` run stay in the kernel because
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- flushRoutes -->
 
 Inspect held routes with `show fib dummy` (every row carries `programmed` set to
-`no`) and cumulative totals with `show fib dummy counters` (`forwarding` is
+`no`) and cumulative totals with `show fib dummy | counters` (`forwarding` is
 always `none`).
 
 <!-- source: internal/plugins/fib/dummy/show.go -- routeRows, counters -->
@@ -2624,7 +2926,7 @@ rsvp-te {
 `merge-point`, explicitly routed around the protected resource (ze has no CSPF).
 
 Inspect LSP, interface, tunnel, and protection state with the component's
-`show rsvp-te session`, `show rsvp-te interface`, `show rsvp-te tunnel`, and
+`show rsvp-te lsp`, `show rsvp-te interface`, `show rsvp-te tunnel`, and
 `show rsvp-te fast-reroute` commands. See [RSVP-TE](../rsvp-te/index.md) for details and
 current status.
 
@@ -2723,9 +3025,7 @@ pki {
     certificate <name> {
         certificate  "<PEM or base64-DER>"
         intermediate "<PEM or base64-DER>"   # optional intermediate CA
-        private {
-            key $9$...                       # auto-encoded via ze:sensitive
-        }
+        private-key  $9$...                       # auto-encoded via ze:sensitive
     }
 }
 ```
@@ -3435,7 +3735,7 @@ the operator's static default, took its gateway, and re-stamped it `proto 253`. 
 operator saw one route where they configured two. Both routes now exist and the
 static one forwards.
 
-**What changes on the box.** Read the routes with `show route default`. A learned
+**What changes on the box.** Read the routes with `show route | limit prefix default`. A learned
 default that read `metric 0` yesterday reads `metric 254` today. Any policy that
 matches on that metric (a `ip rule`, a firewall mark, a monitoring check) must name
 254. A static default route that ze had silently taken over reappears with its own
@@ -3874,7 +4174,7 @@ The web config editor checks the user's profile before `set`, `add`,
 they mutate a draft.
 
 REST and gRPC without a token or per-user authenticator use the `api`
-identity as read-only. Reads such as `show version` and `show bgp` work;
+identity as read-only. Reads such as `show version` and `show bgp peer` work;
 write commands and config sessions return 403. Configure
 `environment.api-server.token` or per-user credentials when API clients need
 write access.
@@ -4344,9 +4644,7 @@ pki {
     certificate lan {
         certificate  "<PEM or base64-DER>";
         intermediate "<PEM or base64-DER>";
-        private {
-            key "<PEM or base64-DER>";
-        }
+        private-key  "<PEM or base64-DER>";
     }
 }
 
@@ -4380,7 +4678,7 @@ no intermediate serves the leaf alone.
 | Rule | Detail |
 |------|--------|
 | Default | No `certificate` leaf means ze generates and serves a self-signed certificate, which is the behavior of every release before this leaf existed. |
-| Fail closed | A `certificate` that names no store entry, or names one with no `private { key }`, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web: ze starts without the web server, reports it in the log and in `ze doctor` under `doctor-tls-reference` with the fix, and keeps its other services running. Looking glass: ze starts, each `server` entry that asks for TLS stays down and is reported, and the `tls false` entries serve. A reload naming a bad certificate is rejected, and the running listeners keep what they serve. A name that no `pki certificate` entry defines is refused earlier, when the configuration is validated. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected. |
+| Fail closed | A `certificate` that names no store entry, or names one with no `private-key`, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web: ze starts without the web server, reports it in the log and in `ze doctor` under `doctor-tls-reference` with the fix, and keeps its other services running. Looking glass: ze starts, each `server` entry that asks for TLS stays down and is reported, and the `tls false` entries serve. A reload naming a bad certificate is rejected, and the running listeners keep what they serve. A name that no `pki certificate` entry defines is refused earlier, when the configuration is validated. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected. |
 | Plain HTTP | Each looking-glass `server` entry chooses HTTPS or plain HTTP in its own `tls` leaf (default true), so one `auth-mode open` looking glass serves both at once. An entry with `tls false` presents no certificate. In `auth-mode secret` or `auth-mode user`, non-loopback entries require TLS (`tls false` and storeless HTTP fallback are refused off loopback; loopback plaintext remains allowed). When every entry says `tls false` the `certificate` leaf is inert: the daemon starts and reloads with the name unread, rather than failing over a name nothing serves. |
 | Mutually exclusive | In a `tls {}` container, `certificate` and `cert-file`/`key-file` are two sources of the same material. Setting both is rejected at commit. |
 | Name | 1 to 255 characters, `A-Z a-z 0-9 . _ -`. It is a store key, never a file path. |
@@ -4421,18 +4719,18 @@ environment {
 
 | Rule | Behavior |
 |------|----------|
-| Key | The prefix, IPv4 or IPv6. Two entries for one range are refused at commit with the line that removes the second, also when they are written differently, as `198.51.100.1/24` and `198.51.100.0/24` |
+| Key | A canonical IPv4 or IPv6 prefix, bare host address (normalized to `/32` or `/128`), or `@<address-group>` reference. Literal keys with host bits set (such as `198.51.100.1/24`) are refused with a `rename` repair command that keeps `name`. Literal `none` is refused as a key. Two distinct entries whose literal or expanded ranges share one canonical prefix are refused at commit, naming both entries and ending with the line that removes the second |
 | Name | Mandatory, 1 to 64 characters from `A-Z a-z 0-9 . _ -`, starting with a letter or a digit |
-| Count | 256 entries at most |
+| Count | At most 256 written entries and at most 256 expanded ranges, enforced independently |
 | Lookup | The longest prefix that holds a next hop names it. A next hop in no range has no name |
-| Reload | The list is replaced whole on the running looking glass, with no rebind |
+| Reload | The list is replaced whole on the running looking glass, including on policy-only reloads, with no rebind |
 | `enabled` | Read whether or not the block says `enabled true`. No environment variable |
 
 The guide to the pages is [Looking Glass](../looking-glass/index.md), "Names for next
 hops and peers".
 
 <!-- source: internal/component/lg/yang/ze-lg-conf.yang -- list next-hop-range -->
-<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges, LGNextHopRangesMax -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- updateLGNextHopRanges (the reload seam) -->
 
 ### Management Service Authentication Modes (`gnmi`, `looking-glass`, `mcp`)
@@ -4635,7 +4933,7 @@ Configure static DNS name servers and resolver tuning under `system {}`:
 system {
     name-server [8.8.8.8 1.1.1.1]
     dns {
-        resolv-conf-path /tmp/resolv.conf
+        resolv-conf-path /etc/resolv.conf
         timeout 5
         cache-size 10000
         cache-ttl 86400
@@ -4645,9 +4943,9 @@ system {
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `name-server` | leaf-list ip-address | (none) | Static DNS servers. When set, they are the router's servers: the internal resolver asks them in order, and all are written to resolv.conf at startup and after every config commit/reload. The first is measured by `show mtu` as its reference address when `environment { mtu { reference-address } }` is not set. |
-| `dns-source { source [...] mode ... received-interface [...] }` | container | `source [ configured received ]`, `mode first-usable` | Where the router's servers come from, in order: `configured` is `name-server`, `received` is every resolver learned by DHCPv4, DHCPv6, IPCP or router advertisement RDNSS (and the host's `/etc/resolv.conf`, listed only while no learned record lists a server). `mode first-usable` takes the first source that holds a server, `mode merge` takes them all in order. Two sources with no `mode`, `received-interface` without `received`, and `self` or `radius` are refused at validate, commit, boot and reload. See [the DNS resolver page](../../features/dns-resolver/index.md#where-the-routers-servers-come-from). |
-| `resolv-conf-path` | string | `/tmp/resolv.conf` | Path for resolv.conf output. Default suits gokrazy (read-only rootfs). Empty disables. Any other value must be an absolute path in clean form (no `..` or repeated `/`); validation and commit refuse it otherwise. |
+| `name-server` | leaf-list ip-address | (none) | Static DNS servers. When set, they are the router's servers: the internal resolver asks them in order, and off the appliance all are written to `resolv-conf-path` when configured. The first is measured by `show mtu` as its reference address when `environment { mtu { reference-address } }` is not set. |
+| `dns-source { source [...] mode ... received-interface [...] }` | container | `source [ configured received ]`, `mode first-usable` | Where the router's servers come from, in order: `configured` is `name-server`, `received` is every resolver learned by DHCPv4, DHCPv6, IPCP or router advertisement RDNSS. `mode first-usable` takes the first source that holds a server, `mode merge` takes them all in order. Two sources with no `mode`, `received-interface` without `received`, and `self` or `radius` are refused at validate, commit, boot and reload. See [the DNS resolver page](../../features/dns-resolver/index.md#where-the-routers-servers-come-from). |
+| `resolv-conf-path` | string | `""` (disabled) | Path for `resolv.conf` output written for other programs on non-appliance Linux hosts. Empty disables writing (the default). Set `/etc/resolv.conf` on standard Linux when Ze should manage it for other programs. Ze itself never reads or uses `resolv.conf`, and writing is compiled out on the appliance. Any non-empty value must be an absolute path in clean form (no `..` or repeated `/`); validation and commit refuse it otherwise. |
 | `timeout` | uint16 | `5` | Query timeout in seconds, for each server asked. Range: 1-60. |
 | `cache-size` | uint32 | `10000` | Maximum cached entries. 0 disables caching entirely. |
 | `cache-ttl` | uint32 | `86400` | Maximum cache entry TTL in seconds. 0 means use only the response TTL. |
@@ -4656,17 +4954,17 @@ The cache respects DNS response TTLs: entries expire at `min(response TTL, cache
 Records with TTL=0 from the server are not cached (per RFC 1035).
 
 The router's servers come from one selection, which both the internal
-resolver and resolv-conf-path follow. When static name servers are
-configured, they are the router's servers, and a learned server never
-overrides them. When none are configured, the router's servers are those of
-every DHCP lease and every PPPoE client session, DHCPv4 first, then DHCPv6,
-then the servers a PPPoE client learned from IPCP (RFC 1877, primary first),
-then the servers of the host's `/etc/resolv.conf`. Ze reads the host file at
-startup and on reload, and never when it is the same file as
-`resolv-conf-path`. A lease whose renewal omits DNS, a PPPoE renegotiation
-whose access concentrator offers none, or a lease or session that ends takes
-only its own servers out (`docs/features/dns-resolver.md`, "Where the
-router's servers come from").
+resolver and `resolv-conf-path` (when configured for other programs off the
+appliance) follow. When static name servers are configured, they are the
+router's servers, and a learned server never overrides them. When none are
+configured, the router's servers are those of every DHCP lease, every PPPoE
+client session, and every RA RDNSS option, DHCPv4 first, then DHCPv6, then the
+servers a PPPoE client learned from IPCP (RFC 1877, primary first), then RA
+RDNSS. Ze itself never reads or uses `/etc/resolv.conf` on any platform, and
+writing `resolv.conf` is compiled out on the appliance build. A lease whose
+renewal omits DNS, a PPPoE renegotiation whose access concentrator offers none,
+or a lease or session that ends takes only its own servers out
+(`docs/features/dns-resolver.md`, "Where the router's servers come from").
 
 The internal resolver asks the servers in order, and passes a query to the
 next server when one gives no answer. It never falls back to a public
@@ -4762,8 +5060,8 @@ See the [Self-Update Guide](../self-update/index.md) for server setup and fleet 
 `service { dns-resolver { } }` runs a caching DNS resolver for the hosts behind
 Ze. It is separate from `system { name-server }` above, which only Ze's own
 lookups use. It answers recursive queries on the `listener` addresses, from
-the `allow-from` prefixes only, by forwarding to the `forward server` entries
-in the order written. It does not recurse from the root and does not validate
+clients the [source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md) admit. It forwards
+queries to the upstream servers that `forward dns-source` selects. It does not recurse from the root and does not validate
 DNSSEC.
 
 ```
@@ -4784,9 +5082,10 @@ service {
 
 | Leaf | Default | Description |
 |------|---------|-------------|
-| `enabled` | `false` | true needs a `listener`, an `allow-from` prefix and a `forward server` |
+| `enabled` | `false` | true needs a listener, at least one allowed address and configured or learned upstreams |
 | `listener <name> ip`, `port` | port `53` | UDP and TCP endpoint; a wildcard address is refused |
-| `allow-from` | (none) | client source prefixes; any other source gets REFUSED |
+| `allow-from` | (none) | client hosts, prefixes and `@group` references |
+| `deny-from` | (none) | refused sources. The longest match wins and a tie denies access |
 | `mode` | `forward` | the only mode |
 | `forward server <ip>`, `port` | port `53` | upstream resolvers, at most 8, tried in order |
 | `cache size`, `max-ttl`, `max-negative-ttl` | `100000`, `86400`, `3600` | entries per cache, and TTL caps in seconds |
@@ -5314,7 +5613,7 @@ A named pool's `configured` source is its own `dns-primary` and
 With no `dns-source`, a subscriber gets the MS-Primary-DNS-Server and
 MS-Secondary-DNS-Server of its Access-Accept when RADIUS sends either, the
 pool's `dns-primary` and `dns-secondary` otherwise, and the IPv4 resolvers Ze
-learned (DHCPv4, IPCP, the host's resolv.conf) when the pool names none:
+learned (DHCPv4, IPCP) when the pool names none:
 `source radius configured received mode first-usable`. Before this default a
 pool offered only its own two leaves; `dns-source { source configured; }`
 keeps that. `self` offers the pool's `gateway`. The selection fills the

@@ -78,7 +78,10 @@ and congestion handling.</p>
 <li><a href="#damaged-input">Damaged Input</a></li>
 <li><a href="#as-width-and-add-path">AS Width and Add-Path</a></li>
 <li><a href="#mrt-file-formats">MRT File Formats</a></li>
-<li><a href="#daemon-mrt-recording">Daemon MRT Recording</a></li>
+<li><a href="#daemon-mrt-recording">Daemon MRT Recording</a>
+<ol>
+<li><a href="#filtering-recorded-peers-with-peer-filter">Filtering recorded peers with peer-filter</a></li>
+</ol></li>
 <li><a href="#related">Related</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="running">Running</h2>
@@ -355,6 +358,42 @@ under <code>mrt {}</code> in the YANG config:</p>
 <p>Features: per-peer filtering, direction filtering (received/sent), extended
 timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via
 <code>request mrt dump-rib</code>, strftime filename rotation, async non-blocking writes.</p>
+<h3 id="filtering-recorded-peers-with-peer-filter">Filtering recorded peers with <code>peer-filter</code></h3>
+<p><code>mrt peer-filter</code> accepts canonical IPv4 and IPv6 CIDR prefixes, bare host
+addresses (normalized to <code>/32</code> or <code>/128</code>), <code>@&lt;address-group&gt;</code> references
+defined under <code>policy address-group</code>, and literal <code>none</code>:</p>
+<pre><code class="language-text">policy {
+    address-group upstreams {
+        cidr [ 192.0.2.0/30 2001:db8::/64 ];
+    }
+}
+mrt {
+    peer-filter [ @upstreams ];
+    updates {
+        path "/var/log/ze/mrt-updates-%Y%m%d.mrt";
+    }
+}
+</code></pre>
+<p>Each BGP message is checked by IP containment against the resolved prefixes in
+<code>peer-filter</code>. A bare host matches that exact peer address, and a CIDR prefix
+matches any peer address inside that prefix. Each matching message is recorded
+once, and <code>peer-filter</code> does not filter BGP state-change records or
+<code>TABLE_DUMP_V2</code> RIB snapshots.</p>
+<p>Invalid entries are refused at <code>ze config validate</code>, commit, and reload instead
+of being silently dropped. Non-address text (such as <code>not-an-address</code>),
+prefixes with host bits set (such as <code>198.51.100.7/24</code>), unknown or live-source
+groups, and lists containing only empty placeholder groups all fail validation
+with an exact repair command. At startup, a failing <code>mrt</code> block is excluded as
+its own service block under <code>doctor-service-not-started</code> without stopping other
+services.</p>
+<p>When <code>peer-filter</code> is absent, MRT records messages from every peer. When
+<code>peer-filter</code> is present and resolves to literal <code>none</code>, a group holding
+<code>cidr [ none ]</code>, or an inverted group covering its whole represented family
+(<code>Resolution.EmptyComplements</code>), MRT keeps its filter presence flag set and
+fails closed to record zero peer messages instead of matching all peers. The
+<code>mrt</code> plugin declares <code>ConfigReads: ["policy"]</code> so editing a referenced group
+alone updates the active filter, and transaction rollback (<code>sdk.ConfigTx</code>)
+restores the last accepted <code>peer-filter</code> when a later apply fails.</p>
 <h2 id="related">Related</h2>
 <ul>
 <li><a href="https://github.com/ze-software/ze/blob/main/docs/architecture/mrt.md" target="_blank" rel="noopener">MRT Architecture</a> -- package structure and design</li>
@@ -416,7 +455,7 @@ BGP implementations handle similar problems</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

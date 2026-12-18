@@ -84,7 +84,7 @@ EOF
 
 cmd=background:ze:bin/ze config.conf
 cmd=background:peer:le test peer --as 65001 --listen 127.0.0.1:$PORT1
-cmd=foreground:show:bin/ze cli -c "show bgp peer list"
+cmd=foreground:show:bin/ze cli -c "show bgp peer"
 expect=stdout:show:contains=Established
 </code></pre>
 <p>Use embedded files for configs, fixtures, plugin payloads, and helper scripts. Use variables such as <code>$TMP</code>, <code>$PORT1</code>, and <code>$ZE</code> rather than hard-coded paths and ports. That keeps the test parallel-safe and portable.</p>
@@ -151,7 +151,7 @@ ze.log.bgp.reactor.peer=debug ./le test bgp plugin 42 -v
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

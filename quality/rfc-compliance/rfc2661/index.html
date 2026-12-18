@@ -3451,7 +3451,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC2661-9.5-2, so there is no linked test.</p>
 <h3><a href="#rfc2661-5.8-8"><code>RFC2661-5.8-8</code></a></h3>
 <p>If no peer response is detected after several retransmissions, (a recommended default is 5, but SHOULD be configurable) (§5.8)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged after handleDial (reactor_dial.go) replaced dialSourceUnreachable with !listenerCanReach to also refuse IPv4/IPv6 address-family mismatches with noReachingListenerError. Re-read RFC 2661 Section 5.8 (&#39;If no peer response is detected after several retransmissions, (a recommended default is 5, but SHOULD be configurable), the tunnel and all sessions within MUST be cleared.&#39;). The pre-tunnel reachability check does not touch retransmission: handleDial and locateTunnelLocked still pass r.reliableConfig() to newTunnel, and ExtractParameters, tunnelDefaults, reliableConfig, setMaxRetransmit and Tick are unchanged. TestRFC2661ConfiguredMaxRetransmitClearsTunnel is byte-identical: it configures max-retransmit 2 before tunnel creation, disables HELLO dead-peer detection, asserts L2TPTunnelEstablished through each of the 2 allowed retransmissions (negative: premature clearing fails) and L2TPTunnelClosed plus &#39;StopCCN sent; tunnel closed&#39; on the next deadline (positive: a fixed default of 5 fails).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/config.go::ExtractParameters moved. Rejudged after handleDial (reactor_dial.go) replaced dialSourceUnreachable with !listenerCanReach to also refuse IPv4/IPv6 address-family mismatches with noReachingListenerError. Re-read RFC 2661 Section 5.8 (&#39;If no peer response is detected after several retransmissions, (a recommended default is 5, but SHOULD be configurable), the tunnel and all sessions within MUST be cleared.&#39;). The pre-tunnel reachability check does not touch retransmission: handleDial and locateTunnelLocked still pass r.reliableConfig() to newTunnel, and ExtractParameters, tunnelDefaults, reliableConfig, setMaxRetransmit and Tick are unchanged. TestRFC2661ConfiguredMaxRetransmitClearsTunnel is byte-identical: it configures max-retransmit 2 before tunnel creation, disables HELLO dead-peer detection, asserts L2TPTunnelEstablished through each of the 2 allowed retransmissions (negative: premature clearing fails) and L2TPTunnelClosed plus &#39;StopCCN sent; tunnel closed&#39; on the next deadline (positive: a fixed default of 5 fails).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -4311,7 +4311,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

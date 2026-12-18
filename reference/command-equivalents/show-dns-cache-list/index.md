@@ -11,17 +11,17 @@ List all non\-expired DNS cache entries\, sorted by shortest TTL first\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: name\, type\, ttl\-seconds\, records
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `statistics`: Show DNS cache hit\, miss\, eviction\, expiry\, and hit\-rate counters
 - Pipe aliases: none
 
-An entry whose TTL has run out is left out rather than reported as expired\. The count beside the list is the number of entries reported\.
+An entry whose TTL has run out is left out rather than reported as expired\. The count beside the list is the number of entries reported\. Use \'\| statistics\' to read cache hit\, miss\, eviction\, expiry\, and hit\-rate counters\.
 
 ## Arguments
 

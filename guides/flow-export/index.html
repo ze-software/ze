@@ -461,7 +461,7 @@ the bounded recent-flow ring, ordered oldest to newest up to the configured
 the ring. With <code>dst &lt;prefix&gt;</code> it filters to flows whose destination falls inside
 that CIDR prefix or bare IP address (treated as <code>/32</code> or <code>/128</code>).</p>
 <pre><code>ze cli -c 'show flow recent'
-ze cli -c 'show flow recent dst 203.0.113.0/24 | json'
+ze cli -c 'show flow recent | limit dst 203.0.113.0/24 | json'
 </code></pre>
 <p>When no <code>flow-export</code> section is configured, the command returns
 <code>{"status": "not-configured"}</code>. The ring is populated only while
@@ -621,7 +621,7 @@ the collector endpoints off any untrusted path.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

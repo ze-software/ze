@@ -538,7 +538,7 @@ The checker reaches the running daemon through the token-guarded REST
 command dispatcher and requires:</p>
 <ul>
 <li><code>show l2tp config</code>: <code>mru</code> 1492 and <code>authentication-allow</code> <code>[chap-md5]</code>.</li>
-<li><code>show l2tp sessions</code>: exactly one live session with a nonzero ID.</li>
+<li><code>show l2tp session</code>: exactly one live session with a nonzero ID.</li>
 <li><code>show l2tp session | limit id &lt;id&gt;</code>: the same session, username <code>alice</code>, assigned
 address <code>10.100.0.2</code>, actual negotiated <code>mru</code> 1492 and <code>auth-method</code>
 <code>chap-md5</code>. Missing or unknown negotiation state fails the assertion.</li>
@@ -597,7 +597,7 @@ pppd's decoded trace, followed by CHAP success, an independent RADIUS
 credential request, and traffic through the session. It measures Ze's own
 <code>pppN</code> transmit MTU as 1400.</p>
 <p>The daemon's effective configuration must still report 1492. Both
-<code>show l2tp sessions</code> and the selected <code>show l2tp session | limit id &lt;id&gt;</code> must report
+<code>show l2tp session</code> and the selected <code>show l2tp session | limit id &lt;id&gt;</code> must report
 the negotiated peer receive MRU of 1400 and <code>chap-md5</code>. Returning the
 configured 1492 in either session view fails this proof, even when traffic
 succeeds. The different values make a configuration copy distinguishable
@@ -783,7 +783,7 @@ specific to this protocol.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

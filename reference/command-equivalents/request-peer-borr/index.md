@@ -5,7 +5,7 @@ Start an Enhanced Route Refresh cycle \(RFC 7313\)\.
 ## Ze command
 
 - Registry path: `request peer borr`
-- Usage: `request peer <selector> borr`
+- Usage: `request peer <selector> borr <family>`
 - Mode: Daemon
 - Wire method: `ze-bgp:peer-borr`
 - Backends: any backend
@@ -14,8 +14,8 @@ Start an Enhanced Route Refresh cycle \(RFC 7313\)\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -28,6 +28,7 @@ Tells the peer to mark existing routes as stale\. After re\-sending\, send EORR 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
 | `selector` | string | yes | any value of this type | An address or peer name\; \* or a pattern for refresh\, borr\, eorr and flush | The value is an IP address\, a peer name\, an AS pattern such as as65001\, a glob\, or \* for every peer\. \'refresh\'\, \'borr\'\, \'eorr\' and \'flush\' act on every peer it matches\. \'teardown\'\, \'notify\'\, \'disable\'\, \'enable\'\, \'pause\'\, \'resume\' and \'clear soft\' act on one session\: they refuse \*\, an exclusion such as \!edge1\, and a selector that matches more than one peer\, and they accept a pattern or glob that matches exactly one peer\. |
+| `family` | string | yes | any value of this type | Address family\, such as ipv4\/unicast | The address family the BoRR marker opens the cycle for\, such as ipv4\/unicast\. |
 
 ## Mapping intents
 

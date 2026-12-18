@@ -5,29 +5,27 @@ Show flow export \(NetFlow\/IPFIX\) collector status\.
 ## Ze command
 
 - Registry path: `show flow export`
-- Usage: `show flow export [name <name>]`
+- Usage: `show flow export`
 - Mode: Read\-only
 - Wire method: `ze-flowexport:show-flow-export`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: address
+- Column order: name\, protocol\, address\, port\, datagrams\-sent\, bytes\-sent\, errors\, sequence\, last\-export\-time
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow flow\-export collectors by collector name
 - Pipe aliases: none
 
-Without arguments\, lists all configured collectors\. With \'name \<name\>\'\, shows details for that collector including protocol stats and errors\. Returns not\-configured when no exporter is active\.
+Lists configured collectors wrapped in a collectors array\. Narrow to one collector with \'\| limit name \<name\>\'\. Returns not\-configured when no exporter is active\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | no | any value of this type | Collector name \(used with \'name \<name\>\'\)\. | The value is the key of a configured collector\. Ze returns that one collector with its protocol counters and errors\, and answers \'collector not found\' for any other value\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

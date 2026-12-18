@@ -5,7 +5,7 @@ Return the named container to its previous image and its writes\.
 ## Ze command
 
 - Registry path: `update container image rollback name`
-- Usage: `update container image rollback name <value>`
+- Usage: `update container image rollback name <name>`
 - Mode: Daemon
 - Wire method: `ze-container:update-image-rollback`
 - Backends: any backend
@@ -14,7 +14,7 @@ Return the named container to its previous image and its writes\.
 - Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
@@ -27,7 +27,7 @@ The container\'s current and previous generations swap\, and the container resta
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `value` | string | yes | any value of this type | Name of the container\. | The name of a configured container\, as its instance entry spells it\. The word after the name keyword is the value\. |
+| `name` | string | yes | any value of this type | Name of the container\. | The name of a configured container\, as its instance entry spells it\. It is typed after the name keyword\, which the leaf repeats\. |
 
 ## Mapping intents
 

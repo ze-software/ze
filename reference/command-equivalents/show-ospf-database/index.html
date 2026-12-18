@@ -59,13 +59,15 @@
 <div><dt>Wire method</dt><dd><code>ze-ospf:show-database</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>asbr-summary</code> <code>external</code> <code>network</code> <code>nssa-external</code> <code>opaque-area</code> <code>opaque-as</code> <code>opaque-link</code> <code>router</code> <code>router-information</code> <code>summary</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>router-information</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand nested OSPF details up to depth N<br><code>limit type &lt;value&gt;</code>: Narrow OSPFv2 LSAs by LSA type<br><code>recursive</code>: Expand full OSPF details recursively</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Address fields</dt><dd>router-address, prefix, local-addresses, remote-addresses, remote-asbr-ipv4, remote-asbr-ipv6</dd></div>
 </dl>
-<h3>Description</h3><p>Lists each LSA with its LS Type, Link State ID, Advertising Router, sequence<br>number, age, and checksum.</p>
+<h3>Description</h3><p>Lists each LSA with its LS Type, Link State ID, Advertising Router, sequence<br>number, age, and checksum. Narrow by LSA type with | limit type &lt;type&gt;<br>(router, network, summary, asbr-summary, external, nssa-external, opaque-link,<br>opaque-area, opaque-as) and decode opaque LSA bodies with | depth 2 or | recursive.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -136,7 +138,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

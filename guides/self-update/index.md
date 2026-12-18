@@ -9,7 +9,7 @@ and fleet deployment.
 The self-update feature extends ze's periodic version check (which only reports
 availability) to a full signed update cycle:
 
-1. **Check & verify manifest:** fetch the signed JSON manifest from a configured URL, verify the OpenSSH `ssh-ed25519` SSHSIG signature against trusted keys under namespace `ze-update@ze-software.net`, and verify OS, arch, build flavor, and strictly newer release order (`YY.MM.DD` or `YY.MM.DD.N`)
+1. **Check & verify manifest:** fetch the signed JSON manifest from a configured URL, verify the OpenSSH `ssh-ed25519` SSHSIG signature against trusted keys under namespace `ze-update@ze-software.net`, and verify OS, arch, build flavor, and strictly newer release order (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day)
 2. **Download:** fetch the signed release `.tar.gz` archive into a dot-prefixed temporary file in the Ze home (`<prefix>/lib/ze/`), stopping immediately if the body exceeds the signed statement size (capped at 500 MB)
 3. **Verify:** compute streaming SHA-256 during download and compare against the signed statement digest (and re-hash the held archive again right before unpacking after any maintenance-window wait)
 4. **Stage:** unpack only the members under `usr/local/lib/ze/<release>/` (or `lib/ze/<release>/`) into a dot-prefixed staging directory inside the Ze home — skipping the archive's launcher member and refusing path traversal, links, devices, FIFOs, or setuid/setgid bits — verify `<staging>/ze version`, and atomically rename the staging directory to `<prefix>/lib/ze/<release>/` beside the running version
@@ -28,14 +28,14 @@ an updated launcher). Every path — automatic `auto-apply`, manual `download` a
 Ze includes a standalone update server for build infrastructure:
 
 ```
-ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
+ze update serve --archive /path/to/ze_26.50.31_linux_amd64.tar.gz --listen :8080
 ```
 
 Before starting, sign the release archive on the build host so `<archive>.statement` and
 `<archive>.statement.sig` sit beside it:
 
 ```
-ze appliance sign binary /path/to/ze_26.12.03_linux_amd64.tar.gz version 26.12.03
+ze appliance sign binary /path/to/ze_26.50.31_linux_amd64.tar.gz version 26.50.31
 ```
 
 When `--archive` is omitted, `ze update serve` looks for `<executable>.tar.gz`
@@ -64,7 +64,7 @@ A running daemon can serve the same endpoints itself, from any command surface
 
 ```
 update serve                                                                # answers {"running": false, "paused": false}
-update serve start listen :8080 archive /path/to/ze_26.12.03_linux_amd64.tar.gz
+update serve start listen :8080 archive /path/to/ze_26.50.31_linux_amd64.tar.gz
 update serve pause                                                          # toggles the pause, answers the state it left
 update serve stop                                                           # answers once the server has ended
 ```
@@ -114,13 +114,13 @@ OpenSSH SSHSIG namespace `ze-update@ze-software.net` with SHA-512 and an
 ```json
 {
     "format": "ze-update-statement-1",
-    "version": "26.05.20",
+    "version": "26.21.31",
     "os": "linux",
     "arch": "amd64",
     "flavor": "distro",
     "sha256": "a1b2c3d4...64hex",
     "size": 52428800,
-    "minimum-version": "26.04.01",
+    "minimum-version": "26.14.31",
     "issued": "2026-05-20T12:00:00Z"
 }
 ```

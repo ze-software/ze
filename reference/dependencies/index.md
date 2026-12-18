@@ -78,9 +78,9 @@ Ze uses 67 direct Go dependencies. The list and versions come from `go.mod`, and
 
 | Module | Version | Licence | Copyright | Why we use it |
 | --- | --- | --- | --- | --- |
-| `golang.org/x/crypto` | `v0.59.0` | `BSD-3-Clause` | The Go Authors | SSH protocol primitives and certificate signing for the SSH server, plus password hashing. |
+| `golang.org/x/crypto` | `v0.60.0` | `BSD-3-Clause` | The Go Authors | SSH protocol primitives and certificate signing for the SSH server, plus password hashing. |
 | `golang.org/x/mod` | `v0.43.0` | `BSD-3-Clause` | The Go Authors | Parses and rewrites go.mod files when the appliance build prepares an isolated instance of the tree, so an image is never built from the tracked working copy. |
-| `golang.org/x/net` | `v0.62.0` | `BSD-3-Clause` | The Go Authors | Raw ICMP packet connections for the traceroute plugin, and hostname normalization for MCP's auth. |
+| `golang.org/x/net` | `v0.64.0` | `BSD-3-Clause` | The Go Authors | Raw ICMP packet connections for the traceroute plugin, and hostname normalization for MCP's auth. |
 | `golang.org/x/sync` | `v0.25.0` | `BSD-3-Clause` | The Go Authors | errgroup, which the plugin manager uses to drain every plugin's event queue concurrently and return the first failure. |
 | `golang.org/x/sys` | `v0.50.0` | `BSD-3-Clause` | The Go Authors | Low-level Linux syscalls: disk sync and reboot in the installer, used throughout the Linux-specific components. |
 | `golang.org/x/term` | `v0.48.0` | `BSD-3-Clause` | The Go Authors | Reads passwords without echo and detects an interactive terminal during CLI login. |
@@ -167,7 +167,7 @@ The shipped `ze` binary also carries these works: the Go modules the direct depe
 
 | Name | Version | Licence | Copyright |
 | --- | --- | --- | --- |
-| [`Go standard library and runtime`](https://github.com/golang/go) | `go1.27.4` | `BSD-3-Clause` | The Go Authors |
+| [`Go standard library and runtime`](https://github.com/golang/go) | `go1.27.5` | `BSD-3-Clause` | The Go Authors |
 
 ### Web Interface Assets (2)
 

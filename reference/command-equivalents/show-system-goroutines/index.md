@@ -5,29 +5,27 @@ Dump goroutine stacks for debugging hangs or deadlocks\.
 ## Ze command
 
 - Registry path: `show system goroutines`
-- Usage: `show system goroutines [mode <summary|blocked|full>]`
+- Usage: `show system goroutines`
 - Mode: Read\-only
 - Wire method: `ze-cmd:show-system-goroutines`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon
+- Command pipes: `limit <plugin|mode> <value>`: Select the goroutine view by mode \(summary\, blocked\, full\)\, or inspect a running plugin process by endpoint name; `recursive`: Dump every goroutine stack\, up to 16 MB \(same as \| limit mode full\); `summary`: Show the goroutine total and the count per state \(the default\)
 - Pipe aliases: none
 
-Modes\: summary \(groups by state\)\, blocked \(only lock\/channel waiters\)\, full \(all stacks\)\. Default\: summary\. Share the output with support when the daemon stops responding\.
+Returns the goroutine total and a count per state by default \(same as \'\| summary\'\)\. Pipe through \'\| limit mode blocked\' to list waiting goroutines\, \'\| recursive\' to dump every goroutine stack \(up to 16 MB\)\, or \'\| limit plugin \<name\>\' to inspect a running plugin process\. Share the output with support when the daemon stops responding\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `mode` | enum | no | `summary`, `blocked`, `full` | Display mode\. | The word is optional and the default is summary\. The blocked list carries each waiting goroutine with its id\, its state and its stack\, after the same totals\. A full dump is one text block of up to 16 MB\, so keep it for a hang\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

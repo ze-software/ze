@@ -194,14 +194,18 @@ through the same owner's grant, so a FlowSpec-only destination needs no optional
 receive store. A failed required reconciliation returns an error and rolls back
 the policy. Explicit withdrawals remain effective under <code>final deny</code>.</p>
 <p>Committed non-<code>final</code> export-policy edits (filter chains, built-in <code>next-hop:*</code>
-steps, compiled conditions, or <code>defaults attribute</code>) and external egress
-filter-definition edits reconcile previously advertised routes on affected
-established peers asynchronously and keep sessions up. Reconciliation covers
-configured local routes, ordinary selected destinations (<code>bgp-rib</code>),
-non-selected RS/RR destinations (<code>bgp-adj-rib-in</code> for ordinary families plus
-FlowSpec), and non-selected local <code>bgp-rib</code> <code>ribOut</code> entries. Import-policy
-edits still apply only to routes received after the reload. Rolled-back reloads
-send no UPDATEs or withdrawals, and unaffected peers stay silent.</p>
+steps, compiled conditions, <code>policy address-group</code> membership edits referenced
+by an export <code>prefix-list</code> or <code>statement</code>, or <code>defaults attribute</code>) and
+external egress filter-definition edits reconcile previously advertised routes
+on affected established peers asynchronously and keep sessions up.
+Reconciliation covers configured local routes, ordinary selected destinations
+(<code>bgp-rib</code>), non-selected RS/RR destinations (<code>bgp-adj-rib-in</code> for ordinary
+families plus FlowSpec), and non-selected local <code>bgp-rib</code> <code>ribOut</code> entries.
+Import-policy edits — including editing a <code>policy address-group</code> referenced by
+an import <code>prefix-list</code> or <code>statement</code> — still apply only to routes received on
+the next UPDATE after the reload, leaving earlier import decisions intact until
+then. Rolled-back reloads send no UPDATEs or withdrawals, and unaffected peers
+stay silent.</p>
 <h2 id="a-chain-that-names-a-plugin-filter">A chain that names a plugin filter</h2>
 <p>A chain member written <code>&lt;plugin&gt;:&lt;filter&gt;</code> names a filter that plugin declares
 when it starts. The qualifier also controls execution: a local policy instance
@@ -368,18 +372,53 @@ would leave the peer's earlier route in place (RFC 4271 Section 9). An UPDATE a
 statement rejects still withdraws every route it names.</p>
 <!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
 <pre><code class="language-text">policy {
+    address-group customers {
+        cidr [ 203.0.113.0/24 2001:d00::/24 ];
+    }
     prefix-list CUSTOMERS {
-        entry cust-block { prefix 10.0.0.0/8; ge 16; le 24; }
+        entry cust-block {
+            prefix 10.0.0.0/8;
+            ge 16;
+            le 24;
+        }
+        entry cust-group {
+            prefix @customers;
+            le 26;
+        }
     }
     statement customers-only {
         rule allow-customers {
-            when { prefix-list CUSTOMERS; }
+            when {
+                prefix-list CUSTOMERS;
+            }
             action accept;
         }
     }
 }
-bgp { peer p1 { filter { import { filters [ customers-only ]; final deny; } } } }
+bgp {
+    peer p1 {
+        filter {
+            import {
+                filters [ customers-only ];
+                final deny;
+            }
+        }
+    }
+}
 </code></pre>
+<p>A <code>prefix-list</code> entry's <code>prefix</code> leaf accepts a canonical CIDR prefix, a bare
+host address (normalized to <code>/32</code> or <code>/128</code>), <code>@&lt;address-group&gt;</code>, or literal
+<code>none</code>. When an entry names <code>@&lt;address-group&gt;</code>, Ze expands every member across
+both IPv4 and IPv6 (including every complement prefix produced by <code>invert yes</code>)
+and validates each expanded prefix against that entry's own <code>ge</code> and <code>le</code>
+bounds. Omitting both bounds matches each member's exact length. If any member
+or complement prefix cannot satisfy the entry's bounds (for example <code>le 26</code>
+with a <code>/48</code> member, or <code>le 24</code> against an inverted <code>/32</code> whose complement
+produces prefixes up to <code>/32</code>), Ze refuses the entire candidate even when the
+prefix-list is unused. Reversed bounds (<code>ge &gt; le</code>) are refused even when
+<code>none</code>, a group holding <code>cidr [ none ]</code>, or an empty complement
+(<code>Resolution.EmptyComplements</code>) yields zero prefixes. Prefixes with host bits
+set and sole empty placeholder groups in an entry are refused.</p>
 <p>Each plugin declares whether an internal error fails open or closed. Security filters should normally reject on failure. Operational policy should make that choice explicit rather than depending on an unavailable external service.</p>
 <h3 id="conditional-defaults-and-stale-readvertisement">Conditional defaults and stale readvertisement</h3>
 <p><code>default-originate-filter</code> is a condition, not an attribute policy for the
@@ -734,13 +773,22 @@ sessions (an RFC 7705 migration session included) and route-server clients still
 receive it: an iBGP session is one network, and Section 3.1 hands the
 multilateral case to the operator's policy.</p>
 <p>When a committed reload edits a peer's or dynamic group's <code>blackhole</code>
-container, <code>bgp-filter-community</code> emits a scoped
-<code>bgp:filter-definition-changed</code> (<code>phase: "commit"</code>) notice (or an unscoped
-notice for a global <code>bgp</code>-level <code>blackhole</code> edit). The reactor then re-judges
-what affected established peers already hold. It withdraws BLACKHOLE routes
-when agreement is removed and advertises eligible routes when agreement is
-added. A rolled-back reload advances watermarks on apply and rollback and sends
-no UPDATEs or withdrawals.</p>
+container — or edits a <code>policy address-group</code> referenced by
+<code>blackhole prefixes @&lt;group&gt;</code> — <code>bgp-filter-community</code> and <code>bgp-rib</code>
+re-resolve the blackhole authorizations from the updated <code>policy</code> section
+(both plugins read <code>policy</code> through <code>ConfigReads</code>). <code>bgp-filter-community</code>
+emits a scoped <code>bgp:filter-definition-changed</code> (<code>phase: "commit"</code>) notice (or
+an unscoped notice for a global <code>bgp</code>-level <code>blackhole</code> or policy-group edit).
+The reactor then re-judges what affected established peers already hold. It
+withdraws BLACKHOLE routes when agreement is removed and advertises eligible
+routes when agreement is added. A rolled-back reload advances watermarks on
+apply and rollback and sends no UPDATEs or withdrawals.</p>
+<p>Each <code>blackhole prefixes</code> list (at the <code>bgp</code>, <code>group</code>, or <code>peer</code> level)
+resolves <code>@&lt;group&gt;</code> members before cumulative merging across levels. Literal
+<code>none</code>, a group holding <code>cidr [ none ]</code>, or an empty complement adds zero
+authorizations and does not erase prefixes inherited from an enclosing level or
+create a default <code>65535:666</code> agreement on its own. Prefixes with host bits set
+are refused at validation and commit.</p>
 <h2 id="suppressing-communities-on-egress">Suppressing communities on egress</h2>
 <p><code>session { community { send ... } }</code> selects which community attribute types
 leave on a session. The list takes <code>standard</code>, <code>large</code>, <code>extended</code>, <code>all</code>, or
@@ -938,10 +986,10 @@ No filter executes, including a single-filter override. Trace and text are empty
 final whose session type is unresolved. A known internal learned-route rejection
 uses <code>final-source: learned-export-policy</code>, distinct from <code>rfc8212</code>.</p>
 <p>Use the same route at each boundary:</p>
-<pre><code class="language-console">ze cli -c "show bgp rib | limit peer transit-a"
-ze cli -c "show bgp rib best"
+<pre><code class="language-console">ze cli -c "show rib bgp | limit peer transit-a"
+ze cli -c "show rib bgp | best"
 ze cli -c "show bgp irr check peer transit-a prefix 192.0.2.0/24"
-ze cli -c "show bgp peer rib | limit peer transit-b"
+ze cli -c "show rib bgp | limit peer transit-b"
 </code></pre>
 <p>Confirm:</p>
 <ol>
@@ -1008,7 +1056,7 @@ ze cli -c "show bgp peer rib | limit peer transit-b"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

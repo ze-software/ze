@@ -455,7 +455,9 @@ whole virtual server, with the reasoning beside the section, is
 <code>test/interop-radius/site-default</code>.</p>
 <h2 id="profile-mapping">Profile mapping</h2>
 <p>Ze's authorization model is name-based, so a RADIUS-accepted user must be
-mapped to one or more locally-defined <code>system.authorization.profile</code> entries.</p>
+mapped to one or more local profiles: a <code>system.authorization.profile</code> entry,
+or one of the built-in profiles <code>admin</code> and <code>read-only</code>, which need no local
+definition (<a href="../authorization/#built-in-profiles">Authorization</a>).</p>
 <ul>
 <li>The backend reads the configured <code>profile-attribute</code> from the Access-Accept.
 With the default <code>filter-id</code>, each Filter-Id attribute (RFC 2865 §5.11)
@@ -464,7 +466,8 @@ profiles. Filter-Id is the only value: RFC 2865 §5.25 says of the Class
 attribute that "the client MUST NOT interpret the attribute locally", so ze
 reads no profile name out of it.</li>
 <li>When the Access-Accept carries no such attribute, the <code>default-profile</code>
-leaf-list applies.</li>
+leaf-list applies. Commit validates it: each name must be a defined profile
+or a built-in one, and any other is refused with the profiles it may name.</li>
 <li>When neither is present the login resolves to no profile and is <strong>rejected</strong>,
 with a <code>RADIUS admin auth rejected: no profiles resolved</code> warning naming the
 user. Ze never authorizes a user it cannot attach a profile to: an
@@ -472,10 +475,17 @@ authenticated login always carries at least one profile name. The rejection
 stops the chain, exactly as an Access-Reject does, because the server did
 answer -- this is not the unreachable-server case that falls through to local.</li>
 </ul>
-<p>Configure your RADIUS server to return <code>Filter-Id = admin</code> (or your profile
-name) for operators, and define a matching <code>system.authorization.profile</code>. If
-your server does not send a profile attribute, set <code>default-profile</code> instead;
-otherwise no RADIUS user can log in.</p>
+<p>Configure your RADIUS server to return <code>Filter-Id = admin</code> or
+<code>Filter-Id = read-only</code> for operators, which need no local definition, or the
+name of a <code>system.authorization.profile</code> you define. A Filter-Id arrives at
+login, after commit, so nothing validates it: a name that matches no profile
+Ze holds grants nothing, and Ze logs it and raises it in <code>ze show errors</code>
+under <code>doctor-authz-profile-unknown</code>, naming the profile and the user. This
+holds with no <code>system authorization</code> block at all: <code>Filter-Id = read-only</code>
+stays read-only and an unknown Filter-Id is refused every command
+(<a href="../authorization/#fail-closed-behaviour">Authorization</a>). If your server does
+not send a profile attribute, set <code>default-profile</code> instead; otherwise no
+RADIUS user can log in.</p>
 <h2 id="restricting-login-doors">Restricting login doors</h2>
 <p>The <code>system authentication radius</code> block accepts an optional <code>login-service</code>
 leafref pointing at a <code>system authorization login-service</code> set. This restricts
@@ -528,7 +538,7 @@ already running.</p>
 before the daemon starts. When none answers a verifiable response it emits
 <code>doctor-radius-admin-unreachable</code> (a warning: local fallback still works). A
 missing or wrong shared key counts as unreachable.</p>
-<pre><code>ze doctor --json config router.conf
+<pre><code>ze doctor config router.conf '|' json
 ze show diagnostic doctor-radius-admin-unreachable
 </code></pre>
 <h2 id="verification">Verification</h2>
@@ -624,7 +634,7 @@ proofs runs the same paths against a real FreeRADIUS server at a pinned tag:</p>
 The <code>auth-method</code> enum is pinned against the schema by
 <code>internal/component/config/rfc7950_radius_auth_method_enum_test.go</code>.</p>
 <p>For ad-hoc verification, point the daemon at a real RADIUS server and run any
-command via <code>ze cli -c "show bgp"</code> -- the daemon log tags the satisfying
+command via <code>ze cli -c "show bgp peer"</code> -- the daemon log tags the satisfying
 backend on every login, e.g.:</p>
 <pre><code>INFO SSH auth success subsystem=ssh username=alice remote=10.0.0.1:51408 source=radius
 </code></pre>
@@ -724,7 +734,7 @@ Local summary: <code>standards/rfc/short/rfc2865.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

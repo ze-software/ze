@@ -116,7 +116,7 @@
             <guid isPermaLink="true">https://ze-software.net/blog/ai-slop-is-the-wrong-test/</guid>
             <pubDate>Mon, 03 Aug 2026 00:00:00 +0000</pubDate>
             <dc:creator>Thomas Mangin</dc:creator>
-            <description>AI often writes better code than I would, and far more tests per feature. I judge that code by what it does and the evidence behind it, and remain responsible for what Ze releases.</description>
+            <description>Slop happens when a human ships unchecked code, whether a person or an AI wrote it. Ze uses coding agents heavily, so every change has to pass protocol tests, independent review and engineering judgement.</description>
         </item>
     </channel>
 </rss>

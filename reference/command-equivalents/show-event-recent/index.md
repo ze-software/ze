@@ -11,17 +11,17 @@ Show recent events\, newest first\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: timestamp\, namespace\, event\-type\, source\, subject\, direction\, operation\-id
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `operation <value>`: Filter entries by operation correlation ID
+- Command pipes: `first <value>`: Limit returned events to the newest N records; `limit <namespace|operation> <value>`: Filter recent events by namespace or operation ID
 - Pipe aliases: none
 
-Each event includes timestamp\, namespace\, and event\-type\, plus source\, subject\, and direction when present\. Filter with namespace \<name\> to focus on one area\, count \<N\> to limit output\. Useful for reconstructing what happened before an incident\.
+Each event includes timestamp\, namespace\, and event\-type\, plus source\, subject\, and direction when present\. Narrow with \'\| limit namespace \<name\>\' or \'\| limit operation \<id\>\'\, and bound output with \'\| first \<N\>\'\. Useful for reconstructing what happened before an incident\.
 
 ## Arguments
 

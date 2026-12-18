@@ -54,23 +54,23 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show system bad-packets</code></dd></div>
-<div><dt>Usage</dt><dd><code>show system bad-packets [count &lt;count&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show system bad-packets</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-cmd:show-system-bad-packets</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>protocol &lt;value&gt;</code>: Filter captured bad packets to one protocol</dd></div>
+<div><dt>Command pipes</dt><dd><code>first &lt;value&gt;</code>: Limit returned bad packet records to the newest N entries (1-16)<br><code>limit protocol &lt;value&gt;</code>: Narrow captured bad packets to one protocol</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>peer</dd></div>
+<div><dt>Column order</dt><dd>id, captured-at, protocol, peer, message-type, action, reason, length, truncated, hex</dd></div>
 </dl>
-<h3>Description</h3><p>Returns the bounded in-memory ring of recent offending wire frames captured<br>on malformed-message, RFC 7606, and task-panic recovery paths (newest first,<br>up to 16 records, each payload capped at 4096 bytes). Pipe through<br>&#39;| protocol &lt;name&gt;&#39; to filter to one protocol.</p>
+<h3>Description</h3><p>Returns the bounded in-memory ring of recent offending wire frames captured<br>on malformed-message, RFC 7606, and task-panic recovery paths (newest first,<br>up to 16 records, each payload capped at 4096 bytes). Pipe through<br>&#39;| limit protocol &lt;name&gt;&#39; to filter to one protocol and &#39;| first &lt;1..16&gt;&#39; to limit count.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>count</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Maximum number of bad packet records to return (1-16).</td><td>Maximum number of bad packet records to return (1 to 16, default 16).</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -135,7 +135,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

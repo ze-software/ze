@@ -123,6 +123,14 @@ after Opened gets a new deadline. Replies within one negotiation do not extend
 that deadline.
 <!-- source: internal/component/l2tp/ppp/session_run.go -- updateLCPConvergence, lcpNegotiating -->
 
+`environment l2tp` accepts `allow-from` and `deny-from` from
+`policy:source-access` to filter incoming tunnel-opening UDP datagrams
+(`ze_l2tp_source_refused_total`; refused packets are silently dropped while
+established tunnels on connected kernel sockets continue unaffected). See
+[Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/l2tp/reader_metrics.go -- countSourceRefusal -->
+
 <!-- source: internal/component/l2tp/config.go -- ExtractParameters -->
 
 ## Initiator: dial targets and outgoing calls
@@ -290,7 +298,7 @@ locally and refused.
 <!-- source: internal/component/l2tp/bridge_realm_integration_linux_test.go -- TestLACRealmBridgeAfterLocalLCP, TestLACRealmHandoffRetransmission -->
 
 <!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- remote/relay/relay-realm lists -->
-<!-- source: internal/component/l2tp/config.go -- validateRelayRealms, checkRealmSyntax, LookupRealmRelay -->
+<!-- source: internal/component/l2tp/config.go -- validateRelayRealms, checkRealmSyntax, lookupRealmRelay -->
 <!-- source: internal/component/l2tp/config_policy.go -- validateParameters -->
 <!-- source: internal/component/l2tp/relay_sink.go -- RelayRealm, realmCall.Cancel -->
 <!-- source: internal/component/l2tp/iccn_proxy.go -- newICCNProxy, writeICCNProxyAVPs -->
@@ -341,19 +349,37 @@ datagram whose message type is not SCCRQ keeps its silent drop.
 | Command | Output |
 |---------|--------|
 | `show l2tp` | Aggregate counters: tunnel count, session count, listener count |
-| `show l2tp tunnels` | Array of tunnel summaries |
+| `show l2tp tunnel` | `{"tunnels": [...]}`, one summary row per tunnel |
 | `show l2tp tunnel \| limit id <id>` | One tunnel detail (AVPs, capabilities, session list) |
-| `show l2tp sessions` | Array of session summaries (flattened across tunnels) |
+| `show l2tp session` | `{"sessions": [...]}`, one summary row per session (flattened across tunnels) |
 | `show l2tp session [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | One captured original's detail (PPP state, negotiated MRU/auth method, `proxy-lcp` outcome, assigned IP, speeds; the realm relay keys on a realm-relayed LAC session) |
 | `show l2tp session history [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's state transitions |
 | `show l2tp session traffic [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's raw traffic counters |
 | `show l2tp session traffic` | Traffic for the current inventory, retaining an error row if an original ended |
 | `show l2tp observer [tunnel-id <tid>] [listener <name-or-endpoint>] \| limit id <id>` | The captured original's event history |
-| `show l2tp statistics` | Protocol counters (tunnel/session counts, per-message stats) |
+| `show l2tp \| statistics` | Protocol counters (tunnel/session counts, per-message stats) |
 | `show l2tp listeners` | Bound UDP endpoints |
 | `show l2tp config` | Effective runtime config, including `mru` and `authentication-allow`; `shared-secret` redacted to `<set>`/`<unset>` |
 
 <!-- source: internal/component/l2tp/cmd/l2tp.go -->
+
+The pipe form is the canonical spelling. One word typed after the command is a
+short form of it:
+
+- After `show l2tp tunnel`, `show l2tp tunnel history`, `show l2tp session`,
+  `show l2tp session history`, `show l2tp session traffic`,
+  `show l2tp observer` and `show l2tp reliable`, the word is the value of
+  `| limit id`. `show l2tp session 7` runs as `show l2tp session | limit id 7`.
+- After `show l2tp cqm` and `show l2tp echo`, the word is the value of
+  `| limit login`. `show l2tp cqm alice` runs as
+  `show l2tp cqm | limit login alice`.
+- `show l2tp statistics` runs as `show l2tp | statistics`.
+
+An ID is a decimal number from 1 to 65535, because RFC 2661 reserves 0. A
+login that CQM does not track is refused, and the refusal names the logins
+that CQM tracks. Any other word typed after one of these commands is refused,
+and the refusal gives the command to type.
+<!-- source: internal/component/l2tp/cmd/l2tp.go -- registerL2TPDisplayMetadata, idCommands, loginCommands, checkL2TPID, unknownLoginResponse -->
 
 A bare session ID is useful only when it identifies one original. If the ID
 occurs on several tunnels, add `tunnel-id`; if those coordinates also occur
@@ -422,7 +448,7 @@ and after LCP goes down.
 
 The `user` and `address` forms find the session the way a RADIUS
 Disconnect-Request does: they read the `username` and `assigned-addr` that
-`show l2tp sessions` prints, and the user name must match exactly, case
+`show l2tp session` prints, and the user name must match exactly, case
 included. When nothing matches, the command clears nothing and says so. When
 several sessions match, it also clears nothing, as a Disconnect-Request
 matching several sessions is refused with Error-Cause 508. The refusal lists
@@ -432,13 +458,13 @@ ends:
 ```
 2 L2TP sessions match user "alice@example.net"
 Nothing was cleared: this form ends one session, as a RADIUS Disconnect-Request does. Clear each one with: clear l2tp session id 3 tunnel-id 1 listener 192.0.2.1:1701 expected-id l2tp-...; clear l2tp session id 3 tunnel-id 2 listener 192.0.2.1:1701 expected-id l2tp-...
-fix: show l2tp sessions
+fix: show l2tp session
 ```
 
 Both forms take the `actor`, `reason` and `cause` keywords below, and refuse
 `expected-id`, `tunnel-id` and `listener`, which qualify a session ID. A user
 name that starts with a dash is refused, because the command line reads it as
-an option: clear that subscriber by the session ID `show l2tp sessions` prints.
+an option: clear that subscriber by the session ID `show l2tp session` prints.
 A successful answer carries `session-id`, `tunnel-id` and the `username` or
 `address` that selected the session. Tab after `user` offers the user names of
 live sessions, and tab after `address` their IPv4 addresses.
@@ -449,7 +475,7 @@ The `clear l2tp session id` command accepts optional keyword arguments:
 
 - `reason <text...>` -- free-text audit reason, recorded in the per-session event ring
 - `cause <code>` -- RADIUS Disconnect-Cause value (uint32), recorded alongside the reason
-- `expected-id <birth>` -- canonical `birth` value from `show l2tp sessions` or `show l2tp session | limit id <id>`; a stale reference refuses the action
+- `expected-id <birth>` -- canonical `birth` value from `show l2tp session` or `show l2tp session | limit id <id>`; a stale reference refuses the action
 - `tunnel-id <tid>` -- restrict selection to the original local tunnel
 - `listener <name-or-endpoint>` -- restrict selection to a configured listener name or bound IP:port endpoint
 
@@ -471,7 +497,7 @@ the `listener` keyword. Omitting `expected-id` remains valid at an interactive
 prompt. A bare SID matching several originals is refused as ambiguous. The
 refusal lists the qualified clear commands for the current matches. If no
 original matches the full selector, the command reports that no L2TP session
-matches. Check the intended original with `show l2tp sessions` before retrying.
+matches. Check the intended original with `show l2tp session` before retrying.
 Quote a reason that contains another keyword. Missing values, duplicate
 keywords and invalid disconnect causes are refused before any audit or teardown.
 
@@ -500,7 +526,7 @@ built-in read-only authz profile.
 forward to the running daemon via SSH. Output is the same JSON the daemon
 handler returns. Each accepts `--user <name>` (short alias `-u`) to name the
 SSH login user; without it the login resolves to the zefs super-admin. The flag
-must come before the subcommand arguments (`ze l2tp show --user alice tunnels`),
+must come before the subcommand arguments (`ze l2tp show --user alice tunnel`),
 and one left in the positional tail is rejected rather than forwarded, so a
 misplaced `--user` never silently answers for the default user. Shell completion
 offers the flag on all three verbs. (Inside the daemon CLI these dispatch as
@@ -752,7 +778,7 @@ l2tp {
 ```
 <!-- source: internal/component/l2tp/ppp/proxy.go -- admitProxyLCP, EvaluateProxyLCP -->
 <!-- source: internal/component/l2tp/ppp/auth.go -- acceptProxyPolicy -->
-<!-- source: internal/component/l2tp/config.go -- ParseProxyLCPPolicy -->
+<!-- source: internal/component/l2tp/config.go -- parseProxyLCPPolicy -->
 
 NCP enablement is controlled via the `ncp` container under `l2tp`:
 
@@ -933,7 +959,13 @@ RADIUS client plugin providing:
 - **Accounting** -- Start, Stop, and Interim-Update records (RFC 2866),
   reporting the subscriber address as Framed-IP-Address
 - **CoA/DM** -- Change of Authorization and Disconnect-Message listener
-  (RFC 5176) for RADIUS-initiated session changes and disconnects
+  (RFC 5176) for RADIUS-initiated session changes and disconnects. Add
+  `allow-from` and `deny-from` under `l2tp auth radius` to narrow which
+  configured RADIUS servers may send CoA/DM packets (`ze_radius_coa_source_refused_total`;
+  operator lists narrow configured servers and never widen RFC 5176 trust to
+  unconfigured sources). See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
 
 Configure `l2tp-auth-radius` as an internal plugin. It refuses external startup
 because authentication and accounting require the engine's process-local state.
@@ -1339,7 +1371,8 @@ retires the session's accounting while the session stays up (the accounting
 plugin stopping, or its RADIUS configuration removed); the entry, and the id
 with it, goes when the session ends. `show subscriber | limit id <id> | extensive` prints
 that id as `acct-session-id`, and prints none before accounting starts or after
-it was retired. No other id selects a session: the canonical subscriber ID
+it was retired. The short form `show subscriber <id> | extensive` runs the same
+read. No other id selects a session: the canonical subscriber ID
 `show subscriber` lists, an id from an earlier boot, an earlier incarnation of
 the same tunnel and session numbers, or a retired id each get NAK 503. The
 boot tag and sequence are never discarded, so an old id cannot select a later
@@ -1577,6 +1610,36 @@ under `first-usable` Ze offers the RADIUS primary alone, and under `merge` the
 RADIUS primary followed by the pool's primary.
 
 Session-down events release allocated addresses back to the pool.
+
+An L2TP subscriber receives its delegated IPv6 prefix from the `ipv6-pd` pool
+through DHCPv6-PD on its PPP link. A DHCPv6 Release that names the prefix
+returns it to the pool at once, while the session stays up: the route to the
+prefix leaves the session interface, and the next subscriber that asks can
+receive the prefix. A later Solicit on the same session gets a prefix again.
+The session's teardown does not release the prefix a second time. A Release
+that names another prefix, or an IA the session does not hold, returns
+nothing. When the pool has no prefix to give, Ze answers NoPrefixAvail, and
+`ze show doctor` and the log report the subscriber and the reason under
+`doctor-l2tp-prefix-not-delegated`, at most once a minute for each subscriber.
+Run `ze show l2tp pool` to see the pools, then configure one with
+`set l2tp pool ipv6-pd block <prefix>`, or widen the block of an exhausted
+pool. PPPoE subscribers are not yet bound to the
+prefix pool, and each Solicit from one is answered NoPrefixAvail.
+<!-- source: internal/component/l2tp/handler_registry.go -- BindPrefixDelegation -->
+<!-- source: internal/component/l2tp/ppp/ipv6_service.go -- handleRelease, releaseLease -->
+
+A session holds one prefix. A Solicit only offers it; the Request that follows
+binds it to the router's DHCPv6 identity (its DUID) and to one IA, and puts
+the route to it on the session. A DHCPv6 Renew or Rebind of that IA from that
+router gets the prefix back with fresh lifetimes, and the prefix stays on the
+session. Ze binds a prefix only in answer to a Request, so a Renew of any
+other IA, a Renew from another DUID, or a Renew sent before the Request is
+answered NoBinding, and the subscriber's router answers that with a Request.
+A Renew or Rebind that also names a prefix the session does not hold gets that
+prefix back with lifetimes of zero, which tells the router to stop using it.
+Each IA a message names gets its own answer: an IA that cannot have the
+session's prefix is answered NoPrefixAvail inside that IA.
+<!-- source: internal/component/l2tp/ppp/ipv6_service.go -- handleRequest, offerIAPD, handleRenew, handleRebind -->
 
 L2TP and PPPoE subscribers keep separate pool ownership even when their
 numeric session identifiers are equal. Their authorization profiles, cleanup
@@ -2080,7 +2143,7 @@ with the original Birth, numeric tunnel and session IDs, observed minimum
 route count, cause and next command. The runtime doctor reports that history.
 Correct the affected subscriber's RADIUS profile to fit the limit. Before
 reconnecting that subscriber, inspect its current session and listener.
-The next command, `ze show l2tp sessions`, lists current numeric coordinates.
+The next command, `ze show l2tp session`, lists current numeric coordinates.
 It does not edit the RADIUS profile. Later updates do not erase the event.
 <!-- source: internal/component/l2tp/route_source.go -- reportFramedRouteRefusal -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents -->

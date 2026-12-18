@@ -60,14 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>device &lt;value&gt;</code>: Select one managed device by exact registry name<br><code>figure &lt;value&gt;</code>: Select one registered sample figure<br><code>from &lt;value&gt;</code>: Set series start time as an RFC 3339 UTC instant<br><code>label &lt;value&gt;</code>: Select managed devices with this key=value label<br><code>points &lt;value&gt;</code>: Limit each series to at most N points (1 to 2112)<br><code>reduce</code>: Fold matching devices per figure and UTC slot<br><code>until &lt;value&gt;</code>: Set series end time as an RFC 3339 UTC instant</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit &lt;device|figure|from|label|until&gt; &lt;value&gt;</code>: Narrow series observations by device, figure, from, label, or until<br><code>points &lt;value&gt;</code>: Limit each series to at most N points (1 to 2112)<br><code>reduce</code>: Fold matching devices per figure and UTC slot</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>device, figure, unit, resolution, start, end, value, sum, max, ratio, count, observed-minutes, total-minutes, coverage, gap, contributors, missing, labels</dd></div>
 </dl>
-<h3>Description</h3><p>Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with command-specific pipe filters such as device, label, figure, from, until, reduce, and points.</p>
+<h3>Description</h3><p>Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with | limit device/label/figure/from/until, | reduce, and | points.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

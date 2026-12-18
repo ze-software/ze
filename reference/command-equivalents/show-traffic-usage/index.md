@@ -5,29 +5,27 @@ Show per\-interface traffic byte counters captured by eBPF TCX\.
 ## Ze command
 
 - Registry path: `show traffic usage`
-- Usage: `show traffic usage [name <name>]`
+- Usage: `show traffic usage`
 - Mode: Read\-only
 - Wire method: `ze-trafficusage:show-traffic-usage`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: interface\, ingress\-ports\, egress\-ports\, ingress\-ips\, egress\-ips\, map\-entries
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow traffic usage to one monitored interface
 - Pipe aliases: none
 
-Per destination\/source port and protocol counters are always present\; per\-IP top\-talker counters appear when track\-ip is enabled\. Without arguments\, lists all monitored interfaces\. With \'name \<interface\>\'\, shows that one interface\.
+Per destination\/source port and protocol counters are always present\; per\-IP top\-talker counters appear when track\-ip is enabled\. Lists all monitored interfaces wrapped in an interfaces array\. Narrow to one interface with \'\| limit name \<interface\>\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | no | any value of this type | Interface name \(used with \'name \<interface\>\'\) | The kernel interface name\, as configured under traffic usage\. An interface the plugin does not monitor fails with interface not monitored\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

@@ -1,0 +1,12 @@
+{
+  "stem": "rfc9111",
+  "title": "HTTP Caching",
+  "walked": false,
+  "requirements": 66,
+  "implementer": "third-party",
+  "implemented": false,
+  "must": null,
+  "should": null,
+  "proven-by-kind": null,
+  "unmet": []
+}

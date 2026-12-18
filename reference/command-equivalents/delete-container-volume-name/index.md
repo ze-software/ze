@@ -5,7 +5,7 @@ Delete a stored volume the configuration no longer declares\.
 ## Ze command
 
 - Registry path: `delete container volume name`
-- Usage: `delete container volume name <value> <instance>`
+- Usage: `delete container volume name <name> instance <instance>`
 - Mode: Daemon
 - Wire method: `ze-container:delete-volume`
 - Backends: any backend
@@ -14,7 +14,7 @@ Delete a stored volume the configuration no longer declares\.
 - Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
@@ -27,8 +27,8 @@ The volume\'s folder and everything the container wrote in it are removed\. A vo
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `value` | string | yes | any value of this type | Name of the volume\. | The name of the volume\, as the container\'s volume entry spelled it\. The word after the name keyword is the value\. |
-| `instance` | string | yes | any value of this type | Name of the container\. | The container the volume belongs to\: two containers may each hold a volume of the same name\. |
+| `name` | string | yes | any value of this type | Name of the volume\. | The name of the volume\, as the container\'s volume entry spelled it\. It is typed after the name keyword\, which the leaf repeats\. |
+| `instance` | string | yes | any value of this type | Name of the container\. | The container the volume belongs to\: two containers may each hold a volume of the same name\. It is typed after the instance keyword and never by position\, so a word typed after the volume with no keyword in front of it is refused rather than taken for the container\. |
 
 ## Mapping intents
 

@@ -9,7 +9,7 @@ Service healthcheck plugin with watchdog route control
 | Registry area | BGP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/healthcheck` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ Service healthcheck plugin with watchdog route control
 
 Package: `internal/component/bgp/plugins/healthcheck`
 
-YANG files: `internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-conf.yang`
+YANG files: `internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-cmd.yang`, `internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-conf.yang`
 Metadata source: `Registration`

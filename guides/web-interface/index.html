@@ -154,6 +154,11 @@ default) and <code>workbench</code>. The equivalent environment key is <code>ze.
     }
 }
 </code></pre>
+<p>Add <code>allow-from</code> and <code>deny-from</code> under <code>environment web</code> to restrict which
+client addresses may reach the web UI; refused connections close at <code>Accept</code>
+before TLS and increment <code>ze_web_source_refused_total</code>, and a plain commit from
+the web UI that would exclude the committing client's address is refused unless
+<code>commit confirmed</code> is used. See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h3 id="when-the-web-server-cannot-start">When the web server cannot start</h3>
 <p>Ze always starts so you can still reach the router to fix its configuration. When the web configuration cannot be served, only the web server or the breaching address stays down. Ze and its other services keep running, and Ze logs an error with the fix and reports it in <code>ze doctor</code>.</p>
 <table>
@@ -176,7 +181,7 @@ default) and <code>workbench</code>. The equivalent environment key is <code>ze.
 <td><code>doctor-service-not-started</code> (and <code>doctor-tls-reference</code> offline)</td>
 </tr>
 <tr>
-<td>The named <code>certificate</code> cannot be presented (for example, missing <code>private { key }</code> or an unresolved <code>ze.web.certificate</code>)</td>
+<td>The named <code>certificate</code> cannot be presented (for example, missing <code>private-key</code> or an unresolved <code>ze.web.certificate</code>)</td>
 <td>The web server is not started, and Ze never falls back to a self-signed certificate</td>
 <td><code>doctor-tls-reference</code></td>
 </tr>
@@ -647,11 +652,15 @@ authorship, active or inactive settings, your pending changes, all pending
 changes, and validation issues. Compare the candidate with the running
 configuration, saved draft, a saved revision or a user's changes. A revision
 selection keeps its identity when a newer revision is saved.</p>
-<p><strong>Editing sessions</strong> lists session identifiers and pending-change counts.
-Accounts with edit permission can disconnect another session; use Discard for
-your own changes. <strong>Display preferences</strong> changes the shared editor's columns
-and diagnostic presentation for your account. These inspection and preference
-controls are available to read-only accounts.</p>
+<p><strong>Editing sessions</strong> runs <code>show sessions</code>, which lists session identifiers and
+pending-change counts. Accounts with edit permission can drop the changes of
+another session with <strong>Discard session</strong>, which runs
+<code>discard session &lt;session-id&gt;</code>; use Discard for your own changes. Discarding a
+session drops only that session's pending changes, and the account's other
+sessions keep theirs. An id that no session holds, and your own session, are
+refused with the fix. <strong>Display preferences</strong> changes the shared editor's
+columns and diagnostic presentation for your account. These inspection and
+preference controls are available to read-only accounts.</p>
 <p>Open <strong>Inspect supplied configuration</strong> to inspect a local file or pasted text
 without loading it into your candidate. Choose the inspection, then select a
 file or paste configuration. Comparison provides separate <strong>Before</strong> and
@@ -761,9 +770,12 @@ the field, and the separate commit step applies the candidate configuration.</p>
 <p>The editor manager allows up to 50 concurrent user sessions. Idle sessions (no activity for 1 hour) are evicted when capacity is reached.</p>
 <p>Reopening an evicted editor or reconnecting after a daemon restart restores
 your saved and unsaved web changes. Review, pending counts, save and commit
-refer to those resumed changes. Other users' changes and your SSH sessions
+refer to those resumed changes, including on a page that was already open
+when the daemon restarted: <strong>Review &amp; Commit</strong> there lists the same changes a
+reloaded page does. Other users' changes and your SSH sessions
 remain separate. If the stored intent cannot be read or recovery cannot finish,
-the page refuses to open; repair the reported problem, then reload <code>/show/</code>.</p>
+the page and the review refuse to open; repair the reported problem, then
+reload <code>/show/</code>.</p>
 <h2 id="browser-cli">Browser CLI</h2>
 <p>The <strong>CLI</strong> link opens the dedicated <code>/cli</code> page. Its prompt shows the current
 configuration position, for example <code>ze[bgp peer london]#</code>. Commands execute in
@@ -1034,7 +1046,7 @@ other changes.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

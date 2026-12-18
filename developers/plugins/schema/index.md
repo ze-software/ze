@@ -400,6 +400,104 @@ stays a string checked by a `ze:validate` function.
 <!-- source: internal/component/config/yang/compiled_identity_validation.go -- validateIdentityref -->
 <!-- source: internal/component/config/yang/validator_instance.go -- ValidateReferences -->
 
+## Using Policy Address Groups
+
+An external plugin can accept operators' `policy address-group` definitions without
+writing Go code in the daemon or reading the `policy` section directly. Import
+`ze-policy-conf` and give your leaf, leaf-list, or list key the shared
+`policy:address-member` type (directly, through a derived typedef, or as a
+member of a `union`, including inside `augment` and `uses` blocks):
+
+```yang
+module acme-guard-conf {
+    namespace "urn:acme:guard";
+    prefix guard;
+    import ze-policy-conf { prefix policy; }
+
+    container acme-guard {
+        leaf-list allow {
+            type policy:address-member;
+        }
+    }
+}
+```
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- typedef address-member, list address-group -->
+
+Request only your own enclosing root in Stage 1 `WantsConfig`—for example,
+`"acme-guard"` for a top-level container, `"service/acme-monitor"` when
+augmenting a container under `service`, or `"service"` when augmenting a leaf
+directly onto `service` (`wants-config` paths can name a container or a YANG
+`list`, but cannot descend below a `list`). Do not add `"policy"` to `WantsConfig`. When Ze
+joins your module, it discovers every projected branch in the schema
+(`yang.NewProjectionPlan`) and attaches each path to the most specific
+requested root that covers it, recording an inferred read dependency on
+`policy` for your endpoint alone. That inferred read never grants ownership of
+`policy`, never adds doctor claims or auto-load edges, and never delivers raw
+`policy` data or diffs. If your module declares a projected leaf under a root
+that your Stage 1 `wants-config` omits, Ze refuses the declaration naming the
+module, the schema path, and the root to add. Offline commands such as
+`ze config validate` run your binary in query mode (`ZE_PLUGIN_MODE=declare`)
+and execute the same reference walk and host projection check
+(`Validator.ValidateProjections`) without starting your run loop.
+<!-- source: internal/component/config/yang/projection.go -- NewProjectionPlan, ProjectionPlan.CheckRoots, ProjectionPlan.Reads, Validator.ValidateProjections -->
+<!-- source: internal/component/policy/register_projection.go -- init, projectAddressGroup -->
+
+### Resolved Projection Format
+
+On Stage 2 `configure` and reload `config-verify`, each `ConfigSection` carries
+`root`, `data` (the original configuration tokens unchanged), and optional
+`resolved` (`json:"resolved,omitempty"`). On reload `config-apply`, each
+`ConfigDiffSection` carries `root`, `added`, `removed`, `changed`, and the same
+optional `resolved` field. For any root with a projection contract, `resolved`
+is a JSON string containing a deterministic JSON array of records ordered by
+schema path and then instance order; an empty array (`"[]"`) clears all previous
+answers for that root, and roots with no projection contract omit `resolved`.
+
+| Level | JSON field | Meaning |
+|-------|------------|---------|
+| Record | `source` | Reference source name (`"policy-address-group"`) |
+| Record | `path` | Array of qualified path segments from root to leaf; a list key leaf includes both its entry segment and key leaf segment |
+| Record | `values` | Ordered array of projected values for the selected `policy:address-member` branch tokens |
+| Segment | `module`, `name`, `keys` | Owning YANG module name, node name, and (for list segments) canonical `keys` in schema key order, each `{module, name, value}` |
+| Value | `position`, `token` | Zero-based index in the original leaf-list (preserving gaps for other union branches such as `any`) and the original stored token |
+| Value | `kind` | One of `"literal"`, `"literal-none"`, `"group"`, `"group-none"`, or `"empty-group"` |
+| Value | `ipv4`, `ipv6` | Ordered canonical masked prefix arrays (`[]` when empty); when `inverted` is `true`, already complemented within each represented family |
+| Value | `inverted`, `has-ipv4`, `has-ipv6` | Whether the group carries `invert yes`, and which address families held members before inversion |
+
+Treat `resolved` as a complete replacement for the root's projected values.
+Refuse the callback if a projected root arrives with a missing or malformed
+`resolved` payload; never fall back to interpreting `@name` tokens from `data`
+or granting access when resolution is absent. See
+[Stage 2](../protocol/index.md#stage-2-config-engine-to-plugin) for wire details.
+<!-- source: pkg/plugin/rpc/types.go -- ConfigSection, ConfigDiffSection -->
+<!-- source: internal/component/config/yang/projection_walk.go -- projectionRecord, projectionSegment, projectionKey, projectionValue -->
+<!-- source: internal/component/config/yang/projection.go -- ProjectionAnswer, ProjectionPlan.Project -->
+<!-- source: internal/core/policygroup/resolve.go -- Contribution, Resolution -->
+
+### Group-Only Reloads, Rollback, and Static Limits
+
+At commit, SIGHUP reload, and config restore, Ze compares running and candidate
+projections whenever either your requested root or `policy` changes. If an
+operator edits a referenced `policy address-group` without changing your own
+section, Ze still runs `config-verify` (with candidate `data` and `resolved`)
+and `config-apply` (a `ConfigDiffSection` carrying `root` and the full
+replacement `resolved`, with `added`, `removed`, and `changed` omitted). Changes
+to unrelated groups trigger no callback. If verification rejects, apply fails,
+or post-apply compensation restores the previous configuration, Ze re-evaluates
+the projection against the previous snapshot and delivers the previous `data`
+and previous `resolved` together so your plugin never observes a newer group
+mixed with older data.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointSections, BuildEndpointDiffs, BuildReloadSections -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- reloadConfigSections, restoreReload -->
+
+Host projection resolves through `policygroup.ResolveStatic`: only static `cidr`
+groups (including `none`, `invert yes`, and empty placeholders beside other
+members) are projected. A reference to a group backed by a live source (such as
+`dns` or `url`) is refused by the static reader with an operator error naming
+the group and its source.
+<!-- source: internal/component/policy/register_projection.go -- projectAddressGroup -->
+<!-- source: internal/core/policygroup/resolve.go -- ResolveStatic, Contribution.expand -->
+
 ## Extensions that name a registration
 
 Four `ze:` extensions name something registered inside Ze rather than

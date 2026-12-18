@@ -24,7 +24,7 @@ policy {
 }
 ```
 
-- CLI selectors moved into pipes across `show` commands, replacing positional selectors and `list` or `detail` subcommands (updating the 12 October update's `show bgp peer * detail`). Narrow with `| limit <key> <value>` and expand with `| extensive`, `| capabilities`, or `| statistics` (for example `show bgp peer | limit peer 192.0.2.1 | extensive`). `show bgp <afi>` shorthands are also gone in favour of `show bgp family <afi> <safi>`.
+- CLI selectors moved into pipes across `show` commands, replacing positional selectors and `list` or `detail` subcommands. Narrow with `| limit <key> <value>`, expand nested branches with `| depth <n>` or `| recursive`, and select peer views with `| capabilities` or `| statistics` (for example `show bgp peer | limit peer 192.0.2.1 | capabilities`). `show bgp <afi>` shorthands are also gone in favour of `show bgp peer | limit family <afi/safi>` (and `show rib bgp | limit family <afi/safi>` for routes).
 - `environment looking-glass auth-mode` now has no default and must be set (`open`, `secret`, or `user`). `environment gnmi auth-mode` now defaults to `user`. Across gNMI, looking glass and MCP, `token`, `bearer`, and `bearer-list` are renamed to `secret` and `secret-list` (`ze.gnmi.secret`, `ze.looking-glass.secret`, `ze.mcp.secret`), and `show gnmi` now prints `secret-set`.
 - Plain `ssh` logins now open in `operational` mode (`ze>`) instead of the configuration editor (`ze#`). Should you want the old default, set `environment ssh login-mode configuration` (or `ze.ssh.login-mode=configuration`). In the interactive CLI, `Ctrl+C` now clears input or stops a monitor without asking to quit, and `Ctrl+D` exits on an empty prompt.
 - The SSH server drops legacy SHA-1 key exchange (`diffie-hellman-group14-sha1`) and SHA-1 `ssh-rsa` authentication (`rsa-sha2-256` and `rsa-sha2-512` still work). Fresh installs generate ECDSA P-384 host keys (`ssh_host_ecdsa_key`), while existing `ssh_host_ed25519_key` files keep loading unchanged.
@@ -63,7 +63,7 @@ ospf { drain-on-shutdown 15; }
 isis { drain-on-shutdown 15; }
 ```
 
-- Opt-in pre-policy Adj-RIB-In retention (`bgp { pre-policy-rib }`, inspected with `show bgp adj-rib-in pre-policy`) and richer `show bgp | summary` counters. `show bgp rib` gains pipe filters (`| candidates`, `| detail`, `| totals`, `| regexp`, `| cidr-only`, `| community-list`, `| as-path-list`), and bulk resets add `request bgp reset all`, `external`, and `peer-group`.
+- Opt-in pre-policy Adj-RIB-In retention (`bgp { pre-policy-rib }`, inspected with `show rib bgp | pre-policy`) and richer `show bgp | summary` counters. `show rib bgp` gains pipe operations (`| candidates`, `| depth <n>`, `| recursive`, `| totals`, `| cidr-only`, `| limit regexp <pattern>`, `| limit community-list <name>`, `| limit as-path-list <name>`), and bulk resets add `request bgp reset all`, `external`, and `peer-group`.
 - ExaBGP bridge adds `show neighbor` (API 4) and `peer show` (API 6), plus `rib { to enable|disable; from enable|disable; }` and `external { on-exit withdraw|keep; }` on `bus` endpoints.
 
 Fixed:

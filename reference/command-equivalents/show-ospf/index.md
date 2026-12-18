@@ -10,15 +10,15 @@ Show the OSPFv2 process summary \(RFC 2328\)\.
 - Wire method: `ze-ospf:show-ospf`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `route`, `segment-routing`, `spf`, `te-database`, `virtual-links`
-- Answer shape: not declared
+- Subcommands: `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `segment-routing`, `spf`, `te-database`, `virtual-links`
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: area\-id\, type\, interface\-count
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `status`: Show OSPFv2 health\, role\, and neighbor rollups; `summary`: Show compact OSPFv2 process summary counts
 - Pipe aliases: none
 
 Returns the router\-id\, the areas\, the ABR and ASBR status\, and the stub\-router \(max\-metric\) state\.

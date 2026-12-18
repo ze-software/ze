@@ -54,24 +54,23 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show vpn ipsec dataplane sa</code></dd></div>
-<div><dt>Usage</dt><dd><code>show vpn ipsec dataplane sa [spi &lt;spi&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show vpn ipsec dataplane sa</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-ike:show-vpn-ipsec-dataplane-sa</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit spi &lt;value&gt;</code>: Narrow installed SAs to one decimal SPI (1..4294967295)</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>src, dst</dd></div>
+<div><dt>Column order</dt><dd>spi, direction, src, dst, proto, mode, if-id, reqid, encryption, encryption-keybits, integrity, integrity-keybits, replay-window, bytes, packets, bytes-hard, packets-hard, options-known, df-bit, dscp-map, icmp-error-check, added-at, used-at</dd></div>
 </dl>
-<h3>Description</h3><p>Lists each installed ESP SA with its SPI,<br>addresses, mode, algorithms, replay window, byte and packet counters, and<br>timestamps. Give &#39;spi &lt;spi&gt;&#39; to show all matching SAs. Without a selector the command<br>dumps every SA, which on a device with many tunnels is one row per SA.</p>
+<h3>Description</h3><p>Lists each installed ESP SA with its SPI,<br>addresses, mode, algorithms, replay window, byte and packet counters, and<br>timestamps. Narrow to one decimal SPI with &#39;| limit spi &lt;spi&gt;&#39; (RFC 4303<br>Section 2.1 reserves SPI 0, so 0 is refused). Without a selector the command<br>dumps every SA, which on a device with many tunnels is one row per SA.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>spi</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Show all SAs with this SPI.</td><td>The value is decimal. Ze keeps only the SAs whose SPI equals it, and
-the inbound SA and the outbound SA of one tunnel carry different SPIs, so one value
-names one direction. The value 0 is refused.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -136,7 +135,7 @@ names one direction. The value 0 is refused.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

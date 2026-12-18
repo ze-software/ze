@@ -60,18 +60,26 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Show one IS-IS interface by name<br><code>status</code>: Show IS-IS circuit health rollups and rows<br><code>summary</code>: Show compact IS-IS circuit counts</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>name, level, circuit-type, metric, adjacencies-up, passive, hello-interval, hold-multiplier</dd></div>
 </dl>
-<h3>Description</h3><p>Returns level, circuit type, metric, hello interval, hold multiplier, passive<br>flag, DIS state, and the count of Up adjacencies per circuit.</p>
+<h3>Description</h3><p>Returns level, circuit type, metric, hello interval, hold multiplier, passive<br>flag, DIS state, and the count of Up adjacencies per configured circuit, wrapped in an<br>interfaces array.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Examples</h3>
+<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>
+<tr><td><code>show isis interface</code></td><td>Show all IS-IS-enabled circuits</td></tr>
+<tr><td><code>show isis interface | summary</code></td><td>Show IS-IS circuit totals</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>IS-IS neighbors, database, routes, and interfaces</h3>
 <p><strong>Category:</strong> Routing protocols</p>
+<p>IS-IS routes are one protocol of the route table: show rib isis, the short form of show rib | limit protocol isis.</p>
 </section>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -136,7 +144,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

@@ -115,7 +115,7 @@ an RSVP-TE facility-backup push into a private table is refused. The details
 are in <a href="../vpp/">VPP</a>, row vpp-3.</p>
 <h2 id="inspecting-the-forwarding-table">Inspecting the forwarding table</h2>
 <pre><code>ze show mpls forwarding              # all installed MPLS entries
-ze show mpls forwarding limit 500    # cap the response size
+ze show mpls forwarding | first 500    # cap the response size
 </code></pre>
 <p>Each row reports the incoming label (<code>in-label</code>) or destination prefix (<code>fec</code>),
 the <code>operation</code> (<code>push</code>, <code>swap</code>, or <code>pop</code>), any outgoing <code>out-labels</code>, the
@@ -247,7 +247,7 @@ the command fails and names <code>ze doctor</code>. It does not answer an empty 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

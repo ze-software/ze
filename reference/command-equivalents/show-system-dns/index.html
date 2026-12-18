@@ -60,10 +60,12 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Address fields</dt><dd>addresses, servers</dd></div>
+<div><dt>Column order</dt><dd>records, consumers; origin, interface, unit, addresses, received-at, expires-at</dd></div>
 </dl>
 <h3>Description</h3><p>The answer lists every learned resolver record (its origin, interface,<br>unit, addresses, when it was received and when it expires), then<br>every dns-source consumer&#39;s selection: the router&#39;s own under the<br>consumer name system, and each consumer that published one (the LAN<br>resolver, each DHCP subnet, each RA unit, each subscriber pool). Each<br>selection carries its config path, the instance it belongs to, the<br>sources and mode evaluated, default true while the built-in default<br>list applies, the classes used and the servers handed on. A consumer<br>that has not published yet is absent: its plugin is not running or<br>has not received the first snapshot. A plugin removed while the<br>daemon runs withdraws its selection, so it is absent too.</p>
 <h3>Arguments</h3>
@@ -132,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

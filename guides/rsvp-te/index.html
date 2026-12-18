@@ -55,6 +55,7 @@ requires <code>CAP_NET_RAW</code>.</p>
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#configuration">Configuration</a>
 <ol>
+<li><a href="#reservation-policy">Reservation policy</a></li>
 <li><a href="#what-a-commit-changes">What a commit changes</a></li>
 </ol></li>
 <li><a href="#how-signaling-works">How signaling works</a></li>
@@ -157,6 +158,59 @@ Repair) to a <code>merge-point</code> along an <code>explicit-route</code> that 
 resource. Configure the bypass path explicitly. <code>node-protection true</code> marks
 a bypass that merges at a next-next hop (for node protection).</li>
 </ul>
+<h3 id="reservation-policy">Reservation policy</h3>
+<p><code>reservation-policy</code> controls local RSVP reservation admission by sender and
+endpoint IPv4 address. Rules are evaluated in ascending numeric <code>index</code> order,
+and the first matching rule decides <code>permit</code> or <code>deny</code>. When no rule matches,
+<code>default-action</code> applies (<code>permit</code> by default).</p>
+<pre><code class="language-text">policy {
+    address-group pe {
+        cidr [ 10.0.0.0/30 2001:db8::/64 ];
+    }
+    address-group egress-hosts {
+        cidr [ 10.0.0.9 ];
+    }
+}
+rsvp-te {
+    reservation-policy {
+        default-action permit;
+        rule 10 {
+            sender-prefix @pe;
+            endpoint-prefix @egress-hosts;
+            action deny;
+        }
+    }
+}
+</code></pre>
+<p>Both <code>sender-prefix</code> and <code>endpoint-prefix</code> use <code>policy:address-member</code> and
+accept canonical IPv4 CIDR prefixes, bare IPv4 host addresses (normalized to
+<code>/32</code>), <code>@&lt;name&gt;</code> references to static CIDR <code>policy address-group</code> definitions,
+and literal <code>none</code>. Literal prefixes with host bits set are refused with the
+network address as the fix. Live <code>dns</code>, <code>url</code>, <code>country</code>, and <code>dynamic</code> groups
+are refused at commit.</p>
+<p>RSVP-TE signals IPv4 sessions only, so each side obeys these rules:</p>
+<ul>
+<li><strong>Mixed-family groups contribute their IPv4 members.</strong> An IPv6 member inside
+a mixed group such as <code>@pe</code> above is ignored on the IPv4 match.</li>
+<li><strong>IPv6-only values are refused.</strong> A nonempty IPv6-only literal or group is
+refused because it has no IPv4 member. Ze checks <code>Contribution.HasIPv4</code> before
+checking <code>EmptyComplements</code>, so <code>cidr [ ::/0 ]; invert yes;</code> is refused as an
+IPv6-only value rather than treated as nobody.</li>
+<li><strong>Omitted versus <code>none</code>.</strong> Omitting <code>sender-prefix</code> or <code>endpoint-prefix</code>
+matches any address on that side. Writing literal <code>none</code>, a group holding
+<code>cidr [ none ]</code>, or an IPv4 empty complement (<code>cidr [ 0.0.0.0/0 ]; invert yes;</code>)
+matches nobody on that side, even on a <code>deny</code> rule, so evaluation falls
+through to the next rule.</li>
+<li><strong>Sole empty placeholder refused.</strong> Because each leaf holds one value, a sole
+reference to an empty placeholder group (<code>address-group standby { }</code>) is
+refused.</li>
+</ul>
+<p><code>rsvp-te</code> reads <code>policy</code> through <code>ConfigReads</code> and registers the <code>"rsvp-te"</code>
+scoped startup block. Editing a referenced <code>policy address-group</code> alone updates
+the live reservation policy on reload. At daemon start, a bad group reference
+or invalid reservation policy leaves only <code>rsvp-te</code> off with
+<code>doctor-service-not-started</code> while unrelated services start. Commit, reload,
+and <code>ze config validate</code> refuse the same configuration strictly.</p>
 <h3 id="what-a-commit-changes">What a commit changes</h3>
 <p>A <code>commit</code> applies the rsvp-te block to the running daemon. <code>refresh-period</code> and
 <code>refresh-multiplier</code> take effect on the next refresh tick, so the new cadence and
@@ -221,7 +275,7 @@ event. One-to-one (detour) backup is tracked separately
 interface, and tunnel state as JSON, available both under the top-level <code>show</code>
 grammar and as direct plugin commands:</p>
 <ul>
-<li><code>show rsvp-te lsp</code> (= <code>show rsvp-te session</code>) -- all LSPs: state, role,
+<li><code>show rsvp-te lsp</code> -- all LSPs: state, role,
 bandwidth, in/out labels.</li>
 <li><code>show rsvp-te interface</code> -- per-interface
 reserved / available / max bandwidth.</li>
@@ -388,7 +442,7 @@ path handles these messages and programs the kernel label through <code>fib-kern
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

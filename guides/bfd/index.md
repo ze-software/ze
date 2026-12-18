@@ -10,9 +10,9 @@ a plugin whose session service is used by BGP, OSPF, and static-route monitors.
 
 The transport uses GTSM, outbound IP_TTL=255, SO_BINDTODEVICE for single-hop
 and multi-VRF sockets, and RFC 5880 §6.8.7 transmit jitter. You can inspect
-sessions with `show bfd sessions` and `show bfd session address <peer>`, view
+sessions with `show bfd` and `show bfd | limit address <peer>`, view
 profiles with `show bfd profile`, and monitor Prometheus `ze_bfd_*` metrics.
-<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowSessions, handleShowSession, handleShowProfile -->
+<!-- source: internal/component/bfd/cmd/bfd.go -- handleShowBFD, handleShowProfile -->
 <!-- source: internal/component/bfd/metrics.go -- bindMetricsRegistry -->
 <!-- source: internal/component/bfd/transport/udp_linux.go -- applySocketOptions -->
 <!-- source: internal/component/bfd/engine/loop.go -- passesTTLGate, tick -->
@@ -259,7 +259,7 @@ restarts the BGP session, because strict mode is announced in the OPEN
 
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- Peer.applyBFDOptInChange -->
 
-A released session does not leave `show bfd sessions` at once when it has
+A released session does not leave `show bfd` at once when it has
 heard from its peer. It stays there in `admin-down` for three of its
 Detection Times, because RFC 5880 Section 6.8.1 says its state "MUST be
 preserved for at least one Detection Time" and Section 6.8.16 asks for
@@ -472,7 +472,7 @@ bgp {
 |------|--------|
 | Advertises capability 74 | The BFD Strict-Mode Capability, code 74, length 0, in every OPEN. Draft Section 6 makes this a MUST for a speaker with strict mode enabled |
 | Opens the BFD session early | Before the BGP FSM starts, and keeps it open while BGP is down. Draft Section 7 asks for both, so the BFD handshake is not serialized behind the BGP one |
-| Withholds KEEPALIVE while BFD is pending | When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. `show bgp peer` and `show bgp peer \| extensive` carry the corresponding `bfd-sub-state` while it waits |
+| Withholds KEEPALIVE while BFD is pending | When both OPENs negotiate strict mode and BFD is neither Up nor AdminDown, Ze waits in OpenSent, or in Connect/Active if the OPEN arrived during DelayOpen. `show bgp peer` carry the corresponding `bfd-sub-state` while it waits |
 
 A fourth leaf, `hold-down`, is optional and described below.
 
@@ -751,7 +751,7 @@ takes effect then.
 The BFD commands show the engine's live session state and configured
 profiles. Their handlers return JSON payloads for scripts, which the
 interactive CLI can also render.
-<!-- source: internal/component/bfd/cmd/bfd.go — handleShowSessions, handleShowSession, handleShowProfile -->
+<!-- source: internal/component/bfd/cmd/bfd.go — handleShowBFD, handleShowProfile -->
 <!-- source: internal/component/bfd/engine/snapshot.go — Loop.Snapshot, Loop.SessionDetail -->
 
 The terminal lab starts with an established FRR BGP peer and no BFD binding.
@@ -767,9 +767,9 @@ retirement and restores the link without replacing the shown Ze process.
 
 Commit BFD onto an established FRR BGP peer, cut the link, inspect diagnostics and peer history, then restore both sessions without restarting Ze.
 
-[Download the asciicast recording](../../assets/demos/bfd-failover.cast?v=041056d852) · [Plain-text transcript](../../assets/demos/bfd-failover.txt?v=7f978ea5b7)
+[Download the asciicast recording](../../assets/demos/bfd-failover.cast?v=993f78b1a2) · [Plain-text transcript](../../assets/demos/bfd-failover.txt?v=e6bae0f753)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 2 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 6 seconds.
 
 ```console
 BFD live opt-in and link-failure walkthrough
@@ -777,36 +777,37 @@ BFD live opt-in and link-failure walkthrough
 Lab: one running Ze router and its established FRR BGP peer at 172.29.0.2.
 $ ze-demo card topic-bfd overview
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
-$ ze cli -c 'show bfd sessions | no-more'
+$ ze cli -c 'show bfd | no-more'
 $ ip netns exec showcase-frr vtysh -c 'show bgp neighbor 172.29.0.1 json'
 
 Load: profile fast and peer frr BFD binding, section by section in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/bfd/1-profile.conf
 ze# load file absolute merge topics/bfd/2-peer.conf
 ze# show | compare
 ze# commit now
 
-Proof: show bfd sessions/profile/session and BGP detail expose Up, real packet counts and the negotiated hold timer.
+Proof: show bfd/profile/session and BGP detail expose Up, real packet counts and the negotiated hold timer.
 $ ze-demo card topic-bfd proof
-$ ze cli -c 'show bfd profile name fast | no-more'
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 detail | no-more'
+$ ze cli -c 'show bfd profile | limit name fast | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'
 $ ip netns exec showcase-frr vtysh -c 'show bgp neighbor 172.29.0.1 json'
 
 Failure: bring frr0 down; inspect detection-expired transition, BFD Down notification and BGP history before hold expiry.
 $ ze-demo card topic-bfd failure
 $ ze-demo run showcase-lab control frr down
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 detail | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 history | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | history | no-more'
 
 Fix: observe released-session retirement, restore frr0, require BFD Up and BGP Established, and print the same shown PID.
 $ ze-demo card topic-bfd fix
-$ ze cli -c 'show bfd sessions | no-more'
+$ ze cli -c 'show bfd | no-more'
 $ ze-demo run showcase-lab control frr up
-$ ze cli -c 'show bfd session address 172.29.0.2 | no-more'
-$ ze cli -c 'show bgp peer 172.29.0.2 detail | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
+$ ze cli -c 'show bgp peer | limit peer 172.29.0.2 | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-bfd recap
 ```
@@ -815,25 +816,29 @@ $ ze-demo card topic-bfd recap
 ### List all sessions
 
 ```
-operator@router> show bfd sessions
-[
+operator@router> show bfd | raw
+{"sessions": [
   {"peer":"192.0.2.2","vrf":"default","mode":"single-hop","state":"up","diag":"no-diagnostic","local-discriminator":1,"remote-discriminator":2147518038,"tx-interval":50000000,"rx-interval":50000000,"detection-interval":150000000,"detect-multiplier":3,"profile":"fast-link","tx-packets":2312,"rx-packets":2310,"refcount":1,...},
   {"peer":"198.51.100.7","vrf":"default","mode":"multi-hop","state":"down","diag":"control-detection-time-expired","tx-interval":200000000,"rx-interval":200000000,"detection-interval":600000000,"detect-multiplier":3,"profile":"gateway",...}
-]
+]}
 ```
 
-Fields are sorted stably by `(mode, vrf, peer)` so successive scrapes
-produce diff-able output.
+`show bfd` answers one object whose `sessions` list holds a row for each
+session. Rows are sorted stably by `(mode, vrf, peer)` so successive scrapes
+produce diff-able output. `| raw` prints that answer as the daemon sends it;
+the default format renders the rows as a table, and `| json` unwraps the
+single `sessions` list into a bare array.
 
 ### Session detail
 
-`show bfd session address <peer>` returns the same struct for one session
-plus the most recent state transitions kept in a bounded in-memory
-ring (eight entries by default -- see `api.TransitionHistoryDepth`):
+`show bfd | limit address <peer>` answers the same `sessions` envelope with
+the one matching session, which carries the most recent state transitions
+kept in a bounded in-memory ring (eight entries by default -- see
+`api.TransitionHistoryDepth`):
 
 ```
-operator@router> show bfd session address 192.0.2.2
-{
+operator@router> show bfd | limit address 192.0.2.2 | raw
+{"sessions": [{
   "peer": "192.0.2.2",
   "local": "192.0.2.1",
   "interface": "eth0",
@@ -855,17 +860,17 @@ operator@router> show bfd session address 192.0.2.2
     {"when":"2026-04-11T09:14:22Z","from":"down","to":"init","diag":"no-diagnostic"},
     {"when":"2026-04-11T09:14:23Z","from":"init","to":"up","diag":"no-diagnostic"}
   ]
-}
+}]}
 ```
 
 ### List profiles
 
 `show bfd profile` returns every resolved (post-default) profile
-stored by the plugin. Passing a name filters to one entry; an unknown
+stored by the plugin, under a `profiles` list. `| limit name <name>` narrows the answer to that one profile object; an unknown
 name returns an error:
 
 ```
-operator@router> show bfd profile fast-link
+operator@router> show bfd profile | limit name fast-link | raw
 {"name":"fast-link","detect-multiplier":3,"desired-min-tx-us":50000,"required-min-rx-us":50000,"passive":false}
 ```
 
@@ -890,7 +895,7 @@ or whose peer is on none of that interface's subnets (RFC 5881 §6). The fix of
 a session bound to an interface is therefore
 `ze cli -c "show interface | limit name <interface> | extensive"`, which shows the addresses the
 peer must share a subnet with; the fix of any other session is
-`ze show bfd session address <peer>`. Each packet kind is raised on its own,
+`ze show bfd | limit address <peer>`. Each packet kind is raised on its own,
 and its warning clears when a packet of that kind is sent again, when the
 session is removed, or when no packet of that kind has been refused for two
 minutes.
@@ -908,7 +913,7 @@ is set.
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
-| `ze_bfd_sessions` | gauge | state, mode, vrf | Live session count, updated on every `show bfd sessions` scrape |
+| `ze_bfd_sessions` | gauge | state, mode, vrf | Live session count, updated on every `show bfd` scrape |
 | `ze_bfd_transitions_total` | counter | from, to, diag, mode | Every session state change |
 | `ze_bfd_detection_expired_total` | counter | mode | Detection-timer expirations (RFC 5880 §6.8.4) |
 | `ze_bfd_tx_packets_total` | counter | mode | Control packets transmitted |

@@ -233,7 +233,7 @@ family and Instance ID.
 <!-- source: internal/plugins/ospf/encoder_v6.go -- AF-bit emission -->
 
 Every other `show ospf ipv6` view answers for each running address family: `neighbor`,
-`neighbor detail`, `interface`, `interface detail`, `spf`, `spf detail`, `route`,
+`neighbor detail`, `interface`, `interface detail`, `spf`, `spf detail`,
 `graceful-restart`, `segment-routing` and the `database` views. Each row, or each database
 record, carries the `address-family` and `instance-id` of the instance it came from. Each of
 these views declares the two as its leading columns, so `| table` and `| text` show them
@@ -242,13 +242,15 @@ key by name, as for any command. Add `address-family <af>` to read one instance 
 
 ```
 show ospf ipv6 neighbor
-show ospf ipv6 neighbor address-family ipv4-unicast
-show ospf ipv6 route address-family ipv4-unicast
+show ospf ipv6 neighbor | limit address-family ipv4-unicast
+show rib ospf | limit family ipv4/unicast
 ```
 
-The `| table` header of `show ospf ipv6 route` reads `address-family`, `instance-id`,
-`area`, `metric`, `next-hops`, `origin`, `prefix`, `type`, and each row of the IPv4-unicast
-instance at Instance ID 64 starts `ipv4-unicast`, `64`. The keyword
+The routes each address family computed are rows of `show rib ospf` (see
+[Routes](#routes)): each row names the canonical family the address family installs
+into (`ipv6/unicast`, `ipv6/multicast`, `ipv4/unicast`, `ipv4/multicast`), and its
+`attributes` carry `version` 3 and the instance's `instance-id`, so a row of the
+IPv4-unicast instance at Instance ID 64 reads `ipv4/unicast` with `instance-id` 64. The keyword
 takes exactly the four names `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast` and
 `ipv4-multicast`, on every view and on `debug ipv6 ospf inject lsa`: the bare `ipv6` the
 config accepts is refused there, with the four names. An address
@@ -261,7 +263,7 @@ of the OSPFv2 Router ID, which belongs to no OSPFv3 instance and so carries neit
 `address-family` nor `instance-id`.
 <!-- source: internal/plugins/ospf/register_multiaf.go -- selectInstances, afTaggedRow -->
 <!-- source: internal/plugins/ospf/debug_wiring.go -- v3Views, v6DatabaseDetail, v3SegmentRoutingView -->
-<!-- source: internal/plugins/ospf/register.go -- commandDecls, v3ViewColumns -->
+<!-- source: internal/plugins/ospf/register.go -- commandDecls -->
 <!-- source: internal/plugins/ospf/multiaf.go -- afFromCanonicalName -->
 <!-- source: internal/plugins/ospf/inject_v3.go -- splitInjectAddressFamily -->
 
@@ -497,7 +499,7 @@ traffic-engineering {
 
 An interface carrying an `inter-as` block is passive whatever its `passive` leaf says: Ze sends no Hello and forms no adjacency over an inter-AS link (RFC 5392 §4). The interface stays in area state, so its TE advertisement is originated.
 
-`show ospf te-database` renders the TED: router addresses and links with their Link ID, local/remote address, link type, TE metric, bandwidths, admin group, and (for inter-AS links) remote AS and ASBR. `show ospf database opaque-area` and `opaque-as` decode any TE LSA body inline. TE activity is counted by `ze_ospf_te_lsas{scope,kind}`, `ze_ospf_te_database_links{area}`, `ze_ospf_te_originations_total{kind}`, `ze_ospf_te_received_total{kind,usable}`, `ze_ospf_te_parse_errors_total{opaque_type}`, and `ze_ospf_te_unreachable_originators`. The read-only TED snapshot is available for a future RSVP-TE admission consumer; CSPF and RSVP-TE signalling are out of scope.
+`show ospf te-database` renders the TED: router addresses and links with their Link ID, local/remote address, link type, TE metric, bandwidths, admin group, and (for inter-AS links) remote AS and ASBR. `show ospf database | limit type opaque-area` and `opaque-as` decode any TE LSA body inline. TE activity is counted by `ze_ospf_te_lsas{scope,kind}`, `ze_ospf_te_database_links{area}`, `ze_ospf_te_originations_total{kind}`, `ze_ospf_te_received_total{kind,usable}`, `ze_ospf_te_parse_errors_total{opaque_type}`, and `ze_ospf_te_unreachable_originators`. The read-only TED snapshot is available for a future RSVP-TE admission consumer; CSPF and RSVP-TE signalling are out of scope.
 <!-- source: internal/plugins/ospf/te.go -- registerTEConsumer, teOnReceive, teMetrics -->
 <!-- source: internal/plugins/ospf/te_originate.go -- teOriginateType1, teOriginateType6 -->
 <!-- source: internal/plugins/ospf/config.go -- parseInterface -->
@@ -527,7 +529,7 @@ The `scope` leaf-list selects the flooding scope(s) per RFC 7770 §2.7 (`link` /
 
 The Router Informational Capabilities TLV is always the first TLV in Instance 0 (RFC 7770 §2.4 MUST) and reflects live engine state, so it cannot advertise a capability the router lacks: bit 0/1 (graceful restart capable / helper) track the GR configuration, bit 2 (stub router) is set when max-metric or `ospf drain-on-shutdown` is configured (RFC 6987), and bit 3 (traffic engineering) is set when TE is configured (RFC 3630). The bits describe the router in the scope the LSA floods to (RFC 7770 §2.4): graceful restart and stub router are router-wide, while the TE bit follows the scope. An AS-scope RI LSA sets it when any interface runs TE; a TE router address with no TE interface does not set it, because the router then originates no TE LSA anywhere. An area-scope RI LSA sets it only when an interface of that area runs TE, and in the backbone also when TE runs only on inter-AS links, because the TE Router-Address is then advertised there. A link-scope RI LSA sets it when that interface runs TE. The `ze_ospf_ri_capability_bits` gauge reports the router-wide (AS-scope) word. An empty Functional Capabilities TLV (type 2) is carried as a placeholder (the RFC functional registry is initially empty). A downstream consumer registers additional TLVs; the originator emits them after the type-1 TLV in ascending TLV-type order, and if they overflow one LSA they spill into subsequent Instance IDs (a receiver uses the smallest Instance ID for an unspecified-multi-instance TLV, RFC 7770 §3). A registered builder that panics is isolated and counted, and the RI LSA is still emitted.
 
-`show ospf database router-information` decodes the stored RI LSAs for both address families into the named capability bits and the TLV list. Its OSPFv3 entries come from every running OSPFv3 address family, each naming its `address-family` and `instance-id`; `address-family <af>` narrows that OSPFv3 part to one family and leaves the OSPFv2 entries whole, and `show ospf ipv6 database router-information` shows the OSPFv3 entries alone. Both views
+`show ospf database router-information` decodes the stored RI LSAs for both address families into the named capability bits and the TLV list. Its OSPFv3 entries come from every running OSPFv3 address family, each naming its `address-family` and `instance-id`; `| limit address-family <af>` narrows that OSPFv3 part to one family and leaves the OSPFv2 entries whole, and `show ospf ipv6 database router-information` shows the OSPFv3 entries alone. Both views
 declare `af`, `address-family` and `instance-id` as their leading columns, so `| table` shows
 those three first, and an OSPFv2 entry leaves the two OSPFv3 cells empty. RI activity is counted by `ze_ospf_ri_lsas{af,scope}`, `ze_ospf_ri_originations_total{af,scope}`, `ze_ospf_ri_received_total{af}`, `ze_ospf_ri_tlv_builder_errors_total`, and `ze_ospf_ri_capability_bits{bit}`.
 <!-- source: internal/plugins/ospf/ri.go -- registerRIConsumer, deriveRICapabilities, riScopeHasTE, buildRIInstances, riMetrics -->
@@ -545,7 +547,7 @@ Origination is off by default and gated per type: `ospf { extended-prefix true }
 
 On receipt, Ze validates top-level TLVs and nested sub-TLV framing before any LSDB processing. An overrun or trailing fragment shorter than a TLV header makes that LSA malformed: Ze counts and discards it without storage, acknowledgement or reflooding, including self-originated and MaxAge input and when origination is disabled (§5). Valid companion LSAs in the same update are still processed. Unknown opaque applications remain uninterpreted. For valid extended LSAs, the N-Flag is ignored on a non-host prefix (§2.1). When the same prefix appears in multiple Extended Prefix LSAs from one router, the lowest Opaque ID wins (§2); duplicate prefixes within one LSA use the first instance. Applications register sub-TLV codecs through `registerPrefixSubTLV` / `registerLinkSubTLV`; unknown sub-TLVs are skipped by Length, and a registered codec panic is recovered and counted.
 
-`show ospf database opaque-area` / `opaque-as` decode the stored Extended Prefix/Link bodies inline (Route Type, prefix, A/N flags, Link Type/ID/Data, and each sub-TLV as type/length/hex or a registered codec's string), not as raw opaque hex. Extended Prefix/Link activity is counted by `ze_ospf_ext_prefix_lsas{scope}`, `ze_ospf_ext_link_lsas`, `ze_ospf_ext_originations_total{opaque_type}`, `ze_ospf_ext_malformed_total{opaque_type}`, and `ze_ospf_ext_subtlv_errors_total{registry}`.
+`show ospf database | limit type opaque-area` / `opaque-as` decode the stored Extended Prefix/Link bodies inline (Route Type, prefix, A/N flags, Link Type/ID/Data, and each sub-TLV as type/length/hex or a registered codec's string), not as raw opaque hex. Extended Prefix/Link activity is counted by `ze_ospf_ext_prefix_lsas{scope}`, `ze_ospf_ext_link_lsas`, `ze_ospf_ext_originations_total{opaque_type}`, `ze_ospf_ext_malformed_total{opaque_type}`, and `ze_ospf_ext_subtlv_errors_total{registry}`.
 <!-- source: internal/plugins/ospf/ext_prefix.go -- extPrefixOnOriginate, extPrefixOnReceive, selfPrefixAdverts -->
 <!-- source: internal/plugins/ospf/ext_link.go -- extLinkOnOriginate, extLinkOnReceive -->
 <!-- source: internal/plugins/ospf/ext_subtlv.go -- registerPrefixSubTLV, registerLinkSubTLV, dispatchPrefixSubTLV -->
@@ -646,7 +648,7 @@ ospf {
 }
 ```
 
-`show ospf route fast-reroute` lists each prefix's primary next-hops with their backup next-hop, protection class (node/link/downstream), and TI-LFA repair label stack; unprotected primaries are shown as unprotected. Fast-reroute activity is exposed by the `ze_ospf_fast_reroute_*` metric series: `ze_ospf_fast_reroute_protected_prefixes{area,class}`, `ze_ospf_fast_reroute_unprotected_prefixes{area,reason}`, `ze_ospf_fast_reroute_backups_installed{kind}`, `ze_ospf_fast_reroute_compute_seconds{area}`, and `ze_ospf_fast_reroute_ti_lfa_repair_labels{area}`.
+`show rib ospf | fast-reroute` gives each primary next-hop of every OSPF route its own row, with, under `attributes`, `protected`, and for a protected primary its `backup` next-hop, `backup-class` (node/link/downstream) and TI-LFA `repair-labels`; an unprotected primary carries `protected` false. It reports the backups SPF computed, never whether one is installed. Fast-reroute activity is exposed by the `ze_ospf_fast_reroute_*` metric series: `ze_ospf_fast_reroute_protected_prefixes{area,class}`, `ze_ospf_fast_reroute_unprotected_prefixes{area,reason}`, `ze_ospf_fast_reroute_backups_installed{kind}`, `ze_ospf_fast_reroute_compute_seconds{area}`, and `ze_ospf_fast_reroute_ti_lfa_repair_labels{area}`.
 
 **Gap: the backup is computed and shown, but not used for forwarding.** The Linux kernel route holds the primary path only. The kernel has no standby next-hop in a multipath route, and it refuses the link-down flag from userspace, so Ze does not program the backup. When the primary link fails, traffic is not moved to the backup: it recovers only when OSPF converges again. While any installed route holds a backup that is not programmed, `show warnings` carries one `doctor-fib-backup-not-programmed` warning with the number of such routes.
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute -->
@@ -790,19 +792,66 @@ show ospf
 show ospf instance
 show ospf neighbor
 show ospf interface
-show ospf database [router|network|summary|asbr-summary|external|nssa-external]
-show ospf database [opaque-link|opaque-area|opaque-as]
+show ospf database
+show ospf database | limit type router
+show ospf database | limit type opaque-area
 show ospf database router-information
 show ospf te-database
-show ospf route
+show rib ospf
 show ospf spf
 show ospf border-routers
 ```
 
-`show ospf database opaque-link|opaque-area|opaque-as` filter the LSDB to the RFC 5250 opaque LSAs of Type 9 (link), Type 10 (area), and Type 11 (AS) respectively. `show ospf database router-information` decodes the RFC 7770 Router Information LSAs of both address families (see Router Information above). `show ospf te-database` renders the RFC 3630 / RFC 5392 Traffic Engineering Database (see Traffic Engineering above).
+Use a router ID to find all adjacencies with that router across links.
+To see all neighbors on a link,
+select the interface instead. The short form of `show ospf neighbor` takes
+a router ID, and the short form of `show ospf interface` takes a name.
 
-`show ospf` is the process summary (router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state). `show ospf database` lists every LSA; the per-type subviews filter to one LS Type (1/2/3/4/5/7). `show ospf route` reports area, prefix, metric, route type, origin router, and next-hop set. `show ospf spf` reports per-area last run, duration, node count, pending state, and current throttle delay. `show ospf border-routers` reports reachable ABRs and ASBRs with their area, metric, and next-hop set.
-<!-- source: internal/plugins/ospf/register.go -- OnExecuteCommand show ospf route/spf/border-routers -->
+```text
+show ospf neighbor 192.0.2.1
+show ospf neighbor | limit router-id 192.0.2.1
+show ospf neighbor | limit interface eth0
+show ospf interface eth0
+show ospf interface | limit name eth0
+```
+
+On OSPFv3 the short form still selects an address family. The router ID
+uses dotted decimal even for IPv6 neighbors. Combine the filters in
+either order to inspect one family on a link.
+
+```text
+show ospf ipv6 neighbor | limit router-id 192.0.2.1
+show ospf ipv6 neighbor | limit interface eth0 | limit address-family ipv6-unicast
+show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
+```
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
+
+`show ospf database | limit type opaque-link`, `| limit type opaque-area` and `| limit type opaque-as` filter the LSDB to the RFC 5250 opaque LSAs of Type 9 (link), Type 10 (area), and Type 11 (AS) respectively. `show ospf database router-information` decodes the RFC 7770 Router Information LSAs of both address families (see Router Information above). `show ospf te-database` renders the RFC 3630 / RFC 5392 Traffic Engineering Database (see Traffic Engineering above).
+
+`show ospf` is the process summary (router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state). `show ospf database` lists every LSA; the per-type subviews filter to one LS Type (1/2/3/4/5/7). `show ospf spf` reports per-area last run, duration, node count, pending state, and current throttle delay. `show ospf border-routers` reports reachable ABRs and ASBRs with their area, metric, and next-hop set.
+<!-- source: internal/plugins/ospf/register.go -- commandDecls show ospf spf/border-routers -->
+
+### Routes
+
+OSPF's routes are the `ospf` scope of the one routing-table command: `show rib ospf`,
+the same answer as `show rib | limit protocol ospf`. It answers the routes every OSPFv2
+instance (RFC 6549 Instance IDs included) and every OSPFv3 address family computed, in
+the `show rib` routes envelope: one row per primary next-hop, with the core keys every
+`show rib` row carries (`prefix`, the canonical `family`, `protocol` `ospf`, `next-hop`,
+`interface`, `metric`, `route-type` in the `rib import` vocabulary, `table` `default`,
+`selected` true; `distance` and `age` null) and OSPF's own fields under `attributes`:
+`area`, `origin`, `version` (2 or 3), `instance-id`, and `tag` on a tagged external
+route. `show rib`'s `| limit` keys narrow it (`family`, `exact`, `longest-match`,
+`covering`, `longer`, `prefix`, `next-hop`, `table`), and `| where attributes.area ==
+0.0.0.0` or `| sort metric` work on its rows.
+
+```text
+show rib ospf
+show rib ospf | limit family ipv6/unicast
+show rib ospf | limit exact 10.0.0.0/24
+show rib ospf | fast-reroute
+```
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, appendRIBRows, addRIBBackup -->
 <!-- source: internal/plugins/ospf/cmd_show.go -- ze-ospf:show-* RPC proxies -->
 <!-- source: internal/plugins/ospf/show_summary.go -- processSummary -->
 
@@ -812,7 +861,7 @@ The terminal lab adds area 0 and `frr0` to an already-running Ze router.
 It follows the FRR neighbor to Full, finds that router's Router-LSA, and
 checks the route to `10.255.1.2/32`. A live change to Hello interval 20
 deliberately disagrees with FRR's interval 10. Inspect the current timers
-with `show ospf interface detail` and the actual rejection reason with
+with `show ospf interface | recursive` and the actual rejection reason with
 `show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total`.
 Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ospf.go -- checkTopicOSPF -->
@@ -821,9 +870,9 @@ Restoring interval 10 must restore the adjacency and route in the same process.
 
 Commit OSPF live, follow a Full neighbor through the router database to its loopback route, then diagnose and repair mismatched Hello timers.
 
-[Download the asciicast recording](../../assets/demos/ospf-adjacency.cast?v=9f6571a72e) · [Plain-text transcript](../../assets/demos/ospf-adjacency.txt?v=47ced42968)
+[Download the asciicast recording](../../assets/demos/ospf-adjacency.cast?v=4c2bc92cc6) · [Plain-text transcript](../../assets/demos/ospf-adjacency.txt?v=3ec1aff462)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 57 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 8 seconds.
 
 ```console
 OSPF live adjacency and Hello-mismatch walkthrough
@@ -835,38 +884,41 @@ $ ze cli -c 'show ospf neighbor | no-more'
 
 Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
 ze# commit now
 
-Proof: show ospf neighbor detail, database router and route connect Full to the Router-LSA and loopback next hop.
+Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
 $ ze-demo card topic-ospf proof
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf interface detail | no-more'
-$ ze cli -c 'show ospf database router | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show ospf database | limit type router | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 
 Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
 $ ze-demo card topic-ospf failure
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ospf/3-mismatch.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf interface detail | no-more'
-$ ze cli -c 'show metrics name ze_ospf_packets_dropped_total label interface frr0 label reason hello-interval | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 
 Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.
 $ ze-demo card topic-ospf fix
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ospf/4-recovery.conf
 ze# show | compare
 ze# commit now
-$ ze cli -c 'show ospf neighbor detail | no-more'
-$ ze cli -c 'show ospf database router | no-more'
-$ ze cli -c 'show ospf route | no-more'
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show ospf database | limit type router | no-more'
+$ ze cli -c 'show rib ospf | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-ospf recap
 ```
@@ -874,5 +926,5 @@ $ ze-demo card topic-ospf recap
 <!-- source: internal/plugins/ospf/clear.go -- clearProcess/clearNeighbors/clearCounters -->
 <!-- source: internal/component/web/handler_ospf.go -- OSPF neighbor/database web views -->
 <!-- source: internal/plugins/ospf/spf/computer.go -- SPFSnapshot -->
-<!-- source: internal/plugins/ospf/spf/route.go -- Snapshot -->
+<!-- source: internal/plugins/ospf/spf/computer.go -- Routes -->
 <!-- source: internal/plugins/ospf/spf/interarea.go -- BorderRouterSnapshot -->

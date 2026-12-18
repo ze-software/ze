@@ -54,20 +54,28 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>clear l2tp session address</code></dd></div>
-<div><dt>Usage</dt><dd><code>clear l2tp session address</code></dd></div>
+<div><dt>Usage</dt><dd><code>clear l2tp session address &lt;assigned-address&gt; [actor &lt;actor&gt;] [cause &lt;cause&gt;] [reason &lt;reason&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-l2tp:session-teardown-address</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save</dd></div>
+<div><dt>Pipes, when the answer has rows</dt><dd>status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
 <h3>Description</h3><p>Clears the one live session that IPCP assigned the given IPv4 address:<br>clear l2tp session address &lt;ipv4&gt; [actor &lt;label&gt;] [reason &lt;text&gt;] [cause &lt;code&gt;].<br>When several sessions hold the address, nothing is cleared and the refusal lists<br>one clear l2tp session id command for each.</p>
 <h3>Arguments</h3>
-<p>No command-specific arguments listed.</p>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>assigned-address</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Assigned IPv4 address.</td><td>The IPv4 address IPCP assigned to the session. The handler refuses
+any other address, an IPv6 one included.</td></tr>
+<tr><td><code>actor</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Audit actor label for this disconnect request.</td><td>The actor label recorded with the disconnect request. Authorization
+continues to use the authenticated caller.</td></tr>
+<tr><td><code>cause</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>RADIUS Disconnect-Cause audit value.</td><td>The RADIUS Disconnect-Cause audit value.</td></tr>
+<tr><td><code>reason</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Audit reason for clearing this session.</td><td>The free-text disconnect reason. The handler reads it up to the next
+audit keyword, so quote text that contains one.</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -132,7 +140,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

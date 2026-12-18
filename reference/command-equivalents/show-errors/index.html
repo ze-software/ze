@@ -60,13 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>operation &lt;value&gt;</code>: Filter entries by operation correlation ID</dd></div>
+<div><dt>Command pipes</dt><dd><code>first &lt;value&gt;</code>: Limit returned errors to the newest N entries<br><code>limit &lt;source|operation&gt; &lt;value&gt;</code>: Filter errors by source subsystem or operation ID</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>raised, severity, source, code, subject, message, fix, operation-id</dd></div>
 </dl>
-<h3>Description</h3><p>This is the first place to look when something goes wrong. Filter<br>with source &lt;name&gt; to narrow to one subsystem, count &lt;N&gt; to limit<br>output.</p>
+<h3>Description</h3><p>This is the first place to look when something goes wrong. Narrow<br>with &#39;| limit source &lt;name&gt;&#39; or &#39;| limit operation &lt;id&gt;&#39;, and bound output with<br>&#39;| first &lt;N&gt;&#39;.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -139,7 +140,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

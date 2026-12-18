@@ -201,24 +201,24 @@ is not started either, because nothing can authenticate.</p>
 <h3 id="prefix-matching-default">Prefix matching (default)</h3>
 <p>When <code>regex</code> is absent or <code>false</code>, the <code>match</code> string is compared as a
 <strong>case-insensitive prefix with word-boundary enforcement</strong>.</p>
-<p>A match string of <code>"show bgp peer"</code> matches:</p>
+<p>A match string of <code>"show rib"</code> matches:</p>
 <ul>
-<li><code>show bgp peer</code> (exact)</li>
-<li><code>show bgp peer history</code> (prefix + space boundary)</li>
-<li><code>show bgp peer | limit peer 10.0.0.1</code> (prefix + pipe arguments)</li>
-<li><code>SHOW BGP PEER history</code> (case insensitive)</li>
+<li><code>show rib</code> (exact)</li>
+<li><code>show rib rpf family ipv4/unicast address 192.0.2.1</code> (prefix + space boundary)</li>
+<li><code>show rib | limit protocol bgp | limit peer 10.0.0.1</code> (prefix + pipe arguments)</li>
+<li><code>SHOW RIB | status</code> (case insensitive)</li>
 </ul>
 <p>It does <strong>not</strong> match:</p>
 <ul>
-<li><code>show bgp peering</code> (no word boundary after "peer")</li>
-<li><code>show bgp</code> (match string is longer than the command)</li>
-<li><code>show bgp peers</code> ("peers" is not "peer" + space)</li>
+<li><code>show ribs</code> (no word boundary after "rib")</li>
+<li><code>show</code> (match string is longer than the command)</li>
+<li><code>show route</code> ("route" is not "rib" + space)</li>
 </ul>
 <p><strong>The key insight: prefix matching authorizes the command stem, not the
-arguments.</strong> When you allow <code>"show bgp peer"</code>, all subcommands and pipe
-operations that follow (such as <code>history</code>, <code>rib</code>, <code>| limit peer &lt;sel&gt;</code>, or
-<code>| extensive</code>) are implicitly permitted. This is the standard network OS
-approach: authorize the command, not every parameter.</p>
+arguments.</strong> When you allow <code>"show rib"</code>, all subcommands and pipe
+operations that follow (such as <code>rpf</code>, <code>| best</code>, <code>| limit protocol bgp</code>,
+<code>| limit peer &lt;sel&gt;</code>, or <code>| status</code>) are implicitly permitted. This is the
+standard network OS approach: authorize the command, not every parameter.</p>
 <h3 id="regex-matching">Regex matching</h3>
 <p>When <code>regex</code> is <code>true</code>, the <code>match</code> string is a Go regular expression
 (the <code>regexp</code> package syntax). The regex is tested with <code>MatchString</code>,
@@ -235,9 +235,9 @@ and <code>$</code>.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>"^show bgp (peer|health)( |$)"</code></td>
-<td><code>show bgp peer</code>, <code>show bgp health</code>, <code>show bgp peer | limit peer 10.0.0.1</code></td>
-<td><code>show bgp rib</code>, <code>show bgp rpki</code></td>
+<td><code>"^show bgp (peer|rpki)( |$)"</code></td>
+<td><code>show bgp peer</code>, <code>show bgp rpki</code>, <code>show bgp peer | limit peer 10.0.0.1</code></td>
+<td><code>show bgp rs</code>, <code>show bgp irr</code></td>
 </tr>
 <tr>
 <td><code>"peer .* show"</code></td>
@@ -263,9 +263,18 @@ most real-world policies. Use regex only when you need to restrict which
 sub-commands are allowed under a common prefix, or when the command
 structure requires non-prefix patterns.</p>
 <h2 id="what-string-gets-matched">What string gets matched</h2>
-<p>The authorization check receives the <strong>full command as typed by the
-user</strong>, including all arguments, before the dispatcher strips selectors
-or validates argument types.</p>
+<p>The authorization check receives the <strong>line as the dispatcher reads it</strong>:
+the words typed, every argument and pipe operation included, with two
+rewrites. A word that a command's default selector takes is written in its
+pipe form, so <code>show l2tp session 7</code> is matched as <code>show l2tp session | limit id 7</code>. On a command its owner opens to protocol providers (<code>show rib</code> is the
+command built for this), the one word that selects a protocol is written as
+<code>| limit protocol &lt;p&gt;</code>, and that stage moves first among the <code>| limit</code>
+stages: <code>show rib bgp | limit family ipv4/unicast</code> and <code>show rib | limit family ipv4/unicast | limit protocol bgp</code> are both matched as <code>show rib | limit protocol bgp | limit family ipv4/unicast</code>. An entry that matches <code>show rib | limit protocol bgp</code> therefore governs every spelling of that line.</p>
+<p>The provider that answers such a line is reached through its hidden command,
+which is not authorized again, so it needs no entry of its own. An operator
+who types the hidden command is refused, with the line that selects the
+provider as the fix. A line the dispatcher refuses while it reads it, such
+as a <code>| limit</code> value of the wrong type, is refused before authorization.</p>
 <p>For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends <code>"peer"</code> to the command
 tokens (but not the peer selector value itself). For example, if a
@@ -273,7 +282,7 @@ plugin dispatches command <code>"show routes"</code> scoped to peer <code>"10.0.
 the authorization string is <code>"peer show routes"</code>, not
 <code>"peer 10.0.0.1 show routes"</code>.</p>
 <p>For operational commands entered at the CLI (the common case), the
-authorization string is exactly what the user typed: <code>show bgp peer</code>,
+authorization string is that line as read: <code>show bgp peer</code>,
 <code>clear counters</code>, etc. Configuration mode is different, and the next section
 covers it.</p>
 <p><strong>Every command now starts with its verb, so profile entries must too.</strong> The bare
@@ -297,7 +306,7 @@ governs a change on every surface.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>set</code>, <code>activate</code></td>
+<td><code>set</code>, <code>activate</code>, <code>resume</code></td>
 <td><code>config set</code></td>
 </tr>
 <tr>
@@ -309,7 +318,7 @@ governs a change on every surface.</p>
 <td><code>config commit</code></td>
 </tr>
 <tr>
-<td><code>discard</code>, <code>disconnect</code></td>
+<td><code>discard</code> (<code>discard session</code> included)</td>
 <td><code>config discard</code></td>
 </tr>
 <tr>
@@ -332,8 +341,9 @@ governs a change on every surface.</p>
 </table>
 <p><code>configure</code> is never authorized: it only switches the CLI into configuration
 mode, and an entry that matches <code>configure</code> matches nothing Ze checks.
-Navigation and display (<code>edit</code>, <code>up</code>, <code>top</code>, <code>show</code>, <code>who</code>, <code>option</code>, <code>help</code>)
-are not checked, so a read-only user can browse the configuration. <code>run &lt;command&gt;</code> is authorized as the operational command it runs. <code>top &lt;command&gt;</code>
+Navigation and display (<code>edit</code>, <code>up</code>, <code>top</code>, <code>show</code> and <code>show sessions</code>,
+<code>option</code>, <code>help</code>) are not checked, so a read-only user can browse the
+configuration. <code>run &lt;command&gt;</code> is authorized as the operational command it runs. <code>top &lt;command&gt;</code>
 is judged as the command it runs, so <code>top set ...</code> needs <code>config set</code>.</p>
 <p>When the profiles load, Ze logs the warning <code>authz match entry does not match any known command</code> for each prefix entry that matches neither a command nor
 one of these permission strings, such as a misspelled <code>confg set</code>. An entry
@@ -407,7 +417,7 @@ handlers need <code>update system firmware apply</code> and its reboot handler
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show bgp peer"
+                    match "show bgp"
                 }
                 entry 20 {
                     action allow
@@ -445,6 +455,9 @@ Each user has a <code>profile</code> leaf that takes a list of profile names:</p
     }
 }
 </code></pre>
+<p>Each name is a profile defined under <code>system authorization</code> or one of the
+<a href="#built-in-profiles">built-in profiles</a>, <code>admin</code> and <code>read-only</code>, which need no
+definition. Commit and <code>ze config validate</code> refuse any other name.</p>
 <h3 id="tacacs-profile-mapping">TACACS+ profile mapping</h3>
 <p>For TACACS+ authenticated users, profiles are assigned by privilege
 level using <code>tacacs-profile</code>:</p>
@@ -499,13 +512,20 @@ level using <code>tacacs-profile</code>:</p>
 <p>Omitting <code>login-service</code> on an account or remote mapping admits that account on every door. Assigning a <code>login-service</code> set with an empty <code>service</code> list (<code>no-login</code> above) denies every checked door. Refer to <a href="../authentication/#login-service-authorization">Authentication</a> for surface coverage, reload behavior, and the recovery account rule.</p>
 <h2 id="built-in-profiles">Built-in profiles</h2>
 <p>Ze provides two built-in profiles that can be referenced without
-defining them in the configuration. If you define a profile with the
-same name, your definition overrides the built-in.</p>
+defining them in the configuration: a user's <code>profile</code>, a <code>tacacs-profile</code>'s
+<code>profile</code> and the RADIUS <code>default-profile</code> may name them, and a RADIUS
+server may send their names. If you define a profile with the same name,
+your definition replaces the built-in one.</p>
+<p>Authorization is in use once the configuration defines a profile or names
+one, a built-in one included. From then on every built-in profile you did not
+redefine is in force beside your own, and <a href="#fail-closed-behaviour">fail-closed
+behaviour</a> applies.</p>
 <h3 id="admin"><code>admin</code></h3>
 <p>Allows everything. Both <code>run</code> and <code>edit</code> default to <code>allow</code> with no
 entries.</p>
 <h3 id="read-only"><code>read-only</code></h3>
-<p>Allows all operational commands except dangerous ones. Denies all
+<p>Allows all operational commands except <code>restart</code>, <code>kill</code>, <code>clear</code> and
+<code>debug</code>. Denies all
 configuration commands. The <code>edit</code> section judges every command whose verb is
 not a read verb, so the store maintenance commands <code>delete data key</code>,
 <code>update data key</code>, <code>update data config</code> and <code>request data repair</code> are denied
@@ -524,7 +544,7 @@ judged in <code>edit</code>; browsing the configuration is not.</p>
 <tr>
 <td><code>run</code></td>
 <td><code>allow</code></td>
-<td>10: deny <code>restart</code>, 20: deny <code>kill</code>, 30: deny <code>clear</code></td>
+<td>10: deny <code>restart</code>, 20: deny <code>kill</code>, 30: deny <code>clear</code>, 40: deny <code>debug</code></td>
 </tr>
 <tr>
 <td><code>edit</code></td>
@@ -542,11 +562,11 @@ command:</p>
         default-action deny
         entry 10 {
             action allow
-            match "show bgp peer"
+            match "show rib | limit protocol bgp"
         }
         entry 20 {
             action allow
-            match "show bgp"
+            match "show bgp rpki"
         }
     }
     edit {
@@ -554,8 +574,9 @@ command:</p>
     }
 }
 </code></pre>
-<p>This user can run <code>show bgp peer</code> (with or without pipe operations such as
-<code>| limit peer 10.0.0.1</code>) and <code>show bgp</code>, but nothing else.</p>
+<p>This user can run <code>show rib bgp</code> (authorized on its canonical line
+<code>show rib | limit protocol bgp</code>, with or without pipe operations such as
+<code>| limit peer 10.0.0.1</code>) and <code>show bgp rpki</code>, but nothing else.</p>
 <h3 id="deny-dangerous-commands-denylist">Deny dangerous commands (denylist)</h3>
 <p>Set <code>default-action allow</code> and add <code>deny</code> entries for commands to block:</p>
 <pre><code>profile noc {
@@ -581,17 +602,17 @@ command:</p>
     default-action deny
     entry 10 {
         action deny
-        match "show bgp peer secret"
+        match "show rib rpf"
     }
     entry 20 {
         action allow
-        match "show bgp peer"
+        match "show rib"
     }
 }
 </code></pre>
-<p>Entry 10 blocks <code>show bgp peer secret</code> (and anything starting with
-that prefix). Entry 20 allows all other <code>show bgp peer</code> commands. Order
-matters: if entry 20 came first, it would match <code>show bgp peer secret</code>
+<p>Entry 10 blocks <code>show rib rpf</code> (and anything starting with
+that prefix). Entry 20 allows all other <code>show rib</code> commands. Order
+matters: if entry 20 came first, it would match <code>show rib rpf</code>
 before entry 10 could deny it.</p>
 <h3 id="restrict-sub-commands-with-regex">Restrict sub-commands with regex</h3>
 <p>When prefix matching is too broad, use regex to allow only specific
@@ -600,14 +621,14 @@ sub-commands:</p>
     default-action deny
     entry 10 {
         action allow
-        match "^show bgp (peer|health)( |$)"
+        match "^show bgp (peer|rpki)( |$)"
         regex true
     }
 }
 </code></pre>
-<p>This allows <code>show bgp peer</code> and <code>show bgp health</code> (with or
-without trailing arguments or pipes) but denies <code>show bgp rib</code> or
-<code>show bgp rpki</code>.</p>
+<p>This allows <code>show bgp peer</code> and <code>show bgp rpki</code> (with or
+without trailing arguments or pipes) but denies <code>show bgp rs</code> or
+<code>show bgp irr</code>.</p>
 <h3 id="multiple-profiles">Multiple profiles</h3>
 <p>A user can be assigned multiple profiles. They are evaluated in list
 order; the first profile with a matching entry wins:</p>
@@ -624,7 +645,7 @@ order; the first profile with a matching entry wins:</p>
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show bgp peer"
+                    match "show bgp"
                 }
             }
             edit { default-action deny; }
@@ -647,12 +668,28 @@ order; the first profile with a matching entry wins:</p>
 <code>ops-extra</code> (deny). An unmatched command like <code>summary</code> falls to the
 first profile's default (deny).</p>
 <h2 id="fail-closed-behaviour">Fail-closed behaviour</h2>
-<p>When user assignments are configured (at least one user has a profile
-list), unassigned users are <strong>denied all commands</strong>. This prevents
-unassigned users from silently becoming admin-equivalent.</p>
-<p>When no user assignments exist at all (no profiles configured),
-all access is allowed. This preserves backward compatibility for
-deployments that do not use authorization.</p>
+<p>Authorization is in use once the configuration defines a profile under
+<code>system authorization</code>, or names one in a user's <code>profile</code>, a
+<code>tacacs-profile</code>'s <code>profile</code> or the RADIUS <code>default-profile</code>, a built-in
+profile included. From then on every user with no applicable profile is
+<strong>denied all commands</strong>: a local user with no <code>profile</code> list, and a remote
+login whose profile names match no profile Ze holds. This prevents an
+unassigned user from silently becoming admin-equivalent.</p>
+<p>When the configuration neither defines nor names a profile, authorization is
+not in use and every command is allowed to a session whose login named no
+profile, except the explicit-grant commands below, which no user is granted
+then.</p>
+<p>A login that names profiles is judged by them even then. A RADIUS server's
+Filter-Id is read at login, so a RADIUS-only box with no <code>system authorization</code> block still receives profile names: the built-in <code>admin</code> and
+<code>read-only</code> profiles judge them exactly as they would on a box that
+configures authorization, and any other name grants nothing. A RADIUS user
+sent <code>Filter-Id = read-only</code> is refused <code>clear interface counters all</code>, and a
+user sent a name Ze does not hold is refused every command. Each such name is
+logged as a warning and raised in <code>ze show errors</code> under
+<code>doctor-authz-profile-unknown</code>, at most once a minute per name, with the
+command that defines it:</p>
+<pre><code>set system authorization profile &lt;name&gt; run default-action allow
+</code></pre>
 <table>
 <thead>
 <tr>
@@ -660,6 +697,7 @@ deployments that do not use authorization.</p>
 <th>Empty username</th>
 <th>Known user, no profile</th>
 <th>Known user, profile assigned</th>
+<th>Login named profiles (RADIUS Filter-Id)</th>
 </tr>
 </thead>
 <tbody>
@@ -668,12 +706,14 @@ deployments that do not use authorization.</p>
 <td>Allow all</td>
 <td>Allow all</td>
 <td class="cell-na">N/A</td>
+<td>Evaluate built-in profiles; unknown names grant nothing</td>
 </tr>
 <tr>
-<td>Assignments configured</td>
+<td>A profile defined or named</td>
 <td>Deny</td>
 <td>Deny</td>
 <td>Evaluate profiles</td>
+<td>Evaluate profiles; unknown names grant nothing</td>
 </tr>
 </tbody>
 </table>
@@ -729,6 +769,9 @@ only to local explicit-grant evaluation.</p>
 <li>Every profile has a non-empty name</li>
 <li>Every entry has a non-empty <code>match</code> string</li>
 <li>Regex entries compile without errors</li>
+<li>Every profile a user's <code>profile</code>, a <code>tacacs-profile</code>'s <code>profile</code> or the
+RADIUS <code>default-profile</code> names is defined under <code>system authorization</code> or
+built in (<code>admin</code>, <code>read-only</code>)</li>
 </ul>
 <pre><code>$ ze config validate myconfig.conf
 configuration valid
@@ -750,7 +793,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 <tr>
 <td>Matching on IP addresses with prefix mode</td>
 <td>Prefix matches the command stem, not individual tokens in the middle</td>
-<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer \| limit peer 10\\.0\\.0\\.1$"</code></td>
+<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer [|] limit peer 10\\.0\\.0\\.1$"</code></td>
 </tr>
 <tr>
 <td>Using <code>match "show"</code> to allow all show commands and denying specific ones with higher entry numbers</td>
@@ -764,7 +807,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 </tr>
 <tr>
 <td>Referencing a profile name that does not exist</td>
-<td>Commit and <code>ze config validate</code> refuse it, naming the profiles that exist: a user's <code>profile</code> and a <code>tacacs-profile</code>'s <code>profile</code> are leafrefs to <code>system authorization profile</code></td>
+<td>Commit and <code>ze config validate</code> refuse it with <code>no profile "&lt;name&gt;" is configured: name one of "&lt;names&gt;"</code> (<code>default-profile</code> for RADIUS), listing the defined profiles and the built-in <code>admin</code> and <code>read-only</code>, which are always accepted. A user's <code>profile</code>, a <code>tacacs-profile</code>'s <code>profile</code> and the RADIUS <code>default-profile</code> declare the <code>authz-profile</code> reference source</td>
 <td>Define the profile in the same commit, or name one that exists</td>
 </tr>
 <tr>
@@ -826,6 +869,22 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 <tr>
 <td>Built-in read-only profile</td>
 <td>(<code>builtinReadOnlyProfile</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/authz/authz.go</code></span></span></td>
+</tr>
+<tr>
+<td>Built-in profile list, installed in every store</td>
+<td>(<code>builtinProfiles</code>, <code>builtinProfileNames</code>, <code>Store.InstallBuiltinProfiles</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/authz/authz.go</code></span></span></td>
+</tr>
+<tr>
+<td>Profile name reference source (<code>authz-profile</code>)</td>
+<td>(<code>ProfileReferenceSource</code>, <code>profileReference</code>), registered in. <span class="ev-src"><span class="ev-ref"><code>internal/component/authz/profile_reference.go</code></span><span class="ev-ref"><code>internal/component/authz/register.go</code></span></span></td>
+</tr>
+<tr>
+<td>Store built when a profile is defined or named</td>
+<td>(<code>extractAuthzConfig</code>, <code>namedProfiles</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/config/infra/authz.go</code></span></span></td>
+</tr>
+<tr>
+<td>Values of every leaf naming a reference source</td>
+<td>(<code>Validator.ReferenceSourceValues</code>). <span class="ev-src"><span class="ev-ref"><code>internal/component/config/yang/reference_source.go</code></span></span></td>
 </tr>
 <tr>
 <td>Login-service registry</td>
@@ -890,7 +949,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

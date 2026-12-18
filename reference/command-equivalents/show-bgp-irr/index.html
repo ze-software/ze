@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show bgp irr - Command Equivalents - Ze</title>
-        <meta name="description" content="Show IRR filter status per ASN." />
+        <meta name="description" content="Show IRR filter status and prefix lists." />
         <meta property="og:title" content="show bgp irr - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show IRR filter status per ASN." />
+        <meta property="og:description" content="Show IRR filter status and prefix lists." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show bgp irr - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show IRR filter status per ASN." />
+        <meta name="twitter:description" content="Show IRR filter status and prefix lists." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show bgp irr</h1>
-    <p>Show IRR filter status per ASN.</p>
+    <p>Show IRR filter status and prefix lists.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -59,16 +59,26 @@
 <div><dt>Wire method</dt><dd><code>ze-bgp:show-irr-status</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>check</code> <code>prefix</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>check</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand nested structures up to depth N<br><code>get &lt;value&gt;</code>: Extract a nested branch or lazy IRR prefix list<br><code>limit &lt;asn|peer&gt; &lt;value&gt;</code>: Narrow IRR entries or prefix lists by ASN or peer<br><code>recursive</code>: Expand all nested structures including lazy IRR prefix lists<br><code>status</code>: Show IRR filter health rollups and enforcement status<br><code>summary</code>: Show compact IRR filter counts</dd></div>
+<div><dt>Pipe aliases</dt><dd><code>prefixes</code>: Materialize resolved IRR prefix lists (narrow with | limit peer or | limit asn) (<code>get prefixes</code>)</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>asn, as-set, status, error, ipv4-count, ipv6-count, server, generation, checked-at, refreshed-at, peers</dd></div>
 </dl>
-<h3>Description</h3><p>Lists each enrolled ASN with the AS-SET it is filtered by, the prefix<br>counts of the stored copy the filter enforces, which copy that is (server,<br>generation, checked-at, refreshed-at), and whether it could be read. The irr<br>plugin fetches and stores the copies; show irr answers when each is due.</p>
+<h3>Description</h3><p>Lists each enrolled ASN with the AS-SET it is filtered by, the prefix<br>counts of the stored copy the filter enforces, which copy that is (server,<br>generation, checked-at, refreshed-at), and whether it could be read. Use<br>| prefixes or | get prefixes with | limit peer or | limit asn to materialize<br>resolved prefix lists. The irr plugin fetches and stores the copies; show irr<br>answers when each is due.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Examples</h3>
+<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>
+<tr><td><code>show bgp irr</code></td><td>Show IRR filter enforcement status for all enrolled ASNs</td></tr>
+<tr><td><code>show bgp irr | status</code></td><td>Show IRR filter health rollups and entries</td></tr>
+<tr><td><code>show bgp irr | summary</code></td><td>Show concise IRR filter counts</td></tr>
+<tr><td><code>show bgp irr | prefixes | limit peer 192.0.2.1</code></td><td>Show resolved IRR prefixes for one peer</td></tr>
+<tr><td><code>show bgp irr | limit asn 65001</code></td><td>Show IRR filter status for one ASN</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -133,7 +143,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

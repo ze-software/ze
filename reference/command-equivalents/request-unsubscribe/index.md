@@ -5,7 +5,7 @@ Stop receiving events you previously subscribed to\.
 ## Ze command
 
 - Registry path: `request unsubscribe`
-- Usage: `request unsubscribe`
+- Usage: `request unsubscribe event <event> [direction <received|sent|both>] [namespace <namespace>] [peer <peer>] [plugin <plugin>]`
 - Mode: Daemon
 - Wire method: `ze-cmd:bgp-unsubscribe`
 - Backends: any backend
@@ -14,18 +14,24 @@ Stop receiving events you previously subscribed to\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
-Removes the subscription for the specified event type from your current plugin session\.
+Removes the subscription for the specified event type from your current plugin session\. Name it with the same words it was subscribed with\.
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `direction` | enum | no | `received`, `sent`, `both` | Message direction\. | Which messages of the event type are delivered\. Absent\, both directions are\. |
+| `event` | string | yes | any value of this type | Event type\. | The event type within the namespace\, as show event list names it\. A type the namespace does not register is refused with the valid types\. |
+| `namespace` | string | no | any value of this type | Event namespace\. | The event namespace\, as show event list names it\, such as bgp or bgp\-rib\. It is required unless peer is given\, which implies bgp\. |
+| `peer` | string | no | any value of this type | Peer selector\. | Restricts the subscription to the peers the selector names\: \* for every peer\, an address or a peer name\, or \! before either to exclude it\. With a peer the namespace may be left out and is bgp\. It cannot be combined with plugin\. |
+| `plugin` | string | no | any value of this type | Plugin name\. | Restricts the subscription to the events the named plugin emits\. It cannot be combined with peer\. |
 
 ## Mapping intents
 

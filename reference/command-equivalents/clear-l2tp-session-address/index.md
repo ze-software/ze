@@ -5,7 +5,7 @@ Disconnect the subscriber session holding one IPv4 address\.
 ## Ze command
 
 - Registry path: `clear l2tp session address`
-- Usage: `clear l2tp session address`
+- Usage: `clear l2tp session address <assigned-address> [actor <actor>] [cause <cause>] [reason <reason>]`
 - Mode: Daemon
 - Wire method: `ze-l2tp:session-teardown-address`
 - Backends: any backend
@@ -14,8 +14,8 @@ Disconnect the subscriber session holding one IPv4 address\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -25,7 +25,12 @@ Clears the one live session that IPCP assigned the given IPv4 address\: clear l2
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `assigned-address` | string | yes | any value of this type | Assigned IPv4 address\. | The IPv4 address IPCP assigned to the session\. The handler refuses any other address\, an IPv6 one included\. |
+| `actor` | string | no | any value of this type | Audit actor label for this disconnect request\. | The actor label recorded with the disconnect request\. Authorization continues to use the authenticated caller\. |
+| `cause` | uint | no | any value of this type | RADIUS Disconnect\-Cause audit value\. | The RADIUS Disconnect\-Cause audit value\. |
+| `reason` | string | no | any value of this type | Audit reason for clearing this session\. | The free\-text disconnect reason\. The handler reads it up to the next audit keyword\, so quote text that contains one\. |
 
 ## Mapping intents
 

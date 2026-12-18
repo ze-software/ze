@@ -5,29 +5,27 @@ Show recent conntrack flow records from the bounded recent\-flow ring\.
 ## Ze command
 
 - Registry path: `show flow recent`
-- Usage: `show flow recent [dst <dst>]`
+- Usage: `show flow recent`
 - Mode: Read\-only
 - Wire method: `ze-flowexport:show-flow-recent`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: src\-addr\, dst\-addr
+- Column order: src\-addr\, dst\-addr\, protocol\, src\-port\, dst\-port\, packets\, bytes\, tcp\-state\, src\-as\, dst\-as\, first\-ms\, last\-ms
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit dst <value>`: Narrow recent flows by destination prefix or address
 - Pipe aliases: none
 
-Without arguments\, returns every ring record \(oldest to newest\, up to the configured recent\-flow\-ring capacity\)\. With \'dst \<prefix\>\'\, filters to flows whose destination is inside that prefix\. The ring is fed only while conntrack export is enabled\; the filter is by destination prefix \(conntrack is host\-global and carries no ingress interface\)\.
+Returns recent conntrack flow records from the bounded recent\-flow ring wrapped in a flows array \(oldest to newest\, up to the configured recent\-flow\-ring capacity\)\. Narrow by destination prefix or address with \'\| limit dst \<prefix\>\'\. The ring is fed only while conntrack export is enabled\; the filter is by destination prefix \(conntrack is host\-global and carries no ingress interface\)\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `dst` | string | no | any value of this type | Destination prefix or address to filter by \(used with \'dst \<prefix\>\'\)\. | The value is an IPv4 or IPv6 prefix in CIDR form\, or a bare address\, which Ze reads as a \/32 or a \/128\. Ze keeps only the ring records whose destination is inside that prefix\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

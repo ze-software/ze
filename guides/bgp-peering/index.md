@@ -215,10 +215,30 @@ A member is built from the group's own resolved settings, so it inherits every l
 - ADD-PATH require and refuse sets
 - import and export filter chains
 - static routes
-- MD5, BFD and capture
+- BFD and capture
 - `bus` block overrides
 - community send, AS override, route reflector client and cluster ID
 - the local-AS options
+
+A TCP-MD5 password (RFC 2385) on a dynamic group is not enforced yet. A member
+inherits the password, but Ze sets a listen socket's keys from the peers that
+exist, one address each, and a member exists only after its connection was
+accepted. So no listen socket holds the group's password for the group's
+range. A neighbor in the range that sends no password is accepted, and its
+session runs unauthenticated. A neighbor configured with the password cannot
+connect, because Linux drops a signed SYN from an address the listen socket
+holds no key for. Until this is fixed
+(`plan/release/fixes/spec-bgp-dynamic-group-md5-listener.md`), do not rely on
+`md5` on a dynamic group: configure a neighbor that needs TCP-MD5 as a peer
+with its own address.
+<!-- source: internal/component/bgp/reactor/reactor.go -- md5PeersForListener -->
+<!-- source: internal/core/network/md5_linux.go -- setTCPMD5Sig -->
+
+A dynamic group's `ttl` (GTSM, RFC 5082) is not applied to the listen socket
+either. Ze takes a listen socket's TTL from the peers that exist, so the
+SYN-ACK that answers the first SYN of a group's neighbor leaves with the
+default TTL, not 255. The same spec fixes it.
+<!-- source: internal/component/bgp/reactor/reactor.go -- listenTTLForListener -->
 
 Seven values diverge, and only these seven.
 
@@ -288,7 +308,7 @@ session {
 | `maximum` | uint32 | required | Hard cap. Exceeding it stops the session with NOTIFICATION Cease / Maximum Number of Prefixes Reached. |
 | `warning` | uint32 | 90% of `maximum` | Warning threshold. Logged and exported as a metric. |
 | `teardown` | boolean | `true` | Stop the session on exceed. `false` warns and drops further NLRI of that family. |
-| `count` | enum | `offered` | `offered` counts each announcement on the wire. `installed` counts the prefix set this family holds. Exported as the `mode` label on count-derived prefix-limit Prometheus metrics (`ze_bgp_prefix_count`, `ze_bgp_prefix_ratio`, `ze_bgp_prefix_warning_exceeded`, `ze_bgp_prefix_maximum_exceeded_total`). |
+| `count` | enum | `offered` | `offered` counts each announcement on the wire. `installed` counts the prefix set this family holds. Every family keeps that set whatever `count` says, and its size is the peer's `routes-received` in `show bgp peer`; `count` chooses only which number `maximum` judges. Exported as the `mode` label on count-derived prefix-limit Prometheus metrics (`ze_bgp_prefix_count`, `ze_bgp_prefix_ratio`, `ze_bgp_prefix_warning_exceeded`, `ze_bgp_prefix_maximum_exceeded_total`). |
 | `idle-timeout` | uint16 | `0` | Seconds to wait before reconnect. The wait doubles on each repeat teardown, up to one hour. |
 | `reconnect` | enum | see below | `never`, `backoff`, or `timer`. |
 
@@ -368,7 +388,7 @@ displace the held connection merely by connecting.
 
 With `connection { bfd { enabled true; strict true; } }` and strict mode
 negotiated by both peers, an early OPEN sends Ze's OPEN but withholds KEEPALIVE
-until BFD permits the session. `show bgp peer | extensive` reports a Connect or Active
+until BFD permits the session. `show bgp peer` reports a Connect or Active
 DelayOpen BFD pending sub-state. A nonzero negotiated HoldTimer bounds that wait;
 zero hold uses the configured BFD `hold-time` instead.
 <!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- advanceAfterOpen -->
@@ -381,7 +401,7 @@ When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 ac
 
 Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.
 
-ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer | limit peer <name> | extensive`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
+ConnectRetryCounter is RFC 4271 Section 8.1.1 mandatory session attribute 2. Read it as `connect-retry-counter` in `show bgp peer | limit peer <name>`, or as the `ze_bgp_connect_retry_counter` gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.
 
 ### A second OPEN is refused
 
@@ -402,16 +422,16 @@ The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS sp
 ## Verify the session
 
 ```console
-ze cli -c "show bgp"
-ze cli -c "show bgp family ipv4 unicast | summary"
-ze cli -c "show bgp peer | limit peer transit-a | extensive"
+ze cli -c "show bgp peer"
+ze cli -c "show bgp | summary"
+ze cli -c "show bgp peer | limit peer transit-a"
 ze cli -c "show bgp peer | limit peer transit-a | capabilities"
-ze cli -c "show bgp rib status"
-ze cli -c "show bgp adj-rib-in pre-policy | peer transit-a"
+ze cli -c "show rib bgp | status"
+ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 ```
 
-Use `show bgp family <afi> <safi>` to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use `request bgp reset all`, `request bgp reset external <afi> <safi>`, or `request bgp reset peer-group hard|soft in|out|both <group> <afi> <safi>`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show > bgp > family -->
+Use `show bgp peer | limit family <afi/safi>` to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use `request bgp reset all`, `request bgp reset external <afi> <safi>`, or `request bgp reset peer-group hard|soft in|out|both <group> <afi> <safi>`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, parseLimitFamilies -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
@@ -423,11 +443,12 @@ Check that:
 4. Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.
 5. `show warnings` and `show errors` are clean.
 
-If the session is down, run `show bgp peer | limit peer transit-a | extensive | json` and read
+If the session is down, run `show bgp peer | limit peer transit-a | json` and read
 `state-reason`. For example, `connect-refused` includes the socket error and
 the deadline while Ze waits to retry. `operator-shutdown` includes the
 message supplied when the hold began, when one was supplied.
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, buildPeerDetailResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildBgpOverviewResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
 <!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->
 
 If the daemon reports `doctor-bgp-peers-not-started` in `show doctor`, read

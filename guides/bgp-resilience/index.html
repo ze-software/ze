@@ -116,7 +116,7 @@ routes come from the current configuration instead of old sent history.
 Operators migrating from the removed <code>bgp-persist</code> plugin must remove its
 instance and replace its peer bindings with RIB bindings; there is no config
 alias. See <a href="../plugins/#migrating-from-bgp-persist">migration instructions</a>.</p>
-<p>Use <code>show bgp rib status</code>, the peer RIB commands, warnings, and the receiving
+<p>Use <code>show rib bgp | status</code>, <code>show rib bgp | limit peer &lt;sel&gt;</code>, warnings, and the receiving
 peer's routes to inspect replay results. A session-ready report means replay
 attempts finished, not that every historical route was delivered.</p>
 <h2 id="route-reflection">Route reflection</h2>
@@ -205,7 +205,7 @@ attempts finished, not that every historical route was delivered.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

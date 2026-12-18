@@ -20,7 +20,7 @@ To run Ze as a service, in a container or as an appliance instead, see
 
 Every Linux and macOS release channel (whether built locally or downloaded from
 [GitHub Releases](https://github.com/ze-software/ze/releases) once the first
-version ships, using CalVer `YY.MM.DD` or `YY.MM.DD.N`) uses the same versioned
+version ships, named `YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day) uses the same versioned
 layout: a POSIX sh launcher at `<prefix>/bin/ze` and one directory per release
 under `<prefix>/lib/ze/<release>/ze`.
 
@@ -207,11 +207,11 @@ the log files and retry the command after it is ready.
 
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
 ```
 <!-- source: internal/component/cli/client/main.go -- remote SSH command execution -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show bgp rib -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider -->
 
 The peer list must show an established session. The r1 received RIB must contain
 `198.51.100.0/24`; r2 must contain `192.0.2.0/24`. A configured peer or an open
@@ -290,9 +290,9 @@ explicit blob artifact for appliance builders.
 
 Create the ZeFS database, edit the active configuration through Ze's SSH management plane, and verify the committed setting.
 
-[Download the asciicast recording](../../assets/demos/zefs-config.cast?v=d5973a2454) · [Plain-text transcript](../../assets/demos/zefs-config.txt?v=2674c1918e)
+[Download the asciicast recording](../../assets/demos/zefs-config.cast?v=efff51174e) · [Plain-text transcript](../../assets/demos/zefs-config.txt?v=f3fd9f09d3)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 2 minutes 16 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 2 minutes 24 seconds.
 
 ```console
 $ ze init
@@ -307,24 +307,25 @@ $ ze config list
 ze.conf
 $ ze data check
 
-$ ssh ze-demo show bgp
+$ ssh ze-demo 'show bgp | summary'
 
 $ ssh ze-demo
+ze> configure
 ze# set environment cli format default table
 ze# show | compare
 ze# commit now
 Session committed
 ze# exit
 ze> exit
-$ ze cli -c 'show bgp'
-$ ze cli -c 'show bgp | text'
-$ ze cli -c 'show bgp | display router-id local-as peers-established'
-$ ze cli -c 'show bgp | display router-id | fill alpha'
-$ ze cli -c 'show bgp | peers'
+$ ze cli -c 'show bgp | summary'
+$ ze cli -c 'show bgp | summary | text'
+$ ze cli -c 'show bgp | select router-id local-as peers-established'
+$ ze cli -c 'show bgp | select router-id | fill alpha'
+$ ze cli -c 'show bgp peer'
 $ ze cli -c 'show bgp | raw' | head -14
-$ ze cli -c 'show bgp | raw' | ze pipe text
+$ ze cli -c 'show bgp | summary | raw' | ze pipe text
 
-`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `show bgp | text` is Ze's own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Three commands in the middle choose WHICH of that payload to read. `display` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. `peers` is an alias, which is a name for a pipe expression, so one word answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.
+`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary, `show bgp | summary`, uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `| text` is Ze's own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Two commands in the middle choose WHICH of that payload to read. `select` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. The peers are their own subject, so `show bgp peer` answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.
 ```
 
 
@@ -498,8 +499,8 @@ In another terminal:
 # List peers
 ./ze cli -c "show bgp peer"
 
-# Show peer details
-./ze cli -c "show bgp peer | limit peer test-peer | extensive"
+# Show one peer's details
+./ze cli -c "show bgp peer test-peer"
 
 # Watch live events (streams until Ctrl-C)
 ./ze cli -c "monitor event"

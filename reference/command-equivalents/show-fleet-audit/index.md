@@ -14,14 +14,14 @@ Show centralized fleet audit log entries\.
 - Answer shape: tab
 - Address fields: none
 - Column order: seq\, event\-time\, receipt\-time\, type\, device\, actor\, surface\, outcome\, version\, previous\-version\, diagnostic\-code\, summary\, metadata
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `device <value>`: Select fleet audit entries for one managed device; `since <value>`: Select fleet audit entries at or after an RFC 3339 timestamp; `type <value>`: Select fleet audit entries by dot\-separated event type; `until <value>`: Select fleet audit entries at or before an RFC 3339 timestamp
+- Command pipes: `limit <device|since|type|until> <value>`: Narrow fleet audit entries by device\, since\, type\, or until
 - Pipe aliases: none
 
-Show centralized hub\-side fleet audit entries newest first across authorized managed devices\. Narrow entries with command\-specific pipe filters\: device\, type\, since\, and until\.
+Show centralized hub\-side fleet audit entries newest first across authorized managed devices\. Narrow entries with \| limit device\/type\/since\/until\.
 
 ## Arguments
 

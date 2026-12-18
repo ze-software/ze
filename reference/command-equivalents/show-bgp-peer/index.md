@@ -1,33 +1,37 @@
 # `show bgp peer`
 
-Show BGP peers\, or pipe to narrow or expand detail\.
+Show the BGP peers and their sessions\.
 
 ## Ze command
 
 - Registry path: `show bgp peer`
 - Usage: `show bgp peer`
 - Mode: Read\-only
-- Wire method: `ze-bgp:peer-list`
+- Wire method: `ze-bgp:peers`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `history`, `rib`
+- Subcommands: none: this command takes no subcommand
 - Answer shape: tab
-- Address fields: local\-ip\, peer\, address
-- Column order: name\, hostname\, domain\, group\, remote\-as\, state\, peer\-state\, state\-reason\, reason\-detail\, next\-retry\, uptime\; name\, hostname\, domain\, group\, remote\-as\, local\-as\, peer\-type\, router\-id\, state\, peer\-state\, state\-reason\, reason\-detail\, next\-retry\, uptime\, last\-notification\, local\-ip\, timer\, capabilities\, connect\, accept\, messages\, connections\-established\, connections\-dropped\, flap\-count\, connect\-retry\-counter\; peer\, state\, peer\-state\, state\-reason\, reason\-detail\, next\-retry\, negotiation\-complete\, negotiated\; address\, remote\-as\, state\, peer\-state\, state\-reason\, reason\-detail\, next\-retry\, uptime\, updates\-received\, updates\-sent\, keepalives\-received\, keepalives\-sent\, eor\-received\, eor\-sent\, rate\-updates\-received\, rate\-updates\-sent\, rate\-keepalives\-received\, rate\-keepalives\-sent
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill\, resolve\, origin
+- Address fields: address\, local\-ip
+- Column order: address\, name\, remote\-as\, peer\-type\, state\, peer\-state\, state\-reason\, reason\-detail\, next\-retry\, administrative\-down\, family\-negotiated\, up\-down\, established\-at\, bgp\-version\, local\-as\, router\-id\, uptime\, hostname\, domain\, description\, group\, state\-changed\, last\-error\, messages\-received\, messages\-sent\, session\-messages\-received\, session\-messages\-sent\, incoming\-queue\-updates\, outgoing\-queue\-work\-items\, outgoing\-buffer\-bytes\, accepted\-prefixes\, sent\-prefixes\, routes\-received\, routes\-accepted\, routes\-sent\, updates\-received\, updates\-sent\, keepalives\-received\, keepalives\-sent\, eor\-received\, eor\-sent\, connections\-established\, connections\-dropped\, flap\-count\, connect\-retry\-counter\, connect\, accept\, timers\, messages\, capabilities\, statistics
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `capabilities`: Show negotiated capabilities per peer; `extensive`: Include full peer detail; `limit peer <value>`: Narrow peers by selector; `session-facts`: Project per\-session peer inspection facts in deterministic order; `statistics`: Show per\-peer update statistics with rates
-- Pipe aliases: none
+- Command pipes: `depth <value>`: Expand nested structures and lazy peer branches up to depth N; `get <value>`: Extract a nested branch or lazy peer view and re\-root it; `history`: Show FSM state transitions across matched peers; `limit <peer|family> <value>`: Narrow peers by selector or address family; `recursive`: Expand all nested structures including lazy peer history and session facts; `session-facts`: Project per\-session peer inspection facts in deterministic order
+- Pipe aliases: `capabilities`: Each peer\'s negotiated capabilities\: select name address state capabilities (`select name address state capabilities`); `statistics`: Each peer\'s message statistics and rates\: select name address remote\-as state up\-down statistics (`select name address remote-as state up-down statistics`)
 
-Shows configured BGP peers indexed by address\. Without a pipe\, each row is lightweight\: name\, address\, ASN\, session FSM state\, peer lifecycle\, current reason\, uptime\, and when available reason detail and scheduled retry time\. Pipe to \'\| limit peer \<selector\>\' to narrow peers by IP address\, peer name\, AS pattern \(such as as65001\)\, glob\, comma\-separated list\, exclusion\, or \*\. Pipe to \'\| extensive\' for full peer detail\: local ASN\, router ID\, peer type\, receive\/send hold\, keepalive and connect\-retry timers\, connect\/accept flags\, per\-direction message counters\, connect\-retry\-counter\, negotiated capabilities\.paths\-limit and capabilities\.fqdn\, and policies\. Pipe to \'\| capabilities\' for per\-peer negotiated capabilities\, \'\| statistics\' for per\-peer update counters and rates\, or \'\| session\-facts\' for ordered per\-session inspection facts\.
+Lists the BGP peers as rows\, a JSON array\, one row for every configured peer\, each holding address and the configured name under name beside the session state\, counters and nested timers\, messages\, capabilities\, statistics\, and last\-notification branches\; a configured peer with no running session is a row in state idle with the reason it is not running\. One word typed after the command selects peers\: \'show bgp peer edge1\' runs as \'show bgp peer \| limit peer edge1\'\. Pipe to \'\| limit peer \<selector\>\' or \'\| limit family \<afi\/safi\>\' to narrow on the server\; \'\| select\'\, \'\| where\' and the other row operators act on the rows\; \'\| capabilities\' is short for \'\| select name address state capabilities\' and \'\| statistics\' for \'\| select name address remote\-as state up\-down statistics\'\; \'\| history\' and \'\| session\-facts\' work out the FSM transitions and the session facts of the selected peers\; \'\| depth \<n\>\' or \'\| recursive\' expand the lazy history and session\-facts branches\.
 
 ## Arguments
 
 No command-specific arguments listed.
 
 ## Mapping intents
+
+### BGP session summary
+
+Category: BGP
 
 ### BGP peer list
 
@@ -48,17 +52,21 @@ Use \| capabilities \(and \| limit peer \<selector\>\) for negotiated BGP capabi
 ## Vendor equivalents
 
 ### Junos MX
-
-No equivalent listed.
+- `show bgp summary` (verified, junos\-bgp\-summary)
+  - Intent: BGP session summary
 
 ### IOS XR
-
-No equivalent listed.
+- `show bgp ipv4 unicast summary` (verified, iosxr\-bgp\-commands)
+  - Intent: BGP session summary
+- `show bgp summary` (verified, iosxr\-bgp\-commands)
+  - Intent: BGP session summary
 
 ### SR OS
-
-No equivalent listed.
+- `show router bgp summary` (verified, nokia\-bgp\-show)
+  - Intent: BGP session summary
 
 ### VyOS
-
-No equivalent listed.
+- `show bgp ipv4 summary` (verified, vyos\-bgp)
+  - Intent: BGP session summary
+- `show ip bgp summary` (legacy, vyos\-bgp)
+  - Intent: BGP session summary

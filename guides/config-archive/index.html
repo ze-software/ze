@@ -368,6 +368,9 @@ source.</li>
 <pre><code class="language-bash">ze config archive local-backup
 ze config archive offsite
 </code></pre>
+<p>The command takes the destination name alone. A config file named after it is
+refused before the daemon is asked, exit code 2, because the daemon archives
+the source it selected above and would ignore the file.</p>
 <p>If the named block does not exist, the command prints the available valid
 archive names and exits with a non-zero status. If the named block is invalid or
 was excluded at startup, the command reports its redacted validation error.</p>
@@ -627,7 +630,7 @@ do, read at the versions named.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

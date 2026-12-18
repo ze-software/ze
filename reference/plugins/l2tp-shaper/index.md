@@ -9,7 +9,7 @@ Traffic shaping for L2TP subscriber sessions
 | Registry area | L2TP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/l2tp/plugins/shaper` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -36,5 +36,5 @@ Order only when both plugins are selected; never auto-loads a plugin.
 
 Package: `internal/component/l2tp/plugins/shaper`
 
-YANG files: `internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang`
+YANG files: `internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-cmd.yang`, `internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang`
 Metadata source: `Registration`

@@ -5,29 +5,27 @@ Inspect flight\-recorder status or fetch a trace snapshot\.
 ## Ze command
 
 - Registry path: `show system trace`
-- Usage: `show system trace [id <id>]`
+- Usage: `show system trace`
 - Mode: Read\-only
 - Wire method: `ze-cmd:show-system-trace`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: enabled\, min\-age\, max\-bytes\, snapshot\-count\, max\-snapshots\, auto\-capture\-errors\, snapshots
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit id <value>`: Fetch one flight\-recorder trace snapshot by ID
 - Pipe aliases: none
 
-Inspect the always\-on Go execution flight recorder and its in\-memory snapshot ring\. Without an id\, returns recorder status and snapshot metadata without raw trace bytes\. With \'id \<id\>\'\, returns one snapshot with base64 Go execution trace bytes for \'go tool trace\'\.
+Inspect the always\-on Go execution flight recorder and its in\-memory snapshot ring\. Bare output returns recorder status and snapshot metadata without raw trace bytes\. Pipe through \'\| limit id \<id\>\' to fetch one snapshot with base64 Go execution trace bytes for \'go tool trace\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `id` | string | no | any value of this type | Snapshot identifier to fetch\. | Snapshot identifier returned by \'show system trace\' or \'request system trace snapshot\'\. When present\, returns that snapshot\'s metadata and base64\-encoded Go trace payload\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

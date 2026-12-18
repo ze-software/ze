@@ -5,7 +5,7 @@ Gracefully tear down one L2TP tunnel\.
 ## Ze command
 
 - Registry path: `clear l2tp tunnel id`
-- Usage: `clear l2tp tunnel id`
+- Usage: `clear l2tp tunnel id <tunnel-id>`
 - Mode: Daemon
 - Wire method: `ze-l2tp:tunnel-teardown`
 - Backends: any backend
@@ -14,8 +14,8 @@ Gracefully tear down one L2TP tunnel\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -25,7 +25,9 @@ Sends a StopCCN to the peer\. Every session on this tunnel is disconnected\. Pas
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `tunnel-id` | string | yes | any value of this type | Local tunnel ID \(1\.\.65535\)\. | The ID Ze assigned to the tunnel\, the local\-tid of a tunnels row\. Zero is refused because RFC 2661 reserves it\. |
 
 ## Mapping intents
 

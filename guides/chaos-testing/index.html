@@ -153,7 +153,7 @@ tick and at settle, checking all recorded <code>Peer.FSMHistory()</code> transit
 against RFC 4271 Section 8.2.2, checking non-zero <code>RemoteRouterID</code> and legal
 negotiated <code>HoldTime</code>/<code>KeepaliveTime</code> bounds while Established (RFC 4271
 Section 4.2), asserting monotonic per-peer lifetime counters, querying
-<code>show bgp rib status</code> at settle, computing a deterministic FNV-64a checkpoint
+<code>show rib bgp | status</code> at settle, computing a deterministic FNV-64a checkpoint
 hash, and checking <code>reactor.ReadPoolInUse()</code> for buffer leaks after teardown.</li>
 <li><strong>Multi-seed swarm runner (<code>./le chaos fuzz</code>)</strong>: sweeps random seeds in fast
 in-process mode, randomizing peer topology, address families (unicast and
@@ -502,7 +502,7 @@ ze --chaos-seed 42 --chaos-rate 0.1 config.conf
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

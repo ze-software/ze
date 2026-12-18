@@ -76,7 +76,7 @@
                             <h2>🔀 Convergence and forwarding</h2>
                             <p>New:</p>
 <ul>
-<li>BFD strict mode holds a BGP peer down until its BFD session is up, so a session never establishes across a link BFD cannot cross. The leaves are <code>connection { bfd { strict; hold-down; hold-time; } }</code>, and <code>show bgp peer detail</code> carries <code>bfd-sub-state</code>.</li>
+<li>BFD strict mode holds a BGP peer down until its BFD session is up, so a session never establishes across a link BFD cannot cross. The leaves are <code>connection { bfd { strict; hold-down; hold-time; } }</code>, and <code>show bgp peer</code> carries <code>bfd-sub-state</code>.</li>
 <li>OSPF prices an interface that has no <code>cost</code> from its link speed. <code>ospf { reference-bandwidth &lt;Mbps&gt;; }</code> sets the divisor, default 100000, and it reaches the OSPFv3 address families too.</li>
 <li>A VRRP group lowers the priority it advertises while a tracked interface is down: <code>track { interface &lt;name&gt; { priority-decrement &lt;1..254&gt;; } }</code>. <code>accept-mode</code> lets a non-owner answer on the virtual address (RFC 9568 Section 6.4.3).</li>
 <li><code>rib { fib-withhold [ bgp isis ]; }</code> names the protocols whose winning routes Ze keeps out of the forwarding table. The route still wins its prefix, still appears in <code>show rib</code>, and still redistributes.</li>
@@ -161,7 +161,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

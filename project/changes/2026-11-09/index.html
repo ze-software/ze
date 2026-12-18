@@ -61,7 +61,7 @@
                             <ul>
 <li>RPKI: an Invalid route is no longer dropped unless asked for (RFC 6811 Section 2). For the old behaviour, add <code>bgp { rpki { action { invalid reject; } } }</code>.</li>
 <li><code>next-hop auto</code>, the default, now sets Ze as next hop on routes sent to an eBGP peer (RFC 4271 Section 5.1.3). Route server clients and iBGP keep the received next hop, as does <code>next-hop unchanged;</code>.</li>
-<li>A route whose next hop can not be resolved is no longer selected (RFC 4271 Section 9.1.2). <code>show bgp rib</code> marks it <code>next-hop-unresolvable</code>.</li>
+<li>A route whose next hop can not be resolved is no longer selected (RFC 4271 Section 9.1.2). <code>show rib bgp</code> marks it <code>next-hop-unresolvable</code>.</li>
 <li>Graceful restart is now written <code>graceful-restart { short-lived { restart-time; family ...; } long-lived { family ... { stale-time; } } }</code>, and the old leaves are refused. A bare <code>graceful-restart { }</code> now only helps restarting peers (RFC 4724 Section 3), <code>short-lived { }</code> restores the 120 second restart.</li>
 <li>The Origin Validation State community is removed from routes received over eBGP (RFC 8097 Section 2), unless the peer sets <code>session { accept-origin-validation-state true; }</code>.</li>
 </ul>
@@ -77,7 +77,7 @@
 <li>IKEv2 refuses a certificate issued without the IPsec IKE purpose, such as a Let's Encrypt one (RFC 4945 Section 5.1.3.12). It should be reissued.</li>
 <li>IRR settings moved to <code>system irr { server; refresh-interval; }</code>, and the fetched lists now survive a restart.</li>
 <li>Refused at commit: a firewall prefix with host bits set (<code>10.10.10.1/30</code>), a tunnel whose remote is <code>0.0.0.0</code> or <code>::</code>, and an interface named by a mirror, bridge, tunnel or PPPoE which is not declared.</li>
-<li><code>show bgp</code> gives the peer group under a new <code>group</code> key, <code>description</code> is the peer's own. RIB words such as <code>received</code> and <code>count</code> are now pipes: <code>show bgp rib | received | count</code>.
+<li><code>show bgp peer</code> gives the peer group under a new <code>group</code> key, <code>description</code> is the peer's own. RIB words such as <code>received</code> and <code>count</code> are now pipes: <code>show rib bgp | received | count</code>.
 <code>ze config validate</code> shows each refusal with its fix before moving to the new build.</li>
 </ul>
                         </div>
@@ -167,7 +167,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

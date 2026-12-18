@@ -1,6 +1,6 @@
 # Command Equivalents
 
-639 live Ze commands. 49 have vendor CLI today. 99 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+540 live Ze commands. 41 have vendor CLI today. 81 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -22,29 +22,22 @@ These rows have at least one listed vendor command.
 | `resolve ping` | Read-only | - | - | `ping <target>` | `ping <target>` | [details](resolve-ping/) |
 | `resolve traceroute` | Read-only | - | - | - | `traceroute <target>` | [details](resolve-traceroute/) |
 | `show arp` | Read-only | - | - | - | `show arp` | [details](show-arp/) |
-| `show bgp` | Read-only | `show bgp summary` | `show bgp ipv4 unicast summary`<br>`show bgp summary` | `show router bgp summary` | `show bgp ipv4 summary`<br>`show ip bgp summary` | [details](show-bgp/) |
-| `show bgp peer rib` | Read-only | `show route advertising-protocol bgp <peer>`<br>`show route receive-protocol bgp <peer>` | - | - | - | [details](show-bgp-peer-rib/) |
-| `show bgp rib best` | Read-only | `show route <prefix> protocol bgp`<br>`show route protocol bgp` | `show bgp ipv4 unicast`<br>`show bgp ipv4 unicast <prefix>` | - | `show ip bgp <prefix>` | [details](show-bgp-rib-best/) |
+| `show bgp peer` | Read-only | `show bgp summary` | `show bgp ipv4 unicast summary`<br>`show bgp summary` | `show router bgp summary` | `show bgp ipv4 summary`<br>`show ip bgp summary` | [details](show-bgp-peer/) |
 | `show bgp rpki` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki/) |
-| `show bgp rpki aspa` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-aspa/) |
-| `show bgp rpki cache` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-cache/) |
-| `show bgp rpki roa` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-roa/) |
-| `show bgp rpki status` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-status/) |
-| `show bgp rpki summary` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-summary/) |
 | `show config diff` | read-only, offline | - | - | - | `compare`<br>`show configuration` | [details](show-config-diff/) |
 | `show config dump` | read-only, offline | - | - | - | `compare`<br>`show configuration` | [details](show-config-dump/) |
 | `show config fmt` | read-only, offline | - | - | - | `compare`<br>`show configuration` | [details](show-config-fmt/) |
 | `show config history` | read-only, offline | - | - | - | `compare`<br>`show configuration` | [details](show-config-history/) |
 | `show dns cache list` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-list/) |
 | `show dns cache record` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-record/) |
-| `show dns cache stats` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-stats/) |
 | `show dns lookup` | Read-only | - | - | - | `show dns` | [details](show-dns-lookup/) |
 | `show errors` | Read-only | - | - | - | `show log` | [details](show-errors/) |
-| `show interface` | read-only, offline | - | - | - | `show interfaces <name>` | [details](show-interface/) |
-| `show interface brief` | Read-only | - | - | - | `show interfaces` | [details](show-interface-brief/) |
+| `show host` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-host/) |
+| `show interface` | read-only, offline | - | - | - | `show interfaces`<br>`show interfaces <name>` | [details](show-interface/) |
 | `show log recent` | Read-only | - | - | - | `show log` | [details](show-log-recent/) |
 | `show neighbor` | Read-only | - | - | - | `show ipv6 neighbors` | [details](show-neighbor/) |
 | `show ping` | read-only, offline | - | - | `ping <target>` | `ping <target>` | [details](show-ping/) |
+| `show rib` | Read-only | `show route <prefix> protocol bgp`<br>`show route advertising-protocol bgp <peer>`<br>`show route protocol bgp`<br>`show route receive-protocol bgp <peer>` | `show bgp ipv4 unicast`<br>`show bgp ipv4 unicast <prefix>` | - | `show ip bgp <prefix>` | [details](show-rib/) |
 | `show route` | Read-only | `show route` | - | - | `show ip route` | [details](show-route/) |
 | `show route lookup` | Read-only | `show route <prefix>` | - | - | `show ip route <prefix>` | [details](show-route-lookup/) |
 | `show system cpu` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-cpu/) |
@@ -52,7 +45,6 @@ These rows have at least one listed vendor command.
 | `show system memory` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-memory/) |
 | `show system ntp` | Read-only | - | - | - | `show date`<br>`show ntp` | [details](show-system-ntp/) |
 | `show system ntp peers` | Read-only | - | - | - | `show date`<br>`show ntp` | [details](show-system-ntp-peers/) |
-| `show system platform` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-platform/) |
 | `show traceroute` | read-only, offline | - | - | - | `traceroute <target>` | [details](show-traceroute/) |
 | `show uptime` | Read-only | - | - | - | `show system uptime` | [details](show-uptime/) |
 | `show version` | read-only, offline | - | - | - | `show system uptime` | [details](show-version/) |
@@ -72,7 +64,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `clear bgp rib in` | Daemon | - | - | - | - | [details](clear-bgp-rib-in/) |
 | `clear bgp rib out` | Daemon | - | - | - | - | [details](clear-bgp-rib-out/) |
 | `clear bgp rib out-excluding-owner` | Daemon | - | - | - | - | [details](clear-bgp-rib-out-excluding-owner/) |
-| `clear container layer` | Daemon | - | - | - | - | [details](clear-container-layer/) |
 | `clear container layer name` | Daemon | - | - | - | - | [details](clear-container-layer-name/) |
 | `clear cymru cache address` | Daemon | - | - | - | - | [details](clear-cymru-cache-address/) |
 | `clear cymru cache all` | Daemon | - | - | - | - | [details](clear-cymru-cache-all/) |
@@ -81,7 +72,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `clear dns cache record` | Daemon | - | - | - | - | [details](clear-dns-cache-record/) |
 | `clear dns cache stats` | Daemon | - | - | - | - | [details](clear-dns-cache-stats/) |
 | `clear dns resolver cache all` | Daemon | - | - | - | - | [details](clear-dns-resolver-cache-all/) |
-| `clear firewall domain-group` | Daemon | - | - | - | - | [details](clear-firewall-domain-group/) |
 | `clear interface counters all` | Daemon | - | - | - | `clear interfaces ethernet <name> counters` | [details](clear-interface-counters-all/) |
 | `clear interface name counters` | Daemon | - | - | - | `clear interfaces ethernet <name> counters` | [details](clear-interface-name-counters/) |
 | `clear irr as-set` | Daemon | - | - | - | - | [details](clear-irr-as-set/) |
@@ -101,6 +91,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `clear ospf process all` | Daemon | - | - | - | - | [details](clear-ospf-process-all/) |
 | `clear peeringdb cache all` | Daemon | - | - | - | - | [details](clear-peeringdb-cache-all/) |
 | `clear peeringdb cache asn` | Daemon | - | - | - | - | [details](clear-peeringdb-cache-asn/) |
+| `clear policy address-group` | Daemon | - | - | - | - | [details](clear-policy-address-group/) |
 | `clear vpn ipsec sa all` | Daemon | - | - | - | - | [details](clear-vpn-ipsec-sa-all/) |
 | `clear vpn ipsec sa peer` | Daemon | - | - | - | - | [details](clear-vpn-ipsec-sa-peer/) |
 | `clear vrrp statistics all` | Daemon | - | - | - | - | [details](clear-vrrp-statistics-all/) |
@@ -111,7 +102,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | --- | --- | --- | --- | --- | --- | --- |
 | `create agent skill` | daemon, offline | - | - | - | - | [details](create-agent-skill/) |
 | `create bgp peer` | Daemon | - | - | - | - | [details](create-bgp-peer/) |
-| `create container image` | Daemon | - | - | - | - | [details](create-container-image/) |
 | `create container image reference` | Daemon | - | - | - | - | [details](create-container-image-reference/) |
 | `create interface address` | Daemon | - | - | - | - | [details](create-interface-address/) |
 | `create interface bridge name` | Daemon | - | - | - | - | [details](create-interface-bridge-name/) |
@@ -139,10 +129,8 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `delete agent skill` | daemon, offline | - | - | - | - | [details](delete-agent-skill/) |
 | `delete bgp peer` | Daemon | - | - | - | - | [details](delete-bgp-peer/) |
 | `delete config artifact` | Daemon | - | - | - | - | [details](delete-config-artifact/) |
-| `delete container image` | Daemon | - | - | - | - | [details](delete-container-image/) |
 | `delete container image all` | Daemon | - | - | - | - | [details](delete-container-image-all/) |
 | `delete container image digest` | Daemon | - | - | - | - | [details](delete-container-image-digest/) |
-| `delete container volume` | Daemon | - | - | - | - | [details](delete-container-volume/) |
 | `delete container volume name` | Daemon | - | - | - | - | [details](delete-container-volume-name/) |
 | `delete data key` | Daemon | - | - | - | - | [details](delete-data-key/) |
 | `delete debug module` | daemon, offline | - | - | - | - | [details](delete-debug-module/) |
@@ -185,7 +173,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `plugin ack` | Read-only | - | - | - | - | [details](plugin-ack/) |
 | `plugin command complete` | Read-only | - | - | - | - | [details](plugin-command-complete/) |
 | `plugin command help` | Read-only | - | - | - | - | [details](plugin-command-help/) |
-| `plugin command list` | Read-only | - | - | - | - | [details](plugin-command-list/) |
 | `plugin encoding` | Read-only | - | - | - | - | [details](plugin-encoding/) |
 | `plugin format` | Read-only | - | - | - | - | [details](plugin-format/) |
 | `plugin help` | Read-only | - | - | - | - | [details](plugin-help/) |
@@ -203,7 +190,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request bgp adj-rib-in disable-validation` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-disable-validation/) |
 | `request bgp adj-rib-in enable-validation` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-enable-validation/) |
 | `request bgp adj-rib-in reject-routes` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-reject-routes/) |
-| `request bgp adj-rib-in replay` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-replay/) |
+| `request bgp adj-rib-in replay peer` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-replay-peer/) |
 | `request bgp adj-rib-in revalidate` | Daemon | - | - | - | - | [details](request-bgp-adj-rib-in-revalidate/) |
 | `request bgp reset all` | Daemon | - | - | - | - | [details](request-bgp-reset-all/) |
 | `request bgp reset external` | Daemon | - | - | - | - | [details](request-bgp-reset-external/) |
@@ -219,9 +206,9 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request bgp rib purge-stale` | Daemon | - | - | - | - | [details](request-bgp-rib-purge-stale/) |
 | `request bgp rib release-routes` | Daemon | - | - | - | - | [details](request-bgp-rib-release-routes/) |
 | `request bgp rib retain-routes` | Daemon | - | - | - | - | [details](request-bgp-rib-retain-routes/) |
-| `request bgp rib withdraw` | Daemon | - | - | - | - | [details](request-bgp-rib-withdraw/) |
-| `request bgp rib withdraw-protocol` | Daemon | - | - | - | - | [details](request-bgp-rib-withdraw-protocol/) |
-| `request bgp rib withdraw-router` | Daemon | - | - | - | - | [details](request-bgp-rib-withdraw-router/) |
+| `request bgp rib withdraw peer` | Daemon | - | - | - | - | [details](request-bgp-rib-withdraw-peer/) |
+| `request bgp rib withdraw protocol` | Daemon | - | - | - | - | [details](request-bgp-rib-withdraw-protocol/) |
+| `request bgp rib withdraw router` | Daemon | - | - | - | - | [details](request-bgp-rib-withdraw-router/) |
 | `request bgp rpki validate` | Daemon | - | - | - | - | [details](request-bgp-rpki-validate/) |
 | `request bgp watchdog announce` | Daemon | - | - | - | - | [details](request-bgp-watchdog-announce/) |
 | `request bgp watchdog forget` | Daemon | - | - | - | - | [details](request-bgp-watchdog-forget/) |
@@ -270,7 +257,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `request config artifact upload begin` | Daemon | - | - | - | - | [details](request-config-artifact-upload-begin/) |
 | `request config artifact upload finish` | Daemon | - | - | - | - | [details](request-config-artifact-upload-finish/) |
 | `request config artifact validate` | Daemon | - | - | - | - | [details](request-config-artifact-validate/) |
-| `request container restart` | Daemon | - | - | - | - | [details](request-container-restart/) |
 | `request container restart name` | Daemon | - | - | - | - | [details](request-container-restart-name/) |
 | `request data backup` | Daemon | - | - | - | - | [details](request-data-backup/) |
 | `request data config rename` | Daemon | - | - | - | - | [details](request-data-config-rename/) |
@@ -366,48 +352,21 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show arp` | Read-only | - | - | - | `show arp` | [details](show-arp/) |
 | `show as112` | Read-only | - | - | - | - | [details](show-as112/) |
 | `show audit` | Read-only | - | - | - | - | [details](show-audit/) |
+| `show bfd` | Read-only | - | - | - | - | [details](show-bfd/) |
 | `show bfd profile` | Read-only | - | - | - | - | [details](show-bfd-profile/) |
-| `show bfd session address` | Read-only | - | - | - | - | [details](show-bfd-session-address/) |
-| `show bfd sessions` | Read-only | - | - | - | - | [details](show-bfd-sessions/) |
-| `show bgp` | Read-only | `show bgp summary` | `show bgp ipv4 unicast summary`<br>`show bgp summary` | `show router bgp summary` | `show bgp ipv4 summary`<br>`show ip bgp summary` | [details](show-bgp/) |
-| `show bgp adj-rib-in` | Read-only | - | - | - | - | [details](show-bgp-adj-rib-in/) |
-| `show bgp adj-rib-in pre-policy` | Read-only | - | - | - | - | [details](show-bgp-adj-rib-in-pre-policy/) |
-| `show bgp adj-rib-in status` | Read-only | - | - | - | - | [details](show-bgp-adj-rib-in-status/) |
+| `show bgp` | Read-only | - | - | - | - | [details](show-bgp/) |
 | `show bgp decode` | read-only, offline | - | - | - | - | [details](show-bgp-decode/) |
 | `show bgp encode` | read-only, offline | - | - | - | - | [details](show-bgp-encode/) |
-| `show bgp family` | Read-only | - | - | - | - | [details](show-bgp-family/) |
-| `show bgp health` | Read-only | - | - | - | - | [details](show-bgp-health/) |
 | `show bgp healthcheck` | Read-only | - | - | - | - | [details](show-bgp-healthcheck/) |
 | `show bgp irr` | Read-only | - | - | - | - | [details](show-bgp-irr/) |
 | `show bgp irr check` | Read-only | - | - | - | - | [details](show-bgp-irr-check/) |
-| `show bgp irr prefix` | Read-only | - | - | - | - | [details](show-bgp-irr-prefix/) |
-| `show bgp peer` | Read-only | - | - | - | - | [details](show-bgp-peer/) |
-| `show bgp peer history` | Read-only | - | - | - | - | [details](show-bgp-peer-history/) |
-| `show bgp peer rib` | Read-only | `show route advertising-protocol bgp <peer>`<br>`show route receive-protocol bgp <peer>` | - | - | - | [details](show-bgp-peer-rib/) |
+| `show bgp peer` | Read-only | `show bgp summary` | `show bgp ipv4 unicast summary`<br>`show bgp summary` | `show router bgp summary` | `show bgp ipv4 summary`<br>`show ip bgp summary` | [details](show-bgp-peer/) |
 | `show bgp reject-asn` | Read-only | - | - | - | - | [details](show-bgp-reject-asn/) |
 | `show bgp reject-asn known transit-free` | Read-only | - | - | - | - | [details](show-bgp-reject-asn-known-transit-free/) |
-| `show bgp rib` | Read-only | - | - | - | - | [details](show-bgp-rib/) |
-| `show bgp rib best` | Read-only | `show route <prefix> protocol bgp`<br>`show route protocol bgp` | `show bgp ipv4 unicast`<br>`show bgp ipv4 unicast <prefix>` | - | `show ip bgp <prefix>` | [details](show-bgp-rib-best/) |
-| `show bgp rib best status` | Read-only | - | - | - | - | [details](show-bgp-rib-best-status/) |
-| `show bgp rib commands` | Read-only | - | - | - | - | [details](show-bgp-rib-commands/) |
-| `show bgp rib events` | Read-only | - | - | - | - | [details](show-bgp-rib-events/) |
-| `show bgp rib help` | Read-only | - | - | - | - | [details](show-bgp-rib-help/) |
-| `show bgp rib protocol` | Read-only | - | - | - | - | [details](show-bgp-rib-protocol/) |
-| `show bgp rib rpf` | Read-only | - | - | - | - | [details](show-bgp-rib-rpf/) |
-| `show bgp rib status` | Read-only | - | - | - | - | [details](show-bgp-rib-status/) |
 | `show bgp rpki` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki/) |
-| `show bgp rpki aspa` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-aspa/) |
-| `show bgp rpki cache` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-cache/) |
-| `show bgp rpki roa` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-roa/) |
-| `show bgp rpki status` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-status/) |
-| `show bgp rpki summary` | Read-only | `show validation session` | `show bgp rpki server summary` | - | `show rpki cache-connection` | [details](show-bgp-rpki-summary/) |
-| `show bgp rs peers` | Read-only | - | - | - | - | [details](show-bgp-rs-peers/) |
-| `show bgp rs status` | Read-only | - | - | - | - | [details](show-bgp-rs-status/) |
+| `show bgp rs` | Read-only | - | - | - | - | [details](show-bgp-rs/) |
 | `show bgp update-delay` | Read-only | - | - | - | - | [details](show-bgp-update-delay/) |
-| `show bmp collectors` | Read-only | - | - | - | - | [details](show-bmp-collectors/) |
-| `show bmp peers` | Read-only | - | - | - | - | [details](show-bmp-peers/) |
-| `show bmp rib` | Read-only | - | - | - | - | [details](show-bmp-rib/) |
-| `show bmp sessions` | Read-only | - | - | - | - | [details](show-bmp-sessions/) |
+| `show bmp` | Read-only | - | - | - | - | [details](show-bmp/) |
 | `show cache` | Read-only | - | - | - | - | [details](show-cache/) |
 | `show capture` | Read-only | - | - | - | - | [details](show-capture/) |
 | `show capture interface` | Read-only | - | - | - | - | [details](show-capture-interface/) |
@@ -416,7 +375,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show command catalog` | Read-only | - | - | - | - | [details](show-command-catalog/) |
 | `show command complete` | Read-only | - | - | - | - | [details](show-command-complete/) |
 | `show command help` | Read-only | - | - | - | - | [details](show-command-help/) |
-| `show command list` | Read-only | - | - | - | - | [details](show-command-list/) |
 | `show command reference` | Read-only | - | - | - | - | [details](show-command-reference/) |
 | `show config activate` | read-only, offline | - | - | - | - | [details](show-config-activate/) |
 | `show config artifact check` | Read-only | - | - | - | - | [details](show-config-artifact-check/) |
@@ -467,20 +425,17 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show data encode` | read-only, offline | - | - | - | - | [details](show-data-encode/) |
 | `show data list` | read-only, offline | - | - | - | - | [details](show-data-list/) |
 | `show data registered` | read-only, offline | - | - | - | - | [details](show-data-registered/) |
+| `show ddos` | Read-only | - | - | - | - | [details](show-ddos/) |
 | `show ddos flowspec` | Read-only | - | - | - | - | [details](show-ddos-flowspec/) |
-| `show ddos incidents` | Read-only | - | - | - | - | [details](show-ddos-incidents/) |
 | `show ddos local` | Read-only | - | - | - | - | [details](show-ddos-local/) |
-| `show ddos status` | Read-only | - | - | - | - | [details](show-ddos-status/) |
 | `show debug` | Read-only | - | - | - | - | [details](show-debug/) |
 | `show debug profile` | read-only, offline | - | - | - | - | [details](show-debug-profile/) |
 | `show diagnostic` | read-only, offline | - | - | - | - | [details](show-diagnostic/) |
 | `show dns cache list` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-list/) |
 | `show dns cache record` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-record/) |
-| `show dns cache stats` | Read-only | - | - | - | `show dns` | [details](show-dns-cache-stats/) |
 | `show dns lookup` | Read-only | - | - | - | `show dns` | [details](show-dns-lookup/) |
 | `show dns resolver` | Read-only | - | - | - | - | [details](show-dns-resolver/) |
 | `show doctor` | Read-only | - | - | - | - | [details](show-doctor/) |
-| `show ecmp-groups` | Read-only | - | - | - | - | [details](show-ecmp-groups/) |
 | `show env get` | read-only, offline | - | - | - | - | [details](show-env-get/) |
 | `show env list` | read-only, offline | - | - | - | - | [details](show-env-list/) |
 | `show env registered` | read-only, offline | - | - | - | - | [details](show-env-registered/) |
@@ -492,16 +447,15 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show exabgp migration config` | read-only, offline | - | - | - | - | [details](show-exabgp-migration-config/) |
 | `show exabgp migration environment` | read-only, offline | - | - | - | - | [details](show-exabgp-migration-environment/) |
 | `show fib dummy` | Read-only | - | - | - | - | [details](show-fib-dummy/) |
-| `show fib dummy counters` | Read-only | - | - | - | - | [details](show-fib-dummy-counters/) |
 | `show fib kernel` | Read-only | - | - | - | - | [details](show-fib-kernel/) |
 | `show fib p4` | Read-only | - | - | - | - | [details](show-fib-p4/) |
 | `show fib vpp` | Read-only | - | - | - | - | [details](show-fib-vpp/) |
-| `show firewall domain-group` | Read-only | - | - | - | - | [details](show-firewall-domain-group/) |
 | `show firewall group` | Read-only | - | - | - | - | [details](show-firewall-group/) |
 | `show firewall irr` | Read-only | - | - | - | - | [details](show-firewall-irr/) |
 | `show firewall irr prefix` | Read-only | - | - | - | - | [details](show-firewall-irr-prefix/) |
 | `show firewall ruleset` | Read-only | - | - | - | - | [details](show-firewall-ruleset/) |
 | `show firewall trace` | Read-only | - | - | - | - | [details](show-firewall-trace/) |
+| `show fleet` | read-only, offline | - | - | - | - | [details](show-fleet/) |
 | `show fleet alarm` | Read-only | - | - | - | - | [details](show-fleet-alarm/) |
 | `show fleet alarm history` | Read-only | - | - | - | - | [details](show-fleet-alarm-history/) |
 | `show fleet audit` | Read-only | - | - | - | - | [details](show-fleet-audit/) |
@@ -515,39 +469,24 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show fleet sample latest` | Read-only | - | - | - | - | [details](show-fleet-sample-latest/) |
 | `show fleet sample series` | Read-only | - | - | - | - | [details](show-fleet-sample-series/) |
 | `show fleet sample storage` | Read-only | - | - | - | - | [details](show-fleet-sample-storage/) |
-| `show fleet status` | read-only, offline | - | - | - | - | [details](show-fleet-status/) |
 | `show flow export` | Read-only | - | - | - | - | [details](show-flow-export/) |
 | `show flow recent` | Read-only | - | - | - | - | [details](show-flow-recent/) |
 | `show geodns` | Read-only | - | - | - | - | [details](show-geodns/) |
 | `show gnmi` | Read-only | - | - | - | - | [details](show-gnmi/) |
 | `show health` | Read-only | - | - | - | - | [details](show-health/) |
-| `show host` | Read-only | - | - | - | - | [details](show-host/) |
-| `show host all` | Read-only | - | - | - | - | [details](show-host-all/) |
-| `show host cpu` | Read-only | - | - | - | - | [details](show-host-cpu/) |
-| `show host dmi` | Read-only | - | - | - | - | [details](show-host-dmi/) |
-| `show host kernel` | Read-only | - | - | - | - | [details](show-host-kernel/) |
-| `show host memory` | Read-only | - | - | - | - | [details](show-host-memory/) |
-| `show host nic` | Read-only | - | - | - | - | [details](show-host-nic/) |
-| `show host platform` | Read-only | - | - | - | - | [details](show-host-platform/) |
-| `show host storage` | Read-only | - | - | - | - | [details](show-host-storage/) |
-| `show host thermal` | Read-only | - | - | - | - | [details](show-host-thermal/) |
+| `show host` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-host/) |
 | `show host trend` | Read-only | - | - | - | - | [details](show-host-trend/) |
-| `show interface` | read-only, offline | - | - | - | `show interfaces <name>` | [details](show-interface/) |
-| `show interface brief` | Read-only | - | - | - | `show interfaces` | [details](show-interface-brief/) |
-| `show interface counters` | Read-only | - | - | - | - | [details](show-interface-counters/) |
+| `show interface` | read-only, offline | - | - | - | `show interfaces`<br>`show interfaces <name>` | [details](show-interface/) |
 | `show interface delegated-prefix` | Read-only | - | - | - | - | [details](show-interface-delegated-prefix/) |
-| `show interface errors` | Read-only | - | - | - | - | [details](show-interface-errors/) |
 | `show interface pppoe-client` | Read-only | - | - | - | - | [details](show-interface-pppoe-client/) |
 | `show interface rate` | Read-only | - | - | - | - | [details](show-interface-rate/) |
 | `show interface scan` | Read-only | - | - | - | - | [details](show-interface-scan/) |
 | `show irr` | Read-only | - | - | - | - | [details](show-irr/) |
+| `show isis` | Read-only | - | - | - | - | [details](show-isis/) |
 | `show isis database` | Read-only | - | - | - | - | [details](show-isis-database/) |
-| `show isis database detail` | Read-only | - | - | - | - | [details](show-isis-database-detail/) |
 | `show isis hostname` | Read-only | - | - | - | - | [details](show-isis-hostname/) |
 | `show isis interface` | Read-only | - | - | - | - | [details](show-isis-interface/) |
 | `show isis neighbor` | Read-only | - | - | - | - | [details](show-isis-neighbor/) |
-| `show isis route` | Read-only | - | - | - | - | [details](show-isis-route/) |
-| `show isis route ipv6` | Read-only | - | - | - | - | [details](show-isis-route-ipv6/) |
 | `show isis spf-log` | Read-only | - | - | - | - | [details](show-isis-spf-log/) |
 | `show l2tp` | Read-only | - | - | - | - | [details](show-l2tp/) |
 | `show l2tp config` | Read-only | - | - | - | - | [details](show-l2tp-config/) |
@@ -556,18 +495,14 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show l2tp health` | Read-only | - | - | - | - | [details](show-l2tp-health/) |
 | `show l2tp listeners` | Read-only | - | - | - | - | [details](show-l2tp-listeners/) |
 | `show l2tp observer` | Read-only | - | - | - | - | [details](show-l2tp-observer/) |
-| `show l2tp observer all` | Read-only | - | - | - | - | [details](show-l2tp-observer-all/) |
 | `show l2tp pool` | Read-only | - | - | - | - | [details](show-l2tp-pool/) |
 | `show l2tp reliable` | Read-only | - | - | - | - | [details](show-l2tp-reliable/) |
 | `show l2tp session` | Read-only | - | - | - | - | [details](show-l2tp-session/) |
 | `show l2tp session history` | Read-only | - | - | - | - | [details](show-l2tp-session-history/) |
 | `show l2tp session traffic` | Read-only | - | - | - | - | [details](show-l2tp-session-traffic/) |
-| `show l2tp sessions` | Read-only | - | - | - | - | [details](show-l2tp-sessions/) |
 | `show l2tp shaper` | Read-only | - | - | - | - | [details](show-l2tp-shaper/) |
-| `show l2tp statistics` | Read-only | - | - | - | - | [details](show-l2tp-statistics/) |
 | `show l2tp tunnel` | Read-only | - | - | - | - | [details](show-l2tp-tunnel/) |
 | `show l2tp tunnel history` | Read-only | - | - | - | - | [details](show-l2tp-tunnel-history/) |
-| `show l2tp tunnels` | Read-only | - | - | - | - | [details](show-l2tp-tunnels/) |
 | `show ldp binding` | Read-only | - | - | - | - | [details](show-ldp-binding/) |
 | `show ldp neighbor` | Read-only | - | - | - | - | [details](show-ldp-neighbor/) |
 | `show log levels` | Read-only | - | - | - | - | [details](show-log-levels/) |
@@ -579,55 +514,26 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show mpls forwarding` | Read-only | - | - | - | - | [details](show-mpls-forwarding/) |
 | `show mtu` | Read-only | - | - | - | - | [details](show-mtu/) |
 | `show neighbor` | Read-only | - | - | - | `show ipv6 neighbors` | [details](show-neighbor/) |
-| `show nexthop-table` | Read-only | - | - | - | - | [details](show-nexthop-table/) |
 | `show ospf` | Read-only | - | - | - | - | [details](show-ospf/) |
 | `show ospf border-routers` | Read-only | - | - | - | - | [details](show-ospf-border-routers/) |
 | `show ospf database` | Read-only | - | - | - | - | [details](show-ospf-database/) |
-| `show ospf database asbr-summary` | Read-only | - | - | - | - | [details](show-ospf-database-asbr-summary/) |
-| `show ospf database external` | Read-only | - | - | - | - | [details](show-ospf-database-external/) |
-| `show ospf database network` | Read-only | - | - | - | - | [details](show-ospf-database-network/) |
-| `show ospf database nssa-external` | Read-only | - | - | - | - | [details](show-ospf-database-nssa-external/) |
-| `show ospf database opaque-area` | Read-only | - | - | - | - | [details](show-ospf-database-opaque-area/) |
-| `show ospf database opaque-area detail` | Read-only | - | - | - | - | [details](show-ospf-database-opaque-area-detail/) |
-| `show ospf database opaque-as` | Read-only | - | - | - | - | [details](show-ospf-database-opaque-as/) |
-| `show ospf database opaque-as detail` | Read-only | - | - | - | - | [details](show-ospf-database-opaque-as-detail/) |
-| `show ospf database opaque-link` | Read-only | - | - | - | - | [details](show-ospf-database-opaque-link/) |
-| `show ospf database opaque-link detail` | Read-only | - | - | - | - | [details](show-ospf-database-opaque-link-detail/) |
-| `show ospf database router` | Read-only | - | - | - | - | [details](show-ospf-database-router/) |
 | `show ospf database router-information` | Read-only | - | - | - | - | [details](show-ospf-database-router-information/) |
-| `show ospf database summary` | Read-only | - | - | - | - | [details](show-ospf-database-summary/) |
 | `show ospf graceful-restart` | Read-only | - | - | - | - | [details](show-ospf-graceful-restart/) |
 | `show ospf instance` | Read-only | - | - | - | - | [details](show-ospf-instance/) |
 | `show ospf interface` | Read-only | - | - | - | - | [details](show-ospf-interface/) |
-| `show ospf interface detail` | Read-only | - | - | - | - | [details](show-ospf-interface-detail/) |
 | `show ospf ipv6` | Read-only | - | - | - | - | [details](show-ospf-ipv6/) |
 | `show ospf ipv6 database` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database/) |
-| `show ospf ipv6 database detail` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-detail/) |
-| `show ospf ipv6 database extended` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-extended/) |
-| `show ospf ipv6 database router detail` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-router-detail/) |
 | `show ospf ipv6 database router-information` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-router-information/) |
-| `show ospf ipv6 database scope area` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-scope-area/) |
-| `show ospf ipv6 database scope as` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-scope-as/) |
-| `show ospf ipv6 database scope link` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-scope-link/) |
-| `show ospf ipv6 database segment-routing` | Read-only | - | - | - | - | [details](show-ospf-ipv6-database-segment-routing/) |
 | `show ospf ipv6 graceful-restart` | Read-only | - | - | - | - | [details](show-ospf-ipv6-graceful-restart/) |
 | `show ospf ipv6 instance` | Read-only | - | - | - | - | [details](show-ospf-ipv6-instance/) |
 | `show ospf ipv6 interface` | Read-only | - | - | - | - | [details](show-ospf-ipv6-interface/) |
-| `show ospf ipv6 interface detail` | Read-only | - | - | - | - | [details](show-ospf-ipv6-interface-detail/) |
 | `show ospf ipv6 neighbor` | Read-only | - | - | - | - | [details](show-ospf-ipv6-neighbor/) |
-| `show ospf ipv6 neighbor detail` | Read-only | - | - | - | - | [details](show-ospf-ipv6-neighbor-detail/) |
-| `show ospf ipv6 route` | Read-only | - | - | - | - | [details](show-ospf-ipv6-route/) |
 | `show ospf ipv6 segment-routing` | Read-only | - | - | - | - | [details](show-ospf-ipv6-segment-routing/) |
 | `show ospf ipv6 spf` | Read-only | - | - | - | - | [details](show-ospf-ipv6-spf/) |
-| `show ospf ipv6 spf detail` | Read-only | - | - | - | - | [details](show-ospf-ipv6-spf-detail/) |
 | `show ospf ldp-sync` | Read-only | - | - | - | - | [details](show-ospf-ldp-sync/) |
 | `show ospf neighbor` | Read-only | - | - | - | - | [details](show-ospf-neighbor/) |
-| `show ospf neighbor detail` | Read-only | - | - | - | - | [details](show-ospf-neighbor-detail/) |
-| `show ospf route` | Read-only | - | - | - | - | [details](show-ospf-route/) |
-| `show ospf route fast-reroute` | Read-only | - | - | - | - | [details](show-ospf-route-fast-reroute/) |
 | `show ospf segment-routing` | Read-only | - | - | - | - | [details](show-ospf-segment-routing/) |
 | `show ospf spf` | Read-only | - | - | - | - | [details](show-ospf-spf/) |
-| `show ospf spf detail` | Read-only | - | - | - | - | [details](show-ospf-spf-detail/) |
 | `show ospf te-database` | Read-only | - | - | - | - | [details](show-ospf-te-database/) |
 | `show ospf virtual-links` | Read-only | - | - | - | - | [details](show-ospf-virtual-links/) |
 | `show ping` | read-only, offline | - | - | `ping <target>` | `ping <target>` | [details](show-ping/) |
@@ -641,6 +547,7 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show plugin declarations` | read-only, offline | - | - | - | - | [details](show-plugin-declarations/) |
 | `show plugin declarations config` | read-only, offline | - | - | - | - | [details](show-plugin-declarations-config/) |
 | `show plugin list` | read-only, offline | - | - | - | - | [details](show-plugin-list/) |
+| `show policy address-group` | Read-only | - | - | - | - | [details](show-policy-address-group/) |
 | `show policy chain` | Read-only | - | - | - | - | [details](show-policy-chain/) |
 | `show policy list` | Read-only | - | - | - | - | [details](show-policy-list/) |
 | `show policy routes` | Read-only | - | - | - | - | [details](show-policy-routes/) |
@@ -648,20 +555,18 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show pppoe` | Read-only | - | - | - | - | [details](show-pppoe/) |
 | `show pppoe interfaces` | Read-only | - | - | - | - | [details](show-pppoe-interfaces/) |
 | `show pppoe session` | Read-only | - | - | - | - | [details](show-pppoe-session/) |
-| `show pppoe sessions` | Read-only | - | - | - | - | [details](show-pppoe-sessions/) |
-| `show pppoe statistics` | Read-only | - | - | - | - | [details](show-pppoe-statistics/) |
 | `show probe-round` | Read-only | - | - | - | - | [details](show-probe-round/) |
 | `show resolve rir` | Read-only | - | - | - | - | [details](show-resolve-rir/) |
-| `show rib` | Read-only | - | - | - | - | [details](show-rib/) |
-| `show rib candidates` | Read-only | - | - | - | - | [details](show-rib-candidates/) |
+| `show rib` | Read-only | `show route <prefix> protocol bgp`<br>`show route advertising-protocol bgp <peer>`<br>`show route protocol bgp`<br>`show route receive-protocol bgp <peer>` | `show bgp ipv4 unicast`<br>`show bgp ipv4 unicast <prefix>` | - | `show ip bgp <prefix>` | [details](show-rib/) |
+| `show rib nexthop` | Read-only | - | - | - | - | [details](show-rib-nexthop/) |
+| `show rib rpf` | Read-only | - | - | - | - | [details](show-rib-rpf/) |
 | `show route` | Read-only | `show route` | - | - | `show ip route` | [details](show-route/) |
 | `show route lookup` | Read-only | `show route <prefix>` | - | - | `show ip route <prefix>` | [details](show-route-lookup/) |
+| `show rr` | Read-only | - | - | - | - | [details](show-rr/) |
 | `show rr peers` | Read-only | - | - | - | - | [details](show-rr-peers/) |
-| `show rr status` | Read-only | - | - | - | - | [details](show-rr-status/) |
 | `show rsvp-te fast-reroute` | Read-only | - | - | - | - | [details](show-rsvp-te-fast-reroute/) |
 | `show rsvp-te interface` | Read-only | - | - | - | - | [details](show-rsvp-te-interface/) |
 | `show rsvp-te lsp` | Read-only | - | - | - | - | [details](show-rsvp-te-lsp/) |
-| `show rsvp-te session` | Read-only | - | - | - | - | [details](show-rsvp-te-session/) |
 | `show rsvp-te tunnel` | Read-only | - | - | - | - | [details](show-rsvp-te-tunnel/) |
 | `show runtime memory` | Read-only | - | - | - | - | [details](show-runtime-memory/) |
 | `show schema events` | read-only, offline | - | - | - | - | [details](show-schema-events/) |
@@ -673,14 +578,11 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show secret encode` | read-only, offline | - | - | - | - | [details](show-secret-encode/) |
 | `show skill` | read-only, offline | - | - | - | - | [details](show-skill/) |
 | `show skills` | read-only, offline | - | - | - | - | [details](show-skills/) |
-| `show static` | Read-only | - | - | - | - | [details](show-static/) |
 | `show status` | Read-only | - | - | - | - | [details](show-status/) |
 | `show storage smart` | Read-only | - | - | - | - | [details](show-storage-smart/) |
 | `show subscriber` | Read-only | - | - | - | - | [details](show-subscriber/) |
 | `show sysctl` | Read-only | - | - | - | - | [details](show-sysctl/) |
-| `show sysctl key` | Read-only | - | - | - | - | [details](show-sysctl-key/) |
 | `show sysctl keys` | Read-only | - | - | - | - | [details](show-sysctl-keys/) |
-| `show sysctl profile` | Read-only | - | - | - | - | [details](show-sysctl-profile/) |
 | `show sysctl profiles` | Read-only | - | - | - | - | [details](show-sysctl-profiles/) |
 | `show system bad-packets` | Read-only | - | - | - | - | [details](show-system-bad-packets/) |
 | `show system conntrack` | Read-only | - | - | - | - | [details](show-system-conntrack/) |
@@ -694,10 +596,8 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show system memory` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-memory/) |
 | `show system ntp` | Read-only | - | - | - | `show date`<br>`show ntp` | [details](show-system-ntp/) |
 | `show system ntp peers` | Read-only | - | - | - | `show date`<br>`show ntp` | [details](show-system-ntp-peers/) |
-| `show system platform` | Read-only | - | - | - | `show hardware cpu`<br>`show system memory` | [details](show-system-platform/) |
 | `show system profile` | Read-only | - | - | - | - | [details](show-system-profile/) |
-| `show system reload history` | Read-only | - | - | - | - | [details](show-system-reload-history/) |
-| `show system reload status` | Read-only | - | - | - | - | [details](show-system-reload-status/) |
+| `show system reload` | Read-only | - | - | - | - | [details](show-system-reload/) |
 | `show system sockets` | Read-only | - | - | - | - | [details](show-system-sockets/) |
 | `show system subsystem list` | Read-only | - | - | - | - | [details](show-system-subsystem-list/) |
 | `show system trace` | Read-only | - | - | - | - | [details](show-system-trace/) |
@@ -716,19 +616,15 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `show uptime` | Read-only | - | - | - | `show system uptime` | [details](show-uptime/) |
 | `show version` | read-only, offline | - | - | - | `show system uptime` | [details](show-version/) |
 | `show version list` | read-only, offline | - | - | - | - | [details](show-version-list/) |
+| `show vpn ipsec` | Read-only | - | - | - | - | [details](show-vpn-ipsec/) |
 | `show vpn ipsec dataplane drift` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-drift/) |
 | `show vpn ipsec dataplane policy` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-policy/) |
 | `show vpn ipsec dataplane sa` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-sa/) |
-| `show vpn ipsec peer` | Read-only | - | - | - | - | [details](show-vpn-ipsec-peer/) |
-| `show vpn ipsec sa` | Read-only | - | - | - | - | [details](show-vpn-ipsec-sa/) |
-| `show vpn ipsec status` | Read-only | - | - | - | - | [details](show-vpn-ipsec-status/) |
 | `show vpp runtime` | Read-only | - | - | - | - | [details](show-vpp-runtime/) |
 | `show vpp trace clear` | Read-only | - | - | - | - | [details](show-vpp-trace-clear/) |
 | `show vpp trace show` | Read-only | - | - | - | - | [details](show-vpp-trace-show/) |
 | `show vpp trace start` | Read-only | - | - | - | - | [details](show-vpp-trace-start/) |
 | `show vrrp` | Read-only | - | - | - | - | [details](show-vrrp/) |
-| `show vrrp interface` | Read-only | - | - | - | - | [details](show-vrrp-interface/) |
-| `show vrrp statistics` | Read-only | - | - | - | - | [details](show-vrrp-statistics/) |
 | `show warnings` | Read-only | - | - | - | `show log` | [details](show-warnings/) |
 | `show yang completion` | read-only, offline | - | - | - | - | [details](show-yang-completion/) |
 | `show yang doc` | read-only, offline | - | - | - | - | [details](show-yang-doc/) |
@@ -743,7 +639,6 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | `system command list` | Read-only | - | - | - | - | [details](system-command-list/) |
 | `system dispatch` | Read-only | - | - | - | - | [details](system-dispatch/) |
 | `system help` | Read-only | - | - | - | - | [details](system-help/) |
-| `system subsystem list` | Read-only | - | - | - | - | [details](system-subsystem-list/) |
 | `system version api` | Read-only | - | - | - | - | [details](system-version-api/) |
 | `system version software` | Read-only | - | - | - | - | [details](system-version-software/) |
 
@@ -760,17 +655,15 @@ Rows without vendor CLI remain visible so missing coverage is explicit.
 | --- | --- | --- | --- | --- | --- | --- |
 | `update bgp config` | Daemon | - | - | - | - | [details](update-bgp-config/) |
 | `update bgp peer prefix` | Daemon | - | - | - | - | [details](update-bgp-peer-prefix/) |
-| `update container image` | Daemon | - | - | - | - | [details](update-container-image/) |
 | `update container image name` | Daemon | - | - | - | - | [details](update-container-image-name/) |
-| `update container image rollback` | Daemon | - | - | - | - | [details](update-container-image-rollback/) |
 | `update container image rollback name` | Daemon | - | - | - | - | [details](update-container-image-rollback-name/) |
 | `update data config` | Daemon | - | - | - | - | [details](update-data-config/) |
 | `update data key` | Daemon | - | - | - | - | [details](update-data-key/) |
-| `update firewall domain-group` | Daemon | - | - | - | - | [details](update-firewall-domain-group/) |
 | `update fleet divergence name adopt` | daemon, offline | - | - | - | - | [details](update-fleet-divergence-name-adopt/) |
 | `update irr all` | Daemon | - | - | - | - | [details](update-irr-all/) |
 | `update irr as-set` | Daemon | - | - | - | - | [details](update-irr-as-set/) |
 | `update irr asn` | Daemon | - | - | - | - | [details](update-irr-asn/) |
+| `update policy address-group` | Daemon | - | - | - | - | [details](update-policy-address-group/) |
 | `update resolve rir` | Daemon | - | - | - | - | [details](update-resolve-rir/) |
 | `update serve` | daemon, offline | - | - | - | - | [details](update-serve/) |
 | `update serve pause` | Daemon | - | - | - | - | [details](update-serve-pause/) |

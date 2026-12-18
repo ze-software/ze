@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>3</strong><b>of 25 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>2</strong><b>of 25 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>18</strong><b>of 25 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>18</strong><b>of 25 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -572,7 +572,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go#L77" title="internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go" target="_blank" rel="noopener"><code>TestIsSRv6Ineligible_ValidSID</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L75" title="internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionAtLabelWidthIsEligible</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L44" title="internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go" target="_blank" rel="noopener"><code>TestIsSRv6Ineligible_InvalidSIDStructure</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L201" title="internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionWiderThanLabelFieldIsIneligible</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L205" title="internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionWiderThanLabelFieldIsIneligible</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/srv6-invalid-sid-ineligible.ci#L4" title="test/plugin/srv6-invalid-sid-ineligible.ci" target="_blank" rel="noopener"><code>srv6-invalid-sid-ineligible.ci</code></a></span></div>
 </div></td>
 </tr>
@@ -589,8 +589,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L521" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestResolvabilityUsesMergedTransposedSID</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L469" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L624" title="internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go" target="_blank" rel="noopener"><code>TestSRv6ResolvabilityRecursionDepthAndDiscard</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L76" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L75" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L60" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L59" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9252-3.3-1">RFC9252-3.3-1</code></td><td colspan="3"><span class="rfc-subject">If the BGP next hop is unchanged during the advertisement, the SRv6 Service TLVs, including any unrecognized Types of Sub-TLV and Sub-Sub-TLV, SHOULD be propagated further. In addition, all Reserved fields in the TLV, Sub-TLV, or Sub-Sub-TLV MUST be propagated unchanged. (§2)</span></td></tr>
@@ -1035,7 +1035,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC9252-3.2-6, so there is no linked test.</p>
 <h3><a href="#rfc9252-5-1"><code>RFC9252-5-1</code></a></h3>
 <p>The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 9252 Section 7: &#34;The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix.&#34; test/plugin/srv6-invalid-sid-ineligible.ci migrated from plugin/attach to bus { endpoint ... } (065e6e2d16) with no change to its three VPNv4 wire UPDATEs (P1 sum 200 &gt; 128, P2 24-bit transposition &gt; 20-bit VPN label, P3 valid 20-bit transposition control), its best-path selection assertion, or its treat-as-withdraw reject rule. All four unit tests in internal/component/bgp/plugins/rib remain intact. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible, internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible moved. Independent re-audit at HEAD against RFC 9252 Section 7: &#34;The path having any such Prefix-SID attribute without any valid SRv6 SID information MUST be considered ineligible during the selection of the best path for the corresponding prefix.&#34; test/plugin/srv6-invalid-sid-ineligible.ci migrated from plugin/attach to bus { endpoint ... } (065e6e2d16) with no change to its three VPNv4 wire UPDATEs (P1 sum 200 &gt; 128, P2 24-bit transposition &gt; 20-bit VPN label, P3 valid 20-bit transposition control), its best-path selection assertion, or its treat-as-withdraw reject rule. All four unit tests in internal/component/bgp/plugins/rib remain intact. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1046,7 +1046,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L201" title="internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionWiderThanLabelFieldIsIneligible</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L205" title="internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go" target="_blank" rel="noopener"><code>TestSRv6TranspositionWiderThanLabelFieldIsIneligible</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1070,7 +1070,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9252-5-2"><code>RFC9252-5-2</code></a></h3>
 <p>Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation. (S5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 9252 Section 5: &#34;Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation.&#34; Re-read checkSRv6ResolvabilityFRR after 0924f20b79 (which only inlined constant family/RD arguments into its helper functions) and the 0f0fe8e2d6 diff in rfc9252_srv6_resolvability_test.go (which only added ctx to an untagged forked-RIB helper test). Both polarities remain proven across unit tests (CIDR, VPN, transposed SIDs, prospective self-capture, recursion/discard bounds) and live FRR interop (unresolvable locator excludes VPN route from best-path and withholds from frr-sink while control propagates; advertising covering locator elects retained VPN route and advertises it to frr-sink). Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR, internal/le/interoplab/bgp/check_srv6_resolvability.go::checkSRv6ResolvabilityFRR#2 moved. Independent re-audit against RFC 9252 Section 5 (&#34;Therefore, the ingress PE MUST perform a resolvability check for the SRv6 Service SID before considering the received prefix for the BGP best path computation.&#34;) after lint unparam cleanup in TestResolvabilityUsesMergedTransposedSID (64cfbe2ee4, inlining constant owner/admission helper args) and pipe-syntax migration of checkSRv6ResolvabilityFRR (show bgp rib best -&gt; show bgp rib | best) plus untagged TestSRv6UnresolvableVisibilityShowAndDoctor. All 10 tagged assertions (both polarities across unit tests covering CIDR admission/exclusion, transposed VPNv4 merged-SID resolution, IPv6 prospective self-capture and cross-family IPv4-over-SRv6, 8-vs-9 hop recursion/discard/loop bounds, and live FRR interop excluding unresolvable VPN routes from best-path and frr-sink until the covering locator resolves) remain intact and isolate SRv6 Service SID resolvability from NEXT_HOP reachability. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1096,7 +1096,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L75" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L59" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -1121,7 +1121,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L76" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L60" title="internal/le/interoplab/bgp/check_srv6_resolvability.go" target="_blank" rel="noopener"><code>checkSRv6ResolvabilityFRR</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -1768,7 +1768,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

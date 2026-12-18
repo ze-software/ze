@@ -133,8 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 3 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 3 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 3 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 28 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
-<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>8</strong><b>of 3 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>22</strong><b>22 of 30 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -202,7 +201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -247,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>28</td>
+<td>30</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>28</td>
+<td>30</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>8</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>20</td>
+<td>22</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc7947.md</code></td>
@@ -436,7 +435,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go#L262" title="internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go" target="_blank" rel="noopener"><code>TestRelayStoredRoutePlainEBGPPrependsLocalAS</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-relay-aspath-transparency.ci#L4" title="test/plugin/bgp-rs-relay-aspath-transparency.ci" target="_blank" rel="noopener"><code>bgp-rs-relay-aspath-transparency.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-relay-aspath-transparency.ci#L8" title="test/plugin/bgp-rs-relay-aspath-transparency.ci" target="_blank" rel="noopener"><code>bgp-rs-relay-aspath-transparency.ci</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L980" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRouteServerASPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L986" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRouteServerASPath</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7947-x-2">RFC7947-x-2</code></td><td colspan="3"><span class="rfc-subject">As the route server does not participate in the actual routing of traffic, the NEXT_HOP attribute MUST be passed unmodified to the route server clients, similar to the &#34;third-party&#34; next-hop feature described in Section 5.1.3. of [RFC4271]. (§2.2.1)</span></td></tr>
@@ -497,7 +496,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.2.2.2 - Route Server client AS_PATH Management</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7947-2.2.2.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L78" title="internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go" target="_blank" rel="noopener"><code>TestEnforceFirstASConfigDisablesCheckPerPeer</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_session_first_as_test.go#L185" title="internal/component/bgp/reactor/rfc7947_session_first_as_test.go" target="_blank" rel="noopener"><code>TestSessionASPAFirstASRoles</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L79" title="internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go" target="_blank" rel="noopener"><code>TestEnforceFirstASConfigDisablesCheckPerPeer</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_session_first_as_test.go#L190" title="internal/component/bgp/reactor/rfc7947_session_first_as_test.go" target="_blank" rel="noopener"><code>TestSessionASPAFirstASRoles</code></a></span></div>
 </div></td>
 </tr>
@@ -507,7 +508,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.1 - Client UPDATE Messages</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7947-2.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L32" title="internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go" target="_blank" rel="noopener"><code>TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L109" title="internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go" target="_blank" rel="noopener"><code>TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L137" title="internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go" target="_blank" rel="noopener"><code>TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn</code></a></span></div>
 </div></td>
 </tr>
 </tbody>
@@ -552,7 +553,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L980" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRouteServerASPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L986" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRouteServerASPath</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -701,15 +702,25 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7947-2.2.2.2-1"><code>RFC7947-2.2.2.2-1</code></a></h3>
 <p>In contrast to what is recommended in Section 6.3 of [RFC4271], route server clients need to be able to accept UPDATE messages where the leftmost AS in the AS_PATH attribute is not equal to the AS number of the route server that sent the UPDATE message. If the route server client BGP system has implemented a check for this, the BGP implementation MUST allow this check to be disabled and SHOULD allow the check to be disabled on a per-peer basis. (§2.2.2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-02 by an independent auditor who authored none of 9d7957d61f, 5296340831, 982500f728 or b803afc762. RFC 7947 Section 2.2.2.2 read: &#34;If the route server client BGP system has implemented a check for this, the BGP implementation MUST allow this check to be disabled and SHOULD allow the check to be disabled on a per-peer basis.&#34; Ze implements the check in Session.firstASMismatch and prepareRFC7606FirstAS (reactor/session_validation.go, session_validation_receive.go); both gate on Session.firstASPeer, which turns it off when this session&#39;s own OPEN carries Role RS-client (localRSClient, session_negotiate.go), a per-peer setting. The tags now sit on reactor/rfc7947_session_first_as_test.go::TestSessionASPAFirstASRoles, which drives the real session read path over net.Pipe (OPEN, KEEPALIVE, UPDATE through ReadAndProcess) and captures the semantic UPDATE at the message callback. Positive: local Role RS-client with remote Role RS or no Role (loose); an UPDATE from AS 65002 with AS_PATH [65003] arrives byte-identical, session stays Established. Negative: local Role RS or no Role, remote Role RS or not; the same UPDATE arrives as exactly the withdrawal of 203.0.113.0/24, so the check stays on for every peer the exemption does not name (per peer). Isolation: a single AS_SEQUENCE whose only fault is the leftmost AS; local AS 65001 is absent, so no loop rule can fire. Discrimination: two mutant records on firstASPeer line 340 (drop &amp;&amp; !s.localRSClient turns the positive red; force the check off turns the negative red). The LoopIngress tags judged weak before were removed in b803afc762. Not covered here: the config path from a peer&#39;s role leaf to the transmitted Role capability, which this unit sets through the plugin capability getter. Verdict: enforced (was weak; the tagged units changed).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-11 by an independent auditor who authored neither tagged unit nor the enforce-first-as change. RFC 7947 Section 2.2.2.2 read: &#34;If the route server client BGP system has implemented a check for this, the BGP implementation MUST allow this check to be disabled and SHOULD allow the check to be disabled on a per-peer basis.&#34; Ze implements the check (Session.firstASMismatch, Session.prepareRFC7606FirstAS), both gated on the current Session.firstASPeer, which returns no check when the peer&#39;s own PeerSettings.EnforceFirstAS is false (session enforce-first-as leaf, default true, parsed in parsePeerFromTree), on IBGP, or when this session&#39;s own OPEN carries Role RS-client (localRSClient). Two units carry both polarities. (1) rfc7947_enforce_first_as_test.go::TestEnforceFirstASConfigDisablesCheckPerPeer parses two EBGP peers (AS 65002, local AS 65000) from one config tree through PeersFromTree, asserts the leaf-false peer parses to EnforceFirstAS false and the leaf-absent peer to true, then opens a real session for each over net.Pipe (OPEN, KEEPALIVE, UPDATE through ReadAndProcess) and compares the exact payload the message callback receives. Positive: leaf false, an UPDATE with AS_PATH AS_SEQUENCE [65003] arrives byte-identical (the check is disabled by configuration, the MUST). Negative: the leaf-absent peer of the same config receives exactly the withdrawal of 203.0.113.0/24 (the check stays on for the other peer, the per-peer SHOULD, and it proves the positive is not vacuous). Isolation: both subtests send the same UPDATE, neither session sends a Role, so only the leaf branch of firstASPeer can exempt; the path&#39;s only fault is the leftmost AS and local AS 65000 is absent, so no loop rule fires. Question 2 by reading: removing the EnforceFirstAS guard turns the positive red (withdrawal instead of the announce); not parsing the leaf turns require.False red; a leaf leaking to every peer turns require.True red. Records: positive is a whole-function revert of firstASPeer (proves dependence on the function only); negative is a hand-written mutant &#39;if !s.settings.EnforceFirstAS {&#39; -&gt; &#39;if true {&#39;, under which only the leaf-absent subtest goes red, the exact per-peer violation. (2) rfc7947_session_first_as_test.go::TestSessionASPAFirstASRoles (unit unchanged) judged by reading against the current firstASPeer: its sessions use NewPeerSettings, EnforceFirstAS true, so only the role branch can exempt; local Role RS-client (remote RS or none) arrives byte-identical, local Role RS or none withdraws exactly. Its recorded mutants name the earlier single-expression form of firstASPeer (line 340), which the rewrite removed; by reading, dropping the localRSClient branch reds its positive and forcing the check off reds its negative. Not covered by a tagged unit: group-level inheritance of the leaf (ResolveBGPTree deep-merges group then peer fields) and the config-text path through the daemon, which test/plugin/enforce-first-as-disabled-accepts.ci (leaf on a group) and enforce-first-as-default-withdraws.ci exercise, untagged. Verdict: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L79" title="internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go" target="_blank" rel="noopener"><code>TestEnforceFirstASConfigDisablesCheckPerPeer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_session_first_as_test.go#L190" title="internal/component/bgp/reactor/rfc7947_session_first_as_test.go" target="_blank" rel="noopener"><code>TestSessionASPAFirstASRoles</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L78" title="internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go" target="_blank" rel="noopener"><code>TestEnforceFirstASConfigDisablesCheckPerPeer</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_session_first_as_test.go#L185" title="internal/component/bgp/reactor/rfc7947_session_first_as_test.go" target="_blank" rel="noopener"><code>TestSessionASPAFirstASRoles</code></a></td>
@@ -721,13 +732,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7947-2.1-1"><code>RFC7947-2.1-1</code></a></h3>
 <p>A route server MUST accept all UPDATE messages received from each of its clients for inclusion in its Adj-RIB-In. (§2.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit (2026-11-23) of RFC 7947 Section 2.1: &#34;A route server MUST accept all UPDATE messages received from each of its clients for inclusion in its Adj-RIB-In.&#34; (alongside Section 2.1 Loc-RIB policy omission). On non-teardown ingress denial or mixed-UPDATE denied announcements for an rs-client peer (reactor_notify.go::retainDeniedIngress: hasPeer &amp;&amp; src.RSClient), enqueueFilteredIngress queues withdrawals on update followed by original pre-policy bytes on update-filtered (EventKindUpdateFiltered), skipping recentUpdates, RS fast path, AIGP, and EventBus; bgp-adj-rib-in (rib.go::handleReceivedStructured) stores ImportFiltered:true and FilterStep independently of RPKI Ineligible while walkReplayRoutes, replayPathCommand, routeEligible, and applyToInstalled withhold ImportFiltered entries unconditionally. Positive (TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn) drives real TCP sessions in lowLiveRouter across both ingress denial stages (LoopIngress and peer-policy-chain), asserting exact pre-policy AttrHex, NLRIHex, filtered:true, filter-step, status totals (total-routes=2, filtered-routes=1), and replay withholding while keeping the accepted control (203.0.113.0/24) stored and replayable. Negative (TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn) runs the identical fixture with source.RSClient=false and asserts absence from show bgp adj-rib-in and replay withholding while confirming the accepted control route. Both polarities carry verified revert discrimination records (enqueueFilteredIngress positive, retainDeniedIngress negative). Minor non-blocking notes: loop-denial checks FilterStep NotEmpty rather than literal &#34;loop&#34;, import-policy-denial confirms identity via len(rows)==1 + ReplayPathCommand rather than direct NLRIHex, and newFilteredReceivedLive grants &#34;*&#34; while TestReceiveGrantAcceptsUpdateFilteredToken validates the explicit update-filtered token.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go::TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn moved. Independent re-judgment against RFC 7947 Section 2.1 (standards/rfc/full/rfc7947.txt: &#34;A route server MUST accept all UPDATE messages received from each of its clients for inclusion in its Adj-RIB-In. These UPDATE messages MAY be omitted from the route server&#39;s Loc-RIB or Loc-RIBs, due to filters configured for the purpose of implementing routing policy.&#34;) and standards/rfc/short/rfc7947.md after Stage 3 CLI command rationalization edits. Inspected git diff on internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go, rfc7947_filtered_received_test.go, internal/component/bgp/plugins/adj_rib_in/rib.go, and the query producers in internal/component/bgp/plugins/adj_rib_in/rib_commands.go (handleCommand, queryRoutes, status). In TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn (both loop-denial and import-policy-denial subtests), inspection queries switched from &#34;show bgp adj-rib-in&#34; (map keyed by peer address) and &#34;show bgp adj-rib-in status&#34; to &#34;request bgp adj-rib-in query-routes&#34; (flat routes[] array filtered by row.Address == sourceAddr) and &#34;request bgp adj-rib-in query-status&#34;; helper filteredReceivedLive.rows was updated identically. Verified queryRoutes emits address, family, attr-hex, nlri-hex, filtered (rt.ImportFiltered), and filter-step (rt.FilterStep), and status emits total-routes and filtered-routes directly from r.ribIn. All positive assertions (exact row count 1, ipv4/unicast, pre-policy AttrHex and NLRIHex, Filtered==true, FilterStep, TotalRoutes==2, FilteredRoutes==1, requireWithheld) are preserved verbatim, TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn (negative polarity) is byte-identical, and ingress retention producers (enqueueFilteredIngress, retainDeniedIngress, handleReceivedStructured) are untouched. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L109" title="internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go" target="_blank" rel="noopener"><code>TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L137" title="internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go" target="_blank" rel="noopener"><code>TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -972,7 +983,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

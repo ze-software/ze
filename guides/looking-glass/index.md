@@ -38,7 +38,7 @@ environment {
 | `server <name> { tls }` | `true` | This endpoint serves HTTPS. Set `false` to serve plain HTTP where permitted (`open` mode, or loopback endpoints in `secret`/`user` mode). Non-loopback endpoints in `secret` or `user` mode require TLS. See [HTTP and HTTPS](#http-and-https). |
 | `certificate` | (empty) | Name of a `pki { certificate <name> }` entry to serve on every HTTPS endpoint. Empty selects a self-signed certificate in the live store. |
 | `secret` | (empty) | Shared secret checked on every `/api/`, `/lg/`, and `/.well-known/looking-glass/` route when `auth-mode` is `secret`. Must be non-empty in `secret` mode and unset in `open` or `user` mode. |
-| `next-hop-range <prefix> { name }` | (none) | A name for one range of next-hop addresses, shown beside a next hop inside it. See [Names for next hops and peers](#names-for-next-hops-and-peers). |
+| `next-hop-range <member> { name }` | (none) | A name for a canonical prefix, bare host (normalized to `/32` or `/128`), or `@<address-group>` of next-hop addresses, shown beside a next hop inside it. See [Names for next hops and peers](#names-for-next-hops-and-peers). |
 
 Environment variable overrides: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.auth-mode=open|secret|user`, `ze.looking-glass.secret=<secret>`, `ze.looking-glass.certificate=<name>`. No environment variable chooses HTTP or HTTPS: write `tls` in the `server` entry.
 
@@ -98,7 +98,7 @@ environment {
 | Rule | Detail |
 |------|--------|
 | Default | No `certificate` leaf means Ze generates and serves a self-signed certificate, which is the behavior of every release before this leaf existed. |
-| Fail closed | At start, Ze keeps running and never falls back to a self-signed certificate. When `environment looking-glass certificate` is not defined in `pki`, `ze start` drops the `looking-glass` block in memory without rewriting the stored file. The log and `ze doctor` report the problem and fix under `doctor-service-not-started`. When an entry has no `private { key }`, or `ze.looking-glass.certificate` does not resolve, endpoints that ask for TLS stay down while `tls false` endpoints serve. The log reports each down endpoint under `doctor-lg-tls-unservable`, and `ze doctor` reports the name under `doctor-tls-reference`. A reload that names an unusable certificate is still refused as a whole, and the running looking glass keeps its chain. |
+| Fail closed | At start, Ze keeps running and never falls back to a self-signed certificate. When `environment looking-glass certificate` is not defined in `pki`, `ze start` drops the `looking-glass` block in memory without rewriting the stored file. The log and `ze doctor` report the problem and fix under `doctor-service-not-started`. When an entry has no `private-key`, or `ze.looking-glass.certificate` does not resolve, endpoints that ask for TLS stay down while `tls false` endpoints serve. The log reports each down endpoint under `doctor-lg-tls-unservable`, and `ze doctor` reports the name under `doctor-tls-reference`. A reload that names an unusable certificate is still refused as a whole, and the running looking glass keeps its chain. |
 | Rotation | Load new material under the same name and reload: the listener serves the new chain from the next handshake, with no rebind, so a viewer's open connection survives. |
 | Removal | Delete the `certificate` leaf and reload: the listener serves its self-signed certificate from the next handshake, with no rebind, as a restart would. Without a `database/` store there is no self-signed certificate to return to. An entry that left `tls` unset then serves plain HTTP from its next connection, with a warning, and an entry that says `tls true` refuses the reload: run `ze init` and restart, or name a certificate. |
 | TLS off | When every entry says `tls false` no endpoint presents a certificate, so the leaf is inert. Neither the start nor a reload reads the name. One HTTPS entry is enough for the name to be read. |
@@ -196,6 +196,11 @@ exchange LAN or to a transit link. Name the ranges once in the config, and the
 looking glass shows the name beside each next hop inside them:
 
 ```
+policy {
+    address-group ix {
+        cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];
+    }
+}
 environment {
     looking-glass {
         enabled true
@@ -206,6 +211,9 @@ environment {
         next-hop-range 198.51.100.200/32 {
             name ams-ix-rs1
         }
+        next-hop-range @ix {
+            name IX
+        }
     }
 }
 ```
@@ -213,12 +221,14 @@ environment {
 | Rule | Behavior |
 |------|----------|
 | Where the name shows | Beside the next hop in the search results, in a peer's route table and in the route detail, and as the label of the node in the next-hop graph. The graph's text form (`format=text`) adds `name=<name>` to the node's line |
+| Address groups | A key can name `@<address-group>` from `policy address-group`. Every expanded member (including complemented prefixes from `invert yes`) carries that entry's `name`. A group holding `cidr [ none ]` or an empty complement adds no label. Literal `none` is refused as a key, and unknown, live-source, or all-empty-group lists are refused |
 | Several ranges hold the next hop | The longest prefix names it. In the example, `198.51.100.200` is `ams-ix-rs1` and `198.51.100.7` is `ams-ix-lan` |
 | No range holds the next hop | The page shows the address alone. Ze derives no name from DNS, from a peer or from the address: a router has a name only where you named its range |
-| One range, one name | Two entries for one range are refused at commit, and the refusal names both entries and ends with the line that removes the second. `198.51.100.1/24` beside `198.51.100.0/24` is such a pair, because both are the range `198.51.100.0/24`. Nested ranges are distinct and commit. One name may label several ranges, such as the IPv4 and IPv6 LANs of one exchange |
-| An IPv4 range is written as IPv4 | A range written as IPv4-mapped IPv6, such as `::ffff:198.51.100.0/120`, is refused at commit, and the refusal names the IPv4 range to write, `198.51.100.0/24`. The looking glass reads an IPv4-mapped next hop as its IPv4 address, so only the IPv4 range names it |
-| Limits | 256 entries at most. A name takes 1 to 64 characters from `A-Z a-z 0-9 . _ -` and starts with a letter or a digit |
-| Reload | A reload replaces the whole list on the running server. The listener keeps its socket, so an open connection reads the new names on its next request. A reload that fails after that step and is rolled back puts the previous list back |
+| Canonical prefixes and host bits | Bare host keys normalize to `/32` or `/128`. A prefix with host bits set (such as `198.51.100.1/24`) is refused at validation, commit, and reload with a `rename` repair command that keeps its `name` leaf |
+| One range, one name | Two distinct entries whose literal or expanded ranges share one canonical prefix (for example `@ix` containing `192.0.2.0/24` beside `192.0.2.0/24`) are refused at commit, naming both entries and ending with the line that removes the second. Nested ranges are distinct and commit. One name can label several ranges, such as the IPv4 and IPv6 LANs of one exchange |
+| An IPv4 range is written as IPv4 | A literal or expanded range written as IPv4-mapped IPv6, such as `::ffff:198.51.100.0/120`, is refused at commit, and the refusal names the IPv4 range to write, `198.51.100.0/24`. The looking glass reads an IPv4-mapped next hop as its IPv4 address, so only the IPv4 range names it |
+| Limits | At most 256 written entries and at most 256 expanded ranges, enforced independently. A name takes 1 to 64 characters from `A-Z a-z 0-9 . _ -` and starts with a letter or a digit |
+| Reload | A reload replaces the whole list on the running server, including on policy-only reloads that change a referenced `@<address-group>`. The listener keeps its socket, so an open connection reads the new names on its next request. A reload that fails after that step and is rolled back puts the previous list back |
 | `enabled` | The list is read whether or not the block says `enabled true`, so a looking glass started by `ze.looking-glass.enabled` or `ze.looking-glass.listen` shows the names too. The list has no environment variable |
 | Startup | When `next-hop-range` cannot be used as written, Ze starts and the looking glass serves without range names. The log and `ze doctor` report the problem and fix under `doctor-service-not-started`, while `ze config validate`, commit, and reload still refuse the list |
 
@@ -233,7 +243,7 @@ A peer's description and the names of your next-hop ranges are public where
 the looking glass runs in `auth-mode open`. Write nothing in them that a
 visitor must not read, or select `auth-mode user` or `auth-mode secret`.
 
-<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges: the reader, the one-range-one-name refusal, the 256 bound -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges, LGNextHopRangesMax -->
 <!-- source: internal/component/lg/nexthop_ranges.go -- nextHopRanges.nameOf (longest prefix), UpdateNextHopRanges, validateNextHopRanges -->
 <!-- source: internal/component/lg/register.go -- RegisterServiceBlock, RegisterScopedTreeValidator -->
 <!-- source: cmd/ze/hub/service_not_started.go -- lgRangesUnused -->
@@ -271,7 +281,7 @@ differently, so a reader tells them apart at a glance:
 
 | What the address is | How the graphs draw it | Why |
 |---------------------|------------------------|-----|
-| A router of your AS: a peer whose session with Ze is internal (`peer-type` `internal` in `show bgp`) | By its address, with the name of its `next-hop-range` when it is in one. Green when it is an egress | Inside your AS the address is what tells one router from another |
+| A router of your AS: a peer whose session with Ze is internal (`peer-type` `internal` in `show bgp peer`) | By its address, with the name of its `next-hop-range` when it is in one. Green when it is an egress | Inside your AS the address is what tells one router from another |
 | A neighbour outside your AS: a peer whose session with Ze is external (`peer-type` `external`) | By its AS number only, `AS<n>`, in a dashed box, with the AS name on mouse-over as the AS path graph shows it. Its address is nowhere in the graph. Two neighbours of one AS are one node, and the edges to either meet on it | Outside your AS the looking glass states who the traffic is handed to, never which address of theirs |
 | An address that is no peer of Ze: a next hop with no session, or a route held for a peer with no session | By its address, as a route wrote it | Ze knows no AS for it, and nothing is derived |
 
@@ -302,7 +312,7 @@ The same graph is at `/lg/graph?prefix=<prefix>&mode=trace`, and
 `&format=text` answers it as text.
 
 A walk starts at each router of the AS that sent a route for the prefix. A
-router of the AS is a peer whose session with Ze is internal (iBGP): `show bgp`
+router of the AS is a peer whose session with Ze is internal (iBGP): `show bgp peer`
 lists it with `peer-type` `internal`. The walk reads the router's
 next hop, moves to the router whose session address that is, and repeats.
 Routers are drawn left to right in the order a walk crosses them, the exit
@@ -328,7 +338,7 @@ counts: the peers of the looking glass, the routers of the AS among them, and
 the routes the query answered. Zero routers means no peer has an internal
 session. Zero routes means Ze holds no received route for the prefix. The line
 names no command, because a visitor of a public looking glass cannot run one:
-as the operator, read the peers and their `peer-type` with `ze show bgp`.
+as the operator, read the peers and their `peer-type` with `ze show bgp peer`.
 
 **A router is matched by its session address.** The trace finds the next
 router by comparing a next hop with the address each router's session with Ze
@@ -390,8 +400,8 @@ read the value the same way:
 
 | You type | The looking glass lists | Sent to `bgp-rib` |
 |----------|------------------------|-------------------|
-| A prefix with its length, such as `10.0.0.0/8` | The routes of exactly that prefix, never a longer prefix inside it. Host bits are cleared first, so `10.0.0.1/8` asks for `10.0.0.0/8` | `show bgp rib \| received \| exact 10.0.0.0/8` |
-| A bare address, such as `10.1.2.3` or `2001:db8::1` | Every route whose prefix contains the address, the most specific prefix first for each peer, so a default route comes last | `show bgp rib \| received \| covering 10.1.2.3` |
+| A prefix with its length, such as `10.0.0.0/8` | The routes of exactly that prefix, never a longer prefix inside it. Host bits are cleared first, so `10.0.0.1/8` asks for `10.0.0.0/8` | `show rib \| limit protocol bgp \| limit exact 10.0.0.0/8 \| received` |
+| A bare address, such as `10.1.2.3` or `2001:db8::1` | Every route whose prefix contains the address, the most specific prefix first for each peer, so a default route comes last | `show rib \| limit protocol bgp \| limit covering 10.1.2.3 \| received` |
 | Anything else, or a length past 32 (IPv4) or 128 (IPv6) | Nothing: the page shows the value, why it is refused, and a valid form | Nothing |
 
 An address finds IPv4 and IPv6 routes only. Routes keyed by a route
@@ -431,7 +441,7 @@ log:
 ```
 show bgp: engine error
 the engine failed or refused this command, so there is no answer to show
-fix: ze show log recent level warn component lg.server
+fix: ze show log recent | limit level warn | limit component lg.server
 ```
 
 <!-- source: internal/component/lg/handler_ui.go -- UI handlers -->
@@ -455,22 +465,24 @@ All API responses use `Content-Type: application/json` with birdwatcher-conventi
 
 An endpoint whose command fails answers 502, or 503 when the engine answered
 nothing usable, with a JSON `error` that carries the same three lines as the
-pages, for example `show bmp peers: engine error` on the first line from
+pages, for example `show bmp | peers: engine error` on the first line from
 `/protocols/bmp` on a daemon that runs no BMP. It never answers 200 with an
 empty result. The last line names the command that shows the full reason.
 <!-- source: internal/component/lg/handler_api.go -- engineAnswer, writeEngineFailure -->
 
-The per-peer route counts on `/protocols/bgp` come from the `bgp-rib` plugin's
-Adj-RIB-In and Adj-RIB-Out sizes, merged into `show bgp`:
-`routes_received` and `routes_imported` are both the Adj-RIB-In size (Ze retains
-only accepted routes, so there is no distinct pre-policy received count here),
-and `routes_exported` is the Adj-RIB-Out size. `routes_filtered` is always `0`:
+The per-peer route counts on `/protocols/bgp` come from the `show bgp peer`
+row. `routes_received` is the row's `routes-received`: the routes the peer holds
+at Ze before import policy, counted by the BGP session itself. `routes_imported`
+is the row's `routes-accepted`, the `bgp-rib` plugin's Adj-RIB-In size after
+import policy, so it can be lower than `routes_received` when policy rejects
+routes. `routes_exported` is the Adj-RIB-Out size. `routes_filtered` is always `0`:
 Ze does not retain import-filtered routes (unlike BIRD's "import keep filtered"),
 so the `/routes/filtered/{name}` endpoint also returns an empty list.
 
 Ze emits the four counts on every peer, whatever it knows. When it has no
 source, each count is `0` and `routes_counts_available` is `false`. That happens
-when the `bgp-rib` plugin is not loaded, and on every BMP-monitored peer. A
+when the `bgp-rib` plugin is not loaded, when the peer has no session (so no
+received count exists), and on every BMP-monitored peer. A
 client that must tell "no routes" from "unknown" reads
 `routes_counts_available`, never a count of `0` on its own. The normative
 statement is [Birdwatcher compatibility](https://github.com/ze-software/ze/blob/main/docs/architecture/api/birdwatcher-compat.md),
@@ -502,10 +514,10 @@ The looking glass also implements the [RFC 8522](https://www.rfc-editor.org/info
 |----------|-------------|-------------|
 | `GET /.well-known/looking-glass/v1/ping/{host}` | Mandatory | Runs `show ping` from the router and returns RTT statistics and output. |
 | `GET /.well-known/looking-glass/v1/traceroute/{host}` | Optional | Runs `show traceroute` from the router. |
-| `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route <cidr>` or `show route lookup <ip>`. |
+| `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route \| limit prefix <cidr>` or `show route lookup <ip>`. |
 | `GET /.well-known/looking-glass/v1/show/bgp/{addr}` | Optional | Queries received BGP routes for a prefix or covering address. |
 | `GET /.well-known/looking-glass/v1/show/bgp/summary` | Optional | Returns BGP peer summary (`show bgp`). |
-| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit peer <addr> \| extensive`). |
+| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit peer <addr>`). |
 | `GET /.well-known/looking-glass/v1/routers` | Mandatory | Lists the router available on this looking glass. |
 | `GET /.well-known/looking-glass/v1/routers/{number}` | Mandatory | Returns router details (`id`, `name`, supported `format`, `vendor`, `autonomous_system`). |
 | `GET /.well-known/looking-glass/v1/cmd` | Mandatory | Lists all supported commands and their URI templates. |
@@ -552,3 +564,10 @@ The looking glass is always read-only and requires an explicit `auth-mode` (`ope
 An HTTPS endpoint uses TLS 1.2 minimum. The looking glass reads its own
 `certificate` leaf, resolved against the same PKI store the web UI reads, and
 serves a self-signed certificate when that leaf is unset.
+
+Add `allow-from` and `deny-from` under `environment looking-glass` to restrict
+which client addresses may connect; refused clients are closed at `Accept`
+before TLS and counted in `ze_lg_source_refused_total`. Policy edits swap live
+without rebinding. See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/lg/yang/ze-lg-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/lg/metrics.go -- countLGSourceRefusal -->

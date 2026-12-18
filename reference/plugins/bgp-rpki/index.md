@@ -9,7 +9,7 @@ RPKI origin validation via RTR protocol
 | Registry area | BGP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/bgp/plugins/rpki` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -36,5 +36,5 @@ Order only when both plugins are selected; never auto-loads a plugin.
 
 Package: `internal/component/bgp/plugins/rpki`
 
-YANG files: `internal/component/bgp/plugins/rpki/yang/ze-rpki.yang`
+YANG files: `internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang`, `internal/component/bgp/plugins/rpki/yang/ze-rpki.yang`
 Metadata source: `Registration`

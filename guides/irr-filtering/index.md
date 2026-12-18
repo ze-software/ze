@@ -80,7 +80,7 @@ bgp {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
-The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides `show bgp adj-rib-in` so you can verify which routes passed; it receives `bgp:update-received` and `bgp:state` by default with no per-peer wiring needed.
+The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides `show rib bgp | adj-rib-in` so you can verify which routes passed. It receives `bgp:update-received` and `bgp:state` by default with no per-peer wiring needed.
 
 The suffix in `bgp-filter-irr:65001` is the peer's remote ASN. It selects the dynamic list associated with AS 65001. Use the corresponding ASN in each peer's filter reference. Prefixes that do not match that list are rejected by the implicit deny.
 
@@ -91,7 +91,7 @@ No per-peer `bus` block is needed for `bgp-filter-irr`. A filter reference invok
 
 ## Add it to an existing stored configuration
 
-If the stored `ze.conf` already contains the BGP peer but no IRR filter, stop Ze and add these settings to the stored configuration. An offline `ze config set` writes the file path it is given and never resolves a stored name, so the stored configuration travels through stdin: `ze config cat` reads it, one `ze config set -` stage applies each setting, and `ze config import` stores the result as a new version.
+If the stored `ze.conf` already contains the BGP peer but no IRR filter, stop Ze and add these settings to the stored configuration. Run in the store's folder, an offline `ze config set ze.conf ...` edits the stored configuration directly, but each command records its own version. So the stored configuration travels through stdin instead: `ze config cat` reads it, one `ze config set -` stage applies each setting, and `ze config import` stores the result as one new version.
 
 ```console
 $ sudo systemctl stop ze.service
@@ -107,7 +107,7 @@ $ sudo systemctl start ze.service
 ```
 
 The import replaces the stored `ze.conf` only because `--yes` confirms it; the previous version stays available to `ze config rollback`. Nothing here contacts the daemon, which is stopped anyway. Starting Ze loads the plugin; the `irr` plugin fetches the AS-SET in the background the first time and stores it. An UPDATE that arrives before the list is rejected at once and kept for another evaluation, as [After a restart](#after-a-restart) describes. Replace `ze.conf`, `customer-a`, `AS-CUSTOMER`, and `65001` with the stored configuration key, peer name, AS-SET, and remote ASN for your deployment.
-<!-- source: internal/component/config/cli/editor_stdin.go -- openEditableConfig -->
+<!-- source: internal/component/config/cli/editor_stdin.go -- openOfflineConfig, openStdinConfig -->
 <!-- source: internal/component/config/cli/cmd_import.go -- cmdImportWithStorage -->
 
 Run `ze config cat ze.conf` before and after these commands to review the stored changes. This offline workflow is separate from the live SSH workflow in the demonstration below.
@@ -161,12 +161,16 @@ After committing the configuration and establishing the BGP session, check the g
 
 ```console
 $ ze cli -c 'show bgp irr | no-more'
-$ ze cli -c 'show bgp irr prefix customer-a | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer-a | no-more'
 ```
 
 These commands use the CLI's default `text` format. Its indented key/value layout can resemble YAML, but it is not YAML. `text` is the default unless `environment { cli { format { default ... } } }` changes it. Select another format explicitly with `| yaml`, `| json`, or `| table`.
 
 The `prefix` command takes the configured peer name. Confirm that the status is `ok`, the resolved AS-SET is correct, and the prefix counts are plausible.
+
+`show bgp irr | status` and `| summary` count the enrolled ASNs the `| limit` selects: how many are `ok`, `pending` and in `error`, and their prefix totals. The operations apply in the order you type them. A `| get` typed before the view selects what it describes, so `show bgp irr | get prefixes | status` answers the status of the prefix rows (their `count`), not of every ASN. The view replaces the command's answer, so what follows it works on that answer: a `| get` typed after the view reads it, so `show bgp irr | status | get ok` answers the number of ASNs whose list is `ok`, and a `| limit` typed after the view is refused with the line that types it first (`show bgp irr | limit peer <peer> | status`).
+<!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRWithPipes, renderIRRView, genericIRRView -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChainWith, lateOperationRefusal -->
 
 Test both a registered and an unregistered route without changing policy:
 
@@ -175,7 +179,7 @@ $ ze cli -c 'show bgp irr check customer-a 203.0.113.0/24 | no-more'
 $ ze cli -c 'show bgp irr check customer-a 192.0.2.0/24 | no-more'
 ```
 
-Each result reports `accepted: true` or `accepted: false`. Use `show bgp adj-rib-in` to confirm that only accepted routes entered the inbound RIB.
+Each result reports `accepted: true` or `accepted: false`. Use `show rib bgp | adj-rib-in` to confirm that only accepted routes entered the inbound RIB.
 
 ## Refresh and failure behavior
 
@@ -260,9 +264,9 @@ The failure changes the peer to `AS-V4ONLY`, which lacks the customer prefix. Af
 
 Load the local test IRR server, AS-SET and import policy over SSH, prove route acceptance and refusal, then diagnose and repair a wrong AS-SET without restarting Ze.
 
-[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=20eb104aee) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=cc64033bb9)
+[Download the asciicast recording](../../assets/demos/irr-filter.cast?v=0531d39ffe) · [Plain-text transcript](../../assets/demos/irr-filter.txt?v=70bec97915)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 36 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 28 seconds.
 
 ```console
 IRR: live import filtering and repair
@@ -277,6 +281,7 @@ $ ze cli -c 'show bgp irr | yaml | no-more'
 Load three sections in one SSH candidate:
 $ ze-demo card topic-irr overview
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/irr/1-server.conf
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# load file absolute merge topics/irr/3-import.conf
@@ -286,16 +291,16 @@ ze# exit
 ze> exit
 
 The customer announces both disputed routes and two controls. Inspect show bgp
-irr, show bgp irr prefix customer and show bgp irr check customer for each prefix.
+irr, show bgp irr | prefixes | limit peer customer and show bgp irr check customer for each prefix.
 Adj-RIB-In must contain 10.0.0.0/24 and the final accepted 10.0.1.0/24 control,
 but omit both 192.168.0.0/24 and the wrong-set 192.0.2.0/24 control.
 
 $ ze-demo card topic-irr proof
 $ ze cli -c 'show bgp irr | yaml | no-more'
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 Load 4-wrong-as-set.conf in the SSH editor and commit. The local AS-V4ONLY
 object is valid, but its 192.0.2.0/24 prefix does not authorize this customer.
@@ -305,14 +310,15 @@ control arrives can the absence of both 10.0 routes prove refusal, not delay.
 
 $ ze-demo card topic-irr failure
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/irr/4-wrong-as-set.conf
 ze# show | compare
 ze# commit now
 ze# exit
 ze> exit
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 Load 2-as-set.conf again and commit the repair. Run update irr as-set
 AS-TEST, then ze-demo run showcase-lab control customer reannounce. Inspect
@@ -321,6 +327,7 @@ The wrong-set control and outside route must be absent. Ze stays running.
 
 $ ze-demo card topic-irr recovery
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/irr/2-as-set.conf
 ze# show | compare
 ze# commit now
@@ -329,7 +336,7 @@ ze> exit
 $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show rib bgp | adj-rib-in | limit peer customer | no-more'
 
 These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.

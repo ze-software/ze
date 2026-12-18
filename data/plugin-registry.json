@@ -1,5 +1,20 @@
 [
   {
+    "name": "address-group",
+    "description": "Sourced policy address-group owner: fetches URL lists, resolves DNS names, imports RIR country tables, and persists datasets for consumers",
+    "config_roots": [
+      "system/address-group"
+    ],
+    "dependencies": [],
+    "optional_dependencies": [],
+    "start_after": [],
+    "source_dir": "internal/plugins/addressgroup",
+    "yang_files": [
+      "internal/plugins/addressgroup/yang/ze-address-group-cmd.yang",
+      "internal/plugins/addressgroup/yang/ze-address-group-conf.yang"
+    ]
+  },
+  {
     "name": "anomaly-detect",
     "description": "Behavioral anomaly detector (report-only): per-entity pattern-of-life over trafficfeature",
     "config_roots": [
@@ -355,6 +370,7 @@
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/healthcheck",
     "yang_files": [
+      "internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-cmd.yang",
       "internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-conf.yang"
     ]
   },
@@ -577,6 +593,7 @@
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/rpki",
     "yang_files": [
+      "internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang",
       "internal/component/bgp/plugins/rpki/yang/ze-rpki.yang"
     ]
   },
@@ -623,6 +640,7 @@
     "start_after": [],
     "source_dir": "internal/component/bgp/plugins/rs",
     "yang_files": [
+      "internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang",
       "internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang"
     ]
   },
@@ -675,6 +693,7 @@
     ],
     "source_dir": "internal/plugins/connected",
     "yang_files": [
+      "internal/plugins/connected/yang/ze-connected-cmd.yang",
       "internal/plugins/connected/yang/ze-connected-conf.yang"
     ]
   },
@@ -810,7 +829,7 @@
   },
   {
     "name": "ddos-observe",
-    "description": "DDoS observability: incident store and show ddos status/incidents CLI",
+    "description": "DDoS observability: incident store and show ddos CLI",
     "config_roots": [
       "ddos/observe"
     ],
@@ -866,6 +885,7 @@
     "start_after": [],
     "source_dir": "internal/plugins/fib/dummy",
     "yang_files": [
+      "internal/plugins/fib/dummy/yang/ze-fib-dummy-cmd.yang",
       "internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang"
     ]
   },
@@ -883,7 +903,8 @@
     "start_after": [],
     "source_dir": "internal/plugins/fib/kernel",
     "yang_files": [
-      "internal/plugins/fib/kernel/yang/ze-fib-conf.yang"
+      "internal/plugins/fib/kernel/yang/ze-fib-conf.yang",
+      "internal/plugins/fib/kernel/yang/ze-fib-kernel-cmd.yang"
     ]
   },
   {
@@ -899,6 +920,7 @@
     "start_after": [],
     "source_dir": "internal/plugins/fib/p4",
     "yang_files": [
+      "internal/plugins/fib/p4/yang/ze-fib-p4-cmd.yang",
       "internal/plugins/fib/p4/yang/ze-fib-p4-conf.yang"
     ]
   },
@@ -916,6 +938,7 @@
     "start_after": [],
     "source_dir": "internal/plugins/fib/vpp",
     "yang_files": [
+      "internal/plugins/fib/vpp/yang/ze-fib-vpp-cmd.yang",
       "internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang"
     ]
   },
@@ -939,23 +962,6 @@
     ]
   },
   {
-    "name": "firewall-domain",
-    "description": "DNS-sourced address groups for firewall rules",
-    "config_roots": [
-      "firewall"
-    ],
-    "dependencies": [
-      "firewall"
-    ],
-    "optional_dependencies": [],
-    "start_after": [],
-    "source_dir": "internal/component/firewall/plugins/domain",
-    "yang_files": [
-      "internal/component/firewall/plugins/domain/yang/ze-firewall-domain-group-cmd.yang",
-      "internal/component/firewall/plugins/domain/yang/ze-firewall-domain-group.yang"
-    ]
-  },
-  {
     "name": "firewall-irr",
     "description": "IRR-based prefix-list filtering for firewall rules",
     "config_roots": [
@@ -971,6 +977,22 @@
     "yang_files": [
       "internal/component/firewall/plugins/irr/yang/ze-firewall-irr-cmd.yang",
       "internal/component/firewall/plugins/irr/yang/ze-firewall-irr.yang"
+    ]
+  },
+  {
+    "name": "firewall-wireguard",
+    "description": "Firewall-enforced source access lists for WireGuard interfaces",
+    "config_roots": [
+      "interface/wireguard"
+    ],
+    "dependencies": [
+      "firewall"
+    ],
+    "optional_dependencies": [],
+    "start_after": [],
+    "source_dir": "internal/component/firewall/plugins/wireguard",
+    "yang_files": [
+      "internal/component/firewall/plugins/wireguard/yang/ze-firewall-wireguard-conf.yang"
     ]
   },
   {
@@ -1123,7 +1145,9 @@
       "policy"
     ],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "interface"
+    ],
     "source_dir": "internal/plugins/isis",
     "yang_files": [
       "internal/plugins/isis/yang/ze-isis-cmd.yang",
@@ -1183,6 +1207,7 @@
     "start_after": [],
     "source_dir": "internal/component/l2tp/plugins/pool",
     "yang_files": [
+      "internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-cmd.yang",
       "internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang"
     ]
   },
@@ -1199,6 +1224,7 @@
     ],
     "source_dir": "internal/component/l2tp/plugins/shaper",
     "yang_files": [
+      "internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-cmd.yang",
       "internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang"
     ]
   },
@@ -1254,6 +1280,7 @@
     "start_after": [],
     "source_dir": "internal/plugins/mrt",
     "yang_files": [
+      "internal/plugins/mrt/yang/ze-mrt-cmd.yang",
       "internal/plugins/mrt/yang/ze-mrt-conf.yang"
     ]
   },
@@ -1354,7 +1381,8 @@
     "source_dir": "internal/component/sysrib",
     "yang_files": [
       "internal/component/sysrib/yang/ze-rib-conf.yang",
-      "internal/component/sysrib/yang/ze-sysrib-api.yang"
+      "internal/component/sysrib/yang/ze-sysrib-api.yang",
+      "internal/component/sysrib/yang/ze-sysrib-cmd.yang"
     ]
   },
   {
@@ -1424,6 +1452,7 @@
     "start_after": [],
     "source_dir": "internal/component/sysctl",
     "yang_files": [
+      "internal/component/sysctl/yang/ze-sysctl-cmd.yang",
       "internal/component/sysctl/yang/ze-sysctl-conf.yang"
     ]
   },

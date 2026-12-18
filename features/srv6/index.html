@@ -220,8 +220,8 @@ replace those owned entries.</p>
 every received path carrying a valid SRv6 Service SID must resolve its
 reconstructed 128-bit Service SID in the Loc-RIB before competing in BGP
 best-path selection. Unresolvable paths stay retained in Adj-RIB-In, appear in
-<code>show bgp rib | match srv6-sid-unresolvable</code> with <code>"srv6-sid-resolvable": false</code>
-and <code>"ineligible-reason": "srv6-sid-unresolvable"</code>, raise the
+<code>show rib bgp | hidden</code> (or <code>show rib bgp | match srv6-sid-unresolvable</code>) with <code>"hidden": true</code>
+and <code>"hidden-reason": "srv6-sid-unresolvable"</code>, raise the
 <code>doctor-bgp-srv6-sid-unresolvable</code> warning in <code>show doctor</code>, and automatically
 re-enter selection when a covering IPv6 locator route appears.</p>
 <p>Per the RFC 9252 Section 5 local-policy clause, operators can bypass BGP
@@ -332,7 +332,7 @@ EBGP filter: discards attr 40 unless accept-srv6-prefix-sid is set
 RIB pre-selection admission:
   |  isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family (RFC 9252 S7)
   |  candidateSRv6SIDResolved checks merged Service SID reachability in Loc-RIB / route-metrics (RFC 9252 S5/S6)
-  |    unresolvable paths stay in Adj-RIB-In (show bgp rib, show doctor) and re-elect on Loc-RIB / config changes
+  |    unresolvable paths stay in Adj-RIB-In (show rib bgp, show doctor) and re-elect on Loc-RIB / config changes
   |    srv6-sid-resolvability { ignore true; } may bypass reachability per peer or per family
   |
   v
@@ -431,10 +431,10 @@ valid SRv6 Service SID selects IPv6 encapsulation even when the NLRI carries
 labels. Those fields can contain transposed SID bits and are not MPLS forwarding
 labels.</p>
 <p>The kernel needs <code>CONFIG_IPV6_SEG6_LWTUNNEL</code>. Ze's runtime kernel builds it in
-and carries <code>gokrazy/kernel/patches/0014-seg6-forward-ttl.patch</code>
+and carries <code>deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch</code>
 (<code>CONFIG_IPV6_SEG6_FORWARD_TTL=y</code>) and
-<code>gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch</code>
-(<code>CONFIG_IPV6_SEG6_FORWARD_FRAG=y</code>), and <code>gokrazy/kernel/runtime.require</code> pins
+<code>deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch</code>
+(<code>CONFIG_IPV6_SEG6_FORWARD_FRAG=y</code>), and <code>deploy/kernel/runtime/runtime.require</code> pins
 all three. On Ze's kernel, forwarded packets traverse <code>ip_forward</code> or
 <code>ip6_forward</code> before encapsulation: the inner IPv4 TTL or IPv6 Hop Limit
 decrements once (RFC 8986 Section 5.1 H.Encaps S05), expiry at 1 returns ICMP
@@ -584,7 +584,7 @@ the VPP dispatch logic.</p>
 <tr>
 <td>SID resolvability before best-path selection</td>
 <td>5, 6</td>
-<td>Implemented: <code>candidateSRv6SIDResolved</code> verifies merged Service SID reachability via <code>nextHopResolved</code> (<code>igpcost</code> / forked <code>route-metrics</code>) before Phase 2 ranking across unicast, VPN, and EVPN, with optional <code>srv6-sid-resolvability</code> local-policy bypass, <code>show bgp rib</code> (<code>srv6-sid-unresolvable</code>), <code>show doctor</code> (<code>doctor-bgp-srv6-sid-unresolvable</code>), and <code>sysrib</code> defense-in-depth</td>
+<td>Implemented: <code>candidateSRv6SIDResolved</code> verifies merged Service SID reachability via <code>nextHopResolved</code> (<code>igpcost</code> / forked <code>route-metrics</code>) before Phase 2 ranking across unicast, VPN, and EVPN, with optional <code>srv6-sid-resolvability</code> local-policy bypass, <code>show rib bgp</code> (<code>srv6-sid-unresolvable</code>), <code>show doctor</code> (<code>doctor-bgp-srv6-sid-unresolvable</code>), and <code>sysrib</code> defense-in-depth</td>
 </tr>
 </tbody>
 </table>
@@ -651,7 +651,7 @@ propagates without negotiation. Ze does not signal SRv6 support via capabilities
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

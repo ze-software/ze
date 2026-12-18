@@ -60,14 +60,14 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>device &lt;value&gt;</code>: Select one managed device by exact registry name<br><code>figure &lt;value&gt;</code>: Select one registered sample figure<br><code>label &lt;value&gt;</code>: Select managed devices with this key=value label<br><code>rank &lt;value&gt;</code>: Sort measured devices descending by one figure<br><code>reduce</code>: Fold selected observations across matching devices</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit &lt;device|figure|label|rank&gt; &lt;value&gt;</code>: Narrow or rank latest observations by device, figure, label, or rank<br><code>reduce</code>: Fold selected observations across matching devices</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>device, status, connected, declared, has-report, received-at, age-seconds, device-time, labels, figures, unsupported; figure, unit, aggregation, value, ratio, contributors, missing</dd></div>
 </dl>
-<h3>Description</h3><p>Show the latest metric observations reported by authorized managed devices, with hub receipt time, age, availability status, and registered figures. Narrow, rank, or fold observations with command-specific pipe filters such as device, label, figure, reduce, and rank.</p>
+<h3>Description</h3><p>Show the latest metric observations reported by authorized managed devices, with hub receipt time, age, availability status, and registered figures. Narrow, rank, or fold observations with | limit device/label/figure/rank and | reduce.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 13:40 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

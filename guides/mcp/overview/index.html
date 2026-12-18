@@ -109,6 +109,11 @@ export ze_mcp_enabled=true  # defaults to 127.0.0.1:8080
 <p>The MCP server defaults to loopback. <code>bind-remote true</code> enables a configured
 non-loopback address, with authentication required. See
 <a href="../remote-access/">remote-access.md</a> for native TLS and tunnel deployments.</p>
+<p><code>environment mcp</code> also accepts <code>allow-from</code> and <code>deny-from</code> from
+<code>policy:source-access</code> to filter client connections at <code>Accept</code> before HTTP
+(<code>ze_mcp_source_refused_total</code>), including when started via environment
+variables. Source access lists never relax authentication or TLS rules. See
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h2 id="authentication">Authentication</h2>
 <p>MCP supports four authentication modes selected by <code>environment.mcp.auth-mode</code>:</p>
 <table>
@@ -579,9 +584,9 @@ declares: the property's <code>title</code> is the leaf's <code>ze:help</code> s
 declare writes no key, and neither is derived from the other.</p>
 <p>Every generated tool also takes an optional <code>pipe</code> argument: an ordered list
 of pipe operations applied to the answer, each <code>{"name": ..., "args": [...]}</code>.
-<code>{"action": "rib", "pipe": [{"name": "received"}, {"name": "count"}]}</code> on
-<code>ze_show_bgp</code> answers what <code>ze_execute</code> answers for
-<code>show bgp rib | received | count</code>. A name that is not one of the command's
+<code>{"pipe": [{"name": "limit", "args": ["protocol", "bgp"]}, {"name": "received"}, {"name": "count"}]}</code> on
+<code>ze_show_rib</code> answers what <code>ze_execute</code> answers for
+<code>show rib bgp | received | count</code>. A name that is not one of the command's
 pipe operations is refused with the valid list.</p>
 <p>Ze cannot advertise a single answer here, because the two clients get different
 behaviour. A schema-validating host would otherwise refuse to make the very call
@@ -607,14 +612,22 @@ naming the missing argument. See <a href="../elicitation/">MCP Elicitation</a>.<
 <h3 id="ze-reference">ze_reference</h3>
 <p>No parameters. Returns the full machine-readable reference for this daemon
 (CLI commands, daemon API endpoints with dispatch keys, plugins, address
-families, config services) as JSON. This is the same data as <code>ze help ai --json</code>,
-assembled from <code>internal/component/aihelp</code> so the CLI and MCP never diverge.
+families, config services) as JSON. It is the reference <code>ze help ai</code> answers
+(<code>ze help ai '|' json</code> prints it under the <code>command-reference</code> key), assembled
+by one function in <code>internal/component/aihelp</code> so the CLI and MCP never diverge.
+Every top-level key is present on every binary: a list the binary has nothing
+for, such as <code>families</code> on a build whose plugins handle no address family, is
+<code>[]</code>, never a missing key.
 An MCP client sees this tool in <code>tools/list</code> on connect, so it can discover the <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 instance's capabilities without out-of-band documentation.</p>
 <h2 id="ai-help-reference">AI Help Reference</h2>
-<p><code>ze help ai</code> generates a machine-readable reference from the running binary.
-All data comes from the plugin registry, YANG schemas, and RPC registrations,
-so it is never out of date.</p>
+<p><code>ze help ai</code> answers a machine-readable reference built from the running
+binary. All data comes from the plugin registry, YANG schemas, and RPC
+registrations, so it is never out of date. The answer is data: <code>| json</code>
+prints it, and the Markdown page the plain command prints is its text
+drawing, drawn from the answer alone, so the daemon form
+(<code>show command reference</code>) prints the same page. A section word narrows the
+reference to the fields its part of the page draws.</p>
 <table>
 <thead>
 <tr>
@@ -628,8 +641,8 @@ so it is never out of date.</p>
 <td>Summary with counts and quick start</td>
 </tr>
 <tr>
-<td><code>ze help ai --json</code></td>
-<td>Machine-readable JSON with commands, RPCs, notifications, plugins, families, services. An RPC carries its one-line summary under <code>short-help</code> and its long explanation under <code>description</code>, and omits <code>description</code> when the module declares no <code>description</code>. Its <code>input</code> and <code>output</code> leaves, and a notification's <code>leaves</code>, carry the same two keys from the leaf's own <code>ze:help</code> and <code>description</code></td>
+<td><code>ze help ai '|' json</code></td>
+<td>The whole reference as JSON, under <code>command-reference</code>: commands, RPCs, notifications, dispatch keys, plugins, families, builtin families, services. An RPC carries its one-line summary under <code>short-help</code> and its long explanation under <code>description</code>, and omits <code>description</code> when the module declares no <code>description</code>. Its <code>input</code> and <code>output</code> leaves, and a notification's <code>leaves</code>, carry the same two keys from the leaf's own <code>ze:help</code> and <code>description</code>. <code>modeled</code>, <code>builtin</code> and <code>read-only</code> mark an RPC a YANG module declares, one a builtin handler serves, and one whose dispatch key a read-only operator runs. A plugin carries its <code>rfcs</code>, and a service its leaves with type, default and summary, and its <code>env-vars</code></td>
 </tr>
 <tr>
 <td><code>ze help ai cli</code></td>
@@ -653,7 +666,8 @@ so it is never out of date.</p>
 </tr>
 </tbody>
 </table>
-<p>The legacy flag form (<code>ze help --ai --api</code>) is still accepted as a hidden alias.</p>
+<p>A section's <code>| json</code> carries its section names under <code>sections</code> and only the
+keys of the fields that section draws; the whole reference carries every key. A flag is refused by name, with the command's help as the fix.</p>
 <h2 id="agent-tooling">Agent Tooling</h2>
 <p>Offline commands for agent-driven config validation and repair:</p>
 <table>
@@ -669,7 +683,7 @@ so it is never out of date.</p>
 <td>Structured diagnostics with stable codes</td>
 </tr>
 <tr>
-<td><code>ze show diagnostic [--json] &lt;code&gt;</code></td>
+<td><code>ze show diagnostic &lt;code&gt; [| json]</code></td>
 <td>Explain a diagnostic code</td>
 </tr>
 <tr>
@@ -677,7 +691,7 @@ so it is never out of date.</p>
 <td>Plan-only repair candidates</td>
 </tr>
 <tr>
-<td><code>ze show skills [--json]</code></td>
+<td><code>ze show skills</code>, <code>ze cli -c "show skills | json"</code></td>
 <td>List bundled agent skills</td>
 </tr>
 <tr>
@@ -911,7 +925,7 @@ keeps naming the taskId that <code>task-call</code> produced.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

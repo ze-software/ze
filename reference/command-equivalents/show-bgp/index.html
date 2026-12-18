@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show bgp - Command Equivalents - Ze</title>
-        <meta name="description" content="BGP peers, sessions, RIB, and protocol tools." />
+        <meta name="description" content="BGP data, peers, sessions, RIB, and protocol tools." />
         <meta property="og:title" content="show bgp - Command Equivalents - Ze" />
-        <meta property="og:description" content="BGP peers, sessions, RIB, and protocol tools." />
+        <meta property="og:description" content="BGP data, peers, sessions, RIB, and protocol tools." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show bgp - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="BGP peers, sessions, RIB, and protocol tools." />
+        <meta name="twitter:description" content="BGP data, peers, sessions, RIB, and protocol tools." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show bgp</h1>
-    <p>BGP peers, sessions, RIB, and protocol tools.</p>
+    <p>BGP data, peers, sessions, RIB, and protocol tools.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -59,46 +59,31 @@
 <div><dt>Wire method</dt><dd><code>ze-bgp:overview</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>decode</code> <code>encode</code> <code>family</code> <code>health</code> <code>irr</code> <code>peer</code> <code>reject-asn</code> <code>rib</code> <code>update-delay</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save, match, count, first, last, display, fill, resolve, origin</dd></div>
+<div><dt>Subcommands</dt><dd><code>decode</code> <code>encode</code> <code>healthcheck</code> <code>irr</code> <code>peer</code> <code>reject-asn</code> <code>rpki</code> <code>rs</code> <code>update-delay</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>capabilities</code>: Show negotiated capabilities per peer<br><code>statistics</code>: Show per-peer update statistics with rates</dd></div>
-<div><dt>Pipe aliases</dt><dd><code>peers</code>: The peer rows, without the aggregate fields (<code>display peers</code>)<br><code>summary</code>: Router statistics and a compact per-peer session table (<code>display address name remote-as bgp-version state peer-state state-reason up-down established-at messages-received messages-sent incoming-queue-updates outgoing-queue-work-items outgoing-buffer-bytes accepted-prefixes sent-prefixes administrative-down family-negotiated description router-id local-as uptime family peers-configured peers-established peers-in-family table-version rib-entries rib-record-bytes peer-record-bytes peer-outgoing-buffer-bytes peers</code>)</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand nested structures and lazy peer branches up to depth N<br><code>get &lt;value&gt;</code>: Extract a nested branch and re-root it<br><code>recursive</code>: Expand all nested structures including lazy peer history and session facts<br><code>status</code>: BGP health: every configured peer, administratively down peers counted apart<br><code>summary</code>: The BGP summary: router figures above a compact table of every configured peer</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
-<div><dt>Address fields</dt><dd>address, peer</dd></div>
-<div><dt>Column order</dt><dd>address, name, hostname, domain, description, group, remote-as, peer-type, state, peer-state, state-reason, reason-detail, next-retry, administrative-down, family-negotiated, up-down, established-at, bgp-version, local-as, uptime, state-changed, last-error, messages-received, messages-sent, session-messages-received, session-messages-sent, incoming-queue-updates, outgoing-queue-work-items, outgoing-buffer-bytes, accepted-prefixes, sent-prefixes, routes-received, routes-accepted, routes-sent, updates-received, updates-sent, keepalives-received, keepalives-sent, eor-received, eor-sent, connections-established, connections-dropped; router-id, local-as, uptime, peers-configured, peers-established, family, peers-in-family, table-version, rib-entries, rib-record-bytes, peer-record-bytes, peer-outgoing-buffer-bytes, peers; peer, state, peer-state, state-reason, reason-detail, next-retry, negotiation-complete, negotiated; address, remote-as, state, peer-state, state-reason, reason-detail, next-retry, uptime, updates-received, updates-sent, keepalives-received, keepalives-sent, eor-received, eor-sent, rate-updates-received, rate-updates-sent, rate-keepalives-received, rate-keepalives-sent</dd></div>
+<div><dt>Address fields</dt><dd>address, local-ip</dd></div>
+<div><dt>Column order</dt><dd>router-id, local-as, uptime, table-version, rib-entries, peers-configured, peers-established, peers-not-established, peers-down, peers-admin-down, healthy, count, rib-record-bytes, peer-record-bytes, peer-outgoing-buffer-bytes, peers; address, name, remote-as, peer-type, state, peer-state, state-reason, reason-detail, next-retry, administrative-down, up-down, established-at, bgp-version, local-as, router-id, uptime, hostname, domain, description, group, state-changed, last-error, messages-received, messages-sent, session-messages-received, session-messages-sent, incoming-queue-updates, outgoing-queue-work-items, outgoing-buffer-bytes, accepted-prefixes, sent-prefixes, routes-received, routes-accepted, routes-sent, updates-received, updates-sent, keepalives-received, keepalives-sent, eor-received, eor-sent, connections-established, connections-dropped, flap-count, connect-retry-counter, connect, accept, timers, messages, capabilities, statistics; address, name, remote-as, bgp-version, state, peer-state, state-reason, up-down, established-at, messages-received, messages-sent, incoming-queue-updates, outgoing-queue-work-items, outgoing-buffer-bytes, accepted-prefixes, sent-prefixes, routes-received, routes-accepted, routes-sent, administrative-down, flap-count, last-error, description; address, name, remote-as, state, peer-state, state-reason, reason-detail, next-retry, administrative-down, up-down, description, last-error</dd></div>
 </dl>
-<h3>Description</h3><p>Lists the router and every configured peer. The summary pipe shows<br>session status and route counts. Use the family command to limit the view<br>to one address family.</p>
+<h3>Description</h3><p>Answers the whole BGP data: the router id, the local AS, the peer counts over<br>every configured peer (administratively down peers counted apart), the RIB<br>figures, and every configured peer&#39;s row under peers, each holding address and<br>the configured name under name. It takes no peer word: a word typed after it<br>names one of its subjects (&#39;show bgp peer&#39; for the peer rows, and the RIB, the<br>startup hold and the BGP protocol tools) or one of its two views. Pipe to<br>&#39;| summary&#39; for the BGP summary, the router figures above a compact table of<br>every configured peer, or &#39;| status&#39; for the health check; &#39;| depth &lt;n&gt;&#39; or<br>&#39;| recursive&#39; expand the lazy history and session-facts branches.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
-<article class="cmd-detail-card"><h2>Mapping intents</h2>
-<section class="cmd-intent"><h3>BGP session summary</h3>
-<p><strong>Category:</strong> BGP</p>
-</section>
-</article>
+<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
-<section class="cmd-vendor-intent"><h3>BGP session summary</h3>
-<div class="cmd-vendor-line"><code>show bgp summary</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-summary.html" target="_blank" rel="noopener">show bgp summary</a></span></div>
-</section>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Cisco IOS XR</h2>
-<section class="cmd-vendor-intent"><h3>BGP session summary</h3>
-<div class="cmd-vendor-line"><code>show bgp ipv4 unicast summary</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html" target="_blank" rel="noopener">BGP commands</a></span></div>
-<div class="cmd-vendor-line"><code>show bgp summary</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html" target="_blank" rel="noopener">BGP commands</a></span></div>
-</section>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Nokia SR OS</h2>
-<section class="cmd-vendor-intent"><h3>BGP session summary</h3>
-<div class="cmd-vendor-line"><code>show router bgp summary</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://infocenter.nokia.com/public/7750SR140R1/topic/com.sr.unicast/html/bgp-cli-show-cli.html" target="_blank" rel="noopener">BGP show commands</a></span></div>
-</section>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
-<section class="cmd-vendor-intent"><h3>BGP session summary</h3>
-<div class="cmd-vendor-line"><code>show bgp ipv4 summary</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html" target="_blank" rel="noopener">BGP</a></span></div>
-<div class="cmd-vendor-line"><code>show ip bgp summary</code> <span class="cmd-confidence cmd-confidence-legacy">legacy</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html" target="_blank" rel="noopener">BGP</a></span></div>
-</section>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 </div></section>
             <aside class="page-sidebar" aria-label="Related page links">
@@ -150,7 +135,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

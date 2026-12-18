@@ -8,23 +8,23 @@ Figures as of the last build, read from [data/rfc/profiles/ospf.json](../../../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 270, Tests awaiting verification 1, OS testing gap 7, Not built 68
-- **Overview bar**: Ze MUST verified 270, SHOULD verified 10, Not owed 14, Tests awaiting verification 2, OS testing gap 7, Not assessed 209, Not built 70
+- **MUST bar**: Ze verified 270, Tests awaiting verification 1, OS testing gap 7, Not built 70
+- **Overview bar**: Ze MUST verified 270, SHOULD verified 10, Not owed 14, Tests awaiting verification 2, OS testing gap 7, Not assessed 209, Not built 72
 
 | Figure | Rows |
 |---|---|
 | RFCs | 21 |
 | Requirements not reviewed | 3 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 360 |
-| MUST rows kept (the MUST bar) | 346 |
+| MUST rows | 362 |
+| MUST rows kept (the MUST bar) | 348 |
 | Ze verified | 270 |
 | OS verified | 0 |
 | Tests awaiting verification | 1 |
 | OS testing gap | 7 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 68 |
+| Not built | 70 |
 | MUST rows not owed | 14 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -85,7 +85,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | [RFC 5187](../../rfc5187/) | OSPFv3 Graceful Restart | Ze verified 4 | Ze MUST verified 4 |
 | [RFC 5392](../../rfc5392/) | OSPF Extensions in Support of Inter-Autonomous System (AS) MPLS and GMPLS Traffic Engineering | Ze verified 9, Not built 5 | Ze MUST verified 9, Not assessed 18, Not built 5 |
 | [RFC 5838](../../rfc5838/) | Support of Address Families in OSPFv3 | Ze verified 7, Not built 8 | Ze MUST verified 7, Not owed 1, Not assessed 11, Not built 8 |
-| [RFC 6549](../../rfc6549/) | OSPFv2 Multi-Instance Extensions | Tests awaiting verification 1 | Tests awaiting verification 1, Not assessed 3 |
+| [RFC 6549](../../rfc6549/) | OSPFv2 Multi-Instance Extensions | Tests awaiting verification 1, Not built 2 | Tests awaiting verification 1, Not assessed 3, Not built 2 |
 | [RFC 6987](../../rfc6987/) | OSPF Stub Router Advertisement | requirements not reviewed | requirements not reviewed |
 | [RFC 7166](../../rfc7166/) | Supporting Authentication Trailer for OSPFv3 | Not built 17 | Not assessed 15, Not built 19 |
 | [RFC 7770](../../rfc7770/) | Extensions to OSPF for Advertising Optional Router Capabilities | Ze verified 4, Not built 1 | Ze MUST verified 4, SHOULD verified 1, Not owed 6, Not assessed 13, Not built 1 |

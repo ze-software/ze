@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>24</strong><b>of 35 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>12</strong><b>of 35 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>12</strong><b>of 35 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -687,9 +687,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8277-2.5-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L96" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L100" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L72" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go" target="_blank" rel="noopener"><code>TestRFC8277VPNRelabelReplacesTheRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L97" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L101" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8277-2.5-2">RFC8277-2.5-2</code></td><td colspan="3"><span class="rfc-subject">If I1 is the same as I2, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. UPDATE U1 is implicitly withdrawn. (§2.5)</span></td></tr>
@@ -697,10 +697,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8277-2.5-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L142" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L199" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L146" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L203" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L34" title="internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameNextHopKeepsIndependentLabels</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L143" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L147" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L35" title="internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameNextHopKeepsIndependentLabels</code></a></span></div>
 </div></td>
 </tr>
@@ -709,9 +709,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8277-2.5-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L198" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L202" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L33" title="internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameNextHopKeepsIndependentLabels</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L245" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameIdentifierRebinds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L249" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameIdentifierRebinds</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8277-3.1-1">RFC8277-3.1-1</code></td><td colspan="3"><span class="rfc-subject">These two routes MUST be considered to be comparable, even if they specify different labels. (§3.1)</span></td></tr>
@@ -719,11 +719,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8277-3.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go#L117" title="internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go" target="_blank" rel="noopener"><code>TestAddPathOpaqueMixedModeMeetInOneElection</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L283" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go#L121" title="internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go" target="_blank" rel="noopener"><code>TestAddPathOpaqueMixedModeMeetInOneElection</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L287" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go#L47" title="internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathRoutesOnOneSessionAreComparable</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go#L20" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go" target="_blank" rel="noopener"><code>TestRFC8277VPNAddPathLabelsAreOneElection</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L284" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L288" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8277-3.2.1-1">RFC8277-3.2.1-1</code></td><td colspan="3"><span class="rfc-subject">When a SAFI-4 or SAFI-128 route is propagated, if the Network Address of Next Hop field is left unchanged, the Label field(s) MUST also be left unchanged. (§3.2.1)</span></td></tr>
@@ -1180,7 +1180,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8277-2.4-1"><code>RFC8277-2.4-1</code></a></h3>
 <p>Upon reception, the value of the Compatibility field MUST be ignored. (§2.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8277 Section 2.4 (&#34;Upon reception, the value of the Compatibility field MUST be ignored.&#34;). Re-read standards/rfc/full/rfc8277.txt Section 2.4 and reviewed diffs across all 16 tagged test units and 5 cited producers since the prior verdict. Changes in internal/component/bgp/plugins/rs/server_handlers.go::sendBatchedWithdrawals, rfc8277_vpn_withdrawal_test.go, and rfc8277_withdrawal_test.go only migrated rs.withdrawals to the pointer-free withdrawalStore (commit 0cbeb6e987, using RangePeer/PeerLen/Peer), preserving identical IPv4/IPv6, SAFI 4/128, plain/ADD-PATH, and Compatibility value matrices (0x800000, 0x000000, 0x000641, 0x123450, 0xffffff) and exact wire-inventory assertions. format/rfc8277_withdraw_event_test.go changed only helper pointer argument (&amp;msg) and header path; text_json.go and mpwire.go changed only unrelated state JSON fields and header comments. All five producer guard keys retained. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility, internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility#2, internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawIgnoresCompatibility, internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawIgnoresCompatibility#2, internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes moved. Independent re-judgment against RFC 8277 Section 2.4 (&#34;Upon reception, the value of the Compatibility field MUST be ignored.&#34;). Re-read standards/rfc/full/rfc8277.txt Section 2.4 and reviewed diffs across all 16 tagged test units and 5 cited producers since the prior verdict. Changes in internal/component/bgp/plugins/rs/server_handlers.go::sendBatchedWithdrawals, rfc8277_vpn_withdrawal_test.go, and rfc8277_withdrawal_test.go only migrated rs.withdrawals to the pointer-free withdrawalStore (commit 0cbeb6e987, using RangePeer/PeerLen/Peer), preserving identical IPv4/IPv6, SAFI 4/128, plain/ADD-PATH, and Compatibility value matrices (0x800000, 0x000000, 0x000641, 0x123450, 0xffffff) and exact wire-inventory assertions. format/rfc8277_withdraw_event_test.go changed only helper pointer argument (&amp;msg) and header path; text_json.go and mpwire.go changed only unrelated state JSON fields and header comments. All five producer guard keys retained. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1339,18 +1339,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC8277-2.1-15, so there is no linked test.</p>
 <h3><a href="#rfc8277-2.5-1"><code>RFC8277-2.5-1</code></a></h3>
 <p>If [RFC7911] is not being used, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. That is, the UPDATE U1 is implicitly withdrawn and is replaced by UPDATE U2. (§2.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: &#34;If [RFC7911] is not being used, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. That is, the UPDATE U1 is implicitly withdrawn and is replaced by UPDATE U2.&#34; TestLabeledImplicitWithdrawalNoAddPath (SAFI 4, pos+neg) proves relabeling at N1 keeps one binding with L2 alone while a different prefix leaves the first binding intact; TestRFC8277VPNRelabelReplacesTheRoute (SAFI 128, pos) proves VPN relabel replaces the stored route and publishes the new label as best.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath, internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalNoAddPath#2 moved. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: &#34;If [RFC7911] is not being used, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. That is, the UPDATE U1 is implicitly withdrawn and is replaced by UPDATE U2.&#34; TestLabeledImplicitWithdrawalNoAddPath (SAFI 4, pos+neg) proves relabeling at N1 keeps one binding with L2 alone while a different prefix leaves the first binding intact; TestRFC8277VPNRelabelReplacesTheRoute (SAFI 128, pos) proves VPN relabel replaces the stored route and publishes the new label as best.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L97" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L101" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L96" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L100" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalNoAddPath</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1364,7 +1364,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8277-2.5-2"><code>RFC8277-2.5-2</code></a></h3>
 <p>If I1 is the same as I2, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. UPDATE U1 is implicitly withdrawn. (§2.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: &#34;If I1 is the same as I2, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. UPDATE U1 is implicitly withdrawn.&#34; TestRFC8277AddPathSameNextHopKeepsIndependentLabels, TestLabeledImplicitWithdrawalAddPath, and TestRFC8277AddPathLabelsBoundPerPath prove re-advertising the same Path Identifier at the same next hop N1 replaces the path&#39;s label alone without adding a route, while a different Path Identifier adds a separate path and leaves the earlier route and label intact.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels, internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels#2, internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath, internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledImplicitWithdrawalAddPath#2, internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathLabelsBoundPerPath moved. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: &#34;If I1 is the same as I2, UPDATE U2 MUST be interpreted as meaning that L2 is now bound to P at N1 and that L1 is no longer bound to P at N1. UPDATE U1 is implicitly withdrawn.&#34; TestRFC8277AddPathSameNextHopKeepsIndependentLabels, TestLabeledImplicitWithdrawalAddPath, and TestRFC8277AddPathLabelsBoundPerPath prove re-advertising the same Path Identifier at the same next hop N1 replaces the path&#39;s label alone without adding a route, while a different Path Identifier adds a separate path and leaves the earlier route and label intact.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1375,7 +1375,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L143" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L147" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1385,12 +1385,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L142" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L146" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L199" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L203" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1399,13 +1399,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8277-2.5-3"><code>RFC8277-2.5-3</code></a></h3>
 <p>If I1 is not the same as I2, U2 MUST be interpreted as meaning that L2 is now bound to P at N1, but U2 MUST NOT be interpreted as meaning that L1 is no longer bound to P at N1. (§2.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: &#34;If I1 is not the same as I2, U2 MUST be interpreted as meaning that L2 is now bound to P at N1, but U2 MUST NOT be interpreted as meaning that L1 is no longer bound to P at N1.&#34; TestRFC8277AddPathSameNextHopKeepsIndependentLabels and TestRFC8277AddPathLabelsBoundPerPath prove different Path Identifiers at the same next hop N1 keep independent label bindings across announce, relabel, and withdraw; TestRFC8277AddPathSameIdentifierRebinds provides the negative boundary proving same Path Identifier rebinds instead of keeping L1.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go::TestRFC8277AddPathSameNextHopKeepsIndependentLabels, internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathLabelsBoundPerPath, internal/component/bgp/plugins/rib/rfc8277_test.go::TestRFC8277AddPathSameIdentifierRebinds moved. Independent re-judgment at HEAD (audit-b). RFC 8277 Section 2.5: &#34;If I1 is not the same as I2, U2 MUST be interpreted as meaning that L2 is now bound to P at N1, but U2 MUST NOT be interpreted as meaning that L1 is no longer bound to P at N1.&#34; TestRFC8277AddPathSameNextHopKeepsIndependentLabels and TestRFC8277AddPathLabelsBoundPerPath prove different Path Identifiers at the same next hop N1 keep independent label bindings across announce, relabel, and withdraw; TestRFC8277AddPathSameIdentifierRebinds provides the negative boundary proving same Path Identifier rebinds instead of keeping L1.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L245" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameIdentifierRebinds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L249" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameIdentifierRebinds</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1415,7 +1415,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L198" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L202" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1424,13 +1424,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8277-3.1-1"><code>RFC8277-3.1-1</code></a></h3>
 <p>These two routes MUST be considered to be comparable, even if they specify different labels. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8277 Section 3.1 (&#34;These two routes MUST be considered to be comparable, even if they specify different labels.&#34;). Re-read standards/rfc/full/rfc8277.txt Section 3.1 and reviewed diffs across all 4 tagged test units (5 tags) and 11 cited producers since the prior verdict. All tagged test bodies are unchanged (only header comment path updates). Changes in rib_bestchange.go::checkRouteBestChange and rib_commands.go::gather*Candidates* cover stack-backed scratch/unresolved slices, self-next-hop tracking, replay ordering locks, and doctor diagnostics only; none partitions election keys by label. All 11 producer guard keys retained. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange moved. Independent re-judgment against RFC 8277 Section 3.1 (&#34;These two routes MUST be considered to be comparable, even if they specify different labels.&#34;). Re-read standards/rfc/full/rfc8277.txt Section 3.1 and reviewed diffs across all 4 tagged test units (5 tags) and 11 cited producers since the prior verdict. All tagged test bodies are unchanged (only header comment path updates). Changes in rib_bestchange.go::checkRouteBestChange and rib_commands.go::gather*Candidates* cover stack-backed scratch/unresolved slices, self-next-hop tracking, replay ordering locks, and doctor diagnostics only; none partitions election keys by label. All 11 producer guard keys retained. Verdict unchanged: enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L284" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L288" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1440,12 +1440,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go#L117" title="internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go" target="_blank" rel="noopener"><code>TestAddPathOpaqueMixedModeMeetInOneElection</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go#L121" title="internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go" target="_blank" rel="noopener"><code>TestAddPathOpaqueMixedModeMeetInOneElection</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L283" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L287" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRoutesWithDifferentLabelsAreComparable</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1756,7 +1756,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

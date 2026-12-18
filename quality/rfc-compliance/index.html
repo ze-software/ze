@@ -179,40 +179,44 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-overview" id="rfc-enrolled-sections">
 <h3>Status of the RFC requirements included in automatic checks</h3>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="enrolled:must">Ze verified 3,095, OS verified 3, Tests awaiting verification 8, OS testing gap 231, Exclusion unchecked 28, Not built 1,290</div>
+<div data-ze-rfc-bar="enrolled:must">Ze verified 3,098, OS verified 3, Tests awaiting verification 8, OS testing gap 231, Exclusion unchecked 28, Not assessed 15, Not built 1,299</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="enrolled:overview">Ze MUST verified 3,095, OS verified 3, SHOULD verified 161, Not owed 80, Tests awaiting verification 17, OS testing gap 232, Exclusion unchecked 30, Not assessed 1,780, Not built 1,327</div>
+<div data-ze-rfc-bar="enrolled:overview">Ze MUST verified 3,098, OS verified 3, SHOULD verified 161, Not owed 80, Tests awaiting verification 17, OS testing gap 232, Exclusion unchecked 30, Not assessed 1,816, Not built 1,336</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Total</th><th>Ze verified</th><th>OS verified</th><th>Tests awaiting verification</th><th>OS testing gap</th><th>Exclusion unchecked</th><th>Not assessed</th><th>Not built</th><th>Not owed</th><th>MUST rows</th></tr></thead>
 <tbody>
 <tr><td>Total</td>
-<td><span data-ze-rfc="enrolled:must.ze-proven">3,095</span></td>
+<td><span data-ze-rfc="enrolled:must.ze-proven">3,098</span></td>
 <td><span data-ze-rfc="enrolled:must.os-verified">3</span></td>
 <td><span data-ze-rfc="enrolled:must.proof-pending">8</span></td>
 <td><span data-ze-rfc="enrolled:must.os-gap">231</span></td>
 <td><span data-ze-rfc="enrolled:must.exclusion-unchecked">28</span></td>
-<td><span data-ze-rfc="enrolled:must.not-assessed">0</span></td>
-<td><span data-ze-rfc="enrolled:must.not-built">1,290</span></td>
+<td><span data-ze-rfc="enrolled:must.not-assessed">15</span></td>
+<td><span data-ze-rfc="enrolled:must.not-built">1,299</span></td>
 <td><span data-ze-rfc="enrolled:must.not-owed">78</span></td>
-<td><span data-ze-rfc="enrolled:must.total">4,733</span></td>
+<td><span data-ze-rfc="enrolled:must.total">4,760</span></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p id="rfc-enrolled-check">Check: <span data-ze-rfc="enrolled:must.ze-proven">3,095</span> + <span data-ze-rfc="enrolled:must.os-verified">3</span> + <span data-ze-rfc="enrolled:must.proof-pending">8</span> + <span data-ze-rfc="enrolled:must.os-gap">231</span> + <span data-ze-rfc="enrolled:must.exclusion-unchecked">28</span> + <span data-ze-rfc="enrolled:must.not-assessed">0</span> + <span data-ze-rfc="enrolled:must.not-built">1,290</span> + <span data-ze-rfc="enrolled:must.not-owed">78</span> = <span data-ze-rfc="enrolled:must.total">4,733</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
-<p id="rfc-enrolled-scope">Of the <span data-ze-rfc="enrolled:rfcs">202</span> RFCs included in automatic checks, <span data-ze-rfc="enrolled:not-walked">0</span> have not had their requirement lists reviewed, so their requirements are excluded from the figures above. Ze implements <span data-ze-rfc="enrolled:implemented">194</span> of these RFCs, each with a public support entry. The standards/rfc/short/ directory holds <span data-ze-rfc="all:rfcs">248</span> summary files, including RFCs excluded from automatic checks and summaries that list no requirements. They list <span data-ze-rfc="all:requirements">7,959</span> requirements across all levels. These totals describe the requirement inventory. Until 2026-10-31 this page led with a count of mandatory requirements, including requirements with explanatory annotations, and showed the percentage of that total verified by tests. The sections above replace those figures by classifying each mandatory requirement of a reviewed RFC included in automatic checks in exactly one section.</p>
+<p id="rfc-enrolled-check">Check: <span data-ze-rfc="enrolled:must.ze-proven">3,098</span> + <span data-ze-rfc="enrolled:must.os-verified">3</span> + <span data-ze-rfc="enrolled:must.proof-pending">8</span> + <span data-ze-rfc="enrolled:must.os-gap">231</span> + <span data-ze-rfc="enrolled:must.exclusion-unchecked">28</span> + <span data-ze-rfc="enrolled:must.not-assessed">15</span> + <span data-ze-rfc="enrolled:must.not-built">1,299</span> + <span data-ze-rfc="enrolled:must.not-owed">78</span> = <span data-ze-rfc="enrolled:must.total">4,760</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
+<p id="rfc-enrolled-scope">Of the <span data-ze-rfc="enrolled:rfcs">203</span> RFCs included in automatic checks, <span data-ze-rfc="enrolled:not-walked">0</span> have not had their requirement lists reviewed, so their requirements are excluded from the figures above. Ze implements <span data-ze-rfc="enrolled:implemented">196</span> of these RFCs, each with a public support entry. The standards/rfc/short/ directory holds <span data-ze-rfc="all:rfcs">251</span> summary files, including RFCs excluded from automatic checks and summaries that list no requirements. They list <span data-ze-rfc="all:requirements">8,289</span> requirements across all levels. These totals describe the requirement inventory. Until 2026-10-31 this page led with a count of mandatory requirements, including requirements with explanatory annotations, and showed the percentage of that total verified by tests. The sections above replace those figures by classifying each mandatory requirement of a reviewed RFC included in automatic checks in exactly one section.</p>
 </div>
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8,534</strong><b>8,534 of 10,145 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
-<article class="rfc-card rfc-ok"><span>Compliance check result</span><strong>Passed</strong><b>0 unresolved check findings</b><p>whether ./le rfc check passes over this tree</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>8,549</strong><b>8,549 of 10,159 tests linked to requirements in RFCs included in automatic checks, 18 without a fault test and 2 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Compliance check result</span><strong>Failed</strong><b>205 unresolved check findings</b><p>whether ./le rfc check passes over this tree</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-neutral"><span>Current test reviews</span><strong>2,410</strong><b>0 shifted, 0 stale, 2,469 missing</b><p>requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC&#39;s page</p></article>
+<article class="rfc-card rfc-neutral"><span>Current test reviews</span><strong>2,239</strong><b>93 shifted, 78 stale, 2,496 missing</b><p>requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC&#39;s page</p></article>
 </div>
 <p>No card above is a part of a population, so there is nothing to add up.</p>
 <details class="rfc-fold"><summary>How to read the colors</summary>
@@ -226,7 +230,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Compliance check result</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
 <td>the verdict IS the value: green when the gate passes, red when it does not</td>
 </tr>
 <tr><td>Current test reviews</td>
@@ -237,10 +241,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </table>
 </div>
 </details>
-<div class="rfc-verdict rfc-ok">
-<p><span>Compliance check result</span><strong>Passed</strong></p>
-<p>Every mandatory requirement included in the checks has positive and negative tests, or a note explaining why not.</p>
-<p>Contributors reproduce it with <code>./le rfc check</code>. The check's original output reads <code>rfc-requirements OK: 4896 gated MUST-level requirement(s) across 212 enrolled RFC(s); 10477 test tag(s) resolved.</code>.</p>
+<div class="rfc-verdict rfc-bad">
+<p><span>Compliance check result</span><strong>Failed</strong></p>
+<p>205 unresolved check findings. Check results below lists them, up to the 25 shown on this page.</p>
+<p>Contributors reproduce it with <code>./le rfc check</code>. The check's original output reads <code>rfc-requirements: 205 violation(s)</code>.</p>
 </div>
 <section><h2>Coverage by profile</h2>
 <p class="rfc-lead">A profile groups the RFCs one kind of deployment needs. If you are evaluating Ze for one role, its profile page gives the figures for that role alone.</p>
@@ -262,11 +266,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>Ze implements part in Go and another layer performs the rest. The requirements implemented by Ze&#39;s own code remain included in automatic checks.</td>
 </tr>
 <tr><td><code>third-party</code></td>
-<td><strong>2</strong></td>
+<td><strong>4</strong></td>
 <td>A layer under or beside Ze performs it and Ze holds no Go code for it, so its mandatory requirements are excluded from the checks of Ze&#39;s own code.</td>
 </tr>
 <tr><td><code>ze</code></td>
-<td><strong>205</strong></td>
+<td><strong>206</strong></td>
 <td>Ze&#39;s own code implements the RFC, and its mandatory requirements are included in automatic checks.</td>
 </tr>
 </tbody>
@@ -276,7 +280,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>mixed</h3>
 <p><a href="rfc2003/"><code>RFC 2003</code></a>, <a href="rfc2385/"><code>RFC 2385</code></a>, <a href="rfc2473/"><code>RFC 2473</code></a>, <a href="rfc2661/"><code>RFC 2661</code></a>, <a href="rfc2784/"><code>RFC 2784</code></a>, <a href="rfc2890/"><code>RFC 2890</code></a>, <a href="rfc3022/"><code>RFC 3022</code></a>, <a href="rfc3031/"><code>RFC 3031</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3768/"><code>RFC 3768</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc4106/"><code>RFC 4106</code></a>, <a href="rfc4213/"><code>RFC 4213</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4302/"><code>RFC 4302</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4552/"><code>RFC 4552</code></a>, <a href="rfc4787/"><code>RFC 4787</code></a>, <a href="rfc4861/"><code>RFC 4861</code></a>, <a href="rfc4862/"><code>RFC 4862</code></a>, <a href="rfc5082/"><code>RFC 5082</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5382/"><code>RFC 5382</code></a>, <a href="rfc5635/"><code>RFC 5635</code></a>, <a href="rfc5798/"><code>RFC 5798</code></a>, <a href="rfc6585/"><code>RFC 6585</code></a>, <a href="rfc7084/"><code>RFC 7084</code></a>, <a href="rfc7634/"><code>RFC 7634</code></a>, <a href="rfc792/"><code>RFC 792</code></a>, <a href="rfc7950/"><code>RFC 7950</code></a>, <a href="rfc7999/"><code>RFC 7999</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc9568/"><code>RFC 9568</code></a></p>
 <h3>third-party</h3>
-<p><a href="rfc6482/"><code>RFC 6482</code></a>, <a href="rfc7627/"><code>RFC 7627</code></a></p>
+<p><a href="rfc6482/"><code>RFC 6482</code></a>, <a href="rfc7627/"><code>RFC 7627</code></a>, <a href="rfc9110/"><code>RFC 9110</code></a>, <a href="rfc9111/"><code>RFC 9111</code></a></p>
 
 </section>
 <section><h2>Gap disclosure</h2>
@@ -286,10 +290,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Declared gaps</th><th>Count</th></tr></thead>
 <tbody>
 <tr><td>Requirements declared as gaps</td>
-<td><strong>1,294</strong></td>
+<td><strong>1,303</strong></td>
 </tr>
 <tr><td>RFCs declaring a gap</td>
-<td><strong>111</strong></td>
+<td><strong>113</strong></td>
 </tr>
 </tbody>
 </table>
@@ -297,27 +301,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Exclusion disclosure</h2>
 <p class="rfc-lead">Not every sentence of an RFC becomes a requirement. This section counts the sentences a review left out, by the reason given, so you can check what was left out and why.</p>
-<p>A reviewer reads the original RFC sentence by sentence and decides which sentences become requirements. A sentence left out is recorded with a category and a reason, and is absent from the requirement list. This differs from the Out of scope card above, which counts requirements that exist and carry a {not-applicable} annotation. Across the sign-offs done so far, 4,947 sentences were mapped to a requirement and 2,238 were declined. 2 of those declines are not scope at all: they are obligations Ze OWES, relocated to a named spec, and they are stated apart below.</p>
-<p><span data-ze-rfc="all:walked">236</span> of the <span data-ze-rfc="all:rfcs">248</span> summary files have a recorded review of their requirement lists, <span data-ze-rfc="enrolled:walked">202</span> of them among the <span data-ze-rfc="enrolled:rfcs">202</span> included in automatic checks. The other <span data-ze-rfc="all:not-walked">12</span> have no record of excluded sentences, so this section covers only completed reviews and remains incomplete.</p>
+<p>A reviewer reads the original RFC sentence by sentence and decides which sentences become requirements. A sentence left out is recorded with a category and a reason, and is absent from the requirement list. This differs from the Out of scope card above, which counts requirements that exist and carry a {not-applicable} annotation. Across the sign-offs done so far, 4,972 sentences were mapped to a requirement and 2,239 were declined. 2 of those declines are not scope at all: they are obligations Ze OWES, relocated to a named spec, and they are stated apart below.</p>
+<p><span data-ze-rfc="all:walked">237</span> of the <span data-ze-rfc="all:rfcs">251</span> summary files have a recorded review of their requirement lists, <span data-ze-rfc="enrolled:walked">203</span> of them among the <span data-ze-rfc="enrolled:rfcs">203</span> included in automatic checks. The other <span data-ze-rfc="all:not-walked">14</span> have no record of excluded sentences, so this section covers only completed reviews and remains incomplete.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Excluded kind</th><th>Means</th><th>Sites</th><th>Summaries</th><th>What it means</th></tr></thead>
 <tbody>
-<tr><td><code>not-a-requirement</code></td>
-<td>never bound Ze</td>
-<td><strong>585</strong></td>
-<td>126</td>
-<td>the sentence states a fact or describes another document, and directs no implementation</td>
-</tr>
 <tr><td><code>duplicate-of</code></td>
 <td>never bound Ze</td>
-<td><strong>583</strong></td>
-<td>91</td>
+<td><strong>586</strong></td>
+<td>92</td>
 <td>the same obligation is already captured under another requirement id</td>
+</tr>
+<tr><td><code>not-a-requirement</code></td>
+<td>never bound Ze</td>
+<td><strong>586</strong></td>
+<td>127</td>
+<td>the sentence states a fact or describes another document, and directs no implementation</td>
 </tr>
 <tr><td><code>binds-another-role</code></td>
 <td>never bound Ze</td>
-<td><strong>544</strong></td>
+<td><strong>541</strong></td>
 <td>46</td>
 <td>the obligation is addressed to a role Ze never acts as</td>
 </tr>
@@ -345,13 +349,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>1</td>
 <td>the obligation is real and unbuilt, and a named spec owes it</td>
 </tr>
-<tr class="rfc-total"><td><strong>Sentences declined</strong></td><td>-</td><td><strong>2,238</strong></td><td>-</td><td>2,236 say the obligation never bound Ze and 2 say Ze owes it, of 7,185 sentences stating requirements that the reviews found</td></tr>
+<tr class="rfc-total"><td><strong>Sentences declined</strong></td><td>-</td><td><strong>2,239</strong></td><td>-</td><td>2,237 say the obligation never bound Ze and 2 say Ze owes it, of 7,211 sentences stating requirements that the reviews found</td></tr>
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>not-a-requirement (585):</strong> <a href="draft-abraitis-bgp-version-capability/"><code>DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY</code></a>, <a href="draft-ietf-idr-linklocal-capability/"><code>DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY</code></a>, <a href="draft-walton-bgp-hostname-capability/"><code>DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY</code></a>, <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc1071/"><code>RFC 1071</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1332/"><code>RFC 1332</code></a>, <a href="rfc1334/"><code>RFC 1334</code></a>, <a href="rfc1350/"><code>RFC 1350</code></a>, <a href="rfc1661/"><code>RFC 1661</code></a>, <a href="rfc1994/"><code>RFC 1994</code></a>, <a href="rfc2131/"><code>RFC 2131</code></a>, <a href="rfc2132/"><code>RFC 2132</code></a>, <a href="rfc2181/"><code>RFC 2181</code></a>, <a href="rfc2205/"><code>RFC 2205</code></a>, <a href="rfc2328/"><code>RFC 2328</code></a>, <a href="rfc2347/"><code>RFC 2347</code></a>, <a href="rfc2348/"><code>RFC 2348</code></a>, <a href="rfc2349/"><code>RFC 2349</code></a>, <a href="rfc2385/"><code>RFC 2385</code></a>, <a href="rfc2473/"><code>RFC 2473</code></a>, <a href="rfc2516/"><code>RFC 2516</code></a>, <a href="rfc2545/"><code>RFC 2545</code></a>, <a href="rfc2661/"><code>RFC 2661</code></a>, <a href="rfc2759/"><code>RFC 2759</code></a>, <a href="rfc2782/"><code>RFC 2782</code></a>, <a href="rfc2784/"><code>RFC 2784</code></a>, <a href="rfc2865/"><code>RFC 2865</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc2918/"><code>RFC 2918</code></a>, <a href="rfc2966/"><code>RFC 2966</code></a>, <a href="rfc3022/"><code>RFC 3022</code></a>, <a href="rfc3031/"><code>RFC 3031</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3101/"><code>RFC 3101</code></a>, <a href="rfc3209/"><code>RFC 3209</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3623/"><code>RFC 3623</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc3765/"><code>RFC 3765</code></a>, <a href="rfc3768/"><code>RFC 3768</code></a>, <a href="rfc3882/"><code>RFC 3882</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc4033/"><code>RFC 4033</code></a>, <a href="rfc4035/"><code>RFC 4035</code></a>, <a href="rfc4271/"><code>RFC 4271</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4360/"><code>RFC 4360</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4456/"><code>RFC 4456</code></a>, <a href="rfc4552/"><code>RFC 4552</code></a>, <a href="rfc4577/"><code>RFC 4577</code></a>, <a href="rfc4684/"><code>RFC 4684</code></a>, <a href="rfc4724/"><code>RFC 4724</code></a>, <a href="rfc4761/"><code>RFC 4761</code></a>, <a href="rfc4787/"><code>RFC 4787</code></a>, <a href="rfc4861/"><code>RFC 4861</code></a>, <a href="rfc4862/"><code>RFC 4862</code></a>, <a href="rfc5036/"><code>RFC 5036</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc5250/"><code>RFC 5250</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5282/"><code>RFC 5282</code></a>, <a href="rfc5301/"><code>RFC 5301</code></a>, <a href="rfc5303/"><code>RFC 5303</code></a>, <a href="rfc5310/"><code>RFC 5310</code></a>, <a href="rfc5382/"><code>RFC 5382</code></a>, <a href="rfc5392/"><code>RFC 5392</code></a>, <a href="rfc5443/"><code>RFC 5443</code></a>, <a href="rfc5492/"><code>RFC 5492</code></a>, <a href="rfc5575/"><code>RFC 5575</code></a>, <a href="rfc5625/"><code>RFC 5625</code></a>, <a href="rfc5701/"><code>RFC 5701</code></a>, <a href="rfc5709/"><code>RFC 5709</code></a>, <a href="rfc5798/"><code>RFC 5798</code></a>, <a href="rfc5881/"><code>RFC 5881</code></a>, <a href="rfc5883/"><code>RFC 5883</code></a>, <a href="rfc6071/"><code>RFC 6071</code></a>, <a href="rfc6286/"><code>RFC 6286</code></a>, <a href="rfc6396/"><code>RFC 6396</code></a>, <a href="rfc6482/"><code>RFC 6482</code></a>, <a href="rfc7296/"><code>RFC 7296</code></a>, <a href="rfc7427/"><code>RFC 7427</code></a>, <a href="rfc7454/"><code>RFC 7454</code></a>, <a href="rfc7474/"><code>RFC 7474</code></a>, <a href="rfc7534/"><code>RFC 7534</code></a>, <a href="rfc7535/"><code>RFC 7535</code></a>, <a href="rfc7606/"><code>RFC 7606</code></a>, <a href="rfc7617/"><code>RFC 7617</code></a>, <a href="rfc7705/"><code>RFC 7705</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc7858/"><code>RFC 7858</code></a>, <a href="rfc7871/"><code>RFC 7871</code></a>, <a href="rfc7911/"><code>RFC 7911</code></a>, <a href="rfc792/"><code>RFC 792</code></a>, <a href="rfc7948/"><code>RFC 7948</code></a>, <a href="rfc7999/"><code>RFC 7999</code></a>, <a href="rfc8050/"><code>RFC 8050</code></a>, <a href="rfc8097/"><code>RFC 8097</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc8247/"><code>RFC 8247</code></a>, <a href="rfc8326/"><code>RFC 8326</code></a>, <a href="rfc8522/"><code>RFC 8522</code></a>, <a href="rfc8571/"><code>RFC 8571</code></a>, <a href="rfc8654/"><code>RFC 8654</code></a>, <a href="rfc8669/"><code>RFC 8669</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc8956/"><code>RFC 8956</code></a>, <a href="rfc905/"><code>RFC 905</code></a>, <a href="rfc9072/"><code>RFC 9072</code></a>, <a href="rfc9085/"><code>RFC 9085</code></a>, <a href="rfc9086/"><code>RFC 9086</code></a>, <a href="rfc9117/"><code>RFC 9117</code></a>, <a href="rfc9190/"><code>RFC 9190</code></a>, <a href="rfc9252/"><code>RFC 9252</code></a>, <a href="rfc9370/"><code>RFC 9370</code></a>, <a href="rfc9384/"><code>RFC 9384</code></a>, <a href="rfc9494/"><code>RFC 9494</code></a>, <a href="rfc9514/"><code>RFC 9514</code></a>, <a href="rfc9552/"><code>RFC 9552</code></a>, <a href="rfc9568/"><code>RFC 9568</code></a>, <a href="rfc9582/"><code>RFC 9582</code></a>, <a href="rfc9687/"><code>RFC 9687</code></a>, <a href="rfc9830/"><code>RFC 9830</code></a>, <a href="sflow-v5/"><code>SFLOW-V5</code></a></p>
-<p class="rfc-id-list"><strong>duplicate-of (583):</strong> <a href="draft-ietf-bess-mup-safi/"><code>DRAFT-IETF-BESS-MUP-SAFI</code></a>, <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1661/"><code>RFC 1661</code></a>, <a href="rfc2131/"><code>RFC 2131</code></a>, <a href="rfc2181/"><code>RFC 2181</code></a>, <a href="rfc2205/"><code>RFC 2205</code></a>, <a href="rfc2516/"><code>RFC 2516</code></a>, <a href="rfc2661/"><code>RFC 2661</code></a>, <a href="rfc2759/"><code>RFC 2759</code></a>, <a href="rfc2865/"><code>RFC 2865</code></a>, <a href="rfc2866/"><code>RFC 2866</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc2890/"><code>RFC 2890</code></a>, <a href="rfc2966/"><code>RFC 2966</code></a>, <a href="rfc3031/"><code>RFC 3031</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3101/"><code>RFC 3101</code></a>, <a href="rfc3209/"><code>RFC 3209</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3623/"><code>RFC 3623</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc3768/"><code>RFC 3768</code></a>, <a href="rfc3786/"><code>RFC 3786</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc3954/"><code>RFC 3954</code></a>, <a href="rfc4035/"><code>RFC 4035</code></a>, <a href="rfc4090/"><code>RFC 4090</code></a>, <a href="rfc4213/"><code>RFC 4213</code></a>, <a href="rfc4271/"><code>RFC 4271</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4302/"><code>RFC 4302</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4456/"><code>RFC 4456</code></a>, <a href="rfc4555/"><code>RFC 4555</code></a>, <a href="rfc4577/"><code>RFC 4577</code></a>, <a href="rfc4684/"><code>RFC 4684</code></a>, <a href="rfc4760/"><code>RFC 4760</code></a>, <a href="rfc4787/"><code>RFC 4787</code></a>, <a href="rfc4862/"><code>RFC 4862</code></a>, <a href="rfc5036/"><code>RFC 5036</code></a>, <a href="rfc5072/"><code>RFC 5072</code></a>, <a href="rfc5216/"><code>RFC 5216</code></a>, <a href="rfc5250/"><code>RFC 5250</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5303/"><code>RFC 5303</code></a>, <a href="rfc5340/"><code>RFC 5340</code></a>, <a href="rfc5382/"><code>RFC 5382</code></a>, <a href="rfc5549/"><code>RFC 5549</code></a>, <a href="rfc5561/"><code>RFC 5561</code></a>, <a href="rfc5798/"><code>RFC 5798</code></a>, <a href="rfc5880/"><code>RFC 5880</code></a>, <a href="rfc5998/"><code>RFC 5998</code></a>, <a href="rfc6549/"><code>RFC 6549</code></a>, <a href="rfc6793/"><code>RFC 6793</code></a>, <a href="rfc6810/"><code>RFC 6810</code></a>, <a href="rfc7011/"><code>RFC 7011</code></a>, <a href="rfc7166/"><code>RFC 7166</code></a>, <a href="rfc7235/"><code>RFC 7235</code></a>, <a href="rfc7296/"><code>RFC 7296</code></a>, <a href="rfc7311/"><code>RFC 7311</code></a>, <a href="rfc7432/"><code>RFC 7432</code></a>, <a href="rfc7474/"><code>RFC 7474</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc7871/"><code>RFC 7871</code></a>, <a href="rfc8210/"><code>RFC 8210</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc8247/"><code>RFC 8247</code></a>, <a href="rfc8277/"><code>RFC 8277</code></a>, <a href="rfc8414/"><code>RFC 8414</code></a>, <a href="rfc8522/"><code>RFC 8522</code></a>, <a href="rfc8665/"><code>RFC 8665</code></a>, <a href="rfc8669/"><code>RFC 8669</code></a>, <a href="rfc8671/"><code>RFC 8671</code></a>, <a href="rfc8907/"><code>RFC 8907</code></a>, <a href="rfc8950/"><code>RFC 8950</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc9003/"><code>RFC 9003</code></a>, <a href="rfc9012/"><code>RFC 9012</code></a>, <a href="rfc9069/"><code>RFC 9069</code></a>, <a href="rfc9136/"><code>RFC 9136</code></a>, <a href="rfc9190/"><code>RFC 9190</code></a>, <a href="rfc9234/"><code>RFC 9234</code></a>, <a href="rfc9252/"><code>RFC 9252</code></a>, <a href="rfc9494/"><code>RFC 9494</code></a>, <a href="rfc9552/"><code>RFC 9552</code></a>, <a href="rfc9568/"><code>RFC 9568</code></a>, <a href="rfc9728/"><code>RFC 9728</code></a>, <a href="rfc9915/"><code>RFC 9915</code></a>, <a href="sflow-v5/"><code>SFLOW-V5</code></a></p>
-<p class="rfc-id-list"><strong>binds-another-role (544):</strong> <a href="draft-ietf-bess-mup-safi/"><code>DRAFT-IETF-BESS-MUP-SAFI</code></a>, <a href="draft-ietf-sidrops-aspa-verification/"><code>DRAFT-IETF-SIDROPS-ASPA-VERIFICATION</code></a>, <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1350/"><code>RFC 1350</code></a>, <a href="rfc1661/"><code>RFC 1661</code></a>, <a href="rfc1997/"><code>RFC 1997</code></a>, <a href="rfc2132/"><code>RFC 2132</code></a>, <a href="rfc2545/"><code>RFC 2545</code></a>, <a href="rfc2759/"><code>RFC 2759</code></a>, <a href="rfc2865/"><code>RFC 2865</code></a>, <a href="rfc2866/"><code>RFC 2866</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc4106/"><code>RFC 4106</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4302/"><code>RFC 4302</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4360/"><code>RFC 4360</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4456/"><code>RFC 4456</code></a>, <a href="rfc4761/"><code>RFC 4761</code></a>, <a href="rfc4861/"><code>RFC 4861</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5561/"><code>RFC 5561</code></a>, <a href="rfc5575/"><code>RFC 5575</code></a>, <a href="rfc5685/"><code>RFC 5685</code></a>, <a href="rfc5998/"><code>RFC 5998</code></a>, <a href="rfc6396/"><code>RFC 6396</code></a>, <a href="rfc7011/"><code>RFC 7011</code></a>, <a href="rfc7012/"><code>RFC 7012</code></a>, <a href="rfc7235/"><code>RFC 7235</code></a>, <a href="rfc7296/"><code>RFC 7296</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc8522/"><code>RFC 8522</code></a>, <a href="rfc8654/"><code>RFC 8654</code></a>, <a href="rfc8907/"><code>RFC 8907</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc9552/"><code>RFC 9552</code></a>, <a href="rfc9728/"><code>RFC 9728</code></a>, <a href="rfc9774/"><code>RFC 9774</code></a>, <a href="rfc9915/"><code>RFC 9915</code></a>, <a href="sflow-v5/"><code>SFLOW-V5</code></a><br />ai/rules/rfc-conformance.md treats binds-another-role as PRESUMED WRONG until it is justified: Ze rarely implements one side of a protocol, so an obligation addressed to &#34;the sender&#34; or &#34;the receiver&#34; almost always binds it, and the label reads as &#34;not our problem&#34; where the truth is usually &#34;our problem, unbuilt&#34;. Each one is justified on its own RFC&#39;s page, under Extraction sign-off, and the justification MUST name the role, show Ze never acts as it, and cite the producer that would act as it if Ze did.</p>
+<p class="rfc-id-list"><strong>duplicate-of (586):</strong> <a href="draft-ietf-bess-mup-safi/"><code>DRAFT-IETF-BESS-MUP-SAFI</code></a>, <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1661/"><code>RFC 1661</code></a>, <a href="rfc2131/"><code>RFC 2131</code></a>, <a href="rfc2181/"><code>RFC 2181</code></a>, <a href="rfc2205/"><code>RFC 2205</code></a>, <a href="rfc2516/"><code>RFC 2516</code></a>, <a href="rfc2661/"><code>RFC 2661</code></a>, <a href="rfc2759/"><code>RFC 2759</code></a>, <a href="rfc2865/"><code>RFC 2865</code></a>, <a href="rfc2866/"><code>RFC 2866</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc2890/"><code>RFC 2890</code></a>, <a href="rfc2966/"><code>RFC 2966</code></a>, <a href="rfc3031/"><code>RFC 3031</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3101/"><code>RFC 3101</code></a>, <a href="rfc3209/"><code>RFC 3209</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3623/"><code>RFC 3623</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc3768/"><code>RFC 3768</code></a>, <a href="rfc3786/"><code>RFC 3786</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc3954/"><code>RFC 3954</code></a>, <a href="rfc4035/"><code>RFC 4035</code></a>, <a href="rfc4090/"><code>RFC 4090</code></a>, <a href="rfc4213/"><code>RFC 4213</code></a>, <a href="rfc4271/"><code>RFC 4271</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4302/"><code>RFC 4302</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4456/"><code>RFC 4456</code></a>, <a href="rfc4555/"><code>RFC 4555</code></a>, <a href="rfc4577/"><code>RFC 4577</code></a>, <a href="rfc4684/"><code>RFC 4684</code></a>, <a href="rfc4760/"><code>RFC 4760</code></a>, <a href="rfc4787/"><code>RFC 4787</code></a>, <a href="rfc4862/"><code>RFC 4862</code></a>, <a href="rfc5036/"><code>RFC 5036</code></a>, <a href="rfc5072/"><code>RFC 5072</code></a>, <a href="rfc5216/"><code>RFC 5216</code></a>, <a href="rfc5250/"><code>RFC 5250</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5303/"><code>RFC 5303</code></a>, <a href="rfc5340/"><code>RFC 5340</code></a>, <a href="rfc5382/"><code>RFC 5382</code></a>, <a href="rfc5549/"><code>RFC 5549</code></a>, <a href="rfc5561/"><code>RFC 5561</code></a>, <a href="rfc5798/"><code>RFC 5798</code></a>, <a href="rfc5880/"><code>RFC 5880</code></a>, <a href="rfc5998/"><code>RFC 5998</code></a>, <a href="rfc6549/"><code>RFC 6549</code></a>, <a href="rfc6793/"><code>RFC 6793</code></a>, <a href="rfc6810/"><code>RFC 6810</code></a>, <a href="rfc6891/"><code>RFC 6891</code></a>, <a href="rfc7011/"><code>RFC 7011</code></a>, <a href="rfc7166/"><code>RFC 7166</code></a>, <a href="rfc7235/"><code>RFC 7235</code></a>, <a href="rfc7296/"><code>RFC 7296</code></a>, <a href="rfc7311/"><code>RFC 7311</code></a>, <a href="rfc7432/"><code>RFC 7432</code></a>, <a href="rfc7474/"><code>RFC 7474</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc7871/"><code>RFC 7871</code></a>, <a href="rfc8210/"><code>RFC 8210</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc8247/"><code>RFC 8247</code></a>, <a href="rfc8277/"><code>RFC 8277</code></a>, <a href="rfc8414/"><code>RFC 8414</code></a>, <a href="rfc8522/"><code>RFC 8522</code></a>, <a href="rfc8665/"><code>RFC 8665</code></a>, <a href="rfc8669/"><code>RFC 8669</code></a>, <a href="rfc8671/"><code>RFC 8671</code></a>, <a href="rfc8907/"><code>RFC 8907</code></a>, <a href="rfc8950/"><code>RFC 8950</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc9003/"><code>RFC 9003</code></a>, <a href="rfc9012/"><code>RFC 9012</code></a>, <a href="rfc9069/"><code>RFC 9069</code></a>, <a href="rfc9136/"><code>RFC 9136</code></a>, <a href="rfc9190/"><code>RFC 9190</code></a>, <a href="rfc9234/"><code>RFC 9234</code></a>, <a href="rfc9252/"><code>RFC 9252</code></a>, <a href="rfc9494/"><code>RFC 9494</code></a>, <a href="rfc9552/"><code>RFC 9552</code></a>, <a href="rfc9568/"><code>RFC 9568</code></a>, <a href="rfc9728/"><code>RFC 9728</code></a>, <a href="rfc9915/"><code>RFC 9915</code></a>, <a href="sflow-v5/"><code>SFLOW-V5</code></a></p>
+<p class="rfc-id-list"><strong>not-a-requirement (586):</strong> <a href="draft-abraitis-bgp-version-capability/"><code>DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY</code></a>, <a href="draft-ietf-idr-linklocal-capability/"><code>DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY</code></a>, <a href="draft-walton-bgp-hostname-capability/"><code>DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY</code></a>, <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc1071/"><code>RFC 1071</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1332/"><code>RFC 1332</code></a>, <a href="rfc1334/"><code>RFC 1334</code></a>, <a href="rfc1350/"><code>RFC 1350</code></a>, <a href="rfc1661/"><code>RFC 1661</code></a>, <a href="rfc1994/"><code>RFC 1994</code></a>, <a href="rfc2131/"><code>RFC 2131</code></a>, <a href="rfc2132/"><code>RFC 2132</code></a>, <a href="rfc2181/"><code>RFC 2181</code></a>, <a href="rfc2205/"><code>RFC 2205</code></a>, <a href="rfc2328/"><code>RFC 2328</code></a>, <a href="rfc2347/"><code>RFC 2347</code></a>, <a href="rfc2348/"><code>RFC 2348</code></a>, <a href="rfc2349/"><code>RFC 2349</code></a>, <a href="rfc2385/"><code>RFC 2385</code></a>, <a href="rfc2473/"><code>RFC 2473</code></a>, <a href="rfc2516/"><code>RFC 2516</code></a>, <a href="rfc2545/"><code>RFC 2545</code></a>, <a href="rfc2661/"><code>RFC 2661</code></a>, <a href="rfc2759/"><code>RFC 2759</code></a>, <a href="rfc2782/"><code>RFC 2782</code></a>, <a href="rfc2784/"><code>RFC 2784</code></a>, <a href="rfc2865/"><code>RFC 2865</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc2918/"><code>RFC 2918</code></a>, <a href="rfc2966/"><code>RFC 2966</code></a>, <a href="rfc3022/"><code>RFC 3022</code></a>, <a href="rfc3031/"><code>RFC 3031</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3101/"><code>RFC 3101</code></a>, <a href="rfc3209/"><code>RFC 3209</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3623/"><code>RFC 3623</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc3765/"><code>RFC 3765</code></a>, <a href="rfc3768/"><code>RFC 3768</code></a>, <a href="rfc3882/"><code>RFC 3882</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc4033/"><code>RFC 4033</code></a>, <a href="rfc4035/"><code>RFC 4035</code></a>, <a href="rfc4271/"><code>RFC 4271</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4360/"><code>RFC 4360</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4456/"><code>RFC 4456</code></a>, <a href="rfc4552/"><code>RFC 4552</code></a>, <a href="rfc4577/"><code>RFC 4577</code></a>, <a href="rfc4684/"><code>RFC 4684</code></a>, <a href="rfc4724/"><code>RFC 4724</code></a>, <a href="rfc4761/"><code>RFC 4761</code></a>, <a href="rfc4787/"><code>RFC 4787</code></a>, <a href="rfc4861/"><code>RFC 4861</code></a>, <a href="rfc4862/"><code>RFC 4862</code></a>, <a href="rfc5036/"><code>RFC 5036</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc5250/"><code>RFC 5250</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5282/"><code>RFC 5282</code></a>, <a href="rfc5301/"><code>RFC 5301</code></a>, <a href="rfc5303/"><code>RFC 5303</code></a>, <a href="rfc5310/"><code>RFC 5310</code></a>, <a href="rfc5382/"><code>RFC 5382</code></a>, <a href="rfc5392/"><code>RFC 5392</code></a>, <a href="rfc5443/"><code>RFC 5443</code></a>, <a href="rfc5492/"><code>RFC 5492</code></a>, <a href="rfc5575/"><code>RFC 5575</code></a>, <a href="rfc5625/"><code>RFC 5625</code></a>, <a href="rfc5701/"><code>RFC 5701</code></a>, <a href="rfc5709/"><code>RFC 5709</code></a>, <a href="rfc5798/"><code>RFC 5798</code></a>, <a href="rfc5881/"><code>RFC 5881</code></a>, <a href="rfc5883/"><code>RFC 5883</code></a>, <a href="rfc6071/"><code>RFC 6071</code></a>, <a href="rfc6286/"><code>RFC 6286</code></a>, <a href="rfc6396/"><code>RFC 6396</code></a>, <a href="rfc6482/"><code>RFC 6482</code></a>, <a href="rfc6891/"><code>RFC 6891</code></a>, <a href="rfc7296/"><code>RFC 7296</code></a>, <a href="rfc7427/"><code>RFC 7427</code></a>, <a href="rfc7454/"><code>RFC 7454</code></a>, <a href="rfc7474/"><code>RFC 7474</code></a>, <a href="rfc7534/"><code>RFC 7534</code></a>, <a href="rfc7535/"><code>RFC 7535</code></a>, <a href="rfc7606/"><code>RFC 7606</code></a>, <a href="rfc7617/"><code>RFC 7617</code></a>, <a href="rfc7705/"><code>RFC 7705</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc7858/"><code>RFC 7858</code></a>, <a href="rfc7871/"><code>RFC 7871</code></a>, <a href="rfc7911/"><code>RFC 7911</code></a>, <a href="rfc792/"><code>RFC 792</code></a>, <a href="rfc7948/"><code>RFC 7948</code></a>, <a href="rfc7999/"><code>RFC 7999</code></a>, <a href="rfc8050/"><code>RFC 8050</code></a>, <a href="rfc8097/"><code>RFC 8097</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc8247/"><code>RFC 8247</code></a>, <a href="rfc8326/"><code>RFC 8326</code></a>, <a href="rfc8522/"><code>RFC 8522</code></a>, <a href="rfc8571/"><code>RFC 8571</code></a>, <a href="rfc8654/"><code>RFC 8654</code></a>, <a href="rfc8669/"><code>RFC 8669</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc8956/"><code>RFC 8956</code></a>, <a href="rfc905/"><code>RFC 905</code></a>, <a href="rfc9072/"><code>RFC 9072</code></a>, <a href="rfc9085/"><code>RFC 9085</code></a>, <a href="rfc9086/"><code>RFC 9086</code></a>, <a href="rfc9117/"><code>RFC 9117</code></a>, <a href="rfc9190/"><code>RFC 9190</code></a>, <a href="rfc9252/"><code>RFC 9252</code></a>, <a href="rfc9370/"><code>RFC 9370</code></a>, <a href="rfc9384/"><code>RFC 9384</code></a>, <a href="rfc9494/"><code>RFC 9494</code></a>, <a href="rfc9514/"><code>RFC 9514</code></a>, <a href="rfc9552/"><code>RFC 9552</code></a>, <a href="rfc9568/"><code>RFC 9568</code></a>, <a href="rfc9582/"><code>RFC 9582</code></a>, <a href="rfc9687/"><code>RFC 9687</code></a>, <a href="rfc9830/"><code>RFC 9830</code></a>, <a href="sflow-v5/"><code>SFLOW-V5</code></a></p>
+<p class="rfc-id-list"><strong>binds-another-role (541):</strong> <a href="draft-ietf-bess-mup-safi/"><code>DRAFT-IETF-BESS-MUP-SAFI</code></a>, <a href="draft-ietf-sidrops-aspa-verification/"><code>DRAFT-IETF-SIDROPS-ASPA-VERIFICATION</code></a>, <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1350/"><code>RFC 1350</code></a>, <a href="rfc1661/"><code>RFC 1661</code></a>, <a href="rfc1997/"><code>RFC 1997</code></a>, <a href="rfc2132/"><code>RFC 2132</code></a>, <a href="rfc2545/"><code>RFC 2545</code></a>, <a href="rfc2759/"><code>RFC 2759</code></a>, <a href="rfc2865/"><code>RFC 2865</code></a>, <a href="rfc2866/"><code>RFC 2866</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc4106/"><code>RFC 4106</code></a>, <a href="rfc4301/"><code>RFC 4301</code></a>, <a href="rfc4302/"><code>RFC 4302</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4360/"><code>RFC 4360</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4456/"><code>RFC 4456</code></a>, <a href="rfc4761/"><code>RFC 4761</code></a>, <a href="rfc4861/"><code>RFC 4861</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5561/"><code>RFC 5561</code></a>, <a href="rfc5575/"><code>RFC 5575</code></a>, <a href="rfc5685/"><code>RFC 5685</code></a>, <a href="rfc5998/"><code>RFC 5998</code></a>, <a href="rfc6396/"><code>RFC 6396</code></a>, <a href="rfc7011/"><code>RFC 7011</code></a>, <a href="rfc7012/"><code>RFC 7012</code></a>, <a href="rfc7235/"><code>RFC 7235</code></a>, <a href="rfc7296/"><code>RFC 7296</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc8522/"><code>RFC 8522</code></a>, <a href="rfc8654/"><code>RFC 8654</code></a>, <a href="rfc8907/"><code>RFC 8907</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc9552/"><code>RFC 9552</code></a>, <a href="rfc9728/"><code>RFC 9728</code></a>, <a href="rfc9774/"><code>RFC 9774</code></a>, <a href="rfc9915/"><code>RFC 9915</code></a>, <a href="sflow-v5/"><code>SFLOW-V5</code></a><br />ai/rules/rfc-conformance.md treats binds-another-role as PRESUMED WRONG until it is justified: Ze rarely implements one side of a protocol, so an obligation addressed to &#34;the sender&#34; or &#34;the receiver&#34; almost always binds it, and the label reads as &#34;not our problem&#34; where the truth is usually &#34;our problem, unbuilt&#34;. Each one is justified on its own RFC&#39;s page, under Extraction sign-off, and the justification MUST name the role, show Ze never acts as it, and cite the producer that would act as it if Ze did.</p>
 <p class="rfc-id-list"><strong>feature-out-of-scope (398):</strong> <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1332/"><code>RFC 1332</code></a>, <a href="rfc2131/"><code>RFC 2131</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc4090/"><code>RFC 4090</code></a>, <a href="rfc4271/"><code>RFC 4271</code></a>, <a href="rfc5082/"><code>RFC 5082</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc5216/"><code>RFC 5216</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5305/"><code>RFC 5305</code></a>, <a href="rfc7084/"><code>RFC 7084</code></a>, <a href="rfc7634/"><code>RFC 7634</code></a>, <a href="rfc7950/"><code>RFC 7950</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc8247/"><code>RFC 8247</code></a>, <a href="rfc905/"><code>RFC 905</code></a>, <a href="rfc9069/"><code>RFC 9069</code></a></p>
 <p class="rfc-id-list"><strong>cross-document (100):</strong> <a href="draft-abraitis-bgp-version-capability/"><code>DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY</code></a>, <a href="draft-ietf-sidrops-aspa-verification/"><code>DRAFT-IETF-SIDROPS-ASPA-VERIFICATION</code></a>, <a href="rfc1195/"><code>RFC 1195</code></a>, <a href="rfc1334/"><code>RFC 1334</code></a>, <a href="rfc2205/"><code>RFC 2205</code></a>, <a href="rfc2545/"><code>RFC 2545</code></a>, <a href="rfc2782/"><code>RFC 2782</code></a>, <a href="rfc2869/"><code>RFC 2869</code></a>, <a href="rfc2966/"><code>RFC 2966</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3101/"><code>RFC 3101</code></a>, <a href="rfc3579/"><code>RFC 3579</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc4033/"><code>RFC 4033</code></a>, <a href="rfc4303/"><code>RFC 4303</code></a>, <a href="rfc4364/"><code>RFC 4364</code></a>, <a href="rfc4577/"><code>RFC 4577</code></a>, <a href="rfc4724/"><code>RFC 4724</code></a>, <a href="rfc4761/"><code>RFC 4761</code></a>, <a href="rfc4818/"><code>RFC 4818</code></a>, <a href="rfc5082/"><code>RFC 5082</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc5250/"><code>RFC 5250</code></a>, <a href="rfc5280/"><code>RFC 5280</code></a>, <a href="rfc5282/"><code>RFC 5282</code></a>, <a href="rfc5308/"><code>RFC 5308</code></a>, <a href="rfc5492/"><code>RFC 5492</code></a>, <a href="rfc5575/"><code>RFC 5575</code></a>, <a href="rfc5625/"><code>RFC 5625</code></a>, <a href="rfc6071/"><code>RFC 6071</code></a>, <a href="rfc7474/"><code>RFC 7474</code></a>, <a href="rfc7535/"><code>RFC 7535</code></a>, <a href="rfc7854/"><code>RFC 7854</code></a>, <a href="rfc7950/"><code>RFC 7950</code></a>, <a href="rfc8571/"><code>RFC 8571</code></a>, <a href="rfc8654/"><code>RFC 8654</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a>, <a href="rfc8956/"><code>RFC 8956</code></a>, <a href="rfc9069/"><code>RFC 9069</code></a>, <a href="rfc9085/"><code>RFC 9085</code></a>, <a href="rfc9252/"><code>RFC 9252</code></a></p>
 <p class="rfc-id-list"><strong>advisory-in-context (26):</strong> <a href="rfc1035/"><code>RFC 1035</code></a>, <a href="rfc2866/"><code>RFC 2866</code></a>, <a href="rfc3032/"><code>RFC 3032</code></a>, <a href="rfc3748/"><code>RFC 3748</code></a>, <a href="rfc3948/"><code>RFC 3948</code></a>, <a href="rfc4552/"><code>RFC 4552</code></a>, <a href="rfc4761/"><code>RFC 4761</code></a>, <a href="rfc5176/"><code>RFC 5176</code></a>, <a href="rfc7084/"><code>RFC 7084</code></a>, <a href="rfc7474/"><code>RFC 7474</code></a>, <a href="rfc8221/"><code>RFC 8221</code></a>, <a href="rfc8247/"><code>RFC 8247</code></a>, <a href="rfc8955/"><code>RFC 8955</code></a></p>
@@ -434,23 +438,23 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td>Requirement source</td>
 <td><code>standards/rfc/short/*.md</code></td>
-<td><span data-ze-rfc="enrolled:must.total">4,733</span> mandatory requirements in reviewed RFCs included in automatic checks</td>
+<td><span data-ze-rfc="enrolled:must.total">4,760</span> mandatory requirements in reviewed RFCs included in automatic checks</td>
 </tr>
 <tr><td>Automatic checks</td>
 <td><code>standards/rfc/short/*.md</code>, the <code>| Enrolment |</code> Meta row</td>
-<td><span data-ze-rfc="enrolled:rfcs">202</span> RFCs included in automatic checks</td>
+<td><span data-ze-rfc="enrolled:rfcs">203</span> RFCs included in automatic checks</td>
 </tr>
 <tr><td>Test tags</td>
 <td><code>internal/</code>, <code>pkg/</code>, <code>test/</code></td>
-<td>10,477 resolved tags</td>
+<td>10,491 resolved tags</td>
 </tr>
 <tr><td>Public ledger</td>
 <td><code>standards/rfc/short/*.md</code>, the <code>| Support |</code> Meta row</td>
-<td>111 RFCs with gaps</td>
+<td>113 RFCs with gaps</td>
 </tr>
 <tr><td>Semantic audits</td>
 <td><code>standards/rfc/audit/*/*.json</code></td>
-<td>2,410 fresh, 0 shifted, 0 stale, 2,469 missing</td>
+<td>2,239 fresh, 93 shifted, 78 stale, 2,496 missing</td>
 </tr>
 <tr><td>Pre-commit verification</td>
 <td><code>internal/le/verify/engine/stages.go</code></td>
@@ -466,46 +470,204 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Check results</h2>
 <p class="rfc-lead">Compliance is checked in several groups. Each line below says what one group verifies and whether it passed, and for a group that failed, what that means for the figures. The raw findings, written for Ze&#39;s contributors, are in the collapsed block after the list.</p>
-<p>No open issue. Every mandatory requirement included in the checks has positive and negative tests, or a note explaining why not.</p>
 <ul class="rfc-check-groups">
 <li class="rfc-ok"><strong>Requirement lists:</strong> Passed. Each RFC&#39;s requirement list is readable and consistent: requirement identifiers are not reused or lost, each requirement quotes the RFC text it cites, and the links it declares between RFCs and profiles agree with the RFC texts.</li>
-<li class="rfc-ok"><strong>Test evidence:</strong> Passed. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers.</li>
+<li class="rfc-bad"><strong>Test evidence:</strong> Failed, 19 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.</li>
 <li class="rfc-ok"><strong>Requirement annotations:</strong> Passed. Every annotation that excuses a requirement from Ze&#39;s own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version.</li>
 <li class="rfc-ok"><strong>Published ledger rows:</strong> Passed. Every enrolled RFC with an unmet requirement renders a public row that discloses it, a public row never disappears while its summary remains, and each summary&#39;s enrolment disposition gives a reason a reviewer can check.</li>
-<li class="rfc-ok"><strong>Reviewer verdicts:</strong> Passed. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged.</li>
+<li class="rfc-bad"><strong>Reviewer verdicts:</strong> Failed, 186 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.</li>
 <li class="rfc-ok"><strong>Recorded breaks:</strong> Passed. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost.</li>
 <li class="rfc-ok"><strong>Reviews of RFC text:</strong> Passed. Each sign-off of a sentence-by-sentence review of an RFC&#39;s text is valid and current.</li>
 </ul>
-
+<details class="rfc-contributor"><summary>For contributors: the raw findings and the commands that fix them</summary>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>RFC</th><th>Requirement</th><th>Level</th><th>What is wrong</th><th>The requirement</th></tr></thead>
+<tbody>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-5-1"><code>RFC6891-5-1</code></a></td>
+<td>MUST NOT</td>
+<td>has no test and no annotation</td>
+<td>Finally, implementations MUST NOT generate or pass Binary Labels in their communications, as they are now deprecated. (§5)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.1.1-2"><code>RFC6891-6.1.1-2</code></a></td>
+<td>MUST NOT</td>
+<td>has no test and no annotation</td>
+<td>OPT RRs MUST NOT be cached, forwarded, or stored in or loaded from master files. (§6.1.1)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.1.1-3"><code>RFC6891-6.1.1-3</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>When an OPT RR is included within any DNS message, it MUST be the only OPT RR in that message. (§6.1.1)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.1.2-1"><code>RFC6891-6.1.2-1</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>NAME | domain name | MUST be 0 (root domain) (§6.1.2)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.1.2-2"><code>RFC6891-6.1.2-2</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>Each option MUST be treated as a bit field. (§6.1.2)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.1.2-3"><code>RFC6891-6.1.2-3</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>Any OPTION-CODE values not understood by a responder or requestor MUST be ignored. (§6.1.2)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.1.3-2"><code>RFC6891-6.1.3-2</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>All responses MUST be limited in format to the VERSION level of the request (§6.1.3)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.2.3-1"><code>RFC6891-6.2.3-1</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>Values lower than 512 MUST be treated as equal to 512. (§6.2.3)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.2.3-2"><code>RFC6891-6.2.3-2</code></a></td>
+<td>MUST NOT</td>
+<td>has no test and no annotation</td>
+<td>It MUST NOT be cached for use beyond the transaction in which it is advertised. (§6.2.3)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.2.6-1"><code>RFC6891-6.2.6-1</code></a></td>
+<td>MUST NOT</td>
+<td>has no test and no annotation</td>
+<td>Conformant middleboxes MUST NOT limit DNS messages over UDP to 512 bytes. (§6.2.6)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.2.6-2"><code>RFC6891-6.2.6-2</code></a></td>
+<td>MUST NOT</td>
+<td>has no test and no annotation</td>
+<td>Middleboxes that simply forward requests to a recursive resolver MUST NOT modify and MUST NOT delete the OPT record contents in either direction. (§6.2.6)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-6.2.6-3"><code>RFC6891-6.2.6-3</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>These middleboxes MUST consider the incoming request and any outgoing requests as separate transactions if the characteristics of the messages are different. (§6.2.6)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-7-1"><code>RFC6891-7-1</code></a></td>
+<td>MUST NOT</td>
+<td>has no test and no annotation</td>
+<td>Lack of presence of an OPT record in a request MUST be taken as an indication that the requestor does not implement any part of this specification and that the responder MUST NOT include an OPT record in its response. (§7)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-7-2"><code>RFC6891-7-2</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>Extended agents MUST be prepared for handling interactions with unextended clients in the face of new protocol elements and fall back gracefully to unextended DNS when needed. (§7)</td>
+</tr>
+<tr><td>RFC 6891</td>
+<td><a href="rfc6891/#rfc6891-7-4"><code>RFC6891-7-4</code></a></td>
+<td>MUST</td>
+<td>has no test and no annotation</td>
+<td>If there is a problem with processing the OPT record itself, such as an option value that is badly formatted or that includes out-of-range values, a FORMERR MUST be returned. (§7)</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>internal/component/l2tp/ppp/ipv6_prefix_binding_test.go: test file name: every tag in it cites rfc9915, so it is named for that RFC: ./le rfc move from internal/component/l2tp/ppp/ipv6_prefix_binding_test.go to internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>cmd/ze/hub: `go vet` cannot type-check this package, so the 5 RFC requirement(s) tagged in it are not evidence: no test here can run. Tagged here: RFC7950-8.1-2, RFC7950-8.3-1, RFC8907-8.3-4, RFC9728-7.1-1, .... go vet said: cmd/ze/hub/archive_generation_test.go:189:34: undefined: archiveNameArgs. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>internal/component/firewall: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/component/firewall/register.go:154:35: undefined: policygroup.RegisterExtraConfigReader / internal/component/firewall/register.go:154:35: undefined: policygroup.RegisterExtraConfigReader. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>internal/plugins/addressgroup: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/plugins/addressgroup/register.go:76:25: policygroup.RegisterExtraConfigRead(configPathSystemRIR) (no value) used as value / internal/plugins/addressgroup/register.go:76:25: policygroup.RegisterExtraConfigRead(configPathSystemRIR) (no value) used as value. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/draft-ietf-sidrops-aspa-verification.md:356: DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1 has a STALE audit verdict -- what it judged changed: internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetainedPathReplayRecovery (func-scoped), internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetainedPathReplayRecovery#2 (func-scoped), internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetentionReceiveRecovery (func-scoped), internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetentionReplacementWithdrawal (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read draft-ietf-sidrops-aspa-verification with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc1997.md:226: RFC1997-Well-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary, internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc1997</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2545.md:203: RFC2545-3-1 has a STALE audit verdict -- what it judged changed: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2545.md:204: RFC2545-3-2 has a STALE audit verdict -- what it judged changed: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci (file-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2545.md:205: RFC2545-3-3 has a STALE audit verdict -- what it judged changed: internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc2545 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)</td>
+<td>-</td>
+</tr>
+<tr><td>-</td>
+<td><code>-</code></td>
+<td>-</td>
+<td>standards/rfc/short/rfc2545.md:207: RFC2545-3-4 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc2545</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>180 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC&#39;s page under the requirement it names.</p>
+</details>
 </section>
 <section id="rfc-list"><h2>RFCs included in automatic checks</h2>
 <p class="rfc-lead">Every RFC included in Ze&#39;s automatic checks, with its own figures. Open an RFC to see each of its requirements and the tests behind it.</p>
 <div class="rfc-overview" id="rfc-overview">
 <h3 id="rfc-overview-title">Every RFC listed</h3>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="all:must">Ze verified 3,266, OS verified 3, Tests awaiting verification 12, OS testing gap 232, Exclusion unchecked 28, Not assessed 174, Not built 1,443</div>
+<div data-ze-rfc-bar="all:must">Ze verified 3,269, OS verified 3, Tests awaiting verification 12, OS testing gap 232, Exclusion unchecked 28, Not assessed 189, Not built 1,452</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="all:overview">Ze MUST verified 3,266, OS verified 3, SHOULD verified 172, Not owed 81, Tests awaiting verification 22, OS testing gap 233, Exclusion unchecked 30, Not assessed 2,360, Not built 1,480</div>
+<div data-ze-rfc-bar="all:overview">Ze MUST verified 3,269, OS verified 3, SHOULD verified 173, Not owed 81, Tests awaiting verification 21, OS testing gap 233, Exclusion unchecked 30, Not assessed 2,396, Not built 1,489</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Total</th><th>Ze verified</th><th>OS verified</th><th>Tests awaiting verification</th><th>OS testing gap</th><th>Exclusion unchecked</th><th>Not assessed</th><th>Not built</th><th>Not owed</th><th>MUST rows</th></tr></thead>
 <tbody>
 <tr><td>Total</td>
-<td><span data-ze-rfc="all:must.ze-proven">3,266</span></td>
+<td><span data-ze-rfc="all:must.ze-proven">3,269</span></td>
 <td><span data-ze-rfc="all:must.os-verified">3</span></td>
 <td><span data-ze-rfc="all:must.proof-pending">12</span></td>
 <td><span data-ze-rfc="all:must.os-gap">232</span></td>
 <td><span data-ze-rfc="all:must.exclusion-unchecked">28</span></td>
-<td><span data-ze-rfc="all:must.not-assessed">174</span></td>
-<td><span data-ze-rfc="all:must.not-built">1,443</span></td>
+<td><span data-ze-rfc="all:must.not-assessed">189</span></td>
+<td><span data-ze-rfc="all:must.not-built">1,452</span></td>
 <td><span data-ze-rfc="all:must.not-owed">79</span></td>
-<td><span data-ze-rfc="all:must.total">5,237</span></td>
+<td><span data-ze-rfc="all:must.total">5,264</span></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p id="rfc-overview-check">Check: <span data-ze-rfc="all:must.ze-proven">3,266</span> + <span data-ze-rfc="all:must.os-verified">3</span> + <span data-ze-rfc="all:must.proof-pending">12</span> + <span data-ze-rfc="all:must.os-gap">232</span> + <span data-ze-rfc="all:must.exclusion-unchecked">28</span> + <span data-ze-rfc="all:must.not-assessed">174</span> + <span data-ze-rfc="all:must.not-built">1,443</span> + <span data-ze-rfc="all:must.not-owed">79</span> = <span data-ze-rfc="all:must.total">5,237</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
-<p id="rfc-overview-scope"><span data-ze-rfc="all:rfcs">248</span> RFCs, of which <span data-ze-rfc="all:not-walked">12</span> have not had their requirement lists reviewed and are excluded from the figures.</p>
+<p id="rfc-overview-check">Check: <span data-ze-rfc="all:must.ze-proven">3,269</span> + <span data-ze-rfc="all:must.os-verified">3</span> + <span data-ze-rfc="all:must.proof-pending">12</span> + <span data-ze-rfc="all:must.os-gap">232</span> + <span data-ze-rfc="all:must.exclusion-unchecked">28</span> + <span data-ze-rfc="all:must.not-assessed">189</span> + <span data-ze-rfc="all:must.not-built">1,452</span> + <span data-ze-rfc="all:must.not-owed">79</span> = <span data-ze-rfc="all:must.total">5,264</span> mandatory requirements: the MUST bar&#39;s sections and the requirements that do not apply add up to all mandatory requirements in the RFCs whose requirement lists have been reviewed.</p>
+<p id="rfc-overview-scope"><span data-ze-rfc="all:rfcs">251</span> RFCs, of which <span data-ze-rfc="all:not-walked">14</span> have not had their requirement lists reviewed and are excluded from the figures.</p>
 </div>
 <div class="rfc-filter" id="rfc-filter" hidden>
 <label for="rfc-filter-text">Filter by RFC number or title</label>
@@ -591,7 +753,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr data-rfc="draft-walton-bgp-hostname-capability"><td><a href="draft-walton-bgp-hostname-capability/"><code>DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY</code></a> Hostname Capability for BGP</td>
 <td>BGP FQDN capability code 73</td>
 <td><div data-ze-rfc-bar="draft-walton-bgp-hostname-capability:must">no rows</div></td>
-<td><div data-ze-rfc-bar="draft-walton-bgp-hostname-capability:overview">Tests awaiting verification 1</div></td>
+<td><div data-ze-rfc-bar="draft-walton-bgp-hostname-capability:overview">SHOULD verified 1</div></td>
 <td>0</td>
 <td>0</td>
 <td>0</td>
@@ -1651,11 +1813,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr data-rfc="rfc6549"><td><a href="rfc6549/"><code>RFC 6549</code></a> OSPFv2 Multi-Instance Extensions</td>
-<td>No public row declared</td>
-<td><div data-ze-rfc-bar="rfc6549:must">Tests awaiting verification 1</div></td>
-<td><div data-ze-rfc-bar="rfc6549:overview">Tests awaiting verification 1, Not assessed 3</div></td>
-<td>1</td>
-<td>0</td>
+<td>OSPFv2 multi-instance</td>
+<td><div data-ze-rfc-bar="rfc6549:must">Tests awaiting verification 1, Not built 2</div></td>
+<td><div data-ze-rfc-bar="rfc6549:overview">Tests awaiting verification 1, Not assessed 3, Not built 2</div></td>
+<td>3</td>
+<td>2</td>
 <td>0</td>
 <td>0</td>
 </tr>
@@ -1703,6 +1865,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 <td>0</td>
 <td>0</td>
+</tr>
+<tr data-rfc="rfc6891"><td><a href="rfc6891/"><code>RFC 6891</code></a> Extension Mechanisms for DNS (EDNS(0))</td>
+<td>EDNS(0)</td>
+<td><div data-ze-rfc-bar="rfc6891:must">Not assessed 15, Not built 7</div></td>
+<td><div data-ze-rfc-bar="rfc6891:overview">Not assessed 35, Not built 7</div></td>
+<td>22</td>
+<td>7</td>
+<td>0</td>
+<td>15</td>
 </tr>
 <tr data-rfc="rfc6996"><td><a href="rfc6996/"><code>RFC 6996</code></a> Autonomous System (AS) Reservation for Private Use</td>
 <td>No public row declared</td>
@@ -1923,7 +2094,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr data-rfc="rfc7854"><td><a href="rfc7854/"><code>RFC 7854</code></a> BGP Monitoring Protocol (BMP)</td>
 <td>BMP v3</td>
 <td><div data-ze-rfc-bar="rfc7854:must">Ze verified 39</div></td>
-<td><div data-ze-rfc-bar="rfc7854:overview">Ze MUST verified 39, SHOULD verified 4, Not assessed 5</div></td>
+<td><div data-ze-rfc-bar="rfc7854:overview">Ze MUST verified 39, SHOULD verified 4, Not assessed 6</div></td>
 <td>39</td>
 <td>0</td>
 <td>0</td>
@@ -2417,9 +2588,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr data-rfc="rfc9915"><td><a href="rfc9915/"><code>RFC 9915</code></a> Dynamic Host Configuration Protocol for IPv6 (DHCPv6)</td>
 <td>DHCPv6</td>
-<td><div data-ze-rfc-bar="rfc9915:must">Ze verified 85, OS testing gap 3, Not built 38</div></td>
-<td><div data-ze-rfc-bar="rfc9915:overview">Ze MUST verified 85, OS testing gap 3, Not built 38</div></td>
-<td>126</td>
+<td><div data-ze-rfc-bar="rfc9915:must">Ze verified 88, OS testing gap 3, Not built 38</div></td>
+<td><div data-ze-rfc-bar="rfc9915:overview">Ze MUST verified 88, OS testing gap 3, Not built 38</div></td>
+<td>129</td>
 <td>37</td>
 <td>0</td>
 <td>0</td>
@@ -2631,6 +2802,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>blocked</td>
 <td>Notification message support for BGP graceful restart. Written 2026-09-01 so the public row is declared by a summary. It is not enrolled because there is no source text at standards/rfc/full/rfc8538.txt: fetch https://www.rfc-editor.org/rfc/rfc8538.txt, then extract. The row claims Unsupported, so no obligation here is gated.</td>
 </tr>
+<tr data-rfc="rfc9110"><td><a href="rfc9110/"><code>RFC 9110</code></a> HTTP Semantics</td>
+<td><div data-ze-rfc-bar="rfc9110:must">requirements not reviewed</div></td>
+<td><div data-ze-rfc-bar="rfc9110:overview">requirements not reviewed</div></td>
+<td>out-of-scope</td>
+<td>OUT OF SCOPE as a reference by owner decision, 2026-12-11 (commit 3da9855e63, ai/META-DECISIONS-SITUATIONAL.md, &#34;Protocol and RFC scope&#34;, the rule &#34;RFC validation scope does not grow&#34;): HTTP and HTTPS are a protocol Ze uses but does not implement itself, since they come from Go&#39;s standard library, so this summary is kept as a reference, binds Ze to none of its requirements and counts in no conformance figure. The requirement rows are every MUST-level site `./le rfc extraction create stem rfc9110` derives from standards/rfc/full/rfc9110.txt (200 sites, 204 MUST-level rows once the sentences stating two obligations are split into one row each, the split also giving three SHOULD and eight MAY rows), plus RFC9110-13.1.2-2 (SHOULD), which another document cites by id. The other SHOULD- and MAY-level sentences are not extracted. No extraction sign-off is filed under standards/rfc/extraction/, so no rollup counts a row of this summary.</td>
+</tr>
+<tr data-rfc="rfc9111"><td><a href="rfc9111/"><code>RFC 9111</code></a> HTTP Caching</td>
+<td><div data-ze-rfc-bar="rfc9111:must">requirements not reviewed</div></td>
+<td><div data-ze-rfc-bar="rfc9111:overview">requirements not reviewed</div></td>
+<td>out-of-scope</td>
+<td>OUT OF SCOPE as a reference by owner decision, 2026-12-11 (commit 3da9855e63, ai/META-DECISIONS-SITUATIONAL.md, &#34;Protocol and RFC scope&#34;, the rule &#34;RFC validation scope does not grow&#34;): HTTP and HTTPS are a protocol Ze uses but does not implement itself, since they come from Go&#39;s standard library, so this summary is kept as a reference, binds Ze to none of its requirements and counts in no conformance figure. The requirement rows are every MUST-level site `./le rfc extraction create stem rfc9111` derives from standards/rfc/full/rfc9111.txt (58 sites, 62 MUST-level rows once the sentences stating two obligations are split into one row each, the split also giving one MAY row), plus RFC9111-4.3.1-2 (SHOULD), RFC9111-4.3.1-3 and RFC9111-4.3.3-2 (MAY), which other documents cite by id. The other SHOULD- and MAY-level sentences are not extracted. No extraction sign-off is filed under standards/rfc/extraction/, so no rollup counts a row of this summary.</td>
+</tr>
 <tr data-rfc="rfc9129"><td><a href="rfc9129/"><code>RFC 9129</code></a> YANG Data Model for the OSPF Protocol</td>
 <td><div data-ze-rfc-bar="rfc9129:must">requirements not reviewed</div></td>
 <td><div data-ze-rfc-bar="rfc9129:overview">requirements not reviewed</div></td>
@@ -2788,7 +2971,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 12:38 UTC</span>
                 </div>
             </div>
         </footer>

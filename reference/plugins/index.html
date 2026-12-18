@@ -49,7 +49,7 @@
     <h1 id="plugin-catalog-title">Plugin catalog</h1>
     <p>Ze features are composed from plugins. This catalog is generated from the live registry and explains what each plugin is for, what it configures, and which other plugins it relies on. Click any plugin to open a local detail page.</p>
 </div>
-                <p class="plugin-summary">Generated from 97 registry entries: 97 runtime plugins. Among runtime plugins, 77 declare configuration roots, 57 declare dependencies, and 79 ship YANG modules.</p>
+                <p class="plugin-summary">Generated from 98 registry entries: 98 runtime plugins. Among runtime plugins, 78 declare configuration roots, 57 declare dependencies, and 80 ship YANG modules.</p>
                 <div class="plugin-console" role="search" aria-label="Search plugins">
                     <label for="plugin-search">Search by feature, protocol, config root, dependency, or source path</label>
                     <input id="plugin-search" type="search" autocomplete="off" placeholder="Try RPKI, FlowSpec, FIB, DHCP, DDoS, l2tp, bgp-filter..." />
@@ -59,12 +59,12 @@
                                 <select id="plugin-category" autocomplete="off">
                                     <option value="">All categories</option>
                                     <option value="routing" data-label="Routing">Routing (37)</option>
-                                    <option value="security" data-label="Policy &amp; security">Policy &amp; security (25)</option>
+                                    <option value="security" data-label="Policy &amp; security">Policy &amp; security (29)</option>
                                     <option value="tunneling" data-label="Tunneling">Tunneling (7)</option>
                                     <option value="services" data-label="Network services">Network services (8)</option>
-                                    <option value="dataplane" data-label="Interfaces &amp; dataplane">Interfaces &amp; dataplane (12)</option>
+                                    <option value="dataplane" data-label="Interfaces &amp; dataplane">Interfaces &amp; dataplane (8)</option>
                                     <option value="telemetry" data-label="Telemetry &amp; operations">Telemetry &amp; operations (4)</option>
-                                    <option value="system" data-label="System">System (4)</option>
+                                    <option value="system" data-label="System">System (5)</option>
                                 </select>
                             </label>
                             <label for="plugin-family">Area
@@ -86,8 +86,9 @@
                                     <option value="bgp-filter" data-category="security" data-label="BGP Filter">BGP Filter (10)</option>
                                     <option value="control-plane-protection" data-category="security" data-label="Control Plane Protection">Control Plane Protection (1)</option>
                                     <option value="ddos" data-category="security" data-label="DDoS">DDoS (5)</option>
-                                    <option value="firewall" data-category="security" data-label="Firewall">Firewall (3)</option>
+                                    <option value="firewall" data-category="security" data-label="Firewall">Firewall (2)</option>
                                     <option value="flowspec-firewall" data-category="security" data-label="Flowspec Firewall">Flowspec Firewall (1)</option>
+                                    <option value="interface" data-category="security" data-label="Interface">Interface (5)</option>
                                     <option value="policy" data-category="security" data-label="Policy">Policy (2)</option>
                                     </optgroup>
                                     <optgroup label="Tunneling">
@@ -104,7 +105,6 @@
                                     <optgroup label="Interfaces &amp; dataplane">
                                     <option value="bfd" data-category="dataplane" data-label="BFD">BFD (1)</option>
                                     <option value="fib" data-category="dataplane" data-label="FIB">FIB (4)</option>
-                                    <option value="interface" data-category="dataplane" data-label="Interface">Interface (4)</option>
                                     <option value="kernel" data-category="dataplane" data-label="Kernel">Kernel (1)</option>
                                     <option value="sysctl" data-category="dataplane" data-label="Sysctl">Sysctl (1)</option>
                                     <option value="vpp" data-category="dataplane" data-label="VPP">VPP (1)</option>
@@ -118,7 +118,7 @@
                                     <option value="container" data-category="system" data-label="Container">Container (1)</option>
                                     <option value="crashes" data-category="system" data-label="Crashes">Crashes (1)</option>
                                     <option value="memlock" data-category="system" data-label="Memlock">Memlock (1)</option>
-                                    <option value="system" data-category="system" data-label="System">System (1)</option>
+                                    <option value="system" data-category="system" data-label="System">System (2)</option>
                                     </optgroup>
                                 </select>
                             </label>
@@ -284,7 +284,7 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-rib</code>, <code>policy</code></dd></div><div><dt>Optional</dt><dd><code>bgp-rs</code></dd></div><div><dt>Start after</dt><dd><code>bgp-rr</code>, <code>bgp-adj-rib-in</code>, <code>bgp-rpki</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-healthcheck" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-healthcheck Service healthcheck plugin with watchdog route control Service healthcheck plugin with watchdog route control internal/component/bgp/plugins/healthcheck BGP   bgp/healthcheck bgp bgp-watchdog   internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-healthcheck" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-healthcheck Service healthcheck plugin with watchdog route control Service healthcheck plugin with watchdog route control internal/component/bgp/plugins/healthcheck BGP   bgp/healthcheck bgp bgp-watchdog   internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-cmd.yang internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-conf.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-healthcheck/"><code>bgp-healthcheck</code></a></h3>
                         <p class="plugin-desc">Service healthcheck plugin with watchdog route control</p>
@@ -292,9 +292,9 @@
                             <span class="chip mode">config:bgp/healthcheck</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">needs:bgp-watchdog</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/healthcheck</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-watchdog</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/healthcheck</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-watchdog</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-hostname" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-hostname FQDN capability decoding FQDN capability decoding internal/component/bgp/plugins/hostname BGP   bgp bgp   internal/component/bgp/plugins/hostname/yang/ze-hostname.yang">
@@ -371,7 +371,7 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-rpki" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rpki RPKI origin validation via RTR protocol RPKI origin validation via RTR protocol internal/component/bgp/plugins/rpki BGP   bgp bgp bgp-adj-rib-in   internal/component/bgp/plugins/rpki/yang/ze-rpki.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-rpki" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rpki RPKI origin validation via RTR protocol RPKI origin validation via RTR protocol internal/component/bgp/plugins/rpki BGP   bgp bgp bgp-adj-rib-in   internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang internal/component/bgp/plugins/rpki/yang/ze-rpki.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-rpki/"><code>bgp-rpki</code></a></h3>
                         <p class="plugin-desc">RPKI origin validation via RTR protocol</p>
@@ -379,9 +379,9 @@
                             <span class="chip mode">config:bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">needs:bgp-adj-rib-in</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-rpki-decorator" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rpki-decorator Correlates UPDATE + RPKI events into merged update-rpki events Correlates UPDATE + RPKI events into merged update-rpki events internal/component/bgp/plugins/rpki_decorator BGP    bgp bgp-rpki   ">
@@ -407,7 +407,7 @@
                         <dl class="plugin-meta"><div><dt>Needs</dt><dd><code>bgp-adj-rib-in</code>, <code>bgp-rib</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-rs" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rs Route Server Route Server internal/component/bgp/plugins/rs BGP   bgp bgp-rib bgp-adj-rib-in  internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-rs" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rs Route Server Route Server internal/component/bgp/plugins/rs BGP   bgp bgp-rib bgp-adj-rib-in  internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-rs/"><code>bgp-rs</code></a></h3>
                         <p class="plugin-desc">Route Server</p>
@@ -415,9 +415,9 @@
                             <span class="chip mode">config:bgp</span>
                             <span class="chip">needs:bgp-rib</span>
                             <span class="chip">optional:bgp-adj-rib-in</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp-rib</code></dd></div><div><dt>Optional</dt><dd><code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp-rib</code></dd></div><div><dt>Optional</dt><dd><code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-softver" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-softver Software Version capability (code 75) Software Version capability (code 75) internal/component/bgp/plugins/softver BGP   bgp bgp   internal/component/bgp/plugins/softver/yang/ze-softver.yang">
@@ -715,7 +715,7 @@
                     <p>Generated group for registry entries mapped to the Connected area. Config roots: <code>connected</code>. Source area: <code>internal/plugins/connected</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-connected" data-plugin-card data-family="connected" data-category="routing" data-search="connected Connected routes: redistribute directly connected interface prefixes Connected routes: redistribute directly connected interface prefixes internal/plugins/connected Connected   connected policy interface redistribute-orchestrator internal/plugins/connected/yang/ze-connected-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-connected" data-plugin-card data-family="connected" data-category="routing" data-search="connected Connected routes: redistribute directly connected interface prefixes Connected routes: redistribute directly connected interface prefixes internal/plugins/connected Connected   connected policy interface redistribute-orchestrator internal/plugins/connected/yang/ze-connected-cmd.yang internal/plugins/connected/yang/ze-connected-conf.yang">
                         <span class="cat">Connected</span>
                         <h3><a href="connected/"><code>connected</code></a></h3>
                         <p class="plugin-desc">Connected routes: redistribute directly connected interface prefixes</p>
@@ -724,9 +724,9 @@
                             <span class="chip">needs:policy</span>
                             <span class="chip">optional:interface</span>
                             <span class="chip">Start after:redistribute-orchestrator</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>connected</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Optional</dt><dd><code>interface</code></dd></div><div><dt>Start after</dt><dd><code>redistribute-orchestrator</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>connected</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Optional</dt><dd><code>interface</code></dd></div><div><dt>Start after</dt><dd><code>redistribute-orchestrator</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -848,10 +848,10 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>ddos/local</code></dd></div><div><dt>Needs</dt><dd><code>firewall</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-secure" id="plugin-ddos-observe" data-plugin-card data-family="ddos" data-category="security" data-search="ddos-observe DDoS observability: incident store and show ddos status/incidents CLI DDoS observability: incident store and show ddos status/incidents CLI internal/plugins/ddos/observe DDoS   ddos/observe    internal/plugins/ddos/observe/yang/ze-ddos-observe-conf.yang">
+                    <article class="card plugin-card cat-secure" id="plugin-ddos-observe" data-plugin-card data-family="ddos" data-category="security" data-search="ddos-observe DDoS observability: incident store and show ddos CLI DDoS observability: incident store and show ddos CLI internal/plugins/ddos/observe DDoS   ddos/observe    internal/plugins/ddos/observe/yang/ze-ddos-observe-conf.yang">
                         <span class="cat">DDoS</span>
                         <h3><a href="ddos-observe/"><code>ddos-observe</code></a></h3>
-                        <p class="plugin-desc">DDoS observability: incident store and show ddos status/incidents CLI</p>
+                        <p class="plugin-desc">DDoS observability: incident store and show ddos CLI</p>
                         <div class="chips">
                             <span class="chip mode">config:ddos/observe</span>
                             <span class="chip">YANG:1</span>
@@ -888,19 +888,19 @@
                     <p>Generated group for registry entries mapped to the FIB area. Config roots: <code>fib</code>. Source area: <code>internal/plugins/fib</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-services" id="plugin-fib-dummy" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-dummy FIB dummy: holds selected system RIB routes in memory and programs no forwarding table FIB dummy: holds selected system RIB routes in memory and programs no forwarding table internal/plugins/fib/dummy FIB   fib/dummy rib   internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-fib-dummy" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-dummy FIB dummy: holds selected system RIB routes in memory and programs no forwarding table FIB dummy: holds selected system RIB routes in memory and programs no forwarding table internal/plugins/fib/dummy FIB   fib/dummy rib   internal/plugins/fib/dummy/yang/ze-fib-dummy-cmd.yang internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang">
                         <span class="cat">FIB</span>
                         <h3><a href="fib-dummy/"><code>fib-dummy</code></a></h3>
                         <p class="plugin-desc">FIB dummy: holds selected system RIB routes in memory and programs no forwarding table</p>
                         <div class="chips">
                             <span class="chip mode">config:fib/dummy</span>
                             <span class="chip">needs:rib</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/dummy</code></dd></div><div><dt>Needs</dt><dd><code>rib</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/dummy</code></dd></div><div><dt>Needs</dt><dd><code>rib</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-fib-kernel" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-kernel FIB kernel: programs OS routes from system RIB via netlink/route socket FIB kernel: programs OS routes from system RIB via netlink/route socket internal/plugins/fib/kernel FIB   fib/kernel rib sysctl   internal/plugins/fib/kernel/yang/ze-fib-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-fib-kernel" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-kernel FIB kernel: programs OS routes from system RIB via netlink/route socket FIB kernel: programs OS routes from system RIB via netlink/route socket internal/plugins/fib/kernel FIB   fib/kernel rib sysctl   internal/plugins/fib/kernel/yang/ze-fib-conf.yang internal/plugins/fib/kernel/yang/ze-fib-kernel-cmd.yang">
                         <span class="cat">FIB</span>
                         <h3><a href="fib-kernel/"><code>fib-kernel</code></a></h3>
                         <p class="plugin-desc">FIB kernel: programs OS routes from system RIB via netlink/route socket</p>
@@ -908,24 +908,24 @@
                             <span class="chip mode">config:fib/kernel</span>
                             <span class="chip">needs:rib</span>
                             <span class="chip">needs:sysctl</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/kernel</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>sysctl</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/kernel</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>sysctl</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-fib-p4" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-p4 FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime internal/plugins/fib/p4 FIB   fib/p4 rib   internal/plugins/fib/p4/yang/ze-fib-p4-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-fib-p4" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-p4 FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime internal/plugins/fib/p4 FIB   fib/p4 rib   internal/plugins/fib/p4/yang/ze-fib-p4-cmd.yang internal/plugins/fib/p4/yang/ze-fib-p4-conf.yang">
                         <span class="cat">FIB</span>
                         <h3><a href="fib-p4/"><code>fib-p4</code></a></h3>
                         <p class="plugin-desc">FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime</p>
                         <div class="chips">
                             <span class="chip mode">config:fib/p4</span>
                             <span class="chip">needs:rib</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/p4</code></dd></div><div><dt>Needs</dt><dd><code>rib</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/p4</code></dd></div><div><dt>Needs</dt><dd><code>rib</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-fib-vpp" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-vpp FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API internal/plugins/fib/vpp FIB   fib/vpp rib vpp   internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-fib-vpp" data-plugin-card data-family="fib" data-category="dataplane" data-search="fib-vpp FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API internal/plugins/fib/vpp FIB   fib/vpp rib vpp   internal/plugins/fib/vpp/yang/ze-fib-vpp-cmd.yang internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang">
                         <span class="cat">FIB</span>
                         <h3><a href="fib-vpp/"><code>fib-vpp</code></a></h3>
                         <p class="plugin-desc">FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API</p>
@@ -933,16 +933,16 @@
                             <span class="chip mode">config:fib/vpp</span>
                             <span class="chip">needs:rib</span>
                             <span class="chip">needs:vpp</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/vpp</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>vpp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>fib/vpp</code></dd></div><div><dt>Needs</dt><dd><code>rib</code>, <code>vpp</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
                 <section class="plugin-group" data-plugin-group data-family="firewall" data-category="security" aria-labelledby="plugin-group-firewall">
                     <div class="plugin-group-head cat-services">
                         <h2 id="plugin-group-firewall">Firewall</h2>
-                        <span>3 plugins</span>
+                        <span>2 plugins</span>
                     </div>
                     <p>Generated group for registry entries mapped to the Firewall area. Config roots: <code>firewall</code>, <code>system</code>. Source area: <code>internal/component/firewall</code>.</p>
                     <div class="cards plugin-grid">
@@ -958,18 +958,6 @@
                             <span class="chip">YANG:3</span>
                         </div>
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>firewall</code>, <code>system/conntrack</code></dd></div><div><dt>Optional</dt><dd><code>vpp</code></dd></div><div><dt>YANG</dt><dd>3 modules</dd></div></dl>
-                    </article>
-
-                    <article class="card plugin-card cat-services" id="plugin-firewall-domain" data-plugin-card data-family="firewall" data-category="security" data-search="firewall-domain DNS-sourced address groups for firewall rules DNS-sourced address groups for firewall rules internal/component/firewall/plugins/domain Firewall   firewall firewall   internal/component/firewall/plugins/domain/yang/ze-firewall-domain-group-cmd.yang internal/component/firewall/plugins/domain/yang/ze-firewall-domain-group.yang">
-                        <span class="cat">Firewall</span>
-                        <h3><a href="firewall-domain/"><code>firewall-domain</code></a></h3>
-                        <p class="plugin-desc">DNS-sourced address groups for firewall rules</p>
-                        <div class="chips">
-                            <span class="chip mode">config:firewall</span>
-                            <span class="chip">needs:firewall</span>
-                            <span class="chip">YANG:2</span>
-                        </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>firewall</code></dd></div><div><dt>Needs</dt><dd><code>firewall</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-services" id="plugin-firewall-irr" data-plugin-card data-family="firewall" data-category="security" data-search="firewall-irr IRR-based prefix-list filtering for firewall rules IRR-based prefix-list filtering for firewall rules internal/component/firewall/plugins/irr Firewall   firewall firewall irr   internal/component/firewall/plugins/irr/yang/ze-firewall-irr-cmd.yang internal/component/firewall/plugins/irr/yang/ze-firewall-irr.yang">
@@ -1036,7 +1024,7 @@
                     <p>Generated group for registry entries mapped to the IS-IS area. Config roots: <code>isis</code>. Source area: <code>internal/plugins/isis</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-isis" data-plugin-card data-family="isis" data-category="routing" data-search="isis Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP internal/plugins/isis IS-IS   isis sysctl policy   internal/plugins/isis/yang/ze-isis-cmd.yang internal/plugins/isis/yang/ze-isis-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-isis" data-plugin-card data-family="isis" data-category="routing" data-search="isis Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP internal/plugins/isis IS-IS   isis sysctl policy  interface internal/plugins/isis/yang/ze-isis-cmd.yang internal/plugins/isis/yang/ze-isis-conf.yang">
                         <span class="cat">IS-IS</span>
                         <h3><a href="isis/"><code>isis</code></a></h3>
                         <p class="plugin-desc">Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP</p>
@@ -1044,21 +1032,34 @@
                             <span class="chip mode">config:isis</span>
                             <span class="chip">needs:sysctl</span>
                             <span class="chip">needs:policy</span>
+                            <span class="chip">Start after:interface</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>isis</code></dd></div><div><dt>Needs</dt><dd><code>sysctl</code>, <code>policy</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>isis</code></dd></div><div><dt>Needs</dt><dd><code>sysctl</code>, <code>policy</code></dd></div><div><dt>Start after</dt><dd><code>interface</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
-                <section class="plugin-group" data-plugin-group data-family="interface" data-category="dataplane" aria-labelledby="plugin-group-interface">
+                <section class="plugin-group" data-plugin-group data-family="interface" data-category="security" aria-labelledby="plugin-group-interface">
                     <div class="plugin-group-head cat-services">
                         <h2 id="plugin-group-interface">Interface</h2>
-                        <span>4 plugins</span>
+                        <span>5 plugins</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the Interface area. Config roots: <code>interface</code>. Source area: <code>internal/component/iface</code>, <code>internal/plugins/iface</code>, <code>internal/plugins/vrrp</code>.</p>
+                    <p>Generated group for registry entries mapped to the Interface area. Config roots: <code>interface</code>. Source area: <code>internal/component/firewall</code>, <code>internal/component/iface</code>, <code>internal/plugins/iface</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-services" id="plugin-iface-dhcp" data-plugin-card data-family="interface" data-category="dataplane" data-search="iface-dhcp DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal internal/plugins/iface/dhcp Interface    interface   ">
+                    <article class="card plugin-card cat-services" id="plugin-firewall-wireguard" data-plugin-card data-family="interface" data-category="security" data-search="firewall-wireguard Firewall-enforced source access lists for WireGuard interfaces Firewall-enforced source access lists for WireGuard interfaces internal/component/firewall/plugins/wireguard Interface   interface/wireguard firewall   internal/component/firewall/plugins/wireguard/yang/ze-firewall-wireguard-conf.yang">
+                        <span class="cat">Interface</span>
+                        <h3><a href="firewall-wireguard/"><code>firewall-wireguard</code></a></h3>
+                        <p class="plugin-desc">Firewall-enforced source access lists for WireGuard interfaces</p>
+                        <div class="chips">
+                            <span class="chip mode">config:interface/wireguard</span>
+                            <span class="chip">needs:firewall</span>
+                            <span class="chip">YANG:1</span>
+                        </div>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>interface/wireguard</code></dd></div><div><dt>Needs</dt><dd><code>firewall</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                    </article>
+
+                    <article class="card plugin-card cat-services" id="plugin-iface-dhcp" data-plugin-card data-family="interface" data-category="security" data-search="iface-dhcp DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal internal/plugins/iface/dhcp Interface    interface   ">
                         <span class="cat">Interface</span>
                         <h3><a href="iface-dhcp/"><code>iface-dhcp</code></a></h3>
                         <p class="plugin-desc">DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal</p>
@@ -1068,7 +1069,7 @@
                         <dl class="plugin-meta"><div><dt>Needs</dt><dd><code>interface</code></dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-iface-ra" data-plugin-card data-family="interface" data-category="dataplane" data-search="iface-ra Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861) Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861) internal/plugins/iface/ra Interface    interface   ">
+                    <article class="card plugin-card cat-services" id="plugin-iface-ra" data-plugin-card data-family="interface" data-category="security" data-search="iface-ra Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861) Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861) internal/plugins/iface/ra Interface    interface   ">
                         <span class="cat">Interface</span>
                         <h3><a href="iface-ra/"><code>iface-ra</code></a></h3>
                         <p class="plugin-desc">Router Advertisement sender: advertises IPv6 prefixes, flags, and resolvers on a LAN (RFC 4861)</p>
@@ -1078,7 +1079,7 @@
                         <dl class="plugin-meta"><div><dt>Needs</dt><dd><code>interface</code></dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-interface" data-plugin-card data-family="interface" data-category="dataplane" data-search="interface OS network interface monitoring and management OS network interface monitoring and management internal/component/iface Interface   interface sysctl vpp  internal/component/iface/yang/ze-iface-api.yang internal/component/iface/yang/ze-iface-cmd.yang internal/component/iface/yang/ze-iface-conf.yang internal/component/iface/yang/ze-iface-interface-cmd.yang internal/component/iface/yang/ze-iface-monitor-cmd.yang internal/component/iface/yang/ze-iface-owned-api.yang internal/component/iface/yang/ze-iface-show-cmd.yang">
+                    <article class="card plugin-card cat-services" id="plugin-interface" data-plugin-card data-family="interface" data-category="security" data-search="interface OS network interface monitoring and management OS network interface monitoring and management internal/component/iface Interface   interface sysctl vpp  internal/component/iface/yang/ze-iface-api.yang internal/component/iface/yang/ze-iface-cmd.yang internal/component/iface/yang/ze-iface-conf.yang internal/component/iface/yang/ze-iface-interface-cmd.yang internal/component/iface/yang/ze-iface-monitor-cmd.yang internal/component/iface/yang/ze-iface-owned-api.yang internal/component/iface/yang/ze-iface-show-cmd.yang">
                         <span class="cat">Interface</span>
                         <h3><a href="interface/"><code>interface</code></a></h3>
                         <p class="plugin-desc">OS network interface monitoring and management</p>
@@ -1091,7 +1092,7 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>interface</code></dd></div><div><dt>Needs</dt><dd><code>sysctl</code></dd></div><div><dt>Optional</dt><dd><code>vpp</code></dd></div><div><dt>YANG</dt><dd>7 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-vrrp" data-plugin-card data-family="interface" data-category="dataplane" data-search="vrrp Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy internal/plugins/vrrp Interface   interface interface  firewall internal/plugins/vrrp/yang/ze-vrrp-cmd.yang internal/plugins/vrrp/yang/ze-vrrp-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-vrrp" data-plugin-card data-family="interface" data-category="security" data-search="vrrp Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy internal/plugins/vrrp Interface   interface interface  firewall internal/plugins/vrrp/yang/ze-vrrp-cmd.yang internal/plugins/vrrp/yang/ze-vrrp-conf.yang">
                         <span class="cat">Interface</span>
                         <h3><a href="vrrp/"><code>vrrp</code></a></h3>
                         <p class="plugin-desc">Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy</p>
@@ -1155,27 +1156,27 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>l2tp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-l2tp-pool" data-plugin-card data-family="l2tp" data-category="tunneling" data-search="l2tp-pool IPv4 address and IPv6 prefix pool for L2TP PPP sessions IPv4 address and IPv6 prefix pool for L2TP PPP sessions internal/component/l2tp/plugins/pool L2TP   l2tp    internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-l2tp-pool" data-plugin-card data-family="l2tp" data-category="tunneling" data-search="l2tp-pool IPv4 address and IPv6 prefix pool for L2TP PPP sessions IPv4 address and IPv6 prefix pool for L2TP PPP sessions internal/component/l2tp/plugins/pool L2TP   l2tp    internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-cmd.yang internal/component/l2tp/plugins/pool/yang/ze-l2tp-pool-conf.yang">
                         <span class="cat">L2TP</span>
                         <h3><a href="l2tp-pool/"><code>l2tp-pool</code></a></h3>
                         <p class="plugin-desc">IPv4 address and IPv6 prefix pool for L2TP PPP sessions</p>
                         <div class="chips">
                             <span class="chip mode">config:l2tp</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>l2tp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>l2tp</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-services" id="plugin-l2tp-shaper" data-plugin-card data-family="l2tp" data-category="tunneling" data-search="l2tp-shaper Traffic shaping for L2TP subscriber sessions Traffic shaping for L2TP subscriber sessions internal/component/l2tp/plugins/shaper L2TP   l2tp   l2tp-auth-radius internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-l2tp-shaper" data-plugin-card data-family="l2tp" data-category="tunneling" data-search="l2tp-shaper Traffic shaping for L2TP subscriber sessions Traffic shaping for L2TP subscriber sessions internal/component/l2tp/plugins/shaper L2TP   l2tp   l2tp-auth-radius internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-cmd.yang internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang">
                         <span class="cat">L2TP</span>
                         <h3><a href="l2tp-shaper/"><code>l2tp-shaper</code></a></h3>
                         <p class="plugin-desc">Traffic shaping for L2TP subscriber sessions</p>
                         <div class="chips">
                             <span class="chip mode">config:l2tp</span>
                             <span class="chip">Start after:l2tp-auth-radius</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>l2tp</code></dd></div><div><dt>Start after</dt><dd><code>l2tp-auth-radius</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>l2tp</code></dd></div><div><dt>Start after</dt><dd><code>l2tp-auth-radius</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1208,15 +1209,15 @@
                     <p>Generated group for registry entries mapped to the MRT area. Config roots: <code>mrt</code>. Source area: <code>internal/plugins/mrt</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-mrt" data-plugin-card data-family="mrt" data-category="telemetry" data-search="mrt MRT routing information export (RFC 6396) MRT routing information export (RFC 6396) internal/plugins/mrt MRT   mrt    internal/plugins/mrt/yang/ze-mrt-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-mrt" data-plugin-card data-family="mrt" data-category="telemetry" data-search="mrt MRT routing information export (RFC 6396) MRT routing information export (RFC 6396) internal/plugins/mrt MRT   mrt    internal/plugins/mrt/yang/ze-mrt-cmd.yang internal/plugins/mrt/yang/ze-mrt-conf.yang">
                         <span class="cat">MRT</span>
                         <h3><a href="mrt/"><code>mrt</code></a></h3>
                         <p class="plugin-desc">MRT routing information export (RFC 6396)</p>
                         <div class="chips">
                             <span class="chip mode">config:mrt</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>mrt</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>mrt</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1302,7 +1303,7 @@
                     <p>Generated group for registry entries mapped to the RIB area. Config roots: <code>rib</code>. Source area: <code>internal/component/sysrib</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-rib" data-plugin-card data-family="rib" data-category="routing" data-search="rib System RIB: resolves authoritative routes and publishes forwarding changes System RIB: resolves authoritative routes and publishes forwarding changes internal/component/sysrib RIB   rib policy  bgp-rib internal/component/sysrib/yang/ze-rib-conf.yang internal/component/sysrib/yang/ze-sysrib-api.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-rib" data-plugin-card data-family="rib" data-category="routing" data-search="rib System RIB: resolves authoritative routes and publishes forwarding changes System RIB: resolves authoritative routes and publishes forwarding changes internal/component/sysrib RIB   rib policy  bgp-rib internal/component/sysrib/yang/ze-rib-conf.yang internal/component/sysrib/yang/ze-sysrib-api.yang internal/component/sysrib/yang/ze-sysrib-cmd.yang">
                         <span class="cat">RIB</span>
                         <h3><a href="rib/"><code>rib</code></a></h3>
                         <p class="plugin-desc">System RIB: resolves authoritative routes and publishes forwarding changes</p>
@@ -1310,9 +1311,9 @@
                             <span class="chip mode">config:rib</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">Start after:bgp-rib</span>
-                            <span class="chip">YANG:2</span>
+                            <span class="chip">YANG:3</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>rib</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Start after</dt><dd><code>bgp-rib</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>rib</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Start after</dt><dd><code>bgp-rib</code></dd></div><div><dt>YANG</dt><dd>3 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1491,25 +1492,36 @@
                     <p>Generated group for registry entries mapped to the Sysctl area. Config roots: <code>sysctl</code>. Source area: <code>internal/component/sysctl</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-platform" id="plugin-sysctl" data-plugin-card data-family="sysctl" data-category="dataplane" data-search="sysctl Kernel tunable management: three-layer precedence, restore on stop Kernel tunable management: three-layer precedence, restore on stop internal/component/sysctl Sysctl   sysctl    internal/component/sysctl/yang/ze-sysctl-conf.yang">
+                    <article class="card plugin-card cat-platform" id="plugin-sysctl" data-plugin-card data-family="sysctl" data-category="dataplane" data-search="sysctl Kernel tunable management: three-layer precedence, restore on stop Kernel tunable management: three-layer precedence, restore on stop internal/component/sysctl Sysctl   sysctl    internal/component/sysctl/yang/ze-sysctl-cmd.yang internal/component/sysctl/yang/ze-sysctl-conf.yang">
                         <span class="cat">Sysctl</span>
                         <h3><a href="sysctl/"><code>sysctl</code></a></h3>
                         <p class="plugin-desc">Kernel tunable management: three-layer precedence, restore on stop</p>
                         <div class="chips">
                             <span class="chip mode">config:sysctl</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>sysctl</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>sysctl</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
                 <section class="plugin-group" data-plugin-group data-family="system" data-category="system" aria-labelledby="plugin-group-system">
                     <div class="plugin-group-head cat-meta">
                         <h2 id="plugin-group-system">System</h2>
-                        <span>1 plugin</span>
+                        <span>2 plugins</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the System area. Config roots: <code>system</code>. Source area: <code>internal/plugins/irr</code>.</p>
+                    <p>Generated group for registry entries mapped to the System area. Config roots: <code>system</code>. Source area: <code>internal/plugins/addressgroup</code>, <code>internal/plugins/irr</code>.</p>
                     <div class="cards plugin-grid">
+
+                    <article class="card plugin-card cat-meta" id="plugin-address-group" data-plugin-card data-family="system" data-category="system" data-search="address-group Sourced policy address-group owner: fetches URL lists, resolves DNS names, imports RIR country tables, and persists datasets for consumers Sourced policy address-group owner: fetches URL lists, resolves DNS names, imports RIR country tables, and persists datasets for consumers internal/plugins/addressgroup System   system/address-group    internal/plugins/addressgroup/yang/ze-address-group-cmd.yang internal/plugins/addressgroup/yang/ze-address-group-conf.yang">
+                        <span class="cat">System</span>
+                        <h3><a href="address-group/"><code>address-group</code></a></h3>
+                        <p class="plugin-desc">Sourced policy address-group owner: fetches URL lists, resolves DNS names, imports RIR country tables, and persists datasets for consumers</p>
+                        <div class="chips">
+                            <span class="chip mode">config:system/address-group</span>
+                            <span class="chip">YANG:2</span>
+                        </div>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>system/address-group</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                    </article>
 
                     <article class="card plugin-card cat-meta" id="plugin-irr" data-plugin-card data-family="system" data-category="system" data-search="irr IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer enforces IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer enforces internal/plugins/irr System   system/irr    internal/plugins/irr/yang/ze-irr-cmd.yang internal/plugins/irr/yang/ze-irr-conf.yang">
                         <span class="cat">System</span>
@@ -1740,7 +1752,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

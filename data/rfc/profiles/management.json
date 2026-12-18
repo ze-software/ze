@@ -11,5 +11,8 @@
     "rfc7617",
     "rfc7950"
   ],
-  "optional": []
+  "optional": [
+    "rfc9110",
+    "rfc9111"
+  ]
 }

@@ -77,6 +77,27 @@
     }
 }
 </code></pre>
+<p>For a local-use mirror restricted to known client ranges with an explicit
+denial for one source, reference a <code>policy address-group</code> in <code>allow-from</code> and
+exclude hosts in <code>deny-from</code> (loopback and the four anycast addresses remain
+always admitted for <code>request as112 healthcheck</code>):</p>
+<pre><code>policy {
+    address-group lan {
+        cidr [ 192.0.2.0/24 2001:db8:1::/64 ]
+    }
+    address-group blocked {
+        cidr [ 192.0.2.66 ]
+    }
+}
+service {
+    as112 {
+        enabled true
+        hostname "node1.example.net"
+        allow-from [ @lan ]
+        deny-from [ @blocked ]
+    }
+}
+</code></pre>
 <p>This is the full config for the DNS node. The four canonical addresses (192.175.48.1, 192.31.196.1, 2620:4f:8000::1, 2001:4:112::1) are Go constants, registered against the interface address-ownership registry and bound on <code>lo</code> automatically, so they are not typed into config.</p>
 <p><code>as112</code> must run as an <strong>internal</strong> in-daemon plugin (the default auto-load path, or an explicit <code>bus { endpoint as112 { internal as112; } }</code>). It must not run as <code>process separate;</code> or as an <code>external</code> endpoint (<code>bus { endpoint as112 { external { ... } } }</code>). The address-ownership registration is a same-process call into the <code>iface</code> engine; as a forked subprocess, it would register against its own copy of that state and never reach the kernel. <code>as112</code> refuses to start and logs an error if it detects it is not running in-process.</p>
 <h2 id="configuration-reference">Configuration Reference</h2>
@@ -123,9 +144,15 @@
 </tr>
 <tr>
 <td><code>allow-from</code></td>
-<td>leaf-list (ip-prefix)</td>
-<td>(empty = answer all)</td>
-<td>Optional client-source access list. When non-empty, only queries from a listed prefix are answered; the rest are silently dropped. Loopback/on-box sources are always permitted, so <code>request as112 healthcheck</code> is never blocked. Setting this makes the node non-public, which is correct for a local-use mirror and wrong for a globally-reachable AS112 contributor.</td>
+<td>leaf-list (<code>address-member</code>)</td>
+<td>(absent = answer all unless denied)</td>
+<td>Optional client-source allow list (<code>policy:source-access</code>): bare hosts, canonical CIDR prefixes, <code>@group</code> references to <code>policy address-group</code>, or lone <code>none</code>. When set, only admitted sources are answered; refused queries are silently dropped (HTTP 403 on DoH). The longest matching prefix across <code>allow-from</code> and <code>deny-from</code> wins, and a tie denies access. Loopback and the node's own four anycast addresses are always admitted, so <code>request as112 healthcheck</code> is never blocked. Setting this makes the node non-public, which is correct for a local-use mirror and wrong for a globally-reachable AS112 contributor.</td>
+</tr>
+<tr>
+<td><code>deny-from</code></td>
+<td>leaf-list (<code>address-member</code>)</td>
+<td>(absent = deny none)</td>
+<td>Optional client-source deny list (<code>policy:source-access</code>): bare hosts, canonical CIDR prefixes, <code>@group</code> references to <code>policy address-group</code>, or lone <code>none</code>. Refused queries are silently dropped (HTTP 403 on DoH). A more specific <code>allow-from</code> prefix wins, and a tie denies access. Loopback and the node's own four anycast addresses are always admitted, even under <code>deny-from [ 0.0.0.0/0 ::/0 ]</code>.</td>
 </tr>
 <tr>
 <td><code>asn</code></td>
@@ -148,8 +175,8 @@
 </tbody>
 </table>
 <p>The combined <code>hostname</code>+<code>facility</code>+<code>location</code> TXT payload is bounded so the assembled HOSTNAME.AS112.* response always fits 512 octets with TC=0, even at every field's maximum length (RFC 7534 §3.5).</p>
-<p><code>allow-from</code> is the recommended way to restrict a local-use mirror to known client ranges. Set it directly in <code>service { as112 { ... } }</code> rather than hand-authoring <code>firewall</code> section rules matching UDP/TCP port 53 across all four anycast addresses (two per family). Keeping access control in the plugin avoids splitting one policy decision across two subsystems, and the loopback/on-box carve-out is never blocked, which a hand-authored firewall rule would have to replicate correctly.</p>
-<p>The on-box carve-out recognises both loopback and the node's own four anycast addresses as sources. The healthcheck probe deliberately queries the real anycast address rather than loopback; see <a href="#bgp-integration-conditional-origination">BGP Integration</a>. Unlike loopback, the anycast addresses are ordinary public IPs that a remote sender could forge as a UDP source, so a query claiming to originate from the node's own address bypasses <code>allow-from</code>. This does not enable data exfiltration because replies go to the real address rather than the spoofed one, but <code>allow-from</code> should not be the only access control against a source willing to spoof the node's own addresses.</p>
+<p><code>allow-from</code> and <code>deny-from</code> (using the shared <code>policy:source-access</code> grouping, see <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>) are the recommended way to restrict a local-use mirror to known client ranges. Set them directly in <code>service { as112 { ... } }</code> rather than hand-authoring <code>firewall</code> section rules matching UDP/TCP port 53 across all four anycast addresses (two per family). Keeping access control in the plugin avoids splitting one policy decision across two subsystems, and the loopback/on-box carve-out is never blocked, which a hand-authored firewall rule would have to replicate correctly.</p>
+<p>The on-box carve-out recognises both loopback (<code>127.0.0.0/8</code>, <code>::1/128</code>) and the node's own four anycast addresses as always-admitted sources. The healthcheck probe deliberately queries the real anycast address rather than loopback; see <a href="#bgp-integration-conditional-origination">BGP Integration</a>. Unlike loopback, the anycast addresses are ordinary public IPs that a remote sender could forge as a UDP source, so a query claiming to originate from the node's own address bypasses <code>allow-from</code> and <code>deny-from</code>. This does not enable data exfiltration because replies go to the real address rather than the spoofed one, but <code>allow-from</code> and <code>deny-from</code> should not be the only access control against a source willing to spoof the node's own addresses.</p>
 <h2 id="answer-policy">Answer Policy</h2>
 <p>Every AS112 zone holds its records at the apex and nothing below it (RFC 7534
 §3.5), so where the query name sits decides the response code.</p>
@@ -219,7 +246,7 @@ ceiling on a stream.</p>
 <tbody>
 <tr>
 <td><code>show as112</code></td>
-<td>Node status: enabled, address-family, hostname/facility/location, allow-from count, served zone count, current SOA serial, and the address-registry's health (<code>address-registry-ok</code>; when false, <code>address-registry-error</code>/<code>address-registry-error-at</code> explain the most recent failure to apply the anycast addresses to a kernel interface).</td>
+<td>Node status: enabled, address-family, hostname/facility/location, <code>allow-from</code> and <code>deny-from</code> member counts, source refusal counts (<code>refused-denied</code>, <code>refused-not-allowed</code>), served zone count, current SOA serial, and the address-registry's health (<code>address-registry-ok</code>; when false, <code>address-registry-error</code>/<code>address-registry-error-at</code> explain the most recent failure to apply the anycast addresses to a kernel interface).</td>
 </tr>
 <tr>
 <td><code>request as112 healthcheck [target &lt;ip&gt;]</code></td>
@@ -541,7 +568,7 @@ bgp {
 <li>NSID (RFC 5001) is not implemented; the <code>hostname</code> TXT mechanism is the v1 node-identification approach.</li>
 <li>Only one address per service per family (4 total); BLACKHOLE-1/2 secondary IANA addresses are out of scope.</li>
 <li>Requires in-process deployment because it depends on the iface address-ownership registry's Go-level API, not available to out-of-process/forked plugins.</li>
-<li><code>allow-from</code> drops out-of-range queries silently (no REFUSED response). On-box/loopback is always permitted, so <code>allow-from</code> cannot be used to firewall the node from its own healthcheck.</li>
+<li><code>allow-from</code> and <code>deny-from</code> drop refused queries silently on cleartext DNS and DoT (no REFUSED response; HTTP 403 on DoH). Loopback and the node's own four anycast addresses are always admitted, so source access lists cannot block <code>request as112 healthcheck</code>.</li>
 <li>There is no turnkey <code>as112 { bgp { ... } }</code> config block. The plugin originates its covering prefixes only through the redistribute path (<code>redistribute { destination bgp { import as112 } }</code>), with one origin AS and community set for every peer; per-peer settings need the hand-authored <code>healthcheck</code>/<code>update</code> composition from the worked example above.</li>
 <li>Two RFC 7534 SHOULDs cannot be enforced in software (RFC Compliance Mapping #5 and #14 above): dedicating the host to AS112 purpose, and community notification before installing a globally-reachable node. These are deployment/process responsibilities, documented here rather than coded.</li>
 </ul>
@@ -594,7 +621,7 @@ bgp {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

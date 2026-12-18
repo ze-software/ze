@@ -11,14 +11,14 @@ Capture a runtime profile for performance analysis\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon; `summary`: Summarize top functions from the captured pprof profile
+- Command pipes: `limit plugin <value>`: Inspect a running plugin process by endpoint name instead of the daemon; `summary`: Summarize top functions from the captured pprof profile
 - Pipe aliases: none
 
 Types\: cpu \(requires duration\, e\.g\. 30s\)\, heap\, goroutine\, allocs\, mutex\, and block \(instant snapshots\)\. Bare output is pprof format you can open with \'go tool pprof\'\; pipe through \'\| summary\' for top functions in JSON\.

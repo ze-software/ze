@@ -21,8 +21,8 @@ The client side shares no configuration and no cache with any of them.
 | Feature | Description |
 |---------|-------------|
 | Static name servers | `system { name-server [8.8.8.8 1.1.1.1]; }` sets upstream DNS servers |
-| Router resolver selection | One rule picks the router's servers: the configured `name-server` list when it has an entry, else every learned record (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS), and the host's `/etc/resolv.conf` only while none of those lists a server |
-| resolv.conf writer | Writes the router's servers to resolv-conf-path, and rewrites it whenever a source changes |
+| Router resolver selection | One rule picks the router's servers: the configured `name-server` list when it has an entry, else every learned record (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS). Ze never reads `/etc/resolv.conf` |
+| resolv.conf writer | Off the appliance on Linux, optionally writes the router's servers to `resolv-conf-path` for other programs on the host, rewriting it whenever a source changes. Disabled by default (`""`); compiled out on the appliance. Ze itself never reads or uses `resolv.conf` |
 | Learned DNS | Under the default list, static servers take priority over the servers a DHCP lease, a PPPoE session or a router advertisement supplied |
 | Query types | A, AAAA, TXT, PTR, CNAME, MX, NS, SRV. Address lookups through aliases return the addresses and respect the aliases' TTLs. |
 | LRU cache | O(1) operations, configurable size and max TTL |
@@ -38,13 +38,19 @@ The client side shares no configuration and no cache with any of them.
 <!-- source: internal/component/config/system/resolv.go -- routerDefault, Resolvers.refresh -->
 <!-- source: internal/component/resolve/dns/resolver.go -- Resolver.query, unansweredError, queryTries, timedOut -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Ze itself never reads or uses `resolv.conf` on any platform: it obtains DNS servers exclusively from configured `name-server` entries and dynamically learned sources (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory registry (or explicit `--server` / `--dns-server` for offline `ze resolve`). `system dns resolv-conf-path` exists solely as an opt-in output writer for other programs on non-appliance Linux hosts, defaults to empty (disabled), is compiled out on the appliance (`ze_appliance`), and startup preparation performs no file read or write. | Reading `/etc/resolv.conf` anywhere in Ze, registering a `host` `resolv.conf` fallback origin, writing any `resolv.conf` file on the appliance build (`ze_appliance`), defaulting `resolv-conf-path` to `/tmp/resolv.conf`, or reading or writing `resolv.conf` during `Resolvers.Prepare`. | plan/records/ruling-appliance-no-resolv-conf.md | 2026-12-14 |
+
 ## Configuration
 
 ```
 system {
     name-server [8.8.8.8 1.1.1.1]
     dns {
-        resolv-conf-path /tmp/resolv.conf
+        resolv-conf-path /etc/resolv.conf
         timeout 5
         cache-size 10000
         cache-ttl 86400
@@ -54,9 +60,9 @@ system {
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `name-server` | (none) | Static DNS servers: the `configured` source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and resolv.conf lists them all. |
+| `name-server` | (none) | Static DNS servers: the `configured` source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and `resolv-conf-path` lists them all when configured off the appliance. |
 | `dns-source` | `source [ configured received ]`, `mode first-usable` | The ordered sources of the router's servers and how they combine (next section). |
-| `resolv-conf-path` | `/tmp/resolv.conf` | Path for resolv.conf. Default suits gokrazy (read-only rootfs). Empty disables writing. Any other value must be an absolute path in clean form (no `..` or repeated `/`): `ze config validate` and commit refuse it otherwise, and the refusal names the path to write. |
+| `resolv-conf-path` | `""` (disabled) | Path for `resolv.conf` output written for other programs on non-appliance Linux hosts. Empty disables writing (the default). Set `/etc/resolv.conf` on a standard Linux distribution when Ze should manage it for other programs. Ze itself never reads or uses `resolv.conf`, and writing is compiled out on the appliance. Any non-empty value must be an absolute path in clean form (no `..` or repeated `/`): `ze config validate` and commit refuse it otherwise, and the refusal names the path to write. |
 | `timeout` | 5 | Query timeout in seconds for each server asked (1-60) |
 | `cache-size` | 10000 | Maximum cached entries (0 disables caching) |
 | `cache-ttl` | 86400 | Maximum cache TTL in seconds (0 uses response TTL only) |
@@ -66,13 +72,13 @@ system {
 Ze keeps the static `name-server` list and, apart from it, one record per
 learned source: one per DHCP client (DHCPv4 or DHCPv6, per interface and
 unit), one per PPPoE client session (the servers IPCP supplied, RFC 1877,
-primary first), one per unit that accepts Router Advertisements (the RDNSS
-servers, RFC 8106), and one for the host's own `/etc/resolv.conf`. A record
+primary first), and one per unit that accepts Router Advertisements (the RDNSS
+servers, RFC 8106). A record
 carries how long it stays valid: a DHCPv4 lease until the lease expires
 (until withdrawn for an infinite lease), a DHCPv6 Reply until the valid
 lifetime of its last binding runs out, an RA record until its last
 server's Lifetime runs out (a pppoe-client's until its session ends, if
-that comes first), an IPCP lease and the host's file until withdrawn. When a record's validity ends, Ze withdraws it at that moment,
+that comes first), and an IPCP lease until withdrawn. When a record's validity ends, Ze withdraws it at that moment,
 whether or not its client said so.
 
 An RA record exists only for a unit whose `ipv6 accept-ra` is set above 0,
@@ -103,9 +109,7 @@ On every change, one rule selects the router's servers from them, walking
 the list `system dns-source` names. Two classes of source can be named
 there: `configured` (the `name-server` list) and `received` (every learned
 record, DHCPv4 first, then DHCPv6, then PPPoE, then RA RDNSS, each by
-interface then unit, in the order each source sent them). The host's file
-is a fallback inside `received`: its servers are listed only while no other
-learned record lists a server. The `mode` says
+interface then unit, in the order each source sent them). The `mode` says
 how two classes combine:
 
 | `mode` | The router's servers |
@@ -169,19 +173,23 @@ own lookups can reach it.
 <!-- source: internal/core/dnssource/select.go -- Select, Usable -->
 <!-- source: internal/plugins/iface/dhcp/resolv_linux.go -- setV4Resolvers, setV6Resolvers -->
 
-The host's `/etc/resolv.conf` keeps a Ze on a standard distribution
-resolving when no `name-server` is configured and no lease supplies one. It
-stands in for a lease and never joins one: while a DHCPv4, DHCPv6, PPPoE or
-RA record lists a server, the host's servers are left out, so a container's
-resolver (Docker's 127.0.0.11) is never written beside the servers IPCP
-supplied. When the last such record expires or is withdrawn, the host's
-servers return. Ze reads it at startup and on every config reload, not when the file changes.
-Ze never reads it when it is the same file as `resolv-conf-path` (symlinks
-are followed), because Ze would then read back the servers it wrote.
-<!-- source: internal/component/config/system/resolv_host.go -- readHost, sameFile -->
-<!-- source: internal/component/config/system/register_dns.go -- hostResolverOrigin -->
-<!-- source: internal/component/config/system/resolv.go -- RegisterFallbackResolverOrigin -->
-<!-- source: internal/core/dnssource/record.go -- liveAddresses -->
+Ze itself never reads or uses `/etc/resolv.conf` on any platform. Its DNS
+servers come exclusively from configured `name-server` entries and dynamically
+learned leases (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory
+registry; with none present, queries fail closed (`no DNS server configured`).
+`system dns resolv-conf-path` exists solely to write a `resolv.conf` file for
+other programs on non-appliance Linux hosts when configured explicitly; writing
+is disabled by default (`""`) and compiled out on the appliance build
+(`ze_appliance`).
+
+Plugins can resolve names during startup. Before plugins start, `Prepare`
+publishes the configured `name-server` entries and any learned leases in memory
+without writing any output file. Ze waits until the engine starts and Ze creates
+its PID file before calling `Configure`, which on non-appliance Linux builds
+writes `resolv-conf-path` when configured. If a lease changes during startup,
+the first write uses the latest selection.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: internal/component/config/system/resolv.go -- Prepare, Configure, refresh, flush -->
 
 The selection is the one source of truth for every reader:
 
@@ -196,8 +204,8 @@ The selection is the one source of truth for every reader:
 
 The local commands `ze resolve dns` and `ze resolve cymru` run without a
 daemon, so they cannot see a lease. They ask the server that `--server`
-(`--dns-server` for cymru) names, else the servers of the host's
-`/etc/resolv.conf`, else they fail closed.
+(`--dns-server` for cymru) names and never read `/etc/resolv.conf`; without an
+explicit server they fail closed with `no DNS server configured`.
 <!-- source: internal/component/resolve/cli/local_servers.go -- localServers -->
 
 ### The `dns-source` list and the learned record
@@ -338,13 +346,11 @@ asks the running daemon's `show doctor` for them, and says so with a
 | `dhcpv6` | 200 | DHCPv6 DNS Recursive Name Server option |
 | `ppp` | 300 | IPCP on a PPPoE client session (RFC 1877) |
 | `ra` | 400 | Router Advertisement RDNSS (RFC 8106) |
-| `host` | 500 | the host's `/etc/resolv.conf`, registered as a fallback |
 
-A lower rank lists first. A fallback origin's records are listed only while
-no other record lists an address.
+A lower rank lists first.
 
 Each learned record holds its origin and rank, the interface and unit that
-learned it (both empty for the host's file), the addresses in the order the
+learned it, the addresses in the order the
 source sent them, when it was received and when it expires. A record with no
 expiry is valid until its source withdraws it. The record also reserves
 `priority`, `name`, `transport`, `port` and `path` for RFC 9463 encrypted
@@ -360,7 +366,6 @@ JSON form of a record is in `docs/architecture/api/process-protocol.md`,
 <!-- source: internal/component/config/system/dns_source.go -- readWrittenDNSSource, unknownDNSSourceClassError -->
 <!-- source: internal/plugins/iface/dhcp/register.go -- dhcpv4ResolverOrigin, dhcpv6ResolverOrigin -->
 <!-- source: internal/component/iface/register.go -- pppoeClientResolverOrigin, raResolverOrigin -->
-<!-- source: internal/component/config/system/register_dns.go -- hostResolverOrigin -->
 
 ## Cache management
 
@@ -369,7 +374,7 @@ The DNS cache can be inspected and managed at runtime via CLI commands.
 **Inspection:**
 
 ```
-show dns cache stats                            # Hit/miss/eviction counters + rates
+show dns cache list | statistics                            # Hit/miss/eviction counters + rates
 show dns cache list                             # All non-expired entries (sorted by TTL)
 show dns cache record | limit name example.com  # Entries for a specific name
 ```
@@ -393,7 +398,7 @@ Two pipe operators enrich JSON output from any command with DNS-based lookups:
 | `\| origin` | Adds `<key>-asn`, `<key>-as-name`, and `<key>-prefix` fields for each IP address value via Team Cymru DNS queries. 2s timeout. |
 
 Both pipes walk JSON values, detect IP addresses, and add sibling fields.
-They work on any command output, including `show traceroute`, `show bgp`, etc.
+They work on any command output, including `show traceroute`, `show bgp peer`, etc.
 In `monitor traceroute | log` mode, they enrich the hop legend.
 
 ## Reload behavior

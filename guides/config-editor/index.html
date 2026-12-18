@@ -76,7 +76,11 @@
 ze config edit myconfig.conf        # Edit specific file
 </code></pre>
 <p>Stored editing runs inside the owning daemon over an SSH terminal session. When
-no daemon answers, the editor starts an ephemeral daemon and connects to it.
+no daemon answers, the editor starts an ephemeral daemon and connects to it,
+and stops that daemon when the editor quits. The config's folder must hold a
+store (<code>ze init</code> creates one); a running daemon creates it at start. The
+ephemeral daemon serves that folder's store even when the operator's
+environment sets <code>ze.config.dir</code> (or <code>ZE_CONFIG_DIR</code>) to another folder.
 Once connected, the local process holds no writable store handle. Terminal
 resizing and input travel over the SSH PTY, and the daemon persists drafts and
 command history.</p>
@@ -147,7 +151,8 @@ profile before it runs. Each verb that changes the candidate, the store or the
 running configuration (<code>set</code>, <code>delete</code>, <code>commit</code>, <code>rollback</code>, <code>load</code> and the
 others) is judged in the profile's <code>edit</code> section by its permission string,
 such as <code>config set</code> or <code>config commit</code>. Browsing is never checked: <code>edit</code>,
-<code>up</code>, <code>top</code>, <code>show</code>, <code>who</code>, <code>option</code> and <code>help</code> work for every user. A refused
+<code>up</code>, <code>top</code>, <code>show</code> (<code>show sessions</code> included), <code>option</code> and <code>help</code> work for
+every user. A refused
 line changes nothing and answers:</p>
 <pre><code>command restricted by access control: config commit
 ask an administrator for a profile whose edit section allows `config commit`
@@ -257,6 +262,22 @@ candidate intact. See <a href="../web-interface/#collections-and-configuration-a
 <td>Restore revision N</td>
 </tr>
 <tr>
+<td><code>show sessions</code></td>
+<td>List the editing sessions that hold pending changes, with their session ids</td>
+</tr>
+<tr>
+<td><code>discard session &lt;session-id&gt;</code></td>
+<td>Drop the pending changes of another editing session, named by its id as <code>show sessions</code> lists it</td>
+</tr>
+<tr>
+<td><code>resume session all</code></td>
+<td>Take over the pending changes of every earlier session of your account</td>
+</tr>
+<tr>
+<td><code>resume session &lt;session-id&gt;</code></td>
+<td>Take over the pending changes of one earlier session of your account, named by its id as <code>show sessions</code> lists it</td>
+</tr>
+<tr>
 <td><code>top</code></td>
 <td>Navigate to config root</td>
 </tr>
@@ -278,6 +299,14 @@ candidate intact. See <a href="../web-interface/#collections-and-configuration-a
 </tr>
 </tbody>
 </table>
+<p><code>delete</code> names a setting, never its value. A path the configuration schema
+cannot reach is refused before anything is recorded, so a mistyped delete
+leaves your pending changes exactly as they were. Typing the value after a
+single-value setting, as in
+<code>delete system authentication user alice public-keys k1 type ssh-ed25519</code>,
+is refused with the command to use instead,
+<code>delete system authentication user alice public-keys k1 type</code>. A name the
+level does not define is refused with the closest name it does.</p>
 <p>A schema flag takes no value: <code>set firewall table filter chain input term allow-bgp then accept</code> enables the presence action, and <code>set system conntrack accounting</code> enables an empty leaf. The same spelling works relative to an
 <code>edit</code> context. An ordinary leaf still requires its value, and a value after an
 empty flag is refused. Flags stay in the candidate until committed, including
@@ -300,6 +329,35 @@ root offers. This form runs in the SSH editor and <code>ze config edit</code>.</
 operations, even when several sessions share an account's change file. Browser
 discard includes preserved browser work reopened for that account; separate
 SSH edits remain pending.</p>
+<p><code>show sessions</code> lists every editing session that holds pending changes, by
+its id (<code>user@origin%start</code>), with its change count, and marks your own with
+<code>*</code>. It takes no further word, and outside an editing session it is refused.
+<code>sessions</code> is a keyword after <code>show</code>, as <code>confirmed</code> and <code>saved</code> are; no
+configuration node bears the name.</p>
+<p><code>discard session &lt;session-id&gt;</code> drops another session's pending changes the
+way that session's own <code>discard all</code> would: its assignments and structural
+operations, and the changes it saved to the draft. It closes no connection.
+The other sessions of the same account keep theirs. Copy the id from
+<code>show sessions</code>. <code>discard session</code> with no id, and an id that no session
+holds, are refused and name <code>show sessions</code>, so a mistyped id never reads as
+done. Your own session is refused too and names <code>discard all</code>, which drops
+your changes and keeps the session open. A store failure fails the command,
+and the session's changes stay pending. The command needs the
+<code>config discard</code> permission. <code>session</code> is a keyword after <code>discard</code>, as <code>all</code>
+is, so <code>discard all</code> and <code>discard &lt;path&gt;</code> keep their meaning.</p>
+<p><code>resume session &lt;session-id&gt;</code> takes over the pending changes of an earlier
+session of your own account over the same access (SSH, or the attached
+console): its assignments and structural operations, saved or not. They
+become changes of your session, so <code>show | changes</code> lists them and
+<code>commit now</code> publishes them. <code>resume session all</code> takes over every such
+session, oldest first, so where two of them set the same leaf the later value
+stands. The answer lists what was taken over. Another account's session, your
+own session and an id that no session holds are refused and name
+<code>show sessions</code>. <code>resume session all</code> with nothing to resume is refused the
+same way, and so is <code>resume</code> without <code>session</code>. The command needs the
+<code>config set</code> permission, because it puts changes into your candidate as
+typing them does.
+<a href="#editing-modes">Session mode</a> describes when the editor offers it.</p>
 <p>In an editing session a bare <code>discard</code> is refused and names both forms above.
 Without an editing session, a bare
 <code>discard</code> drops every change, and <code>discard &lt;path&gt;</code> puts back the committed
@@ -314,10 +372,15 @@ configuration. <code>force</code> is a modifier that only follows <code>commit n
 and a second <code>commit confirmed</code> are refused: answer the window first with
 <code>commit accept</code> or <code>commit abort</code>. The SSH editor, <code>ze config edit</code> and the web
 terminal share this grammar.
-With nothing pending, the SSH editor and the web terminal answer <code>commit now</code>
-with "no changes to commit" and apply nothing, and <code>commit confirmed &lt;seconds&gt;</code>
-with "no changes to commit: no confirmed commit was opened", because a window
-over no change would revert nothing.</p>
+With nothing pending, the SSH editor, <code>ze config edit</code> and the web terminal
+answer <code>commit now</code> and <code>commit now force</code> with "no changes to commit" and
+apply, record and reload nothing, and <code>commit confirmed &lt;seconds&gt;</code> with "no
+changes to commit: no confirmed commit was opened", because a window over no
+change would revert nothing. Inside an open window, a <code>commit confirmed &lt;seconds&gt; force</code> with nothing pending gets the same answer and leaves the
+countdown as it was. A commit still checks the configuration first, so an
+invalid configuration is refused even with nothing pending. <code>ze config edit -</code>
+is the exception: its commit always writes the configuration to stdout, so the
+pipeline stage produces it whether or not you changed anything.</p>
 <p>A commit that validation refuses says on the status line how many errors and
 warnings block it. When only warnings block it, that line names the forced
 form of what you typed (<code>commit now force</code>, or
@@ -465,9 +528,9 @@ anyway. Each other user's pending change that it overrides is removed from that
 user's change file, or from the shared draft when they already ran <code>save</code>, and
 nothing else of theirs is touched. Their next commit does not bring it back. Every
 editor session of theirs, SSH or web, reports "Your change at <path> was
-discarded by <you>'s forced commit" once: an SSH session at its next check for
-changes by other sessions (every two seconds, a check that waits while one of
-their own commands runs, or when they next connect), a web
+discarded by <you>'s forced commit" once: an SSH session on its status line at
+its next check for changes by other sessions (every two seconds, a check that
+waits while one of their own commands runs, or when they next connect), a web
 session in the notification bar of each open page within a second, or when a
 page next opens if none was open, and again at the next second for a page whose
 event stream was too full to take it. From then on each session shows the
@@ -532,7 +595,7 @@ changes stop a session, and in what order, is in
 <a href="https://github.com/ze-software/ze/blob/main/docs/guide/config-reload.md#the-order-of-a-commit" target="_blank" rel="noopener">The order of a commit</a>.</p>
 <p>The <code>|</code> after an editor command belongs to the editor's own filter language.
 It is separate from the operational command operators published by
-<code>ze help command --json</code>, so names such as <code>blame</code>, <code>compare</code>, and <code>history</code>
+<code>ze help command '|' json</code>, so names such as <code>blame</code>, <code>compare</code>, and <code>history</code>
 apply here without becoming operational pipe operators.</p>
 <h3 id="structural-operations-appear-in-the-diff">Structural operations appear in the diff</h3>
 <p><code>show | changes</code> and the default <code>show | compare</code> include the session's structural operations,
@@ -548,7 +611,13 @@ complete configuration path. Equal text in another entry cannot hide it.
 The removed value comes from the current committed configuration; the review
 does not change the candidate or the original metadata used to detect conflicts.
 Renames, copies, creation and activation retain their recorded operation kinds.
-At an editing context, review includes only operations overlapping that path.</p>
+At an editing context, review includes only operations overlapping that path.
+When one of the session's pending changes is recorded at an address the schema
+cannot read back, review refuses and names <code>discard all</code> as the fix: nothing
+else removes such a record, and the discard removes the session's other
+pending changes too, so run <code>show</code> first to note them. A review that cannot
+read the committed configuration or the session's files names <code>show doctor</code>,
+which checks the configuration store.</p>
 <p>An explicit comparison target, an alternate <code>show</code> source or an explicit
 <code>format tree</code> or <code>format config</code> pipe selects the tree comparison described
 below. Without an active session, comparison also uses that tree view.</p>
@@ -582,9 +651,10 @@ text output and the JSON output agree.</p>
 <p>What a command says back is masked too. <code>ze config set</code> writes
 <code>set &lt;path&gt; /* SECRET-DATA */</code> rather than the password the operator typed, and
 so do its <code>--dry-run</code> line, the <code>set</code> status line of the SSH CLI editor, the
-adoption prompt of <code>ze config edit</code>, and both sides of a commit conflict. A
-refusal names the rule the value broke and not the value. The path stays in the
-clear, so the operator still reads which leaf was written.</p>
+resume offer a session opens on and the answer of <code>resume session</code>, and both
+sides of a commit conflict. A refusal names the rule the value broke and not
+the value. The path stays in the clear, so the operator still reads which leaf
+was written.</p>
 <p>To read the actual value of a <code>ze:sensitive</code> leaf, copy its <code>$9$</code> form from
 the config file and run <code>ze secret decode '$9$...'</code>, or <code>ze secret decode -</code>
 to keep the value out of the shell history. A <code>ze:bcrypt</code> leaf holds a one-way
@@ -596,7 +666,17 @@ every <code>set</code> before the <code>commit</code> reads the draft. Nothing i
 command is refused for arriving while another is in flight. A command starts
 only once the answer of the one before it is on screen, so answers appear in
 the same order: <code>commit abort</code> typed straight after <code>commit confirmed</code> always
-ends with the abort's answer. While a command is in flight, the two-second
+ends with the abort's answer. Leaving takes its turn the same way: <code>exit</code>,
+<code>quit</code>, Ctrl-D and Escape on an empty prompt, typed or pasted behind a command
+still in flight, are never refused for it. Once that command's answer is on
+screen the editor does what it does with nothing in flight: it leaves, or
+asks first when changes are pending (Escape always asks). The question, like
+the one <code>stop</code> and <code>restart</code> ask, then holds the message line above the prompt
+until you answer it, so the next key answers a question you can see. A command
+typed after the exit still runs in its turn and its output still fills the
+screen, but its status line or its error lands beneath the question: the key
+that cancels the question (any key but <code>y</code>, and on a question to quit any key
+but <code>y</code> and Escape) dismisses it and shows that line. While a command is in flight, the two-second
 check for changes by other sessions waits: it neither re-reads the draft under
 the running command nor looks at a confirmed-commit window, so a session's own
 accept or abort is never reported as another session's. When the session ends with
@@ -638,7 +718,7 @@ answer of does not change the draft.</p>
 </tr>
 <tr>
 <td><code>ze config set &lt;file&gt; &lt;path&gt; &lt;value&gt;</code></td>
-<td>Set a single value programmatically</td>
+<td>Set a single value programmatically, in a stored config or a loose file</td>
 </tr>
 <tr>
 <td><code>ze config history &lt;file&gt;</code></td>
@@ -649,8 +729,8 @@ answer of does not change the draft.</p>
 <td>Restore revision N</td>
 </tr>
 <tr>
-<td><code>ze config archive &lt;name&gt; &lt;file&gt;</code></td>
-<td>Archive config to named destination (<a href="../config-archive/">details</a>)</td>
+<td><code>ze config archive &lt;name&gt;</code></td>
+<td>Ask the running daemon to archive its config to the named destination (<a href="../config-archive/">details</a>)</td>
 </tr>
 <tr>
 <td><code>ze config completion &lt;file&gt;</code></td>
@@ -675,13 +755,24 @@ rejected with a clear error: an interactive editor needs a TTY, and rollback/his
 need on-disk revision history that a piped config does not have.</p>
 <p><code>validate</code>, <code>show</code>, and a diff between two explicit paths read those paths
 without opening a store. Equal filenames in different folders remain separate
-inputs. An offline <code>set</code> writes the supplied file and records its previous
-content only when that folder already holds a store. Without one it prints
-<code>no version recorded</code>; it does not create a store. <code>history</code>, numbered <code>diff</code>,
-and <code>rollback</code> require the folder's history and name <code>ze init</code> when it is absent.
-An offline writer refuses while the daemon owns that store. Import, stored
-rename and indexed rollback instead send their operations to that store's
-owning daemon.</p>
+inputs. An offline <code>set</code>, <code>deactivate</code> or <code>activate</code> of a stored config (one
+the folder's store holds, the rule shell rollback follows, see
+<a href="#rollback">Rollback</a>) edits the store's active version and publishes the
+result as a new active version, the previous one kept as its rollback, as
+import's replace and shell rollback do: <code>ze config cat</code> prints it and bare
+<code>ze start</code> boots it. A file of the same name in the folder is left as it is.
+Such an edit is refused, naming <code>ze start &lt;config&gt;</code>, while a daemon that
+stopped during a confirmed commit left its window recorded, because that
+daemon's next start would revert it. Any other name is a loose file: the
+command writes it and records its previous content only when that folder
+already holds a store. Without one it prints <code>no version recorded</code>; it does
+not create a store. <code>ze config edit -f &lt;file&gt;</code> edits the file it names as a
+loose file, and refuses a name the store holds as a stored config, naming
+<code>ze config edit &lt;name&gt;</code> (see <a href="#editing-modes">Editing Modes</a>). <code>history</code>,
+numbered <code>diff</code>, and <code>rollback</code> require the
+folder's history and name <code>ze init</code> when it is absent. An offline writer
+refuses while the daemon owns that store. Import, stored rename and indexed
+rollback instead send their operations to that store's owning daemon.</p>
 <p>An offline <code>ze config set</code> refuses an invalid value or a new list key before
 it writes the file. It exits with code 2 and prints the
 <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#value-refusals" target="_blank" rel="noopener">value refusal</a>
@@ -726,8 +817,14 @@ next start reverts the commit, which would undo the import. The refusal names
 <p>The selected source determines the editor's mode.</p>
 <p><strong>File mode</strong> (<code>ze config edit -f &lt;file&gt;</code>): the editor reads and writes the
 explicit loose file. It keeps its <code>.edit</code> recovery file alongside it, and
-records rollback versions in an existing store in the file's folder.
-<code>commit confirmed</code> restores from that history, so in a folder with no store it
+records rollback versions in an existing store in the file's folder. A name
+that store holds as a stored config (the rule shell rollback follows, see
+<a href="#rollback">Rollback</a>) is not a loose file, whether or not a file of that
+name sits in the folder: <code>-f</code> refuses it before the editor opens and names
+<code>ze config edit &lt;name&gt;</code>, which edits the stored config through the daemon.
+Saving such a file would add it to the stored config's history while the
+config <code>ze start</code> boots stays unchanged.</p>
+<p><code>commit confirmed</code> restores from that history, so in a folder with no store it
 refuses before writing anything and names <code>ze init</code>. A file changed externally
 since it was opened causes commit to fail rather than overwrite the edit.
 <code>-f</code> cannot be combined with <code>--web</code> or <code>--insecure-web</code>; use session mode
@@ -735,10 +832,36 @@ without <code>-f</code> to serve the web editor from the owning daemon.</p>
 <p><strong>Session mode</strong> (<code>ze config edit</code>, SSH, web, or the attached console): the
 owning daemon gives each session an identity (<code>user@origin%timestamp</code>) and a
 per-user change file. Commit applies the session's changes with conflict
-detection. The same store holds draft recovery and history for every surface.</p>
+detection. The same store holds draft recovery and history for every surface.
+Each <code>set</code> and <code>delete</code> reads the committed configuration to record the value
+it replaces, which commit's conflict detection compares against. When the
+committed configuration no longer reads or parses, the edit is refused and the
+change file is left as it was: it is never treated as an empty configuration.</p>
+<p>The committed configuration is written as <code>set</code> lines, and each leaf a session
+committed carries the user and time of its last commit. A later commit of the
+same leaf, a committed <code>rollback</code> included, replaces that line: the file holds
+the leaf's current value once and never the value it replaced. Earlier values
+are in the history <code>show | history</code> lists.</p>
 <p>The session CLI retains its shared saved-draft view, including other sessions'
 saved values and annotations. Commit still publishes only the committing
 session's changes. The browser instead keeps its candidate view isolated.</p>
+<p>A session that was lost, such as an SSH connection that dropped, leaves its
+pending changes behind under its own session id. A later session cannot commit
+them until it resumes them. When you open an SSH session, <code>ze config edit</code> or
+the attached console, and an earlier session of your account over the same
+access holds pending changes, the editor opens on an offer: each such session
+with its id and its changes, secrets masked, and the commands that take them
+over (<code>resume session &lt;session-id&gt;</code>, or <code>resume session all</code>) or drop them
+(<code>discard session &lt;session-id&gt;</code>). Typing anything else declines: the changes
+stay pending, <code>show sessions</code> and <code>show | changes all</code> keep counting them, and
+the next session you open is offered them again.</p>
+<p>The editor cannot tell a lost session from one you still have open in another
+terminal: the daemon learns that a connection dropped only when SSH notices,
+which can be long after you reconnected. The offer therefore lists every other
+session of your account over the same access, and you decide. Resuming the
+changes of a session that is still open moves them to the resuming session,
+and the other session no longer commits them. A user whose profile does not
+allow <code>config set</code> is not offered to resume them.</p>
 <p>The browser automatically resumes pending changes from your earlier web
 sessions. It keeps your SSH intent separate. Saving publishes your assignments
 into the shared draft while retaining your own live candidate; it does not
@@ -794,8 +917,10 @@ committed content. The downloaded artifact preserves those saved sessions.</p>
 <p>When the editor takes the config name from the store, it reads the store's
 instance name. If that key exists but cannot be read (a CRC mismatch, an I/O
 error), <code>ze config edit</code> exits with an error that names <code>ze doctor</code> and
-<code>ze init</code>, rather than opening <code>ze.conf</code>. With no store at all it uses
-<code>ze.conf</code>.</p>
+<code>ze init</code>, rather than opening <code>ze.conf</code>. With no store at all in the config's
+folder, <code>ze config edit</code> exits with <code>no configuration store</code> and names
+<code>ze init</code>, before it looks for a daemon or starts one; <code>ze config edit -f</code>
+needs no store and, given no file, edits <code>ze.conf</code>.</p>
 <p><code>ze config show</code>, <code>diff</code>, <code>set</code> and <code>list</code> take the same <code>--backup &lt;artifact&gt;</code>
 flag and work on the configs inside it: <code>show</code> and <code>diff</code> read under a shared
 lock, <code>set</code> publishes the way an editor commit does, and <code>list</code> names only
@@ -825,6 +950,9 @@ status header and viewport corrections as <code>commit now</code>. A valid candi
 refused with "commit confirmed needs a daemon that runs this configuration
 from its store"; <code>commit now</code> still works there. The web editor of
 <code>ze start --web-only</code> has no daemon and answers the same way.</p>
+<p>For a list keyed by an address, <code>deactivate</code> and <code>activate</code> select the same
+entry whether you type a bare host or its full host prefix. For a positional
+entry such as <code>capability nexthop</code>, toggle the parent container instead.</p>
 <p><code>insert</code> is supported in session mode: <code>InsertLeafListValue</code> routes through
 <code>writeThroughMemberOp</code>, and so do <code>deactivate</code> and <code>activate</code> when they name a
 leaf-list member rather than a leaf or a path. A deactivated member stays in
@@ -882,6 +1010,11 @@ loads as one statement with each quoted word's boundary intact. Freeform blocks
 load their parsed entry names and values through the same per-user transaction.
 The browser's graphical collection forms use this replacement path, so a saved
 row order and the committed order agree.</p>
+<p>An empty address restriction such as <code>allow-from [ ]</code> fails validation.
+Deleting its last member leaves the same empty list. Set the list to
+<code>none</code> to admit nobody, or delete the whole leaf to remove the restriction.
+If you delete a whole list and add members before committing, only the
+new members remain. A group's own <code>cidr</code> list may be empty.</p>
 <p>For a list of named entries, both forms keep existing entries in their current
 positions and append new entries in the order the input names them. A <code>replace</code>
 removes omitted entries but does not move the entries it retains; it is not a
@@ -896,7 +1029,9 @@ file's lock for its whole run, reads the change file and the committed
 configuration once, applies every difference in memory, and writes the change
 file once, at the end, so its cost grows with the size of the input rather than
 with its square.</p>
-<p>Use file mode (<code>ze config edit -f</code>) for the blocked operations above.</p>
+<p>File mode (<code>ze config edit -f</code>) edits a loose file the store does not hold;
+a configuration the store holds is edited in session mode
+(<code>ze config edit &lt;name&gt;</code>), and <code>-f</code> refuses it.</p>
 <table>
 <thead>
 <tr>
@@ -1060,8 +1195,9 @@ gRPC or gNMI config session commit, <code>request data restore</code> of the dae
 config, <code>update bgp config</code>, the web raw-source editor, a config push from the
 managed hub, which the hub receives as the error in its acknowledgement, and
 <code>rollback &lt;N&gt;</code> in a session editor (SSH or web terminal), which writes the file
-directly. <code>ze config rollback &lt;N&gt; &lt;file&gt;</code> from the shell runs outside the
-daemon and needs the store to itself, so a running daemon refuses it as busy.
+directly. <code>ze config rollback &lt;N&gt; &lt;file&gt;</code> from the shell, while the daemon
+owns the store, goes to that daemon as <code>request data config rollback</code>, which
+the window refuses the same way.
 With the daemon stopped, it reads the window's record in the store: a daemon
 that stopped during a window reverts that window when it starts, so the
 rollback is refused, and the refusal names <code>ze start &lt;file&gt;</code> to start the
@@ -1077,7 +1213,12 @@ status line shows "A confirmed commit by <user> is pending:
 <N>s left." A session that saw the window open reports how it closed: a
 timeout says "Timeout: configuration automatically rolled back", and an accept
 or abort from another of your sessions says the window "was closed by another
-session". A web user with a page open sees the same lines in the
+session". In an SSH session these lines, like every notice of the two-second
+check for changes by other sessions, take the status line and never replace a
+command's answer on screen: a conflict list, a <code>show</code> or an error with its fix
+stays until your next command or Esc, and the configuration view drawn then
+holds the configuration the window left.</p>
+<p>A web user with a page open sees the same lines in the
 notification bar, refreshed every second over the page's live-update stream:
 the countdown or whose window is pending, and how a window ended unless the
 web user closed it themselves. Inside your own window, <code>commit confirmed &lt;seconds&gt; force</code> applies
@@ -1089,7 +1230,11 @@ rather than in a daemon. Inside that window, <code>commit now</code> and a plain
 <code>commit confirmed</code> are refused as in a session editor, and
 <code>commit confirmed &lt;seconds&gt; force</code> takes the same nested form: the new changes
 apply, the countdown restarts at <code>&lt;seconds&gt;</code>, and an abort or a timeout restores
-the backup the first commit recorded.</p>
+the backup the first commit recorded. <code>rollback &lt;N&gt;</code> is refused inside that
+window, because the abort or timeout would restore that backup and undo the
+rollback. The refusal names <code>commit abort</code>: abort the window, then roll back.
+Editing the candidate (<code>set</code>, <code>delete</code>, <code>load</code>, <code>discard</code>) stays open in the
+window, because it writes nothing to the configuration until a commit.</p>
 <p>The open window is recorded in the store before the commit applies, so no
 commit is ever applied without its revert: a record that cannot be saved
 refuses the commit and applies nothing. If the daemon stops while the window
@@ -1154,7 +1299,7 @@ stored revisions after the automatic rollback, before testing acceptance.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/commit-confirmed.cast?v=8a0a534d94"
+      data-cast-src="../../assets/demos/commit-confirmed.cast?v=2f457c6d9f"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -1162,19 +1307,19 @@ stored revisions after the automatic rollback, before testing acceptance.</p>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/commit-confirmed.cast?v=8a0a534d94">Download the asciicast</a> or
-      <a href="../../assets/demos/commit-confirmed.txt?v=74b77a20fb">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/commit-confirmed.cast?v=2f457c6d9f">Download the asciicast</a> or
+      <a href="../../assets/demos/commit-confirmed.txt?v=abc89d4000">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>1 minute 52 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/commit-confirmed.txt?v=74b77a20fb">Plain-text transcript</a>
+    <span>Ze dev-26.51.50</span><span>1 minute 54 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/commit-confirmed.txt?v=abc89d4000">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
     <pre><code>Commit confirmed: rollback and acceptance on the running router
 
-Connect with sshpass -e ssh ze-demo. The SSH editor starts from edge-original.
+Connect with sshpass -e ssh ze-demo and type configure. The editor starts from edge-original.
 Load topics/commit-confirmed/1-trial-host.conf, review
 show | compare, then run commit confirmed 15. Ze&#39;s timeout is in seconds,
 unlike Junos commit confirmed, whose timeout is in minutes.
@@ -1182,20 +1327,21 @@ unlike Junos commit confirmed, whose timeout is in minutes.
 $ ze-demo card topic-commit-confirmed lab
 $ ze-demo card topic-commit-confirmed overview
 $ sshpass -e ssh ze-demo
-ze# show system host
+ze&gt; configure
+ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
 ze# commit confirmed 15
 
 Show the active edge-trial value, then deliberately leave the change
-unaccepted. Wait for the actual automatic rollback notice. Inspect show
-system host for edge-original, the empty show | compare view, and
+unaccepted. Wait for the actual automatic rollback notice. Use show system
+to check that host is edge-original, then check the empty show | compare view and
 show | changes for the explicit No pending changes response.
 
-ze# show system host
+ze# show system
 
 After the automatic rollback:
-ze# show system host
+ze# show system
 ze# show | compare
 ze# show | changes
 
@@ -1209,7 +1355,7 @@ ze# commit confirmed 15
 ze# commit accept
 
 After waiting beyond the deadline:
-ze# show system host
+ze# show system
 
 Leave the editor and run:
 ze# exit
@@ -1239,8 +1385,14 @@ stages and reloads its running source. It commits another stored name without
 reloading. An open confirmed commit, unfinished file publication or existing
 candidate refuses the operation. The shell reports success only after the
 owner confirms the requested name, revision and published version.</p>
-<p>A loose file still restores directly from its folder's history when no daemon
-owns that store.</p>
+<p>A config is stored when the folder's store holds its name: an active version,
+or the file an import wrote, the config <code>ze config cat &lt;name&gt;</code> prints. Such a
+config always rolls back through the store, whether or not a file of the same
+name sits in the folder; that file is left as it is. A numbered
+<code>ze config diff &lt;N&gt; &lt;file&gt;</code> likewise compares revision N against the stored
+config. A loose file, which the store keeps only history for, restores
+directly from its folder's history when no daemon owns that store: the file is
+rewritten and the content it replaced is recorded as a new revision.</p>
 <p>In a session editor, rollback restores the saved configuration to that
 session's candidate. Review the changes and commit them to publish and apply
 the restoration. A malformed saved configuration is refused without replacing
@@ -1274,7 +1426,7 @@ retain their direct file restoration behavior.</p>
 ze config edit config.conf          # Interactive editing
 ze config diff 3 config.conf       # Compare with revision 3
 ze config rollback 3 config.conf   # Restore revision 3
-ze config archive prod config.conf # Archive to named destination
+ze config archive prod             # Archive the daemon's config to the prod destination
 </code></pre>
 </div>
 </div>
@@ -1325,7 +1477,7 @@ ze config archive prod config.conf # Archive to named destination
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

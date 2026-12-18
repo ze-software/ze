@@ -8,7 +8,7 @@ Ze exposes its CLI over SSH. `ze cli`, `ze cli -c`, and `ze signal` commands con
 
 If a session reaches an internal Ze defect, only that session ends: its user
 reads on the session that an internal defect ended it and which
-`ze show crashes name <record>` command prints the crash record, and the session
+`ze show crashes | limit name <record>` command prints the crash record, and the session
 exits with status 1. A defect met while a login is checked refuses that login.
 The listener and every other session keep running, and each such panic is
 logged, crash recorded, and counted in
@@ -249,6 +249,18 @@ ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
 <!-- source: internal/component/cli/sshclient/host_keys.go -- knownHostsPath, knownHostKeyCallback, knownHostKeyError -->
 <!-- source: internal/component/cli/sshclient/client.go -- hostKeyCallback, resolveHostPort -->
 
+### SSH source access lists
+
+Add `allow-from` and `deny-from` under `environment ssh` to restrict which
+client addresses may open SSH sessions. Refused clients are closed at `Accept`
+before the SSH banner (`ze_ssh_source_refused_total`), list edits apply live
+without rebinding or dropping open sessions, and a plain commit that would lock
+out your own SSH source address is refused unless you use `commit confirmed`.
+See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
 ## Signals
 
 ### Via SSH (preferred)
@@ -417,14 +429,13 @@ fi
 ### Peer Health
 
 ```bash
-ze cli -c "show bgp peer"       # brief peer list with state
-ze cli -c "show bgp"            # summary table with uptime and prefix counts
+ze cli -c "show bgp peer"            # peer rows with uptime and prefix counts
 ```
 
 Run `ze show doctor` against the running daemon when a peer is missing routes.
 If a listener failed, its row names the local address, port and bind error.
 A BFD failure names the peer and says whether strict mode holds it down.
-Inspect its profile and liveness with `ze show bfd sessions`. A family absent
+Inspect its profile and liveness with `ze show bfd`. A family absent
 from negotiation needs attention on the remote peer or removal from the local
 peer's configuration.
 
@@ -529,7 +540,7 @@ ze env get ze.log              # details for one var
 | Flag | Purpose |
 |------|---------|
 | `-d`, `--debug` | Enable debug logging (sets `ze.log=debug`) |
-| `ze config edit -f <file>` | Edit a loose file without opening its store |
+| `ze config edit -f <file>` | Edit a loose file without opening its store; a name the store holds as a stored config is refused |
 | `--plugin <name>` | Load additional plugin for YANG/native configs (repeatable). Hub/orchestrator configs reject this; use `bus { endpoint ... }` in the config instead. |
 | `--pprof <addr:port>` | Start pprof HTTP server for profiling |
 | `--chaos-seed <N>` | Chaos testing seed (0=off, -1=time-based) |
@@ -795,10 +806,10 @@ Symptom: peer stays in Connect/Active state
    ```
    Then run the live event stream or BGP dashboard inside an interactive `ze cli` session:
    ```
-   monitor event include state
+   monitor event | limit event state
    monitor bgp
    ```
-   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
+   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseMonitorLimits -->
 
 4. **Common causes:**
    - Firewall blocking TCP 179
@@ -871,18 +882,18 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 1. **Check RIB plugin is loaded and bound:**
    ```bash
-   ze cli -c "show bgp rib status"
+   ze cli -c "show rib bgp | status"
    ```
 
 2. **Check peer is sending updates** inside an interactive `ze cli` session (or open `monitor bgp`):
    ```
-   monitor event peer transit-a include update direction received
+   monitor event | limit peer transit-a | limit event update | limit direction received
    ```
-   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
+   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseMonitorLimits -->
 
 3. **Check RPKI validation:** If bgp-rpki is loaded, routes may be pending validation. Check:
    ```bash
-   ze cli -c "show bgp rpki status"
+   ze cli -c "show bgp rpki | status"
    ```
 
 ### Crash Capture
@@ -913,14 +924,15 @@ summaries use the `daemon` facility and `crit` severity.
 
 ```
 show crashes           # list crash files with timestamps
-show crashes latest    # display most recent crash report
+show crashes | latest    # display most recent crash report
 ```
 
 **CLI (works with or without a daemon; falls back to in-process read when the daemon is down):**
 
 ```
-ze show crashes          # list crash files (JSON)
-ze show crashes latest   # display most recent crash report
+ze show crashes            # list crash files, in your default format (text unless ze.cli.format says otherwise)
+ze show crashes | json     # the same listing as JSON
+ze show crashes | latest   # display most recent crash report
 ```
 
 ### Collecting Debug Information
@@ -931,8 +943,7 @@ For bug reports, collect:
 ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp peer"       # peer states
-ze cli -c "show bgp"            # session summary
+ze cli -c "show bgp peer"      # peer states and session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)
 ```

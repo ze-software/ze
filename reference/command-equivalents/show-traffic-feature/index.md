@@ -5,29 +5,27 @@ Show neutral per\-source traffic feature signals\.
 ## Ze command
 
 - Registry path: `show traffic feature`
-- Usage: `show traffic feature [name <name>]`
+- Usage: `show traffic feature`
 - Mode: Read\-only
 - Wire method: `ze-trafficfeature:show-traffic-feature`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: address
+- Column order: address\, fan\-out\, out\-in\-ratio\, port\-entropy\, new\-peer\, rare\-port\, beaconing
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow traffic feature signals to one source address
 - Pipe aliases: none
 
-The signals are fan\-out \(distinct destinations\)\, out\/in byte ratio \(exfiltration\)\, destination\-port entropy\, new\-peer\, rare\-port\/proto\, and coarse beaconing\. Without arguments\, shows the top source entities\. With \'name \<address\>\'\, filters to one source\.
+The signals are fan\-out \(distinct destinations\)\, out\/in byte ratio \(exfiltration\)\, destination\-port entropy\, new\-peer\, rare\-port\/proto\, and coarse beaconing\. Shows the top source entities\. Narrow to one source address with \'\| limit name \<address\>\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | no | any value of this type | Source address filter | A source IP address\, compared as text against each entry\'s address\. Only the entries with that exact address are listed\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

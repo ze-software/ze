@@ -27,7 +27,7 @@ New:
 
 Fixed:
 
-- A reload now applies a changed router-id and local AS. `show bgp` and the metrics kept the old values.
+- A reload now applies a changed router-id and local AS. `show bgp peer` and the metrics kept the old values.
 - A configuration change sends a Cease notification before it stops a session (RFC 4486). Adding one iBGP peer no longer restarts every other session.
 - FlowSpec rules are validated against unicast routes (RFC 8955 Section 6), and the firewall installs only the rule BGP selected.
 

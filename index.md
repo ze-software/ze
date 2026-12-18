@@ -15,7 +15,7 @@ Ze is built on a [configuration and plugin engine](https://ze-software.net/archi
 
  [Try the BGP quickstart](https://ze-software.net/guides/quickstart/) [Watch the demos](https://ze-software.net/demos/terminal/)
 
-Linux service or immutable appliance. No stable release yet.
+Linux service or immutable appliance. No stable release yet. [Download nightly builds →](https://nightly.ze-software.net/)
 
 ## Run Ze in your browser
 
@@ -50,9 +50,9 @@ Ze1 and Ze2 are independent Ze processes with their own configurations and routi
 2. Find `Ze2`. The `state` field reads `established` once the two peers have negotiated the session. The uptime shows how long it has been up.
 3. Run `show bgp peer | limit peer 127.0.0.2` to inspect the session timers and BGP messages exchanged with Ze2.
 
-1. On Ze1, run `show bgp rib | received`. Find `198.51.100.0/24` from peer `127.0.0.2`.
-2. Run `show bgp rib | advertised` to look in the other direction. Ze1 announces `192.0.2.0/24` to Ze2.
-3. To verify delivery, select Ze2 CLI. Run `show bgp rib | received` there and find `192.0.2.0/24`.
+1. On Ze1, run `show rib bgp | received`. Find `198.51.100.0/24` from peer `127.0.0.2`.
+2. Run `show rib bgp | advertised` to look in the other direction. Ze1 announces `192.0.2.0/24` to Ze2.
+3. To verify delivery, select Ze2 CLI. Run `show rib bgp | received` there and find `192.0.2.0/24`.
 
 1. Choose Ze1 CLI or Ze2 CLI above the terminal to switch routers. Each keeps its session and scrollback. Choose Linux shell for guest commands.
 2. You can also open Ze2 from the Linux shell with this command.
@@ -93,7 +93,7 @@ Each fresh lab generates its own HTTPS certificate and SSH host key. Your browse
 **Planned release** Initial version
 December 2026
 
- [**2.30 million** lines of Go source code](https://ze-software.net/project/activity/) [**2.77 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.09 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/architecture/) [Configuration models in YANG](https://ze-software.net/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
+ [**2.41 million** lines of Go source code](https://ze-software.net/project/activity/) [**2.90 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.09 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/architecture/) [Configuration models in YANG](https://ze-software.net/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
 
 **ExaBGP**
 
@@ -123,32 +123,47 @@ Connect an assistant to Ze's MCP server and describe the symptom. It runs `ze do
 
 Specs to the first release · counting down
 
-166
+154
 
-Last closed on 17 December:
+Last closed on 18 December:
 
- 199open on 1 October +388added since −289closed since −132moved after the release
+ 199open on 1 October +388added since −301closed since −132moved after the release
 
-Work closed since 1 October, by component
+Work closed since 1 October, by component · Hover or select a component for what works today
 
 1. Subscribers100%0 left · 13 closed24 post-release
-2. MPLS100%0 left · 4 closed35 post-release
-3. IS-IS100%0 left · 1 closed3 post-release
-4. BFD &amp; VRRP100%0 left · 1 closed6 post-release
-5. Access &amp; security95%1 left · 20 closed17 post-release
-6. IPsec &amp; IKE94%1 left · 16 closed47 post-release
-7. System services91%1 left · 11 closed29 post-release
-8. OSPF80%1 left · 4 closed9 post-release
-9. BMP57%3 left · 4 closed
-10. APIs &amp; web50%4 left · 4 closed7 post-release
+2. OSPF100%0 left · 5 closed9 post-release
+3. MPLS100%0 left · 4 closed35 post-release
+4. IS-IS100%0 left · 1 closed3 post-release
+5. BFD &amp; VRRP100%0 left · 1 closed6 post-release
+6. Access &amp; security95%1 left · 20 closed17 post-release
+7. IPsec &amp; IKE94%1 left · 16 closed47 post-release
+8. System services91%1 left · 11 closed29 post-release
+9. BMP71%2 left · 5 closed
+10. APIs &amp; web62%3 left · 5 closed7 post-release
 11. Appliance50%8 left · 8 closed21 post-release
-12. Daemon &amp; plugins69%21 left · 47 closed38 post-release
-13. Kernel forwarding48%21 left · 20 closed52 post-release
-14. Config &amp; CLI40%31 left · 21 closed27 post-release
-15. BGP61%34 left · 55 closed45 post-release
-16. Release evidence60%40 left · 60 closed98 post-release
+12. Kernel forwarding51%20 left · 21 closed57 post-release
+13. Daemon &amp; plugins69%21 left · 47 closed38 post-release
+14. Config &amp; CLI51%25 left · 27 closed27 post-release
+15. BGP62%33 left · 56 closed45 post-release
+16. Release evidence61%39 left · 61 closed97 post-release
 
-### 289 specs closed since 1 October
+### 301 specs closed since 1 October
+
+#### 18 December 12 closed
+
+- Config &amp; CLIshow-rib-0-umbrella
+- Config &amp; CLIshow-rib-10-kernel-route-keys
+- Config &amp; CLIshow-rib-11-bgp-received
+- APIs &amp; webshow-rib-12-bgp-product-senders
+- Release evidenceshow-rib-13-bgp-tooling-senders
+- Config &amp; CLIshow-rib-14-bgp-example-rename
+- Config &amp; CLIshow-rib-3-sysrib
+- Config &amp; CLIshow-rib-4-bgp-commands
+- BGPshow-rib-5-bgp-rib
+- BMPshow-rib-6-bmp
+- OSPFshow-rib-7-ospf
+- Kernel forwardingshow-rib-9-static-connected
 
 #### 17 December 2 closed
 
@@ -624,7 +639,7 @@ $ ./ze start lab/r1/ze.conf
 $ ./ze start lab/r2/ze.conf
 
 # inspect received routes from a third terminal
-$ ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
+$ ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
 ```
 
 ```
@@ -698,7 +713,7 @@ Use netlab with containerlab to run Ze in a test network. Start with the supplie
 
 **Success check**Check BGP sessions, kernel routes and traffic between the lab nodes.
 
- [Start a test network →](https://ze-software.net/guides/netlab/)[Explore the topology →](https://ze-software.net/labs/netlab/) **Other ways to evaluate** [Two-peer quickstart](https://ze-software.net/guides/quickstart/) [netlab and containerlab](https://ze-software.net/guides/netlab/) [Explore a supplied topology](https://ze-software.net/labs/netlab/) [BGP interoperability labs](https://ze-software.net/labs/bgp-interop/) [Test with an AI agent](https://ze-software.net/guides/ai-agent/) [Explore the CLI](https://ze-software.net/reference/cli/) [Publish a looking glass](https://ze-software.net/guides/public-looking-glass/) [Compare all deployment paths →](https://ze-software.net/guides/ze-install/#choose-a-deployment-path)
+ [Start a test network →](https://ze-software.net/guides/netlab/)[Explore the topology →](https://ze-software.net/labs/netlab/) **Other ways to evaluate** [Download nightly builds](https://nightly.ze-software.net/) [Two-peer quickstart](https://ze-software.net/guides/quickstart/) [netlab and containerlab](https://ze-software.net/guides/netlab/) [Explore a supplied topology](https://ze-software.net/labs/netlab/) [BGP interoperability labs](https://ze-software.net/labs/bgp-interop/) [Test with an AI agent](https://ze-software.net/guides/ai-agent/) [Explore the CLI](https://ze-software.net/reference/cli/) [Publish a looking glass](https://ze-software.net/guides/public-looking-glass/) [Compare all deployment paths →](https://ze-software.net/guides/ze-install/#choose-a-deployment-path)
 
 The quickstart builds from source and needs Go and Git. It checks the BGP control plane; receiving routes does not establish forwarding connectivity. For a live topology that also checks kernel routes and traffic, use the netlab guide.
 
@@ -708,7 +723,7 @@ On Linux, routing, filtering and management usually come from separate tools. Ze
 
 Ze runs its own SSH server, with its own CLI and configuration editor, so you connect to Ze itself and never to a Linux shell. Off the local machine, every API is served only over TLS, so the router can be managed across the network safely. The web interface, REST, gRPC, gNMI and MCP all work on that same YANG-modeled configuration, so a change made in one is seen in all the others.
 
- Ze SSH + CLIWebAPIs + MCP **YANG-modeled configuration** Routing · Interfaces · Network services [See the browser workflow →](https://ze-software.net/features/web-interface/) [Explore CLI interaction →](https://ze-software.net/features/cli-commands/) [Try the looking glass replay →](https://ze-software.net/labs/looking-glass-graph/) [Explore the looking glass →](https://ze-software.net/features/looking-glass/) [Watch the web configuration demo →](https://ze-software.net/features/web-interface/#browser-configuration-workflow) [Web configuration transcript →](https://ze-software.net/assets/demos/web-config.txt?v=a614767cf2) [Explore BGP configuration →](https://ze-software.net/features/bgp-configuration/) [Ze at work transcript →](https://ze-software.net/demos/terminal/#continuous-live-configuration-showcase) [SSH walkthrough transcript →](https://ze-software.net/assets/demos/zefs-config.txt?v=2674c1918e) [SSH recording and quickstart →](https://ze-software.net/guides/quickstart/#initialize) [Watch the other demos →](https://ze-software.net/demos/terminal/)
+ Ze SSH + CLIWebAPIs + MCP **YANG-modeled configuration** Routing · Interfaces · Network services [See the browser workflow →](https://ze-software.net/features/web-interface/) [Explore CLI interaction →](https://ze-software.net/features/cli-commands/) [Try the looking glass replay →](https://ze-software.net/labs/looking-glass-graph/) [Explore the looking glass →](https://ze-software.net/features/looking-glass/) [Watch the web configuration demo →](https://ze-software.net/features/web-interface/#browser-configuration-workflow) [Web configuration transcript →](https://ze-software.net/assets/demos/web-config.txt?v=a614767cf2) [Explore BGP configuration →](https://ze-software.net/features/bgp-configuration/) [Ze at work transcript →](https://ze-software.net/demos/terminal/#continuous-live-configuration-showcase) [SSH walkthrough transcript →](https://ze-software.net/assets/demos/zefs-config.txt?v=f3fd9f09d3) [SSH recording and quickstart →](https://ze-software.net/guides/quickstart/#initialize) [Watch the other demos →](https://ze-software.net/demos/terminal/)
 
 ### From connection to configuration
 
@@ -731,7 +746,7 @@ Playback starts at the SSH introduction (0:36) in the full recorded session. Use
 
  [Full recording and quickstart →](https://ze-software.net/guides/quickstart/#initialize) **Ze / Looking glass
 LINX talk, June 2026**[Open full size ↗](https://ze-software.net/assets/product-routes.webp) [![Ze looking glass with prefix, AS path and community filters, a route graph and route table](https://ze-software.net/assets/product-routes.webp)](https://ze-software.net/assets/product-routes.webp) **Ze / Web configuration
-Local Ze lab, after the hostname commit**[Open full size ↗](https://ze-software.net/assets/demos/web-config.webp?v=dd251ea02c) [![Ze web configuration showing the system identity form with the committed hostname edge-demo](https://ze-software.net/assets/demos/web-config.webp?v=dd251ea02c)](https://ze-software.net/assets/demos/web-config.webp?v=dd251ea02c) **Ze / CLI configuration editor
+Local Ze lab, after the hostname commit**[Open full size ↗](https://ze-software.net/assets/demos/web-config.webp?v=cc1c81754e) [![Ze web configuration showing the system identity form with the committed hostname edge-demo](https://ze-software.net/assets/demos/web-config.webp?v=cc1c81754e)](https://ze-software.net/assets/demos/web-config.webp?v=cc1c81754e) **Ze / CLI configuration editor
 Local Ze lab, 23 October 2026 · Pending edit**[Open full size ↗](https://ze-software.net/assets/product-editor.webp) [![Ze configuration editor showing a transit peer, a pending remote ASN edit and contextual connection completions](https://ze-software.net/assets/product-editor.webp)](https://ze-software.net/assets/product-editor.webp) **Ze / CLI dashboard
 Frame from the Ze terminal recording**[Open full size ↗](https://ze-software.net/assets/product-dashboard.webp) [![Ze terminal dashboard showing three established BGP peers, uptime and message counters](https://ze-software.net/assets/product-dashboard.webp)](https://ze-software.net/assets/product-dashboard.webp) Evidence for your decision
 
@@ -753,31 +768,32 @@ Protocol standards called RFCs use **MUST** to say what an implementation is req
 
 #### Requirements for features Ze ships
 
-**92.4%** 3,079 of 3,333 verified by tests
+**91.9%** 3,082 of 3,352 verified by tests
 
-- Ze verified 3,076
+- Ze verified 3,079
 - OS verified 3
-- Tests awaiting verification 2
+- Tests awaiting verification 3
 - OS testing gap 231
 - Exclusion unchecked 21
+- Not assessed 15
 
 #### All RFC requirements that apply to Ze
 
-**66.6%** 3,079 of 4,623 verified by tests
+**66.3%** 3,082 of 4,651 verified by tests
 
-- Not built 1,290
+- Not built 1,299
 
-The larger total includes 1,290 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
+The larger total includes 1,299 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
 
- [See requirements and test results](https://ze-software.net/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list) [Explore the RFC coverage map](https://ze-software.net/quality/rfc-map/)
+ [See requirements and test results](https://ze-software.net/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list) [Explore the RFC coverage map](https://ze-software.net/quality/rfc-map/)
 
-The report lists the evidence and gaps for each of the 194 RFCs covered here.
+The report lists the evidence and gaps for each of the 196 RFCs covered here.
 
 **Our testing goal**
 
 We aim to test every applicable mandatory requirement wherever testing is possible. Each test names the requirement it checks. When we write or change the test, we deliberately break the behavior it checks and confirm that the test fails.
 
-We follow the requirements as later RFCs update or replace them. The 66.6% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.
+We follow the requirements as later RFCs update or replace them. The 66.3% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.
 
 **How the percentages have changed**
 
@@ -801,15 +817,15 @@ A percentage can change even when the software stays the same. For example, remo
 
  [Explore the BGP lab →](https://ze-software.net/labs/bgp-interop/)
 
-458
+464
 
- 8lab suites 21protocols and test areas +252scenarios added since 1 October
+ 8lab suites 21protocols and test areas +258scenarios added since 1 October
 
-**13** test images in `test/interop/`
+**14** test images in `test/interop/`
 
  Interoperability targets[Docker scenarios and peer checks →](https://ze-software.net/quality/qemu-interop-release/#docker-interop)
 
-**Daily scenario counts · 1 October to 10 December**
+**Daily scenario counts · 1 October to 18 December**
 
 - Routing
 - Access
@@ -819,10 +835,10 @@ A percentage can change even when the software stays the same. For example, remo
 
 Protocol or test areaScenariosWhat the cases cover
 
-1. BGP177
+1. BGP180
 
  Route exchange, path attributes, graceful restart, route reflection, route-server and session cases.
-2. IPsec91
+2. IPsec93
 
  Tunnel negotiation, authentication and recovery scenarios.
 3. OSPFv238
@@ -864,18 +880,18 @@ Protocol or test areaScenariosWhat the cases cover
 15. LDP3
 
  Session backoff, unknown TLVs and keepalive expiry.
-16. RPKI / RTR3
-
- Route-origin validation and validator-cache sessions and preference.
-17. DHCPv62
-
- Client confirmation and renewal against Kea.
-18. DNS2
-
- Resolver forwarding and DNS service for DHCP clients.
-19. Other protocols2
+16. Other protocols3
 
  Scenarios whose primary protocol is outside the named rows.
+17. RPKI / RTR3
+
+ Route-origin validation and validator-cache sessions and preference.
+18. DHCPv62
+
+ Client confirmation and renewal against Kea.
+19. DNS2
+
+ Resolver forwarding and DNS service for DHCP clients.
 20. VRRP2
 
  Mastership and VRRPv2 address-owner cases.
@@ -883,15 +899,15 @@ Protocol or test areaScenariosWhat the cases cover
 
  TTL protection for ICMP errors related to a protected BGP session.
 
-**All scenarios** 458 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
+**All scenarios** 464 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
 
  Package behavior
 
 ### Go tests
 
-57,500+
+59,400
 
-+25,579 since 1 October
++25,750 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -899,9 +915,9 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 ### End-to-end tests
 
-3,600+
+3,800+
 
-+1,676 since 1 October
++1,703 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -917,7 +933,7 @@ Generate inputs for parsers and decoders. Probe packets and configuration text f
 
 [Fuzz inputs and regression cases →](https://ze-software.net/quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests)
 
-Each graph shows its count at the last commit of each day, from 1 October to 17 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
+Each graph shows its count at the last commit of each day, from 1 October to 18 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
 
 Ze is written with AI agents working under a quality process based on ISO management systems. [How Ze is developed with AI](https://ze-software.net/project/ai-development/) explains the process.
 
@@ -934,12 +950,12 @@ Feature pages explain behavior and limits. The [maturity record](https://ze-soft
 [Open page](https://ze-software.net/reference/configuration/)
 **Commands**
 
-**639 CLI commands** Syntax, arguments and pipe operators →
+**540 CLI commands** Syntax, arguments and pipe operators →
 
 [Open page](https://ze-software.net/reference/cli/)
 **Plugins**
 
-**97 registered plugins** Purpose, dependencies, configuration roots and source →
+**98 registered plugins** Purpose, dependencies, configuration roots and source →
 
 [Open page](https://ze-software.net/reference/plugins/)
 

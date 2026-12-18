@@ -16,17 +16,20 @@ it was not selected (set once during validation or best-path comparison, with `n
 In the current `bgp-rib` implementation, these two surfaces are exposed separately
 rather than unified into one `uint8` field on `storage.RouteEntry`:
 
-- **Phase 2 ranking losses** are reported by `show bgp rib best | reason` through
+- **Phase 2 ranking losses** are reported by `show rib bgp | best | reason` through
   `BestStep` (`SelectBestExplain`).
-- **Pre-ranking unresolved forwarding exclusions** are annotated on `show bgp rib`
-  received rows (`"next-hop-resolvable": false` with
-  `"ineligible-reason": "next-hop-unresolvable"` for RFC 4271 Section 9.1.2
-  next-hop failures, and `"srv6-sid-resolvable": false` with
-  `"ineligible-reason": "srv6-sid-unresolvable"` for RFC 9252 Sections 5 and 6
-  SRv6 Service SID reachability failures) and tracked in memory by
+- **Pre-ranking candidacy exclusions** are annotated on received and candidate
+  rows (`"hidden": true` with `"hidden-reason"` set to the exact exclusion:
+  `"validation-ineligible"` for receive-gate validation,
+  `"import-policy-denied"` for RFC 8212 Section 3, `"srv6-sid-invalid"` for
+  RFC 9252 Section 7, `"next-hop-self"` for RFC 4271 Section 5.1.3,
+  `"next-hop-unresolvable"` for RFC 4271 Section 9.1.2, and
+  `"srv6-sid-unresolvable"` for RFC 9252 Sections 5 and 6). Unresolved
+  forwarding exclusions are also tracked in memory by
   `unresolvedNextHopTracker` instances for runtime doctor reporting.
 <!-- source: internal/component/bgp/plugins/rib/bestpath.go -- BestStep, SelectBestExplain -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markNextHopFacts, writeNextHopIneligible, writeSRv6SIDIneligible -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- candidateAdmissionExclusion, candidateAdmittedWithSelf -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markHiddenFacts, hiddenReason -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop_doctor.go -- unresolvedNextHopTracker -->
 
 ## Phase 1: Validation
@@ -214,27 +217,24 @@ closing the plugin, retaining the feed's mandatory-dependency behavior.
 
 Excluded routes remain visible to operators rather than disappearing silently:
 
-- **`show bgp rib` received rows:** When serializing stored received routes
-  without holding write locks, `markNextHopFacts`, `entryNextHopResolvedForShow`,
-  `entrySRv6SIDResolvedForShow`, `writeNextHopIneligible`, and
-  `writeSRv6SIDIneligible` annotate non-best rows whose address next hop fails
-  forwarding admission (unresolved or prospectively self-capturing) with
-  `"next-hop-resolvable": false` and
-  `"ineligible-reason": "next-hop-unresolvable"`, and annotate non-best rows
-  whose reconstructed SRv6 Service SID fails forwarding admission with
-  `"srv6-sid-resolvable": false` and
-  `"ineligible-reason": "srv6-sid-unresolvable"`. Resolvable, bypassed, and
-  non-SRv6 rows omit those keys. During an active forked `route-metrics` outage
-  (`metricFailureActive`), both show helpers read cached results fail-closed
-  (`prospectiveDistanceCached`, `igpDistanceCached`) without issuing blocking
-  per-row RPCs. Operators filter excluded routes through existing pipes
-  (`show bgp rib | match next-hop-unresolvable`,
-  `show bgp rib | match srv6-sid-unresolvable`).
+- **Received and candidate rows:** When serializing stored received routes
+  without holding write locks, `markHiddenFacts` evaluates every candidacy
+  exclusion in election order — receive-gate validation
+  (`validation-ineligible`), store-level candidacy exclusions shared with the
+  election via `candidateAdmissionExclusion` (`import-policy-denied`,
+  `srv6-sid-invalid`, `next-hop-self`), and forwarding admission via
+  `entryNextHopResolvedForShow` (`next-hop-unresolvable`) and
+  `entrySRv6SIDResolvedForShow` (`srv6-sid-unresolvable`) — setting core
+  `"hidden": true` and `"hidden-reason"` on excluded rows, and `"hidden": false`
+  with `"hidden-reason": null` on admitted and selected rows. During an active
+  forked `route-metrics` outage (`metricFailureActive`), both show helpers read
+  cached results fail-closed (`prospectiveDistanceCached`, `igpDistanceCached`)
+  without issuing blocking per-row RPCs. Operators filter excluded routes via
+  `show rib bgp | hidden` or `show rib bgp | where hidden-reason == ...`.
 - **`request bgp rib inject`:** An inject naming an unresolvable next hop
   retains the route in Adj-RIB-In so later interior reachability selects it
-  automatically, returns `"next-hop-resolvable": false` alongside `"warning"`
-  naming the next hop and remedy (`ze show rib` /
-  `ze show bgp rib | match next-hop-unresolvable`), and writes one `WARN` log
+  automatically, returns `"hidden": true` and `"hidden-reason": "next-hop-unresolvable"`
+  alongside `"warning"` naming the next hop and remedy, and writes one `WARN` log
   carrying `doctor-bgp-next-hop-unresolvable`.
 - **Runtime doctor checks:** `bgp-rib` tracks unresolved forwarding exclusions
   in bounded per-RIB `unresolvedNextHopTracker` instances
@@ -243,15 +243,15 @@ Excluded routes remain visible to operators rather than disappearing silently:
   `sdk.Registration.DoctorChecks` answered by `OnDoctorCheck` in both internal
   and forked placements: `bgp-rib-unresolved-next-hop`
   (`doctor-bgp-next-hop-unresolvable`, warning),
-  `bgp-rib-unresolved-srv6-sid` (`doctor-bgp-srv6-sid-unresolvable`, warning,
-  fix `ze show bgp rib | match srv6-sid-unresolvable`), and
-  `bgp-rib-next-hop-metrics` (`doctor-bgp-next-hop-metrics`, warning over live
-  `metricFailureActive`).
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- inboundSource.Next, showRow, serializeRouteItem -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markNextHopFacts, entryNextHopResolvedForShow, entrySRv6SIDResolvedForShow, writeNextHopIneligible, writeSRv6SIDIneligible -->
+  `bgp-rib-unresolved-srv6-sid` (`doctor-bgp-srv6-sid-unresolvable`, warning),
+  and `bgp-rib-next-hop-metrics` (`doctor-bgp-next-hop-metrics`, warning over
+  live `metricFailureActive`).
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- inboundSource.Next -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_row.go -- showRow -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markHiddenFacts, entryNextHopResolvedForShow, entrySRv6SIDResolvedForShow -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- candidateAdmissionExclusion, injectRoute -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistanceCached, entryNextHopResolvedCached, entrySRv6SIDResolvedCached -->
 <!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistanceCached -->
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- injectRoute -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop_doctor.go -- maxTrackedUnresolvedNextHops, unresolvedNextHopTracker, unresolvedNextHopDoctorDeclaration, unresolvedSRv6SIDDoctorDeclaration, nextHopMetricsDoctorDeclaration, doctorCheck, unresolvedNextHopDoctorCheck, unresolvedSRv6SIDDoctorCheck, nextHopMetricsDoctorCheck -->
 <!-- source: internal/component/bgp/plugins/rib/doctor_codes.go -- codeDoctorBGPSRv6SIDUnresolvable, doctorDiagnosticCodes -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- runRIBPlugin -->
@@ -272,13 +272,19 @@ remove another route at MED. This whole-set step avoids insertion-order results
 from pairwise conditional-MED comparisons.
 <!-- source: internal/component/bgp/plugins/rib/bestpath_selection.go -- selectBestCandidates, retainLowestMED -->
 
-`SelectBest` and `SelectMultipath` use the caller-owned candidate slice as scratch:
-they can reorder its pointers but retain every candidate. Only MED survivors can
-become multipath siblings. Single-best selection adds no allocation or map.
+`SelectBest` and `SelectMultipath` (`selectMultipathInto`) use the caller-owned
+candidate slice as scratch: they can reorder its pointers via pure swaps while
+retaining every candidate. Only MED survivors can become multipath siblings.
+When more equal-cost candidates tie than `maximum-paths`, `selectMultipathInto`
+partitions every equal-cost candidate and sorts them in deterministic
+decision-process order (`compareCandidateAfterMED`: eBGP over iBGP, IGP cost,
+router ID, cluster-list length, peer address, path ID, peer owner) before
+taking the first `maximum-paths - 1` siblings, so the ECMP set never depends on
+Go map iteration order. Single-best selection adds no allocation or map.
 `SelectBestExplain` uses separate scratch to preserve the input order and original
 indices. Each removed route names its elimination witness, even when that witness
 later loses too.
-<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- SelectBest, SelectMultipath, SelectBestExplain -->
+<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- SelectBest, SelectMultipath, selectMultipathInto, compareCandidateAfterMED, SelectBestExplain -->
 
 | # | Reason | Rule | RFC | Notes |
 |---|--------|------|-----|-------|
@@ -315,11 +321,14 @@ numeric ordering. `ClusterListEntries` counts CLUSTER_IDs rather than octets and
 is `uint16`, because a CLUSTER_LIST can carry 16383 of them.
 
 An election holds its `bestPrev` shard before reading the peer map. Prior
-interner values are resolved before `peerMu.RLock`; candidate selection and
-winner metadata reads run under that peer admission. DOWN removes the peer
-under `peerMu`, releases it, then purges best-path shards. No peer writer waits
-for a shard while holding `peerMu`, and Loc-RIB publication happens after peer
-admission is released so synchronous subscribers can read peer state.
+interner values are resolved before `peerMu.RLock`; candidate selection,
+sibling interning, and winner metadata reads run under that peer admission.
+DOWN removes the peer under `peerMu`, releases it, then purges best-path shards
+for both winners and multipath siblings (`purgeBestPrevSlot`) and re-elects
+every affected route (`emitPurgedWithdraws`) so a departed sibling's stale next
+hop leaves the Loc-RIB immediately. No peer writer waits for a shard while
+holding `peerMu`, and Loc-RIB publication happens after peer admission is
+released so synchronous subscribers can read peer state.
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- checkRouteBestChange, purgeBestPrevForPeer -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- handleStructuredState, handleState -->
 

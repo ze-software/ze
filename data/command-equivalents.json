@@ -2,7 +2,7 @@
   "schema-version": 1,
   "updated": "2026-11-22",
   "title": "Command equivalents",
-  "summary": "Curated vendor command equivalents joined with the live Ze command catalog generated from ze help command --json. Ze paths are exact join keys; vendor commands are migration hints with provenance and confidence.",
+  "summary": "Curated vendor command equivalents joined with the live Ze command catalog generated from ze help command '|' json. Ze paths are exact join keys; vendor commands are migration hints with provenance and confidence.",
   "vendors": {
     "junos-mx": {
       "label": "Juniper Junos MX",
@@ -84,7 +84,7 @@
       "category": "BGP",
       "intent": "BGP session summary",
       "ze": [
-        "show bgp"
+        "show bgp peer"
       ],
       "vendors": {
         "junos-mx": [
@@ -194,7 +194,7 @@
       "category": "BGP",
       "intent": "Routes received from one BGP peer",
       "ze": [
-        "show bgp peer rib"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -210,14 +210,15 @@
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Ze lists routes received from a BGP peer with show rib bgp | limit peer <peer> | received (short for show rib | limit protocol bgp | limit peer <peer> | received)."
     },
     {
       "id": "bgp-rib-out",
       "category": "BGP",
       "intent": "Routes advertised to one BGP peer",
       "ze": [
-        "show bgp peer rib"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -234,14 +235,14 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Ze uses pipe filters on the peer RIB command for received and advertised views."
+      "notes": "Ze names the peer and the view with pipes: show rib bgp | limit peer <peer> | received for the routes received from it, | advertised for the routes advertised to it."
     },
     {
       "id": "bgp-best-rib",
       "category": "BGP",
       "intent": "Best BGP routes",
       "ze": [
-        "show bgp rib best"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -266,14 +267,15 @@
         ],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Ze lists best BGP routes with show rib bgp | best (short for show rib | limit protocol bgp | best)."
     },
     {
       "id": "bgp-route-prefix",
       "category": "BGP",
       "intent": "BGP route for a prefix",
       "ze": [
-        "show bgp rib best"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -308,7 +310,7 @@
           }
         ]
       },
-      "notes": "Ze narrows the best RIB with command-specific pipe filters."
+      "notes": "Ze narrows BGP routes by prefix with show rib bgp | limit prefix <prefix> (add | best for the best path)."
     },
     {
       "id": "bgp-route-refresh",
@@ -427,10 +429,10 @@
       "category": "BGP",
       "intent": "BMP collector, peer, and session visibility",
       "ze": [
-        "show bmp sessions",
-        "show bmp peers",
-        "show bmp collectors",
-        "show bmp rib"
+        "show bmp | sessions",
+        "show bmp | peers",
+        "show bmp | collectors",
+        "show bmp | rib"
       ],
       "vendors": {
         "junos-mx": [],
@@ -445,11 +447,11 @@
       "intent": "RPKI cache and validation session state",
       "ze": [
         "show bgp rpki",
-        "show bgp rpki status",
-        "show bgp rpki summary",
-        "show bgp rpki cache",
-        "show bgp rpki roa",
-        "show bgp rpki aspa"
+        "show bgp rpki | status",
+        "show bgp rpki | summary",
+        "show bgp rpki | cache",
+        "show bgp rpki | roas",
+        "show bgp rpki | aspas"
       ],
       "vendors": {
         "junos-mx": [
@@ -550,21 +552,22 @@
       "category": "Routing",
       "intent": "Static route configuration or state",
       "ze": [
-        "show static"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [],
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Ze lists static routes as one protocol of its route table: show rib static, the short form of show rib | limit protocol static."
     },
     {
       "id": "interface-list",
       "category": "Interfaces",
       "intent": "Interface list and brief status",
       "ze": [
-        "show interface brief"
+        "show interface | summary"
       ],
       "vendors": {
         "junos-mx": [],
@@ -611,8 +614,8 @@
       "category": "Interfaces",
       "intent": "Interface counters and error counters",
       "ze": [
-        "show interface counters",
-        "show interface errors"
+        "show interface | counters",
+        "show interface | errors"
       ],
       "vendors": {
         "junos-mx": [],
@@ -738,8 +741,8 @@
       "category": "VPN and access",
       "intent": "IPsec security associations",
       "ze": [
-        "show vpn ipsec sa",
-        "show vpn ipsec status"
+        "show vpn ipsec",
+        "show vpn ipsec | status"
       ],
       "vendors": {
         "junos-mx": [],
@@ -753,8 +756,8 @@
       "category": "VPN and access",
       "intent": "L2TP tunnel and session state",
       "ze": [
-        "show l2tp tunnels",
-        "show l2tp sessions",
+        "show l2tp tunnel",
+        "show l2tp session",
         "clear l2tp tunnel id",
         "clear l2tp session id"
       ],
@@ -770,8 +773,8 @@
       "category": "VPN and access",
       "intent": "PPPoE subscriber sessions",
       "ze": [
-        "show pppoe sessions",
-        "show pppoe statistics"
+        "show pppoe session",
+        "show pppoe | statistics"
       ],
       "vendors": {
         "junos-mx": [],
@@ -849,7 +852,7 @@
       "ze": [
         "show isis neighbor",
         "show isis database",
-        "show isis route",
+        "show rib",
         "show isis interface"
       ],
       "vendors": {
@@ -857,7 +860,8 @@
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "IS-IS routes are one protocol of the route table: show rib isis, the short form of show rib | limit protocol isis."
     },
     {
       "id": "mpls-ldp-rsvp",
@@ -882,8 +886,8 @@
       "category": "Routing protocols",
       "intent": "BFD session state",
       "ze": [
-        "show bfd sessions",
-        "show bfd session address"
+        "show bfd",
+        "show bfd | limit address <peer>"
       ],
       "vendors": {
         "junos-mx": [],
@@ -923,7 +927,7 @@
       "ze": [
         "show system cpu",
         "show system memory",
-        "show system platform"
+        "show host | platform"
       ],
       "vendors": {
         "junos-mx": [],
@@ -1104,7 +1108,7 @@
       "ze": [
         "show dns cache list",
         "show dns cache record",
-        "show dns cache stats",
+        "show dns cache list | statistics",
         "show dns lookup",
         "resolve dns a",
         "resolve dns aaaa",

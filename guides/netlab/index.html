@@ -64,7 +64,7 @@ Vagrant box.</p>
 <li><a href="#how-netlab-configures-a-node">How netlab configures a node</a></li>
 <li><a href="#the-lab-login">The lab login</a></li>
 </ol></details></nav><div class="doc-body">
-<p>The ze side of that integration lives in <code>contrib/netlab/</code>. <strong><code>contrib/netlab/README.md</code>
+<p>The ze side of that integration lives in <code>deploy/netlab/</code>. <strong><code>deploy/netlab/README.md</code>
 is the source of truth for the artifacts.</strong> This page explains how to run them.
 What the lab proves, and the automated live check that proves it, are on the
 <a href="../../labs/netlab/">netlab lab page</a>.
@@ -97,20 +97,20 @@ container instead.</p>
 </tr>
 <tr>
 <td><code>netlab/ze:latest</code></td>
-<td>The lab image that Step 1 builds. <span class="ev-src"><span class="ev-ref"><code>docker/Dockerfile.lab</code></span></span></td>
+<td>The lab image that Step 1 builds. <span class="ev-src"><span class="ev-ref"><code>deploy/docker/Dockerfile.lab</code></span></span></td>
 </tr>
 </tbody>
 </table>
 <p>The lab image is not the deployment image. See <a href="../docker/">Docker</a> for the two images
 and what separates them.</p>
 <h2 id="step-1-build-the-image">Step 1: build the image</h2>
-<pre><code class="language-bash">docker build -t netlab/ze:latest -f docker/Dockerfile.lab .
+<pre><code class="language-bash">docker build -t netlab/ze:latest -f deploy/docker/Dockerfile.lab .
 </code></pre>
-<p><code>contrib/netlab/ze.yml</code> sets <code>clab.build: False</code> and names
+<p><code>deploy/netlab/ze.yml</code> sets <code>clab.build: False</code> and names
 <code>netlab/ze:latest</code>, so netlab starts this image and builds nothing. Change its
 <code>image:</code> value when you choose a different Docker tag.</p>
 <h2 id="step-2-give-netlab-the-daemon-definition">Step 2: give netlab the daemon definition</h2>
-<p>There are two routes, and <code>contrib/netlab/README.md</code> gives both. The main route
+<p>There are two routes, and <code>deploy/netlab/README.md</code> gives both. The main route
 exports a complete working directory, including <code>topology.yml</code>,
 <code>topology-defaults.yml</code> and <code>templates/ze/</code>, without changing the netlab
 installation:</p>
@@ -122,17 +122,17 @@ the Ze source checkout.</p>
 <p>The other route copies the daemon definition and the templates into the netlab
 package. It creates no lab directory, so make one and copy the reference
 topology into it:</p>
-<pre><code class="language-bash">cp contrib/netlab/ze.yml  &lt;netlab&gt;/netsim/daemons/ze.yml
-cp -R contrib/netlab/ze   &lt;netlab&gt;/netsim/daemons/ze
+<pre><code class="language-bash">cp deploy/netlab/ze.yml  &lt;netlab&gt;/netsim/daemons/ze.yml
+cp -R deploy/netlab/ze   &lt;netlab&gt;/netsim/daemons/ze
 mkdir /tmp/ze-lab
-cp contrib/netlab/topology.yml /tmp/ze-lab/topology.yml
+cp deploy/netlab/topology.yml /tmp/ze-lab/topology.yml
 </code></pre>
 <p>Either route leaves <code>topology.yml</code> in <code>/tmp/ze-lab</code>, which Step 3 starts.</p>
 <h2 id="step-3-run-the-reference-topology">Step 3: run the reference topology</h2>
 <pre><code class="language-bash">cd /tmp/ze-lab
 netlab up topology.yml
 </code></pre>
-<p><code>contrib/netlab/topology.yml</code> has three nodes:</p>
+<p><code>deploy/netlab/topology.yml</code> has three nodes:</p>
 <pre><code>r1 ---- internal ---- r2      AS 65001, iBGP + OSPF + IS-IS + BFD
  \
   ---- external ---- r3       AS 65002, eBGP only
@@ -163,12 +163,12 @@ lab, rebuild the image, and start the lab again from the same directory:</p>
 <pre><code class="language-bash">cd /tmp/ze-lab
 netlab down --cleanup
 cd &lt;ze-checkout&gt;
-docker build -t netlab/ze:latest -f docker/Dockerfile.lab .
+docker build -t netlab/ze:latest -f deploy/docker/Dockerfile.lab .
 cd /tmp/ze-lab
 netlab up topology.yml
 </code></pre>
 <p>Run <code>docker build</code> from the Ze checkout and the two <code>netlab</code> commands from the
-lab directory. When the checkout changes <code>contrib/netlab/</code>, give netlab the new
+lab directory. When the checkout changes <code>deploy/netlab/</code>, give netlab the new
 daemon definition again: copy it over the netlab package, or export a new
 directory, because <code>package directory</code> needs a destination that does not exist.
 <code>./le test netlab run</code> builds its node image from the checkout on each run, so it
@@ -192,7 +192,7 @@ rm -r &lt;netlab&gt;/netsim/daemons/ze
 </code></pre>
 <p>Then delete the lab directory you exported.</p>
 <h2 id="how-netlab-configures-a-node">How netlab configures a node</h2>
-<p>netlab renders <code>contrib/netlab/ze/ze.j2</code> into one file, <code>/etc/ze/ze.conf</code>, and
+<p>netlab renders <code>deploy/netlab/ze/ze.j2</code> into one file, <code>/etc/ze/ze.conf</code>, and
 containerlab bind-mounts it into the node. Ze has no <code>include</code> directive, so one file
 holds the whole running configuration. Each other module key points at an ignore file
 that nothing reads.</p>
@@ -287,7 +287,7 @@ loads the file, and it warns that the file still holds the secret. See
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

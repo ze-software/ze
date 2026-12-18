@@ -59,19 +59,29 @@
 <div><dt>Wire method</dt><dd><code>ze-isis:show-database</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>detail</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand LSP decoded TLVs at depth 2 or greater<br><code>limit lsp-id &lt;value&gt;</code>: Show one LSP ID across both IS-IS levels<br><code>recursive</code>: Expand all LSPs with decoded TLVs<br><code>status</code>: Show LSDB health rollups and LSP rows<br><code>summary</code>: Show compact LSDB counts by level and state</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>lsp-id, level, sequence, lifetime, checksum, overload, own</dd></div>
 </dl>
-<h3>Description</h3><p>Lists each LSP with its LSP ID, sequence number, remaining lifetime, checksum,<br>and overload bit, across Level-1 and Level-2. The own field is true on the<br>LSPs this node originated and false on the LSPs it learned from a neighbor.</p>
+<h3>Description</h3><p>Lists each LSP with its LSP ID, sequence number, remaining lifetime, checksum,<br>and overload bit, across Level-1 and Level-2, wrapped in an lsps array. The own field is true on the<br>LSPs this node originated and false on the LSPs it learned from a neighbor.<br>Use | depth 2 or | recursive to expand decoded TLVs.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Examples</h3>
+<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>
+<tr><td><code>show isis database</code></td><td>Show IS-IS link-state database headers</td></tr>
+<tr><td><code>show isis database | depth 2</code></td><td>Show IS-IS LSPs with decoded TLVs</td></tr>
+<tr><td><code>show isis database | recursive</code></td><td>Show full IS-IS LSPs and decoded TLVs</td></tr>
+<tr><td><code>show isis database | summary</code></td><td>Show LSDB counts by level and state</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
 <section class="cmd-intent"><h3>IS-IS neighbors, database, routes, and interfaces</h3>
 <p><strong>Category:</strong> Routing protocols</p>
+<p>IS-IS routes are one protocol of the route table: show rib isis, the short form of show rib | limit protocol isis.</p>
 </section>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -136,7 +146,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

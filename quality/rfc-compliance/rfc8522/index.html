@@ -134,7 +134,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 18 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 18 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>41</strong><b>41 of 41 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault</p></article>
-<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>23</strong><b>of 18 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -202,7 +201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -457,7 +456,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L344" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RandomParameterIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L348" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RandomParameterIgnored</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the server unconditionally ignores the cache-buster random query parameter in parseRFC8522Query (internal/component/lg/handler_rfc8522.go) so no value of random is invalid or rejected; positive verifies empty, alphanumeric, and special-character values dispatch the identical command and return identical data to a baseline request without random</p></td>
 </tr>
@@ -466,8 +465,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L397" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1114" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L446" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1167" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3-2">RFC8522-2.3-2</code></td><td colspan="3"><span class="rfc-subject">Consequently, every response must contain a &#34;status&#34; field of either &#34;success&#34;, &#34;fail&#34;, or &#34;error&#34; as explained in the following sections. (§2.3)</span></td></tr>
@@ -475,8 +474,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L398" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1115" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L447" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1168" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.1-1">RFC8522-2.3.1-1</code></td><td colspan="3"><span class="rfc-subject">A successful response must set the &#34;status&#34; field to &#34;success&#34;. (§2.3.1)</span></td></tr>
@@ -484,8 +483,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L399" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L400" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L448" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L449" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.1-2">RFC8522-2.3.1-2</code></td><td colspan="3"><span class="rfc-subject">It must also contain a &#34;data&#34; object including the following information: (§2.3.1)</span></td></tr>
@@ -493,7 +492,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L401" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L450" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> writeRFC8522Success and rfc8522BaseData (internal/component/lg/handler_rfc8522.go) unconditionally emit a non-null data object on every successful response, leaving no non-conformant input path to reject</p></td>
 </tr>
@@ -502,7 +501,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.1-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L402" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L451" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always stamps performed_at with time.Now().UTC().Format(time.RFC3339) at command completion, with no input that can omit or non-UTC-format it</p></td>
 </tr>
@@ -511,7 +510,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.1-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L403" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L452" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always computes runtime from now.Sub(start).Seconds() rounded to milliseconds with no input that omits it; positive verifies data.runtime is bounded between its lower bound and the measured request duration plus 1ms on delayed and timed-out commands</p></td>
 </tr>
@@ -520,7 +519,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.1-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L404" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L453" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> writeRFC8522Success and writeRFC8522Fail accept only a data map and emit a fixed two-key top-level object with &#34;status&#34; and &#34;data&#34;, so no code path emits extra top-level keys</p></td>
 </tr>
@@ -529,8 +528,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L407" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L408" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L456" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L457" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.3-1">RFC8522-2.3.3-1</code></td><td colspan="3"><span class="rfc-subject">The response message must set the &#34;status&#34; field to &#34;error&#34; and must contain the &#34;message&#34; key, which keeps a meaningful message, explaining what went wrong. (§2.3.3)</span></td></tr>
@@ -538,8 +537,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L409" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L410" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L458" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L459" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-3.1.1-1">RFC8522-3.1.1-1</code></td><td colspan="3"><span class="rfc-subject">Implementation of the ping command is mandatory. (§3.1.1)</span></td></tr>
@@ -547,8 +546,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>REQUIRED</td>
 <td>3.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-3.1.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L667" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L668" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L720" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L721" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-3.2.1-1">RFC8522-3.2.1-1</code></td><td colspan="3"><span class="rfc-subject">Implementation of the &#34;show route&#34; command is mandatory. (§3.2.1)</span></td></tr>
@@ -556,8 +555,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>REQUIRED</td>
 <td>3.2.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-3.2.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L669" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L670" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L722" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L723" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-3.3-1">RFC8522-3.3-1</code></td><td colspan="3"><span class="rfc-subject">The following organizational commands must be included in the implementation. (§3.3)</span></td></tr>
@@ -565,8 +564,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-3.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L671" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L672" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L724" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L725" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-3.3.2-1">RFC8522-3.3.2-1</code></td><td colspan="3"><span class="rfc-subject">The response must contain the router&#39;s hostname and router index. (§3.3.2)</span></td></tr>
@@ -574,8 +573,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-3.3.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L673" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L674" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L726" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L727" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-6-1">RFC8522-6-1</code></td><td colspan="3"><span class="rfc-subject">The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit. (§6)</span></td></tr>
@@ -583,8 +582,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>REQUIRED</td>
 <td>6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-6-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L915" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L916" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L968" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L969" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.1-6">RFC8522-2.3.1-6</code></td><td colspan="3"><span class="rfc-subject">The HTTP status code should be 200. (§2.3.1)</span></td></tr>
@@ -592,8 +591,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>2.3.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.1-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L405" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L406" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L454" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L455" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.3-3">RFC8522-2.3.3-3</code></td><td colspan="3"><span class="rfc-subject">The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router. (§2.3.3)</span></td></tr>
@@ -601,9 +600,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>2.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.3-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L412" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1074" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L413" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L461" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1127" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L462" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.3-4">RFC8522-2.3.3-4</code></td><td colspan="3"><span class="rfc-subject">Code 504 should be used when a command timed out. (§2.3.3)</span></td></tr>
@@ -611,8 +610,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>2.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L414" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L415" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L463" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L464" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-6.1-1">RFC8522-6.1-1</code></td><td colspan="3"><span class="rfc-subject">It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse. (§6.1)</span></td></tr>
@@ -620,8 +619,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>RECOMMENDED</td>
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-6.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1072" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1073" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1125" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1126" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8522-2.3.3-2">RFC8522-2.3.3-2</code></td><td colspan="3"><span class="rfc-subject">The response may contain the &#34;data&#34; key with required values listed in Section 2.3.1. (§2.3.3)</span></td></tr>
@@ -629,7 +628,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MAY</td>
 <td>2.3.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8522-2.3.3-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L411" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L460" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> optional permission to include data with performed_at and runtime on error responses; positive verifies router-failure and timeout error responses include valid performed_at and elapsed runtime</p></td>
 </tr>
@@ -644,7 +643,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior.</p>
 <h3><a href="#rfc8522-2-1"><code>RFC8522-2-1</code></a></h3>
 <p>The path component of the resource URI must use the prefix of &#34;.well- known/looking-glass&#34; (see Section 5.1) to stay namespace neutral. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request (which still populates req.TLS via rfc8522RequestFrom(..., true)). TestRFC8522WellKnownPrefixAndRejections isolates the /.well-known/looking-glass prefix in both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, no Location redirect, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections, internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2 moved. Re-audited against RFC 8522 Section 2 (&#39;The path component of the resource URI must use the prefix of &#34;.well- known/looking-glass&#34; (see Section 5.1) to stay namespace neutral.&#39;) and handler_rfc8522.go (isRFC8522Path, routeRFC8522) after commits 63f3a8c948 (checked string assertion on errPayload[&#34;message&#34;]) and 7823db2e84 (mock command update). TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, empty Location header, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -664,7 +663,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2-2"><code>RFC8522-2-2</code></a></h3>
 <p>The client must not be able to execute random commands on the targeting router. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact &#34;show ping 192.0.2.1&#34;, while negative unknown commands, POST method, shell/pipe/space injection payloads, and unknown router/routerindex return HTTP 400 JSend error with len(calls) == 0.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections, internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2 moved. Re-audited against RFC 8522 Section 2 (&#39;The client must not be able to execute random commands on the targeting router.&#39;) and handler_rfc8522.go (handleRFC8522 closed switch, validateRFC8522Host, parsePrefixLookup) after commits 63f3a8c948 and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact [&#34;show ping 192.0.2.1&#34;]; negative unknown commands, arbitrary show, bare prefix, POST method, semicolon/pipe/space injection payloads, and unknown router/routerindex all return HTTP 400 JSend error with len(calls) == 0.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -684,7 +683,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2-3"><code>RFC8522-2-3</code></a></h3>
 <p>There must not be any direct communication between the client and the router. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches solely through CommandDispatcher with empty Location header and recErr returns HTTP 502 without leaking errRFC8522TestEngineFailed; negative Upgrade: websocket request returns HTTP 400 JSend error with len(calls) == 0.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections, internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2 moved. Re-audited against RFC 8522 Section 2 (&#39;There must not be any direct communication between the client and the router.&#39;) and handler_rfc8522.go (Upgrade rejection, CommandDispatcher mediation, writeRFC8522EngineFailure redaction) after commits 63f3a8c948 (checked string assertion on errPayload[&#34;message&#34;]) and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches solely via CommandDispatcher with empty Location header and recErr returns HTTP 502 with string message not leaking raw errRFC8522TestEngineFailed; negative Upgrade: websocket request returns HTTP 400 JSend error with len(calls) == 0.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -704,13 +703,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.2-1"><code>RFC8522-2.2-1</code></a></h3>
 <p>The server must ignore its value. (§2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM queries against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact &#34;show ping 192.0.2.1&#34; dispatch. {single-polarity: positive} holds against parseRFC8522Query unconditionally ignoring random.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored moved. Re-audited against RFC 8522 Section 2.2 (&#39;The server must ignore its value.&#39; for query parameter random) and handler_rfc8522.go (parseRFC8522Query unconditionally skipping case &#34;random&#34;) after commits 63f3a8c948 (checked baseData map assertion and rfc8522Data helper) and 7823db2e84. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM values against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact &#34;show ping 192.0.2.1&#34; dispatch. {single-polarity: positive} holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L344" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RandomParameterIgnored</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L348" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RandomParameterIgnored</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -719,18 +718,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3-1"><code>RFC8522-2.3-1</code></a></h3>
 <p>The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A. (§2.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3 and Appendix A after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming verifies Content-Type application/json via decodeJSend and exact Appendix A top-level keys via assertJSendKeys across success, fail, 400, 401, 500, 502, and 504 responses. Negative TestRFC8522NonCanonicalPathAnswersJSend proves five non-canonical paths under /.well-known/looking-glass/ are intercepted by routeRFC8522 ahead of ServeMux and return HTTP 400 JSend JSON with no Location header or HTML body, while /lg//peers retains ServeMux 307 redirect.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend moved. Re-audited against RFC 8522 Section 2.3 and Appendix A (&#39;The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A.&#39;) and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked rfc8522Data/rfc8522String/rfc8522Number helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies Content-Type application/json via decodeJSend and exact Appendix A top-level keys via assertJSendKeys across success, fail, 400, 401, 500, 502, and 504 responses; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves five non-canonical paths under /.well-known/looking-glass/ return HTTP 400 JSend JSON with no Location header or HTML body.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1114" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1167" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L397" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L446" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -739,18 +738,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3-2"><code>RFC8522-2.3-2</code></a></h3>
 <p>Consequently, every response must contain a &#34;status&#34; field of either &#34;success&#34;, &#34;fail&#34;, or &#34;error&#34; as explained in the following sections. (§2.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status values (&#34;success&#34;, &#34;fail&#34;, &#34;error&#34;) via assertJSendKeys across every response class. Negative TestRFC8522NonCanonicalPathAnswersJSend proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status &#34;error&#34; instead of a ServeMux redirect lacking a status field.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend moved. Re-audited against RFC 8522 Section 2.3 (&#39;Consequently, every response must contain a &#34;status&#34; field of either &#34;success&#34;, &#34;fail&#34;, or &#34;error&#34; as explained in the following sections.&#39;) and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status strings (&#34;success&#34;, &#34;fail&#34;, &#34;error&#34;) via assertJSendKeys across every response class; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status &#34;error&#34; instead of a ServeMux redirect lacking a status field.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1115" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1168" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522NonCanonicalPathAnswersJSend</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L398" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L447" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -759,18 +758,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.1-1"><code>RFC8522-2.3.1-1</code></a></h3>
 <p>A successful response must set the &#34;status&#34; field to &#34;success&#34;. (§2.3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status &#34;success&#34; on reachable ping, found show route, routers, and routers/0. Negative checks assert operational failures (0% ping, missing route) return &#34;fail&#34; and error responses (400, 401, 500, 502, 504) return &#34;error&#34;, never &#34;success&#34;.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.1 (&#39;A successful response must set the &#34;status&#34; field to &#34;success&#34;.&#39;) and handler_rfc8522.go (writeRFC8522Success) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status &#34;success&#34; on reachable ping, found show route, routers, and routers/0; negative checks assert operational failures (0% ping, missing route) return &#34;fail&#34; and error responses (400, 401, 500, 502, 504) return &#34;error&#34;, never &#34;success&#34;.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L400" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L449" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L399" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L448" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -779,13 +778,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.1-2"><code>RFC8522-2.3.1-2</code></a></h3>
 <p>It must also contain a &#34;data&#34; object including the following information: (§2.3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and checks performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success and rfc8522BaseData unconditionally emit a non-nil data object.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 (&#39;It must also contain a &#34;data&#34; object including the following information:&#39;) and handler_rfc8522.go (writeRFC8522Success, rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys and rfc8522Data on recOK, recRouteOK, recRouters, and recDetails, verifying performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success unconditionally emits a non-nil data object.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L401" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L450" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -794,13 +793,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.1-3"><code>RFC8522-2.3.1-3</code></a></h3>
 <p>Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present. (§2.3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 to catch missing .UTC(), asserts UTC ISO 8601 Z-suffix and RFC3339 parse within [before, after], and uses boundarySrv sleeping past a UTC second boundary to prove performed_at reflects completion time rather than start time. {single-polarity: positive} holds against rfc8522BaseData.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 (&#39;Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present.&#39;) and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data/rfc8522String checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 to catch missing .UTC(), asserts UTC ISO 8601 Z-suffix and RFC3339 parse within [before, after], and uses boundarySrv sleeping past a UTC second boundary to prove performed_at reflects completion time rather than start time. {single-polarity: positive} holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L402" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L451" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -809,13 +808,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.1-4"><code>RFC8522-2.3.1-4</code></a></h3>
 <p>Amount of seconds (wallclock) used to run the command. This information must be present. (§2.3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming verifies numeric data.runtime &gt;= 0 and bounds wallclock seconds in [0.01, measured+1ms] on a 15ms dispatch and [0.015, measured+1ms] on a 20ms timeout. {single-polarity: positive} holds against rfc8522BaseData unconditionally computing now.Sub(start).Seconds().</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 (&#39;Amount of seconds (wallclock) used to run the command. This information must be present.&#39;) and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (checked float64 assertion on slowData[&#34;runtime&#34;] and rfc8522Number on timeoutData) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies numeric data.runtime &gt;= 0 and bounds wallclock seconds in [0.01, measured+1ms] on a 15ms dispatch and [0.015, measured+1ms] on a 20ms timeout. {single-polarity: positive} holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L403" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L452" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -824,13 +823,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.1-5"><code>RFC8522-2.3.1-5</code></a></h3>
 <p>Adding more information to the response is permitted and must be placed inside the &#34;data&#34; object. (§2.3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts extra fields (min, avg, max, rate, routers, id, name) reside inside data and never leak to top level, and assertJSendKeys enforces exactly two top-level keys (status, data) on success and fail. {single-polarity: positive} holds against writeRFC8522Success and writeRFC8522Fail.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.1 (&#39;Adding more information to the response is permitted and must be placed inside the &#34;data&#34; object.&#39;) and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts extra fields (min, avg, max, rate, routers, id, name) reside inside data and never leak to top level, and assertJSendKeys enforces exactly two top-level keys (status, data) on success and fail. {single-polarity: positive} holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L404" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L453" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -839,18 +838,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.2-1"><code>RFC8522-2.3.2-1</code></a></h3>
 <p>The response message must set the &#34;status&#34; field to &#34;fail&#34; and must contain the &#34;data&#34; object with command-specific content listed in Section 2.3.1. (§2.3.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts 0% ping (recFail) and missing route (recMiss) return HTTP 200, exact status &#34;fail&#34;, strict two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping. Negative reachable ping and found route assert status &#34;success&#34;, not &#34;fail&#34;.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.2 (&#39;The response message must set the &#34;status&#34; field to &#34;fail&#34; and must contain the &#34;data&#34; object with command-specific content listed in Section 2.3.1.&#39;) and handler_rfc8522.go (writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive 0% ping (recFail) and missing route (recMiss) assert HTTP 200, exact status &#34;fail&#34;, two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping; negative reachable ping and found route assert status &#34;success&#34;, not &#34;fail&#34;.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L408" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L457" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L407" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L456" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -859,18 +858,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.3-1"><code>RFC8522-2.3.3-1</code></a></h3>
 <p>The response message must set the &#34;status&#34; field to &#34;error&#34; and must contain the &#34;message&#34; key, which keeps a meaningful message, explaining what went wrong. (§2.3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status &#34;error&#34;, strict JSend error keys, and cause-specific non-empty messages across 400 (host), 401 (unauthorized), 500 (non-empty), 502 (redacted engine error), and 504 (timed out). Negative success and fail responses assert &#34;success&#34; or &#34;fail&#34;, never &#34;error&#34;.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.3 (&#39;The response message must set the &#34;status&#34; field to &#34;error&#34; and must contain the &#34;message&#34; key, which keeps a meaningful message, explaining what went wrong.&#39;) and handler_rfc8522.go (writeRFC8522Error, writeRFC8522JSON) / auth.go after commits 63f3a8c948 (rfc8522String checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact status &#34;error&#34;, strict JSend error keys, and cause-specific non-empty messages across 400 (host), 401 (unauthorized), 500 (non-empty), 502 (redacted engine error), and 504 (timed out); negative success and fail responses assert &#34;success&#34; or &#34;fail&#34;, never &#34;error&#34;.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L410" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L459" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L409" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L458" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -879,18 +878,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-3.1.1-1"><code>RFC8522-3.1.1-1</code></a></h3>
 <p>Implementation of the ping command is mandatory. (§3.1.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.1.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.1.1 (&#39;Implementation of the ping command is mandatory.&#39;) and handler_rfc8522.go (handleRFC8522Ping) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (mock update for unrelated BGP neighbor command). TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L668" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L721" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L667" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L720" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -899,18 +898,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-3.2.1-1"><code>RFC8522-3.2.1-1</code></a></h3>
 <p>Implementation of the &#34;show route&#34; command is mandatory. (§3.2.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.2.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.2.1 (&#39;Implementation of the &#34;show route&#34; command is mandatory.&#39;) and handler_rfc8522.go (handleRFC8522ShowRoute dispatching show route | limit prefix / show route lookup) after commits 1f9d2214f7 (pipe command spelling), 63f3a8c948 (rfc8522Data checked helper), and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in data.output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L670" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L723" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L669" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L722" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -919,18 +918,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-3.3-1"><code>RFC8522-3.3-1</code></a></h3>
 <p>The following organizational commands must be included in the implementation. (§3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.3 (&#39;The following organizational commands must be included in the implementation.&#39;) and handler_rfc8522.go (handleRFC8522Routers, handleRFC8522RouterDetails, handleRFC8522Commands) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (updated mock for optional show bgp neighbors command in the same test). TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L672" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L725" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L671" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L724" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -939,18 +938,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-3.3.2-1"><code>RFC8522-3.3.2-1</code></a></h3>
 <p>The response must contain the router&#39;s hostname and router index. (§3.3.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.3.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands, internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2 moved. Re-audited against RFC 8522 Section 3.3.2 (&#39;The response must contain the router&#39;s hostname and router index.&#39;) and handler_rfc8522.go (handleRFC8522RouterDetails) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L674" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L727" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L673" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L726" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522MandatoryCommands</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -959,18 +958,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-6-1"><code>RFC8522-6-1</code></a></h3>
 <p>The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit. (§6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Both polarities are proven on the assessed default configuration path with {single-polarity} removed from standards/rfc/short/rfc8522.md: Positive (TestRFC8522ServesHTTPSAndConfiguredPlaintext) parses a default looking-glass config (tls leaf omitted) through zeconfig.YANGSchema, ResolveEffectiveLG, and PlanLGEndpoints (with LGStorePresent), asserts len(plan.Bindings) == 1 &amp;&amp; plan.Bindings[0].TLS == true, starts a live LGServer from that planned binding, and asserts live HTTPS GET /.well-known/looking-glass/v1/routers returns HTTP 200 JSend success. Negative sends a live plaintext HTTP GET /.well-known/looking-glass/v1/routers to that same default TLS listener (tlsSrv.Address()) and asserts it is rejected by transportListener (transport error or HTTP 400 TLS mismatch, never HTTP 200 JSend). Operator-selected AC-31 plaintext HTTP modes (open and loopback secret) are verified separately in the same test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext, internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext#2 moved. Both polarities are proven on the assessed default configuration path with {single-polarity} removed from standards/rfc/short/rfc8522.md: Positive (TestRFC8522ServesHTTPSAndConfiguredPlaintext) parses a default looking-glass config (tls leaf omitted) through zeconfig.YANGSchema, ResolveEffectiveLG, and PlanLGEndpoints (with LGStorePresent), asserts len(plan.Bindings) == 1 &amp;&amp; plan.Bindings[0].TLS == true, starts a live LGServer from that planned binding, and asserts live HTTPS GET /.well-known/looking-glass/v1/routers returns HTTP 200 JSend success. Negative sends a live plaintext HTTP GET /.well-known/looking-glass/v1/routers to that same default TLS listener (tlsSrv.Address()) and asserts it is rejected by transportListener (transport error or HTTP 400 TLS mismatch, never HTTP 200 JSend). Operator-selected AC-31 plaintext HTTP modes (open and loopback secret) are verified separately in the same test.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L916" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L969" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L915" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L968" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522ServesHTTPSAndConfiguredPlaintext</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -979,18 +978,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.1-6"><code>RFC8522-2.3.1-6</code></a></h3>
 <p>The HTTP status code should be 200. (§2.3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on success and operational-fail responses (recOK, recRouteOK, recSlow, recBoundary, recFail, recMiss). Negative error paths assert exact non-200 status codes (400, 401, 500, 502, 504).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.1 (&#39;The HTTP status code should be 200.&#39;) and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact HTTP 200 on success and operational-fail responses (recOK, recRouteOK, recSlow, recBoundary, recFail, recMiss); negative error paths assert exact non-200 status codes (400, 401, 500, 502, 504).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L406" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L455" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L405" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L454" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -999,23 +998,23 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.3-3"><code>RFC8522-2.3.3-3</code></a></h3>
 <p>The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router. (§2.3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 8522 Section 2.3.3 (&#39;The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router.&#39;) after commit 571440bec9 removed the always-true useTLS bool parameter from helper rfc8522RequestFrom and its three call sites in TestRFC8522RateLimiting (pure unparam lint fix; req.TLS remains unconditionally populated with TLS 1.3). Read standards/rfc/full/rfc8522.txt Section 2.3.3, standards/rfc/short/rfc8522.md, handler_rfc8522.go, and TestRFC8522RateLimiting. On the assessed default path (auth-mode open), TestRFC8522JSendEnvelopeAndTiming (unchanged) asserts HTTP 400/500/502 on errors and 200 on success, and TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate limit exceeded.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2, internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting moved. Re-audited against RFC 8522 Section 2.3.3 (&#39;The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router.&#39;) and handler_rfc8522.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming and TestRFC8522RateLimiting) and 7823db2e84. On the assessed default path (auth-mode open), positive TestRFC8522JSendEnvelopeAndTiming asserts HTTP 400 (invalid ping host), 500 (JSON marshal error), and 502 (router dispatch error), positive TestRFC8522RateLimiting asserts HTTP 400 JSend error on per-IP rate-limit exceeded, and negative checks assert successful commands return HTTP 200.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L413" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L462" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L412" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L461" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1074" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1127" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1024,18 +1023,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.3-4"><code>RFC8522-2.3.3-4</code></a></h3>
 <p>Code 504 should be used when a command timed out. (§2.3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 504 with JSend error and &#34;timed out&#34; message on command timeout (runtime=0.02). Negative non-timeout router dispatch error (recRouter) asserts exact HTTP 502 rather than 504.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming, internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2 moved. Re-audited against RFC 8522 Section 2.3.3 (&#39;Code 504 should be used when a command timed out.&#39;) and handler_rfc8522.go (writeRFC8522EngineFailure) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive command execution timeout (runtime=0.02) asserts exact HTTP 504, JSend error, &#34;timed out&#34; message, and valid performed_at/runtime; negative non-timeout router dispatch error (recRouter) asserts exact HTTP 502 rather than 504.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L415" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L464" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L414" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L463" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1044,18 +1043,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-6.1-1"><code>RFC8522-6.1-1</code></a></h3>
 <p>It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse. (§6.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 8522 Section 6.1 (&#39;It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse.&#39;) after commit 571440bec9 removed the always-true useTLS bool parameter from helper rfc8522RequestFrom and its three call sites in TestRFC8522RateLimiting (pure unparam lint fix; req.TLS remains unconditionally populated with TLS 1.3). Read standards/rfc/full/rfc8522.txt Section 6.1, standards/rfc/short/rfc8522.md, handler_rfc8522.go (rfc8522RateLimiter.allow), and TestRFC8522RateLimiting. All assertions are unchanged: requests within the per-minute limit from client A and a request from distinct client B while client A is throttled return HTTP 200 JSend success (positive); the 3rd request from client A (different ephemeral port) returns HTTP 400 JSend error naming rate limit (negative).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting, internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2 moved. Re-audited against RFC 8522 Section 6.1 (&#39;It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse.&#39;) and handler_rfc8522.go (rfc8522RateLimiter.allow, handleRFC8522) after commits 63f3a8c948 (rfc8522String checked helper on rateBody[&#34;message&#34;]) and 7823db2e84. TestRFC8522RateLimiting proves both polarities: positive requests within client A&#39;s per-minute limit and a request from distinct client B while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (different ephemeral port) returns HTTP 400 JSend error naming rate limit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1073" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1126" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1072" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1125" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522RateLimiting</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1064,13 +1063,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8522-2.3.3-2"><code>RFC8522-2.3.3-2</code></a></h3>
 <p>The response may contain the &#34;data&#34; key with required values listed in Section 2.3.1. (§2.3.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming verifies optional MAY data on 502 router error and 504 timeout error responses includes valid UTC ISO 8601 performed_at and numeric elapsed runtime. {single-polarity: positive} fits an optional MAY permission.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming moved. Re-audited against RFC 8522 Section 2.3.3 (&#39;The response may contain the &#34;data&#34; key with required values listed in Section 2.3.1.&#39;) and handler_rfc8522.go (writeRFC8522EngineFailure, writeRFC8522Error) after commits 63f3a8c948 (rfc8522Data/rfc8522Number checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies optional MAY data on 502 router error and 504 timeout error responses carries valid UTC ISO 8601 performed_at and numeric elapsed runtime (bounded on 20ms timeout). {single-polarity: positive} fits an optional MAY permission.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L411" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L460" title="internal/component/lg/rfc8522_handler_test.go" target="_blank" rel="noopener"><code>TestRFC8522JSendEnvelopeAndTiming</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1419,7 +1418,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

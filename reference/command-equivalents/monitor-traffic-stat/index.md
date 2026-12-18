@@ -5,29 +5,27 @@ Start streaming traffic monitor \(per\-second snapshots\)\.
 ## Ze command
 
 - Registry path: `monitor traffic stat`
-- Usage: `monitor traffic stat [name <name>]`
+- Usage: `monitor traffic stat`
 - Mode: Read\-only
 - Wire method: `ze-trafficstat:monitor-traffic-stat`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Narrow traffic statistics to one interface
 - Pipe aliases: none
 
-Without arguments\, shows all interfaces\. With \'name \<interface\>\'\, filters to one interface\.
+Streams per\-second traffic snapshots for all interfaces\. Narrow to one interface with \'\| limit name \<interface\>\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `name` | string | no | any value of this type | Interface name filter | The name of one interface\, matched exactly against the interface names in each snapshot\. Every other interface is left out of the stream\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

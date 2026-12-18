@@ -14,7 +14,7 @@ Show one managed device\'s reported component health \(use \| limit name \<name\
 - Answer shape: doc
 - Address fields: none
 - Column order: name\, connected\, reported\, status\, received\-at\, checked\-at\, components
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save

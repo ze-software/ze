@@ -208,9 +208,9 @@ If you never want the bootstrap admin to authenticate, disable it explicitly wit
 
 Run an allowed NOC command, then show Ze explicitly refuse a known state-changing command.
 
-[Download the asciicast recording](../../assets/demos/rbac.cast?v=79bdeaa07a) · [Plain-text transcript](../../assets/demos/rbac.txt?v=d2a17306f1)
+[Download the asciicast recording](../../assets/demos/rbac.cast?v=08ca191f80) · [Plain-text transcript](../../assets/demos/rbac.txt?v=d2a17306f1)
 
-Recorded with Ze 26.11.20 on macOS and Linux using Ze recorder. Duration: 1 minute 36 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 34 seconds.
 
 ```console
 $ ze config show rbac.conf system authorization profile read-only
@@ -286,6 +286,15 @@ export XDG_RUNTIME_DIR=/run/ze
 ```
 
 Use `admin` to recover from a broken profile, then correct the config in zefs, validate it, and reload.
+
+To also restrict management access by client source IP or shared
+`policy address-group`, configure `allow-from` and `deny-from` on
+`environment ssh` (and the web, REST, gRPC, gNMI, and MCP containers). Source
+access lists run before login and never replace RBAC or authentication; plain
+commits that would lock out your own session are refused unless confirmed with
+`commit confirmed`. See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
 
 ## 8. Remove an operator
 

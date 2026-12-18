@@ -5,31 +5,27 @@ Show recent log entries from the in\-memory ring\.
 ## Ze command
 
 - Registry path: `show log recent`
-- Usage: `show log recent [level <disabled|debug|info|warn|err>] [component <component>] [count <count>]`
+- Usage: `show log recent`
 - Mode: Read\-only
 - Wire method: `ze-log:bgp-log-recent`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: timestamp\, level\, component\, message\, operation\-id\, attributes
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `operation <value>`: Filter entries by operation correlation ID; `plugin <value>`: Inspect recent logs from a running plugin process by endpoint name instead of the daemon
+- Command pipes: `first <value>`: Limit returned log entries to the newest N; `limit <level|component|plugin|operation> <value>`: Narrow recent log entries by level\, component\, plugin endpoint \(its own process log\)\, or operation ID
 - Pipe aliases: none
 
-Filters \(all optional\)\: level \<lvl\>\, component \<name\>\, count \<N\>\. Newest entries first\. Useful when you cannot access the log file directly\.
+Returns newest log entries first from the in\-memory ring\. Narrow with \'\| limit level \<lvl\>\'\, \'\| limit component \<name\>\'\, \'\| limit plugin \<name\>\'\, \'\| limit operation \<id\>\'\, and \'\| first \<N\>\'\. Useful when you cannot access the log file directly\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `level` | enum | no | `disabled`, `debug`, `info`, `warn`, `err` | Filter by log level | Keeps the entries whose level equals this value\, and no other level\. Without it every level is shown\. |
-| `component` | string | no | any value of this type | Filter by component name | Keeps the entries whose component name equals this value exactly\. Without it every component is shown\. |
-| `count` | uint | no | any value of this type | Maximum number of entries | Stops the answer after this many entries\, newest first\. It MUST be 1 or more\, and without it every buffered entry is shown\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

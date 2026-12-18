@@ -8,7 +8,7 @@ The words after the verb follow the command's declared path. A bare form with no
 command tree, and the dispatcher answers `unknown command` for it. `daemon
 reload` is now `request reload`, `daemon status` is `show status`, `daemon quit`
 is `request halt`, `daemon shutdown` is `request shutdown`, and `bgp summary` is
-`show bgp`.
+`show bgp peer`.
 <!-- source: internal/component/command/verbs.go -- Verbs -->
 
 `stop`, `restart`, and `reboot` retain their bare SSH exec spelling as controls.
@@ -122,20 +122,25 @@ its fields hold an IP address. The CLI refuses an operator that declaration
 cannot support, by name, before the command runs:
 
 ```
-show bgp rib status | count
+show bgp update-delay | count
 count cannot apply here: this command answers one document, and count acts on rows; to act on the rendered lines instead, use | text | count
 ```
 
-`ze help command "<path>" --json` lists the operators a declared command
+`ze help command "<path>" '|' json` lists the operators a declared command
 supports, and it reads the same declaration, so the published list and the
 runtime cannot disagree. `| resolve` and `| origin` are listed only where the
 command declares a field that holds an address.
 
 Every `show bgp` command declares one. Go compiled into the daemon declares
-twenty paths. A plugin process declares the other eleven in its startup
-message: six under `show bgp rpki`, two under `show bgp rs`, two under
-`show bgp adj-rib-in`, and `show bgp healthcheck`. An undeclared command still
-refuses what it cannot support, from the answer it has in hand, after it runs.
+eight paths (`show bgp peer`, `show bgp update-delay`, `show bgp irr`,
+`show bgp irr check`, `show bgp reject-asn`,
+`show bgp reject-asn known transit-free`, `show bgp decode`, and
+`show bgp encode`). BGP's RIB provider declares its shape, columns, table cells,
+and address fields on its hidden command `request bgp rib provider-query`
+(`show rib bgp`). A plugin process declares the other three `show bgp` paths in
+its startup message: `show bgp rpki`, `show bgp rs`, and `show bgp healthcheck`. An
+undeclared command still refuses what it cannot support, from the answer it has
+in hand, after it runs.
 No operator selects one list out of an answer that holds several, so that
 refusal names the route the CLI does offer: a row operator placed after
 `| text` acts on the rendered lines.
@@ -207,7 +212,9 @@ config selects that config, not another config with the daemon's active path.
 Invalid or missing selections are refused.
 
 `ze config edit -f <file>` edits a loose file offline. It does not bypass an
-active writer's store lock. For a running daemon, omit `-f`.
+active writer's store lock. For a running daemon, omit `-f`. It refuses a name
+the folder's store holds as a stored config, naming `ze config edit <name>`.
+<!-- source: internal/component/config/cli/editor_stdin.go -- refuseFileModeStoredConfig -->
 <!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
 <!-- source: internal/component/ssh/session.go -- parseSessionRequest -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
@@ -266,7 +273,7 @@ ze cli -c "monitor traceroute 8.8.8.8 | log | resolve"
 <!-- source: internal/component/cli/model_ping_test.go -- parsePingMonitorArgs -->
 <!-- source: internal/component/cli/model_traceroute_test.go -- parseTracerouteMonitorArgs -->
 
-**Live peer dashboard:** `monitor bgp` in the interactive CLI opens a live dashboard showing router identity, a sortable colour-coded peer table with update rates, and a drill-down detail view. It refreshes every second. Use j/k to move, s/S to sort, Enter for detail, and Esc to exit. The State column shows Established in green, Connect, Active, OpenSent and OpenConfirm in yellow, and Idle in red. Reason shows the code and, when a retry is pending, a countdown such as `connect-refused (retry 12s)`. A prefix limit that stops a session with no reconnect configured shows Idle with reason `prefix-limit`. The peer commands report its lifecycle as `idle-hold`.
+**Live peer dashboard:** the bare `monitor bgp` in the interactive CLI opens a live dashboard showing router identity, a sortable colour-coded peer table with update rates, and a drill-down detail view. It refreshes every second. Use j/k to move, s/S to sort, Enter for detail, and Esc to exit. The State column shows Established in green, Connect, Active, OpenSent and OpenConfirm in yellow, and Idle in red. Reason shows the code and, when a retry is pending, a countdown such as `connect-refused (retry 12s)`. A prefix limit that stops a session with no reconnect configured shows Idle with reason `prefix-limit`. The peer commands report its lifecycle as `idle-hold`. A `monitor bgp` line with a pipe operation or a word after it, such as `monitor bgp | limit peer 192.0.2.1`, starts an event stream narrowed by its filters instead.
 <!-- source: internal/component/cli/model_dashboard.go -- isDashboardCommand -->
 <!-- source: internal/component/cli/model_dashboard_render.go -- dashboardStateName, stateColor, dashboardReason -->
 
@@ -274,13 +281,12 @@ ze cli -c "monitor traceroute 8.8.8.8 | log | resolve"
 
 Connect to Ze over SSH, open the live BGP dashboard, sort peers, and inspect one session.
 
-[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=964160968e) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=86542601eb)
+[Download the asciicast recording](../../assets/demos/cli-dashboard.cast?v=699b284491) · [Plain-text transcript](../../assets/demos/cli-dashboard.txt?v=4f47cea2bb)
 
-Recorded with Ze dev-26.12.03 on macOS and Linux using Ze recorder. Duration: 37 seconds.
+Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 33 seconds.
 
 ```console
 $ ssh ze-demo
-ze# exit
 ze> monitor bgp
 
 The dashboard polls three local BGP sessions. Press "s" to sort by the next column, use the arrow keys to select a peer, and press Enter for live session details. Press Escape to return and "q" to leave the dashboard.
@@ -314,7 +320,7 @@ owners keep the documented whole-snapshot overwrite behavior.
 **Login warnings:** When an operator connects via SSH, ze checks for conditions requiring attention and displays warnings in the welcome area. Each warning includes a message and an actionable command. Currently checks for stale prefix data (peers with `prefix-updated` older than 6 months); run `update bgp peer * prefix` to refresh from PeeringDB.
 <!-- source: internal/component/ssh/session.go -- createSessionModel login warning collection -->
 
-**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | label <key>=<value>` narrows the table by declared label; `show fleet device | limit name <name>` returns one device's full detail document; `show fleet device inventory | limit name <name>` returns its last reported hardware and software summary; `show fleet device health | limit name <name>` returns its last reported per-component health; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `device`, `label`, `figure`, `from`, `until`, `reduce`, and `points` pipes); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `first` pipes plus full authorized counts); and `show fleet alarm history | limit name <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`first` pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (`name`) after `| limit ` on the per-device commands.
+**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | limit label <key>=<value>` narrows the table by declared label; `show fleet device | limit name <name>` returns one device's full detail document; `show fleet device inventory | limit name <name>` returns its last reported hardware and software summary; `show fleet device health | limit name <name>` returns its last reported per-component health; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `device`, `label`, `figure`, `from`, `until`, `reduce`, and `points` pipes); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `first` pipes plus full authorized counts); and `show fleet alarm history | limit name <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`first` pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (`name`) after `| limit ` on the per-device commands.
 <!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, requireFleetDeviceLimit -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->

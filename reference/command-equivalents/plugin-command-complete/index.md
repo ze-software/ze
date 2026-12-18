@@ -14,8 +14,8 @@ List the completion candidates for a partial plugin command\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -27,7 +27,7 @@ The candidates come from the plugin registry only\, and a command marked hidden 
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `partial` | string | yes | any value of this type | Partial command text | The text typed so far\. The candidates match it on a case\-insensitive prefix over the plugin command names\. |
+| `partial` | string | yes | any value of this type | Partial command text | The text typed so far\: every word after complete\, or after the keyword partial\, joined by one space\. No word in it is read as a keyword\. The candidates match it on a case\-insensitive prefix over the plugin command names\. |
 
 ## Mapping intents
 

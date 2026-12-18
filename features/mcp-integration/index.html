@@ -87,7 +87,7 @@ pipe operations.</p>
 </tr>
 <tr>
 <td><code>ze_reference</code></td>
-<td>Reference assembled from this binary's registries and schemas; the same JSON data as <code>ze help ai --json</code>.</td>
+<td>Reference assembled from this binary's registries and schemas; the reference <code>ze help ai '|' json</code> prints under its <code>command-reference</code> key.</td>
 </tr>
 <tr>
 <td>Generated groups</td>
@@ -98,8 +98,9 @@ pipe operations.</p>
 <p><code>ze_execute</code> and <code>ze_reference</code> are the fixed tools. Generated tool groups read
 the live command list at <code>tools/list</code> time. Groups with named actions expose an <!-- doc-links: ignore (MCP method name, not a path) -->
 <code>action</code> enum; selector parameters appear only where the command supports them.</p>
-<p>A plugin command registered with <code>Hidden</code> true reaches no tool list. The flag
-already removed the command from completion and from help, and <code>buildCommandMeta</code>
+<p>A command whose node, or an ancestor, carries <code>ze:hidden</code> reaches no tool
+list, a plugin's command as any other. The flag already removed the command
+from completion and from help, and <code>buildCommandMeta</code>
 is the one source both the MCP tool list and the API command list read, so the
 skip covers both surfaces.</p>
 <p><code>ze_execute</code> uses the daemon command grammar for the operations that command
@@ -129,20 +130,21 @@ ze --mcp 8080 config.conf      # start from a config file
 <h2 id="ai-command-reference">AI Command Reference</h2>
 <pre><code>ze help ai              # summary
 ze help ai all          # detailed listings and authored guidance
-ze help ai --json       # registry-derived JSON reference
+ze help ai '|' json     # registry-derived JSON reference
 ze help ai api          # daemon RPCs, update syntax, families and plugins
 </code></pre>
 <p>The listings come from the binary's registrations and schemas. Recipes and
 explanations are maintained text, not a guarantee that every example is current.
-<code>ze_reference</code> returns the JSON reference inside MCP text content. The legacy
-<code>ze help --ai</code> flag form is still accepted.</p>
+<code>ze help ai</code> answers the reference as data, and its Markdown page is the text
+drawing of that data. <code>ze_reference</code> returns the JSON reference inside MCP text
+content.</p>
 <h2 id="example-ai-driven-route-announcement">Example: AI-Driven Route Announcement</h2>
 <p>An AI assistant connected via MCP can:</p>
 <ol>
 <li>Read <code>tools/list</code> and call <code>ze_reference</code> to discover this daemon's commands. <!-- doc-links: ignore (MCP method name, not a path) --></li>
 <li>Call <code>ze_execute</code> with <code>show bgp peer</code> to inspect configured peers.</li>
 <li>Announce through <code>ze_execute</code> with <code>send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24</code>.</li>
-<li>Call <code>ze_execute</code> with <code>show bgp rib | sent | limit peer peer1 | family ipv4/unicast</code> to inspect that peer's sent routes.</li>
+<li>Call <code>ze_execute</code> with <code>show rib bgp | limit peer peer1 | limit family ipv4/unicast | advertised</code> to inspect that peer's sent routes.</li>
 <li>If withdrawal is needed, use the current <code>send bgp</code> withdrawal grammar through <code>ze_execute</code>, rather than assuming a <code>ze_withdraw</code> tool exists.</li>
 </ol>
 <p>Current results use MCP text-content envelopes. JSON references and rendered
@@ -284,7 +286,7 @@ that prints a violation.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

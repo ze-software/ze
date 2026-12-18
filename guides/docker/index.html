@@ -81,13 +81,13 @@ supplied Compose file. Docker and its Compose plugin must already be installed.<
 <tbody>
 <tr>
 <td><code>ze:local</code></td>
-<td><code>docker/Dockerfile</code></td>
+<td><code>deploy/docker/Dockerfile</code></td>
 <td>Deployment</td>
 <td><code>scratch</code>: no shell, no libc, no package manager</td>
 </tr>
 <tr>
 <td><code>netlab/ze:latest</code></td>
-<td><span class="ev-src"><span class="ev-ref"><code>docker/Dockerfile.lab</code></span></span></td>
+<td><span class="ev-src"><span class="ev-ref"><code>deploy/docker/Dockerfile.lab</code></span></span></td>
 <td>Labs under netlab and containerlab</td>
 <td><code>tini</code> and <code>iproute2</code>. <span class="ev-src"><span class="ev-ref"><code>alpine:3.24.3</code></span></span></td>
 </tr>
@@ -98,7 +98,7 @@ image for a daemon and the lab image with netlab/containerlab. Lab tools execute
 <code>sh</code> and <code>ip</code> inside nodes to assign topology addresses; the scratch image has
 neither. For the lab image, see <a href="../netlab/">netlab</a>.</p>
 <p>The <a href="https://github.com/ze-software/ze/blob/main/docs/contributing/preview-artifacts.md" target="_blank" rel="noopener">preview artifact builder</a> instead
-packages its inspected native binary through <code>docker/Dockerfile.runtime</code>.
+packages its inspected native binary through <code>deploy/docker/Dockerfile.runtime</code>.
 Those prepared images carry the binary's exact tags, including <code>ze_distro</code>;
 the source-building commands below keep their own feature selection.</p>
 <p>Both images include system CA certificates for outbound HTTPS requests,
@@ -106,18 +106,18 @@ including <code>ze init --from https://...</code>.</p>
 <p>Both deployment recipes also provide an empty <code>/tmp</code> with mode <code>1777</code> for
 temporary files during provisioning and configuration reload.</p>
 <h2 id="build-the-deployment-image">Build the deployment image</h2>
-<pre><code class="language-bash">docker build -t ze:local -f docker/Dockerfile .
+<pre><code class="language-bash">docker build -t ze:local -f deploy/docker/Dockerfile .
 </code></pre>
 <p>Choose another repository or tag with the normal Docker tag argument:</p>
-<pre><code class="language-bash">docker build -t myregistry/ze:v1 -f docker/Dockerfile .
+<pre><code class="language-bash">docker build -t myregistry/ze:v1 -f deploy/docker/Dockerfile .
 </code></pre>
 <p>The Dockerfile derives the default tag set from <code>feature-gates.txt</code>.
 <code>ZE_TAGS</code> adds tags on top of that set:</p>
-<pre><code class="language-bash">docker build --build-arg ZE_TAGS=maprib -t ze:maprib -f docker/Dockerfile .
+<pre><code class="language-bash">docker build --build-arg ZE_TAGS=maprib -t ze:maprib -f deploy/docker/Dockerfile .
 </code></pre>
 <p>That command builds the default feature set plus <code>maprib</code>.</p>
 <h2 id="build-the-lab-image">Build the lab image</h2>
-<pre><code class="language-bash">docker build -t netlab/ze:latest -f docker/Dockerfile.lab .
+<pre><code class="language-bash">docker build -t netlab/ze:latest -f deploy/docker/Dockerfile.lab .
 </code></pre>
 <p>This produces <code>netlab/ze:latest</code>. The image runs <code>ze</code> under <code>tini</code>, which
 forwards SIGHUP and SIGTERM. See <a href="../netlab/">netlab</a>.</p>
@@ -126,8 +126,8 @@ forwards SIGHUP and SIGTERM. See <a href="../netlab/">netlab</a>.</p>
 context is the repository; copying the file elsewhere changes that context.
 Initialization, offline configuration commands and the daemon all mount the same
 named volume at <code>/etc/ze</code> and use the same <code>ZE_CONFIG_DIR</code>.</p>
-<pre><code class="language-bash">docker compose -f docker/compose.yaml build
-docker compose -f docker/compose.yaml run --rm ze init
+<pre><code class="language-bash">docker compose -f deploy/docker/compose.yaml build
+docker compose -f deploy/docker/compose.yaml run --rm ze init
 </code></pre>
 <p>Choose a username and strong password at the prompt. Keep the default host
 <code>127.0.0.1</code>, port <code>2222</code> and instance name <code>ze</code>; the Compose hostname makes that
@@ -139,13 +139,13 @@ in place of the <code>ze.conf</code> seed that initialization generated. <code>-
 replacement of that seed; the initialized credential store persists. The
 configuration enables SSH without taking over host interfaces. The input is
 streamed into the image; no shell is needed inside it.</p>
-<pre><code class="language-bash">docker compose -f docker/compose.yaml run --rm -T ze config import --yes --name ze.conf - &lt; docker/ze.conf
-docker compose -f docker/compose.yaml up -d
+<pre><code class="language-bash">docker compose -f deploy/docker/compose.yaml run --rm -T ze config import --yes --name ze.conf - &lt; deploy/docker/ze.conf
+docker compose -f deploy/docker/compose.yaml up -d
 </code></pre>
 <h2 id="verify-and-configure">Verify and configure</h2>
-<pre><code class="language-bash">docker compose -f docker/compose.yaml logs ze
-docker compose -f docker/compose.yaml exec ze /ze status
-docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer"
+<pre><code class="language-bash">docker compose -f deploy/docker/compose.yaml logs ze
+docker compose -f deploy/docker/compose.yaml exec ze /ze status
+docker compose -f deploy/docker/compose.yaml exec ze /ze cli -c "show bgp peer"
 ssh -p 2222 YOUR_USERNAME@127.0.0.1
 </code></pre>
 <p>The initial configuration enables management and defines no BGP peer. Add a
@@ -162,11 +162,11 @@ service in Ze.</p>
 container keeps them. Bare <code>start</code> reads the active config from that store, so
 there is no bind-mounted file competing with the committed configuration.</p>
 <pre><code class="language-bash"># Recreate without discarding the store, then verify your configuration.
-docker compose -f docker/compose.yaml up -d --force-recreate
-docker compose -f docker/compose.yaml exec ze /ze cli -c "show bgp peer"
+docker compose -f deploy/docker/compose.yaml up -d --force-recreate
+docker compose -f deploy/docker/compose.yaml exec ze /ze cli -c "show bgp peer"
 
 # Stop and remove the container; retain its volume.
-docker compose -f docker/compose.yaml down
+docker compose -f deploy/docker/compose.yaml down
 </code></pre>
 <p>Before an update, export or back up the configuration using the
 <a href="../lifecycle/">lifecycle guide</a>, record the running image ID, and retain the
@@ -174,7 +174,7 @@ previous image. Build a new image from the selected source revision, recreate
 the container during a maintenance window, and verify login, peers and routes.
 Roll back by selecting the retained image and restoring a compatible config if
 the syntax changed. Do not use the daemon's binary self-update inside a container.</p>
-<p><code>docker compose -f docker/compose.yaml down --volumes</code> also deletes this Compose
+<p><code>docker compose -f deploy/docker/compose.yaml down --volumes</code> also deletes this Compose
 project's named state volume. Use it only to discard the installation, after
 exporting anything you need. Ordinary <code>down</code> keeps the volume.</p>
 <h2 id="run-without-compose">Run without Compose</h2>
@@ -183,7 +183,7 @@ Docker. This first-start sequence uses a new volume and replaces only the seed
 configuration generated by initialization, keeping its credential store:</p>
 <pre><code class="language-bash">docker volume create ze-data
 docker run --rm -it --hostname ze -e ZE_CONFIG_DIR=/etc/ze -v ze-data:/etc/ze ze:local init
-docker run --rm -i -e ZE_CONFIG_DIR=/etc/ze -v ze-data:/etc/ze ze:local config import --yes --name ze.conf - &lt; docker/ze.conf
+docker run --rm -i -e ZE_CONFIG_DIR=/etc/ze -v ze-data:/etc/ze ze:local config import --yes --name ze.conf - &lt; deploy/docker/ze.conf
 docker run -d --name ze --hostname ze --restart unless-stopped \
   --ulimit memlock=-1 -e ZE_CONFIG_DIR=/etc/ze -v ze-data:/etc/ze \
   -p 179:179 -p 127.0.0.1:2222:2222 ze:local start
@@ -230,7 +230,7 @@ read-only file mount prevents the editor from saving commits back to the file.</
 </table>
 <p>For BGP peering without interface management (route server, looking glass, policy testing), no extra capabilities are needed.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
-<p><strong>Container exits immediately:</strong> inspect <code>docker compose -f docker/compose.yaml logs ze</code>.
+<p><strong>Container exits immediately:</strong> inspect <code>docker compose -f deploy/docker/compose.yaml logs ze</code>.
 Bare <code>start</code> needs the initialized store and imported active configuration. A bare
 config path without the <code>start</code> keyword is not a daemon command.</p>
 <p><strong>Cannot connect to CLI:</strong> verify initialization, the imported SSH listener, and
@@ -286,7 +286,7 @@ The scratch image has no shell: use <code>/ze</code> directly with <code>docker 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

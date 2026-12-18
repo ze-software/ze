@@ -11,17 +11,17 @@ Show recent errors across all subsystems\, newest first\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: raised\, severity\, source\, code\, subject\, message\, fix\, operation\-id
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `operation <value>`: Filter entries by operation correlation ID
+- Command pipes: `first <value>`: Limit returned errors to the newest N entries; `limit <source|operation> <value>`: Filter errors by source subsystem or operation ID
 - Pipe aliases: none
 
-This is the first place to look when something goes wrong\. Filter with source \<name\> to narrow to one subsystem\, count \<N\> to limit output\.
+This is the first place to look when something goes wrong\. Narrow with \'\| limit source \<name\>\' or \'\| limit operation \<id\>\'\, and bound output with \'\| first \<N\>\'\.
 
 ## Arguments
 

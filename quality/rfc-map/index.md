@@ -6,10 +6,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `ab1b1789a4c5407911863004f13d2ef0cf594a87`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `1a339c001c97c3d7307d05c52cb6a6485f515e39`. These inputs do not certify one release candidate.
 
-- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `0c87c13cc23fa7c014908671652a500a17b9dc08fe21b38e7de6d8d1b5b2dfc9`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `62e08d9ef546b06e9c3aa0b6a51d7f3c8e1393323e39dbf1d4b0c3d216bd09da`, revision `ab1b1789a4c5407911863004f13d2ef0cf594a87`
+- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `70d22d90af9bb79365603c5170b012ec4c698e75e2ecf7c43fc62ba843a412aa`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `4066ede7f867b8617cf11f1d2ba41928475afea8f3951337629a988a5f29aa93`, revision `1a339c001c97c3d7307d05c52cb6a6485f515e39`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers
@@ -175,12 +175,12 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - [rfc5308](../rfc-compliance/rfc5308/) — Routing IPv6 with IS-IS
 - [rfc5310](../rfc-compliance/rfc5310/) — IS-IS Generic Cryptographic Authentication
 - rfc6691 (no recorded summary)
-- rfc6891 (no recorded summary)
+- [rfc6891](../rfc-compliance/rfc6891/) — Extension Mechanisms for DNS (EDNS(0))
 - rfc7761 (no recorded summary)
 - rfc8899 (no recorded summary)
 - rfc8945 (no recorded summary)
-- rfc9110 (no recorded summary)
-- rfc9111 (no recorded summary)
+- [rfc9110](../rfc-compliance/rfc9110/) — HTTP Semantics
+- [rfc9111](../rfc-compliance/rfc9111/) — HTTP Caching
 - [rfc9582](../rfc-compliance/rfc9582/) — A Profile for Route Origin Authorizations (ROAs)
 - [sflow-v5](../rfc-compliance/sflow-v5/) — sFlow: A Method for Monitoring Traffic in Switched and Routed Networks
 - [rfc2328](../rfc-compliance/rfc2328/) — OSPF Version 2

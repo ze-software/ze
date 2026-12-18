@@ -116,8 +116,8 @@ By default Ze enforces RFC 9252 Section 5 (and Section 6 for EVPN) strictly:
 every received path carrying a valid SRv6 Service SID must resolve its
 reconstructed 128-bit Service SID in the Loc-RIB before competing in BGP
 best-path selection. Unresolvable paths stay retained in Adj-RIB-In, appear in
-`show bgp rib | match srv6-sid-unresolvable` with `"srv6-sid-resolvable": false`
-and `"ineligible-reason": "srv6-sid-unresolvable"`, raise the
+`show rib bgp | hidden` (or `show rib bgp | match srv6-sid-unresolvable`) with `"hidden": true`
+and `"hidden-reason": "srv6-sid-unresolvable"`, raise the
 `doctor-bgp-srv6-sid-unresolvable` warning in `show doctor`, and automatically
 re-enter selection when a covering IPv6 locator route appears.
 
@@ -252,7 +252,7 @@ EBGP filter: discards attr 40 unless accept-srv6-prefix-sid is set
 RIB pre-selection admission:
   |  isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family (RFC 9252 S7)
   |  candidateSRv6SIDResolved checks merged Service SID reachability in Loc-RIB / route-metrics (RFC 9252 S5/S6)
-  |    unresolvable paths stay in Adj-RIB-In (show bgp rib, show doctor) and re-elect on Loc-RIB / config changes
+  |    unresolvable paths stay in Adj-RIB-In (show rib bgp, show doctor) and re-elect on Loc-RIB / config changes
   |    srv6-sid-resolvability { ignore true; } may bypass reachability per peer or per family
   |
   v
@@ -376,10 +376,10 @@ labels.
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, buildSEG6Encap -->
 
 The kernel needs `CONFIG_IPV6_SEG6_LWTUNNEL`. Ze's runtime kernel builds it in
-and carries `gokrazy/kernel/patches/0014-seg6-forward-ttl.patch`
+and carries `deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch`
 (`CONFIG_IPV6_SEG6_FORWARD_TTL=y`) and
-`gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch`
-(`CONFIG_IPV6_SEG6_FORWARD_FRAG=y`), and `gokrazy/kernel/runtime.require` pins
+`deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch`
+(`CONFIG_IPV6_SEG6_FORWARD_FRAG=y`), and `deploy/kernel/runtime/runtime.require` pins
 all three. On Ze's kernel, forwarded packets traverse `ip_forward` or
 `ip6_forward` before encapsulation: the inner IPv4 TTL or IPv6 Hop Limit
 decrements once (RFC 8986 Section 5.1 H.Encaps S05), expiry at 1 returns ICMP
@@ -397,10 +397,10 @@ warnings under `doctor-srv6-forward-ttl-not-decremented` and
 `CONFIG_IPV6_SEG6_LWTUNNEL` under `doctor-srv6-encap-unavailable`. On a kernel
 without `CONFIG_IPV6_SEG6_LWTUNNEL`, an install fails with an error naming the
 prefix, the missing option, and `ze doctor`.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
-<!-- source: gokrazy/kernel/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, CONFIG_IPV6_SEG6_FORWARD_TTL -->
-<!-- source: gokrazy/kernel/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_IPV6_SEG6_LWTUNNEL, CONFIG_IPV6_SEG6_FORWARD_TTL, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
+<!-- source: deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch -- seg6_build_state, CONFIG_IPV6_SEG6_FORWARD_TTL -->
+<!-- source: deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch -- seg6_output_core, seg6_output_ipv4_fragment, CONFIG_IPV6_SEG6_FORWARD_FRAG -->
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- addRichRoute, replaceRichRoute, wrapSEG6InstallError -->
 <!-- source: internal/plugins/fib/kernel/kernelcap_linux.go -- srv6EncapCapability, srv6ForwardTTLCapability, srv6ForwardFragCapability -->
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->
@@ -448,7 +448,7 @@ the VPP dispatch logic.
 | NH changed: SRv6 Service TLVs removed, other TLVs kept | 2 | Implemented removal after policy and configured rewrites, including policy-only changes under `auto` or `unchanged`. Local SID allocation/rebuilding remains unimplemented |
 | Malformed Service TLV: treat-as-withdraw | 7 | Implemented: on every family, including a Service TLV whose length overruns the attribute and stray octets inside a SID Information Sub-TLV; off labeled unicast a framing error met after a Service TLV is that TLV's length disagreeing with the attribute, so treat-as-withdraw too |
 | Path ineligibility (no valid SID) | 7 | Implemented: `candidateAdmitted` excludes a path whose only SID is invalid, or whose transposition is wider than its family's label field; an unreadable attribute set is excluded too, logged once |
-| SID resolvability before best-path selection | 5, 6 | Implemented: `candidateSRv6SIDResolved` verifies merged Service SID reachability via `nextHopResolved` (`igpcost` / forked `route-metrics`) before Phase 2 ranking across unicast, VPN, and EVPN, with optional `srv6-sid-resolvability` local-policy bypass, `show bgp rib` (`srv6-sid-unresolvable`), `show doctor` (`doctor-bgp-srv6-sid-unresolvable`), and `sysrib` defense-in-depth |
+| SID resolvability before best-path selection | 5, 6 | Implemented: `candidateSRv6SIDResolved` verifies merged Service SID reachability via `nextHopResolved` (`igpcost` / forked `route-metrics`) before Phase 2 ranking across unicast, VPN, and EVPN, with optional `srv6-sid-resolvability` local-policy bypass, `show rib bgp` (`srv6-sid-unresolvable`), `show doctor` (`doctor-bgp-srv6-sid-unresolvable`), and `sysrib` defense-in-depth |
 
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- isSRv6Ineligible, srv6SIDFromResult -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- candidateSRv6SIDResolved -->

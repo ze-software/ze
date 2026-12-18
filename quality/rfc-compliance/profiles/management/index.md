@@ -68,3 +68,48 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | [RFC 6585](../../rfc6585/) | Additional HTTP Status Codes | Ze verified 1, Not built 3 | Ze MUST verified 1, Not assessed 8, Not built 3 |
 | [RFC 7235](../../rfc7235/) | Hypertext Transfer Protocol (HTTP/1.1): Authentication | Ze verified 3 | Ze MUST verified 3, Not owed 4, Not assessed 8 |
 | [RFC 7617](../../rfc7617/) | The 'Basic' HTTP Authentication Scheme | Ze verified 6 | Ze MUST verified 6, Not assessed 5 |
+
+## Optional (not counted)
+
+RFCs of this aggregate listed as optional, each declared by the Aggregate tier row of its own summary. They count in none of the figures above until the owner brings one into scope by deleting that row. Their own bars and figures follow.
+
+- **MUST bar**: requirements not reviewed
+- **Overview bar**: requirements not reviewed
+
+| Figure | Rows |
+|---|---|
+| RFCs | 2 |
+| Requirements not reviewed | 2 |
+| Mandatory requirements complete | not complete |
+| MUST rows | requirements not reviewed |
+| MUST rows kept (the MUST bar) | requirements not reviewed |
+| Ze verified | requirements not reviewed |
+| OS verified | requirements not reviewed |
+| Tests awaiting verification | requirements not reviewed |
+| OS testing gap | requirements not reviewed |
+| Exclusion unchecked | requirements not reviewed |
+| Not assessed | requirements not reviewed |
+| Not built | requirements not reviewed |
+| MUST rows not owed | requirements not reviewed |
+| MUST not owed: feature-declined | requirements not reviewed |
+| MUST not owed: linux-limit | requirements not reviewed |
+| MUST not owed: not-applicable | requirements not reviewed |
+| SHOULD / MAY rows | requirements not reviewed |
+| SHOULD verified | requirements not reviewed |
+| SHOULD OS verified | requirements not reviewed |
+| SHOULD OS testing gap | requirements not reviewed |
+| SHOULD not owed | requirements not reviewed |
+| SHOULD not owed: feature-declined | requirements not reviewed |
+| SHOULD not owed: linux-limit | requirements not reviewed |
+| SHOULD not owed: not-applicable | requirements not reviewed |
+| SHOULD tests awaiting verification | requirements not reviewed |
+| SHOULD exclusion unchecked | requirements not reviewed |
+| SHOULD not assessed | requirements not reviewed |
+| SHOULD not built | requirements not reviewed |
+
+The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. Behavior provided by the operating system or a library is OS verified when a test checks it using the settings Ze installs and has also been shown to detect a deliberate fault; until then, it is an OS testing gap. Tests awaiting verification counts requirements a tagged test covers that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
+
+| RFC | Title | MUST bar | Overview bar |
+|---|---|---|---|
+| [RFC 9110](../../rfc9110/) (cycle with rfc5280, rfc9111) | HTTP Semantics | requirements not reviewed | requirements not reviewed |
+| [RFC 9111](../../rfc9111/) (cycle with rfc5280, rfc9110) | HTTP Caching | requirements not reviewed | requirements not reviewed |

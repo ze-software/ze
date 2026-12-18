@@ -212,13 +212,13 @@ vrrp_instance VI_1 {
 }
 </code></pre>
 <h2 id="verification-commands">Verification commands</h2>
-<pre><code class="language-text">show ospf neighbor detail
-show ospf route
+<pre><code class="language-text">show ospf neighbor | recursive
+show rib ospf
 show isis neighbor
-show isis route
-show bfd sessions
+show rib isis
+show bfd
 show vrrp
-show vrrp statistics
+show vrrp | statistics
 </code></pre>
 <h2 id="lab-evidence">Lab evidence</h2>
 <ul>
@@ -277,7 +277,7 @@ show vrrp statistics
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

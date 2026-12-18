@@ -20,7 +20,7 @@ Print the licence texts of the third\-party works this binary carries\.
 - Command pipes: none
 - Pipe aliases: none
 
-The document holds each licence text as its work ships it\, after the works it covers and their copyright lines\. The name pipe operation narrows it to one work\.
+The document holds each licence text as its work ships it\, after the works it covers and their copyright lines\. The limit name pipe operation narrows it to one work\; quote names with spaces\.
 
 ## Arguments
 

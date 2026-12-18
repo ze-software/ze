@@ -5,30 +5,27 @@ Show the kernel routing table\.
 ## Ze command
 
 - Registry path: `show route`
-- Usage: `show route [prefix <prefix>] [limit <limit>]`
+- Usage: `show route`
 - Mode: Read\-only
 - Wire method: `ze-iface:show-route`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `lookup`
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: prefix\, next\-hop
+- Column order: prefix\, next\-hop\, interface\, protocol\, metric\, family
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `first <value>`: Cap the number of kernel routes read; `limit prefix <value>`: Filter kernel routes by CIDR prefix or default
 - Pipe aliases: none
 
-Lists installed routes with next\-hop\, interface\, protocol\, and metric\. Pass a CIDR prefix or \'default\' to filter\, or a route limit to cap the output\.
+Lists installed routes with next\-hop\, interface\, protocol\, and metric\. Narrow to a CIDR prefix or \'default\' with \'\| limit prefix \<cidr\>\' and cap the number of routes with \'\| first \<n\>\'\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `prefix` | string | no | any value of this type | CIDR prefix filter | A prefix in CIDR form\, or the word default\. Only routes for that prefix are listed\, and every route is listed when it is absent\. |
-| `limit` | uint | no | any value of this type | Maximum number of routes | The largest number of routes the answer carries\, given after the word limit\. The default is 100000\, and the answer says when it was truncated\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

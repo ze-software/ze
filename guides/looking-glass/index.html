@@ -135,9 +135,9 @@
 <td>Shared secret checked on every <code>auth-mode</code> is <code>secret</code>. Must be non-empty in <code>secret</code> mode and unset in <code>open</code> or <code>user</code> mode. <span class="ev-src"><span class="ev-ref"><code>/api/</code></span><span class="ev-ref"><code>/lg/</code></span><span class="ev-ref"><code>/.well-known/looking-glass/</code></span></span></td>
 </tr>
 <tr>
-<td><code>next-hop-range &lt;prefix&gt; { name }</code></td>
+<td><code>next-hop-range &lt;member&gt; { name }</code></td>
 <td>(none)</td>
-<td>A name for one range of next-hop addresses, shown beside a next hop inside it. See <a href="#names-for-next-hops-and-peers">Names for next hops and peers</a>.</td>
+<td>A name for a canonical prefix, bare host (normalized to <code>/32</code> or <code>/128</code>), or <code>@&lt;address-group&gt;</code> of next-hop addresses, shown beside a next hop inside it. See <a href="#names-for-next-hops-and-peers">Names for next hops and peers</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -222,7 +222,7 @@ and every intermediate the entry holds, on every endpoint that serves HTTPS:</p>
 </tr>
 <tr>
 <td>Fail closed</td>
-<td>At start, Ze keeps running and never falls back to a self-signed certificate. When <code>environment looking-glass certificate</code> is not defined in <code>pki</code>, <code>ze start</code> drops the <code>looking-glass</code> block in memory without rewriting the stored file. The log and <code>ze doctor</code> report the problem and fix under <code>doctor-service-not-started</code>. When an entry has no <code>private { key }</code>, or <code>ze.looking-glass.certificate</code> does not resolve, endpoints that ask for TLS stay down while <code>tls false</code> endpoints serve. The log reports each down endpoint under <code>doctor-lg-tls-unservable</code>, and <code>ze doctor</code> reports the name under <code>doctor-tls-reference</code>. A reload that names an unusable certificate is still refused as a whole, and the running looking glass keeps its chain.</td>
+<td>At start, Ze keeps running and never falls back to a self-signed certificate. When <code>environment looking-glass certificate</code> is not defined in <code>pki</code>, <code>ze start</code> drops the <code>looking-glass</code> block in memory without rewriting the stored file. The log and <code>ze doctor</code> report the problem and fix under <code>doctor-service-not-started</code>. When an entry has no <code>private-key</code>, or <code>ze.looking-glass.certificate</code> does not resolve, endpoints that ask for TLS stay down while <code>tls false</code> endpoints serve. The log reports each down endpoint under <code>doctor-lg-tls-unservable</code>, and <code>ze doctor</code> reports the name under <code>doctor-tls-reference</code>. A reload that names an unusable certificate is still refused as a whole, and the running looking glass keeps its chain.</td>
 </tr>
 <tr>
 <td>Rotation</td>
@@ -376,7 +376,12 @@ dropped, which the page says only when the engine said it.</p>
 <p>A next hop is an address, and an address does not say whether it belongs to an
 exchange LAN or to a transit link. Name the ranges once in the config, and the
 looking glass shows the name beside each next hop inside them:</p>
-<pre><code>environment {
+<pre><code>policy {
+    address-group ix {
+        cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];
+    }
+}
+environment {
     looking-glass {
         enabled true
         auth-mode open
@@ -385,6 +390,9 @@ looking glass shows the name beside each next hop inside them:</p>
         }
         next-hop-range 198.51.100.200/32 {
             name ams-ix-rs1
+        }
+        next-hop-range @ix {
+            name IX
         }
     }
 }
@@ -402,6 +410,10 @@ looking glass shows the name beside each next hop inside them:</p>
 <td>Beside the next hop in the search results, in a peer's route table and in the route detail, and as the label of the node in the next-hop graph. The graph's text form (<code>format=text</code>) adds <code>name=&lt;name&gt;</code> to the node's line</td>
 </tr>
 <tr>
+<td>Address groups</td>
+<td>A key can name <code>@&lt;address-group&gt;</code> from <code>policy address-group</code>. Every expanded member (including complemented prefixes from <code>invert yes</code>) carries that entry's <code>name</code>. A group holding <code>cidr [ none ]</code> or an empty complement adds no label. Literal <code>none</code> is refused as a key, and unknown, live-source, or all-empty-group lists are refused</td>
+</tr>
+<tr>
 <td>Several ranges hold the next hop</td>
 <td>The longest prefix names it. In the example, <code>198.51.100.200</code> is <code>ams-ix-rs1</code> and <code>198.51.100.7</code> is <code>ams-ix-lan</code></td>
 </tr>
@@ -410,20 +422,24 @@ looking glass shows the name beside each next hop inside them:</p>
 <td>The page shows the address alone. Ze derives no name from DNS, from a peer or from the address: a router has a name only where you named its range</td>
 </tr>
 <tr>
+<td>Canonical prefixes and host bits</td>
+<td>Bare host keys normalize to <code>/32</code> or <code>/128</code>. A prefix with host bits set (such as) is refused at validation, commit, and reload with a <code>rename</code> repair command that keeps its <code>name</code> leaf. <span class="ev-src"><span class="ev-ref"><code>198.51.100.1/24</code></span></span></td>
+</tr>
+<tr>
 <td>One range, one name</td>
-<td>Two entries for one range are refused at commit, and the refusal names both entries and ends with the line that removes the second. is such a pair, because both are the range. Nested ranges are distinct and commit. One name may label several ranges, such as the IPv4 and IPv6 LANs of one exchange. <span class="ev-src"><span class="ev-ref"><code>198.51.100.1/24</code></span><span class="ev-ref"><code>198.51.100.0/24</code></span><span class="ev-ref"><code>198.51.100.0/24</code></span></span></td>
+<td>Two distinct entries whose literal or expanded ranges share one canonical prefix (for example <code>@ix</code> containing) are refused at commit, naming both entries and ending with the line that removes the second. Nested ranges are distinct and commit. One name can label several ranges, such as the IPv4 and IPv6 LANs of one exchange. <span class="ev-src"><span class="ev-ref"><code>192.0.2.0/24</code></span><span class="ev-ref"><code>192.0.2.0/24</code></span></span></td>
 </tr>
 <tr>
 <td>An IPv4 range is written as IPv4</td>
-<td>A range written as IPv4-mapped IPv6, such as, is refused at commit, and the refusal names the IPv4 range to write. The looking glass reads an IPv4-mapped next hop as its IPv4 address, so only the IPv4 range names it. <span class="ev-src"><span class="ev-ref"><code>::ffff:198.51.100.0/120</code></span><span class="ev-ref"><code>198.51.100.0/24</code></span></span></td>
+<td>A literal or expanded range written as IPv4-mapped IPv6, such as, is refused at commit, and the refusal names the IPv4 range to write. The looking glass reads an IPv4-mapped next hop as its IPv4 address, so only the IPv4 range names it. <span class="ev-src"><span class="ev-ref"><code>::ffff:198.51.100.0/120</code></span><span class="ev-ref"><code>198.51.100.0/24</code></span></span></td>
 </tr>
 <tr>
 <td>Limits</td>
-<td>256 entries at most. A name takes 1 to 64 characters from <code>A-Z a-z 0-9 . _ -</code> and starts with a letter or a digit</td>
+<td>At most 256 written entries and at most 256 expanded ranges, enforced independently. A name takes 1 to 64 characters from <code>A-Z a-z 0-9 . _ -</code> and starts with a letter or a digit</td>
 </tr>
 <tr>
 <td>Reload</td>
-<td>A reload replaces the whole list on the running server. The listener keeps its socket, so an open connection reads the new names on its next request. A reload that fails after that step and is rolled back puts the previous list back</td>
+<td>A reload replaces the whole list on the running server, including on policy-only reloads that change a referenced <code>@&lt;address-group&gt;</code>. The listener keeps its socket, so an open connection reads the new names on its next request. A reload that fails after that step and is rolled back puts the previous list back</td>
 </tr>
 <tr>
 <td><code>enabled</code></td>
@@ -499,7 +515,7 @@ differently, so a reader tells them apart at a glance:</p>
 </thead>
 <tbody>
 <tr>
-<td>A router of your AS: a peer whose session with Ze is internal (<code>peer-type</code> <code>internal</code> in <code>show bgp</code>)</td>
+<td>A router of your AS: a peer whose session with Ze is internal (<code>peer-type</code> <code>internal</code> in <code>show bgp peer</code>)</td>
 <td>By its address, with the name of its <code>next-hop-range</code> when it is in one. Green when it is an egress</td>
 <td>Inside your AS the address is what tells one router from another</td>
 </tr>
@@ -534,7 +550,7 @@ the graph follows the prefix from each router of the AS to the origin AS.
 The same graph is at <code>/lg/graph?prefix=&lt;prefix&gt;&amp;mode=trace</code>, and
 <code>&amp;format=text</code> answers it as text.</p>
 <p>A walk starts at each router of the AS that sent a route for the prefix. A
-router of the AS is a peer whose session with Ze is internal (iBGP): <code>show bgp</code>
+router of the AS is a peer whose session with Ze is internal (iBGP): <code>show bgp peer</code>
 lists it with <code>peer-type</code> <code>internal</code>. The walk reads the router's
 next hop, moves to the router whose session address that is, and repeats.
 Routers are drawn left to right in the order a walk crosses them, the exit
@@ -594,7 +610,7 @@ counts: the peers of the looking glass, the routers of the AS among them, and
 the routes the query answered. Zero routers means no peer has an internal
 session. Zero routes means Ze holds no received route for the prefix. The line
 names no command, because a visitor of a public looking glass cannot run one:
-as the operator, read the peers and their <code>peer-type</code> with <code>ze show bgp</code>.</p>
+as the operator, read the peers and their <code>peer-type</code> with <code>ze show bgp peer</code>.</p>
 <p><strong>A router is matched by its session address.</strong> The trace finds the next
 router by comparing a next hop with the address each router's session with Ze
 uses. A router that writes another of its addresses as next hop, a loopback
@@ -648,12 +664,12 @@ read the value the same way:</p>
 <tr>
 <td>A prefix with its length, such as. <span class="ev-src"><span class="ev-ref"><code>10.0.0.0/8</code></span></span></td>
 <td>The routes of exactly that prefix, never a longer prefix inside it. Host bits are cleared first, so. <span class="ev-src"><span class="ev-ref"><code>10.0.0.1/8</code></span><span class="ev-ref"><code>10.0.0.0/8</code></span></span></td>
-<td><code>show bgp rib | received | exact 10.0.0.0/8</code></td>
+<td><code>show rib | limit protocol bgp | limit exact 10.0.0.0/8 | received</code></td>
 </tr>
 <tr>
 <td>A bare address, such as <code>10.1.2.3</code> or. <span class="ev-src"><span class="ev-ref"><code>2001:db8::1</code></span></span></td>
 <td>Every route whose prefix contains the address, the most specific prefix first for each peer, so a default route comes last</td>
-<td><code>show bgp rib | received | covering 10.1.2.3</code></td>
+<td><code>show rib | limit protocol bgp | limit covering 10.1.2.3 | received</code></td>
 </tr>
 <tr>
 <td>Anything else, or a length past 32 (IPv4) or 128 (IPv6)</td>
@@ -721,7 +737,7 @@ second, and ends with the command that shows the full reason from the daemon
 log:</p>
 <pre><code>show bgp: engine error
 the engine failed or refused this command, so there is no answer to show
-fix: ze show log recent level warn component lg.server
+fix: ze show log recent | limit level warn | limit component lg.server
 </code></pre>
 <h2 id="birdwatcher-rest-api">Birdwatcher REST API</h2>
 <p>The looking glass exposes a birdwatcher-compatible JSON API for integration with tools like Alice-LG.</p>
@@ -762,19 +778,21 @@ fix: ze show log recent level warn component lg.server
 <p>All API responses use <code>Content-Type: application/json</code> with birdwatcher-convention <code>snake_case</code> field names (not Ze's standard <code>kebab-case</code>).</p>
 <p>An endpoint whose command fails answers 502, or 503 when the engine answered
 nothing usable, with a JSON <code>error</code> that carries the same three lines as the
-pages, for example <code>show bmp peers: engine error</code> on the first line from
+pages, for example <code>show bmp | peers: engine error</code> on the first line from
 <code>/protocols/bmp</code> on a daemon that runs no BMP. It never answers 200 with an
 empty result. The last line names the command that shows the full reason.</p>
-<p>The per-peer route counts on <code>/protocols/bgp</code> come from the <code>bgp-rib</code> plugin's
-Adj-RIB-In and Adj-RIB-Out sizes, merged into <code>show bgp</code>:
-<code>routes_received</code> and <code>routes_imported</code> are both the Adj-RIB-In size (Ze retains
-only accepted routes, so there is no distinct pre-policy received count here),
-and <code>routes_exported</code> is the Adj-RIB-Out size. <code>routes_filtered</code> is always <code>0</code>:
+<p>The per-peer route counts on <code>/protocols/bgp</code> come from the <code>show bgp peer</code>
+row. <code>routes_received</code> is the row's <code>routes-received</code>: the routes the peer holds
+at Ze before import policy, counted by the BGP session itself. <code>routes_imported</code>
+is the row's <code>routes-accepted</code>, the <code>bgp-rib</code> plugin's Adj-RIB-In size after
+import policy, so it can be lower than <code>routes_received</code> when policy rejects
+routes. <code>routes_exported</code> is the Adj-RIB-Out size. <code>routes_filtered</code> is always <code>0</code>:
 Ze does not retain import-filtered routes (unlike BIRD's "import keep filtered"),
 so the <code>/routes/filtered/{name}</code> endpoint also returns an empty list.</p>
 <p>Ze emits the four counts on every peer, whatever it knows. When it has no
 source, each count is <code>0</code> and <code>routes_counts_available</code> is <code>false</code>. That happens
-when the <code>bgp-rib</code> plugin is not loaded, and on every BMP-monitored peer. A
+when the <code>bgp-rib</code> plugin is not loaded, when the peer has no session (so no
+received count exists), and on every BMP-monitored peer. A
 client that must tell "no routes" from "unknown" reads
 <code>routes_counts_available</code>, never a count of <code>0</code> on its own. The normative
 statement is <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/birdwatcher-compat.md" target="_blank" rel="noopener">Birdwatcher compatibility</a>,
@@ -813,7 +831,7 @@ again from zero when the daemon restarts. The normative statement is Section
 <tr>
 <td><code>GET /.well-known/looking-glass/v1/show/route/{addr}</code></td>
 <td>Mandatory</td>
-<td>Queries <code>show route &lt;cidr&gt;</code> or <code>show route lookup &lt;ip&gt;</code>.</td>
+<td>Queries <code>show route | limit prefix &lt;cidr&gt;</code> or <code>show route lookup &lt;ip&gt;</code>.</td>
 </tr>
 <tr>
 <td><code>GET /.well-known/looking-glass/v1/show/bgp/{addr}</code></td>
@@ -828,7 +846,7 @@ again from zero when the daemon restarts. The normative statement is Section
 <tr>
 <td><code>GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}</code></td>
 <td>Optional</td>
-<td>Returns BGP peer details (<code>show bgp peer | limit peer &lt;addr&gt; | extensive</code>).</td>
+<td>Returns BGP peer details (<code>show bgp peer | limit peer &lt;addr&gt;</code>).</td>
 </tr>
 <tr>
 <td><code>GET /.well-known/looking-glass/v1/routers</code></td>
@@ -879,6 +897,10 @@ again from zero when the daemon restarts. The normative statement is Section
 <p>An HTTPS endpoint uses TLS 1.2 minimum. The looking glass reads its own
 <code>certificate</code> leaf, resolved against the same PKI store the web UI reads, and
 serves a self-signed certificate when that leaf is unset.</p>
+<p>Add <code>allow-from</code> and <code>deny-from</code> under <code>environment looking-glass</code> to restrict
+which client addresses may connect; refused clients are closed at <code>Accept</code>
+before TLS and counted in <code>ze_lg_source_refused_total</code>. Policy edits swap live
+without rebinding. See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 </div>
 </div>
             </section>
@@ -928,7 +950,7 @@ serves a self-signed certificate when that leaf is unset.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

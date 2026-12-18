@@ -24,13 +24,13 @@ p.DeclareAppliesNothing("why a reload has nothing for this plugin to apply")
 p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput { ... })
 p.OnBye(func(reason string) error { ... })
 
-// Post-startup callback (safe to make engine calls here)
+// Post-startup callbacks (safe to make engine calls here)
 p.OnStarted(func(ctx context.Context) error { ... })
+p.OnRoutingActivate(func(ctx context.Context) error { ... })
 
 // NLRI handlers
 p.OnEncodeNLRI(func(family string, args []string) (string, error) { ... })
 p.OnDecodeNLRI(func(family string, hex string) (any, error) { ... })
-p.OnDecodeCapability(func(code uint8, hex string) (any, error) { ... })
 
 p.Run(ctx, &sdk.Registration{...})
 ```
@@ -82,6 +82,7 @@ p.OnConfigure(func(sections []sdk.ConfigSection) error {
 |-------|------|-------------|
 | `Root` | `string` | Config root name (e.g., `"bgp"`) |
 | `Data` | `string` | JSON-encoded config data |
+| `Resolved` | `string` | Read-only JSON array for a root with [projected references](../protocol/index.md#stage-2-config-engine-to-plugin) |
 
 Return `nil` to accept the config, or an error to reject (aborts startup).
 
@@ -271,6 +272,12 @@ p.OnConfigApply(func(diffs []sdk.ConfigDiffSection) error {
 | `Added` | `string` | JSON-encoded added config |
 | `Removed` | `string` | JSON-encoded removed config |
 | `Changed` | `string` | JSON-encoded changed config |
+| `Resolved` | `string` | Full replacement of the projected values. `[]` clears them |
+
+A change to a referenced definition can produce a diff with only `Root` and
+`Resolved`. When the root has projected references, refuse missing or malformed
+answers even if the config data alone would be valid.
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointDiffs -->
 
 ### DeclareAppliesNothing
 
@@ -551,6 +558,37 @@ For example, the VPP plugin calls its runtime’s `Start` method from
 `OnStarted` after the ready acknowledgement.
 <!-- source: internal/component/vpp/register.go -- runVPPEngine -->
 
+### OnRoutingActivate
+
+Called for routing protocol plugins that defer opening sockets, forming
+adjacencies, or installing startup routes until interfaces and hub management
+(AAA and SSH) are running. Registering `OnRoutingActivate` makes the Go SDK
+set `defer-routing-activate: true` in Stage 1 automatically. Pair it with
+`RoutingDistanceKey` in `sdk.Registration` (matching `[a-z][a-z0-9-]*`, length
+1 to 64).
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- RoutingActivateHandler, OnRoutingActivate -->
+<!-- source: pkg/plugin/sdk/sdk.go -- Plugin.Run -->
+<!-- source: pkg/plugin/rpc/types.go -- MethodRoutingActivate, RoutingActivateInput, RoutingActivateOutput -->
+
+```go
+p.OnRoutingActivate(func(ctx context.Context) error {
+    return engine.OpenSocketsAndStart(ctx)
+})
+
+err := p.Run(ctx, &sdk.Registration{
+    RoutingDistanceKey: "my-igp",
+})
+```
+
+During boot and reload auto-load, the engine calls `OnRoutingActivate` in
+ascending configured `rib distance` order with a one-second start-to-start
+stagger across distinct protocols. On a crash restart after initial boot
+activation has started, the engine calls `OnRoutingActivate` immediately with
+zero stagger. Returning a non-nil error refuses activation unconditionally and
+aborts startup or rolls back the live reload.
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingNames -->
+<!-- source: internal/component/plugin/server/restart.go -- restartHandshake -->
+
 ### NLRI Handlers
 
 Plugins that handle address families register encode/decode handlers.
@@ -560,7 +598,7 @@ NLRI in `hex` carries a 4-octet Path Identifier ahead of it. RFC 7911 Section 3
 adds that field once the two speakers negotiate ADD-PATH for the family, and the
 octets do not announce it. A handler that ignores the flag reads the Path
 Identifier as the first bytes of the NLRI.
-<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEncodeNLRI, OnDecodeNLRI, OnDecodeCapability, DecodeNLRIHandler -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnEncodeNLRI, OnDecodeNLRI, DecodeNLRIHandler -->
 
 ```go
 // Encode NLRI from text arguments to hex
@@ -575,15 +613,11 @@ p.OnDecodeNLRI(func(family string, hex string, addPath bool) (any, error) {
     result, err := decodeFlowSpec(family, hex, addPath)
     return result, err
 })
-
-// Decode capability from hex to data structure (SDK marshals once)
-p.OnDecodeCapability(func(code uint8, hex string) (any, error) {
-    if code == 73 { // FQDN
-        return decodeFQDN(hex)
-    }
-    return nil, fmt.Errorf("unknown capability code: %d", code)
-})
 ```
+
+The SDK has no capability decode handler. A plugin decodes a capability only
+for `ze bgp decode --plugin`, through its `--decode` line mode
+(`docs/plugin-development/protocol.md`, "Runtime Callbacks (Engine to Plugin)").
 
 ## Pre-Run Configuration
 
@@ -709,10 +743,10 @@ status, data, err := p.DispatchCommand(ctx, "rib adjacent inbound show")
 ```
 
 Send the line an operator types, pipe chain included:
-`show bgp rib | received | first 3 | count`. The engine hands the command the
+`show rib bgp | received | first 3 | count`. The engine hands the command the
 operations it declares and runs the rest of the chain over the answer, the
 same as on every other surface. A selection word typed as an argument
-(`show bgp rib received`) is refused, with the pipe form as the fix. A pipe
+(`show rib bgp received`) is refused, with the pipe form as the fix. A pipe
 inside double quotes is an ordinary argument value.
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
 <!-- source: internal/test/fixture/plugin_fixture_16.go -- plugin16PipeFirstLast -->

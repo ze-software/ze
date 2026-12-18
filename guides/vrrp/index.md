@@ -42,7 +42,7 @@ A second scenario, `vrrp-v2-owner-keepalived`, runs Ze as a VRRPv2 address owner
 keepalived claims the same address at priority 255 from a greater source address.
 RFC 3768 Section 7.1 has the owner discard every advertisement, so Ze keeps the
 address on its virtual-MAC interface and counts each discard as `owner` under
-`packet-errors` in `show vrrp statistics`. Without the discard, keepalived's
+`packet-errors` in `show vrrp | statistics`. Without the discard, keepalived's
 advertisement wins the tie-break and Ze gives the address up.
 
 <!-- source: internal/le/interoplab/bgp/checkers.go -- vrrp-v2-owner-keepalived -->
@@ -231,7 +231,7 @@ vrrp {
 
 A group accepts only the form it is configured for, so every router in the
 group needs the same choice. A mismatch shows up as a rising `checksum` count
-in `show vrrp statistics` and the `ze_vrrp_packet_errors_total` metric. The leaf
+in `show vrrp | statistics` and the `ze_vrrp_packet_errors_total` metric. The leaf
 exists only for IPv4: IPv6 covers a pseudo-header in both RFCs. Version 2 always
 sums the message alone and refuses `rfc5798-compatible`.
 
@@ -429,8 +429,8 @@ A few consequences of this mechanism are worth knowing:
 | Command | Shows |
 |---------|-------|
 | `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
-| `show vrrp interface \| limit name eth0` | Only the groups on one interface. |
-| `show vrrp statistics` | Per-group counters, including rejected packets and why. |
+| `show vrrp \| limit name eth0` | Only the groups on one interface. `show vrrp eth0` is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do. |
+| `show vrrp \| statistics` | Per-group counters, including rejected packets and why. |
 | `clear vrrp statistics all` | Resets every group's counters. `clear vrrp statistics` alone is refused. |
 
 State changes are logged as `vrrp: state change` with `from`, `to`, and a
@@ -449,9 +449,9 @@ through each transition.
 
 Commit VRRP and uplink tracking live, observe priority reduction and backup demotion, then prove master failover and recovery while the shown Ze stays running.
 
-[Download the asciicast recording](../../assets/demos/vrrp-tracking.cast?v=8f94901773) · [Plain-text transcript](../../assets/demos/vrrp-tracking.txt?v=c78f20a487)
+[Download the asciicast recording](../../assets/demos/vrrp-tracking.cast?v=16f6a28ce2) · [Plain-text transcript](../../assets/demos/vrrp-tracking.txt?v=03066538bd)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 28 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 30 seconds.
 
 ```console
 VRRP tracking and peer-failover walkthrough
@@ -463,6 +463,7 @@ $ ze cli -c 'show vrrp | no-more'
 
 Load: gateway group and tracked zetrk1 decrement 150 in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/vrrp/1-group.conf
 ze# load file absolute merge topics/vrrp/2-tracking.conf
 ze# show | compare
@@ -470,20 +471,20 @@ ze# commit now
 
 Proof: show vrrp, kernel VIP ownership, virtual MAC and a real reachability probe.
 $ ze-demo card topic-vrrp proof
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip -br address show
 $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
 
 Failure: uplink down makes Ze Backup at 50; stopping only keepalived makes Ze Master at 50.
 $ ze-demo card topic-vrrp failure
 $ ze-demo run showcase-lab control tracked-uplink down
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip link show zetrk1
 $ ip -n showcase-vrrp -br address show
 $ ping -I zeptrk0 -c 3 -W 2 203.0.113.1
 $ ze-demo card topic-vrrp takeover
 $ ze-demo run showcase-lab control keepalived stop
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip -br address show
 $ ip -n showcase-vrrp -br address show
 $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
@@ -491,11 +492,11 @@ $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
 Fix: restart keepalived (Ze Backup 50), restore uplink (Ze Master 200), inspect statistics and reachability with the same shown PID.
 $ ze-demo card topic-vrrp fix
 $ ze-demo run showcase-lab control keepalived start
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
 $ ip -n showcase-vrrp -br address show
 $ ze-demo run showcase-lab control tracked-uplink up
-$ ze cli -c 'show vrrp interface name zeptrk0 | no-more'
-$ ze cli -c 'show vrrp statistics | no-more'
+$ ze cli -c 'show vrrp | limit name zeptrk0 | no-more'
+$ ze cli -c 'show vrrp | statistics | no-more'
 $ ip -br link show
 $ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid

@@ -305,9 +305,9 @@ message bus internally.</p>
 <p>Start Ze and verify each boundary rather than treating an Established session
 as sufficient proof:</p>
 <pre><code class="language-console">ze start ze.conf
-ze cli -c "show bgp"
-ze cli -c "show bgp peer transit-a detail"
-ze cli -c "show bgp rib status"
+ze cli -c "show bgp peer"
+ze cli -c "show bgp peer | limit peer transit-a"
+ze cli -c "show rib bgp | status"
 ze cli -c "show warnings"
 ze cli -c "show errors"
 </code></pre>
@@ -372,7 +372,7 @@ rewrite.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

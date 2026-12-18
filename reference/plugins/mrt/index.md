@@ -9,7 +9,7 @@ MRT routing information export (RFC 6396)
 | Registry area | MRT |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/mrt` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ MRT routing information export (RFC 6396)
 
 Package: `internal/plugins/mrt`
 
-YANG files: `internal/plugins/mrt/yang/ze-mrt-conf.yang`
+YANG files: `internal/plugins/mrt/yang/ze-mrt-cmd.yang`, `internal/plugins/mrt/yang/ze-mrt-conf.yang`
 Metadata source: `Registration`

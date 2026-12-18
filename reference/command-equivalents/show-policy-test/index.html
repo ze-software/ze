@@ -60,11 +60,12 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd><code>filter</code> <code>route-kind</code> <code>source-asn4</code> <code>update</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Command pipes</dt><dd><code>limit peer &lt;value&gt;</code>: Narrow policy inspection by peer selector</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Address fields</dt><dd>peer</dd></div>
 </dl>
 <h3>Description</h3><p>Feed a hex-encoded BGP UPDATE through a peer&#39;s external policy chain and<br>see its final decision and attribute modifications. Named in-process protocol<br>checks are marked not-evaluated, not simulated; the result does not establish<br>that those checks would accept a live UPDATE. Selecting one as a single-filter<br>override is refused. Read-only: no routes are actually forwarded.<br>Select the peer with &#39;| limit peer &lt;selector&gt;&#39; (IP, peer name, or AS pattern<br>matching exactly one peer). The direction, filter, update, source-asn4 and<br>route-kind tokens can arrive in any order.</p>
 <h3>Arguments</h3>
@@ -136,7 +137,7 @@ of the peer&#39;s two chains the UPDATE is fed through.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

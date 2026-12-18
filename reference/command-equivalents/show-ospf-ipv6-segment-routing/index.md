@@ -5,7 +5,7 @@ Show OSPFv3 \(IPv6\) Segment Routing state \(RFC 8666\)\.
 ## Ze command
 
 - Registry path: `show ospf ipv6 segment-routing`
-- Usage: `show ospf ipv6 segment-routing [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+- Usage: `show ospf ipv6 segment-routing`
 - Mode: Read\-only
 - Wire method: `ze-ospf:show-ipv6-segment-routing`
 - Backends: any backend
@@ -13,21 +13,19 @@ Show OSPFv3 \(IPv6\) Segment Routing state \(RFC 8666\)\.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
 - Address fields: none
-- Column order: address\-family\, instance\-id
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Column order: address\-family\, instance\-id\, family\, enabled\, srgb\, srlb\, prefix\-sids\, adj\-sids
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit address-family <value>`: Narrow output to one running OSPFv3 address family
 - Pipe aliases: none
 
-The configured SRGB\/SRLB label ranges\, the advertised SR\-Algorithm\, this node\'s node Prefix\-SIDs\, and the Adjacency\-SIDs allocated per adjacency\.
+The configured SRGB\/SRLB label ranges\, the advertised SR\-Algorithm\, this node\'s node Prefix\-SIDs\, and the Adjacency\-SIDs allocated per adjacency\. Narrow with \| limit address\-family \<af\>\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `address-family` | enum | no | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family\. | Without it the view answers for every running OSPFv3 address family\, and each row names its address\-family and instance\-id\. With it the view answers for that one family\. A family that is not running is refused\, and the refusal names the running ones\; show ospf ipv6 instance lists them too\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

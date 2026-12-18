@@ -5,7 +5,7 @@ Compare two configuration versions side by side\.
 ## Ze command
 
 - Registry path: `show config diff`
-- Usage: `show config diff`
+- Usage: `show config diff <from> <to>`
 - Mode: read\-only\, offline
 - Wire method: `ze-config-cli:show-config-diff`
 - Backends: any backend
@@ -14,7 +14,7 @@ Compare two configuration versions side by side\.
 - Answer shape: doc
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
@@ -25,7 +25,10 @@ Shows what was added\, removed\, or changed\. Commonly used with rollback revisi
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `from` | string | yes | any value of this type | Configuration file or revision number to compare from\. | The older side of the comparison\: a configuration file\, or the number of a stored revision of the file named by to \(see show config history\)\. |
+| `to` | string | yes | any value of this type | Configuration file to compare to\. | The newer side of the comparison\: a configuration file\. |
 
 ## Mapping intents
 

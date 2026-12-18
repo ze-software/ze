@@ -90,24 +90,24 @@ is not started either, because nothing can authenticate.
 When `regex` is absent or `false`, the `match` string is compared as a
 **case-insensitive prefix with word-boundary enforcement**.
 
-A match string of `"show bgp peer"` matches:
+A match string of `"show rib"` matches:
 
-- `show bgp peer` (exact)
-- `show bgp peer history` (prefix + space boundary)
-- `show bgp peer | limit peer 10.0.0.1` (prefix + pipe arguments)
-- `SHOW BGP PEER history` (case insensitive)
+- `show rib` (exact)
+- `show rib rpf family ipv4/unicast address 192.0.2.1` (prefix + space boundary)
+- `show rib | limit protocol bgp | limit peer 10.0.0.1` (prefix + pipe arguments)
+- `SHOW RIB | status` (case insensitive)
 
 It does **not** match:
 
-- `show bgp peering` (no word boundary after "peer")
-- `show bgp` (match string is longer than the command)
-- `show bgp peers` ("peers" is not "peer" + space)
+- `show ribs` (no word boundary after "rib")
+- `show` (match string is longer than the command)
+- `show route` ("route" is not "rib" + space)
 
 **The key insight: prefix matching authorizes the command stem, not the
-arguments.** When you allow `"show bgp peer"`, all subcommands and pipe
-operations that follow (such as `history`, `rib`, `| limit peer <sel>`, or
-`| extensive`) are implicitly permitted. This is the standard network OS
-approach: authorize the command, not every parameter.
+arguments.** When you allow `"show rib"`, all subcommands and pipe
+operations that follow (such as `rpf`, `| best`, `| limit protocol bgp`,
+`| limit peer <sel>`, or `| status`) are implicitly permitted. This is the
+standard network OS approach: authorize the command, not every parameter.
 
 ### Regex matching
 
@@ -120,7 +120,7 @@ Examples:
 
 | Pattern | Matches | Does not match |
 |---------|---------|----------------|
-| `"^show bgp (peer\|health)( \|$)"` | `show bgp peer`, `show bgp health`, `show bgp peer \| limit peer 10.0.0.1` | `show bgp rib`, `show bgp rpki` |
+| `"^show bgp (peer\|rpki)( \|$)"` | `show bgp peer`, `show bgp rpki`, `show bgp peer \| limit peer 10.0.0.1` | `show bgp rs`, `show bgp irr` |
 | `"peer .* show"` | `peer 10.0.0.1 show`, `peer myrouter show` | `peer 10.0.0.1 list` |
 | `"^restart$"` | `restart` | `restart now` |
 | `"^clear (bgp\|counters)"` | `clear bgp peer1`, `clear counters all` | `clear l2tp session` |
@@ -135,9 +135,26 @@ structure requires non-prefix patterns.
 
 ## What string gets matched
 
-The authorization check receives the **full command as typed by the
-user**, including all arguments, before the dispatcher strips selectors
-or validates argument types.
+The authorization check receives the **line as the dispatcher reads it**:
+the words typed, every argument and pipe operation included, with two
+rewrites. A word that a command's default selector takes is written in its
+pipe form, so `show l2tp session 7` is matched as `show l2tp session | limit
+id 7`. On a command its owner opens to protocol providers (`show rib` is the
+command built for this), the one word that selects a protocol is written as
+`| limit protocol <p>`, and that stage moves first among the `| limit`
+stages: `show rib bgp | limit family ipv4/unicast` and `show rib | limit
+family ipv4/unicast | limit protocol bgp` are both matched as `show rib |
+limit protocol bgp | limit family ipv4/unicast`. An entry that matches `show
+rib | limit protocol bgp` therefore governs every spelling of that line.
+
+The provider that answers such a line is reached through its hidden command,
+which is not authorized again, so it needs no entry of its own. An operator
+who types the hidden command is refused, with the line that selects the
+provider as the fix. A line the dispatcher refuses while it reads it, such
+as a `| limit` value of the wrong type, is refused before authorization.
+<!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
+<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatch -->
 
 For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends `"peer"` to the command
@@ -147,7 +164,7 @@ the authorization string is `"peer show routes"`, not
 `"peer 10.0.0.1 show routes"`.
 
 For operational commands entered at the CLI (the common case), the
-authorization string is exactly what the user typed: `show bgp peer`,
+authorization string is that line as read: `show bgp peer`,
 `clear counters`, etc. Configuration mode is different, and the next section
 covers it.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
@@ -172,10 +189,10 @@ governs a change on every surface.
 
 | Editor verb | Permission string |
 |-------------|-------------------|
-| `set`, `activate` | `config set` |
+| `set`, `activate`, `resume` | `config set` |
 | `delete`, `deactivate` | `config delete` |
 | `commit` | `config commit` |
-| `discard`, `disconnect` | `config discard` |
+| `discard` (`discard session` included) | `config discard` |
 | `rollback` | `config rollback` |
 | `rename` | `config rename` |
 | `copy`, `insert` | `config add` |
@@ -184,9 +201,9 @@ governs a change on every surface.
 
 `configure` is never authorized: it only switches the CLI into configuration
 mode, and an entry that matches `configure` matches nothing Ze checks.
-Navigation and display (`edit`, `up`, `top`, `show`, `who`, `option`, `help`)
-are not checked, so a read-only user can browse the configuration. `run
-<command>` is authorized as the operational command it runs. `top <command>`
+Navigation and display (`edit`, `up`, `top`, `show` and `show sessions`,
+`option`, `help`) are not checked, so a read-only user can browse the
+configuration. `run <command>` is authorized as the operational command it runs. `top <command>`
 is judged as the command it runs, so `top set ...` needs `config set`.
 
 When the profiles load, Ze logs the warning `authz match entry does not match
@@ -281,7 +298,7 @@ system {
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show bgp peer"
+                    match "show bgp"
                 }
                 entry 20 {
                     action allow
@@ -323,6 +340,10 @@ system {
     }
 }
 ```
+
+Each name is a profile defined under `system authorization` or one of the
+[built-in profiles](#built-in-profiles), `admin` and `read-only`, which need no
+definition. Commit and `ze config validate` refuse any other name.
 
 ### TACACS+ profile mapping
 
@@ -396,8 +417,17 @@ Omitting `login-service` on an account or remote mapping admits that account on 
 ## Built-in profiles
 
 Ze provides two built-in profiles that can be referenced without
-defining them in the configuration. If you define a profile with the
-same name, your definition overrides the built-in.
+defining them in the configuration: a user's `profile`, a `tacacs-profile`'s
+`profile` and the RADIUS `default-profile` may name them, and a RADIUS
+server may send their names. If you define a profile with the same name,
+your definition replaces the built-in one.
+
+Authorization is in use once the configuration defines a profile or names
+one, a built-in one included. From then on every built-in profile you did not
+redefine is in force beside your own, and [fail-closed
+behaviour](#fail-closed-behaviour) applies.
+<!-- source: internal/component/authz/authz.go -- builtinProfiles, Store.InstallBuiltinProfiles -->
+<!-- source: internal/component/config/infra/authz.go -- extractAuthzConfig, namedProfiles -->
 
 ### `admin`
 
@@ -406,7 +436,8 @@ entries.
 
 ### `read-only`
 
-Allows all operational commands except dangerous ones. Denies all
+Allows all operational commands except `restart`, `kill`, `clear` and
+`debug`. Denies all
 configuration commands. The `edit` section judges every command whose verb is
 not a read verb, so the store maintenance commands `delete data key`,
 `update data key`, `update data config` and `request data repair` are denied
@@ -418,7 +449,7 @@ judged in `edit`; browsing the configuration is not.
 
 | Section | Default | Entries |
 |---------|---------|--------|
-| `run` | `allow` | 10: deny `restart`, 20: deny `kill`, 30: deny `clear` |
+| `run` | `allow` | 10: deny `restart`, 20: deny `kill`, 30: deny `clear`, 40: deny `debug` |
 | `edit` | `deny` | (none) |
 
 ## Common patterns
@@ -434,11 +465,11 @@ profile monitoring {
         default-action deny
         entry 10 {
             action allow
-            match "show bgp peer"
+            match "show rib | limit protocol bgp"
         }
         entry 20 {
             action allow
-            match "show bgp"
+            match "show bgp rpki"
         }
     }
     edit {
@@ -447,8 +478,9 @@ profile monitoring {
 }
 ```
 
-This user can run `show bgp peer` (with or without pipe operations such as
-`| limit peer 10.0.0.1`) and `show bgp`, but nothing else.
+This user can run `show rib bgp` (authorized on its canonical line
+`show rib | limit protocol bgp`, with or without pipe operations such as
+`| limit peer 10.0.0.1`) and `show bgp rpki`, but nothing else.
 
 ### Deny dangerous commands (denylist)
 
@@ -482,18 +514,18 @@ run {
     default-action deny
     entry 10 {
         action deny
-        match "show bgp peer secret"
+        match "show rib rpf"
     }
     entry 20 {
         action allow
-        match "show bgp peer"
+        match "show rib"
     }
 }
 ```
 
-Entry 10 blocks `show bgp peer secret` (and anything starting with
-that prefix). Entry 20 allows all other `show bgp peer` commands. Order
-matters: if entry 20 came first, it would match `show bgp peer secret`
+Entry 10 blocks `show rib rpf` (and anything starting with
+that prefix). Entry 20 allows all other `show rib` commands. Order
+matters: if entry 20 came first, it would match `show rib rpf`
 before entry 10 could deny it.
 
 ### Restrict sub-commands with regex
@@ -506,15 +538,15 @@ run {
     default-action deny
     entry 10 {
         action allow
-        match "^show bgp (peer|health)( |$)"
+        match "^show bgp (peer|rpki)( |$)"
         regex true
     }
 }
 ```
 
-This allows `show bgp peer` and `show bgp health` (with or
-without trailing arguments or pipes) but denies `show bgp rib` or
-`show bgp rpki`.
+This allows `show bgp peer` and `show bgp rpki` (with or
+without trailing arguments or pipes) but denies `show bgp rs` or
+`show bgp irr`.
 
 ### Multiple profiles
 
@@ -535,7 +567,7 @@ system {
                 default-action deny
                 entry 10 {
                     action allow
-                    match "show bgp peer"
+                    match "show bgp"
                 }
             }
             edit { default-action deny; }
@@ -561,18 +593,43 @@ first profile's default (deny).
 
 ## Fail-closed behaviour
 
-When user assignments are configured (at least one user has a profile
-list), unassigned users are **denied all commands**. This prevents
-unassigned users from silently becoming admin-equivalent.
+Authorization is in use once the configuration defines a profile under
+`system authorization`, or names one in a user's `profile`, a
+`tacacs-profile`'s `profile` or the RADIUS `default-profile`, a built-in
+profile included. From then on every user with no applicable profile is
+**denied all commands**: a local user with no `profile` list, and a remote
+login whose profile names match no profile Ze holds. This prevents an
+unassigned user from silently becoming admin-equivalent.
 
-When no user assignments exist at all (no profiles configured),
-all access is allowed. This preserves backward compatibility for
-deployments that do not use authorization.
+When the configuration neither defines nor names a profile, authorization is
+not in use and every command is allowed to a session whose login named no
+profile, except the explicit-grant commands below, which no user is granted
+then.
 
-| State | Empty username | Known user, no profile | Known user, profile assigned |
-|-------|----------------|----------------------|------------------------------|
-| No assignments configured | Allow all | Allow all | N/A |
-| Assignments configured | Deny | Deny | Evaluate profiles |
+A login that names profiles is judged by them even then. A RADIUS server's
+Filter-Id is read at login, so a RADIUS-only box with no `system
+authorization` block still receives profile names: the built-in `admin` and
+`read-only` profiles judge them exactly as they would on a box that
+configures authorization, and any other name grants nothing. A RADIUS user
+sent `Filter-Id = read-only` is refused `clear interface counters all`, and a
+user sent a name Ze does not hold is refused every command. Each such name is
+logged as a warning and raised in `ze show errors` under
+`doctor-authz-profile-unknown`, at most once a minute per name, with the
+command that defines it:
+
+```
+set system authorization profile <name> run default-action allow
+```
+
+| State | Empty username | Known user, no profile | Known user, profile assigned | Login named profiles (RADIUS Filter-Id) |
+|-------|----------------|----------------------|------------------------------|-----------------------------------------|
+| No profile defined or named | Allow all | Allow all | N/A | Evaluate built-in profiles; unknown names grant nothing |
+| A profile defined or named | Deny | Deny | Evaluate profiles | Evaluate profiles; unknown names grant nothing |
+<!-- source: internal/component/config/infra/authz.go -- extractAuthzConfig: nil store when no profile is defined or named -->
+<!-- source: internal/component/authz/authz.go -- Store.authorize: empty identity and no applicable profile deny -->
+<!-- source: internal/component/authz/register.go -- authorizeWithNilStore, StoreAuthorizer.BindProfiles, StoreAuthorizer.AuthorizeExplicit -->
+<!-- source: internal/component/authz/login_profiles.go -- SessionStore, builtinStore, loginProfilesHeld, reportUnknownProfile -->
+<!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveLocalProfileAuthorizer, acceptedLocalGenerationProfileFallback, liveAAABundleProfileAuthorizer -->
 
 ### Explicit-grant commands (default-deny)
 
@@ -634,6 +691,9 @@ only to local explicit-grant evaluation.
 - Every profile has a non-empty name
 - Every entry has a non-empty `match` string
 - Regex entries compile without errors
+- Every profile a user's `profile`, a `tacacs-profile`'s `profile` or the
+  RADIUS `default-profile` names is defined under `system authorization` or
+  built in (`admin`, `read-only`)
 
 ```
 $ ze config validate myconfig.conf
@@ -651,10 +711,10 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 
 | Attempt | Why it fails | Use this instead |
 |---------|-------------|------------------|
-| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer \\| limit peer 10\\.0\\.0\\.1$"` |
+| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer [\|] limit peer 10\\.0\\.0\\.1$"` |
 | Using `match "show"` to allow all show commands and denying specific ones with higher entry numbers | The first match wins; entry 10 `allow "show"` matches before entry 20 `deny "show bgp secret"` | Put the more specific `deny` entry at a lower number than the broader `allow` |
 | Expecting regex to be anchored by default | Go regex `MatchString` matches anywhere in the string; `"restart"` matches `"show restart status"` | Anchor explicitly: `"^restart( \|$)"` |
-| Referencing a profile name that does not exist | Commit and `ze config validate` refuse it, naming the profiles that exist: a user's `profile` and a `tacacs-profile`'s `profile` are leafrefs to `system authorization profile` | Define the profile in the same commit, or name one that exists |
+| Referencing a profile name that does not exist | Commit and `ze config validate` refuse it with `no profile "<name>" is configured: name one of "<names>"` (`default-profile` for RADIUS), listing the defined profiles and the built-in `admin` and `read-only`, which are always accepted. A user's `profile`, a `tacacs-profile`'s `profile` and the RADIUS `default-profile` declare the `authz-profile` reference source | Define the profile in the same commit, or name one that exists |
 | Referencing an undefined `login-service` set or unregistered service name | Commit and `ze config validate` refuse undefined set references through the leafref. They also reject unregistered or compiled-out service names and list offered services | Define the set under `system authorization login-service` and use only services offered by this build |
 
 ## Reference
@@ -672,6 +732,10 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 | SSH editor authorizer binding | `cmd/ze/hub/session_factory.go` (`buildSessionModelFactory`) |
 | Built-in admin profile | `internal/component/authz/authz.go` (`builtinAdminProfile`) |
 | Built-in read-only profile | `internal/component/authz/authz.go` (`builtinReadOnlyProfile`) |
+| Built-in profile list, installed in every store | `internal/component/authz/authz.go` (`builtinProfiles`, `builtinProfileNames`, `Store.InstallBuiltinProfiles`) |
+| Profile name reference source (`authz-profile`) | `internal/component/authz/profile_reference.go` (`ProfileReferenceSource`, `profileReference`), registered in `internal/component/authz/register.go` |
+| Store built when a profile is defined or named | `internal/component/config/infra/authz.go` (`extractAuthzConfig`, `namedProfiles`) |
+| Values of every leaf naming a reference source | `internal/component/config/yang/reference_source.go` (`Validator.ReferenceSourceValues`) |
 | Login-service registry | `internal/component/config/loginservice/registry.go` (`Register`, `MustRegister`, `Names`, `Registered`, `Lookup`) |
 | Login-service validator | `internal/component/config/validators.go` (`LoginServiceValidator`) |
 | Login-service gate | `internal/component/aaa/login_profiles.go` (`CheckLoginService`, `CheckLoginSet`, `SetAcceptedLoginSets`) |

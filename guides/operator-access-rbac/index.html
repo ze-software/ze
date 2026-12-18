@@ -275,7 +275,7 @@ ask an administrator for a profile whose edit section allows `config set`
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/rbac.cast?v=79bdeaa07a"
+      data-cast-src="../../assets/demos/rbac.cast?v=08ca191f80"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -283,12 +283,12 @@ ask an administrator for a profile whose edit section allows `config set`
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/rbac.cast?v=79bdeaa07a">Download the asciicast</a> or
+      page's own player. <a href="../../assets/demos/rbac.cast?v=08ca191f80">Download the asciicast</a> or
       <a href="../../assets/demos/rbac.txt?v=d2a17306f1">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>1 minute 36 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <span>Ze dev-26.51.50</span><span>1 minute 34 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
     <a href="../../assets/demos/rbac.txt?v=d2a17306f1">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
@@ -353,6 +353,12 @@ set system authentication tacacs-profile 1 profile read-only
 /usr/local/bin/ze show warnings
 </code></pre>
 <p>Use <code>admin</code> to recover from a broken profile, then correct the config in zefs, validate it, and reload.</p>
+<p>To also restrict management access by client source IP or shared
+<code>policy address-group</code>, configure <code>allow-from</code> and <code>deny-from</code> on
+<code>environment ssh</code> (and the web, REST, gRPC, gNMI, and MCP containers). Source
+access lists run before login and never replace RBAC or authentication; plain
+commits that would lock out your own session are refused unless confirmed with
+<code>commit confirmed</code>. See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h2 id="8-remove-an-operator">8. Remove an operator</h2>
 <p>Delete the user from <code>system.authentication.user</code> and reload. The removal takes
 effect at once on every credential surface: the web password, the web session
@@ -416,7 +422,7 @@ once with HTTP 401.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

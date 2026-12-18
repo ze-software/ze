@@ -10,12 +10,12 @@ Show recent events for a session \(narrow with \| limit id \<id\>\)\.
 - Wire method: `ze-l2tp:observer`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `all`
-- Answer shape: not declared
+- Subcommands: none: this command takes no subcommand
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: session\-id\, tunnel\-id\, subscriber\-id\, event\-count\, last\-event\-type\, last\-event\-time\, timestamp\, type\, rtt\-ms\, actor\, reason\, cause
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: `limit id <value>`: Narrow L2TP display output by local tunnel or session ID

@@ -372,12 +372,12 @@ ze.log.config=debug ze bgp server config.conf
 ze set debug module bgp.reactor flag update            # Add a flag filter
 ze set debug module bgp.reactor scope neighbor 192.0.2.1  # Add a scope filter
 ze delete debug module bgp.reactor                     # Disable debug
-ze show debug profile name default                     # Show stored profile (offline)
+ze show debug profile | limit name default                     # Show stored profile (offline)
 show debug                                              # Show live daemon state (YANG RPC)
 ze set debug profile name deep-trace                   # Save named profile
 ze set debug active name deep-trace                    # Apply a saved profile after restart
 </code></pre>
-<p><code>show debug profile name &lt;name&gt;</code> reads from <code>debug.zefs</code> (works offline). <code>show debug</code>
+<p><code>show debug profile | limit name &lt;name&gt;</code> reads from <code>debug.zefs</code> (works offline). <code>show debug</code>
 queries the running daemon's actual slogutil state (requires daemon).</p>
 <hr>
 <h2 id="debugging-workflow">Debugging Workflow</h2>
@@ -592,7 +592,7 @@ myLogger.Warn("unexpected state", "state", state, "expected", expected)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

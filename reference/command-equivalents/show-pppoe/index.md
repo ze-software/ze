@@ -10,18 +10,18 @@ PPPoE session and protocol state\.
 - Wire method: `ze-l2tp:pppoe-summary`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `interfaces`, `session`, `sessions`, `statistics`
-- Answer shape: not declared
+- Subcommands: `interfaces`, `session`
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: session\-count\, interface\-count\, captured\-at\, sessions\-active\, interfaces
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `statistics`: Show PPPoE protocol message counters
 - Pipe aliases: none
 
-Without a subcommand\, shows a summary of active sessions\.
+Without a subcommand\, shows a summary of active sessions\. Pipe to \'\| statistics\' for PPPoE protocol counters\.
 
 ## Arguments
 
@@ -29,7 +29,9 @@ No command-specific arguments listed.
 
 ## Mapping intents
 
-No vendor equivalent has been curated yet for this Ze command.
+### PPPoE subscriber sessions
+
+Category: VPN and access
 
 ## Vendor equivalents
 

@@ -14,14 +14,14 @@ Show open hub\-derived fleet alarms\.
 - Answer shape: tab
 - Address fields: none
 - Column order: total\, counts\, has\-more\, cursor\, snapshot\-id\, degraded\, degraded\-reason\, alarms\; id\, kind\, severity\, scope\, device\, subject\, summary\, detail\, since\, hidden\-behind
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `cursor <value>`: Continue an open\-alarm listing from a prior page cursor; `device <value>`: Filter open alarms by managed device name; `first <value>`: Limit open alarms returned per page \(1 to 1024\); `hidden <value>`: Filter open alarms by hidden state\: true or false; `kind <value>`: Filter open alarms by registered alarm kind; `severity <value>`: Filter open alarms by severity\: critical\, warning\, or informational
+- Command pipes: `first <value>`: Limit open alarms returned per page \(1 to 1024\); `limit <cursor|device|hidden|kind|severity> <value>`: Narrow open alarms by cursor\, device\, hidden\, kind\, or severity
 - Pipe aliases: none
 
-Show open hub\-derived fleet alarms across authorized managed devices\, including occurrence identity\, severity\, subject\, opening time\, authorized totals\, and continuation paging\. Narrow or page with \| severity\, \| kind\, \| device\, \| hidden\, \| cursor\, and \| first \<N\>\.
+Show open hub\-derived fleet alarms across authorized managed devices\, including occurrence identity\, severity\, subject\, opening time\, authorized totals\, and continuation paging\. Narrow or page with \| limit severity\/kind\/device\/hidden\/cursor and \| first \<N\>\.
 
 ## Arguments
 

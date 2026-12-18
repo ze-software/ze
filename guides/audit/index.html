@@ -141,10 +141,10 @@ that lands rewrites the file with every record still held, and the row clears.</
 <h2 id="querying">Querying</h2>
 <p>Use <code>show audit</code> from the daemon CLI or <code>ze show audit</code> from the shell:</p>
 <pre><code>ze show audit
-ze show audit action config-commit
-ze show audit actor alice
-ze show audit surface web count 20
-ze show audit since 2026-05-24T10:00:00Z until 2026-05-24T11:00:00Z
+ze show audit | limit action config-commit
+ze show audit | limit actor alice
+ze show audit | limit surface web | first 20
+ze show audit | limit since 2026-05-24T10:00:00Z | limit until 2026-05-24T11:00:00Z
 </code></pre>
 <p>The response is structured data with <code>entries</code> and <code>count</code>. Filters can be combined. Time filters use RFC 3339 timestamps.</p>
 <h2 id="authorization-notes">Authorization Notes</h2>
@@ -249,17 +249,21 @@ four command-specific pipe filters:</p>
 </table>
 <p>Examples:</p>
 <pre><code>ze show fleet audit
-ze show fleet audit | device edge-01
-ze show fleet audit | type config.fetch
-ze show fleet audit | since 2026-11-28T00:00:00Z | until 2026-11-28T12:00:00Z
-ze show fleet audit | device edge-01 | json compact
+ze show fleet audit | limit device edge-01
+ze show fleet audit | limit type config.fetch
+ze show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-28T12:00:00Z
+ze show fleet audit | limit device edge-01 | json compact
 </code></pre>
 <h3 id="per-device-authorization">Per-Device Authorization</h3>
 <p>To read fleet audit rows, a user profile must allow both <code>show fleet audit</code> and
 <code>show fleet device | limit name &lt;device&gt;</code> for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
 restricted user never sees rows for unauthorized devices or hub-wide events.
-Filtering by a denied device returns the same empty result as an unknown device.</p>
+Filtering by a device the hub does not hold, when no row matches, is refused
+rather than answered with an empty list, and the refusal lists up to 16 of the
+devices the hub holds that the user may read. A denied device gets the same
+refusal as an unknown one. <code>ze show fleet audit edge-01</code> is the short form of
+<code>ze show fleet audit | limit device edge-01</code>.</p>
 <h3 id="retention-configuration">Retention Configuration</h3>
 <p>The hub keeps the newest 10,000 fleet audit entries by default and prunes the
 oldest entries as new batches commit. Configure the ceiling (from <code>100</code> to
@@ -347,7 +351,7 @@ outbox overflowed its 1,024-entry ceiling or failed to decode.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

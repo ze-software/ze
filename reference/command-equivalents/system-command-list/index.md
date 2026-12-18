@@ -5,7 +5,7 @@ List every command the daemon knows\.
 ## Ze command
 
 - Registry path: `system command list`
-- Usage: `system command list`
+- Usage: `system command list [verbose]`
 - Mode: Read\-only
 - Wire method: `ze-plugin:system-command-list`
 - Backends: any backend
@@ -14,8 +14,8 @@ List every command the daemon knows\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -25,7 +25,9 @@ The rows carry the built\-in commands first\, then the commands the plugins regi
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `verbose` | flag | no | any value of this type | Include each command\'s source\. | The source names the plugin instance registered on the command path\. If no plugin is registered there\, the source is builtin\. |
 
 ## Mapping intents
 

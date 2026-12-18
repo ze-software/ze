@@ -60,13 +60,13 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>name &lt;value&gt;</code>: Print the licence of the one work with this exact name.</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Print the licence of the one work with this exact name (quote names with spaces).</dd></div>
 <div><dt>Answer shape</dt><dd>blob</dd></div>
 </dl>
-<h3>Description</h3><p>Prints one document: for each distinct licence text, the works it covers with<br>their copyright lines and source location, then the text as the works ship it.<br>The name pipe operation narrows it to one work.</p>
+<h3>Description</h3><p>Prints one document: for each distinct licence text, the works it covers with<br>their copyright lines and source location, then the text as the works ship it.<br>The limit name pipe operation narrows it to one work (quote names containing spaces).</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -133,7 +133,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

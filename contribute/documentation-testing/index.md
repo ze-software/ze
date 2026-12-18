@@ -28,16 +28,25 @@ checks needed for the current diff and is a stage of Thomas's release check, `./
 | `./le doc yang-contract command-contract` | Every YANG `ze:command` and every published `-api` rpc has a registered handler, every handler has a node, and every handler's method carries the prefix its registering package owns, as does every node no builtin handler serves, judged by the package that registered its module |
 | `./le doc yang-contract usage-contract` | The model states every command's argument grammar, and no description spells one in prose |
 | `./le doc yang-contract help-shape` | Every command node, every RPC, every offline local command and every config node declares a one-line summary a row renders whole, with a long text beside it, and the report states how much of each corpus is written |
-| `./le doc index check` | Documentation source paths and claimed symbols resolve |
+| `./le doc index check` | Documentation source paths and claimed symbols resolve across `docs/`, `ai/patterns/`, `features/`, and `ai/doors/` |
 | `./le doc check links` | Tracked path citations resolve |
+| `./le doc check hierarchy` | `door-targets`, `readme-coverage`, `readme-links`, `root-reachability`, `index-paths`, and `subsystem-readme` across `ai/doors/` (`system.md`), `docs/`, `ai/INDEX.md`, the non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, `standards/`), and all required code-tree directories (`internal/`, `cmd/*`, `pkg/*`, `deploy`, `test`, `examples/plugin`) |
+| `./le doc coverage check` | Enforces the shrink-only baseline `ai/doc-coverage-baseline.txt`, refusing new uncovered subsystems, missing `README.md`, catch-all `core-design.md` primary docs, uncovered CLI-root/plugin registries, stale baseline entries, and baseline growth |
 | `./le ai digest` | Every `file:line` anchor in `ai/digests/*.md` resolves |
 | `./le doc consistency` | Design references, cross-references, JSON tags, and package citations agree; every `.md` page a `// Design:` header names exists, and its `## Design decisions` section keeps the page format (`docs/architecture/README.md`, "Page format") |
 | `./le doc wiring` | Changed files trigger their documentation and inventory checks |
 | `./le doc ste check` | No ASD-STE100 habit grew against `HEAD` |
 
-`./le doc check all` combines documentation drift, command validation, the two
-command help gates, and source-anchor validation. `./le doc wiring` is the changed-file-aware
-pre-commit gate.
+`./le doc check all` runs 15 stages in order: documentation drift, the
+YANG/handler command contract, the command usage contract, command help shape,
+source-anchor validation, the five rule checks (render, round-trip, gate map,
+format, and digest), both discovery indexes (`ai/DOCS-TO-CODE.md` and
+`ai/CODE-TO-DOCS.md`), the documentation hierarchy check (`./le doc check
+hierarchy`), the documentation coverage baseline check (`./le doc coverage
+check`), the problem journal report, and digest anchor validation.
+`./le doc wiring` is the changed-file-aware pre-commit gate.
+<!-- source: internal/le/doc/wiring/docverify.go -- docVerifyStages -->
+<!-- source: internal/le/doc/coverage/baseline.go -- CheckBaseline -->
 
 Among its checks, the added-symbol wiring check judges exported symbols the
 change adds under `internal/` or `cmd/`. It refuses a symbol when no non-test Go
@@ -76,7 +85,6 @@ reason beside it.
 <!-- source: internal/le/doc/wiring/docwiring.go -- checkEmitWiring -->
 
 <!-- source: internal/le/doc/yangcontract/actions.go -- Answer -->
-<!-- source: internal/le/doc/yangcontract/actions.go -- Answer -->
 <!-- source: internal/le/doc/index/actions.go -- Answer -->
 <!-- source: internal/le/doc/check/actions.go -- Answer -->
 <!-- source: internal/le/doc/consistency/consistency.go -- Answer -->
@@ -107,7 +115,8 @@ a failed stage; this is not a claim that one interrupt cancels that whole sequen
 | Situation | Recommended target |
 |-----------|--------------------|
 | After you write any prose, in any file | `./le doc ste review-changed` |
-| After editing any file under `docs/` | `./le doc check all` |
+| After editing any file under `docs/`, `ai/patterns/`, `features/`, `ai/doors/`, `standards/README.md`, or `ai/INDEX.md` | `./le doc check all` (includes `./le doc check hierarchy`) |
+| After adding, moving, or removing a Markdown page under `docs/`, `ai/patterns/`, `ai/doors/`, `ai/digests/`, or `standards/` | `./le doc check hierarchy` |
 | After adding or removing a plugin | `./le doc check all` |
 | After writing a path reference in ANY tracked file | `./le doc check links` (`./le doc check all` does not cover it) |
 | After adding or renaming a YANG `ze:command` | `./le doc yang-contract command-contract` |
@@ -167,7 +176,7 @@ including files not yet committed. It uses the documentation index's source
 population by asking the index's own `SkipsDir` for every directory, so the two
 walks cannot drift apart. That walk does not enter dot-prefixed directories,
 `vendor`, `tmp`, `testdata` or `node_modules` at any depth, nor the top-level
-`gokrazy/modcache` and `cache` (the build cache, whose stdpatch trees link into
+`third_party/gokrazy/modcache` and `cache` (the build cache, whose stdpatch trees link into
 whichever machine's GOROOT built them). Runtime evidence, module cache copies
 and build cache links therefore contribute neither targets nor read failures,
 while a package merely named `cache` is still counted. The Go
@@ -201,7 +210,7 @@ Each section it prints is a contract bug, and each one fails the run:
 - YANG declares a command but no Go code registered an RPC or local handler -> dead command
 - RPC handler registered but YANG doesn't declare it -> command unreachable from CLI
 - A local handler (`command.MustRegisterLocal*`) whose path no YANG command node declares -> command missing from the tree
-- An rpc whose published wire method no handler serves -> `ze schema methods` and `ze help ai --json` publish a method the daemon answers with "unknown method". The method is the one `yang.PublishedRPCs` gives it: the `ze:command` method of the node whose `ze:rpc` points at it. An rpc no node points at, and that declares no `ze:method`, is published under no name and is named as "(no ze:command node points at it)". The row names the wire method, the rpc and the module
+- An rpc whose published wire method no handler serves -> `ze schema methods` and `ze help ai '|' json` publish a method the daemon answers with "unknown method". The method is the one `yang.PublishedRPCs` gives it: the `ze:command` method of the node whose `ze:rpc` points at it. An rpc no node points at, and that declares no `ze:method`, is published under no name and is named as "(no ze:command node points at it)". The row names the wire method, the rpc and the module
 - A wire method under a prefix its package does not own -> two subsystems can then spell one method, and the clash is found only when the daemon refuses to start (`ErrWireMethodHeld`). The prefix a package owns is `pluginserver.OwnerPrefix` of the package that called `RegisterRPCs`: `ze-` and the directory directly under `internal/component/` or `internal/plugins/`, `-cmd` dropped (`docs/architecture/api/wire-format.md`, "Method Naming"). The row names the method, the registering package and the prefix it owns; rename the method in the `ze:command` node and the `WireMethod` literal together. A node no builtin handler serves is judged by the package that called `RegisterModule` for its module, and its row names that module
 <!-- source: internal/le/doc/yangcontract/contract.go -- foreignPrefixes, foreignCommandPrefixes -->
 
@@ -265,7 +274,7 @@ with its own `ze:method`. Every
 loaded module is walked, so a module whose name carries no `-api` suffix is
 judged with the rest. An offline local command declares its help in a
 `registry.Meta` beside its handler and reaches no YANG module at all, and
-`ze help command --json` merges it with the tree (`internal/plugins/help/help_command.go`,
+`ze help command '|' json` merges it with the tree (`internal/plugins/help/help_command.go`,
 `collectCommands`). A CONFIG node declares its help in a `-conf` module, and
 `entryShortHelp` (`internal/component/cli/completer.go`) puts it on the row
 under the completion menu.
@@ -289,8 +298,8 @@ over statement keywords answers correctly.
 | A `container`, `list`, `leaf` or `leaf-list` in the config tree | Yes | `entryShortHelp` puts its `ze:help` summary on the one-line row |
 | A `choice` or a `case` | No, but the walk descends through it | `effectiveChildren` (`internal/component/cli/completer.go`) walks THROUGH both and emits neither as a completion row, so neither text ever renders |
 | A `module`, `submodule`, `revision`, `import`, `include`, `grouping`, `typedef`, `identity`, `feature` or `extension` description | No | It never becomes an entry, so no row renders it |
-| A `leaf` in a `-cmd.yang` module | The two caps, off the command tree (`arguments`, `helpshape.go`), once for each declaration | `argDefFor` passes the leaf's `ze:help` to the constructor as `ArgOptions.ShortHelp` (`ArgDef.ShortHelp()`), which `ze help command --json`, the web form and the site catalog print. A leaf a container above the command declares is judged under that container, not once for each command that inherits it. The report prints `Argument texts judged` and `Argument texts with a summary` |
-| A `leaf` under an `rpc` input or output, or under a `notification`, in any module | The two caps, off `ExtractRPCs` and `ExtractNotifications` (`leaves`, `helpshape.go`) | The leaf's `ze:help` reaches `ze help ai --json`, the MCP tool `title` and the gRPC schema. The report prints `RPC leaf texts judged` and `Notification leaf texts judged`, each with its `with a summary` line |
+| A `leaf` in a `-cmd.yang` module | The two caps, off the command tree (`arguments`, `helpshape.go`), once for each declaration | `argDefFor` passes the leaf's `ze:help` to the constructor as `ArgOptions.ShortHelp` (`ArgDef.ShortHelp()`), which `ze help command '\|' json`, the web form and the site catalog print. A leaf a container above the command declares is judged under that container, not once for each command that inherits it. The report prints `Argument texts judged` and `Argument texts with a summary` |
+| A `leaf` under an `rpc` input or output, or under a `notification`, in any module | The two caps, off `ExtractRPCs` and `ExtractNotifications` (`leaves`, `helpshape.go`) | The leaf's `ze:help` reaches `ze help ai '\|' json`, the MCP tool `title` and the gRPC schema. The report prints `RPC leaf texts judged` and `Notification leaf texts judged`, each with its `with a summary` line |
 | An `rpc` | By `collectRPCs`, wherever it is declared | Judging it here would refuse one declaration twice |
 | An `enum` value on any leaf, a list key included, and a union's enumeration members | The two caps, never the long-text rule | `valueCompletions` and `listKeyCompletions` put each value's `ze:help` summary on the completion row, both through `yang.EnumValueSummaries`, and the site reference lists the same values. An enum declares its summary as `ze:help` alone, and nothing reads a `description` on an enum. The report names the rendered count and how many declare a summary |
 | An `enum` reached through a `typedef`, in a union member included | The two caps, as an enum the leaf declares itself | `yang.EnumValueSummaries` follows the typedef reference goyang resolved to the typedef's own `enum` statements, so the value renders with the summary the typedef declares and the caps judge it |
@@ -309,7 +318,7 @@ comment is neither, so all three passes were reverted.
 | `missing-short-help` | A config node declaring no `ze:help` at all. An empty row under the completion menu tells an operator the name exists and nothing else |
 | `missing-description` | A declaration carrying a summary and no long text beside it |
 | `description-restates-short-help` | A long text byte-equal to the summary beside it, once each is trimmed |
-| `description-cap` | A long text past `command.MaxDescriptionBytes`, which is the bound `validateHelpDecls` holds a plugin's declaration to |
+| `description-cap` | A long text past `command.MaxDescriptionBytes`, the same limit that `refuseNodeHelp` checks on an external plugin's command node |
 
 Every one of the three is absolute, and so is `missing-short-help`. A declaration
 an operator can reach owes both texts wherever it was written.
@@ -321,6 +330,7 @@ scoped it is gone. There is no file to append a path to, and no scope line in
 the report: a summary with no long text beside it is refused wherever it sits.
 
 <!-- source: internal/le/doc/yangcontract/helpshape.go -- judgePair -->
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
 
 The third corpus is read two ways, because Go forbids importing a main package.
 The registrations this binary links are read from the registry. The four
@@ -433,11 +443,13 @@ schema/handler packages, loads the YANG modules, and walks the schema tree
 looking for `ze:command` extensions. For each extension it checks
 `registry.CollectRPCHandlers()` for a matching method name.
 
-`./le doc index check` scans every Markdown source anchor under `docs/` and
-refuses a missing source path or symbol. `./le doc index update` regenerates
-the two documentation indexes.
+`./le doc index check` scans every Markdown source anchor across `anchorDirs`
+(`docs/`, `ai/patterns/`, `features/`, and `ai/doors/`) and refuses a missing
+source path or undeclared symbol. `./le doc index update` regenerates the two
+unified bidirectional indexes (`ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md`)
+from the union of `// Design:` headers and `<!-- source: -->` anchors.
 
-One walk of `docs/` feeds the path and symbol checks. An anchor is
+One walk of `anchorDirs` feeds the path and symbol checks. An anchor is
 `<!-- source: <path> -- Sym1, Sym2 -->`. `internal/le/doc/index.CheckCodeIndex`
 keeps an identifier or dotted method chain from the claim and compares it with
 the declarations in the anchored Go file. The scan is independent of build
@@ -498,13 +510,16 @@ the defect this check exists to find.
 
 `internal/le/doc/check.Answer` walks the instruction corpus for paths,
 `// Design:` targets and hook names. Its last two checks do not use that
-corpus. `sweep_tracked` reads every file `git ls-files` names, one time, and
-`check_ignore_reasons` and `check_tracked_citations` share that one walk.
+corpus. `sweepTracked` in `internal/le/doc/check/links.go` reads every file
+`git ls-files` names, one time, and checks both `doc-links: ignore` marker
+reasons (`ignoreMarkers` and `markerReason`) and dead path citations
+(`citation.Paths` and `pathResolves`) in that single walk.
 Check 4 reports a `doc-links: ignore` marker that states no reason, because a
 marker outside the walked corpus suppresses nothing and nobody audits it.
 Check 5 reports a path reference that does not resolve, in any tracked file.
 Two moves remove a finding: repair the reference, or mark its line with a
 marker that states why the path cannot resolve.
+<!-- source: internal/le/doc/check/links.go -- checkLinks, sweepTracked -->
 
 The references that predate check 5 are grandfathered in
 `internal/le/doc/check/testdata/doc_citation_baseline.txt`, one
@@ -519,9 +534,34 @@ when a baseline pair is no longer needed. The command does not rewrite the
 shared baseline, so one session cannot absorb another session's unfinished
 edits.
 
-The three roots outside the tracked citation scan are `vendor/`,
-`third_party/`, and `plan/handover/`: the first two hold another repository's
-files, while the last records an earlier tree.
+`citation.Excluded` in `internal/le/doc/citation/policed.go` keeps external,
+record, and frozen trees out of the tracked citation scan: `vendor/`,
+`third_party/`, the `plan/` record trees (`plan/handover/`, `plan/journal/`,
+`plan/known-failures/`, `plan/learned/`, `plan/audits/`, `plan/records/`, and
+`spec-*` files across every spec bucket), frozen site fixtures
+(`internal/le/site/testdata/`), and the pinned benchmark input
+(`test/perf/filter-a6/textera_bench_test.go.txt`). `citation.Policed` keeps live
+instruction files matching `citation.CorpusGlobs` (`plan/README.md`, the two
+spec templates, and the learned indexes) policed even where they sit inside an
+excluded tree.
+<!-- source: internal/le/doc/citation/policed.go -- Excluded, Policed, CorpusGlobs -->
+
+`./le doc check hierarchy` enforces six invariants across the documentation
+hierarchy: `door-targets` verifies every `<!-- door-base: -->` path in
+`ai/doors/*.md` resolves on disk; `readme-coverage` verifies every directory
+under `docs/` with non-gitignored Markdown carries a `README.md` linking its
+direct pages and child directories, and checks the same direct coverage for the
+non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, and
+`standards/`); `readme-links` verifies every local link in those index READMEs
+resolves on disk; `root-reachability` walks links from `docs/README.md` to every
+non-gitignored page under `docs/`; `index-paths` verifies every backticked
+Markdown path in `ai/INDEX.md` resolves from the repository root; and
+`subsystem-readme` verifies every required subsystem and code-tree directory
+(`internal/`, `cmd/*`, `pkg/*`, `deploy`, `test`, `examples/plugin`) carries a
+valid `README.md` naming a dedicated primary design document under
+`docs/architecture/` (never catch-all `core-design.md`).
+<!-- source: internal/le/doc/wiring/hierarchy.go -- CheckHierarchy -->
+<!-- source: internal/le/doc/wiring/hierarchy_subsystem.go -- checkSubsystemReadmes -->
 
 `internal/le/doc/consistency` parses `// Design:`, `// Detail:`, `// Overview:`, and
 `// Related:` comments, checks their symmetry, and reports references to
@@ -564,8 +604,7 @@ belong in that package's `testdata/` directory.
 
 - `ai/rules/writing.md` -- canonical documentation rules,
   including the BLOCKING Documentation Update Checklist for specs
-- `ai/rules/repo-maintenance.md` -- required discovery updates when new
+- `ai/rules/repo-maintenance.md` -- required discovery updates and native gates when new
   checks, tools, or verification gates are added
-- `ai/rules/repo-maintenance.md` -- which native gates enforce which rules
 - `internal/le/doc/check` and `internal/le/doc/wiring` -- documentation checks,
   command validation, and changed-file wiring

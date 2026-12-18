@@ -214,7 +214,7 @@ fallback: see "When characterization does not happen" below. Lowering <code>acti
 for responsive characterization (it still governs NetFlow/IPFIX export cadence).</p>
 <p>Inspect the ring directly:</p>
 <pre><code>show flow recent                     # all recent conntrack flows (bounded to recent-flow-ring)
-show flow recent dst 203.0.113.42    # flows to a destination prefix or address
+show flow recent | limit dst 203.0.113.42    # flows to a destination prefix or address
 </code></pre>
 <p>Each signal carries a graded <strong>severity</strong> from the peak-to-threshold ratio:
 <code>medium</code> (&gt;=1x), <code>high</code> (&gt;=2x), <code>critical</code> (&gt;=5x). The FlowSpec responder can use
@@ -272,12 +272,16 @@ attacks below <code>critical</code>, keep <code>characterize-enable true</code> 
 configured. ddos local does not wait: it installs its coarse drop on the fast
 signal, so it still protects a victim it covers when characterization does not
 happen.</p>
-<p><strong>A detection while the plugin starts.</strong> ddos-flowspec acts on detections only
-after its start has withdrawn any rule a previous run left recorded. A
-detection that fires before that, during the plugin's startup handshake, is not
-seen. The detector reports each attack once, so that attack is announced only
-if its characterized event arrives after the start, or once the attack clears
-and triggers again.</p>
+<p><strong>A detection while the plugin starts.</strong> At startup and on restart,
+ddos-flowspec waits for the daemon's post-startup callback. On restart the
+daemon first reconciles the replacement's peer permissions. The responder
+then tries to withdraw any recorded rule before it listens for detections.
+A configuration reload during that wait does not start detection handling.
+If the callback never arrives, the responder stays idle. Check <code>ze doctor</code>
+for a delivery failure or a recorded rule that could not be withdrawn.</p>
+<p>Detections delivered before the responder subscribes are lost. The detector
+reports each attack once, so that attack is announced only if its characterized
+event arrives after subscription, or once the attack clears and triggers again.</p>
 <p><strong>Clearing under FlowSpec mitigation:</strong> once the upstream drops the attack
 traffic, Ze's local sensors go blind (the traffic never arrives). The responder
 uses a <em>leak-probe</em>: after the hold-down period, it periodically narrows the
@@ -487,7 +491,7 @@ smaller), but BPS stays unarmed until the window is full. Missing, malformed, or
 incompatible state starts cold. PPS always has its absolute-floor threshold.</p>
 <p><strong>Incident confidence:</strong> on characterization the detector computes a 0-100
 confidence from the peak/threshold ratio, family specificity, and source spread.
-It is stored on the incident (shown in <code>show ddos incidents</code>), reported to the
+It is stored on the incident (shown in <code>show ddos | incidents</code>), reported to the
 Flowtriq dashboard, and can gate the responders (see <code>confidence-min</code> below).</p>
 <p>Confidence is computed at attack start (ze characterizes once, early), so attack
 duration is not a factor.</p>
@@ -676,7 +680,7 @@ governs how detected attacks are handled. It replaces the old per-responder
 with <code>unknown field ... allowlist</code>). The detector is the single enforcement point and
 encodes the decision on the emitted event, so every responder honors one policy
 without duplicating it.</p>
-<p>Each <code>rule</code> is keyed by a prefix and carries:</p>
+<p>Each <code>rule</code> is keyed by a <code>policy:address-member</code> value and carries:</p>
 <table>
 <thead>
 <tr>
@@ -688,8 +692,8 @@ without duplicating it.</p>
 <tbody>
 <tr>
 <td><code>action</code></td>
-<td><code>allow</code>, <code>deny</code></td>
-<td><code>allow</code> exempts matching traffic; <code>deny</code> subjects it to DDoS handling</td>
+<td><code>allow</code>, <code>deny</code> (default)</td>
+<td><code>allow</code> exempts matching traffic, and <code>deny</code> subjects it to DDoS handling</td>
 </tr>
 <tr>
 <td><code>match</code></td>
@@ -703,20 +707,69 @@ without duplicating it.</p>
 </tr>
 </tbody>
 </table>
+<p>The rule key accepts canonical IPv4 or IPv6 CIDR prefixes, bare host addresses
+(normalized to <code>/32</code> or <code>/128</code>), and <code>@&lt;name&gt;</code> references to static CIDR
+<code>policy address-group</code> definitions. Explicit prefixes with host bits set are
+refused with the network address as the fix. Live <code>dns</code>, <code>url</code>, <code>country</code>, and
+<code>dynamic</code> groups are refused at commit.</p>
+<p>When a rule key names <code>@&lt;group&gt;</code>, Ze expands the entry into one rule per
+resolved member prefix carrying that entry's <code>action</code>, <code>match</code>, and <code>scope</code>
+(applying entry defaults when omitted):</p>
+<ul>
+<li><strong>Identical settings merge, conflicts fail.</strong> When two keys expand to the
+same canonical prefix with identical <code>action</code>, <code>match</code>, and <code>scope</code>, Ze
+collapses them into one rule. When they disagree, Ze refuses the config and
+names both keys, the colliding prefix, and a concrete delete command.</li>
+<li><strong>Single-member semantics for <code>match source</code>.</strong> Expanding a <code>@group</code> key
+keeps the exact semantics of writing each member prefix as a separate rule.
+At characterization, all known attack sources must lie within one expanded
+prefix. Sources split across two disjoint members match neither rule, and
+fast emit still cannot match a source-only rule.</li>
+<li><strong>Empty placeholders and explicit nobody.</strong> An empty placeholder group such
+as <code>@standby</code> is accepted beside at least one real rule key and contributes
+no rule until members are added. An all-empty key set is refused. Bare <code>none</code>
+is refused as a list key, while a <code>@group</code> holding <code>cidr [ none ]</code> or an
+<code>invert yes</code> empty complement is accepted and contributes zero rules. Ze
+still validates <code>action</code>, <code>match</code>, and <code>scope</code> on dormant keys.</li>
+<li><strong>Scoped startup isolation and live reload.</strong> <code>ddos-detect</code> reads <code>policy</code>
+through <code>ConfigReads</code> and registers the <code>"ddos/detect"</code> scoped startup block.
+Editing a referenced <code>policy address-group</code> alone updates the detector policy
+on reload. At daemon start, a bad group reference or conflicting policy rule
+excludes only <code>ddos/detect</code> and reports <code>doctor-service-not-started</code> while
+unrelated services keep running. Commit, reload, and <code>ze config validate</code>
+refuse the same error strictly.</li>
+</ul>
 <p><code>default-action</code> (default <code>deny</code>) applies when no rule matches. Rules are evaluated
 <strong>longest-prefix-match</strong>: the most specific rule wins, so a <code>/24 deny</code> inside a
 <code>/16 allow</code> is decided by the <code>/24</code> with no ordering needed. Ties resolve to <code>deny</code>.
 Source rules are evaluated once the attack sources are characterized; that
 characterized decision is authoritative and withdraws a fast-path drop if it flips to
 exempt.</p>
-<p>Example: defend everything, exempt a management block from blocking (but keep seeing
-incidents), and never even flag a trusted scanner source:</p>
-<pre><code>ddos {
+<p>Example: defend everything, exempt partner blocks through an address group, keep
+a standby group ready for future drops, and never flag a trusted scanner source:</p>
+<pre><code class="language-text">policy {
+    address-group partners {
+        cidr [ 198.51.100.0/24 ];
+    }
+    address-group standby { }
+}
+ddos {
     detect {
         policy {
             default-action deny;
-            rule 198.51.100.0/24 { action allow; match destination; scope mitigation; }
-            rule 203.0.113.7/32   { action allow; match source;      scope detection;  }
+            rule @partners {
+                action allow;
+                match destination;
+                scope mitigation;
+            }
+            rule @standby {
+                action deny;
+            }
+            rule 203.0.113.7/32 {
+                action allow;
+                match source;
+                scope detection;
+            }
         }
     }
 }
@@ -730,7 +783,7 @@ entry to a <code>ddos detect policy</code> <code>rule X { action allow; match de
 <h3 id="direction-local-vs-remote">Direction (local vs remote)</h3>
 <p>The detector classifies each attack's victim as <strong>local</strong> (an address the box
 terminates: control-plane traffic on the netfilter INPUT hook) or <strong>remote</strong> (a
-downstream host it forwards: FORWARD hook), shown in <code>show ddos incidents</code> as
+downstream host it forwards: FORWARD hook), shown in <code>show ddos | incidents</code> as
 <code>direction</code>. Mitigation is routed by direction: the local responder installs an
 INPUT-hook drop for local victims, flowspec announces upstream for remote victims,
 and the local responder additionally installs a FORWARD-hook drop for remote victims
@@ -1060,10 +1113,10 @@ VPP-specific detector code is needed.</p>
 <p><code>show ddos</code> is a namespace; the subcommands are each owned by the plugin that
 holds the data, so a subcommand appears only while its plugin is loaded:</p>
 <ul>
-<li><code>show ddos status</code> (<code>ddos-observe</code>): one-line status showing whether observation is
+<li><code>show ddos | status</code> (<code>ddos-observe</code>): one-line status showing whether observation is
 running, how many attacks are currently active, and how many incidents are held
 in the ring.</li>
-<li><code>show ddos incidents</code> (<code>ddos-observe</code>): the incident ring, newest first. Per
+<li><code>show ddos | incidents</code> (<code>ddos-observe</code>): the incident ring, newest first. Per
 incident the target vector (prefix / proto / port), attack family, top source
 addresses, peak pps/bps, start/end time, and whether it is still active. The
 ring is bounded by <code>incident-ring-size</code> and fed by the detector's
@@ -1178,7 +1231,7 @@ silences it, because a disabled detector subscribes to no feed.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

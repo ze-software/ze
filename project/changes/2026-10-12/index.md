@@ -28,7 +28,7 @@ New:
 - BGP `shutdown { message "..." }` holds a peer down, and sends the message when it closes the session (RFC 9003). `request peer <peer> disable [message]` and `request peer <peer> enable` do the same at runtime.
 - BFD can be added, changed or removed on an established BGP peer without resetting the session, as FRR and BIRD do.
 - OSPF over unnumbered point-to-point links: `ipv4 unnumbered <donor>` borrows the address of the named interface. Tested against FRR.
-- `clear bgp rib advertised <peer>` withdraws everything sent to a peer, and `show bgp peer * detail` gains `fsm-state`.
+- `clear bgp rib advertised <peer>` withdraws everything sent to a peer, and `show bgp peer` gains `fsm-state`.
 - ExaBGP 6.0: the bridge handles `neighbor disable/enable`, `ping` and `flush adj-rib out`, and migration handles `as-set` and `tunnel-encapsulation`.
 
 Fixed:

@@ -271,7 +271,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: The HTTP authentication framework: the 401 challenge, the WWW-Authenticate and Authorization header fields, and the proxy counterparts. Ze is an origin server that answers 401 on the web UI, the REST API, the looking glass, MCP and the metrics exporter, and a user agent on its HTTP clients. RFC 9110 obsoletes this document and restates every obligation; standards/rfc/short/rfc9110.md does not exist, so every row carries an unextracted marker naming its RFC 9110 section. Every MUST-level row is classified. RFC7235-3.1-1 is met on every HTTP 401 across web, REST, looking glass, MCP and the metrics exporter with tagged tests in `internal/component/{web,api/rest,lg}/rfc7235_auth_test.go`. RFC7235-2.1-1 is enforced by `internal/plugins/container/registry/auth.go` `parseChallenge` (case-insensitive parameter matching and duplicate parameter rejection) with tagged tests in `internal/plugins/container/registry/rfc7235_challenge_test.go`. RFC7235-2.2-1 (quoted-string `realm` generation) is met by Ze&#39;s challenge senders with tagged tests in `internal/component/telemetry/exporter/rfc7235_realm_test.go` and `internal/component/mcp/rfc7235_realm_test.go`. The proxy rows are not applicable: Ze runs no HTTP proxy.</p>
+<p>Included in automatic checks: The HTTP authentication framework: the 401 challenge, the WWW-Authenticate and Authorization header fields, and the proxy counterparts. Ze is an origin server that answers 401 on the web UI, the REST API, the looking glass, MCP and the metrics exporter, and a user agent on its HTTP clients. RFC 9110 obsoletes this document and restates every obligation. standards/rfc/short/rfc9110.md is an out-of-scope reference summary (owner decision, 2026-12-11) that binds Ze to none of its rows, so every row here keeps an unextracted marker naming its RFC 9110 section and the obligations Ze owes stay in this summary. The reference carries a row for each MUST-level obligation, named in its marker, and none for the SHOULD- and MAY-level ones. Every MUST-level row is classified. RFC7235-3.1-1 is met on every HTTP 401 across web, REST, looking glass, MCP and the metrics exporter with tagged tests in `internal/component/{web,api/rest,lg}/rfc7235_auth_test.go`. RFC7235-2.1-1 is enforced by `internal/plugins/container/registry/auth.go` `parseChallenge` (case-insensitive parameter matching and duplicate parameter rejection) with tagged tests in `internal/plugins/container/registry/rfc7235_challenge_test.go`. RFC7235-2.2-1 (quoted-string `realm` generation) is met by Ze&#39;s challenge senders with tagged tests in `internal/component/telemetry/exporter/rfc7235_realm_test.go` and `internal/component/mcp/rfc7235_realm_test.go`. The proxy rows are not applicable: Ze runs no HTTP proxy.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> HTTP authentication challenges: web UI, REST API, looking glass, MCP and the metrics exporter</p>
@@ -957,37 +957,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td><a href="#rfc7235-2.1-1"><code>RFC7235-2.1-1</code></a> Authentication parameters are name=value pairs, where the name token is matched case-insensitively, and each parameter name MUST only occur once per challenge. (§2.1)</td>
 <td>unextracted</td>
 <td>§11.2</td>
-<td>RFC 9110 Section 11.2 keeps the rule that each parameter name MUST only occur once per challenge. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 11.2 keeps the rule that each parameter name MUST only occur once per challenge. standards/rfc/short/rfc9110.md carries it as RFC9110-11.2-1, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-2.2-1"><code>RFC7235-2.2-1</code></a> For historical reasons, a sender MUST only generate the quoted-string syntax. (§2.2)</td>
 <td>unextracted</td>
 <td>§11.5</td>
-<td>RFC 9110 Section 11.5 keeps the sentence word for word for the realm parameter. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 11.5 keeps the sentence word for word for the realm parameter. standards/rfc/short/rfc9110.md carries it as RFC9110-11.5-1, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-3.1-1"><code>RFC7235-3.1-1</code></a> The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource. (§3.1)</td>
 <td>unextracted</td>
 <td>§15.5.2</td>
-<td>RFC 9110 Section 15.5.2 keeps the sentence, citing its Section 11.6.1 for the header field, that the server generating a 401 response MUST send a WWW-Authenticate header field containing at least one challenge applicable to the target resource, and Section 11.6.1 restates it. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 15.5.2 keeps the sentence, citing its Section 11.6.1 for the header field, that the server generating a 401 response MUST send a WWW-Authenticate header field containing at least one challenge applicable to the target resource, and Section 11.6.1 restates it. standards/rfc/short/rfc9110.md carries it as RFC9110-15.5.2-1 and RFC9110-11.6.1-1, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-3.2-1"><code>RFC7235-3.2-1</code></a> The proxy MUST send a Proxy-Authenticate header field (Section 4.3) containing a challenge applicable to that proxy for the target resource. (§3.2)</td>
 <td>unextracted</td>
 <td>§15.5.8</td>
-<td>RFC 9110 Section 15.5.8 keeps the rule that the proxy MUST send a Proxy-Authenticate header field containing a challenge applicable to that proxy. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 15.5.8 keeps the rule that the proxy MUST send a Proxy-Authenticate header field containing a challenge applicable to that proxy. standards/rfc/short/rfc9110.md carries it as RFC9110-15.5.8-1, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-4.1-1"><code>RFC7235-4.1-1</code></a> A proxy forwarding a response MUST NOT modify any WWW-Authenticate fields in that response. (§4.1)</td>
 <td>unextracted</td>
 <td>§11.6.1</td>
-<td>RFC 9110 Section 11.6.1 keeps the rule, worded as any WWW-Authenticate header fields. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 11.6.1 keeps the rule, worded as any WWW-Authenticate header fields. standards/rfc/short/rfc9110.md carries it as RFC9110-11.6.1-2, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-4.2-1"><code>RFC7235-4.2-1</code></a> A proxy forwarding a request MUST NOT modify any Authorization fields in that request. (§4.2)</td>
 <td>unextracted</td>
 <td>§11.6.2</td>
-<td>RFC 9110 Section 11.6.2 keeps the rule, worded as any Authorization header field values. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 11.6.2 keeps the rule, worded as any Authorization header field values. standards/rfc/short/rfc9110.md carries it as RFC9110-11.6.2-1, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-4.3-1"><code>RFC7235-4.3-1</code></a> A proxy MUST send at least one Proxy-Authenticate header field in each 407 (Proxy Authentication Required) response that it generates. (§4.3)</td>
 <td>unextracted</td>
 <td>§11.7.1</td>
-<td>RFC 9110 Section 11.7.1 keeps the sentence word for word. standards/rfc/short/rfc9110.md declares no row for it</td>
+<td>RFC 9110 Section 11.7.1 keeps the sentence word for word. standards/rfc/short/rfc9110.md carries it as RFC9110-11.7.1-1, in an out-of-scope reference summary that binds Ze to none of its rows</td>
 </tr>
 <tr><td><a href="#rfc7235-2.1-2"><code>RFC7235-2.1-2</code></a> Upon receipt of a request for a protected resource that omits credentials, contains invalid credentials (e.g., a bad password) or partial credentials (e.g., when the authentication scheme requires more than one round trip), an origin server SHOULD send a 401 (Unauthorized) response that contains a WWW-Authenticate header field with at least one (possibly new) challenge applicable to the requested resource. (§2.1)</td>
 <td>unextracted</td>
@@ -1069,7 +1069,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

@@ -59,21 +59,29 @@
 <div><dt>Wire method</dt><dd><code>ze-iface:show-interface</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>brief</code> <code>counters</code> <code>delegated-prefix</code> <code>errors</code> <code>pppoe-client</code> <code>rate</code> <code>scan</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>delegated-prefix</code> <code>pppoe-client</code> <code>rate</code> <code>scan</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>extensive</code>: Show full detail for matched interfaces<br><code>limit &lt;name|type&gt; &lt;value&gt;</code>: Narrow interfaces by name or type</dd></div>
+<div><dt>Command pipes</dt><dd><code>counters</code>: Show interface Rx and Tx counters<br><code>errors</code>: Show interfaces with non-zero error or drop counters<br><code>extensive</code>: Show full detail including stats and QoS maps<br><code>limit &lt;name|type&gt; &lt;value&gt;</code>: Narrow interfaces by name or type<br><code>recursive</code>: Expand all nested interface fields without depth limit<br><code>status</code>: Show interface operational status summary<br><code>summary</code>: Show compact one-line summary per interface</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>address</dd></div>
+<div><dt>Column order</dt><dd>name, state, type, mtu, mac-address, addresses, alias, index</dd></div>
 </dl>
-<h3>Description</h3><p>Without arguments, returns all interfaces with full detail.<br>Narrow with &#39;| limit name &lt;name&gt;&#39; or &#39;| limit type &lt;type&gt;&#39;, and request full<br>detail with &#39;| extensive&#39;. Subcommands: brief, counters, errors, rate [&lt;name&gt;],<br>scan, pppoe-client, delegated-prefix.</p>
+<h3>Description</h3><p>Without pipes, returns all interfaces in a named envelope.<br>Narrow with &#39;| limit name &lt;name&gt;&#39; or &#39;| limit type &lt;type&gt;&#39;, project compact<br>views with &#39;| summary&#39;, &#39;| status&#39;, &#39;| errors&#39;, or &#39;| counters&#39;, and expand<br>full detail with &#39;| extensive&#39; or &#39;| recursive&#39;. Subcommands: rate, scan,<br>pppoe-client, delegated-prefix.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
+<section class="cmd-intent"><h3>Interface list and brief status</h3>
+<p><strong>Category:</strong> Interfaces</p>
+</section>
 <section class="cmd-intent"><h3>Detailed interface state</h3>
 <p><strong>Category:</strong> Interfaces</p>
 <p>Use | extensive (and | limit name &lt;name&gt;) for detailed interface state.</p>
+</section>
+<section class="cmd-intent"><h3>Interface counters and error counters</h3>
+<p><strong>Category:</strong> Interfaces</p>
 </section>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -86,6 +94,9 @@
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
+<section class="cmd-vendor-intent"><h3>Interface list and brief status</h3>
+<div class="cmd-vendor-line"><code>show interfaces</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/cli.html" target="_blank" rel="noopener">Command Line Interface</a></span></div>
+</section>
 <section class="cmd-vendor-intent"><h3>Detailed interface state</h3>
 <div class="cmd-vendor-line"><code>show interfaces &lt;name&gt;</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/cli.html" target="_blank" rel="noopener">Command Line Interface</a></span></div>
 </section>
@@ -140,7 +151,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

@@ -12,9 +12,9 @@ Show one managed device by name \(use \| limit name \<name\>\)\.
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `health`, `inventory`
 - Answer shape: doc
-- Address fields: none
+- Address fields: source\-address
 - Column order: name\, connected\, config\-state\, labels\, hub\-version\, device\-version\, last\-fetch\, last\-fetch\-result\, connected\-since\, last\-seen\, source\-address\, ever\-connected\, diverged\, removed\, first\-connected\, last\-ack\, ack\-version\, ack\-result\, ack\-error\, last\-fetch\-error\, persisted\, unreadable\, removed\-at
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save

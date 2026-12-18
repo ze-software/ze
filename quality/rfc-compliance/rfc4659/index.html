@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>13</strong><b>of 18 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>6</strong><b>of 18 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>6</strong><b>of 18 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -616,8 +616,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go#L107" title="internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go" target="_blank" rel="noopener"><code>TestRFC4659ForwardVPNv6NextHopRewriteCarriesRD</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go#L82" title="internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659StaticVPNv6LinkLocalCommonSubnet</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/encode/rfc4659-vpnv6-link-local-off-subnet.ci#L5" title="test/encode/rfc4659-vpnv6-link-local-off-subnet.ci" target="_blank" rel="noopener"><code>rfc4659-vpnv6-link-local-off-subnet.ci</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L646" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L647" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L652" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L653" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-1-1">RFC4659-1-1</code></td><td colspan="3"><span class="rfc-subject">Where both IPv4 VPNs and IPv6 VPN services are supported over an IPv4 core, the same single set of MP-BGP peering relationships and the same single PE-PE tunnel mesh MAY be used for both. (§1)</span></td></tr>
@@ -902,11 +902,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC4659-8-4, so there is no linked test.</p>
 <h3><a href="#rfc4659-8-5"><code>RFC4659-8-5</code></a></h3>
 <p>When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address. (§8)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-audit at HEAD against RFC 4659 Section 8 Approach (b): &#34;When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.&#34; Re-read all four cited producer boundaries at HEAD after 6d56cd2247 (rib_bestchange.go) and 3785954002 (projection_path.go carrying PathMTU). RIBManager.checkRouteBestChange still keeps non-CIDR VPN routes out of Loc-RIB (no VRF plumbing), selectedProjection.prepare still requires a registered IP family and valid unmapped unzoned CIDR prefix, and generic VPNv6 encoding/forwarding (buildMPReachVPN, mpReachNextHopHandler) still provides no inter-ASBR option-(b) label binding or inter-AS service. No tests tag this row and the {gap} annotation remains accurate. Verdict remains unimplemented.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkRouteBestChange moved. Independent re-audit at HEAD against RFC 4659 Section 8 Approach (b): &#34;When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.&#34; Re-read all four cited producer boundaries at HEAD after 6d56cd2247 (rib_bestchange.go) and 3785954002 (projection_path.go carrying PathMTU). RIBManager.checkRouteBestChange still keeps non-CIDR VPN routes out of Loc-RIB (no VRF plumbing), selectedProjection.prepare still requires a registered IP family and valid unmapped unzoned CIDR prefix, and generic VPNv6 encoding/forwarding (buildMPReachVPN, mpReachNextHopHandler) still provides no inter-ASBR option-(b) label binding or inter-AS service. No tests tag this row and the {gap} annotation remains accurate. Verdict remains unimplemented.</p>
 <p>No test carries RFC4659-8-5, so there is no linked test.</p>
 <h3><a href="#rfc4659-3.2.1.1-3"><code>RFC4659-3.2.1.1-3</code></a></h3>
 <p>The link-local address shall be included in the Next Hop field if and only if the advertising BGP speaker shares a common subnet with the peer the route is being advertised to [BGP-IPv6]. (§3.2.1.1)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Independent re-audit at HEAD against RFC 4659 Section 3.2.1.1: &#34;The link-local address shall be included in the Next Hop field if and only if the advertising BGP speaker shares a common subnet with the peer the route is being advertised to [BGP-IPv6].&#34; Re-read all four cited producers at HEAD after 7753acee57, 82e6f737b8, b101741f39, and 65ea005da5. While the tagged tests enforce exact 48-octet common-subnet and 24-octet off-subnet wire forms when session &gt; link-local is explicitly configured, the default-path defect stands unchanged: applyLinkLocal still permits an absent link-local leaf and linkScope.linkLocalNextHop (case nextHopRouterSpeaker) returns netip.Addr{} whenever configured LinkLocal is unset, omitting the required link-local address on a common subnet under default configuration, and no tagged test exercises interface-derived speaker link-local selection. Verdict remains weak.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), shifted: internal/le/interoplab/bgp/check_rfc.go::checkVPNFRR, internal/le/interoplab/bgp/check_rfc.go::checkVPNFRR#2 moved. Independent re-audit at HEAD against RFC 4659 Section 3.2.1.1: &#34;The link-local address shall be included in the Next Hop field if and only if the advertising BGP speaker shares a common subnet with the peer the route is being advertised to [BGP-IPv6].&#34; Re-read all four cited producers at HEAD after 7753acee57, 82e6f737b8, b101741f39, and 65ea005da5. While the tagged tests enforce exact 48-octet common-subnet and 24-octet off-subnet wire forms when session &gt; link-local is explicitly configured, the default-path defect stands unchanged: applyLinkLocal still permits an absent link-local leaf and linkScope.linkLocalNextHop (case nextHopRouterSpeaker) returns netip.Addr{} whenever configured LinkLocal is unset, omitting the required link-local address on a common subnet under default configuration, and no tagged test exercises interface-derived speaker link-local selection. Verdict remains weak.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -932,7 +932,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L647" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L653" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -962,7 +962,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L646" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L652" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -1219,7 +1219,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

@@ -312,7 +312,7 @@ peer. <code>binding-sid srv6</code> takes an IPv6 address; an IPv4, IPv4-mapped 
 address is refused at load with the token and the fix. One Binding SID
 sub-TLV is written per route: when a route names several <code>binding-sid</code> forms,
 <code>mpls</code> wins over <code>srv6</code>, which wins over <code>null</code>.</p>
-<p><code>ze bgp decode --json</code> shows a received Tunnel Encapsulation attribute under
+<p><code>ze show bgp decode ... | json</code> shows a received Tunnel Encapsulation attribute under
 <code>tunnel-encapsulation</code>, one entry per tunnel TLV. A Binding SID sub-TLV is shown
 with its <code>flags</code> and its <code>mpls-label</code> (Length 6), its <code>srv6-sid</code> (Length 18), or
 neither (Length 2); any other length is shown <code>malformed</code> with its value octets
@@ -433,7 +433,7 @@ AS number is configured or typed at a command.</p>
 <p>That includes a route distinguisher in every form Ze parses one, and the
 administrator of an extended community such as <code>target:1.10:5</code>. It also
 includes the <code>as-path</code> of <code>show bgp encode route</code>, the MVPN <code>source-as</code>, the
-<code>show bgp rib | path</code> filter, the <code>AS&lt;n&gt;</code> peer selector, and <code>rpki validate</code>. The
+<code>show rib bgp | limit path</code> filter, the <code>AS&lt;n&gt;</code> peer selector, and <code>rpki validate</code>. The
 <code>./le mrt</code> command reads them on <code>--peer-asn</code> and <code>--local-as</code>.</p>
 <p>One reader answers each of those forms. <code>selector.ParseASNSelector</code> is the
 <code>AS&lt;n&gt;</code> selector, for every peer command and for the policy filter.
@@ -463,8 +463,8 @@ more as <code>X.Y</code>, and leaves a lower one as a decimal integer. <code>asd
 every AS number as <code>X.Y</code>.</p>
 <p>The leaf reaches every surface an operator reads an AS number on:</p>
 <ul>
-<li>the route rows of <code>show bgp rib</code></li>
-<li>the peer rows of <code>show bgp</code>, <code>show bgp peer</code>, and <code>show bgp peer | extensive</code></li>
+<li>the route rows of <code>show rib bgp</code></li>
+<li>the peer rows of <code>show bgp peer</code> and of bare <code>show bgp</code></li>
 <li>the ROA and ASPA rows of <code>show bgp rpki</code></li>
 <li>the <code>show bgp irr</code> rows</li>
 <li>the CLI dashboard</li>
@@ -507,8 +507,9 @@ winner and its equal-cost sibling next hops into the shared Loc-RIB. The system
 RIB then emits one ECMP group to the active FIB backend. Membership-only
 changes, such as one equal-cost peer disappearing, update the installed group
 without requiring the winning peer to change.</p>
-<p><code>show rib</code> reports the primary <code>next-hop</code> and the additional <code>ecmp-paths</code>.
-Together they are the complete installed next-hop set.</p>
+<p><code>show rib | ecmp</code> reports one row per member of the group, each carrying the
+group's member count in <code>ecmp-paths</code>. Together the rows are the complete
+installed next-hop set.</p>
 <h3 id="ordinary-bgp-transit">Ordinary BGP transit</h3>
 <p>The source and destination peers explicitly attach the same <code>bgp-rib</code> process.
 The source grants received UPDATEs and session state. The destination grants
@@ -704,6 +705,11 @@ rail did not.</p>
 <td>An UPDATE whose AS_PATH or AS4_PATH holds a set segment is handled as a withdrawal of its prefixes (RFC 7606), whatever the AS width, on every session except one whose <code>session as-set</code> the operator set to <code>accept</code> (default <code>withdraw</code>). The log line carries <code>RFC 9774 Section 3: AS_SET in AS_PATH</code>. Proven by <code>bgp-rfc9774-as-set-frr</code>, where Ze's own RIB never holds the injected set route. <span class="ev-src"><span class="ev-ref"><code>test/plugin/rfc9774-as-set-receive-treat-as-withdraw.ci</code></span></span></td>
 </tr>
 <tr>
+<td>A received route whose leftmost AS is not the peer's is treat-as-withdraw</td>
+<td>4271 Section 6.3, 7606 Section 7.2, 7947 Section 2.2.2.2</td>
+<td>On an eBGP session, an UPDATE whose AS_PATH does not start with an AS_SEQUENCE naming the peer's AS is handled as a withdrawal of its prefixes, logged as <code>AS_PATH first AS does not match the neighbor AS</code>. <code>session { enforce-first-as false; }</code> on a peer or group turns the check off (default <code>true</code>), and a session configured with <code>role { import rs-client; }</code> skips it. iBGP sessions never run it. Proven by. <span class="ev-src"><span class="ev-ref"><code>test/plugin/enforce-first-as-default-withdraws.ci</code></span><span class="ev-ref"><code>test/plugin/enforce-first-as-disabled-accepts.ci</code></span></span></td>
+</tr>
+<tr>
 <td>Origin Validation State extended community (<code>0x43/0x00</code>) eBGP boundary</td>
 <td>8097 Section 2</td>
 <td>Dropped on receipt from an eBGP peer unless <code>session { accept-origin-validation-state true; }</code> is set (default <code>false</code>), and stripped on send to an eBGP peer unless <code>session { send-origin-validation-state true; }</code> is set (default <code>false</code>). iBGP sessions always accept and send the community.</td>
@@ -722,10 +728,10 @@ modifies or rejects them. The shared pool bounds total retained paths
 (<code>maximum-paths</code>, range 1..262144, default 32768) and wire bytes
 (<code>maximum-wire-bytes</code>, range 1024..268435456, default 33554432). Pre-policy
 copies never install routes into Loc-RIB or advertise routes to peers. Inspect
-retained paths with <code>show bgp adj-rib-in pre-policy</code>, using <code>| peer</code>,
-<code>| family</code>, or <code>| exact</code> pipes.</p>
+retained paths with <code>show rib bgp | pre-policy</code>, using <code>| limit peer</code> (any
+peer selector), <code>| limit asn</code>, <code>| limit family</code>, or <code>| limit exact</code> pipes.</p>
 <h3 id="per-family-peer-overview-and-bulk-session-resets">Per-family peer overview and bulk session resets</h3>
-<p><code>show bgp family &lt;afi&gt; &lt;safi&gt;</code> lists sessions configured for one registered
+<p><code>show bgp peer | limit family &lt;afi/safi&gt;</code> lists sessions configured for one registered
 address family, including sessions that are down or have not negotiated that
 family.</p>
 <p><code>request bgp reset</code> provides explicitly scoped bulk resets and refreshes with
@@ -1005,7 +1011,7 @@ whether an enabled peer's capture directory is usable
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

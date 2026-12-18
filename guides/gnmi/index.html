@@ -63,6 +63,7 @@
 <li><a href="#stream-subscription-revocation">STREAM Subscription Revocation</a></li>
 <li><a href="#refused-login-rate-limiting">Refused-Login Rate Limiting</a></li>
 <li><a href="#reload-behavior">Reload Behavior</a></li>
+<li><a href="#source-access-lists">Source Access Lists</a></li>
 </ol></li>
 <li><a href="#tls">TLS</a></li>
 <li><a href="#supported-rpcs">Supported RPCs</a>
@@ -194,7 +195,9 @@ ze.gnmi.tls.key=/path/to/key.pem
 <h3 id="refused-login-rate-limiting">Refused-Login Rate Limiting</h3>
 <p>In <code>user</code> and <code>secret</code> modes, gNMI enforces a per-remote-IP refused-login rate limit (default 10 failures per minute per client IP). Once exceeded, subsequent attempts from that IP are rejected before invoking the AAA chain with gRPC <code>ResourceExhausted</code>, and counted in <code>ze_gnmi_login_refused_total{reason="limit"}</code>. Successful logins do not consume failure budget.</p>
 <h3 id="reload-behavior">Reload Behavior</h3>
-<p>A running gNMI server keeps its boot <code>auth-mode</code>, <code>secret</code>, <code>tls cert</code>/<code>key</code>, and config-driven <code>enabled</code> state until <code>ze</code> restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, and <code>login-service</code> edits still apply on reload without restarting gNMI.</p>
+<p>A running gNMI server keeps its boot <code>auth-mode</code>, <code>secret</code>, <code>tls cert</code>/<code>key</code>, and config-driven <code>enabled</code> state until <code>ze</code> restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, <code>login-service</code>, and <code>allow-from</code>/<code>deny-from</code> source access list edits still apply on reload without restarting gNMI.</p>
+<h3 id="source-access-lists">Source Access Lists</h3>
+<p><code>environment gnmi</code> accepts <code>allow-from</code> and <code>deny-from</code> from <code>policy:source-access</code> to gate client connections at <code>Accept</code> before HTTP/2 framing (<code>ze_gnmi_source_refused_total</code>). Source access lists never relax authentication or TLS requirements on non-loopback listeners, and a <code>Set</code> commit that would lock out the committing gNMI client's address is refused. See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h2 id="tls">TLS</h2>
 <p>TLS is <strong>required</strong> on every non-loopback gNMI listener. Both the boot-time management-listener guard and <code>Server.Serve</code> refuse to start a non-loopback listener without both an authenticating mode (<code>user</code> or <code>secret</code>) and TLS credentials (<code>cert</code> and <code>key</code>), so credentials and configuration never cross the network in clear text. At <code>ze start</code>, gNMI is not started and the refusal is reported in the log and <code>ze doctor</code> under <code>doctor-service-not-started</code>, while the rest of Ze keeps running. <code>ze config validate</code> and offline <code>ze doctor</code> still report <code>config-gnmi-invalid</code>. Loopback listeners (<code>127.0.0.1</code> or <code>::1</code>) can run without TLS.</p>
 <p>To enable TLS on the gNMI gRPC transport:</p>
@@ -411,7 +414,7 @@ and <code>ze_gnmi_errors_total{code="Internal"}</code>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

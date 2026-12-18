@@ -2,13 +2,13 @@
   "stem": "rfc9915",
   "title": "Dynamic Host Configuration Protocol for IPv6 (DHCPv6)",
   "walked": true,
-  "requirements": 126,
+  "requirements": 129,
   "implementer": "ze",
   "implemented": true,
   "must": {
-    "total": 126,
-    "kept": 126,
-    "ze-proven": 85,
+    "total": 129,
+    "kept": 129,
+    "ze-proven": 88,
     "os-verified": 0,
     "os-gap": 3,
     "proof-pending": 0,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 85
+    "unit": 88
   },
   "unmet": [
     "RFC9915-10-1",

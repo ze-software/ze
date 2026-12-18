@@ -117,7 +117,13 @@ In `user` and `secret` modes, gNMI enforces a per-remote-IP refused-login rate l
 
 ### Reload Behavior
 
-A running gNMI server keeps its boot `auth-mode`, `secret`, `tls cert`/`key`, and config-driven `enabled` state until `ze` restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, and `login-service` edits still apply on reload without restarting gNMI.
+A running gNMI server keeps its boot `auth-mode`, `secret`, `tls cert`/`key`, and config-driven `enabled` state until `ze` restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, `login-service`, and `allow-from`/`deny-from` source access list edits still apply on reload without restarting gNMI.
+
+### Source Access Lists
+
+`environment gnmi` accepts `allow-from` and `deny-from` from `policy:source-access` to gate client connections at `Accept` before HTTP/2 framing (`ze_gnmi_source_refused_total`). Source access lists never relax authentication or TLS requirements on non-loopback listeners, and a `Set` commit that would lock out the committing gNMI client's address is refused. See [Service source access lists](https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md).
+<!-- source: internal/component/gnmi/yang/ze-gnmi-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, sourceRefusedTotal -->
 <!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddr, Serve, ServerStatus -->
 <!-- source: internal/component/gnmi/auth.go -- checkAuth, checkUserAuth, checkSecretAuth, authorizeConfigRead, streamCallerAllowed, recordAuthFailure -->
 <!-- source: internal/component/gnmi/set.go -- Set authorization and real-actor audit recording -->

@@ -195,8 +195,8 @@ refusal ends with the command line that sets all three:</p>
 </code></pre>
 <p>The build resolves pinned system packages through the Go module graph.</p>
 <h2 id="runtime-kernel-requirements">Runtime Kernel Requirements</h2>
-<p>The runtime kernel is pinned by two manifests, <code>gokrazy/kernel/kernel.require</code>
-and <code>gokrazy/kernel/runtime.require</code>. Each is
+<p>The runtime kernel is pinned by two manifests, <code>deploy/kernel/runtime/kernel.require</code>
+and <code>deploy/kernel/runtime/runtime.require</code>. Each is
 checked against the resolved config after the build, and <code>enforce_required_symbols</code>
 accepts <code>=y</code> alone. A Kconfig answer of <code>m</code> therefore fails the BUILD rather than
 shipping an appliance where a feature Ze accepts in config cannot work. Runtime
@@ -318,7 +318,7 @@ name and a <code>device</code> field with the device that asked for it.</p>
 <tbody>
 <tr>
 <td><code>a kernel driver module did not load, so the device that needs it has no driver</code></td>
-<td><code>read the module's own reason in the kernel log: show system kernel-log level warning</code></td>
+<td><code>read the module's own reason in the kernel log: show system kernel-log | limit level warning</code></td>
 </tr>
 <tr>
 <td><code>a kernel driver module was not loaded because a module it needs did not load</code></td>
@@ -340,7 +340,7 @@ name and a <code>device</code> field with the device that asked for it.</p>
 </table>
 <p>For the first two, run this on the appliance. The kernel prints why it refused
 the module:</p>
-<pre><code>show system kernel-log level warning
+<pre><code>show system kernel-log | limit level warning
 </code></pre>
 <p>For the others, rebuild the image on the build machine and push it:</p>
 <pre><code class="language-bash">./bin/ze-host appliance build &lt;name&gt;
@@ -416,7 +416,7 @@ drives a real LAC against it:</p>
 <p>The test image is built from a temporary gokrazy instance config so the normal
 appliance config is left unchanged. It disables IPv6CP in that test image
 because the current static L2TP pool is IPv4-only. Set
-<code>ZE_GOKRAZY_SKIP_BUILD=1</code> to run against an existing <code>tmp/gokrazy/ze.img</code> that
+<code>ZE_GOKRAZY_SKIP_BUILD=1</code> to run against an existing <code>tmp/deploy/appliance/ze.img</code> that
 was already built with the L2TP test template, the test runtime environment,
 and an L2TP-capable kernel: skip-build bypasses the test's check of the
 runtime kernel cache, and an image whose kernel lacks PPPoL2TP crash-loops at
@@ -514,7 +514,7 @@ so an administrator knows which entry to allow (see
 <p>Write the image to a USB drive or internal disk on your N100 machine:</p>
 <p>Use the exact <code>.img</code> path printed by the named build's <code>image ready:</code> line.
 Named builds write into the selected appliance directory, normally
-<code>~/.config/ze/appliances/edge-01/</code>; <code>tmp/gokrazy/ze.img</code> belongs to other build
+<code>~/.config/ze/appliances/edge-01/</code>; <code>tmp/deploy/appliance/ze.img</code> belongs to other build
 and test workflows. Set <code>ZE_IMAGE</code> to the named image you just built, verify
 its accompanying <code>.sha256</code> file, and identify the target device before writing.</p>
 <pre><code class="language-bash">ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
@@ -540,7 +540,7 @@ the built-in admin (fail-closed) and prints "local admin login disabled".</p>
 <h2 id="configuration">Configuration</h2>
 <h3 id="seed-config">Seed config</h3>
 <p>The initial Ze config is stored as the seed template in
-<code>gokrazy/ze/ze.conf</code>. <code>./bin/ze-host appliance assemble</code> uses it when no base or
+<code>deploy/appliance/ze/ze.conf</code>. <code>./bin/ze-host appliance assemble</code> uses it when no base or
 per-appliance overlay exists. The seed database holds no active config that can
 shadow the template, so the appliance builds its effective config on first
 boot.</p>
@@ -554,7 +554,7 @@ set environment ssh server default port 22
 set environment ntp enabled false
 set interface dhcp-auto true
 </code></pre>
-<p>To change the seed config, edit <code>gokrazy/ze/ze.conf</code>, or use the structured
+<p>To change the seed config, edit <code>deploy/appliance/ze/ze.conf</code>, or use the structured
 workflow's <code>config-base</code> and per-appliance <code>ze.conf</code> files.</p>
 <h3 id="runtime-config">Runtime config</h3>
 <p>Once booted, use <code>ze config edit</code> over SSH to modify the running configuration.
@@ -562,7 +562,7 @@ Changes are stored in <code>/perm/ze/database/</code> and persist across reboots
 updates. The daemon owns the store for its lifetime; offline maintenance must
 run as the store owner after the daemon stops.</p>
 <h3 id="environment-variables">Environment variables</h3>
-<p>Ze's environment is set in <code>gokrazy/ze/config.json</code> under <code>PackageConfig</code>:</p>
+<p>Ze's environment is set in <code>deploy/appliance/ze/config.json</code> under <code>PackageConfig</code>:</p>
 <table>
 <thead>
 <tr>
@@ -673,7 +673,7 @@ disk image rather than an OTA push.</p>
 using the <a href="../lifecycle/">lifecycle guide</a>. Keep the named appliance's secrets and
 the previous image. After reboot, query the appliance through its SSH management
 endpoint, using its provisioned address, SSH port and credentials:</p>
-<pre><code class="language-bash">ssh -p &lt;ssh-port&gt; &lt;username&gt;@&lt;device-address&gt; "show version --extended"
+<pre><code class="language-bash">ssh -p &lt;ssh-port&gt; &lt;username&gt;@&lt;device-address&gt; "show version | extensive"
 ssh -p &lt;ssh-port&gt; &lt;username&gt;@&lt;device-address&gt; "show doctor"
 </code></pre>
 <p>Compare the returned version with the selected image, then verify the hostname,
@@ -717,7 +717,7 @@ Credentials, TLS material and config history are keys in that tree, with 0700
 directories and 0600 frame files owned by the daemon user. The retired seed
 remains beside it for recovery.</p>
 <h2 id="repo-layout">Repo layout</h2>
-<pre><code>gokrazy/
+<pre><code>deploy/appliance/
   .gitignore              # excludes *.img
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
@@ -742,8 +742,8 @@ internal/le/build/gokrazy/  # `le build gokrazy`: the vendored gokrazy command w
 <code>builddir/</code> modules pin the system-package versions.</p>
 <h3 id="builds-never-run-from-this-directory">Builds never run from this directory</h3>
 <p>The tree above is the build <em>input</em>; no build runs inside it. Every image build
-first copies the instance it names (<code>gokrazy/ze</code> for the appliance,
-<code>gokrazy/docker-host</code> for <code>./le setup docker host build</code>) to a fresh directory
+first copies the instance it names (<code>deploy/appliance/ze</code> for the appliance,
+<code>deploy/appliance/docker-host</code> for <code>./le setup docker host build</code>) to a fresh directory
 under the project <code>tmp/</code>, including the whole <code>builddir</code>, rewriting each filesystem-path <code>replace</code> to an
 absolute path so it still resolves from the new depth. gok is then pointed at the
 copy, and the copy is deleted afterwards.</p>
@@ -795,7 +795,7 @@ unrestricted recovery public keys: assembly refuses SSH certificates and
 <p>When the appliance runs VPP, reserve hugepages at boot by adding <code>image.hugepages</code>
 to the config. <code>./bin/ze-host appliance build</code> bakes <code>default_hugepagesz</code>/<code>hugepagesz</code>/<code>hugepages</code>
 into the boot cmdline (via a derived gokrazy instance config; the checked-in
-<code>gokrazy/ze/config.json</code> is never modified). Declare <code>image.memory</code> so the build
+<code>deploy/appliance/ze/config.json</code> is never modified). Declare <code>image.memory</code> so the build
 rejects a reservation over 50% of target RAM and <code>./bin/ze-host appliance run</code> sizes QEMU's
 <code>-m</code> to match. Sizes are byte-size strings (<code>10b</code>, <code>512mb</code>, <code>1gb</code>, <code>1tb</code>;
 case-insensitive, 1024-based):</p>
@@ -903,7 +903,7 @@ subsequent pushes are verified on the device.</p>
 ./bin/ze-host appliance key generate --rotate lab
 ./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." lab
 ./bin/ze-host appliance sign image lab ~/.config/ze/appliances/lab/ze-20261202-120000.img
-./bin/ze-host appliance sign binary ./ze version 26.12.02 os linux arch amd64 flavor distro key ./id_ed25519
+./bin/ze-host appliance sign binary ./ze version 26.49.31 os linux arch amd64 flavor distro key ./id_ed25519
 </code></pre>
 <p><strong>Back up your signing keys.</strong> <code>./bin/ze-host appliance export</code> carries
 <code>secrets/image-signing.key</code>, <code>secrets/image-signing.pub</code>, and <code>last-issued.txt</code>
@@ -1318,7 +1318,7 @@ health-window rollback.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

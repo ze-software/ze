@@ -11,21 +11,28 @@ Show the IS\-IS dynamic\-hostname mapping \(RFC 5301\)\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: system\-id\, hostname\, level
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `status`: Show dynamic hostname counts and rows; `summary`: Show compact dynamic hostname counts
 - Pipe aliases: none
 
-Maps each System ID to the hostname it advertises in TLV 137\.
+Maps each System ID to the hostname it advertises in TLV 137\, wrapped in a hostnames array\.
 
 ## Arguments
 
 No command-specific arguments listed.
+
+## Examples
+
+| Command | Summary |
+| --- | --- |
+| `show isis hostname` | Show System ID to hostname mappings |
+| `show isis hostname \| summary` | Show dynamic hostname counts |
 
 ## Mapping intents
 

@@ -50,6 +50,16 @@
     <h1 id="blog-title">The Ze blog.</h1>
     <p>Design notes, deep dives, and engineering essays on how Ze is built. For week-by-week shipping notes, read the <a href="../project/changes/">changelog</a>.</p>
 </div>
+                <section class="blog-featured reveal" aria-labelledby="blog-featured-title">
+                    <h2 class="sr-only" id="blog-featured-title">Latest article</h2>
+                    <article class="card card-post blog-card blog-featured-card has-media cat-platform">
+                        <div class="blog-card-meta"><span class="blog-featured-label">Latest article</span><time datetime="2026-12-07">2026-12-07</time><a class="blog-featured-topic" href="#topic-testing-and-verification">Testing and verification</a></div>
+<div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Three-stage hardware test loop on an Intel N100 appliance showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in netlink, goyang, go-l2tp and Go."><img class="blog-theme-image-light" src="../assets/blog/testing-ze-on-my-home-router.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/testing-ze-on-my-home-router-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></div>
+                        <h3><a href="testing-ze-on-my-home-router/">Putting Ze on my home router hardware</a></h3>
+                        <p>Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream.</p>
+                        <a class="post-more" href="testing-ze-on-my-home-router/">Read the article</a>
+                    </article>
+                </section>
                 <nav class="blog-topic-nav reveal" aria-label="Blog topics">
                     <a href="#topic-architecture-and-performance">Architecture and performance <span class="blog-topic-count">5</span></a>
                     <a href="#topic-testing-and-verification">Testing and verification <span class="blog-topic-count">4</span></a>
@@ -172,7 +182,7 @@
                         <div class="blog-card-meta"><time datetime="2026-08-03">2026-08-03</time><span>Article</span></div>
 <div class="blog-theme-image has-dark blog-card-media" role="img" aria-label="Generated code is checked against protocol requirements, fuzz tests, integration tests and benchmarks."><img class="blog-theme-image-light" src="../assets/blog/ai-slop-is-the-wrong-test.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /><img class="blog-theme-image-dark" src="../assets/blog/ai-slop-is-the-wrong-test-dark.svg" alt="" width="1200" height="675" loading="lazy" decoding="async" /></div>
                         <h3><a href="ai-slop-is-the-wrong-test/">AI slop is human slop</a></h3>
-                        <p>AI often writes better code than I would, and far more tests per feature. I judge that code by what it does and the evidence behind it, and remain responsible for what Ze releases.</p>
+                        <p>Slop happens when a human ships unchecked code, whether a person or an AI wrote it. Ze uses coding agents heavily, so every change has to pass protocol tests, independent review and engineering judgement.</p>
                         <span class="post-more">Read the article</span>
                     </article>
                     </div>
@@ -188,7 +198,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 20:17 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

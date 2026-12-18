@@ -11,17 +11,17 @@ Show active warnings across all subsystems\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: raised\, updated\, severity\, source\, code\, subject\, message\, fix\, operation\-id
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit source <value>`: Filter active warnings by source subsystem
 - Pipe aliases: none
 
-Displays any conditions that need your attention \(degraded peers\, resource limits approaching\, etc\.\)\. Use \'source \<name\>\' to filter to a single subsystem\.
+Displays any conditions that need your attention \(degraded peers\, resource limits approaching\, etc\.\)\. Pipe through \'\| limit source \<name\>\' to narrow to a single subsystem\.
 
 ## Arguments
 

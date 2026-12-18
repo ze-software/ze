@@ -59,13 +59,15 @@
 <div><dt>Wire method</dt><dd><code>ze-l2tp:summary</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>config</code> <code>cqm</code> <code>echo</code> <code>health</code> <code>listeners</code> <code>observer</code> <code>reliable</code> <code>session</code> <code>sessions</code> <code>statistics</code> <code>tunnel</code> <code>tunnels</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>config</code> <code>cqm</code> <code>echo</code> <code>health</code> <code>listeners</code> <code>observer</code> <code>pool</code> <code>reliable</code> <code>session</code> <code>shaper</code> <code>tunnel</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>statistics</code>: Show aggregate L2TP protocol counters</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Column order</dt><dd>tunnel-count, session-count, listener-count, captured-at, tunnels-active, sessions-active</dd></div>
 </dl>
-<h3>Description</h3><p>Without a subcommand, shows a summary of tunnels and<br>sessions.</p>
+<h3>Description</h3><p>Without a subcommand, shows a summary of tunnels and<br>sessions. Pipe to &#39;| statistics&#39; for aggregate L2TP protocol counters.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
@@ -132,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

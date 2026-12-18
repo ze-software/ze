@@ -198,6 +198,11 @@ ze config archive local-backup
 ze config archive offsite
 ```
 
+The command takes the destination name alone. A config file named after it is
+refused before the daemon is asked, exit code 2, because the daemon archives
+the source it selected above and would ignore the file.
+<!-- source: internal/component/config/cli/cmd_archive.go -- cmdArchiveImpl -->
+
 If the named block does not exist, the command prints the available valid
 archive names and exits with a non-zero status. If the named block is invalid or
 was excluded at startup, the command reports its redacted validation error.

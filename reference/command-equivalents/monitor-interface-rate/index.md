@@ -11,17 +11,17 @@ Stream per\-second traffic rates for your interfaces\.
 - Backends: any backend
 - Task support: required: the MCP server always answers with a task handle
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: name\, rx\-bps\, tx\-bps\, rx\-pps\, tx\-pps
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit name <value>`: Stream traffic rates for one interface
 - Pipe aliases: none
 
-Shows rx\/tx bytes and packets per second\, updating every second\. Optionally pass an interface name to watch just one link\.
+Shows rx\/tx bytes and packets per second\, updating every second\. Narrow to one interface with \'\| limit name \<name\>\'\.
 
 ## Arguments
 

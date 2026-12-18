@@ -9,7 +9,7 @@ Figures as of the last build, read from [data/rfc/profiles/drafts.json](../../..
 ## Figures
 
 - **MUST bar**: Ze verified 84, Tests awaiting verification 3, OS testing gap 1, Not built 38
-- **Overview bar**: Ze MUST verified 84, SHOULD verified 6, Tests awaiting verification 4, OS testing gap 1, Not assessed 58, Not built 38
+- **Overview bar**: Ze MUST verified 84, SHOULD verified 7, Tests awaiting verification 3, OS testing gap 1, Not assessed 58, Not built 38
 
 | Figure | Rows |
 |---|---|
@@ -30,14 +30,14 @@ Figures as of the last build, read from [data/rfc/profiles/drafts.json](../../..
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 65 |
-| SHOULD verified | 6 |
+| SHOULD verified | 7 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 0 |
-| SHOULD tests awaiting verification | 1 |
+| SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
 | SHOULD not assessed | 58 |
 | SHOULD not built | 0 |
@@ -58,7 +58,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY](../../draft-walton-bgp-hostname-capability/) | Hostname Capability for BGP | no rows | Tests awaiting verification 1 |
+| [DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY](../../draft-walton-bgp-hostname-capability/) | Hostname Capability for BGP | no rows | SHOULD verified 1 |
 
 ### Level 6
 

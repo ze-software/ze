@@ -53,7 +53,7 @@ address is refused at load with the token and the fix. One Binding SID
 sub-TLV is written per route: when a route names several `binding-sid` forms,
 `mpls` wins over `srv6`, which wins over `null`.
 
-`ze bgp decode --json` shows a received Tunnel Encapsulation attribute under
+`ze show bgp decode ... | json` shows a received Tunnel Encapsulation attribute under
 `tunnel-encapsulation`, one entry per tunnel TLV. A Binding SID sub-TLV is shown
 with its `flags` and its `mpls-label` (Length 6), its `srv6-sid` (Length 18), or
 neither (Length 2); any other length is shown `malformed` with its value octets
@@ -125,7 +125,7 @@ AS number is configured or typed at a command.
 That includes a route distinguisher in every form Ze parses one, and the
 administrator of an extended community such as `target:1.10:5`. It also
 includes the `as-path` of `show bgp encode route`, the MVPN `source-as`, the
-`show bgp rib | path` filter, the `AS<n>` peer selector, and `rpki validate`. The
+`show rib bgp | limit path` filter, the `AS<n>` peer selector, and `rpki validate`. The
 `./le mrt` command reads them on `--peer-asn` and `--local-as`.
 
 One reader answers each of those forms. `selector.ParseASNSelector` is the
@@ -161,8 +161,8 @@ every AS number as `X.Y`.
 
 The leaf reaches every surface an operator reads an AS number on:
 
-- the route rows of `show bgp rib`
-- the peer rows of `show bgp`, `show bgp peer`, and `show bgp peer | extensive`
+- the route rows of `show rib bgp`
+- the peer rows of `show bgp peer` and of bare `show bgp`
 - the ROA and ASPA rows of `show bgp rpki`
 - the `show bgp irr` rows
 - the CLI dashboard
@@ -225,10 +225,12 @@ RIB then emits one ECMP group to the active FIB backend. Membership-only
 changes, such as one equal-cost peer disappearing, update the installed group
 without requiring the winning peer to change.
 
-`show rib` reports the primary `next-hop` and the additional `ecmp-paths`.
-Together they are the complete installed next-hop set.
+`show rib | ecmp` reports one row per member of the group, each carrying the
+group's member count in `ecmp-paths`. Together the rows are the complete
+installed next-hop set.
 
-<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- SelectMultipath, mirrorToLocRIB -->
+<!-- source: internal/component/bgp/plugins/rib/bestpath.go -- SelectMultipath -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- mirrorToLocRIB -->
 <!-- source: internal/core/rib/locrib/candidate.go -- Path.ECMP -->
 <!-- source: internal/core/rib/locrib/manager.go -- siblingNextHops -->
 
@@ -376,6 +378,7 @@ rail did not.
 | A reflected link-local-only next hop stays on its own segment | draft-ietf-idr-linklocal-capability Section 4 | A route reflector withholds such a route from a client that shares no connected subnet with the original advertiser, and logs the suppression. A client the operator configured next-hop-self for receives it with this speaker's address instead, which is the other answer Section 4 allows. A link-local prefix is never read as evidence of a shared segment. |
 | No AS_SET or AS_CONFED_SET is advertised | 9774 Section 3 | Asked of the built body on every rail except raw injection, after the export chain: an UPDATE whose AS_PATH or AS4_PATH, in any occurrence, holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning that names the peer and the route count, and counted on `ze_bgp_as_set_withdrawn_total`. Proven against FRR by the interop scenario `bgp-rfc9774-as-set-frr`. |
 | A received AS_SET or AS_CONFED_SET is treat-as-withdraw | 9774 Section 3 | An UPDATE whose AS_PATH or AS4_PATH holds a set segment is handled as a withdrawal of its prefixes (RFC 7606), whatever the AS width, on every session except one whose `session as-set` the operator set to `accept` (default `withdraw`). The log line carries `RFC 9774 Section 3: AS_SET in AS_PATH`. Proven by `test/plugin/rfc9774-as-set-receive-treat-as-withdraw.ci` and by `bgp-rfc9774-as-set-frr`, where Ze's own RIB never holds the injected set route. |
+| A received route whose leftmost AS is not the peer's is treat-as-withdraw | 4271 Section 6.3, 7606 Section 7.2, 7947 Section 2.2.2.2 | On an eBGP session, an UPDATE whose AS_PATH does not start with an AS_SEQUENCE naming the peer's AS is handled as a withdrawal of its prefixes, logged as `AS_PATH first AS does not match the neighbor AS`. `session { enforce-first-as false; }` on a peer or group turns the check off (default `true`), and a session configured with `role { import rs-client; }` skips it. iBGP sessions never run it. Proven by `test/plugin/enforce-first-as-default-withdraws.ci` and `test/plugin/enforce-first-as-disabled-accepts.ci`. |
 | Origin Validation State extended community (`0x43/0x00`) eBGP boundary | 8097 Section 2 | Dropped on receipt from an eBGP peer unless `session { accept-origin-validation-state true; }` is set (default `false`), and stripped on send to an eBGP peer unless `session { send-origin-validation-state true; }` is set (default `false`). iBGP sessions always accept and send the community. |
 | A modification that cannot be applied suppresses the route | none | The route is withheld from that destination rather than forwarded unmodified. Counted on `ze_bgp_update_modify_failed_total{reason}`. |
 
@@ -394,6 +397,7 @@ rail did not.
 <!-- source: internal/component/bgp/config/statement_checks.go -- checkExportStatementMEDDelete -->
 <!-- source: internal/component/bgp/policychain/statement_ops.go -- parseStatementDelBlock -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- accept-origin-validation-state, send-origin-validation-state -->
+<!-- source: internal/component/bgp/reactor/session_validation.go -- firstASPeer, firstASPathMismatch -->
 
 ### Opt-in pre-policy Adj-RIB-In retention (`pre-policy-rib`)
 
@@ -403,15 +407,15 @@ modifies or rejects them. The shared pool bounds total retained paths
 (`maximum-paths`, range 1..262144, default 32768) and wire bytes
 (`maximum-wire-bytes`, range 1024..268435456, default 33554432). Pre-policy
 copies never install routes into Loc-RIB or advertise routes to peers. Inspect
-retained paths with `show bgp adj-rib-in pre-policy`, using `| peer`,
-`| family`, or `| exact` pipes.
+retained paths with `show rib bgp | pre-policy`, using `| limit peer` (any
+peer selector), `| limit asn`, `| limit family`, or `| limit exact` pipes.
 
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- pre-policy-rib -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 
 ### Per-family peer overview and bulk session resets
 
-`show bgp family <afi> <safi>` lists sessions configured for one registered
+`show bgp peer | limit family <afi/safi>` lists sessions configured for one registered
 address family, including sessions that are down or have not negotiated that
 family.
 
@@ -423,7 +427,7 @@ per-peer results:
 - `request bgp reset peer-group hard <group> <afi> <safi>`: hard reset of group members configured for that family.
 - `request bgp reset peer-group soft in|out|both <group> <afi> <safi>`: soft Route Refresh or outbound replay for established group members that negotiated that family.
 
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- show bgp family -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, parseLimitFamilies -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request bgp reset -->
 
 ### Excluded by design: BGP route-flap dampening (RFC 2439)

@@ -351,7 +351,7 @@ over the limit below, takes the session down. The L2TP guide describes the
 installed routes (<a href="../l2tp/#radius-framed-routes">RADIUS framed routes</a>).</p>
 <p>Ze refuses the whole route update if the RADIUS profile has more than 64
 valid framed routes. <code>doctor-pppoe-framed-route-limit</code> identifies the
-subscriber. Correct its RADIUS profile and use <code>ze show pppoe sessions</code> to
+subscriber. Correct its RADIUS profile and use <code>ze show pppoe session</code> to
 locate the session before reconnecting it.</p>
 <h3 id="pppoe-client-keepalive-and-redial">PPPoE client keepalive and redial</h3>
 <p>The client's <code>lcp restart-timer</code> sets the Configure-Request retransmission
@@ -511,7 +511,7 @@ Ze's runtime kernel. The stock Alpine kernel has no <code>CONFIG_PPPOE</code>.</
 <td>Subsystem summary</td>
 </tr>
 <tr>
-<td><code>show pppoe sessions</code></td>
+<td><code>show pppoe session</code></td>
 <td>List active sessions</td>
 </tr>
 <tr>
@@ -519,7 +519,7 @@ Ze's runtime kernel. The stock Alpine kernel has no <code>CONFIG_PPPOE</code>.</
 <td>Show one session</td>
 </tr>
 <tr>
-<td><code>show pppoe statistics</code></td>
+<td><code>show pppoe | statistics</code></td>
 <td>Per-interface counters</td>
 </tr>
 <tr>
@@ -528,6 +528,13 @@ Ze's runtime kernel. The stock Alpine kernel has no <code>CONFIG_PPPOE</code>.</
 </tr>
 </tbody>
 </table>
+<p>The pipe form is the canonical spelling. One word after <code>show pppoe session</code>
+is a short form of it: <code>show pppoe session 7</code> runs as
+<code>show pppoe session | limit id 7</code>. A session ID is a decimal number from 1 to
+65535, because RFC 2516 uses 0 before a session ID is assigned. The retired
+<code>show pppoe sessions</code> is refused, and the refusal gives <code>show pppoe session</code>
+as the command to type. <code>show pppoe statistics</code> runs as
+<code>show pppoe | statistics</code>.</p>
 <h2 id="security">Security</h2>
 <ul>
 <li><strong>AC-Cookie</strong>: HMAC-SHA256 cookie in PADO/PADR prevents PADR flooding.
@@ -662,7 +669,7 @@ ID for L2TP) and SessionID.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

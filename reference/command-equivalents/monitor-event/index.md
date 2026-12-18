@@ -11,17 +11,17 @@ Stream live events as they happen\.
 - Backends: any backend
 - Task support: required: the MCP server always answers with a task handle
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: map
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: type\, bgp
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit <peer|event|direction> <value>`: Stream only the events of the peers\, event types or direction named
 - Pipe aliases: none
 
-Shows a real\-time feed of internal events\. Filter with include \<pattern\> or exclude \<pattern\> to focus on what matters\. Patterns match event type names\.
+Shows a real\-time feed of internal events\. Narrow it with \| limit event \<types\> to keep the listed event types\, or \| limit event \!\<types\> to leave them out\, and with \| limit peer \<selector\> and \| limit direction received or sent\. One word after the command is the event selection\.
 
 ## Arguments
 

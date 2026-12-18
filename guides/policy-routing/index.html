@@ -56,7 +56,7 @@ engineering scenarios where destination-based routing is insufficient.</p>
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#configuration">Configuration</a></li>
 <li><a href="#interface-binding">Interface binding</a></li>
-<li><a href="#match-criteria-from-block">Match criteria (from block)</a></li>
+<li><a href="#match-criteria-when-block">Match criteria (when block)</a></li>
 <li><a href="#actions-then-block">Actions (then block)</a>
 <ol>
 <li><a href="#table-action">table action</a></li>
@@ -68,6 +68,10 @@ engineering scenarios where destination-based routing is insufficient.</p>
 <li><a href="#nftables-internals">nftables internals</a></li>
 <li><a href="#dependencies">Dependencies</a></li>
 </ol></details></nav><div class="doc-body">
+<p>Before upgrading, rename the match block in each policy routing rule from
+<code>from</code> to <code>when</code> in saved configurations and automation, including <code>set</code>
+commands. Keep the conditions and the <code>then</code> block intact. Ze rejects the old
+keyword. Removing the conditions would create a catch-all within the same scope.</p>
 <p>Under the hood, ze uses nftables packet marking with kernel ip rules.
 Each matching packet gets an fwmark; a kernel ip rule maps that mark to
 the target routing table.</p>
@@ -83,54 +87,57 @@ That block is shared: route filters (<code>prefix-list</code>, <code>modify</cod
 filter types) are defined beside it, and the two never mix. A filter chain
 cannot name a <code>policy route</code> entry, and a <code>policy route</code> entry is not a filter.
 See <a href="../bgp-policy/">BGP Policy</a> for the filters.</p>
-<p>An address or port match can name a set with <code>@name</code> instead of a prefix or a
-port list. The set is declared in a <code>firewall</code> table, as any firewall set is
-(see <a href="../firewall/">Firewall Guide</a> for set syntax). <code>source-address</code> and
-<code>destination-address</code> take an <code>ipv4</code> or <code>ipv6</code> set; <code>source-port</code> and
-<code>destination-port</code> take an <code>inet-service</code> set. nftables resolves a set only
-inside its own table, so Ze copies the set, with its type, flags and elements,
-into the policy-routing table <code>ze_pr</code>, and <code>show firewall ruleset | limit name pr</code> lists
-that copy. A commit that changes the <code>firewall</code> or the <code>policy route</code> section
-takes the copy again from the firewall section, so a commit that changes a
-referenced set's elements updates the copy too.</p>
-<p>A commit whose policies come out the same as the installed ones re-applies
-nothing: a commit that changes only a firewall set no policy route names, or
-leaves a referenced set as it was, leaves <code>ze_pr</code>, the ip rules and the routes
-alone. When the policies did change, Ze installs the new ip rules before it
-removes the old ones, and leaves identical rules in place. Marks and automatic
-table numbers are allocated again when the policies change. An edit that shifts
-the allocation order can therefore change another policy’s mark or table.
-If installation fails, Ze reports the error and attempts to restore the
-previous state.</p>
-<p>The commit is refused, naming the set, when no firewall table declares the
-name, when two firewall tables each declare it (rename all but one), or when
-the set holds elements the leaf cannot read (an address leaf naming an
-<code>inet-service</code> set, a port leaf naming an address set). Elements Ze does not
-write from the configuration never reach the copy. A set another plugin fills
-at run time, such as an IRR set or a domain-group set, is declared in no
-firewall table, so naming it from a policy route is refused with the plugin
-that fills it and the firewall leaf that matches such a set: match that traffic
-in a firewall table term, or declare a set holding the elements and name that
-one. An element added to the firewall table's set with <code>nft</code> by hand is not
-copied.</p>
-<pre><code>firewall {
-    table edge {
-        family inet;
-        set bypass {
-            type ipv4;
-            element 192.0.2.10 {}
-            element 192.0.2.20 {}
-        }
+<p>An address or port match can reference a policy group with <code>@name</code> (see
+<a href="../firewall/#policy-groups-and-generated-kernel-sets">Firewall Guide</a> for group
+syntax). <code>source-address</code> and <code>destination-address</code> are ordered leaf-lists of
+<code>policy:address-member</code> that accept canonical CIDR prefixes, bare host
+addresses (normalized to <code>/32</code> or <code>/128</code>), <code>@&lt;name&gt;</code> references to
+<code>policy address-group</code>, mixed lists combining literals and groups (including
+defined empty standby groups beside other members), or the lone keyword <code>none</code>
+to match nobody. <code>source-port</code> and <code>destination-port</code> stay scalar leaves of
+<code>policy:port-member</code> that accept a port, range, comma-separated list, or
+<code>@&lt;name&gt;</code> referencing a <code>policy port-group</code>.</p>
+<p>Because nftables resolves a set only inside its own table, Ze builds the
+referenced group sets (<code>pg4_&lt;name&gt;</code>, <code>pg6_&lt;name&gt;</code>, <code>pgp_&lt;name&gt;</code>,
+<code>pgh_&lt;sha256-hex&gt;</code>, and <code>pg4__empty</code>/<code>pg6__empty</code>) directly inside the
+policy-routing table <code>ze_pr</code>, deduplicated across all policy routes, and
+<code>show firewall ruleset | limit name pr</code> lists them. A rule whose address match
+resolves to both IPv4 and IPv6 emits adjacent rules per family in <code>ze_pr</code>
+(<code>&lt;policy&gt;-&lt;rule&gt;</code> for IPv4 and <code>&lt;policy&gt;-&lt;rule&gt;_v6</code> for IPv6) and installs
+matching IPv4 and IPv6 <code>ip rule</code> entries. A commit that changes either <code>policy</code>
+group definitions or <code>policy route</code> re-resolves every policy route from the
+same transaction, so editing a referenced group updates <code>ze_pr</code> automatically.</p>
+<p>A commit whose resolved policies come out the same as the installed ones
+re-applies nothing: a commit that changes only a policy group no policy route
+names, or leaves a referenced group's resolved membership unchanged, leaves
+<code>ze_pr</code>, the ip rules and the routes alone. When the policies did change, Ze
+installs the new ip rules before it removes the old ones, and leaves identical
+rules in place. Marks and automatic table numbers are allocated again when the
+policies change. An edit that shifts the allocation order can therefore change
+another policy’s mark or table. If installation fails, Ze reports the error
+and attempts to restore the previous state.</p>
+<p>The commit is refused, naming the leaf and the group with a repair command,
+when no policy group of the expected kind exists under that name, when a group
+of a different kind holds that name (for example, naming a <code>port-group</code> on
+<code>source-address</code>), when an address list references only empty groups or a
+scalar port leaf references an empty port group, or when a group's families do
+not match the rule's other address match or <code>next-hop</code> target family. Policy
+route leaves are commit-only: groups populated from external runtime sources
+are refused at commit.</p>
+<pre><code>policy {
+    address-group bypass {
+        cidr [ 192.0.2.10 192.0.2.20 ];
     }
-}
-policy {
+    port-group web {
+        port [ 80 443 ];
+    }
     route surfprotect {
         interface "ppp*";
 
         rule bypass-dst {
-            from {
+            when {
                 destination-address @bypass;
-                destination-port 80,443;
+                destination-port @web;
                 protocol tcp;
             }
             then {
@@ -138,8 +145,8 @@ policy {
             }
         }
         rule bypass-src {
-            from {
-                destination-port 80,443;
+            when {
+                destination-port @web;
                 protocol tcp;
                 source-address 198.51.100.80/29;
             }
@@ -149,7 +156,7 @@ policy {
         }
         rule block-quic {
             order 20;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol udp;
@@ -160,7 +167,7 @@ policy {
         }
         rule surfprotect-syn {
             order 30;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol tcp;
@@ -173,7 +180,7 @@ policy {
         }
         rule surfprotect-tcp {
             order 40;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol tcp;
@@ -241,7 +248,7 @@ that carries nothing reads zero while its siblings climb.</p>
 <p>The <code>order</code> leaf still decides which rule runs first. The nftables rules
 of one policy rule stay together, in the order the interfaces are
 listed.</p>
-<h2 id="match-criteria-from-block">Match criteria (from block)</h2>
+<h2 id="match-criteria-when-block">Match criteria (when block)</h2>
 <table>
 <thead>
 <tr>
@@ -253,22 +260,22 @@ listed.</p>
 <tbody>
 <tr>
 <td><code>source-address</code></td>
-<td>Source IP prefix, or <code>@set</code> naming an <code>ipv4</code> or <code>ipv6</code> set a firewall table declares</td>
-<td><code>@allowed-src</code>. <span class="ev-src"><span class="ev-ref"><code>10.0.0.0/8</code></span></span></td>
+<td>Ordered leaf-list of IP prefixes, bare hosts, <code>@name</code> <code>policy address-group</code> references, or lone <code>none</code></td>
+<td><code>[ @allowed-src 192.0.2.1 ]</code>. <span class="ev-src"><span class="ev-ref"><code>10.0.0.0/8</code></span></span></td>
 </tr>
 <tr>
 <td><code>destination-address</code></td>
-<td>Destination IP prefix, or <code>@set</code> naming an <code>ipv4</code> or <code>ipv6</code> set a firewall table declares</td>
+<td>Ordered leaf-list of IP prefixes, bare hosts, <code>@name</code> <code>policy address-group</code> references, or lone <code>none</code></td>
 <td><code>@bypass</code>. <span class="ev-src"><span class="ev-ref"><code>0.0.0.0/0</code></span></span></td>
 </tr>
 <tr>
 <td><code>source-port</code></td>
-<td>Source port or port range, or <code>@set</code> naming an <code>inet-service</code> set a firewall table declares</td>
+<td>Source port, range, comma-list, or <code>@name</code> referencing a <code>policy port-group</code></td>
 <td><code>1024-65535</code>, <code>@ephemeral</code></td>
 </tr>
 <tr>
 <td><code>destination-port</code></td>
-<td>Destination port, range, or list, or <code>@set</code> naming an <code>inet-service</code> set a firewall table declares</td>
+<td>Destination port, range, comma-list, or <code>@name</code> referencing a <code>policy port-group</code></td>
 <td><code>80,443</code>, <code>@web</code></td>
 </tr>
 <tr>
@@ -288,8 +295,13 @@ with their IANA numbers in the firewall guide. A different spelling is refused
 at commit, naming the leaf and the accepted values. Before this check existed
 the commit succeeded and the rule failed later, inside the firewall reconcile,
 where the failure was not local to the rule that caused it.</p>
-<p>Set references (<code>@name</code>) resolve against firewall sets defined in the
-firewall config section.</p>
+<p>Group references (<code>@name</code>) resolve directly against static <code>cidr</code>
+<code>policy address-group</code> and <code>policy port-group</code> definitions in the <code>policy</code>
+config section. Policy routes read members only from the committed
+configuration and do not follow live refreshes, so referencing a <code>url</code>- or
+<code>dns</code>-sourced <code>policy address-group</code> is refused at commit and in
+<code>ze config validate</code>, naming the group, the leaf, why it cannot be used, and
+the fix (name a group with <code>cidr</code> members or remove the reference).</p>
 <p>TCP flag names: <code>fin</code>, <code>syn</code>, <code>rst</code>, <code>psh</code>, <code>ack</code>, <code>urg</code>.</p>
 <h2 id="actions-then-block">Actions (then block)</h2>
 <table>
@@ -409,9 +421,12 @@ are 64-bit, where the whole range is available.</p>
 bindings, rules, and actions.</p>
 <h2 id="nftables-internals">nftables internals</h2>
 <p>All policy routes are merged into a single nftables table <code>ze_pr</code> with
-family <code>inet</code>, chain type <code>route</code>, hook <code>prerouting</code>, and priority -150.
-Term names follow the pattern <code>policyname-rulename</code>. The table is
-managed through the firewall backend, sharing the same Apply
+family <code>inet</code>, chain type <code>filter</code>, hook <code>prerouting</code>, and priority -150.
+Term names follow the pattern <code>&lt;policy&gt;-&lt;rule&gt;</code> (and <code>&lt;policy&gt;-&lt;rule&gt;_v6</code> for
+the IPv6 twin of a dual-family rule, with <code>-&lt;N&gt;</code> per interface when several
+interfaces are listed). Referenced policy groups become table-local sets
+(<code>pg4_</code>, <code>pg6_</code>, <code>pgp_</code>, <code>pgh_</code>, <code>pg4__empty</code>, <code>pg6__empty</code>) inside <code>ze_pr</code>.
+The table is managed through the firewall backend, sharing the same Apply
 reconciliation used by the firewall component.</p>
 <h2 id="dependencies">Dependencies</h2>
 <p>The policy-routes plugin loads only when the config holds at least one
@@ -472,7 +487,7 @@ the shared firewall table registry.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

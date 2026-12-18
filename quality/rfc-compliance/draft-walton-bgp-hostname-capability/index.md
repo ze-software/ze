@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 0 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 0 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 0 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 0 | 0 of 5 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
+| Tests shown to detect a fault | 2 | 2 of 5 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault |
 | Audit verdicts | 0 | of 0 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
@@ -74,7 +74,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 5 |
 | Tests linked to requirements | 5 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Fault test records | 2 |
 | Summary | `standards/rfc/short/draft-walton-bgp-hostname-capability.md` |
 | Requirement table | `standards/rfc/requirements/draft-walton-bgp-hostname-capability.md` |
 | RFC text | `standards/rfc/drafts/draft-walton-bgp-hostname-capability.txt` |
@@ -101,7 +101,7 @@ DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY lists no mandatory requirements for these c
 ## Figures
 
 - **MUST bar**: no rows
-- **Overview bar**: Tests awaiting verification 1
+- **Overview bar**: SHOULD verified 1
 
 | Figure | Rows |
 |---|---|
@@ -122,14 +122,14 @@ DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY lists no mandatory requirements for these c
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 1 |
-| SHOULD verified | 0 |
+| SHOULD verified | 1 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 0 |
-| SHOULD tests awaiting verification | 1 |
+| SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
 | SHOULD not assessed | 0 |
 | SHOULD not built | 0 |
@@ -142,7 +142,7 @@ Source: [data/rfc/draft-walton-bgp-hostname-capability.json](../../../data/rfc/d
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1` | The FQDN Capability SHOULD only be used for displaying the hostname and/or domain name of a speaker in order to make troubleshooting easier. (§4) | SHOULD | 4 - Operation | **positive:** `unit/verify` [`TestFQDNCapabilityUnilateralReceiveAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L82). **positive:** `unit/verify` [`TestPeerShowCommandsDisplayFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go#L50). **positive:** `unit/verify` [`TestReactorSessionPropagatesAndClearsPeerFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go#L22). **negative:** `unit/verify` [`TestFQDNCapabilityDecidesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L30). **positive:** `functional/verify` [`bgp-peer-fqdn-display.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-peer-fqdn-display.ci#L16) |
+| `DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1` | The FQDN Capability SHOULD only be used for displaying the hostname and/or domain name of a speaker in order to make troubleshooting easier. (§4) | SHOULD | 4 - Operation | **positive:** `unit/verify` [`TestFQDNCapabilityUnilateralReceiveAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L82). **positive:** `unit/verify` [`TestPeerShowCommandsDisplayFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go#L45). **positive:** `unit/verify` [`TestReactorSessionPropagatesAndClearsPeerFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go#L21). **negative:** `unit/verify` [`TestFQDNCapabilityDecidesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L30). **positive:** `functional/verify` [`bgp-peer-fqdn-display.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-peer-fqdn-display.ci#L27) |
 
 ## Gaps and untested MUSTs
 
@@ -161,10 +161,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFQDNCapabilityDecidesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L30) | unit/verify | not verified |
-| positive | [`TestPeerShowCommandsDisplayFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go#L50) | unit/verify | not verified |
-| positive | [`TestReactorSessionPropagatesAndClearsPeerFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go#L22) | unit/verify | not verified |
+| positive | [`TestPeerShowCommandsDisplayFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go#L45) | unit/verify | revert, verified |
+| positive | [`TestReactorSessionPropagatesAndClearsPeerFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go#L21) | unit/verify | revert, verified |
 | positive | [`TestFQDNCapabilityUnilateralReceiveAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L82) | unit/verify | not verified |
-| positive | [`bgp-peer-fqdn-display.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-peer-fqdn-display.ci#L16) | functional/verify | not verified |
+| positive | [`bgp-peer-fqdn-display.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-peer-fqdn-display.ci#L27) | functional/verify | not verified |
 
 ## Requirement list review
 

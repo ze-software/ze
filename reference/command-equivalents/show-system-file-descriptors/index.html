@@ -54,23 +54,22 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show system file-descriptors</code></dd></div>
-<div><dt>Usage</dt><dd><code>show system file-descriptors [mode &lt;summary|detail&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show system file-descriptors</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-cmd:show-system-file-descriptors</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>recursive</code>: Include one row per open file descriptor beside the totals<br><code>summary</code>: Show file descriptor totals by type and soft/hard limits</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Column order</dt><dd>total, by-type, soft-limit, hard-limit, fds</dd></div>
 </dl>
-<h3>Description</h3><p>Summary mode: totals by type (socket, pipe, file). Detail mode: every<br>fd with its path and type. Linux only (reads /proc/self/fd). Check<br>this when you suspect fd exhaustion.</p>
+<h3>Description</h3><p>Returns totals by type (socket, pipe, file) and soft/hard limits by default<br>(same as &#39;| summary&#39;). Pipe through &#39;| recursive&#39; to append one row per open descriptor<br>with its number, target, and type. Linux only (reads /proc/self/fd). Check this when<br>you suspect fd exhaustion.</p>
 <h3>Arguments</h3>
-<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>mode</code></td><td>enum</td><td>no</td><td><code>summary</code> <code>detail</code></td><td>Display mode.</td><td>The word is optional and the default is summary. Detail keeps the totals
-and appends the descriptor rows, so the output grows with the number of open files.</td></tr>
-</tbody></table>
+<p>No command-specific arguments listed.</p>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -135,7 +134,7 @@ and appends the descriptor rows, so the output grows with the number of open fil
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

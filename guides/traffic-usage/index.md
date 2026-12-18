@@ -107,15 +107,17 @@ interface's `track-ip` or `max-entries` rebuilds and re-attaches its eBPF progra
 
 ## Operational Command
 
-`show traffic usage [name <interface>]` reports the accounted byte totals. With
-no argument it lists every monitored interface; with `name <interface>` it
-returns one interface. Output is structured per interface: `ingress-ports`,
+`show traffic usage` reports the accounted byte totals. With nothing after it,
+it lists every monitored interface; `show traffic usage | limit name <interface>`,
+or the interface alone after the command (`show traffic usage eth0`), returns
+one interface. An interface traffic usage does not monitor is refused, listing
+the monitored ones. Output is structured per interface: `ingress-ports`,
 `egress-ports`, and (only when `track-ip` is enabled) `ingress-ips` and
 `egress-ips`, plus `map-entries` reporting per-map fill levels.
 
 ```
 ze cli -c 'show traffic usage'
-ze cli -c 'show traffic usage name eth0'
+ze cli -c 'show traffic usage | limit name eth0'
 ```
 
 The command answers structured data, which `ze cli -c` renders in the format
@@ -144,9 +146,9 @@ zero.
 
 Enable eBPF accounting on the running router, attribute an unexpected ICMP and HTTP burst to its source and port, stop the sender, and observe recovery.
 
-[Download the asciicast recording](../../assets/demos/traffic-anomaly.cast?v=03bee0a1e6) · [Plain-text transcript](../../assets/demos/traffic-anomaly.txt?v=5204b50e70)
+[Download the asciicast recording](../../assets/demos/traffic-anomaly.cast?v=6640ca2def) · [Plain-text transcript](../../assets/demos/traffic-anomaly.txt?v=4ed9e52a82)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 7 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 11 seconds.
 
 ```console
 Traffic usage live attribution walkthrough
@@ -158,6 +160,7 @@ $ ze cli -c 'show traffic usage | no-more'
 
 Load: bounded eBPF accounting and traffic0 attachment in one SSH candidate.
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/traffic/1-accounting.conf
 ze# load file absolute merge topics/traffic/2-interface.conf
 ze# show | compare
@@ -168,22 +171,22 @@ Long shell commands below quote their first painted-row prefix, not invented out
 $ ze-demo card topic-traffic proof
 $ ip netns exec traffic-peer ping -c 3 -W 2 10.77.0.1
 $ ip netns exec traffic-peer curl --fail --silent --show-error --max-time 5
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 
 Failure: bounded heavier senders increase those specific totals in successive snapshots; filtered metrics identify the source.
 $ ze-demo card topic-traffic failure
 $ ze-demo run showcase-lab control traffic burst
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_bytes_total label interface traffic0 label src_ip 10.77.0.2 | no-more'
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 8080 label protocol tcp
-$ ze cli -c 'show metrics name ze_traffic_usage_ingress_port_bytes_total label interface traffic0 label dst_port 0 label protocol icmp
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label src_ip 10.77.0.2 | limit name ze_traffic_usage_ingress_bytes_total | no-more'
+$ ze cli -c 'show metrics label interface traffic0 label dst_port 8080 label protocol tcp | limit name ze_traffic_usage_ingress_port
+$ ze cli -c 'show metrics label interface traffic0 label dst_port 0 label protocol icmp | limit name ze_traffic_usage_ingress_port
 
 Fix: stop the senders and require cumulative totals to settle for two seconds within ten seconds, without resetting counters or replacing Ze.
 $ ze-demo card topic-traffic fix
 $ ze-demo run showcase-lab control traffic stop
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
-$ ze cli -c 'show traffic usage name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
+$ ze cli -c 'show traffic usage | limit name traffic0 | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-traffic recap
 ```
@@ -220,7 +223,7 @@ disabled, and an attached or down interface reports nothing.
 |------|---------------------|-----|
 | `doctor-traffic-usage-attach-refused` | the kernel refused it permission to load or attach the programs: the daemon lacks `CAP_BPF` or `CAP_NET_ADMIN` | the systemd repair when ze established that the daemon runs as the ze service, otherwise the capabilities to start ze with |
 | `doctor-traffic-usage-tcx-absent` | the kernel or build has no TCX attach point (Linux 6.6 or later with `CONFIG_NET_XGRESS` is needed), so the plugin runs inert | `set traffic usage enabled false` |
-| `doctor-traffic-usage-attach-unknown` | the attach failed with an answer that does not say why; the finding carries it | `ze show log recent level error component traffic.usage` |
+| `doctor-traffic-usage-attach-unknown` | the attach failed with an answer that does not say why; the finding carries it | `ze show log recent \| limit level error \| limit component traffic.usage` |
 | `doctor-traffic-usage-interface-missing` | no interface by the configured name exists; ze attaches when it appears | `delete traffic usage interfaces interface <name>` |
 
 The daemon logs each of these once, when the outcome changes, under the same
@@ -271,7 +274,7 @@ no Child SA on UDP port 4500 uses, and all bare ESP while the fast path is off
 (`show doctor` says when it is), stays under `esp`. The per-IP series are keyed
 by the peer's address either way. Ingress UDP to port 4500 from an IPsec peer
 then holds both its IKE messages and its ESP. The Child SA's own counters,
-`bytes-in` and `packets-in` in `ze show vpn ipsec sa`, count its ESP in either
+`bytes-in` and `packets-in` in `ze show vpn ipsec`, count its ESP in either
 form.
 
 <!-- source: internal/plugins/trafficusage/attach_linux.go -- the ingress link.AttachTCX with no anchor -->

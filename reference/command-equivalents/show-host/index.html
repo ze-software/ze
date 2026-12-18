@@ -59,17 +59,24 @@
 <div><dt>Wire method</dt><dd><code>ze-host:show-all</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>all</code> <code>cpu</code> <code>dmi</code> <code>kernel</code> <code>memory</code> <code>nic</code> <code>platform</code> <code>storage</code> <code>thermal</code> <code>trend</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>trend</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>depth &lt;value&gt;</code>: Expand hardware inventory sections up to depth N<br><code>get &lt;value&gt;</code>: Extract a single hardware section or nested field lazily<br><code>recursive</code>: Collect and expand every hardware inventory section<br><code>status</code>: Show host health, platform, and memory status<br><code>summary</code>: Show compact host overview</dd></div>
+<div><dt>Pipe aliases</dt><dd><code>cpu</code>: Show CPU topology, frequencies, and flags (<code>get cpu</code>)<br><code>dmi</code>: Show SMBIOS/DMI system, board, and BIOS identity (<code>get dmi</code>)<br><code>kernel</code>: Show running kernel release, cmdline, and flags (<code>get kernel</code>)<br><code>memory</code>: Show installed memory, hugepages, and ECC health (<code>get memory</code>)<br><code>nics</code>: Show physical NICs, drivers, and link speed (<code>get nics</code>)<br><code>platform</code>: Show runtime platform type and capabilities (<code>get platform</code>)<br><code>storage</code>: Show block devices, transport, and SMART status (<code>get storage</code>)<br><code>thermal</code>: Show temperature sensors and throttle counters (<code>get thermal</code>)</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Column order</dt><dd>host, platform, kernel, cpu, memory</dd></div>
 </dl>
-<h3>Description</h3><p>Sections: cpu, nic, dmi, memory, thermal, storage, kernel, platform. Use a<br>subcommand for one section, or &#39;show host all&#39; for everything. The bare &#39;show<br>host&#39; is an alias of &#39;show host all&#39;. &#39;show host trend&#39; lists the host<br>resources the daemon watches for growth that ends in exhaustion.</p>
+<h3>Description</h3><p>Returns the host hardware inventory as one structured tree. Bare &#39;show host&#39; returns the fast overview (host, platform, kernel, cpu, memory); use &#39;| recursive&#39; or &#39;| depth 2&#39; to expand every section, &#39;| status&#39; or &#39;| summary&#39; for compact views, or a branch pipe (&#39;| cpu&#39;, &#39;| nics&#39;, &#39;| memory&#39;, &#39;| storage&#39;, &#39;| thermal&#39;, &#39;| dmi&#39;, &#39;| kernel&#39;, &#39;| platform&#39;, &#39;| get &lt;section&gt;&#39;) to collect one section lazily. &#39;show host trend&#39; lists the host resources the daemon watches for growth that ends in exhaustion.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
-<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
+<article class="cmd-detail-card"><h2>Mapping intents</h2>
+<section class="cmd-intent"><h3>CPU and memory usage</h3>
+<p><strong>Category:</strong> System</p>
+</section>
+</article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
@@ -80,7 +87,10 @@
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
-<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+<section class="cmd-vendor-intent"><h3>CPU and memory usage</h3>
+<div class="cmd-vendor-line"><code>show hardware cpu</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/cli.html" target="_blank" rel="noopener">Command Line Interface</a></span></div>
+<div class="cmd-vendor-line"><code>show system memory</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/cli.html" target="_blank" rel="noopener">Command Line Interface</a></span></div>
+</section>
 </article>
 </div></section>
             <aside class="page-sidebar" aria-label="Related page links">
@@ -132,7 +142,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

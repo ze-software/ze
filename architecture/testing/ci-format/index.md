@@ -25,6 +25,12 @@ action=type:key=value:key=value:...
 | `http=` | HTTP endpoint checks and readiness polls |
 <!-- source: internal/test/runner/record_parse.go -- parseAndAdd, CI file parsing -->
 <!-- source: internal/test/tmpfs/tmpfs.go -- Tmpfs, File, Parse -->
+<!-- source: test/plugin -- plugin functional .ci test suite -->
+<!-- source: test/ui -- CLI and UI functional .ci test suite -->
+<!-- source: test/parse -- config and schema parse .ci test suite -->
+<!-- source: test/reload -- live config reload .ci test suite -->
+<!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
+<!-- source: test/draft/ui -- draft UI functional .ci tests -->
 
 ## Key Concepts
 
@@ -260,7 +266,7 @@ does not have and a block the file does not declare.
 **Single-line hex (decode test):**
 ```
 stdin=payload:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003C020000001C...
-cmd=foreground:seq=1:exec=ze bgp decode --json --family ipv4/unicast -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --family ipv4/unicast - | json:stdin=payload
 expect=json:json={ "type": "update", ... }
 ```
 
@@ -268,9 +274,13 @@ The block is PIPED: the `-` belongs to `decode`, not to the daemon. The decode
 suite runs that `exec=` line as written, with `ze` replaced by the binary under
 test and the block piped as one line. Until 2026-10-14 it lifted the flags off
 the line and ran an argv of its own ending in the hex string, so the command
-text was never executed.
+text was never executed. The line ends in `| json`, the pipe that renders the
+decode as JSON: no flag picks a rendering. The suite reads the `bgp-decode` envelope that answers and compares
+the Ze event of its one message (`decodedEvent`); an answer that is not that
+envelope, holds other than one message, or whose message did not decode fails
+the test with what it held.
 <!-- source: internal/test/runner/decoding_ci.go -- parseDecodeCmdLine -->
-<!-- source: internal/test/runner/decoding.go -- decodingRunner.runTest -->
+<!-- source: internal/test/runner/decoding.go -- decodingRunner.runTest, decodedEvent -->
 <!-- test: internal/test/runner/decoding_exec_test.go TestDecodeRunnerExecutesExecLine, TestDecodeRunnerFailsWhenCommandRefuses -->
 
 **Single-line text:**
@@ -574,9 +584,10 @@ option=<type>:key=value[:key=value...]
 | `env` | `var=<KEY>:value=<V>` | Set environment variable |
 | `skip-os` | `value=<os>[,<os>]` | Skip test on listed GOOS values (e.g., `darwin`, `linux`) |
 | `needs-arch` | `value=<goarch>[,<goarch>]` | Run only on a host whose CPU arch (`GOARCH`) is in the list. On any other host the test is SKIPPED, and the SKIP line names both arches: `SKIP ... -- needs-arch=arm64, host GOARCH=amd64: ...`. A test that builds or boots for a target arch carries it (owner decision 2026-10-13: a target arch is tested only on a CPU of that arch), because Ze builds every kernel on a host of its own arch, with no CPU emulation. Each token must be an arch the kernel builder supports (`kernelbuilder.SupportedArches`, today `amd64` and `arm64`): an empty token, a typo such as `amd46`, a kernel spelling such as `x86_64` or `aarch64`, a missing `value=` or any other key is a parse error on every host. A fixture whose arch is incidental to what it asserts asks for the host's arch instead (`hostKernelArch`, `internal/test/fixture/install_fixture.go`), so it runs everywhere. The `test/parse` suite has its own parser and does not take `needs-arch`. |
-| `needs-linux` | `[caps=<tok>[,<tok>]][:lacks-caps=<tok>[,<tok>]]` | Linux-only test. It skips on non-Linux hosts and runs in the QEMU guest through `./le test qemu all`; the skip reason ends with the host command that runs that one test there, `./le test qemu ci test <path>`. `caps=` declares required capabilities such as `net-admin`, `net-raw`, `net-bind`, `bpf`, `sys-time` and `sys-admin`; an unavailable capability produces a visible skip. `lacks-caps=` takes the same tokens for capabilities the daemon must NOT hold, and skips when ze would hold one (see "Capabilities the daemon must not hold"). An unknown token, an unknown key, an empty `caps=` or `lacks-caps=`, or a token in both lists is refused on every host. |
+| `needs-linux` | `[caps=<tok>[,<tok>]][:lacks-caps=<tok>[,<tok>]][:daemon=root]` | Linux-only test. It skips on non-Linux hosts and runs in the QEMU guest through `./le test qemu all`; the skip reason ends with the host command that runs that one test there, `./le test qemu ci test <path>`. `caps=` declares required capabilities such as `net-admin`, `net-raw`, `net-bind`, `bpf`, `sys-time` and `sys-admin`; an unavailable capability produces a visible skip. `lacks-caps=` takes the same tokens for capabilities the daemon must NOT hold, and skips when ze would hold one (see "Capabilities the daemon must not hold"). `daemon=root` keeps the test's processes, ze and every helper, at the root runner's credential in per-test netns mode: the runner drops none of its `exec=` children to `ZE_TEST_UID` and does not hand them the work directory, and `caps=` is judged by the runner's own capabilities rather than the dropped daemon's grant. A test declares it when it proves ze's own drop from root, when its fixture starts ze as root, or when a helper needs root itself rather than the capabilities a dropped helper holds; a network namespace does not scope credentials, so root inside one holds every capability. Outside that mode ze already runs at the runner's credential and the key changes nothing. An unknown token, an unknown key, an empty `caps=` or `lacks-caps=`, a token in both lists, a `daemon=` value other than `root`, or `daemon=root` beside `lacks-caps=` is refused on every host. |
 | `needs-build-tag` | `value=<feature-tag>:state=present\|absent` | Run when the selected DUT has the declared feature state. Repeat for a conjunction over distinct tags. Names come from this CI checkout's `feature-gates.txt` or `developmentBuildTags` (`ze_fleet_ui`, `ze_fleet_ui_sample`). A known mismatch reports SKIP; unreadable, missing, empty, duplicate or malformed Go build-tag metadata reports FAIL. |
 | `needs-path` | `value=<repo-rel-path>[:hint=<cmd>]` | Declares an optional heavyweight artifact. The runner resolves the path against the repository root and prints the native `hint` when the artifact is absent. A malformed or escaping path is a parse error. |
+| `netns-conntrack` | none | Makes the per-test namespace track connections before ze starts: `nf_conntrack_acct` written to 1 and read back, and an inet `le_test_conntrack` table whose one rule loads `ct state`, which registers the conntrack hooks for that namespace (`provisionNetnsConntrack`). A fresh namespace has neither: accounting starts at the module default (off), and the kernel registers the hooks per namespace only once a ruleset references ct, so a ctnetlink dump there reads no flow. A test that reads flows from conntrack, such as flow-export's recent-flow ring, declares it. Outside per-test netns mode the option is inert, and `./le test qemu all` prepares the guest root namespace itself. |
 | `netns-link` | `name=<if>[:address=<cidr>]` | Provisions a dummy interface inside the per-test namespace. The test skips outside the `./le test qemu netns` path because the named link must never be created on the host. |
 | `exclusive` | `group=<name>` | Never run concurrently with another test carrying the same group name. Tests outside the group are unaffected and keep running alongside, so this costs far less wall-clock than dropping a whole suite to `-p 1`. Use it when tests contend for a kernel-global observation surface that unique names or addresses cannot partition: the ddos tests (`group=ddos-flood`) all flood the same loopback interface, and each daemon's detector picks its victim by top-destination-bytes over that interface's counters, so a sibling's concurrent flood is indistinguishable from the test's own. Applies on every platform and in every runner mode, because the contention is a property of the tests rather than of the host. |
 <!-- source: internal/test/runner/record_parse.go -- parseAndAdd, option parsing -->
@@ -1041,7 +1052,7 @@ cmd=stop:seq=<N>:name=<handle>[:signal=kill|term]
 | Key | Description |
 |-----|-------------|
 | `seq` | Execution order (lower first) |
-| `exec` | Command to execute |
+| `exec` | Command to execute. In per-test netns mode every child runs as `ZE_TEST_UID`, ze and helpers alike (scripts, interpreters, `le` fixtures, the peer, background processes), so a helper's `ze cli` opens the daemon's store as its owner; a helper also holds the guest `le` copy's capability grant as ambient capabilities, while ze keeps its file capabilities. A `go test` over the module's packages runs in the checkout and keeps the runner's credential, and `option=needs-linux:daemon=root` keeps every child root (`netnsChildDropped`, `dropNetnsChild`). |
 | `stdin` | Stdin block name to pipe |
 | `timeout` | Foreground test budget, or background process lifetime (e.g., `10s`). |
 | `exit` | Exit code asserted for **this** command (0..255). See below. |
@@ -1186,6 +1197,18 @@ looks for it at the root and fails. Put the `le` call in a `tmpfs=` script and r
 the script: it runs in the test's directory, and its `le` is the one the shim
 directory holds.
 <!-- source: internal/test/runner/runner.go -- repositoryAnchoredBinary, childWorkingDirectory -->
+
+An `option=env` directory keeps its meaning on such a step. A `.ci` that sets
+`ZE_CONFIG_DIR`, `ze.data.dir`, `ze.crash.dir`, `ze.scratch.dir`, `HOME`,
+`XDG_CONFIG_HOME` or `XDG_DATA_HOME` to a relative path (`value=.`) means its
+own directory, so a step anchored at the repository root gets that value joined
+to the test's directory, and every other step gets it as written. Until
+2026-12-12 the anchored step got it as written: `le dns query` in
+`test/plugin/dns-resolver-show.ci` resolved `ZE_CONFIG_DIR=.` at the root, and
+its crash log wrote `crash/.pending/run-*.log` into the checkout. Any other
+variable, a relative path among them, reaches every step as written.
+<!-- source: internal/test/runner/record_dut_store.go -- dutEnv, workDirRelativeKeys, anchorRelativeDirectory -->
+<!-- test: internal/test/runner/work_dir_test.go TestAnchoredStepKeepsTheTestsRelativePaths -->
 <!-- source: internal/test/runner/runner_exec.go -- binNameLE head resolution -->
 <!-- source: internal/test/runner/harness_exec.go -- ownExecutable, droppedFromChild -->
 
@@ -1678,6 +1701,7 @@ expect=<type>:key=value[:key=value...]
 
 ```
 expect=bgp:conn=<N>:seq=<N>:hex=<hex-bytes>
+expect=bgp:conn=<N>:seq=<N>:either-hex=<frame-a>,<frame-b>
 expect=bgp:conn=<N>:seq=<N>:prefix=<hex-bytes>
 expect=bgp:conn=<N>:seq=<N>:contains=<hex-bytes>
 expect=bgp:conn=<N>:seq=<N>:announced=<hex-bytes>
@@ -1687,8 +1711,23 @@ expect=bgp:conn=<N>:seq=<N>:ordered=<hex-bytes>
 
 Validates the BGP wire message received: `hex=` matches the exact message,
 `prefix=` the message start, `contains=` a substring anywhere in one message.
-Within one `seq` group, `hex`/`prefix`/`contains` checks match in any order and
-each consumes exactly one received message.
+Within one `seq` group, `hex`, `either-hex`, `prefix` and `contains` checks
+match in any order and each consumes exactly one received message.
+
+Use `either-hex` in a peer block when exactly two complete frames are valid.
+For example, when a source leaves, a single UPDATE can withdraw two VPN
+routes in either order. Write both UPDATEs in full to check the flags,
+address family and exact route list in each order. The first match satisfies
+the expectation. A second frame needs its own expectation.
+
+Write `either-hex` last, after `conn` and `seq`, with no other matcher.
+Separate the two distinct frames with one comma. Each frame uses continuous
+hex digits, starts with the 16-byte BGP marker and has a length field equal to
+its size in bytes. The peer compares every byte, including the marker.
+The input line can hold two full 65,535-byte extended messages.
+<!-- source: internal/test/peer/expect.go -- ParseExpect -->
+<!-- source: internal/test/peer/checker_either.go -- parseEitherHex -->
+<!-- source: internal/test/peer/checker.go -- matchRule, groupMatches -->
 
 `ordered=` checks in a `seq` group form a strict FIFO subqueue for asserting
 in-order delivery across message boundaries: the front needle must appear in
@@ -1712,7 +1751,8 @@ waits for before its next step) keep their own groups.
 A received message that meets no expectation fails the test with `message
 mismatch`, reported against the first expectation still owed. A `hex=`
 expectation is a whole message, so both messages are decoded and their
-attributes compared. Every other form holds part of a message, so the report
+attributes compared. For `either-hex`, the report shows both full alternatives
+and the received frame in hex. Every other form holds part of a message, so the report
 names the line's key and its needle, decodes the message that arrived, and ends
 with `Missing: the received message does not match contains=<hex>, so the
 expected message has not arrived`. A needle is never decoded as a message.
@@ -1737,8 +1777,8 @@ A stale community on another route does not satisfy that assertion. The
 attribute's compact or extended length encoding does not affect the match.
 The value is a byte-aligned substring within the named attribute, not a
 whole-attribute equality check. This qualifier requires `announced` or
-`withdrawn` and cannot be combined with `hex`, `prefix`, `contains`, or
-`ordered`; malformed qualifiers fail parsing rather than dropping a condition.
+`withdrawn` and cannot be combined with `hex`, `either-hex`, `prefix`,
+`contains` or `ordered`. Malformed qualifiers fail parsing.
 
 These are raw NLRI byte patterns, not decoded prefix selectors. ADD-PATH
 identifiers remain present: include the four identifier octets when asserting
@@ -1837,6 +1877,13 @@ colon that begins a new `key=` token separates fields. For example,
 it permits `ze-system-dns:`. Extracting a complex field removes its preceding
 separator alone; a literal colon immediately before that separator stays in
 the preceding value.
+
+In a peer block, `expect=bgp:conn=1:seq=1:` lacks a matcher. The peer
+reports the missing field after the sequence number. The same rule applies
+to missing `text` on `action=notification` and missing `hex` on `action=send`.
+For `action=notification:conn=1:seq=1:text=reason:`, the final colon belongs
+to the text.
+<!-- source: internal/test/peer/checker.go -- parsePayloadKV -->
 
 ```
 line 3: option=asn: a segment has no key: "65000" has no "="; write each field as key=value (accepts value)
@@ -2402,6 +2449,40 @@ use this registered-engine launcher.
 
 <!-- source: internal/test/cli/cmd_plugin_external.go -- CmdPluginExternal -->
 
+## Plugin Smoke Fixtures (`<package>/testdata/smoke.ci`)
+
+Every registered shipped plugin carries its own `.ci` fixture at
+`<package>/testdata/smoke.ci`, discovered from `registry.All()` through
+`reg.RunEngine`. `./le test smoke` parses each fixture with `runner.ParseCIFile`
+and runs its embedded `running.conf` and background helpers in both in-daemon
+(`internal`) and separate-process (`external`) modes. Separate-process mode structurally injects
+`bus { endpoint <name> { internal <name>; process separate; } }` into
+`running.conf`. That injection keeps compiled identity and grants intact and
+skips registrations marked `RunsInProcessOnly: true`.
+
+Three comment directives apply outside `tmpfs=` and `stdin=` blocks:
+
+- `# smoke-opt-out: <reason>`: skip the plugin in smoke runs (requires a
+  non-empty reason, judged at review, never used for a crashing plugin).
+- `# smoke-hold: <duration>`: override the default `3s` post-startup hold
+  window with a Go duration inside `[1s, caseBudget - stopBound]`.
+- `# smoke-no-combine: <reason>`: exclude the fixture from the combined case
+  run by `./le test smoke all`, and keep its individual runs.
+
+Standard `.ci` options such as `option=timeout:value=...`, `option=env:...`,
+and `option=needs-linux` work as in functional suites.
+
+`internal/test/plugins/fakecrash` is a `zetest`-only test plugin that carries
+its own `testdata/smoke.ci` fixture for `./le test smoke selftest`. Because
+`le` compiles without `zetest`, `fakecrash` stays outside the shipped
+`./le test smoke check` population. `fakecrash` exercises every failure class
+and clean mode under `ZE_TEST_FAKECRASH_MODE`. Full harness details are in
+[`smoke-run.md`](https://github.com/ze-software/ze/blob/main/docs/architecture/testing/smoke-run.md).
+<!-- source: internal/le/test/smoke/discover.go -- DiscoverPlugins, FixturePath, ParseFixtureDirectives, ValidateHoldTime -->
+<!-- source: internal/le/test/smoke/config_inject.go -- InjectSeparateProcessConfig -->
+<!-- source: internal/test/plugins/fakecrash/fakecrash.go -- runPlugin -->
+<!-- source: internal/test/plugins/fakecrash/register.go -- EnvModeKey, init -->
+
 ## The compiled observer API
 
 <!-- source: internal/test/fixture/fixture.go -- Register, Run, Observe, observeConfigured, Dispatch, Poll, ReportFailure -->
@@ -2556,15 +2637,30 @@ re-dispatches the most recent `command=` until its predicate holds or the
 timeout expires; `expect=stream` matches delivered `stream=` events;
 `expect=event` matches a delivered event by its `(namespace, name)` identity.
 
-A `command=` line carrying a pipe chain (`show doctor config <file> | json`) is
-split the way the SSH exec channel splits one: the executor dispatches the
-command alone and renders the daemon's answer through the chain, so the step
-reads what `ze cli -c` prints for the same line. The daemon's dispatcher gives
-`|` no meaning, so a chain sent whole would reach the handler as arguments. A
-line with no pipe gets the raw JSON answer, with no default format added, which
-is what `json=` predicates walk. A chain the pipe layer refuses fails the step
-before anything is dispatched, and `expect=command-error` can read it.
-<!-- source: internal/test/cli/cmd_engine_steps.go -- pipedEngineDispatch -->
+A `command=` line carrying a pipe chain (`show rib | best`) reaches the daemon
+as typed. The daemon's dispatcher partitions the chain against the operations
+each command declares, runs the declared ones in the handler and applies the
+rest over the answer, as for any caller that does not render the chain itself
+(`docs/architecture/api/commands.md`, "Command Dispatch"). The executor reads
+no chain: it runs in a plugin process, and a plugin declares its pipe
+operations, aliases and answer shapes to the daemon alone, at Stage 1, so the
+executor's own registries cannot tell a view such as `show rib | best`, which
+the system RIB plugin declares, from an unknown operator.
+
+A chain naming no format is sent with the default format stage `ze cli -c`
+renders it in appended (`command.DefaultFormatStage`: the configured
+`ze.cli.format`, text when unset, and text for a command declaring the blob
+shape), so `show bgp peer | limit peer peer1` is sent as
+`show bgp peer | limit peer peer1 | text`. Read as JSON, that answer holds keys
+such as `peers-established`, which would satisfy `matches=established` before
+the session is up. A chain holding a format that prints text (`| text`,
+`| table`, `| yaml`, `| ndjson`), typed or appended, answers that text, which
+the step reads: what `ze cli -c` prints for the line. A chain naming `| json`
+or `| raw` answers the JSON document `json=` predicates walk, and a line with
+no pipe keeps its answer byte for byte. A chain the daemon refuses fails the
+step, and `expect=command-error` can read the refusal.
+<!-- source: internal/test/cli/cmd_engine_steps.go -- pipedEngineDispatch, chainAnswerText -->
+<!-- source: internal/component/command/pipe.go -- DefaultFormatStage -->
 
 ### expect=event
 
@@ -2661,11 +2757,12 @@ withdraw) the `absent=` proves. See `test/plugin/engine-steps-predicates.ci`.
 
 ```
 command=request bgp rib inject 10.0.0.1 ipv4/unicast 172.16.0.0/16 origin igp nexthop 10.0.0.2
-command=show rib
+command=show rib | best
 expect=output:matches=172\.16\.[0-9.]+/16:timeout=10
-expect=output:json=0.prefix=172.16.0.0/16:timeout=10
-command=request bgp rib withdraw 10.0.0.1 ipv4/unicast 172.16.0.0/16
-command=show rib
+command=show rib 172.16.0.0/16
+expect=output:json=routes.0.prefix=172.16.0.0/16:timeout=10
+command=request bgp rib withdraw peer 10.0.0.1 ipv4/unicast 172.16.0.0/16
+command=show rib | best
 expect=output:absent=172.16.0.0/16:timeout=10
 ```
 
@@ -2892,7 +2989,17 @@ leave. A typed `set` still runs the normal immediate validation and cannot
 seed a refused value. The next `commit`, `commit verify` or `show | errors`
 validates the candidate through the product code; the fixture supplies no
 validation result and writes nothing to the active configuration.
-<!-- source: internal/component/cli/testing/fixture.go -- parseFixture, applyFixture -->
+
+`fixture=commit:path=<full setting path>:value=<value>` is the other side: a
+value committed to the active configuration behind every session's back, as a
+writer outside the editors (an API config session, a managed push) commits
+one. It runs on the simulated daemon's window worker and is refused, failing
+its step, while a confirmed commit is pending (`confirm.WriteOutside`). It
+stages the active configuration with the value set through a non-session
+editor and promotes it, with or without `option=reload`. No session's change
+file or draft changes, so a session that changed the same leaf meets a STALE
+conflict at its next `commit now`. Path and value follow the api-set rules.
+<!-- source: internal/component/cli/testing/fixture.go -- parseFixture, applyFixture, commitOutOfBand -->
 <!-- test: internal/component/cli/testing/api_set_fixture_test.go -- TestAPISetFixtureReachesCommit, TestAPISetFixtureRefusesBadDeclarations -->
 
 ### Expectations
@@ -2980,9 +3087,48 @@ refuses nonpositive durations or overflow after concurrency headroom is applied.
 <!-- source: internal/component/cli/testing/runner.go -- testBudget, runTestCaseIn -->
 
 `restart=editor` recreates the selected editor using its own construction mode
-and session identity. A named `session=` keeps its user and origin across
-restart and switch-back; it does not inherit the initial file session's identity.
+and session identity. A named `session=` keeps its user, origin and session id
+across restart and switch-back; it does not inherit the initial file session's
+identity. The restarted editor gets every option the first one had (reload,
+lifecycle executor, fake monitor, history), and a session editor loads the
+saved draft, as an SSH session editor does when it opens.
 <!-- source: internal/component/cli/testing/runner.go -- runTestCaseIn -->
+
+### Sessions and the simulated daemon
+
+`session=<name>:user=<user>,origin=<origin>[,start=<RFC 3339 time>]` opens a
+session editor and selects it; `session=<name>` selects it again, and
+`session=initial` selects the editor the test started with (a new session may
+not take that name). Each session editor, and the initial one under
+`option=session:user=<user>:origin=<origin>`, is built by
+`cli.NewSessionEditor`, the constructor of the SSH session editor: the user is
+validated, the daemon's validation context is set, a saved draft is loaded,
+and the simulated daemon's reload and window are installed. The session id is
+`<user>@<origin>%<start>`. Without `start=` the start is the creation time,
+so a test that types an id
+(`discard session alice@ssh%2026-01-01T00:00:00Z`) or asserts one in
+`show sessions` names a `start=`. Two sessions of one user need distinct
+origins or starts, as two logins in one second share an id.
+
+`option=reload:mode=success` simulates the daemon's reload: it promotes the
+staged candidate, as the daemon promotes one it applied, so a commit reaches
+`file/active/<config>`. `mode=fail` refuses every reload with "daemon not
+reachable". A missing or other mode is refused. Every editor of the test gets
+the reload: a session editor at construction, the initial file editor after
+it, and every restarted editor.
+
+`option=confirm-window` gives every session editor one daemon
+confirmed-commit window, recorded in the test's store
+(`confirm.NewStoreRecorder`) and reverting through the running daemon's own
+revert, `confirm.StagedReloadRevert`, which stages the rollback and accepts it
+through the reload, so it needs `option=reload`. Session `commit confirmed`,
+`commit accept` and `commit abort` then run through it, another user's commit
+is refused while it is open, `wait=timer:expire` waits for its deadline revert,
+and a session reports a window closed elsewhere at its two-second draft poll.
+<!-- source: internal/component/cli/testing/daemon.go -- newHeadlessDaemon, accept -->
+<!-- source: internal/component/config/confirm/store.go -- StagedReloadRevert -->
+<!-- source: internal/component/cli/testing/parser.go -- parseSession -->
+<!-- source: internal/component/cli/session_editor.go -- NewSessionEditor -->
 
 ### Wait Actions
 

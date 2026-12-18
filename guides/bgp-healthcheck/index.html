@@ -288,10 +288,10 @@ on-change "logger -t healthcheck state=$STATE"
 <tbody>
 <tr>
 <td><code>show bgp healthcheck</code></td>
-<td>One row for each probe: its name, its group and its state.</td>
+<td>One row per probe inside <code>{"probes": [...]}</code> with all ten probe fields (also <code>| status</code> and <code>| summary</code>).</td>
 </tr>
 <tr>
-<td><code>show bgp healthcheck &lt;name&gt;</code></td>
+<td><code>show bgp healthcheck | limit name &lt;name&gt;</code></td>
 <td>One row, with the ten fields of that probe.</td>
 </tr>
 <tr>
@@ -300,10 +300,10 @@ on-change "logger -t healthcheck state=$STATE"
 </tr>
 </tbody>
 </table>
-<p>Both spellings answer a row set, so <code>| count</code>, <code>| first</code>, <code>| last</code>, <code>| match</code>
-and <code>| display</code> act on either. The list rows come back in ascending probe name.
-The two answers carry different field sets, so the command declares the <code>map</code>
-shape and <code>| fill</code> is refused by name.</p>
+<p><code>show bgp healthcheck</code> answers a <code>{"probes": [...]}</code> table and declares the
+<code>tab</code> shape with a 10-column order. All row operators (<code>| count</code>, <code>| first</code>,
+<code>| last</code>, <code>| match</code>, <code>| exclude</code>, <code>| where</code>, <code>| sort</code>, <code>| select</code>, <code>| hide</code>,
+and <code>| fill</code>) act on its rows. The rows come back in ascending probe name.</p>
 <h2 id="migration-from-exabgp">Migration from ExaBGP</h2>
 <p>Ze's healthcheck replaces ExaBGP's <code>healthcheck.py</code> program. Key differences:</p>
 <ul>
@@ -362,7 +362,7 @@ shape and <code>| fill</code> is refused by name.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

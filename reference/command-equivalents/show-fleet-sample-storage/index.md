@@ -14,7 +14,7 @@ Show hub metric history storage usage and retention\.
 - Answer shape: doc
 - Address fields: none
 - Column order: interval\-seconds\, configured\-retention\-days\, effective\-retention\-seconds\, used\-bytes\, hub\-budget\-bytes\, device\-budget\-bytes\, capacity\-pressure\, oldest\-sample\, device\-count\, last\-checkpoint\-at\, last\-checkpoint\-age\-seconds\, checkpoint\-failed\, last\-checkpoint\-error\, corrupt\-shards\, rejected\-reports\, rate\-limited\-reports\, devices\; device\, used\-bytes\, latest\-bytes\, shard\-bytes\, oldest\-sample\, newest\-sample\, capacity\-pressure\, effective\-retention\-seconds
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save

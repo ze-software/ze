@@ -5,17 +5,17 @@ Get tab\-completion candidates for a partial command\.
 ## Ze command
 
 - Registry path: `show command complete`
-- Usage: `show command complete`
+- Usage: `show command complete <partial>`
 - Mode: Read\-only
 - Wire method: `ze-meta:bgp-command-complete`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: tab
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: value\, short\-help
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -25,7 +25,9 @@ Returns possible completions for the given input\. Used internally by the CLI ed
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `partial` | string | yes | any value of this type | Partial command text | The text typed so far\: every word after complete\, or after the keyword partial\, joined by one space\. No word in it is read as a keyword\. Write args first to complete an argument of the command named after it\. |
 
 ## Mapping intents
 

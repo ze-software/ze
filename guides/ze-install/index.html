@@ -231,7 +231,7 @@ replacement.</p>
 </tr>
 <tr>
 <td><code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/ze</code></td>
-<td>Real <code>ze</code> binary for <code>&lt;release&gt;</code> (<code>YY.MM.DD</code> or <code>YY.MM.DD.N</code>)</td>
+<td>Real <code>ze</code> binary for <code>&lt;release&gt;</code> (<code>YY.WW.DR</code>: ISO week-year, ISO week, ISO weekday, release within the day)</td>
 </tr>
 <tr>
 <td><code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/LICENSE</code>, <code>README.md</code></td>
@@ -244,10 +244,10 @@ replacement.</p>
 </tbody>
 </table>
 <p>No symlink or marker file records the selected version. The launcher always
-runs the latest installed release by numeric CalVer order unless <code>ZE_VERSION</code>
+runs the latest installed release by release-name order unless <code>ZE_VERSION</code>
 names another installed release:</p>
 <pre><code class="language-bash">ze show version list
-ZE_VERSION=26.11.28 ze show version
+ZE_VERSION=26.48.61 ze show version
 </code></pre>
 <p>If <code>ZE_VERSION</code> names a release that is not installed, the launcher refuses
 with exit 2, lists the installed releases, and prints the command with
@@ -255,12 +255,12 @@ with exit 2, lists the installed releases, and prints the command with
 <h3 id="quick-start">Quick Start</h3>
 <p>Extract a release tarball at <code>/</code> to place the launcher and version directory,
 then run <code>sudo ze install</code> to initialize <code>/etc/ze</code> and configure <code>ze.service</code>:</p>
-<pre><code class="language-bash">sudo tar -C / -xzf ze_26.11.28_linux_amd64.tar.gz
+<pre><code class="language-bash">sudo tar -C / -xzf ze_26.48.61_linux_amd64.tar.gz
 sudo ze install
 </code></pre>
 <p>Once one release is installed, later release tarballs can be verified and
 installed through the launcher:</p>
-<pre><code class="language-bash">sudo ze install release ze_26.12.03_linux_amd64.tar.gz
+<pre><code class="language-bash">sudo ze install release ze_26.50.31_linux_amd64.tar.gz
 </code></pre>
 <p><code>ze install release</code> asks the installed <code>ze</code> (<code>ze install verify-release</code>) to
 verify the tarball's signed statement, SHA-256 digest, size, and safe archive
@@ -368,7 +368,7 @@ binary is never executed as root.</p>
 <h3 id="systemd-service">Systemd Service</h3>
 <p>The default <code>ze install</code> command handles systemd setup. For an existing manual
 installation, <code>ze install systemd</code> remains available:</p>
-<pre><code class="language-bash">sudo tar -C / -xzf ze_26.11.28_linux_amd64.tar.gz
+<pre><code class="language-bash">sudo tar -C / -xzf ze_26.48.61_linux_amd64.tar.gz
 sudo ze init
 sudo ze install systemd --start
 </code></pre>
@@ -482,7 +482,7 @@ existing unit, and <code>--start</code> to start the service after enabling it.<
 <h2 id="upgrading">Upgrading</h2>
 <p>Install a newer release beside existing versions through the launcher or by
 extracting its tarball:</p>
-<pre><code class="language-bash">sudo ze install release ze_26.12.03_linux_amd64.tar.gz
+<pre><code class="language-bash">sudo ze install release ze_26.50.31_linux_amd64.tar.gz
 sudo systemctl restart ze.service
 </code></pre>
 <p>Older versions remain under <code>/usr/local/lib/ze/</code>. A running daemon stays on
@@ -492,11 +492,11 @@ Inspect installed versions and which one the daemon runs with:</p>
 <pre><code class="language-bash">ze show version list
 ze show version list | ze pipe json
 </code></pre>
-<p>To roll back from a bad latest release (<code>26.12.03</code>), stop the service, remove
+<p>To roll back from a bad latest release (<code>26.50.31</code>), stop the service, remove
 that release directory, and start the service again (it automatically runs the
 previous version):</p>
 <pre><code class="language-bash">sudo systemctl stop ze.service
-sudo ze uninstall version 26.12.03
+sudo ze uninstall version 26.50.31
 sudo systemctl start ze.service
 </code></pre>
 <p>Removing a version while the daemon is running from it is refused, naming
@@ -557,7 +557,7 @@ with exit 1 and directs you to <code>ze show version list</code>.</p>
 <p>Bare <code>ze uninstall</code> is refused. Choose explicitly between removing one release
 and removing the entire <code>/usr/local</code> installation:</p>
 <pre><code class="language-bash"># Remove one stopped release:
-sudo ze uninstall version 26.11.28
+sudo ze uninstall version 26.48.61
 
 # Remove every installed release, the launcher, and the systemd service (keeps /etc/ze):
 sudo systemctl stop ze.service
@@ -997,6 +997,13 @@ and <code>boot-script-url</code> is configured, the DHCP server sends the HTTP b
 URL as the bootfile instead of the TFTP binary. This two-stage chainload
 (firmware -&gt; iPXE via TFTP -&gt; boot.ipxe via HTTP) eliminates the need for
 custom-embedded iPXE builds.</p>
+<p>Both <code>service tftp-server</code> and <code>service image-server</code> accept <code>allow-from</code> and
+<code>deny-from</code> from <code>policy:source-access</code> to restrict which provisioning clients
+may fetch boot files or disk images (refused TFTP clients receive TFTP <code>ERROR 2</code>,
+refused HTTP image-server connections close at <code>Accept</code>; counted in
+<code>ze_tftp_server_source_refused_total</code> and
+<code>ze_image_server_source_refused_total</code>). See
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <p>The image server generates <code>boot.ipxe</code> dynamically at <code>/install/boot/boot.ipxe</code>
 with the correct <code>ze.server</code>, <code>ze.image</code> (lexicographically last <code>.img</code> file),
 and <code>ze.port</code> (when not 80). A static <code>boot.ipxe</code> file in the boot directory
@@ -1046,7 +1053,7 @@ network) and the install did not complete.</p>
 it before (for example a previous ISO install) and can look unchanged. To confirm the
 build actually running, <code>./bin/ze-host appliance build</code> bakes a manifest into the image at
 <code>/perm/ze/build.json</code>, which <code>ze version</code> reports:</p>
-<pre><code>ze 26.06.17 (built …)
+<pre><code>ze 26.25.31 (built …)
   …
   image:    ze-20260617-160000.img (built 20260617-160000)
   appliance: prod
@@ -1302,7 +1309,7 @@ have NIC drivers, disk drivers, ext4, devtmpfs, initramfs and <code>ip=dhcp</cod
 autoconfiguration all built in (<code>=y</code>). Stock distro/cloud kernels ship these as
 modules and cannot boot the initrd. <code>ze</code> deliberately ships no installer kernel:
 the right kernel is site-specific.</p>
-<p><code>tools/installer-kernel/</code> builds a reference kernel with two profiles:</p>
+<p><code>deploy/kernel/installer/</code> builds a reference kernel with two profiles:</p>
 <table>
 <thead>
 <tr>
@@ -1487,7 +1494,7 @@ real network and <code>./bin/ze-host install remote</code> on port 80.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

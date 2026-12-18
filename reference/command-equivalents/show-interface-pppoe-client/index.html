@@ -60,10 +60,12 @@
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>local-ip, peer-ip</dd></div>
+<div><dt>Column order</dt><dd>name, state, source-interface, ppp-interface, session-id, local-ip, peer-ip, uptime, dns-servers, delegated-prefixes</dd></div>
 </dl>
 <h3>Description</h3><p>One object per configured PPPoE client: its state, source<br>interface, session id, local and peer address, uptime, and the DNS servers<br>learned from IPCP (RFC 1877), primary first. dns-servers is an empty list<br>when the access concentrator supplied none; a configured system name-server<br>still takes precedence in resolv.conf. delegated-prefixes lists each prefix<br>the client&#39;s DHCPv6 lease holds (RFC 9915 IA_PD) as prefix, valid-lifetime and<br>preferred-lifetime, sorted by prefix: the lifetimes are the whole seconds that<br>remain at the moment of the answer, 4294967295 meaning infinite, and the list<br>is empty when no prefix is delegated.</p>
 <h3>Arguments</h3>
@@ -132,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

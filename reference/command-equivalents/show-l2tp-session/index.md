@@ -1,6 +1,6 @@
 # `show l2tp session`
 
-Show full detail for one L2TP session \(narrow with \| limit id \<id\>\)\.
+List L2TP sessions \(narrow to one with \| limit id \<id\>\)\.
 
 ## Ze command
 
@@ -11,17 +11,17 @@ Show full detail for one L2TP session \(narrow with \| limit id \<id\>\)\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `history`, `traffic`
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: assigned\-addr\, listener
+- Column order: local\-sid\, remote\-sid\, tunnel\-local\-tid\, state\, username\, assigned\-addr\, family\, mru\, mtu\, auth\-method\, proxy\-lcp\, listener\, subscriber\-id\, created\-at
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: `limit id <value>`: Narrow L2TP display output by local tunnel or session ID
 - Pipe aliases: none
 
-Capture one original by session ID with \'\| limit id \<id\>\'\, adding tunnel\-id\, listener\, or expected\-id qualifiers when the ID is shared\. Returns its PPP state and assigned addresses\. List all sessions with show l2tp sessions\.
+Without a pipe\, one row per session\, flattened across tunnels\: local\/remote ID\, parent tunnel\, subscriber login\, and uptime\. Capture one original by session ID with \'\| limit id \<id\>\'\, adding tunnel\-id\, listener\, or expected\-id qualifiers when the ID is shared\, for its PPP state and assigned addresses\.
 
 ## Arguments
 
@@ -33,7 +33,9 @@ Capture one original by session ID with \'\| limit id \<id\>\'\, adding tunnel\-
 
 ## Mapping intents
 
-No vendor equivalent has been curated yet for this Ze command.
+### L2TP tunnel and session state
+
+Category: VPN and access
 
 ## Vendor equivalents
 

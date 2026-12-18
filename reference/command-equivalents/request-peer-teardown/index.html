@@ -54,14 +54,14 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>request peer teardown</code></dd></div>
-<div><dt>Usage</dt><dd><code>request peer &lt;selector&gt; teardown &lt;cease-subcode&gt;</code></dd></div>
+<div><dt>Usage</dt><dd><code>request peer &lt;selector&gt; teardown &lt;cease-subcode&gt; [message &lt;message&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>Daemon</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-bgp:peer-teardown</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save</dd></div>
+<div><dt>Pipes, when the answer has rows</dt><dd>status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
@@ -76,6 +76,9 @@ and a selector that matches more than one peer, and they accept a pattern or
 glob that matches exactly one peer.</td></tr>
 <tr><td><code>cease-subcode</code></td><td>uint</td><td>yes</td><td>any value of this type</td><td>BGP cease NOTIFICATION subcode</td><td>The value is a whole number from 0 to 255, and a value outside that range
 is refused. Ze puts it in the Cease NOTIFICATION it sends before it closes the session.</td></tr>
+<tr><td><code>message</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Shutdown Communication</td><td>Every word after the subcode, or after the keyword message, joined by one
+space. No word in it is read as a keyword, so a message can hold the words
+cease-subcode or message. Absent, Ze sends the subcode&#39;s name as the communication.</td></tr>
 </tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping intents</h2>
@@ -151,7 +154,7 @@ is refused. Ze puts it in the Cease NOTIFICATION it sends before it closes the s
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

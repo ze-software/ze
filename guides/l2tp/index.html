@@ -193,6 +193,11 @@ Each LCP negotiation therefore has a convergence deadline of twice the Restart
 timer times <code>max-configure</code>, or 60 seconds at the defaults. A new negotiation
 after Opened gets a new deadline. Replies within one negotiation do not extend
 that deadline.</p>
+<p><code>environment l2tp</code> accepts <code>allow-from</code> and <code>deny-from</code> from
+<code>policy:source-access</code> to filter incoming tunnel-opening UDP datagrams
+(<code>ze_l2tp_source_refused_total</code>; refused packets are silently dropped while
+established tunnels on connected kernel sockets continue unaffected). See
+<a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</p>
 <h2 id="initiator-dial-targets-and-outgoing-calls">Initiator: dial targets and outgoing calls</h2>
 <p>Beyond answering tunnels, ze can INITIATE them (send SCCRQ) toward a
 configured remote. A <code>remote</code> list under <code>l2tp {}</code> declares dial targets;
@@ -406,16 +411,16 @@ datagram whose message type is not SCCRQ keeps its silent drop.</p>
 <td>Aggregate counters: tunnel count, session count, listener count</td>
 </tr>
 <tr>
-<td><code>show l2tp tunnels</code></td>
-<td>Array of tunnel summaries</td>
+<td><code>show l2tp tunnel</code></td>
+<td><code>{"tunnels": [...]}</code>, one summary row per tunnel</td>
 </tr>
 <tr>
 <td><code>show l2tp tunnel | limit id &lt;id&gt;</code></td>
 <td>One tunnel detail (AVPs, capabilities, session list)</td>
 </tr>
 <tr>
-<td><code>show l2tp sessions</code></td>
-<td>Array of session summaries (flattened across tunnels)</td>
+<td><code>show l2tp session</code></td>
+<td><code>{"sessions": [...]}</code>, one summary row per session (flattened across tunnels)</td>
 </tr>
 <tr>
 <td><code>show l2tp session [tunnel-id &lt;tid&gt;] [listener &lt;name-or-endpoint&gt;] | limit id &lt;id&gt;</code></td>
@@ -438,7 +443,7 @@ datagram whose message type is not SCCRQ keeps its silent drop.</p>
 <td>The captured original's event history</td>
 </tr>
 <tr>
-<td><code>show l2tp statistics</code></td>
+<td><code>show l2tp | statistics</code></td>
 <td>Protocol counters (tunnel/session counts, per-message stats)</td>
 </tr>
 <tr>
@@ -451,6 +456,22 @@ datagram whose message type is not SCCRQ keeps its silent drop.</p>
 </tr>
 </tbody>
 </table>
+<p>The pipe form is the canonical spelling. One word typed after the command is a
+short form of it:</p>
+<ul>
+<li>After <code>show l2tp tunnel</code>, <code>show l2tp tunnel history</code>, <code>show l2tp session</code>,
+<code>show l2tp session history</code>, <code>show l2tp session traffic</code>,
+<code>show l2tp observer</code> and <code>show l2tp reliable</code>, the word is the value of
+<code>| limit id</code>. <code>show l2tp session 7</code> runs as <code>show l2tp session | limit id 7</code>.</li>
+<li>After <code>show l2tp cqm</code> and <code>show l2tp echo</code>, the word is the value of
+<code>| limit login</code>. <code>show l2tp cqm alice</code> runs as
+<code>show l2tp cqm | limit login alice</code>.</li>
+<li><code>show l2tp statistics</code> runs as <code>show l2tp | statistics</code>.</li>
+</ul>
+<p>An ID is a decimal number from 1 to 65535, because RFC 2661 reserves 0. A
+login that CQM does not track is refused, and the refusal names the logins
+that CQM tracks. Any other word typed after one of these commands is refused,
+and the refusal gives the command to type.</p>
 <p>A bare session ID is useful only when it identifies one original. If the ID
 occurs on several tunnels, add <code>tunnel-id</code>; if those coordinates also occur
 on several listeners, add the configured listener name or its bound IP:port.
@@ -526,7 +547,7 @@ and after LCP goes down.</p>
 </table>
 <p>The <code>user</code> and <code>address</code> forms find the session the way a RADIUS
 Disconnect-Request does: they read the <code>username</code> and <code>assigned-addr</code> that
-<code>show l2tp sessions</code> prints, and the user name must match exactly, case
+<code>show l2tp session</code> prints, and the user name must match exactly, case
 included. When nothing matches, the command clears nothing and says so. When
 several sessions match, it also clears nothing, as a Disconnect-Request
 matching several sessions is refused with Error-Cause 508. The refusal lists
@@ -534,12 +555,12 @@ one <code>clear l2tp session id</code> command for each match, so you choose whi
 ends:</p>
 <pre><code>2 L2TP sessions match user "alice@example.net"
 Nothing was cleared: this form ends one session, as a RADIUS Disconnect-Request does. Clear each one with: clear l2tp session id 3 tunnel-id 1 listener 192.0.2.1:1701 expected-id l2tp-...; clear l2tp session id 3 tunnel-id 2 listener 192.0.2.1:1701 expected-id l2tp-...
-fix: show l2tp sessions
+fix: show l2tp session
 </code></pre>
 <p>Both forms take the <code>actor</code>, <code>reason</code> and <code>cause</code> keywords below, and refuse
 <code>expected-id</code>, <code>tunnel-id</code> and <code>listener</code>, which qualify a session ID. A user
 name that starts with a dash is refused, because the command line reads it as
-an option: clear that subscriber by the session ID <code>show l2tp sessions</code> prints.
+an option: clear that subscriber by the session ID <code>show l2tp session</code> prints.
 A successful answer carries <code>session-id</code>, <code>tunnel-id</code> and the <code>username</code> or
 <code>address</code> that selected the session. Tab after <code>user</code> offers the user names of
 live sessions, and tab after <code>address</code> their IPv4 addresses.</p>
@@ -547,7 +568,7 @@ live sessions, and tab after <code>address</code> their IPv4 addresses.</p>
 <ul>
 <li><code>reason &lt;text...&gt;</code> -- free-text audit reason, recorded in the per-session event ring</li>
 <li><code>cause &lt;code&gt;</code> -- RADIUS Disconnect-Cause value (uint32), recorded alongside the reason</li>
-<li><code>expected-id &lt;birth&gt;</code> -- canonical <code>birth</code> value from <code>show l2tp sessions</code> or <code>show l2tp session | limit id &lt;id&gt;</code>; a stale reference refuses the action</li>
+<li><code>expected-id &lt;birth&gt;</code> -- canonical <code>birth</code> value from <code>show l2tp session</code> or <code>show l2tp session | limit id &lt;id&gt;</code>; a stale reference refuses the action</li>
 <li><code>tunnel-id &lt;tid&gt;</code> -- restrict selection to the original local tunnel</li>
 <li><code>listener &lt;name-or-endpoint&gt;</code> -- restrict selection to a configured listener name or bound IP:port endpoint</li>
 </ul>
@@ -566,7 +587,7 @@ the <code>listener</code> keyword. Omitting <code>expected-id</code> remains val
 prompt. A bare SID matching several originals is refused as ambiguous. The
 refusal lists the qualified clear commands for the current matches. If no
 original matches the full selector, the command reports that no L2TP session
-matches. Check the intended original with <code>show l2tp sessions</code> before retrying.
+matches. Check the intended original with <code>show l2tp session</code> before retrying.
 Quote a reason that contains another keyword. Missing values, duplicate
 keywords and invalid disconnect causes are refused before any audit or teardown.</p>
 <p>A clear waits for the captured original's PPP cleanup when that worker is
@@ -584,7 +605,7 @@ built-in read-only authz profile.</p>
 forward to the running daemon via SSH. Output is the same JSON the daemon
 handler returns. Each accepts <code>--user &lt;name&gt;</code> (short alias <code>-u</code>) to name the
 SSH login user; without it the login resolves to the zefs super-admin. The flag
-must come before the subcommand arguments (<code>ze l2tp show --user alice tunnels</code>),
+must come before the subcommand arguments (<code>ze l2tp show --user alice tunnel</code>),
 and one left in the positional tail is rejected rather than forwarded, so a
 misplaced <code>--user</code> never silently answers for the default user. Shell completion
 offers the flag on all three verbs. (Inside the daemon CLI these dispatch as
@@ -944,7 +965,11 @@ RADIUS servers with failover and retry</li>
 <li><strong>Accounting</strong> -- Start, Stop, and Interim-Update records (RFC 2866),
 reporting the subscriber address as Framed-IP-Address</li>
 <li><strong>CoA/DM</strong> -- Change of Authorization and Disconnect-Message listener
-(RFC 5176) for RADIUS-initiated session changes and disconnects</li>
+(RFC 5176) for RADIUS-initiated session changes and disconnects. Add
+<code>allow-from</code> and <code>deny-from</code> under <code>l2tp auth radius</code> to narrow which
+configured RADIUS servers may send CoA/DM packets (<code>ze_radius_coa_source_refused_total</code>;
+operator lists narrow configured servers and never widen RFC 5176 trust to
+unconfigured sources). See <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">Service source access lists</a>.</li>
 </ul>
 <p>Configure <code>l2tp-auth-radius</code> as an internal plugin. It refuses external startup
 because authentication and accounting require the engine's process-local state.</p>
@@ -1352,7 +1377,8 @@ retires the session's accounting while the session stays up (the accounting
 plugin stopping, or its RADIUS configuration removed); the entry, and the id
 with it, goes when the session ends. <code>show subscriber | limit id &lt;id&gt; | extensive</code> prints
 that id as <code>acct-session-id</code>, and prints none before accounting starts or after
-it was retired. No other id selects a session: the canonical subscriber ID
+it was retired. The short form <code>show subscriber &lt;id&gt; | extensive</code> runs the same
+read. No other id selects a session: the canonical subscriber ID
 <code>show subscriber</code> lists, an id from an earlier boot, an earlier incarnation of
 the same tunnel and session numbers, or a retired id each get NAK 503. The
 boot tag and sequence are never discarded, so an old id cannot select a later
@@ -1531,6 +1557,31 @@ so a RADIUS reply naming only the primary keeps its configured secondary;
 under <code>first-usable</code> Ze offers the RADIUS primary alone, and under <code>merge</code> the
 RADIUS primary followed by the pool's primary.</p>
 <p>Session-down events release allocated addresses back to the pool.</p>
+<p>An L2TP subscriber receives its delegated IPv6 prefix from the <code>ipv6-pd</code> pool
+through DHCPv6-PD on its PPP link. A DHCPv6 Release that names the prefix
+returns it to the pool at once, while the session stays up: the route to the
+prefix leaves the session interface, and the next subscriber that asks can
+receive the prefix. A later Solicit on the same session gets a prefix again.
+The session's teardown does not release the prefix a second time. A Release
+that names another prefix, or an IA the session does not hold, returns
+nothing. When the pool has no prefix to give, Ze answers NoPrefixAvail, and
+<code>ze show doctor</code> and the log report the subscriber and the reason under
+<code>doctor-l2tp-prefix-not-delegated</code>, at most once a minute for each subscriber.
+Run <code>ze show l2tp pool</code> to see the pools, then configure one with
+<code>set l2tp pool ipv6-pd block &lt;prefix&gt;</code>, or widen the block of an exhausted
+pool. PPPoE subscribers are not yet bound to the
+prefix pool, and each Solicit from one is answered NoPrefixAvail.</p>
+<p>A session holds one prefix. A Solicit only offers it; the Request that follows
+binds it to the router's DHCPv6 identity (its DUID) and to one IA, and puts
+the route to it on the session. A DHCPv6 Renew or Rebind of that IA from that
+router gets the prefix back with fresh lifetimes, and the prefix stays on the
+session. Ze binds a prefix only in answer to a Request, so a Renew of any
+other IA, a Renew from another DUID, or a Renew sent before the Request is
+answered NoBinding, and the subscriber's router answers that with a Request.
+A Renew or Rebind that also names a prefix the session does not hold gets that
+prefix back with lifetimes of zero, which tells the router to stop using it.
+Each IA a message names gets its own answer: an IA that cannot have the
+session's prefix is answered NoPrefixAvail inside that IA.</p>
 <p>L2TP and PPPoE subscribers keep separate pool ownership even when their
 numeric session identifiers are equal. Their authorization profiles, cleanup
 and displayed usernames follow the same subscriber identity.</p>
@@ -2133,7 +2184,7 @@ with the original Birth, numeric tunnel and session IDs, observed minimum
 route count, cause and next command. The runtime doctor reports that history.
 Correct the affected subscriber's RADIUS profile to fit the limit. Before
 reconnecting that subscriber, inspect its current session and listener.
-The next command, <code>ze show l2tp sessions</code>, lists current numeric coordinates.
+The next command, <code>ze show l2tp session</code>, lists current numeric coordinates.
 It does not edit the RADIUS profile. Later updates do not erase the event.</p>
 <p>Each record also retains a separate native redistribution contribution token.
 Add, replay and remove carry that same nonzero token, so equal prefixes from
@@ -2414,7 +2465,7 @@ goroutine-per-tunnel.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

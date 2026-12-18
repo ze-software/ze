@@ -39,7 +39,7 @@ New:
 
 - `timer { delay-open N; }` delays sending the OPEN, for peers which need it with BFD.
 - PATHS-LIMIT is enforced in both directions, counted by `ze_bgp_paths_limit_refused_total`. Tested against FRR and BIRD.
-- `show rib candidates` lists the paths hidden by a policy, and which chain hid them.
+- `show rib | hidden` lists the paths hidden by a policy, and which chain hid them.
 - IS-IS `metric-style narrow|transition|wide`, wide by default (RFC 3787 Section 5).
 - IKEv2 supports Ed25519 and Ed448 signatures (RFC 8420), and a second authentication round (RFC 4739).
 

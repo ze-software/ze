@@ -3,7 +3,7 @@
 Build a bootable VM image with Ze baked in using [gokrazy](https://gokrazy.org/). The default target is x86_64, and `image.arch` in `appliance.json` selects another architecture for `./bin/ze-host appliance build`. At runtime, the appliance is minimal: Linux kernel, gokrazy init, and Ze as the only application, with no package manager, no general shell (except authenticated emergency serial console), no unused distro daemons, and automatic process supervision.
 
 Suitable for N100-class mini PCs, Proxmox VMs, or QEMU testing.
-<!-- source: gokrazy/ze/config.json -- Packages, KernelPackage, Environment -->
+<!-- source: deploy/appliance/ze/config.json -- Packages, KernelPackage, Environment -->
 
 ## Prepare the build-host command
 
@@ -105,12 +105,12 @@ Initialize the named appliance before its first build:
 ```
 
 The build resolves pinned system packages through the Go module graph.
-<!-- source: gokrazy/ze/builddir/github.com/gokrazy/gokrazy/go.mod -- pinned gokrazy version -->
+<!-- source: deploy/appliance/ze/builddir/github.com/gokrazy/gokrazy/go.mod -- pinned gokrazy version -->
 
 ## Runtime Kernel Requirements
 
-The runtime kernel is pinned by two manifests, `gokrazy/kernel/kernel.require`
-and `gokrazy/kernel/runtime.require`. Each is
+The runtime kernel is pinned by two manifests, `deploy/kernel/runtime/kernel.require`
+and `deploy/kernel/runtime/runtime.require`. Each is
 checked against the resolved config after the build, and `enforce_required_symbols`
 accepts `=y` alone. A Kconfig answer of `m` therefore fails the BUILD rather than
 shipping an appliance where a feature Ze accepts in config cannot work. Runtime
@@ -134,8 +134,8 @@ Each symbol has a producer in Ze rather than a test that wanted it.
 
 `CONFIG_NET_UDP_TUNNEL` and `CONFIG_TUN` are `=y` in the config fragment and
 are not pinned in a manifest.
-<!-- source: gokrazy/kernel/runtime.require -- runtime requirements -->
-<!-- source: gokrazy/kernel/kernel.require -- base requirements -->
+<!-- source: deploy/kernel/runtime/runtime.require -- runtime requirements -->
+<!-- source: deploy/kernel/runtime/kernel.require -- base requirements -->
 <!-- source: internal/appliance/kernelbuilder/worker.go -- enforceRequiredSymbols -->
 
 ## Hardware drivers
@@ -152,7 +152,7 @@ others from the image when the device is present.
 
 A networking feature never waits for a driver to load. A virtual machine loads
 no driver for hardware it does not have.
-<!-- source: gokrazy/kernel/runtime.config -- CONFIG_VIRTIO_NET, CONFIG_BLK_DEV_NVME, CONFIG_E1000E, CONFIG_CFG80211, CONFIG_SND_HDA_INTEL, CONFIG_DRM_I915, CONFIG_SENSORS_K10TEMP -->
+<!-- source: deploy/kernel/runtime/runtime.config -- CONFIG_VIRTIO_NET, CONFIG_BLK_DEV_NVME, CONFIG_E1000E, CONFIG_CFG80211, CONFIG_SND_HDA_INTEL, CONFIG_DRM_I915, CONFIG_SENSORS_K10TEMP -->
 
 **The load happens one time, when Ze starts.** Ze reads which devices are
 present, loads the driver of each one, and only then lists the interfaces. Ze
@@ -177,7 +177,7 @@ name and a `device` field with the device that asked for it.
 
 | Log message | The `fix` it names |
 |-------------|--------------------|
-| `a kernel driver module did not load, so the device that needs it has no driver` | `read the module's own reason in the kernel log: show system kernel-log level warning` |
+| `a kernel driver module did not load, so the device that needs it has no driver` | `read the module's own reason in the kernel log: show system kernel-log \| limit level warning` |
 | `a kernel driver module was not loaded because a module it needs did not load` | The same. The `needs` field names the module that failed first |
 | `a present device needs a kernel module the module index does not hold, so the device has no driver` | `on the build machine, rebuild the appliance image so its /lib/modules tree is whole and push it: ./bin/ze-host appliance build <name> then ./bin/ze-host appliance push <name>` |
 | `the kernel module index cannot be read, so no driver module is loaded for the devices present` | The same rebuild |
@@ -187,7 +187,7 @@ For the first two, run this on the appliance. The kernel prints why it refused
 the module:
 
 ```
-show system kernel-log level warning
+show system kernel-log | limit level warning
 ```
 
 For the others, rebuild the image on the build machine and push it:
@@ -197,7 +197,7 @@ For the others, rebuild the image on the build machine and push it:
 ./bin/ze-host appliance push <name>
 ```
 <!-- source: internal/plugins/coldplug/coldplug.go -- coldplug, planner.add, runPlan, fixKernelLog, fixRebuild, fixUncompressed -->
-<!-- source: internal/plugins/host-cmd/yang/ze-host-cmd.yang -- show system kernel-log, leaf level -->
+<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log.go -- registerKernelLogMetadata, the limit level pipe -->
 <!-- source: internal/appliance/register.go -- the appliance root command -->
 
 **A `ze` installed on a distribution Linux loads no driver.** Only the appliance
@@ -310,12 +310,12 @@ drives a real LAC against it:
 The test image is built from a temporary gokrazy instance config so the normal
 appliance config is left unchanged. It disables IPv6CP in that test image
 because the current static L2TP pool is IPv4-only. Set
-`ZE_GOKRAZY_SKIP_BUILD=1` to run against an existing `tmp/gokrazy/ze.img` that
+`ZE_GOKRAZY_SKIP_BUILD=1` to run against an existing `tmp/deploy/appliance/ze.img` that
 was already built with the L2TP test template, the test runtime environment,
 and an L2TP-capable kernel: skip-build bypasses the test's check of the
 runtime kernel cache, and an image whose kernel lacks PPPoL2TP crash-loops at
 first boot instead of serving.
-<!-- source: gokrazy/kernel/runtime.config -- Ze L2TP/PPP kernel config -->
+<!-- source: deploy/kernel/runtime/runtime.config -- Ze L2TP/PPP kernel config -->
 <!-- source: internal/appliance/cmd_kernel.go -- runKernel -->
 <!-- source: internal/le/test/deployment/actions.go -- Answer -->
 
@@ -398,7 +398,7 @@ Write the image to a USB drive or internal disk on your N100 machine:
 
 Use the exact `.img` path printed by the named build's `image ready:` line.
 Named builds write into the selected appliance directory, normally
-`~/.config/ze/appliances/edge-01/`; `tmp/gokrazy/ze.img` belongs to other build
+`~/.config/ze/appliances/edge-01/`; `tmp/deploy/appliance/ze.img` belongs to other build
 and test workflows. Set `ZE_IMAGE` to the named image you just built, verify
 its accompanying `.sha256` file, and identify the target device before writing.
 <!-- source: internal/appliance/cmd_build.go -- buildOne -->
@@ -436,11 +436,11 @@ the built-in admin (fail-closed) and prints "local admin login disabled".
 ### Seed config
 
 The initial Ze config is stored as the seed template in
-`gokrazy/ze/ze.conf`. `./bin/ze-host appliance assemble` uses it when no base or
+`deploy/appliance/ze/ze.conf`. `./bin/ze-host appliance assemble` uses it when no base or
 per-appliance overlay exists. The seed database holds no active config that can
 shadow the template, so the appliance builds its effective config on first
 boot.
-<!-- source: gokrazy/ze/ze.conf -- seed template -->
+<!-- source: deploy/appliance/ze/ze.conf -- seed template -->
 <!-- source: internal/appliance/cmd_assemble.go -- resolveSeedConfig -->
 
 ```bash
@@ -455,7 +455,7 @@ set environment ntp enabled false
 set interface dhcp-auto true
 ```
 
-To change the seed config, edit `gokrazy/ze/ze.conf`, or use the structured
+To change the seed config, edit `deploy/appliance/ze/ze.conf`, or use the structured
 workflow's `config-base` and per-appliance `ze.conf` files.
 
 ### Runtime config
@@ -467,8 +467,8 @@ run as the store owner after the daemon stops.
 
 ### Environment variables
 
-Ze's environment is set in `gokrazy/ze/config.json` under `PackageConfig`:
-<!-- source: gokrazy/ze/config.json -- Environment array -->
+Ze's environment is set in `deploy/appliance/ze/config.json` under `PackageConfig`:
+<!-- source: deploy/appliance/ze/config.json -- Environment array -->
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
@@ -524,7 +524,7 @@ fill `/perm`.
 <!-- source: internal/appliance/kernelargs.go -- crashDumpKernelArgs, the cmdline tokens -->
 <!-- source: internal/appliance/kernelreq.go -- the pstore floor and the reserve_mem kernel floor -->
 <!-- source: internal/core/crashlog/kernel_linux.go -- the pstore reader the harvest reads through -->
-<!-- source: gokrazy/kernel/runtime.require -- CONFIG_PSTORE, CONFIG_PSTORE_RAM -->
+<!-- source: deploy/kernel/runtime/runtime.require -- CONFIG_PSTORE, CONFIG_PSTORE_RAM -->
 
 ## Updating
 
@@ -556,11 +556,11 @@ the previous image. After reboot, query the appliance through its SSH management
 endpoint, using its provisioned address, SSH port and credentials:
 
 ```bash
-ssh -p <ssh-port> <username>@<device-address> "show version --extended"
+ssh -p <ssh-port> <username>@<device-address> "show version | extensive"
 ssh -p <ssh-port> <username>@<device-address> "show doctor"
 ```
 <!-- source: internal/component/ssh/ssh.go -- execMiddleware -->
-<!-- source: internal/component/cmd/show/show.go -- handleShowVersion -->
+<!-- source: internal/component/cmd/show/version.go -- handleShowVersion, drawShowVersionExtensive -->
 <!-- source: internal/component/doctor/cmd/show.go -- HandleDoctor -->
 
 Compare the returned version with the selected image, then verify the hostname,
@@ -634,7 +634,7 @@ remains beside it for recovery.
 ## Repo layout
 
 ```
-gokrazy/
+deploy/appliance/
   .gitignore              # excludes *.img
   ze/
     config.json           # gokrazy instance config (what to build, how to start)
@@ -662,8 +662,8 @@ The gok source is vendored under `vendor/github.com/gokrazy/`. The small
 ### Builds never run from this directory
 
 The tree above is the build *input*; no build runs inside it. Every image build
-first copies the instance it names (`gokrazy/ze` for the appliance,
-`gokrazy/docker-host` for `./le setup docker host build`) to a fresh directory
+first copies the instance it names (`deploy/appliance/ze` for the appliance,
+`deploy/appliance/docker-host` for `./le setup docker host build`) to a fresh directory
 under the project `tmp/`, including the whole `builddir`, rewriting each filesystem-path `replace` to an
 absolute path so it still resolves from the new depth. gok is then pointed at the
 copy, and the copy is deleted afterwards.
@@ -715,7 +715,7 @@ boots as `ze` until Ze applies `system host`. Removing the setting on reload
 leaves the current kernel name in place (see `docs/guide/configuration.md`,
 "System Host Name").
 <!-- source: cmd/ze/hub/main_system_hostname.go -- applyKernelHostname, applyKernelHostnameFromMap -->
-<!-- source: gokrazy/ze/config.json -- Hostname -->
+<!-- source: deploy/appliance/ze/config.json -- Hostname -->
 
 Write an appliance config file (arch, kernel profile, credentials, networking):
 
@@ -745,7 +745,7 @@ unrestricted recovery public keys: assembly refuses SSH certificates and
 When the appliance runs VPP, reserve hugepages at boot by adding `image.hugepages`
 to the config. `./bin/ze-host appliance build` bakes `default_hugepagesz`/`hugepagesz`/`hugepages`
 into the boot cmdline (via a derived gokrazy instance config; the checked-in
-`gokrazy/ze/config.json` is never modified). Declare `image.memory` so the build
+`deploy/appliance/ze/config.json` is never modified). Declare `image.memory` so the build
 rejects a reservation over 50% of target RAM and `./bin/ze-host appliance run` sizes QEMU's
 `-m` to match. Sizes are byte-size strings (`10b`, `512mb`, `1gb`, `1tb`;
 case-insensitive, 1024-based):
@@ -883,7 +883,7 @@ subsequent pushes are verified on the device.
 ./bin/ze-host appliance key generate --rotate lab
 ./bin/ze-host appliance key generate --agent-key "ssh-ed25519 AAAA..." lab
 ./bin/ze-host appliance sign image lab ~/.config/ze/appliances/lab/ze-20261202-120000.img
-./bin/ze-host appliance sign binary ./ze version 26.12.02 os linux arch amd64 flavor distro key ./id_ed25519
+./bin/ze-host appliance sign binary ./ze version 26.49.31 os linux arch amd64 flavor distro key ./id_ed25519
 ```
 
 **Back up your signing keys.** `./bin/ze-host appliance export` carries
@@ -1126,7 +1126,7 @@ the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
 the installation. When using the `qemu` kernel profile, Ventoy is not supported.
 <!-- source: internal/install/disk/run.go -- runISO Ventoy fallback -->
 <!-- source: internal/install/disk/iso.go -- tryVentoyISO -->
-<!-- source: tools/installer-kernel/hardware.config -- Ventoy-capable profile -->
+<!-- source: deploy/kernel/installer/hardware.config -- Ventoy-capable profile -->
 
 ### Remote operations (push, config-push)
 

@@ -136,9 +136,9 @@ the surviving form.</li>
 removed; local AS is now <code>session { asn { local ... } }</code> and peer groups are
 <code>group</code> blocks (see <a href="../../reference/deprecations/">configuration syntax changes</a>
 and <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/syntax.md" target="_blank" rel="noopener">config syntax</a>).</li>
-<li>Shipped plugins can also run through <code>external</code> blocks. For the system RIB,
-use <code>run "ze plugin rib"</code>. Its selected view and forwarding publication
-use the authenticated process protocol described below.</li>
+<li>Shipped plugins can also run in their own process: <code>internal &lt;name&gt;;</code> with
+<code>process separate;</code>. For the system RIB, write <code>internal rib; process separate;</code>. Its selected view and forwarding publication use the
+authenticated process protocol described below.</li>
 <li>The source tree is organised under <code>internal/core</code>, <code>internal/component</code>, and
 <code>internal/plugins</code>; there is no <code>internal/bgp/...</code> layout as sketched below.</li>
 </ul>
@@ -601,7 +601,7 @@ ze config reload
 <h3 id="event-subscription">Event Subscription</h3>
 <p>Plugins subscribe to events during startup:</p>
 <pre><code># ze rib subscribes to BGP events
-request subscribe bgp.event.*
+request subscribe bgp event update
 </code></pre>
 <h3 id="event-publishing">Event Publishing</h3>
 <p>When something happens, plugins publish events:</p>
@@ -1116,7 +1116,7 @@ $ kill -TERM $(pgrep -f "ze start config.conf")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

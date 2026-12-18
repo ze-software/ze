@@ -84,7 +84,7 @@
 <h2 id="from-a-command-definition-to-its-reference-page">From a command definition to its reference page</h2>
 <p>When a command reference is written separately from the code, keeping it accurate depends on someone remembering to update it each time the command changes. The code can be changed and tested while the website still describes the old syntax, leaving a reader to follow instructions that no longer work. The documentation was correct when written; it became misleading because maintaining it required a separate edit that was missed.</p>
 <p>In Ze, we address this by using shared command metadata to generate the reference pages. That metadata describes the arguments and their help text for use in the program, so it also provides the information needed to document them. An argument change is then recorded in one place and appears in the reference on the next documentation build. Keeping the two consistent becomes part of how we build the software and its documentation, instead of something a developer has to remember afterwards.</p>
-<p>Those same definitions supply Ze's built-in help. As well as displaying them in a terminal, we can request them as structured data with <code>ze help command --json</code>. The website build <a href="https://github.com/ze-software/ze/blob/main/internal/le/doc/yangcontract/command_render.go" target="_blank" rel="noopener">obtains this catalogue</a> from Ze compiled from the checkout, so the command list comes from the code being documented.</p>
+<p>Those same definitions supply Ze's built-in help. As well as displaying them in a terminal, we can request them as structured data with <code>ze help command '|' json</code>. The website build <a href="https://github.com/ze-software/ze/blob/main/internal/le/doc/yangcontract/command_render.go" target="_blank" rel="noopener">obtains this catalogue</a> from Ze compiled from the checkout, so the command list comes from the code being documented.</p>
 <p>The <a href="https://github.com/ze-software/ze/blob/main/internal/le/site/commands.go" target="_blank" rel="noopener">reference generator</a> uses this list to produce the syntax and descriptions for both the website and a Markdown reference. Because both versions use the same input, correcting a help description once updates the terminal help and, on the next build, both documents. We can change how the reference is presented without having to maintain its command list separately.</p>
 <p>The build also saves the catalogue as <a href="../../data/cli-commands.json"><code>data/cli-commands.json</code></a>. Someone writing another tool can use that data directly, without extracting it from the HTML page.</p>
 <h2 id="include-the-configuration-supplied-by-plugins">Include the configuration supplied by plugins</h2>
@@ -126,7 +126,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

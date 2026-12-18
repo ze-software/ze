@@ -5,7 +5,7 @@ Show the Router Information LSAs \(RFC 7770\) for both address families\.
 ## Ze command
 
 - Registry path: `show ospf database router-information`
-- Usage: `show ospf database router-information [address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]`
+- Usage: `show ospf database router-information`
 - Mode: Read\-only
 - Wire method: `ze-ospf:show-database-router-information`
 - Backends: any backend
@@ -13,21 +13,19 @@ Show the Router Information LSAs \(RFC 7770\) for both address families\.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
 - Address fields: none
-- Column order: af\, address\-family\, instance\-id
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Column order: af\, scope\, advertising\-router\, effective\-instance\, informational\-capabilities
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit address-family <value>`: Narrow output to one running OSPFv3 address family
 - Pipe aliases: none
 
-OSPFv2 opaque type 4 and OSPFv3 function code 12\, decoded into the advertised informational capability bits and the TLV list\. The address\-family keyword narrows the OSPFv3 part to one address family and leaves the OSPFv2 part whole\.
+OSPFv2 opaque type 4 and OSPFv3 function code 12\, decoded into the advertised informational capability bits and the TLV list\. Narrow the OSPFv3 part to one address family with \| limit address\-family \<af\>\.
 
 ## Arguments
 
-| Name | Type | Required | Values | Summary | Description |
-| --- | --- | --- | --- | --- | --- |
-| `address-family` | enum | no | `ipv6-unicast`, `ipv6-multicast`, `ipv4-unicast`, `ipv4-multicast` | Limit the answer to one OSPFv3 address family\. | Without it the view answers for every running OSPFv3 address family\, and each row names its address\-family and instance\-id\. With it the view answers for that one family\. A family that is not running is refused\, and the refusal names the running ones\; show ospf ipv6 instance lists them too\. |
+No command-specific arguments listed.
 
 ## Mapping intents
 

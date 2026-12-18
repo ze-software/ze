@@ -186,10 +186,12 @@ port, the replacement is refused and the old listener stays active. Resolve
 the bind conflict or remove the named server
 entry before committing again. The refusal names the endpoint and prints the
 exact repair command.</p>
-<p>BMP uses unauthenticated, unencrypted TCP. Listener addresses and firewall rules
-should restrict access to the monitoring network. RFC 7854 Section 11 recommends
-IPsec tunnel protection where transport security is needed; BMP configuration
-does not itself configure IPsec.</p>
+<p>BMP uses unauthenticated, unencrypted TCP. Listener addresses, per-service
+<code>allow-from</code>/<code>deny-from</code> <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">source access lists</a> under
+<code>environment bmp</code> (closed at <code>Accept</code>, counted in <code>ze_bmp_source_refused_total</code>),
+and firewall rules should restrict access to the monitoring network. RFC 7854
+Section 11 recommends IPsec tunnel protection where transport security is
+needed; BMP configuration does not itself configure IPsec.</p>
 <h3 id="sender">Sender</h3>
 <p>The sender connects to one or more external BMP collectors and streams
 ze's own BGP peer state changes and route updates.</p>
@@ -303,16 +305,20 @@ checks syntax independently of this runtime capability.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>ze show bmp sessions</code></td>
+<td><code>ze show bmp | sessions</code></td>
 <td>Show receiver sessions, identity, uptime and ordered <code>initiation-strings</code></td>
 </tr>
 <tr>
-<td><code>ze show bmp peers</code></td>
-<td>Show monitored peers, OPEN address families, ordered information strings, and each peer's <code>rib-peer</code>: the key its routes are stored under, which <code>show bgp rib protocol bmp | limit peer &lt;key&gt;</code> takes</td>
+<td><code>ze show bmp | peers</code></td>
+<td>Show monitored peers, OPEN address families, ordered information strings, each peer's <code>rib-peer</code> (the key its pre-policy Adj-RIB-In routes are stored under, which <code>show rib bmp | limit peer &lt;key&gt;</code> takes) and <code>rib-feeds</code>: each stream the router has sent routes on for the peer since its Peer Up, with the key that stream's routes are stored under</td>
 </tr>
 <tr>
-<td><code>ze show bmp collectors</code></td>
+<td><code>ze show bmp | collectors</code></td>
 <td>Show sender collector connection status</td>
+</tr>
+<tr>
+<td><code>ze show rib bmp</code></td>
+<td>Show all BMP-monitored routes (shorthand for <code>ze show rib | limit protocol bmp</code>; identical to <code>ze show bmp | rib</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -378,6 +384,17 @@ checks syntax independently of this runtime capability.</p>
 <li>Requires a nonempty Statistics Report whose count matches its TLVs; unknown stat types and unexpected stat values are ignored</li>
 <li>Reports Information strings in received order, including duplicates</li>
 <li>Keeps separate Loc-RIB peer reports for each distinguisher and BGP ID, so an old identity's Peer Down cannot mark its replacement down</li>
+<li>Reads the per-peer header A flag: a Route Monitoring UPDATE from a peer
+reported with A set carries a two-octet AS_PATH (RFC 7854 Section 4.2), and
+is reconciled to four-octet AS_PATH and AGGREGATOR, merging any AS4_PATH, by
+the same RFC 6793 procedure a BGP session runs on an UPDATE from a two-octet
+speaker. One whose AS path cannot be read is dropped and reported as
+malformed. A Loc-RIB Instance Peer has no A flag (RFC 9069 Section 4.2), so
+that bit is ignored for it</li>
+<li>Keeps the pre-policy (L=0) and post-policy (L=1) Adj-RIB-In streams and the
+Adj-RIB-Out (O=1, RFC 8671) streams of one peer apart, each under its own
+RIB key (see Route Lifecycle), so one never replaces another's copy of a
+prefix</li>
 <li>A Ze defect one router's message reaches ends only that router's session: the
 connection closes with nothing sent back (RFC 7854 Section 3.2: "No BMP
 message is ever sent from the monitoring station to the monitored router."),
@@ -388,11 +405,11 @@ and writes a crash record that <code>ze show crashes</code> lists</li>
 <li>If reading a BMP message body fails on an active session, Ze logs a warning
 with the router address and cause, closes that session, and raises
 <code>doctor-bmp-receiver-session-error</code> under <code>doctor-recent-events</code> with
-<code>ze show bmp sessions</code> as the fix</li>
+<code>ze show bmp | sessions</code> as the fix</li>
 <li>If injecting a Route Monitoring UPDATE into the BMP RIB fails, Ze increments
 <code>ze_bmp_route_inject_errors_total{peer}</code>. It logs a warning at most once per
 minute for each peer key and raises <code>doctor-bmp-rib-sync-failed</code> with
-<code>ze show bmp peers</code> as the fix. Failed RIB route withdrawals during peer down,
+<code>ze show bmp | peers</code> as the fix. Failed RIB route withdrawals during peer down,
 termination, or session end also log a warning and raise
 <code>doctor-bmp-rib-sync-failed</code>. Clean plugin shutdown skips these warnings</li>
 </ul>
@@ -410,15 +427,15 @@ connect attempt (<code>doctor-bmp-collector-down</code>), aborted initial Adj-RI
 snapshots (<code>doctor-bmp-snapshot-aborted</code>), inert Loc-RIB monitoring
 (<code>doctor-bmp-loc-rib-inert</code>), and established peers not reported to collectors
 (<code>doctor-bmp-peer-not-reported</code>)—is reported directly by <code>bgp-bmp</code>'s runtime
-doctor check (<code>bgp-bmp-runtime</code>). Run <code>ze show bmp collectors</code> or
-<code>ze show bmp sessions</code> to inspect the sessions.</p>
+doctor check (<code>bgp-bmp-runtime</code>). Run <code>ze show bmp | collectors</code> or
+<code>ze show bmp | sessions</code> to inspect the sessions.</p>
 <p>If writing or queuing a BMP sender message fails for a collector, Ze increments
 <code>ze_bmp_message_drops_total{collector,message,reason}</code>. This covers Peer Up,
 Peer Down, Route Monitoring, Route Mirroring, Loc-RIB Peer Up, Loc-RIB Route
 Monitoring, Loc-RIB End-of-RIB, Loc-RIB Peer Down, Statistics Report, and drain
 writes. Ze logs a warning at most once per minute for each collector and message
 kind, and raises <code>doctor-bmp-sender-delivery-failed</code> under
-<code>doctor-recent-events</code> with <code>ze show bmp collectors</code> as the fix. During a
+<code>doctor-recent-events</code> with <code>ze show bmp | collectors</code> as the fix. During a
 configuration bounce, a failed Peer Down write aborts the incomplete Adj-RIB
 replay for that collector instead of continuing to the next peer. Clean plugin
 shutdown skips these warnings.</p>
@@ -685,8 +702,9 @@ with two path identifiers for one prefix. Each selected family must complete,
 and withdrawing one path must leave only the other in the reconnect snapshot.</p>
 <h2 id="looking-glass-integration">Looking Glass Integration</h2>
 <p>When the BMP receiver is enabled, monitored routes are stored in the BMP RIB
-(a separate protocol namespace). These routes are visible through <code>show bmp rib</code>
-and looking glass endpoints but never enter BGP best-path selection or the FIB.</p>
+(a separate protocol namespace). These routes are visible through <code>show rib bmp</code>
+(<code>show rib | limit protocol bmp</code>), <code>show bmp | rib</code>, and looking glass endpoints
+but never enter BGP best-path selection or the FIB.</p>
 <p>The <code>route-action</code> leaf has one value, <code>monitor</code>, which is also the default. A
 BMP receiver is a monitoring station: RFC 7854 defines no use of the routes it
 is told about, and a Route Monitoring message carries another router's
@@ -704,13 +722,17 @@ and the accepted value; delete the line or write <code>route-action monitor;</co
 </thead>
 <tbody>
 <tr>
-<td><code>ze show bmp rib</code></td>
-<td>Show all BMP-monitored routes</td>
+<td><code>ze show rib bmp</code></td>
+<td>Show all BMP-monitored routes (<code>show rib | limit protocol bmp</code>)</td>
+</tr>
+<tr>
+<td><code>ze show bmp | rib</code></td>
+<td>Show all BMP-monitored routes (identical answer to <code>ze show rib bmp</code>)</td>
 </tr>
 </tbody>
 </table>
-<p>BMP routes are separate from BGP routes: <code>ze show bgp rib</code> excludes
-BMP-monitored routes, and <code>ze show bmp rib</code> excludes real BGP routes.</p>
+<p>BMP routes are separate from BGP routes: <code>ze show rib bgp</code> excludes
+BMP-monitored routes, and <code>ze show rib bmp</code> (and <code>ze show bmp | rib</code>) excludes real BGP routes.</p>
 <h3 id="api-endpoints">API Endpoints</h3>
 <table>
 <thead>
@@ -731,12 +753,15 @@ BMP-monitored routes, and <code>ze show bmp rib</code> excludes real BGP routes.
 </tbody>
 </table>
 <p>The <code>{name}</code> parameter is a name <code>protocols/bmp</code> lists, which is the peer's
-<code>rib-peer</code> from <code>ze show bmp peers</code>. The looking glass passes it unchanged to
-<code>show bgp rib protocol bmp | limit peer &lt;name&gt;</code>. Its forms are the route keys below:
+<code>rib-peer</code> from <code>ze show bmp | peers</code>. The looking glass passes it unchanged to
+<code>show rib | limit protocol bmp | limit peer &lt;name&gt;</code>. Its forms are the route keys below:
 <code>10.0.0.1:12345:192.168.1.1</code> for a peer on an IPv4 router,
 <code>[2001:db8::8]:4000:2001:db8::1</code> on an IPv6 router, and
 <code>10.0.0.1:12345:loc-rib:0:16909060</code> for a Loc-RIB instance, and
-<code>10.0.0.1:12345:instance:1:4294967298:192.168.1.1</code> for an RD instance peer. A
+<code>10.0.0.1:12345:instance:1:4294967298:192.168.1.1</code> for an RD instance peer.
+<code>protocols/bmp</code> also lists each other stream in the peer's <code>rib-feeds</code>, such
+as <code>10.0.0.1:12345:192.168.1.1:adj-rib-in-post-policy</code>, with the stream named
+in its description, so each stream's routes are queried by their own name. A
 link-local IPv6 router carries its zone inside the brackets
 (<code>[fe80::1%eth0]:4000:fe80::2</code>). A name holding any character other than
 letters, digits, <code>-</code>, <code>_</code>, <code>.</code>, <code>:</code>, <code>[</code> and <code>]</code>, or a zone holding any
@@ -756,13 +781,32 @@ Instance Peer or a Local Instance Peer (RFC 7854 peer types 1 and 2) is keyed
 <code>&lt;router&gt;:instance:&lt;peer-type&gt;:&lt;distinguisher&gt;:&lt;peer-address&gt;</code>, so two VRFs
 that peer with one address keep separate routes and a Peer Down for one
 withdraws only its own.
-<code>ze show bmp peers</code> reports this key as <code>rib-peer</code>.</li>
-<li><strong>Peer Down:</strong> All routes for the monitored peer are withdrawn.</li>
+<code>ze show bmp | peers</code> reports this key as <code>rib-peer</code>.</li>
+<li><strong>Malformed UPDATEs:</strong> an injected UPDATE that RFC 7606 treats as withdraw
+removes the routes it names, one with a malformed optional attribute is
+stored without that attribute, and one RFC 7606 answers with a session reset
+is not stored, because only the monitored router can reset its session. Each
+is a fault of the monitored router or its peer. Ze logs a warning and raises
+<code>doctor-bgp-injected-update-malformed</code> under <code>doctor-recent-events</code>, naming
+the peer key, the verdict and the fault, at most once a minute for each peer
+key and verdict, with the count of UPDATEs left unreported in between. Its
+fix shows what was stored for that peer:
+<code>ze show rib bmp | limit peer &lt;peer-key&gt;</code>.</li>
+<li><strong>Streams:</strong> that key holds the peer's pre-policy Adj-RIB-In routes (L=0,
+O=0). The router's other streams for the peer are stored under the key
+followed by the stream's name: <code>&lt;key&gt;:adj-rib-in-post-policy</code> (L=1, O=0),
+<code>&lt;key&gt;:adj-rib-out-pre-policy</code> (L=0, O=1) and
+<code>&lt;key&gt;:adj-rib-out-post-policy</code> (L=1, O=1). A Loc-RIB instance has one
+stream, under its own key. <code>ze show bmp | peers</code> lists each stream a peer's
+routes have arrived on under <code>rib-feeds</code>, as <code>feed</code> and <code>rib-peer</code>.</li>
+<li><strong>Peer Down:</strong> All routes for the monitored peer are withdrawn, on every
+stream. The O flag of the Peer Down is ignored (RFC 8671 Section 6.3).</li>
 <li><strong>Session disconnect:</strong> All routes for all peers of that router are withdrawn.</li>
 <li><strong>Best-path isolation:</strong> BMP routes are stored under a separate ProtocolID.
 The best-path algorithm only iterates BGP peers, so BMP routes are
 automatically excluded with zero filter code.</li>
 </ul>
+<!-- test: internal/component/bgp/plugins/rib/rib_inject_report_test.go TestInjectAttributeDiscardRaisesDoctorCodeOncePerPeer -->
 <h2 id="limitations">Limitations</h2>
 <ul>
 <li><strong>Loc-RIB Route Monitoring</strong> (RFC 9069) carries the best path's own stored
@@ -824,7 +868,7 @@ selected peer, next hop and metrics remain the same.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

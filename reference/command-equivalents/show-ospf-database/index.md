@@ -10,18 +10,18 @@ Show the OSPF link\-state database\.
 - Wire method: `ze-ospf:show-database`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: `asbr-summary`, `external`, `network`, `nssa-external`, `opaque-area`, `opaque-as`, `opaque-link`, `router`, `router-information`, `summary`
-- Answer shape: not declared
-- Address fields: none
+- Subcommands: `router-information`
+- Answer shape: doc
+- Address fields: router\-address\, prefix\, local\-addresses\, remote\-addresses\, remote\-asbr\-ipv4\, remote\-asbr\-ipv6
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `depth <value>`: Expand nested OSPF details up to depth N; `limit type <value>`: Narrow OSPFv2 LSAs by LSA type; `recursive`: Expand full OSPF details recursively
 - Pipe aliases: none
 
-Lists each LSA with its LS Type\, Link State ID\, Advertising Router\, sequence number\, age\, and checksum\.
+Lists each LSA with its LS Type\, Link State ID\, Advertising Router\, sequence number\, age\, and checksum\. Narrow by LSA type with \| limit type \<type\> \(router\, network\, summary\, asbr\-summary\, external\, nssa\-external\, opaque\-link\, opaque\-area\, opaque\-as\) and decode opaque LSA bodies with \| depth 2 or \| recursive\.
 
 ## Arguments
 

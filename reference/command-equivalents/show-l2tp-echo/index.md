@@ -1,6 +1,6 @@
 # `show l2tp echo`
 
-Show LCP echo health for a subscriber session\.
+Show LCP echo health for one subscriber \(narrow with \| limit login \<login\>\)\.
 
 ## Ze command
 
@@ -11,17 +11,17 @@ Show LCP echo health for a subscriber session\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: login\, bucket\-state\, last\-rtt\-ms\, echo\-interval\, loss\-ratio
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: none
+- Command pipes: `limit login <value>`: Narrow L2TP line\-quality output by subscriber login
 - Pipe aliases: none
 
-Returns echo request and reply counters and round\-trip times\. Rising loss or high RTT indicates a degraded line\.
+Returns echo request and reply counters and round\-trip times for the subscriber selected with \'\| limit login \<login\>\'\. Rising loss or high RTT indicates a degraded line\.
 
 ## Arguments
 

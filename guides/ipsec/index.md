@@ -14,8 +14,8 @@ protected-host ping distinguish installed forwarding from negotiated state.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- proveTopicIPsecTraffic, requireTopicIPsecKernel -->
 
 The failure changes only ESP to a cipher the responder does not offer.
-`show vpn ipsec peer | limit name responder` can still report established IKE with no
-Child SA. `show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml`
+`show vpn ipsec | limit peer responder` can still report established IKE with no
+Child SA. `show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml`
 shows the latest refusal with `notify: NO_PROPOSAL_CHOSEN` and `peer: responder`
 in the same entry's structured attributes, without unrelated warnings scrolling
 it out of view. Empty dataplane
@@ -36,9 +36,9 @@ for the installed IPsec SAs and SPIs.
 
 Commit IKE, ESP, selectors and XFRM routing over SSH, prove kernel SPIs with protected traffic, diagnose an ESP mismatch, and restore the tunnel.
 
-[Download the asciicast recording](../../assets/demos/ipsec.cast?v=55dd94b16e) · [Plain-text transcript](../../assets/demos/ipsec.txt?v=a76f3239ba)
+[Download the asciicast recording](../../assets/demos/ipsec.cast?v=5856f34c8f) · [Plain-text transcript](../../assets/demos/ipsec.txt?v=1a816631f8)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 37 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 44 seconds.
 
 ```console
 Native IKEv2 and Linux IPsec, configured live
@@ -56,6 +56,7 @@ commit now. The sections define IKE, ESP, authenticated peer and selectors,
 and the route through vpn-xfrm (if-id 42).
 
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ipsec/1-ike.conf
 ze# load file absolute merge topics/ipsec/2-esp.conf
 ze# load file absolute merge topics/ipsec/3-peer.conf
@@ -66,11 +67,11 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec proof
-$ ze cli -c 'show vpn ipsec status | no-more'
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | status | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo run showcase-lab control vpn ping
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 
 The kernel SPIs must match the negotiated Child SA. The protected ping
 must succeed and the same inbound SA's packets-in must increase.
@@ -80,6 +81,7 @@ the far end offers AES-256. IKE can stay established while no Child SA exists.
 
 $ ze-demo card topic-ipsec failure
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ipsec/5-mismatch.conf
 ze# show | compare
 ze# commit now
@@ -87,8 +89,8 @@ ze# exit
 ze> exit
 
 $ ze-demo card topic-ipsec diagnosis
-$ ze cli -c 'show vpn ipsec peer name responder | no-more'
-$ ze cli -c 'show log recent level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
+$ ze cli -c 'show vpn ipsec | limit peer responder | no-more'
+$ ze cli -c 'show log recent | limit level warn | match NO_PROPOSAL_CHOSEN | last 1 | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | yaml | no-more'
 $ ze cli -c 'show vpn ipsec dataplane drift | yaml | no-more'
 
@@ -100,6 +102,7 @@ Verify the new kernel SPIs, successful protected ping and increasing packets-in.
 The shown Ze process is never restarted.
 
 $ sshpass -e ssh ze-demo
+ze> configure
 ze# load file absolute merge topics/ipsec/2-esp.conf
 ze# show | compare
 ze# commit now
@@ -107,7 +110,7 @@ ze# exit
 ze> exit
 $ ze cli -c 'clear vpn ipsec sa peer responder | no-more'
 $ ze-demo run showcase-lab control vpn ping
-$ ze cli -c 'show vpn ipsec sa | no-more'
+$ ze cli -c 'show vpn ipsec | no-more'
 $ ze cli -c 'show vpn ipsec dataplane sa | no-more'
 $ ze-demo card topic-ipsec recap
 
@@ -148,9 +151,7 @@ pki {
     }
     certificate my-cert {
         certificate "-----BEGIN CERTIFICATE-----...";
-        private {
-            key "-----BEGIN PRIVATE KEY-----...";
-        }
+        private-key "<PEM or base64-DER>";
     }
 }
 
@@ -428,7 +429,7 @@ the answer may only narrow what the peer proposed. A bound peer that asks for no
 address is refused its Child SA with FAILED_CP_REQUIRED, and one Ze cannot serve
 with INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the
 pool when the IKE SA ends, and the same peer gets it back on reconnect while it is
-free. `show vpn ipsec sa` lists it under `virtual-ip`. Admission of clients from
+free. `show vpn ipsec` lists it under `virtual-ip`. Admission of clients from
 unconfigured sources and the `eap-user` list are not served yet, so an `eap-user`
 authenticates nobody; `plan/post-release/features/spec-ipsec-remote-access.md` owns that.
 
@@ -842,9 +843,19 @@ When you enable it, the lookup is bounded:
 | Hash | The SHA-1 is verified BEFORE any parser reads the fetched bytes |
 | Cache | Keyed by the hash, never by the URL |
 
-Use `certificate-url-allow` to permit a destination the deny list refuses. Run
-`ze doctor` to check a configured `certificate-url`.
+Use `certificate-url-allow` to permit a destination the deny list refuses. The
+leaf uses `policy:address-member`, so it accepts canonical IPv4 and IPv6 CIDR
+prefixes, bare host addresses (normalized to `/32` or `/128`), `@<name>`
+references to static CIDR `policy address-group` definitions, and lone `none`.
+An empty placeholder group is accepted beside real members, while an all-empty
+list is refused. Explicit prefixes with host bits set are refused with the
+network address as the fix. Writing `none` or a group holding `none` adds no
+private-destination exception while public destination checks stay unchanged.
+Setting `certificate-url-allow` requires `hash-and-url true` and is refused when
+`hash-and-url` is false. Run `ze doctor` to check a configured `certificate-url`
+using the same resolved exceptions.
 
+<!-- source: internal/component/ike/ipsec/config_auth_policy.go -- parseCertificatePolicy -->
 <!-- source: internal/component/ike/engine/certurl.go -- fetchHashAndURL, certURLDenied, certURLClient -->
 <!-- source: internal/component/ike/engine/certbundle.go -- encodeCertBundle, decodeCertBundle -->
 <!-- source: internal/component/ike/engine/doctor_certurl.go -- checkIPsecCertURL -->
@@ -1160,7 +1171,7 @@ pki {
     certificate vpn-server {
         certificate "-----BEGIN CERTIFICATE-----...";
         ocsp-response "MIIBxAoBAKCB...";
-        private { key "..."; }
+        private-key "...";
     }
 }
 ```
@@ -1610,9 +1621,9 @@ for it.
 | `order` | 1 to 2147483647 | 1000 | Rank, lowest searched first |
 | `direction` | `out`, `in`, `both` | `both` | Which half of the database the entry joins |
 | `protocol` | 0 to 255 | 0 (any) | Next-layer protocol selector |
-| `local prefix` | CIDR | none, required | Ze's own side of the boundary |
+| `local prefix` | CIDR, bare host, `@group`, or `none` | none, required | Ze's own side of the boundary |
 | `local port` | 1 to 65535, or `any` | `any` | Local port selector |
-| `remote prefix` | CIDR | none, required | The far side of the boundary |
+| `remote prefix` | CIDR, bare host, `@group`, or `none` | none, required | The far side of the boundary |
 | `remote port` | 1 to 65535, or `any` | `any` | Remote port selector |
 | `icmp-type` | 0 to 255, or `any` | `any` | ICMP message type, under protocol 1 or 58 |
 | `icmp-code` | 0 to 255, `start-end`, or `any` | `any` | ICMP code or inclusive code range, under one `icmp-type` |
@@ -1726,16 +1737,33 @@ because a widened selector fails in both directions: a widened bypass passes
 protected traffic in the clear, and a widened discard black-holes traffic the
 operator meant to carry.
 
-- Both prefixes are required, and they must share an address family. One kernel
-  policy selector carries one family.
+- Both prefixes are required, and they must share an address family. Each side accepts a canonical CIDR prefix, a bare host
+  (normalized to `/32` or `/128`), a `@<name>` reference to a static CIDR
+  `policy address-group`, or literal `none`. Prefixes with host bits set and
+  live `dns`, `url`, `country`, or `dynamic` groups are refused at commit.
+  One kernel policy selector carries one family, so when `@group` expands to
+  multiple members, Ze projects every distinct same-family `(local, remote)`
+  pair in flat XFRM policies (IPv4 pairs, then IPv6 pairs), keeping the
+  entry's direction, protocol, ports, ICMP masks, and forwarded transit
+  projections on every pair. Each named entry allows at most 256 projected
+  pairs (`MaxSPDPolicyPairs`, up to 1,024 kernel policies across OUT, IN, FWD,
+  and gate), checked before materializing the cross product and independent of
+  the 64-pair negotiated peer limit.
+- Family compatibility is checked before empty-complement inertness. Pairing
+  two nonempty sides with no represented family in common (for example, an
+  IPv6-only `cidr [ ::/0 ]; invert yes;` group with an IPv4 prefix) is refused
+  as a family mismatch. When either side is explicit nobody (`none` or a group
+  holding `none`), or when family-compatible sides leave zero concrete pairs
+  after `invert yes`, the named policy becomes inert and installs zero kernel
+  policies (even for `action discard`), withdrawing any earlier projections on
+  reload.
 - A port other than `any` needs `protocol` to name a transport that has ports:
   6 (TCP), 17 (UDP), 132 (SCTP) or 136 (UDP-Lite). DCCP (33) defines ports
   too, but Linux XFRM does not select on them, so a specific DCCP port is
   refused.
-- A port range is not accepted. An entry installs one selector, and the kernel
-  selector carries a port and a mask, which expresses a block aligned on a
-  power of two but not an arbitrary range; Ze does not split one entry into
-  several.
+- A port range is not accepted. Each projected kernel selector carries a single
+  port and mask, which expresses a block aligned on a power of two but not an
+  arbitrary range, and Ze does not split a port range into multiple selectors.
 - `action` has no default. A bypass written where a discard was meant passes
   exactly the traffic the entry exists to stop.
 - `icmp-type` and `icmp-code` need `protocol` 1 (ICMP) or 58 (ICMPv6), and
@@ -1753,6 +1781,16 @@ operator meant to carry.
   with an `icmp-code` range that starts at 1. Such an `in` entry decides only
   traffic for Ze: it installs no `fwd` entry, which would take every forwarded
   ICMP fragment the same way.
+
+`vpn/ipsec` is a scoped startup block (`RegisterServiceBlock`), so a bad
+`@group` reference or invalid SPD policy at daemon start leaves IPsec off with
+`doctor-service-not-started` while unrelated services start. Commit, reload,
+and `ze config validate` refuse the same configuration strictly.
+
+<!-- source: internal/component/ike/ipsec/spd_policy.go -- parseSPDPolicy, SPDPolicy.EffectivePairs -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxSPDPolicyPairs, resolutionIsNobody, resolutionRepresentedFamilies -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- spdEntryPolicies, reconcileSPDPolicies, installSPDPoliciesAtStart -->
+<!-- source: internal/component/ike/engine/register.go -- init -->
 
 ### ICMP type and code selectors
 
@@ -2361,7 +2399,7 @@ holds the second SA: Ze has no command that rekeys one Child SA, so the clear
 negotiates that peer's SAs again, and the new Child SA draws a new SPI. That
 peer's tunnel carries no traffic until its new SAs are up. When Ze cannot name
 the peer, for example while a rekey replaces the SA, or when the peer's name
-cannot be typed as one command word, the fix is `ze show vpn ipsec sa`, which
+cannot be typed as one command word, the fix is `ze show vpn ipsec`, which
 lists each peer with its inbound SPI but not its local address. Clear either
 peer whose Child SA carries that SPI: either way the cleared peer's new Child
 SA draws a new SPI, the other SA holds the SPI alone, and the fast path serves
@@ -2370,12 +2408,12 @@ it. The warning goes when either SA is removed.
 Ze also logs the collision at Warn when the second SA is installed, but only
 while the fast path is attached: a fast path that could not load or detached
 itself serves no SA, so the collision costs nothing more and that status has
-its own warning. The log line's fix is the listing, `ze show vpn ipsec sa`, and
+its own warning. The log line's fix is the listing, `ze show vpn ipsec`, and
 its message says that clearing either peer whose Child SA carries the SPI, with
 `ze clear vpn ipsec sa peer <name>`, ends the collision. A MOBIKE move that
 would put an SA on the local address where another SA with the same inbound SPI
 is received is refused before Ze changes anything, and the tunnel stays on its
-old address. The refusal's fix is `ze show vpn ipsec sa`; clear either of the
+old address. The refusal's fix is `ze show vpn ipsec`; clear either of the
 two peers to end the collision.
 
 A MOBIKE move also needs the complete path. After the move the SA's inbound
@@ -2396,9 +2434,9 @@ fix:
 | The kernel is short of memory (`ENOMEM`, `ENOBUFS`) | `free -m` |
 | The TUN device does not open, or `ze-espform` cannot be created | The fix the TUN refusal names, such as `ls -l /dev/net/tun` or `modprobe tun` |
 | No permission to configure `ze-espform` after Ze created it | `sudo systemctl stop ze && sudo ze install systemd --force --start`; in Docker, start the container with `--cap-add NET_ADMIN` |
-| Another step of the configuration of `ze-espform` failed, and Ze removed it again | `ze show log recent level warn component ike.dataplane`, whose warnings carry the kernel's answer |
+| Another step of the configuration of `ze-espform` failed, and Ze removed it again | `ze show log recent \| limit level warn \| limit component ike.dataplane`, whose warnings carry the kernel's answer |
 | An IPv4 setting of `ze-espform` that Ze could not write, for a reason other than a read-only `/proc/sys` | `sudo sysctl -w net.ipv4.conf.default.<setting>=<value>`, as the refusal names it |
-| Any other answer of the socket or its exemption | `ze show log recent level warn component ike.dataplane`: Ze tries again at the next install, and by itself while such an SA is installed |
+| Any other answer of the socket or its exemption | `ze show log recent \| limit level warn \| limit component ike.dataplane`: Ze tries again at the next install, and by itself while such an SA is installed |
 
 The same causes refuse the install of a Child SA that must receive both ESP
 forms, with the same fix. Ze records its last failure to open its own receiver
@@ -2460,7 +2498,7 @@ site's table, and its fix depends on that:
   paste into `ze config edit`, here for table `wan` and chain `input`:
 
   ```
-  set firewall table wan chain input term accept-esp from protocol esp
+  set firewall table wan chain input term accept-esp when protocol esp
   set firewall table wan chain input term accept-esp then accept
   commit now
   ```
@@ -2473,7 +2511,7 @@ site's table, and its fix depends on that:
   rules that follow that plugin's state, and Ze rewrites the table whenever the
   state changes, so neither an nft rule nor the configuration editor changes it
   for long. The warning names the plugin and what decides its rules, and the fix
-  is the command that shows that state: `show bgp rib best | family ipv4/flow`
+  is the command that shows that state: `show rib bgp | limit family ipv4/flow | best`
   for the flowspec-firewall plugin's `ze_flowspec`, or
   `show firewall ruleset | limit name ipsec_source_guard` for the IKE engine's tunnel-source
   guard. The rule changes only with that state.
@@ -2495,7 +2533,7 @@ that doubles from one second up to thirty seconds, and turns the fast path back
 on once a fresh read of the ruleset finds no rule that can drop ESP. While the
 fast path is off for that reason, the warning says no restart is needed for the
 firewall reading, and its
-fix is `ze show log recent level warn component ike.dataplane`, which names why
+fix is `ze show log recent | limit level warn | limit component ike.dataplane`, which names why
 the monitor keeps failing, usually a missing `CAP_NET_ADMIN`.
 
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormFirewallFindings, espFormFirewallBlocked, espFormFirewallUnread, espFormFirewallDumpFailed, espFormFirewallRewatching -->
@@ -2544,7 +2582,7 @@ The doctor check only reads the outcome that apply recorded, so `show doctor`
 never creates the device node. While the receiver watches a Child SA it holds
 the device, and the check reports no finding. The message names the cause, and
 the fix is the one the refusal gives, listed below after the complete path. A
-refusal that names no fix gets `ze show log recent level warn component
+refusal that names no fix gets `ze show log recent | limit level warn | limit component
 ike.dataplane`.
 
 <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormTUNFindings, espFormTUNUnavailable -->
@@ -2705,7 +2743,7 @@ whose action is a traffic-rate limit above zero, or a traffic-action whose
 terminal bit asks for later routes to apply too, and ends with a `goto` with no
 match while it selects a route that marks traffic. Either keeps the fast path
 off while that route is selected, and the warning names the plugin's command,
-`show bgp rib best | family ipv4/flow`, which lists the routes the table
+`show rib bgp | limit family ipv4/flow | best`, which lists the routes the table
 follows.
 
 <!-- source: internal/component/ike/dataplane/espform_firewall_linux.go -- espFormJudgeRule, espFormFirstLoad, espFormExcludesESP, espFormAcceptsESP, espFormHarmless, espFormJudgeVerdict -->
@@ -2893,10 +2931,59 @@ vpn { ipsec { site-to-site { peer branch-1 {
 
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- traffic-selector list -->
 
-When the list is absent the peer accepts whatever the remote endpoint proposes. That is the
-behaviour of every configuration written before the list existed, so adding the list is what
-restricts a peer, never omitting it.
+Both `local prefix` and `remote prefix` use `policy:address-member`, so one
+entry can reference static CIDR `policy address-group` definitions instead of
+repeating one entry per subnet:
 
+```text
+policy {
+    address-group sites {
+        cidr [ 10.2.0.0/24 ];
+    }
+    address-group branches {
+        cidr [ 10.1.0.0/24 10.3.0.0/24 ];
+    }
+}
+vpn {
+    ipsec {
+        site-to-site {
+            peer branch-1 {
+                traffic-selector 1 {
+                    local {
+                        prefix @sites;
+                    }
+                    remote {
+                        prefix @branches;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+Bare host addresses normalize to `/32` or `/128`, prefixes with host bits set
+are refused with the corrected network address, and live `dns`, `url`,
+`country`, or `dynamic` groups are refused at commit. Each entry expands to
+distinct same-family `(local, remote)` pairs (IPv4 pairs, then IPv6 pairs)
+carrying the entry's protocol and ports, and checks family compatibility ahead
+of `EmptyComplements` inertness so disjoint families fail as a family mismatch.
+
+A peer allows at most 64 distinct traffic-selector pairs across all its
+`traffic-selector` entries (`MaxPeerTrafficSelectorPairs`), checked before
+materializing oversized cross products. Ze never truncates a proposal, so a
+configured peer exceeding 64 pairs (including a literal-only list) is refused
+at validation.
+
+When the list is absent the peer accepts whatever the remote endpoint proposes. That is the behavior of every configuration written
+before the list existed, so adding the list is what restricts a peer, never
+omitting it. An explicitly configured list whose entries resolve to zero pairs
+in total (through literal `none`, a group holding `none`, or a family-compatible
+empty complement) is refused instead of falling back to unrestricted
+negotiation. Beside another usable entry, a nobody entry contributes zero pairs.
+
+<!-- source: internal/component/ike/ipsec/traffic_selector.go -- parseTrafficSelectors -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxPeerTrafficSelectorPairs -->
 <!-- source: internal/component/ike/engine/ts_narrow.go -- narrowSelectors, the empty-policy branch -->
 
 A Child SA carries every combination of its local and remote selectors. RFC 7296 Section
@@ -2983,7 +3070,7 @@ of the initiator's proposal (provided the set does not become the null set)." Ze
 installs what the responder answered and nothing more: an IPv6 policy for each of the
 in, out and forward directions, each carrying vti0's if_id, and no IPv4 policy, so the
 router's own IPv4 traffic never enters vti0. An answer wider than the entry Ze proposed
-is refused. `show vpn ipsec sa` reports the narrowed selectors and the if-id. The
+is refused. `show vpn ipsec` reports the narrowed selectors and the if-id. The
 `vti-ipv6-inner-ipv4-outer` interop scenario runs this configuration against strongSwan,
 with a ping before and after a Child SA rekey.
 The `mgmt-tunnel` and `mgmt-tunnel-ed25519` topology scenarios run the same shape
@@ -3086,7 +3173,8 @@ also carries exactly one selector pair: the kernel's transport-mode SA holds one
 ([LL-XFRM-STATE-ONE-SELECTOR](https://github.com/ze-software/ze/blob/main/docs/architecture/linux-limitations.md#ll-xfrm-state-one-selector)),
 and one wide enough for several pairs would admit traffic that no pair negotiated. So
 `ze config verify` and `ze config commit` refuse a transport-mode peer that configures more
-than one `traffic-selector` entry: keep one entry, or set `mode tunnel`. The far end can
+than one `traffic-selector` entry, or a single entry whose `@group` expansion yields more
+than one host pair or any non-host subnet: keep one host pair in one entry, or set `mode tunnel`. The far end can
 still propose several pairs. As responder Ze answers such a proposal with the first one. As
 initiator it refuses an answer of several pairs and deletes the SA, so configure one selector
 on the far end too.
@@ -3125,9 +3213,9 @@ Ze then substitutes the selector addresses for you. RFC 7296 Section 2.23.1 requ
 the peer answers in the addresses ITS stack sees, and those exist on neither node. Ze
 replaces them with the addresses it observed, so the policy it programs matches the packets
 its own kernel handles. This is the one place where the selectors on the wire and the
-selectors in `show vpn ipsec sa` differ, and the command reports what was programmed.
+selectors in `show vpn ipsec` differ, and the command reports what was programmed.
 
-`show vpn ipsec sa` names which side is translated. `nat-detected` says a NAT is on the
+`show vpn ipsec` names which side is translated. `nat-detected` says a NAT is on the
 path, `behind-nat` says this node's own address was translated, and `peer-behind-nat` says
 the far end's was. Both can be true at once. A transport tunnel that does not come up
 behind a NAT is diagnosed with those three fields first: all false means the peer sent no
@@ -3166,7 +3254,7 @@ through it. Use the XFRM backend, which is the default and the production path.
 
 ## PKI certificate store
 
-The `pki { }` block stores X.509 certificates, private keys, CA certificates, and the certificate revocation lists each CA published. A `ca` entry holds a CA `certificate` and its `crl` list; a `certificate` entry holds its `certificate`, its `intermediate` list and an optional `private { key }`. Each value is written inline in the config, not read from a file, and is validated at commit time. The key leaf accepts PKCS8, SEC1 and PKCS1 encodings, and IKEv2 signs with RSA, ECDSA, Ed25519 and Ed448 keys (Ed25519 and Ed448 only for a peer that announces RFC 8420's Identity hash). An Ed448 key is read from its PKCS8 encoding, and its certificate must come from a CA that does not itself sign with Ed448. The PKI store also serves TLS certificates for the web UI and gRPC API.
+The `pki { }` block stores X.509 certificates, private keys, CA certificates, and the certificate revocation lists each CA published. A `ca` entry holds a CA `certificate` and its `crl` list; a `certificate` entry holds its `certificate`, its `intermediate` list and an optional `private-key`. Each value is written inline in the config, not read from a file, and is validated at commit time. The key leaf accepts PKCS8, SEC1 and PKCS1 encodings, and IKEv2 signs with RSA, ECDSA, Ed25519 and Ed448 keys (Ed25519 and Ed448 only for a peer that announces RFC 8420's Identity hash). An Ed448 key is read from its PKCS8 encoding, and its certificate must come from a CA that does not itself sign with Ed448. The PKI store also serves TLS certificates for the web UI and gRPC API.
 
 Health monitoring reports certificate expiry as a warning at 30 days and an error after expiry. Prometheus exposes `ze_pki_certificate_expiry_seconds` and `ze_pki_certificate_valid`.
 
@@ -3182,10 +3270,10 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 
 | Command | What it reads |
 |---|---|
-| `show vpn ipsec dataplane sa [spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. SPI 0 is refused under RFC 4303 Section 2.1 |
+| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
 | `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has), and `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
-<!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
 
 RFC 4301 Section 4.4 keeps the SPD and the SAD separate, and so does this command tree.
 
@@ -3245,7 +3333,7 @@ interface ID. Extra kernel SAs are permitted during rekey. RFC 7296 Section 2.8
 permits the old and new Child SAs to coexist until cleanup.
 <!-- source: internal/component/ike/engine/health_drift.go -- driftingPeersFrom -->
 
-`show vpn ipsec sa` and `show vpn ipsec peer | limit name <name>` carry the kernel counters in each
+`show vpn ipsec` and `show vpn ipsec | limit peer <name>` carry the kernel counters in each
 child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from
 the kernel because the IKE engine never sees ESP payload. A failed or changing
 observation sets `counters-known: false` and all counters to null. A stable SAD
@@ -3288,15 +3376,26 @@ and carries no traffic.
 
 | Command | Description |
 |---|---|
-| `show vpn ipsec status` | Tunnel and peer status summary |
-| `show vpn ipsec sa` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
-| `show vpn ipsec peer \| limit name <name>` | Detail for one configured peer |
-| `show vpn ipsec dataplane sa [spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
+| `show vpn ipsec \| status` | Tunnel and peer status summary |
+| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
+| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA |
+| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
 | `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms |
 | `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events |
 | `show pki certificates` | List loaded certificates with expiry information |
+
+The pipe form is the canonical spelling. One word after `show vpn ipsec` is a
+short form of it: `show vpn ipsec site-b` runs as
+`show vpn ipsec | limit peer site-b`, and `show vpn ipsec status` runs as
+`show vpn ipsec | status`. For a peer named `status`, `summary`, `sa` or
+`peer`, type `| limit peer <name>`. A peer with no active SA is refused, and
+the refusal names the peers that hold one. The retired spellings
+`show vpn ipsec sa`, `show vpn ipsec peer <name>` and
+`show vpn ipsec peer name <name>` are refused, and each
+refusal gives the command to type.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- registerShowVPNIPsecSelector, showVPNIPsecPeerDetail, activePeersWhy -->
 
 When scripting these commands with `| json`, decode the rendered answer rather
 than the handler's internal wrapper. The JSON formatter unwraps a single-key
@@ -3304,30 +3403,30 @@ object whose value is an array:
 
 | Command with `\| json` | JSON shape |
 |---|---|
-| `show vpn ipsec sa` | Array of SA records; `[]` when none exist |
+| `show vpn ipsec` | Array of SA records; `[]` when none exist |
 | `show vpn ipsec dataplane sa` | Array of kernel SA records; `[]` when none exist |
 | `show vpn ipsec dataplane drift` | `[]` when there is no drift; drift is a command error |
-| `show vpn ipsec peer \| limit name <name>` | Object with `peer-name` and the `ike-sas` array |
-| `show log recent level warn` | Object with `count` and the `entries` array, including each entry's structured `attributes` |
+| `show vpn ipsec \| limit peer <name>` | Object with `peer-name` and the `ike-sas` array |
+| `show log recent \| limit level warn` | Object with `count` and the `entries` array, including each entry's structured `attributes` |
 | `clear vpn ipsec sa peer <name>` | Object with `action: "clear-peer"` and `peer` |
 
 The live demonstration validator uses these same rendered shapes for its absence,
 negotiation, kernel and refusal-log checks.
 <!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsecSA, handleShowVPNIPsecPeer -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecAllSAs, showVPNIPsecPeerDetail -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplaneDrift -->
 <!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAPeer -->
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent -->
 <!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- requireTopicIPsecAbsent, requireTopicIPsecState, requireTopicIPsecKernel -->
 
-`show vpn ipsec sa` also reports `peer-window-size`, the number of outstanding requests
+`show vpn ipsec` also reports `peer-window-size`, the number of outstanding requests
 the peer promised in its SET_WINDOW_SIZE notification. Zero means the peer sent none, which
 RFC 7296 Section 2.3 reads as a window of one. Ze holds one request outstanding and accepts
 exactly one request id.
 
 <!-- source: internal/component/ike/engine/msgid.go -- reserveRequestWindow, releaseRequestWindow -->
 
-The `child-sa` object of `show vpn ipsec sa` describes the Child SA as installed.
+The `child-sa` object of `show vpn ipsec` describes the Child SA as installed.
 `esp-encryption` and `esp-integrity` name the proposal the peer accepted: with two
 proposals in the `esp-group` and a peer that accepts only the second, the payload names
 the second. If Ze cannot resolve that proposal's transforms, which only a Ze defect

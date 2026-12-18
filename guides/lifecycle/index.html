@@ -135,6 +135,12 @@ ze cli -c "show config diff"
 ze cli -c "show config cat | limit id &lt;snapshot-key&gt;"
 ze cli -c "request config archive"
 </code></pre>
+<p>The pipe form is the canonical spelling. <code>show config cat &lt;snapshot-key&gt;</code> is a
+short form of it and runs the same read. A key the store does not hold is
+refused, and the refusal names the keys that <code>show config list</code> prints. A key
+holding a space is typed in double quotes (<code>show config cat "my config.conf"</code>).
+A key no store could read, such as <code>.</code> or <code>meta/../x</code>, is refused before the
+read, and the refusal says what form a key takes.</p>
 <p>See <a href="../config-archive/">Configuration archive</a> for the current archive and rollback workflow. Review the selected revision before moving the active pointer. A syntactically valid historical revision can still be unsuitable after a schema or topology change.</p>
 <h2 id="logging-and-reports">Logging and reports</h2>
 <p>Start with bounded operational views:</p>
@@ -234,7 +240,7 @@ ze cli -c "show health"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

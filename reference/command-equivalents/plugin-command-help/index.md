@@ -14,8 +14,8 @@ Show one plugin command\'s summary\, explanation\, arguments\, and source plugin
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
@@ -27,7 +27,7 @@ The name is looked up in the plugin registry only\, so a built\-in command is re
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `name` | string | yes | any value of this type | Plugin command name | The full command name\, as plugin command list prints it\. A name no plugin registered fails with unknown plugin command\. |
+| `name` | string | yes | any value of this type | Plugin command name | The full command name\, as system command list prints it\: every word after help\, or after the keyword name\, joined by one space\. No word in it is read as a keyword\. A name no plugin registered fails with unknown plugin command\. |
 
 ## Mapping intents
 

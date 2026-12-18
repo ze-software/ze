@@ -150,6 +150,7 @@
 </ol></li>
 <li><a href="#sleeps-and-their-justification-markers">Sleeps and their justification markers</a></li>
 <li><a href="#registered-engines-launched-externally">Registered engines launched externally</a></li>
+<li><a href="#plugin-smoke-fixtures-packagetestdatasmokeci">Plugin Smoke Fixtures (&lt;package&gt;/testdata/smoke.ci)</a></li>
 <li><a href="#the-compiled-observer-api">The compiled observer API</a></li>
 <li><a href="#engine-steps">Engine Steps</a>
 <ol>
@@ -173,6 +174,7 @@
 <li><a href="#api-candidate-fixtures">API candidate fixtures</a></li>
 <li><a href="#expectations_1">Expectations</a></li>
 <li><a href="#dimensions-and-timeout">Dimensions and Timeout</a></li>
+<li><a href="#sessions-and-the-simulated-daemon">Sessions and the simulated daemon</a></li>
 <li><a href="#wait-actions">Wait Actions</a></li>
 <li><a href="#example_4">Example</a></li>
 <li><a href="#test-categories">Test Categories</a></li>
@@ -512,14 +514,18 @@ said <code>exec=ze bgp server -:stdin=ze</code> until 2026-09-07, naming a comma
 does not have and a block the file does not declare.</p>
 <p><strong>Single-line hex (decode test):</strong></p>
 <pre><code>stdin=payload:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003C020000001C...
-cmd=foreground:seq=1:exec=ze bgp decode --json --family ipv4/unicast -:stdin=payload
+cmd=foreground:seq=1:exec=ze show bgp decode --family ipv4/unicast - | json:stdin=payload
 expect=json:json={ "type": "update", ... }
 </code></pre>
 <p>The block is PIPED: the <code>-</code> belongs to <code>decode</code>, not to the daemon. The decode
 suite runs that <code>exec=</code> line as written, with <code>ze</code> replaced by the binary under
 test and the block piped as one line. Until 2026-10-14 it lifted the flags off
 the line and ran an argv of its own ending in the hex string, so the command
-text was never executed.</p>
+text was never executed. The line ends in <code>| json</code>, the pipe that renders the
+decode as JSON: no flag picks a rendering. The suite reads the <code>bgp-decode</code> envelope that answers and compares
+the Ze event of its one message (<code>decodedEvent</code>); an answer that is not that
+envelope, holds other than one message, or whose message did not decode fails
+the test with what it held.</p>
 <!-- test: internal/test/runner/decoding_exec_test.go TestDecodeRunnerExecutesExecLine, TestDecodeRunnerFailsWhenCommandRefuses -->
 <p><strong>Single-line text:</strong></p>
 <pre><code>stdin=cmd:text=update text next-hop 10.0.0.1 nlri add 10.0.0.0/24
@@ -945,8 +951,8 @@ protocol message and the remote close.</p>
 </tr>
 <tr>
 <td><code>needs-linux</code></td>
-<td><code>[caps=&lt;tok&gt;[,&lt;tok&gt;]][:lacks-caps=&lt;tok&gt;[,&lt;tok&gt;]]</code></td>
-<td>Linux-only test. It skips on non-Linux hosts and runs in the QEMU guest through <code>./le test qemu all</code>; the skip reason ends with the host command that runs that one test there, <code>./le test qemu ci test &lt;path&gt;</code>. <code>caps=</code> declares required capabilities such as <code>net-admin</code>, <code>net-raw</code>, <code>net-bind</code>, <code>bpf</code>, <code>sys-time</code> and <code>sys-admin</code>; an unavailable capability produces a visible skip. <code>lacks-caps=</code> takes the same tokens for capabilities the daemon must NOT hold, and skips when ze would hold one (see "Capabilities the daemon must not hold"). An unknown token, an unknown key, an empty <code>caps=</code> or <code>lacks-caps=</code>, or a token in both lists is refused on every host.</td>
+<td><code>[caps=&lt;tok&gt;[,&lt;tok&gt;]][:lacks-caps=&lt;tok&gt;[,&lt;tok&gt;]][:daemon=root]</code></td>
+<td>Linux-only test. It skips on non-Linux hosts and runs in the QEMU guest through <code>./le test qemu all</code>; the skip reason ends with the host command that runs that one test there, <code>./le test qemu ci test &lt;path&gt;</code>. <code>caps=</code> declares required capabilities such as <code>net-admin</code>, <code>net-raw</code>, <code>net-bind</code>, <code>bpf</code>, <code>sys-time</code> and <code>sys-admin</code>; an unavailable capability produces a visible skip. <code>lacks-caps=</code> takes the same tokens for capabilities the daemon must NOT hold, and skips when ze would hold one (see "Capabilities the daemon must not hold"). <code>daemon=root</code> keeps the test's processes, ze and every helper, at the root runner's credential in per-test netns mode: the runner drops none of its <code>exec=</code> children to <code>ZE_TEST_UID</code> and does not hand them the work directory, and <code>caps=</code> is judged by the runner's own capabilities rather than the dropped daemon's grant. A test declares it when it proves ze's own drop from root, when its fixture starts ze as root, or when a helper needs root itself rather than the capabilities a dropped helper holds; a network namespace does not scope credentials, so root inside one holds every capability. Outside that mode ze already runs at the runner's credential and the key changes nothing. An unknown token, an unknown key, an empty <code>caps=</code> or <code>lacks-caps=</code>, a token in both lists, a <code>daemon=</code> value other than <code>root</code>, or <code>daemon=root</code> beside <code>lacks-caps=</code> is refused on every host.</td>
 </tr>
 <tr>
 <td><code>needs-build-tag</code></td>
@@ -957,6 +963,11 @@ protocol message and the remote close.</p>
 <td><code>needs-path</code></td>
 <td><code>value=&lt;repo-rel-path&gt;[:hint=&lt;cmd&gt;]</code></td>
 <td>Declares an optional heavyweight artifact. The runner resolves the path against the repository root and prints the native <code>hint</code> when the artifact is absent. A malformed or escaping path is a parse error.</td>
+</tr>
+<tr>
+<td><code>netns-conntrack</code></td>
+<td>none</td>
+<td>Makes the per-test namespace track connections before ze starts: <code>nf_conntrack_acct</code> written to 1 and read back, and an inet <code>le_test_conntrack</code> table whose one rule loads <code>ct state</code>, which registers the conntrack hooks for that namespace (<code>provisionNetnsConntrack</code>). A fresh namespace has neither: accounting starts at the module default (off), and the kernel registers the hooks per namespace only once a ruleset references ct, so a ctnetlink dump there reads no flow. A test that reads flows from conntrack, such as flow-export's recent-flow ring, declares it. Outside per-test netns mode the option is inert, and <code>./le test qemu all</code> prepares the guest root namespace itself.</td>
 </tr>
 <tr>
 <td><code>netns-link</code></td>
@@ -1500,7 +1511,7 @@ cmd=stop:seq=&lt;N&gt;:name=&lt;handle&gt;[:signal=kill|term]
 </tr>
 <tr>
 <td><code>exec</code></td>
-<td>Command to execute</td>
+<td>Command to execute. In per-test netns mode every child runs as <code>ZE_TEST_UID</code>, ze and helpers alike (scripts, interpreters, <code>le</code> fixtures, the peer, background processes), so a helper's <code>ze cli</code> opens the daemon's store as its owner; a helper also holds the guest <code>le</code> copy's capability grant as ambient capabilities, while ze keeps its file capabilities. A <code>go test</code> over the module's packages runs in the checkout and keeps the runner's credential, and <code>option=needs-linux:daemon=root</code> keeps every child root (<code>netnsChildDropped</code>, <code>dropNetnsChild</code>).</td>
 </tr>
 <tr>
 <td><code>stdin</code></td>
@@ -1634,6 +1645,16 @@ files. A non-harness <code>le</code> step that passes <code>peer.conf</code> by 
 looks for it at the root and fails. Put the <code>le</code> call in a <code>tmpfs=</code> script and run
 the script: it runs in the test's directory, and its <code>le</code> is the one the shim
 directory holds.</p>
+<p>An <code>option=env</code> directory keeps its meaning on such a step. A <code>.ci</code> that sets
+<code>ZE_CONFIG_DIR</code>, <code>ze.data.dir</code>, <code>ze.crash.dir</code>, <code>ze.scratch.dir</code>, <code>HOME</code>,
+<code>XDG_CONFIG_HOME</code> or <code>XDG_DATA_HOME</code> to a relative path (<code>value=.</code>) means its
+own directory, so a step anchored at the repository root gets that value joined
+to the test's directory, and every other step gets it as written. Until
+2026-12-12 the anchored step got it as written: <code>le dns query</code> in
+<code>test/plugin/dns-resolver-show.ci</code> resolved <code>ZE_CONFIG_DIR=.</code> at the root, and
+its crash log wrote <code>crash/.pending/run-*.log</code> into the checkout. Any other
+variable, a relative path among them, reaches every step as written.</p>
+<!-- test: internal/test/runner/work_dir_test.go TestAnchoredStepKeepsTheTestsRelativePaths -->
 <p><strong>Provenance:</strong> until 2026-09-02 the <code>.ci</code> runner split the value on whitespace
 alone while the parse suite honored quotes. The example above was already
 published here, so four <code>test/ui</code> tests were written against it. <code>-c</code> received
@@ -2055,6 +2076,7 @@ script paths against the directory of the original ExaBGP configuration.</p>
 </code></pre>
 <h3 id="bgp-wire-expectations">BGP Wire Expectations</h3>
 <pre><code>expect=bgp:conn=&lt;N&gt;:seq=&lt;N&gt;:hex=&lt;hex-bytes&gt;
+expect=bgp:conn=&lt;N&gt;:seq=&lt;N&gt;:either-hex=&lt;frame-a&gt;,&lt;frame-b&gt;
 expect=bgp:conn=&lt;N&gt;:seq=&lt;N&gt;:prefix=&lt;hex-bytes&gt;
 expect=bgp:conn=&lt;N&gt;:seq=&lt;N&gt;:contains=&lt;hex-bytes&gt;
 expect=bgp:conn=&lt;N&gt;:seq=&lt;N&gt;:announced=&lt;hex-bytes&gt;
@@ -2063,8 +2085,18 @@ expect=bgp:conn=&lt;N&gt;:seq=&lt;N&gt;:ordered=&lt;hex-bytes&gt;
 </code></pre>
 <p>Validates the BGP wire message received: <code>hex=</code> matches the exact message,
 <code>prefix=</code> the message start, <code>contains=</code> a substring anywhere in one message.
-Within one <code>seq</code> group, <code>hex</code>/<code>prefix</code>/<code>contains</code> checks match in any order and
-each consumes exactly one received message.</p>
+Within one <code>seq</code> group, <code>hex</code>, <code>either-hex</code>, <code>prefix</code> and <code>contains</code> checks
+match in any order and each consumes exactly one received message.</p>
+<p>Use <code>either-hex</code> in a peer block when exactly two complete frames are valid.
+For example, when a source leaves, a single UPDATE can withdraw two VPN
+routes in either order. Write both UPDATEs in full to check the flags,
+address family and exact route list in each order. The first match satisfies
+the expectation. A second frame needs its own expectation.</p>
+<p>Write <code>either-hex</code> last, after <code>conn</code> and <code>seq</code>, with no other matcher.
+Separate the two distinct frames with one comma. Each frame uses continuous
+hex digits, starts with the 16-byte BGP marker and has a length field equal to
+its size in bytes. The peer compares every byte, including the marker.
+The input line can hold two full 65,535-byte extended messages.</p>
 <p><code>ordered=</code> checks in a <code>seq</code> group form a strict FIFO subqueue for asserting
 in-order delivery across message boundaries: the front needle must appear in
 the received message, and one message may consume several consecutive needles,
@@ -2083,7 +2115,8 @@ groups. Prefixes produced by steps a barrier separates (a receipt the test
 waits for before its next step) keep their own groups.</p>
 <p>A received message that meets no expectation fails the test with <code>message mismatch</code>, reported against the first expectation still owed. A <code>hex=</code>
 expectation is a whole message, so both messages are decoded and their
-attributes compared. Every other form holds part of a message, so the report
+attributes compared. For <code>either-hex</code>, the report shows both full alternatives
+and the received frame in hex. Every other form holds part of a message, so the report
 names the line's key and its needle, decodes the message that arrived, and ends
 with <code>Missing: the received message does not match contains=&lt;hex&gt;, so the expected message has not arrived</code>. A needle is never decoded as a message.</p>
 <p><code>announced=</code> matches byte-aligned bytes only in the legacy NLRI or an
@@ -2103,8 +2136,8 @@ A stale community on another route does not satisfy that assertion. The
 attribute's compact or extended length encoding does not affect the match.
 The value is a byte-aligned substring within the named attribute, not a
 whole-attribute equality check. This qualifier requires <code>announced</code> or
-<code>withdrawn</code> and cannot be combined with <code>hex</code>, <code>prefix</code>, <code>contains</code>, or
-<code>ordered</code>; malformed qualifiers fail parsing rather than dropping a condition.</p>
+<code>withdrawn</code> and cannot be combined with <code>hex</code>, <code>either-hex</code>, <code>prefix</code>,
+<code>contains</code> or <code>ordered</code>. Malformed qualifiers fail parsing.</p>
 <p>These are raw NLRI byte patterns, not decoded prefix selectors. ADD-PATH
 identifiers remain present: include the four identifier octets when asserting
 a particular path. Opaque families need no CIDR conversion. Each field is
@@ -2179,6 +2212,11 @@ colon that begins a new <code>key=</code> token separates fields. For example,
 it permits <code>ze-system-dns:</code>. Extracting a complex field removes its preceding
 separator alone; a literal colon immediately before that separator stays in
 the preceding value.</p>
+<p>In a peer block, <code>expect=bgp:conn=1:seq=1:</code> lacks a matcher. The peer
+reports the missing field after the sequence number. The same rule applies
+to missing <code>text</code> on <code>action=notification</code> and missing <code>hex</code> on <code>action=send</code>.
+For <code>action=notification:conn=1:seq=1:text=reason:</code>, the final colon belongs
+to the text.</p>
 <pre><code>line 3: option=asn: a segment has no key: "65000" has no "="; write each field as key=value (accepts value)
 line 4: http=get: key "status" is given twice; keep one
 </code></pre>
@@ -2823,6 +2861,32 @@ queue inside the child let that kill discard the refusal before the parent's
 relay received it. This exception applies to this test launcher only; runtime
 crash-file capture remains armed. Standalone production external plugins do not
 use this registered-engine launcher.</p>
+<h2 id="plugin-smoke-fixtures-packagetestdatasmokeci">Plugin Smoke Fixtures (<code>&lt;package&gt;/testdata/smoke.ci</code>)</h2>
+<p>Every registered shipped plugin carries its own <code>.ci</code> fixture at
+<code>&lt;package&gt;/testdata/smoke.ci</code>, discovered from <code>registry.All()</code> through
+<code>reg.RunEngine</code>. <code>./le test smoke</code> parses each fixture with <code>runner.ParseCIFile</code>
+and runs its embedded <code>running.conf</code> and background helpers in both in-daemon
+(<code>internal</code>) and separate-process (<code>external</code>) modes. Separate-process mode structurally injects
+<code>bus { endpoint &lt;name&gt; { internal &lt;name&gt;; process separate; } }</code> into
+<code>running.conf</code>. That injection keeps compiled identity and grants intact and
+skips registrations marked <code>RunsInProcessOnly: true</code>.</p>
+<p>Three comment directives apply outside <code>tmpfs=</code> and <code>stdin=</code> blocks:</p>
+<ul>
+<li><code># smoke-opt-out: &lt;reason&gt;</code>: skip the plugin in smoke runs (requires a
+non-empty reason, judged at review, never used for a crashing plugin).</li>
+<li><code># smoke-hold: &lt;duration&gt;</code>: override the default <code>3s</code> post-startup hold
+window with a Go duration inside <code>[1s, caseBudget - stopBound]</code>.</li>
+<li><code># smoke-no-combine: &lt;reason&gt;</code>: exclude the fixture from the combined case
+run by <code>./le test smoke all</code>, and keep its individual runs.</li>
+</ul>
+<p>Standard <code>.ci</code> options such as <code>option=timeout:value=...</code>, <code>option=env:...</code>,
+and <code>option=needs-linux</code> work as in functional suites.</p>
+<p><code>internal/test/plugins/fakecrash</code> is a <code>zetest</code>-only test plugin that carries
+its own <code>testdata/smoke.ci</code> fixture for <code>./le test smoke selftest</code>. Because
+<code>le</code> compiles without <code>zetest</code>, <code>fakecrash</code> stays outside the shipped
+<code>./le test smoke check</code> population. <code>fakecrash</code> exercises every failure class
+and clean mode under <code>ZE_TEST_FAKECRASH_MODE</code>. Full harness details are in
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/testing/smoke-run.md" target="_blank" rel="noopener"><code>smoke-run.md</code></a>.</p>
 <h2 id="the-compiled-observer-api">The compiled observer API</h2>
 <p>Compiled <code>.ci</code> observers live under <code>internal/test/fixture</code>. They use
 <code>pkg/plugin/sdk</code> for the five-stage plugin protocol (<code>Plugin.Run</code> owns it) and
@@ -2975,14 +3039,27 @@ expect=command-error:contains=&lt;text&gt;
 re-dispatches the most recent <code>command=</code> until its predicate holds or the
 timeout expires; <code>expect=stream</code> matches delivered <code>stream=</code> events;
 <code>expect=event</code> matches a delivered event by its <code>(namespace, name)</code> identity.</p>
-<p>A <code>command=</code> line carrying a pipe chain (<code>show doctor config &lt;file&gt; | json</code>) is
-split the way the SSH exec channel splits one: the executor dispatches the
-command alone and renders the daemon's answer through the chain, so the step
-reads what <code>ze cli -c</code> prints for the same line. The daemon's dispatcher gives
-<code>|</code> no meaning, so a chain sent whole would reach the handler as arguments. A
-line with no pipe gets the raw JSON answer, with no default format added, which
-is what <code>json=</code> predicates walk. A chain the pipe layer refuses fails the step
-before anything is dispatched, and <code>expect=command-error</code> can read it.</p>
+<p>A <code>command=</code> line carrying a pipe chain (<code>show rib | best</code>) reaches the daemon
+as typed. The daemon's dispatcher partitions the chain against the operations
+each command declares, runs the declared ones in the handler and applies the
+rest over the answer, as for any caller that does not render the chain itself
+(<code>docs/architecture/api/commands.md</code>, "Command Dispatch"). The executor reads
+no chain: it runs in a plugin process, and a plugin declares its pipe
+operations, aliases and answer shapes to the daemon alone, at Stage 1, so the
+executor's own registries cannot tell a view such as <code>show rib | best</code>, which
+the system RIB plugin declares, from an unknown operator.</p>
+<p>A chain naming no format is sent with the default format stage <code>ze cli -c</code>
+renders it in appended (<code>command.DefaultFormatStage</code>: the configured
+<code>ze.cli.format</code>, text when unset, and text for a command declaring the blob
+shape), so <code>show bgp peer | limit peer peer1</code> is sent as
+<code>show bgp peer | limit peer peer1 | text</code>. Read as JSON, that answer holds keys
+such as <code>peers-established</code>, which would satisfy <code>matches=established</code> before
+the session is up. A chain holding a format that prints text (<code>| text</code>,
+<code>| table</code>, <code>| yaml</code>, <code>| ndjson</code>), typed or appended, answers that text, which
+the step reads: what <code>ze cli -c</code> prints for the line. A chain naming <code>| json</code>
+or <code>| raw</code> answers the JSON document <code>json=</code> predicates walk, and a line with
+no pipe keeps its answer byte for byte. A chain the daemon refuses fails the
+step, and <code>expect=command-error</code> can read the refusal.</p>
 <h3 id="expectevent">expect=event</h3>
 <p>The executor declares ONE startup event subscription, derived from the
 <code>expect=event</code> steps of the file itself, and asks for enveloped delivery. A <code>.ci</code>
@@ -3078,11 +3155,12 @@ present (a <code>contains=</code>/<code>json=</code> after an inject), then the 
 withdraw) the <code>absent=</code> proves. See <code>test/plugin/engine-steps-predicates.ci</code>.</p>
 <h3 id="example_3">Example</h3>
 <pre><code>command=request bgp rib inject 10.0.0.1 ipv4/unicast 172.16.0.0/16 origin igp nexthop 10.0.0.2
-command=show rib
+command=show rib | best
 expect=output:matches=172\.16\.[0-9.]+/16:timeout=10
-expect=output:json=0.prefix=172.16.0.0/16:timeout=10
-command=request bgp rib withdraw 10.0.0.1 ipv4/unicast 172.16.0.0/16
-command=show rib
+command=show rib 172.16.0.0/16
+expect=output:json=routes.0.prefix=172.16.0.0/16:timeout=10
+command=request bgp rib withdraw peer 10.0.0.1 ipv4/unicast 172.16.0.0/16
+command=show rib | best
 expect=output:absent=172.16.0.0/16:timeout=10
 </code></pre>
 <h2 id="complete-example">Complete Example</h2>
@@ -3347,6 +3425,15 @@ leave. A typed <code>set</code> still runs the normal immediate validation and c
 seed a refused value. The next <code>commit</code>, <code>commit verify</code> or <code>show | errors</code>
 validates the candidate through the product code; the fixture supplies no
 validation result and writes nothing to the active configuration.</p>
+<p><code>fixture=commit:path=&lt;full setting path&gt;:value=&lt;value&gt;</code> is the other side: a
+value committed to the active configuration behind every session's back, as a
+writer outside the editors (an API config session, a managed push) commits
+one. It runs on the simulated daemon's window worker and is refused, failing
+its step, while a confirmed commit is pending (<code>confirm.WriteOutside</code>). It
+stages the active configuration with the value set through a non-session
+editor and promotes it, with or without <code>option=reload</code>. No session's change
+file or draft changes, so a session that changed the same leaf meets a STALE
+conflict at its next <code>commit now</code>. Path and value follow the api-set rules.</p>
 <!-- test: internal/component/cli/testing/api_set_fixture_test.go -- TestAPISetFixtureReachesCommit, TestAPISetFixtureRefusesBadDeclarations -->
 <h3 id="expectations_1">Expectations</h3>
 <table>
@@ -3547,8 +3634,39 @@ initial model, each new session and every restarted model through the terminal
 resize event. <code>option=timeout:value=&lt;duration&gt;</code> defaults to 30 seconds and
 refuses nonpositive durations or overflow after concurrency headroom is applied.</p>
 <p><code>restart=editor</code> recreates the selected editor using its own construction mode
-and session identity. A named <code>session=</code> keeps its user and origin across
-restart and switch-back; it does not inherit the initial file session's identity.</p>
+and session identity. A named <code>session=</code> keeps its user, origin and session id
+across restart and switch-back; it does not inherit the initial file session's
+identity. The restarted editor gets every option the first one had (reload,
+lifecycle executor, fake monitor, history), and a session editor loads the
+saved draft, as an SSH session editor does when it opens.</p>
+<h3 id="sessions-and-the-simulated-daemon">Sessions and the simulated daemon</h3>
+<p><code>session=&lt;name&gt;:user=&lt;user&gt;,origin=&lt;origin&gt;[,start=&lt;RFC 3339 time&gt;]</code> opens a
+session editor and selects it; <code>session=&lt;name&gt;</code> selects it again, and
+<code>session=initial</code> selects the editor the test started with (a new session may
+not take that name). Each session editor, and the initial one under
+<code>option=session:user=&lt;user&gt;:origin=&lt;origin&gt;</code>, is built by
+<code>cli.NewSessionEditor</code>, the constructor of the SSH session editor: the user is
+validated, the daemon's validation context is set, a saved draft is loaded,
+and the simulated daemon's reload and window are installed. The session id is
+<code>&lt;user&gt;@&lt;origin&gt;%&lt;start&gt;</code>. Without <code>start=</code> the start is the creation time,
+so a test that types an id
+(<code>discard session alice@ssh%2026-01-01T00:00:00Z</code>) or asserts one in
+<code>show sessions</code> names a <code>start=</code>. Two sessions of one user need distinct
+origins or starts, as two logins in one second share an id.</p>
+<p><code>option=reload:mode=success</code> simulates the daemon's reload: it promotes the
+staged candidate, as the daemon promotes one it applied, so a commit reaches
+<code>file/active/&lt;config&gt;</code>. <code>mode=fail</code> refuses every reload with "daemon not
+reachable". A missing or other mode is refused. Every editor of the test gets
+the reload: a session editor at construction, the initial file editor after
+it, and every restarted editor.</p>
+<p><code>option=confirm-window</code> gives every session editor one daemon
+confirmed-commit window, recorded in the test's store
+(<code>confirm.NewStoreRecorder</code>) and reverting through the running daemon's own
+revert, <code>confirm.StagedReloadRevert</code>, which stages the rollback and accepts it
+through the reload, so it needs <code>option=reload</code>. Session <code>commit confirmed</code>,
+<code>commit accept</code> and <code>commit abort</code> then run through it, another user's commit
+is refused while it is open, <code>wait=timer:expire</code> waits for its deadline revert,
+and a session reports a window closed elsewhere at its two-second draft poll.</p>
 <h3 id="wait-actions">Wait Actions</h3>
 <p>Model copies share one session context and clock. Validation, draft polling,
 confirmation countdown and live-view poll ticks use stoppable timers; closing
@@ -3694,7 +3812,7 @@ expect=completion:contains=router-id,local-as,peer
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

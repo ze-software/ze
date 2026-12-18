@@ -14,7 +14,7 @@ Show the images in the store and the fetches in flight\.
 - Answer shape: tab
 - Address fields: none
 - Column order: reference\, digest\, size\, fetched\, state\, received\, used\-by\, error\, code
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save\, match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save

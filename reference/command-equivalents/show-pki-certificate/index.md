@@ -11,11 +11,11 @@ Inspect a specific certificate in detail or export forms \(narrow with \| limit 
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: `bundle`, `fingerprint`, `pem`
-- Answer shape: not declared
+- Answer shape: doc
 - Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Column order: name\, type\, subject\, issuer\, not\-before\, not\-after\, key\-algorithm\, key\-size\, serial\, has\-private\-key\, chain\-valid\, sans\, key\-usage\, chain\-error
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: `limit name <value>`: Select one certificate by configured store name

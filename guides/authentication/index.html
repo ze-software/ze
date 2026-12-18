@@ -215,7 +215,7 @@ for the same reason.</p>
 at boot is not. Keep a local account that works on a box whose logins come from
 a central server.</p>
 <p><code>ze doctor</code> says so before you find out the hard way:</p>
-<pre><code>ze doctor --json config router.conf
+<pre><code>ze doctor config router.conf '|' json
 ze show diagnostic doctor-aaa-no-local-fallback
 </code></pre>
 <p>It warns where a RADIUS or TACACS+ server is configured and no
@@ -577,6 +577,11 @@ before any covered listener binds:</p>
 addresses (<code>0.0.0.0</code>, <code>::</code>, or <code>:port</code>), empty addresses, DNS names, and even
 the name <code>localhost</code> are treated as non-loopback because the guard fails closed
 when it cannot prove an address is local.</p>
+<p>Per-service <a href="https://github.com/ze-software/ze/blob/main/docs/guide/source-access-lists.md" target="_blank" rel="noopener">source access lists</a> (<code>allow-from</code> and
+<code>deny-from</code>) are an additional transport gate checked at <code>Accept</code> before TLS
+or login, never a replacement for authentication or TLS. Adding <code>allow-from</code> to
+a non-loopback management listener never relaxes the exposure guard above; the
+same authentication and TLS rules still apply.</p>
 <p>An unsafe web, MCP, REST, or gRPC listener migration on reload is rejected
 before any listener changes; the service keeps its previous addresses. The
 Looking Glass requires an explicit <code>auth-mode</code>: <code>auth-mode open</code> is an
@@ -584,7 +589,7 @@ intentionally public read-only service whose listeners may migrate to public
 addresses, whereas <code>secret</code> and <code>user</code> modes require TLS on every non-loopback
 endpoint. Its deployment guidance is in <a href="../looking-glass/">Looking Glass</a> and
 <a href="../public-looking-glass/">Public looking glass</a>.</p>
-<p><code>ze doctor --json</code> and <code>ze config validate</code> report the same exposure offline,
+<p><code>ze doctor '|' json</code> and <code>ze config validate</code> report the same exposure offline,
 so you find it before you deploy. They apply the same rule as the boot guard
 and print the same problem, reason and fix. A non-loopback gNMI listener in
 <code>auth-mode none</code> or without TLS gives <code>config-gnmi-invalid</code>, a looking-glass
@@ -640,7 +645,7 @@ authentication. The block decides web authentication only when the block also
 starts the server and names the listen address. In every other case the daemon
 keeps authentication on and logs a WARN that names the leaf. Set
 <code>ze.web.insecure=1</code> to remove web authentication from the environment.</p>
-<p>Run <code>ze config validate</code> or <code>ze doctor --json</code> over the config first. Both
+<p>Run <code>ze config validate</code> or <code>ze doctor '|' json</code> over the config first. Both
 report the same exposure offline. Neither reads the daemon's environment, so
 check <code>ze.gnmi.listen</code>, <code>ze.mcp.listen</code>, and <code>ze.web.insecure</code> by hand.</p>
 <h3 id="authentication-on-reload">Authentication on reload</h3>
@@ -958,7 +963,7 @@ and continues.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

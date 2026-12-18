@@ -179,8 +179,8 @@ Source: [data/rfc/rfc4787.json](../../../data/rfc/rfc4787.json).
 | `RFC4787-4.3-5` | c) A default value of five minutes or more for the NAT UDP mapping timer is RECOMMENDED. (§4.3) | RECOMMENDED | 4.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4787-5-1` | REQ-8: If application transparency is most important, it is RECOMMENDED that a NAT have an "Endpoint-Independent Filtering" behavior. (§5) | RECOMMENDED | 5 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4787-5-2` | If a more stringent filtering behavior is most important, it is RECOMMENDED that a NAT have an "Address-Dependent Filtering" behavior. (§5) | RECOMMENDED | 5 | **positive:** no positive test. **negative:** no negative test |
-| `RFC4787-7-1` | To eliminate interference with UNSAF NAT traversal mechanisms and allow integrity protection of UDP communications, NAT ALGs for UDP-based protocols SHOULD be turned off. (§7) | SHOULD | 7 | **positive:** `unit/verify` [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L159). **negative:** no negative test |
-| `RFC4787-7-2` | a) If a NAT includes ALGs, it is RECOMMENDED that the NAT allow the NAT administrator to enable or disable each ALG separately. (§7) | RECOMMENDED | 7 | **positive:** `unit/verify` [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L160). **negative:** no negative test |
+| `RFC4787-7-1` | To eliminate interference with UNSAF NAT traversal mechanisms and allow integrity protection of UDP communications, NAT ALGs for UDP-based protocols SHOULD be turned off. (§7) | SHOULD | 7 | **positive:** `unit/verify` [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L160). **negative:** no negative test |
+| `RFC4787-7-2` | a) If a NAT includes ALGs, it is RECOMMENDED that the NAT allow the NAT administrator to enable or disable each ALG separately. (§7) | RECOMMENDED | 7 | **positive:** `unit/verify` [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L161). **negative:** no negative test |
 | `RFC4787-9-2` | The NAT's default configuration SHOULD NOT filter ICMP messages based on their source IP address. (§9) | SHOULD NOT | 9 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4787-9-3` | Such ICMP messages SHOULD be rewritten by the NAT (specifically, the IP headers and the ICMP payload) and forwarded to the appropriate internal or external host. (§9) | SHOULD | 9 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4787-9-4` | b) It is RECOMMENDED that a NAT support ICMP Destination Unreachable messages. (§9) | RECOMMENDED | 9 | **positive:** no positive test. **negative:** no negative test |
@@ -323,7 +323,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L159) | unit/verify | mutant, verified |
+| positive | [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L160) | unit/verify | mutant, verified |
 
 ### [`RFC4787-7-2`](#rfc4787-7-2)
 
@@ -333,7 +333,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L160) | unit/verify | mutant, verified |
+| positive | [`TestConntrackHelperNotAssignedWhenUnlisted`](https://github.com/ze-software/ze/blob/main/internal/plugins/firewall/nft/rfc4787_conntrack_helpers_integration_linux_test.go#L161) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

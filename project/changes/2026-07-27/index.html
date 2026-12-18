@@ -95,7 +95,7 @@
 <li>An AS-path prepend on the slow path destroyed a valid AGGREGATOR attribute. Whether it survived depended on which path the route took.</li>
 <li>An eBGP prepend never cleared the transitive bit.</li>
 <li>An announce made through the API could carry LOCAL_PREF to eBGP peers. RFC 4271 forbids that.</li>
-<li>Nine places read an UPDATE's announcements before its withdrawals. A message naming one prefix in both lost the route: in the RIB, in <code>show bgp peer rib</code>, in BMP, in the stored config, in RPKI re-validation, and in the route reflector and the route server. Withdrawals come first everywhere now, as RFC 4271 Section 4.3 asks.</li>
+<li>Nine places read an UPDATE's announcements before its withdrawals. A message naming one prefix in both lost the route: in the RIB, in <code>show rib bgp | limit peer</code>, in BMP, in the stored config, in RPKI re-validation, and in the route reflector and the route server. Withdrawals come first everywhere now, as RFC 4271 Section 4.3 asks.</li>
 <li>A withdrawal carrying no routes, and the End-of-RIB marker itself, were stamped with an Only-To-Customer attribute.</li>
 <li>Unrecognized typed NLRI is discarded, per RFC 7606 Section 5.4, and the rule is set per family. BGP-LS keeps it, because RFC 9552 says so. EVPN discards types outside 1 to 5.</li>
 <li>FlowSpec actions written as one word (<code>discard</code>, <code>copy-to-nexthop</code>) work through the API. Only the config parser understood them before.</li>
@@ -209,7 +209,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

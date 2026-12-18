@@ -9,7 +9,7 @@ FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime
 | Registry area | FIB |
 | Kind | Runtime plugin |
 | Source path | `internal/plugins/fib/p4` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -29,5 +29,5 @@ FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime
 
 Package: `internal/plugins/fib/p4`
 
-YANG files: `internal/plugins/fib/p4/yang/ze-fib-p4-conf.yang`
+YANG files: `internal/plugins/fib/p4/yang/ze-fib-p4-cmd.yang`, `internal/plugins/fib/p4/yang/ze-fib-p4-conf.yang`
 Metadata source: `Registration`

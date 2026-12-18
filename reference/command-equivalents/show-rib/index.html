@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show rib - Command Equivalents - Ze</title>
-        <meta name="description" content="Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths." />
+        <meta name="description" content="Show every path each protocol offered the Loc-RIB." />
         <meta property="og:title" content="show rib - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths." />
+        <meta property="og:description" content="Show every path each protocol offered the Loc-RIB." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show rib - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths." />
+        <meta name="twitter:description" content="Show every path each protocol offered the Loc-RIB." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show rib</h1>
-    <p>Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths.</p>
+    <p>Show every path each protocol offered the Loc-RIB.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -56,30 +56,78 @@
 <div><dt>Registry path</dt><dd><code>show rib</code></dd></div>
 <div><dt>Usage</dt><dd><code>show rib</code></dd></div>
 <div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Wire method</dt><dd><code>not listed</code></dd></div>
+<div><dt>Wire method</dt><dd><code>ze-sysrib:show-rib</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
-<div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Task support</dt><dd>required: the MCP server always answers with a task handle</dd></div>
+<div><dt>Subcommands</dt><dd><code>nexthop</code> <code>rpf</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>best</code>: Show the selected rows: the path the RIB selected for each prefix and its equal-cost members<br><code>ecmp</code>: Show the selected rows of the prefixes that forward over equal-cost paths<br><code>hidden</code>: Show the paths an import chain hid, with the chain that hid each<br><code>histogram</code>: Count the prefixes by prefix length for each family<br><code>limit &lt;protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table&gt; &lt;value&gt;</code>: Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table<br><code>totals</code>: Count the rows, prefixes and selected rows by protocol and family</dd></div>
+<div><dt>Protocol pipes</dt><dd><code>limit &lt;peer|asn|path|regexp|community|community-list|as-path-list|origin|rpki|stale&gt; &lt;value&gt;</code> (protocol <code>bgp</code>): Keys the protocol bgp adds to | limit<br><code>received</code> (protocol <code>bgp</code>): Select received routes, the default<br><code>advertised</code> (protocol <code>bgp</code>): Select advertised routes<br><code>sent-received</code> (protocol <code>bgp</code>): Select received and advertised routes<br><code>candidates</code> (protocol <code>bgp</code>): Select accepted and locally originated route candidates<br><code>reason</code> (protocol <code>bgp</code>): Explain best-path selection (RFC 4271 Section 9.1.2)<br><code>adj-rib-in</code> (protocol <code>bgp</code>): Show raw Adj-RIB-In routes from bgp-adj-rib-in<br><code>pre-policy</code> (protocol <code>bgp</code>): Show pre-import routes retained by bgp-adj-rib-in<br><code>status</code> (protocol <code>bgp</code>): Show RIB or Adj-RIB-In status, peer counts, and graceful restart state<br><code>summary</code> (protocol <code>bgp</code>): Show compact RIB totals without dumping routes<br><code>count</code> (protocol <code>bgp</code>): Count matching routes without serializing rows<br><code>first &lt;value&gt;</code> (protocol <code>bgp</code>): Take first N routes<br><code>last &lt;value&gt;</code> (protocol <code>bgp</code>): Take last N routes<br><code>match &lt;value&gt;</code> (protocol <code>bgp</code>): Cross-field structured match<br><code>depth &lt;value&gt;</code> (protocol <code>bgp</code>): Expand nested structures and route provenance up to depth N<br><code>recursive</code> (protocol <code>bgp</code>): Expand all nested structures including route provenance<br><code>cidr-only</code> (protocol <code>bgp</code>): Select IPv4 unicast routes with non-classful masks<br><code>graph</code> (protocol <code>bgp</code>): Render AS-path topology graph<br><code>limit &lt;peer|asn|path|regexp|community&gt; &lt;value&gt;</code> (protocol <code>bmp</code>): Keys the protocol bmp adds to | limit<br><code>status</code> (protocol <code>bmp</code>): Show BMP RIB status and route counts<br><code>summary</code> (protocol <code>bmp</code>): Show compact BMP RIB totals without dumping routes<br><code>count</code> (protocol <code>bmp</code>): Count matching BMP routes without serializing rows<br><code>graph</code> (protocol <code>bmp</code>): Render AS-path topology graph<br><code>fast-reroute</code> (protocol <code>ospf</code>): Show each OSPF primary next hop with the LFA or TI-LFA backup SPF computed for it (RFC 5286)<br><code>skipped</code> (protocol <code>static</code>): Show the static routes the plugin could not program, each with the reason</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>prefix, next-hop</dd></div>
+<div><dt>Column order</dt><dd>prefix, family, protocol, selected, next-hop, interface, distance, metric, age, table, route-type, hidden, hidden-reason, ecmp-paths</dd></div>
 </dl>
+<h3>Description</h3><p>Lists every path a protocol offered the Loc-RIB, one row per path and per<br>equal-cost next hop: the selected paths and their equal-cost members, the paths standing by<br>and the paths an import chain hid, each marked selected or hidden, a hidden path with the<br>chain that hid it. | best keeps the selected rows, | hidden the hidden ones and | ecmp the<br>selected rows of equal-cost groups. One word typed after the command is an address (the<br>longest match), a prefix, the start of a prefix or a registered protocol, run as the<br>| limit key that takes it; any other word is refused. The words rpf and nexthop are the<br>child commands below.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </article>
-<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
+<article class="cmd-detail-card"><h2>Mapping intents</h2>
+<section class="cmd-intent"><h3>Routes received from one BGP peer</h3>
+<p><strong>Category:</strong> BGP</p>
+<p>Ze lists routes received from a BGP peer with show rib bgp | limit peer &lt;peer&gt; | received (short for show rib | limit protocol bgp | limit peer &lt;peer&gt; | received).</p>
+</section>
+<section class="cmd-intent"><h3>Routes advertised to one BGP peer</h3>
+<p><strong>Category:</strong> BGP</p>
+<p>Ze names the peer and the view with pipes: show rib bgp | limit peer &lt;peer&gt; | received for the routes received from it, | advertised for the routes advertised to it.</p>
+</section>
+<section class="cmd-intent"><h3>Best BGP routes</h3>
+<p><strong>Category:</strong> BGP</p>
+<p>Ze lists best BGP routes with show rib bgp | best (short for show rib | limit protocol bgp | best).</p>
+</section>
+<section class="cmd-intent"><h3>BGP route for a prefix</h3>
+<p><strong>Category:</strong> BGP</p>
+<p>Ze narrows BGP routes by prefix with show rib bgp | limit prefix &lt;prefix&gt; (add | best for the best path).</p>
+</section>
+<section class="cmd-intent"><h3>Static route configuration or state</h3>
+<p><strong>Category:</strong> Routing</p>
+<p>Ze lists static routes as one protocol of its route table: show rib static, the short form of show rib | limit protocol static.</p>
+</section>
+<section class="cmd-intent"><h3>IS-IS neighbors, database, routes, and interfaces</h3>
+<p><strong>Category:</strong> Routing protocols</p>
+<p>IS-IS routes are one protocol of the route table: show rib isis, the short form of show rib | limit protocol isis.</p>
+</section>
+</article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
-<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+<section class="cmd-vendor-intent"><h3>Routes received from one BGP peer</h3>
+<div class="cmd-vendor-line"><code>show route receive-protocol bgp &lt;peer&gt;</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html" target="_blank" rel="noopener">show route family</a></span></div>
+</section>
+<section class="cmd-vendor-intent"><h3>Routes advertised to one BGP peer</h3>
+<div class="cmd-vendor-line"><code>show route advertising-protocol bgp &lt;peer&gt;</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html" target="_blank" rel="noopener">show route family</a></span></div>
+</section>
+<section class="cmd-vendor-intent"><h3>Best BGP routes</h3>
+<div class="cmd-vendor-line"><code>show route protocol bgp</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html" target="_blank" rel="noopener">show route family</a></span></div>
+</section>
+<section class="cmd-vendor-intent"><h3>BGP route for a prefix</h3>
+<div class="cmd-vendor-line"><code>show route &lt;prefix&gt; protocol bgp</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html" target="_blank" rel="noopener">show route family</a></span></div>
+</section>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Cisco IOS XR</h2>
-<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+<section class="cmd-vendor-intent"><h3>Best BGP routes</h3>
+<div class="cmd-vendor-line"><code>show bgp ipv4 unicast</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html" target="_blank" rel="noopener">BGP commands</a></span></div>
+</section>
+<section class="cmd-vendor-intent"><h3>BGP route for a prefix</h3>
+<div class="cmd-vendor-line"><code>show bgp ipv4 unicast &lt;prefix&gt;</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html" target="_blank" rel="noopener">BGP commands</a></span></div>
+</section>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Nokia SR OS</h2>
 <p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
 </article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
-<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+<section class="cmd-vendor-intent"><h3>BGP route for a prefix</h3>
+<div class="cmd-vendor-line"><code>show ip bgp &lt;prefix&gt;</code> <span class="cmd-confidence cmd-confidence-legacy">legacy</span> <span class="cmd-sources">source: <a href="https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html" target="_blank" rel="noopener">BGP</a></span></div>
+</section>
 </article>
 </div></section>
             <aside class="page-sidebar" aria-label="Related page links">
@@ -131,7 +179,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

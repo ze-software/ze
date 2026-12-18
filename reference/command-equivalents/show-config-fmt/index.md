@@ -5,7 +5,7 @@ Pretty\-print the configuration with consistent formatting\.
 ## Ze command
 
 - Registry path: `show config fmt`
-- Usage: `show config fmt [check] [diff]`
+- Usage: `show config fmt [file <file>] [check] [diff]`
 - Mode: read\-only\, offline
 - Wire method: `ze-config-cli:show-config-fmt`
 - Backends: any backend
@@ -14,7 +14,7 @@ Pretty\-print the configuration with consistent formatting\.
 - Answer shape: blob
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
@@ -27,6 +27,7 @@ Normalizes indentation and ordering\. Output goes to stdout \(read\-only\)\. To 
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
+| `file` | string | no | any value of this type | Config file path\, or \- for stdin\. | The config file to format\, or \- to read it on stdin\. Without it the command is refused with its usage\. |
 | `check` | flag | no | any value of this type | Report whether formatting is needed | Answers whether the file needs formatting instead of the formatted text\: exit 0 when it is formatted\, 1 with the file named when it is not\. |
 | `diff` | flag | no | any value of this type | Show what formatting would change | Answers the unified diff formatting would apply instead of the formatted text\. |
 

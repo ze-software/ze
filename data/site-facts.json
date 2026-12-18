@@ -60,66 +60,60 @@
   },
   "blog_articles": 14,
   "changes": 49,
-  "cli_commands": 639,
+  "cli_commands": 540,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
     "clear-irr": 4,
     "clear-l2tp": 6,
-    "clear-other": 18,
-    "create": 13,
+    "clear-other": 17,
+    "create": 12,
     "debug": 4,
-    "delete": 14,
+    "delete": 12,
     "doctor": 1,
     "help": 3,
     "monitor": 8,
-    "plugin": 10,
+    "plugin": 9,
     "request-bgp": 29,
     "request-config": 38,
     "request-data": 5,
-    "request-other": 29,
+    "request-other": 28,
     "request-peer": 12,
     "resolve": 11,
     "send": 9,
     "set": 6,
-    "show-bgp": 35,
-    "show-bmp": 4,
-    "show-command": 5,
+    "show-bgp": 12,
+    "show-command": 4,
     "show-config": 39,
     "show-container": 4,
     "show-data": 5,
-    "show-ddos": 4,
-    "show-dns": 5,
+    "show-dns": 4,
     "show-event": 4,
-    "show-fib": 5,
-    "show-firewall": 6,
+    "show-fib": 4,
+    "show-firewall": 5,
     "show-fleet": 14,
-    "show-host": 11,
-    "show-interface": 8,
-    "show-isis": 8,
-    "show-l2tp": 19,
+    "show-interface": 5,
+    "show-isis": 6,
+    "show-l2tp": 15,
     "show-metrics": 4,
-    "show-ospf": 50,
-    "show-other": 76,
+    "show-ospf": 22,
+    "show-other": 83,
     "show-pki": 6,
     "show-plugin": 4,
-    "show-policy": 4,
-    "show-pppoe": 5,
-    "show-rsvp-te": 5,
+    "show-policy": 5,
+    "show-rsvp-te": 4,
     "show-schema": 5,
-    "show-sysctl": 5,
-    "show-system": 23,
+    "show-system": 21,
     "show-traffic": 4,
-    "show-vpn": 6,
+    "show-vpn": 4,
     "show-vpp": 4,
-    "system": 8,
+    "system": 7,
     "thanks": 2,
-    "update-container": 4,
-    "update-other": 10,
+    "update-other": 12,
     "update-serve": 4,
     "update-system": 5
   },
-  "cli_groups": 56,
+  "cli_groups": 50,
   "config_sections": 36,
   "dependencies": 67,
   "equivalents": {
@@ -127,12 +121,12 @@
       "clear": {
         "equivalent": 2,
         "reviewed": 7,
-        "total": 37
+        "total": 36
       },
       "create": {
         "equivalent": 0,
         "reviewed": 0,
-        "total": 13
+        "total": 12
       },
       "debug": {
         "equivalent": 0,
@@ -142,7 +136,7 @@
       "delete": {
         "equivalent": 0,
         "reviewed": 0,
-        "total": 14
+        "total": 12
       },
       "doctor": {
         "equivalent": 0,
@@ -162,12 +156,12 @@
       "plugin": {
         "equivalent": 0,
         "reviewed": 0,
-        "total": 10
+        "total": 9
       },
       "request": {
         "equivalent": 6,
         "reviewed": 9,
-        "total": 113
+        "total": 112
       },
       "resolve": {
         "equivalent": 5,
@@ -185,14 +179,14 @@
         "total": 6
       },
       "show": {
-        "equivalent": 36,
-        "reviewed": 77,
-        "total": 377
+        "equivalent": 28,
+        "reviewed": 59,
+        "total": 287
       },
       "system": {
         "equivalent": 0,
         "reviewed": 0,
-        "total": 8
+        "total": 7
       },
       "thanks": {
         "equivalent": 0,
@@ -202,30 +196,30 @@
       "update": {
         "equivalent": 0,
         "reviewed": 0,
-        "total": 23
+        "total": 21
       }
     },
     "mapping_entries": 53,
-    "reviewed": 99,
-    "vendor_cli": 49,
-    "vendor_lines": 89,
+    "reviewed": 81,
+    "vendor_cli": 41,
+    "vendor_lines": 73,
     "vendor_only": 2,
     "vendors": {
       "cisco-ios-xr": {
-        "commands": 10,
-        "lines": 12
+        "commands": 5,
+        "lines": 7
       },
       "junos-mx": {
-        "commands": 13,
-        "lines": 15
+        "commands": 7,
+        "lines": 10
       },
       "nokia-sros": {
         "commands": 3,
         "lines": 3
       },
       "vyos": {
-        "commands": 48,
-        "lines": 59
+        "commands": 41,
+        "lines": 53
       }
     }
   },
@@ -241,8 +235,8 @@
     },
     "core_experimental": 52
   },
-  "generated_at": "2026-12-07",
-  "github_stars": 88,
+  "generated_at": "2026-12-18",
+  "github_stars": 89,
   "health": {
     "adoption": {
       "buckets": {
@@ -253,10 +247,10 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "838",
+          "packages": "856",
           "with_ci": "38",
           "with_fuzz": "56",
-          "with_rfc_tag": "150"
+          "with_rfc_tag": "152"
         }
       },
       "value": {
@@ -265,13 +259,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "57529",
-        "numerator": "108",
+        "denominator": "59348",
+        "numerator": "109",
         "percent": "0.2"
       },
       "value": {
-        "1": "108",
-        "2": "57529",
+        "1": "109",
+        "2": "59348",
         "3": "108"
       }
     },
@@ -286,14 +280,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "12411",
+        "1": "12966",
         "2": "124",
-        "3": "173",
-        "4": "3616",
-        "5": "220"
+        "3": "174",
+        "4": "3819",
+        "5": "244"
       },
       "value": {
-        "1": "57577"
+        "1": "59400"
       }
     },
     "known-failures": {
@@ -306,13 +300,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "12411",
-        "numerator": "5190",
-        "percent": "41.8"
+        "denominator": "12966",
+        "numerator": "5492",
+        "percent": "42.4"
       },
       "value": {
-        "1": "5190",
-        "2": "12411"
+        "1": "5492",
+        "2": "12966"
       },
       "worst": {
         "1": {
@@ -321,8 +315,8 @@
           "percent": "0.0"
         },
         "10": {
-          "files": "42",
-          "negative": "6",
+          "files": "14",
+          "negative": "2",
           "percent": "14.3"
         },
         "2": {
@@ -331,29 +325,29 @@
           "percent": "0.0"
         },
         "3": {
-          "files": "11",
+          "files": "5",
           "negative": "0",
           "percent": "0.0"
         },
         "4": {
-          "files": "27",
-          "negative": "1",
-          "percent": "3.7"
-        },
-        "5": {
           "files": "17",
           "negative": "1",
           "percent": "5.9"
         },
+        "5": {
+          "files": "32",
+          "negative": "2",
+          "percent": "6.2"
+        },
         "6": {
-          "files": "65",
+          "files": "74",
           "negative": "6",
-          "percent": "9.2"
+          "percent": "8.1"
         },
         "7": {
-          "files": "10",
+          "files": "11",
           "negative": "1",
-          "percent": "10.0"
+          "percent": "9.1"
         },
         "8": {
           "files": "10",
@@ -361,16 +355,16 @@
           "percent": "10.0"
         },
         "9": {
-          "files": "29",
-          "negative": "3",
-          "percent": "10.3"
+          "files": "7",
+          "negative": "1",
+          "percent": "14.3"
         }
       }
     },
     "rfc-proof-density": {
       "detail": {
-        "1": "66.6",
-        "10": "1290",
+        "1": "66.3",
+        "10": "1299",
         "11": "78",
         "12": "2026",
         "13": "10",
@@ -379,36 +373,36 @@
         "16": "11",
         "17": "13",
         "18": "0",
-        "19": "194",
-        "2": "4623",
-        "20": "4733",
-        "21": "202",
-        "22": "2222",
+        "19": "196",
+        "2": "4651",
+        "20": "4760",
+        "21": "203",
+        "22": "2246",
         "23": "103",
-        "24": "1337",
+        "24": "1346",
         "25": "34",
         "26": "513",
         "27": "235",
         "28": "0",
         "29": "0",
-        "3": "3076",
-        "30": "0",
+        "3": "3079",
+        "30": "15",
         "31": "16",
         "4": "3",
         "5": "231",
-        "6": "1313",
-        "7": "2",
+        "6": "1338",
+        "7": "3",
         "8": "21",
-        "9": "0"
+        "9": "15"
       },
       "proof_density": {
-        "denominator": "4623",
-        "numerator": "3079",
-        "percent": "66.6"
+        "denominator": "4651",
+        "numerator": "3082",
+        "percent": "66.3"
       },
       "value": {
-        "1": "3079",
-        "2": "4623"
+        "1": "3082",
+        "2": "4651"
       },
       "worst": {
         "1": {
@@ -421,37 +415,37 @@
           "gated": "34"
         },
         "3": {
-          "gated": "18"
+          "gated": "22"
         },
         "4": {
-          "gated": "17"
+          "gated": "18"
         },
         "5": {
-          "gated": "16"
+          "gated": "17"
         },
         "6": {
           "gated": "16"
         },
         "7": {
-          "gated": "13"
+          "gated": "16"
         },
         "8": {
           "gated": "13"
         },
         "9": {
-          "gated": "11"
+          "gated": "13"
         }
       }
     },
     "rfc-unproven": {
       "unproven": {
-        "denominator": "205",
-        "numerator": "22",
-        "percent": "10.7"
+        "denominator": "206",
+        "numerator": "23",
+        "percent": "11.2"
       },
       "value": {
-        "1": "22",
-        "2": "205"
+        "1": "23",
+        "2": "206"
       }
     },
     "tag-orphan": {
@@ -476,19 +470,19 @@
     "protocols": {
       "as112": 6,
       "bfd": 5,
-      "bgp": 177,
+      "bgp": 180,
       "bmp": 4,
       "dhcpv4": 3,
       "dhcpv6": 2,
       "dns": 2,
       "gtsm": 1,
-      "ipsec": 91,
+      "ipsec": 93,
       "isis": 17,
       "l2tp": 20,
       "ldp": 3,
       "ospfv2": 38,
       "ospfv3": 21,
-      "other": 2,
+      "other": 3,
       "pppoe": 18,
       "radius": 15,
       "rpki": 3,
@@ -496,13 +490,13 @@
       "topology": 18,
       "vrrp": 2
     },
-    "scenario_dirs_raw": 458,
-    "scenarios": 458,
-    "scenarios_display": "450+",
+    "scenario_dirs_raw": 464,
+    "scenarios": 464,
+    "scenarios_display": "460+",
     "suite_count": 8,
     "suites": {
-      "interop": 286,
-      "interop-ipsec": 91,
+      "interop": 290,
+      "interop-ipsec": 93,
       "interop-l2tp": 20,
       "interop-pppoe": 18,
       "interop-radius": 8,
@@ -510,100 +504,100 @@
       "interop-rsvpte": 10,
       "interop-topology": 18
     },
-    "target_display": "13",
-    "targets": 13
+    "target_display": "14",
+    "targets": 14
   },
-  "plugin_registrations": 97,
-  "published_at": "2026-12-07T20:53:01Z",
+  "plugin_registrations": 98,
+  "published_at": "2026-12-18T03:51:57Z",
   "release": null,
   "repo": {
-    "design_comments": 15366,
-    "design_comments_display": "15,300+",
-    "detail_comments": 16216,
-    "detail_comments_display": "16,200+",
-    "go_packages": 1107,
+    "design_comments": 16529,
+    "design_comments_display": "16,500+",
+    "detail_comments": 17397,
+    "detail_comments_display": "17,300+",
+    "go_packages": 1121,
     "go_packages_display": "1,100+",
-    "go_source_lines": 2302533,
-    "go_source_lines_display": "2.30 million",
-    "go_test_lines": 2770731,
-    "go_test_lines_display": "2.77 million",
-    "go_vendor_lines": 2085271,
+    "go_source_lines": 2407116,
+    "go_source_lines_display": "2.41 million",
+    "go_test_lines": 2903921,
+    "go_test_lines_display": "2.90 million",
+    "go_vendor_lines": 2091672,
     "go_vendor_lines_display": "2.09 million"
   },
   "rfc": {
     "bars": {
       "exclusion-unchecked": {
-        "all_width": 0.45425048669695,
-        "built_width": 0.6300630063006301,
+        "all_width": 0.45151580305310685,
+        "built_width": 0.6264916467780429,
         "display": "21"
       },
       "not-assessed": {
-        "all_width": 0,
-        "built_width": 0,
-        "display": "0"
+        "all_width": 0.3225112878950763,
+        "built_width": 0.44749403341288785,
+        "display": "15"
       },
       "not-built": {
-        "all_width": 27.90395846852693,
+        "all_width": 27.92947753171361,
         "built_width": 0,
-        "display": "1,290"
+        "display": "1,299"
       },
       "os-gap": {
-        "all_width": 4.99675535366645,
-        "built_width": 6.930693069306931,
+        "all_width": 4.966673833584175,
+        "built_width": 6.891408114558472,
         "display": "231"
       },
       "os-verified": {
-        "all_width": 0.06489292667099286,
-        "built_width": 0.09000900090009001,
+        "all_width": 0.06450225757901526,
+        "built_width": 0.08949880668257756,
         "display": "3"
       },
       "proof-pending": {
-        "all_width": 0.043261951113995244,
-        "built_width": 0.060006000600060005,
-        "display": "2"
+        "all_width": 0.06450225757901526,
+        "built_width": 0.08949880668257756,
+        "display": "3"
       },
       "ze-proven": {
-        "all_width": 66.53688081332469,
-        "built_width": 92.28922892289229,
-        "display": "3,076"
+        "all_width": 66.200817028596,
+        "built_width": 91.85560859188544,
+        "display": "3,079"
       }
     },
-    "enrolled": 212,
-    "enrolled_display": "212",
-    "gated_must": 4733,
-    "gated_must_display": "4,733",
-    "implemented": 194,
-    "implemented_display": "194",
-    "inspected": 202,
-    "inspected_display": "202",
-    "must": 5450,
-    "must_built": 3333,
-    "must_built_display": "3,333",
-    "must_display": "5,450",
-    "must_kept": 4623,
-    "must_kept_display": "4,623",
-    "must_not_built": 1290,
-    "must_not_built_display": "1,290",
+    "enrolled": 213,
+    "enrolled_display": "213",
+    "gated_must": 4760,
+    "gated_must_display": "4,760",
+    "implemented": 196,
+    "implemented_display": "196",
+    "inspected": 203,
+    "inspected_display": "203",
+    "must": 5743,
+    "must_built": 3352,
+    "must_built_display": "3,352",
+    "must_display": "5,743",
+    "must_kept": 4651,
+    "must_kept_display": "4,651",
+    "must_not_built": 1299,
+    "must_not_built_display": "1,299",
     "not_walked": 0,
     "not_walked_display": "0",
-    "proven": 3079,
-    "proven_built_percent": "92.4",
-    "proven_display": "3,079",
-    "proven_percent": "66.6",
-    "report_url": "quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
-    "requirements": 7959,
-    "requirements_display": "7,959",
-    "summaries": 237,
-    "summaries_display": "237"
+    "proven": 3082,
+    "proven_built_percent": "91.9",
+    "proven_display": "3,082",
+    "proven_percent": "66.3",
+    "report_url": "quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
+    "requirements": 8289,
+    "requirements_display": "8,289",
+    "summaries": 240,
+    "summaries_display": "240"
   },
   "tests": {
-    "e2e": 3616,
-    "e2e_display": "3,600+",
-    "editor": 220,
-    "editor_display": "220",
+    "e2e": 3819,
+    "e2e_display": "3,800+",
+    "editor": 244,
+    "editor_display": "240+",
     "fuzz": 124,
     "fuzz_display": "120+",
-    "unit": 57577,
-    "unit_display": "57,500+"
+    "unit": 59400,
+    "unit_display": "59,400"
   }
 }

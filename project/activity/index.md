@@ -31,16 +31,16 @@ The figures count the files committed as of that day. Lines include comments and
 
 ## Commit calendar
 
-- Total commits:** 20,534:**
-- Days with commits:** 341:**
+- Total commits:** 21,412:**
+- Days with commits:** 352:**
 - Peak commit day:** 337:**
-- Days shown:** 341:**
+- Days shown:** 352:**
 
 The lines count every file committed outside the third-party trees (vendor/, third_party/, website/assets/vendor/): the files the Repository size view counts in every section but its third-party ones. Lines include comments and blank lines. A change to a binary file, or one that turns a file between text and binary, counts no lines. A renamed file counts its lines as deleted under the old name and added under the new one. A merge commit counts as a commit, and the lines it changes itself are not counted. Each commit counts on the UTC day of its author date. Under Added Lines, the cumulative curve also draws every committed file, the third-party trees included, as a second line.
 
-Commits in this window added 15,025,415 lines and deleted 7,939,244 lines, a net change of 7,086,171 lines. Under Added Lines, a day's color counts only the lines it added.
+Commits in this window added 15,713,918 lines and deleted 8,293,214 lines, a net change of 7,420,704 lines. Under Added Lines, a day's color counts only the lines it added.
 
- 2026-01-01 to 2026-12-07 LessMore
+ 2026-01-01 to 2026-12-18 LessMore
 
 ## Go code composition
 

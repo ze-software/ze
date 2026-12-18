@@ -77,7 +77,7 @@
 }
 </code></pre>
 <ul>
-<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands (updating the 12 October update's <code>show bgp peer * detail</code>). Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code> and expand with <code>| extensive</code>, <code>| capabilities</code>, or <code>| statistics</code> (for example <code>show bgp peer | limit peer 192.0.2.1 | extensive</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp family &lt;afi&gt; &lt;safi&gt;</code>.</li>
+<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands. Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code>, expand nested branches with <code>| depth &lt;n&gt;</code> or <code>| recursive</code>, and select peer views with <code>| capabilities</code> or <code>| statistics</code> (for example <code>show bgp peer | limit peer 192.0.2.1 | capabilities</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp peer | limit family &lt;afi/safi&gt;</code> (and <code>show rib bgp | limit family &lt;afi/safi&gt;</code> for routes).</li>
 <li><code>environment looking-glass auth-mode</code> now has no default and must be set (<code>open</code>, <code>secret</code>, or <code>user</code>). <code>environment gnmi auth-mode</code> now defaults to <code>user</code>. Across gNMI, looking glass and MCP, <code>token</code>, <code>bearer</code>, and <code>bearer-list</code> are renamed to <code>secret</code> and <code>secret-list</code> (<code>ze.gnmi.secret</code>, <code>ze.looking-glass.secret</code>, <code>ze.mcp.secret</code>), and <code>show gnmi</code> now prints <code>secret-set</code>.</li>
 <li>Plain <code>ssh</code> logins now open in <code>operational</code> mode (<code>ze&gt;</code>) instead of the configuration editor (<code>ze#</code>). Should you want the old default, set <code>environment ssh login-mode configuration</code> (or <code>ze.ssh.login-mode=configuration</code>). In the interactive CLI, <code>Ctrl+C</code> now clears input or stops a monitor without asking to quit, and <code>Ctrl+D</code> exits on an empty prompt.</li>
 <li>The SSH server drops legacy SHA-1 key exchange (<code>diffie-hellman-group14-sha1</code>) and SHA-1 <code>ssh-rsa</code> authentication (<code>rsa-sha2-256</code> and <code>rsa-sha2-512</code> still work). Fresh installs generate ECDSA P-384 host keys (<code>ssh_host_ecdsa_key</code>), while existing <code>ssh_host_ed25519_key</code> files keep loading unchanged.</li>
@@ -139,7 +139,7 @@ ospf { drain-on-shutdown 15; }
 isis { drain-on-shutdown 15; }
 </code></pre>
 <ul>
-<li>Opt-in pre-policy Adj-RIB-In retention (<code>bgp { pre-policy-rib }</code>, inspected with <code>show bgp adj-rib-in pre-policy</code>) and richer <code>show bgp | summary</code> counters. <code>show bgp rib</code> gains pipe filters (<code>| candidates</code>, <code>| detail</code>, <code>| totals</code>, <code>| regexp</code>, <code>| cidr-only</code>, <code>| community-list</code>, <code>| as-path-list</code>), and bulk resets add <code>request bgp reset all</code>, <code>external</code>, and <code>peer-group</code>.</li>
+<li>Opt-in pre-policy Adj-RIB-In retention (<code>bgp { pre-policy-rib }</code>, inspected with <code>show rib bgp | pre-policy</code>) and richer <code>show bgp | summary</code> counters. <code>show rib bgp</code> gains pipe operations (<code>| candidates</code>, <code>| depth &lt;n&gt;</code>, <code>| recursive</code>, <code>| totals</code>, <code>| cidr-only</code>, <code>| limit regexp &lt;pattern&gt;</code>, <code>| limit community-list &lt;name&gt;</code>, <code>| limit as-path-list &lt;name&gt;</code>), and bulk resets add <code>request bgp reset all</code>, <code>external</code>, and <code>peer-group</code>.</li>
 <li>ExaBGP bridge adds <code>show neighbor</code> (API 4) and <code>peer show</code> (API 6), plus <code>rib { to enable|disable; from enable|disable; }</code> and <code>external { on-exit withdraw|keep; }</code> on <code>bus</code> endpoints.</li>
 </ul>
 <p>Fixed:</p>
@@ -217,7 +217,7 @@ isis { drain-on-shutdown 15; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

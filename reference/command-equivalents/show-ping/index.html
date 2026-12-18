@@ -54,21 +54,23 @@
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
 <dl class="cmd-meta">
 <div><dt>Registry path</dt><dd><code>show ping</code></dd></div>
-<div><dt>Usage</dt><dd><code>show ping [dest &lt;dest&gt;] [count &lt;count&gt;] [size &lt;size&gt;] [timeout &lt;timeout&gt;] [do-not-fragment &lt;honor-cache|bypass-cache&gt;]</code></dd></div>
+<div><dt>Usage</dt><dd><code>show ping &lt;dest&gt; [count &lt;count&gt;] [size &lt;size&gt;] [timeout &lt;timeout&gt;] [do-not-fragment &lt;honor-cache|bypass-cache&gt;]</code></dd></div>
 <div><dt>Mode</dt><dd>read-only, offline</dd></div>
 <div><dt>Wire method</dt><dd><code>ze-ping:show-ping</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
 <div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Address fields</dt><dd>destination</dd></div>
+<div><dt>Column order</dt><dd>destination, sent, received, loss-percent, min-rtt-ms, avg-rtt-ms, max-rtt-ms, path-mtu, next-hop-mtu, next-hop-mtu-reported, replies; seq, status, rtt-ms, next-hop-mtu</dd></div>
 </dl>
 <h3>Description</h3><p>Sends ICMP echo requests to &lt;dest&gt; (IP or hostname). Default count is 5.<br>Timeout uses Go duration syntax (e.g. 3s, 500ms). Confirms reachability from<br>this box, not from your workstation.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
-<tr><td><code>dest</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Target host or IP address.</td><td>The value is the first bare word of the command. A host name is resolved
+<tr><td><code>dest</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Target host or IP address.</td><td>The value is the first bare word of the command. A host name is resolved
 in either address family, and the family of the answer selects ICMPv4 or ICMPv6.</td></tr>
 <tr><td><code>count</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Number of ping packets.</td><td>The value is the number of echo requests Ze sends, 1 to 100, paced 10
 milliseconds apart. Absent, the value is 5.</td></tr>
@@ -155,7 +157,7 @@ the keyword existed.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

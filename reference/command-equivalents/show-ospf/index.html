@@ -59,11 +59,13 @@
 <div><dt>Wire method</dt><dd><code>ze-ospf:show-ospf</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>border-routers</code> <code>database</code> <code>graceful-restart</code> <code>instance</code> <code>interface</code> <code>ipv6</code> <code>ldp-sync</code> <code>neighbor</code> <code>route</code> <code>segment-routing</code> <code>spf</code> <code>te-database</code> <code>virtual-links</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd><code>border-routers</code> <code>database</code> <code>graceful-restart</code> <code>instance</code> <code>interface</code> <code>ipv6</code> <code>ldp-sync</code> <code>neighbor</code> <code>segment-routing</code> <code>spf</code> <code>te-database</code> <code>virtual-links</code></dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>status</code>: Show OSPFv2 health, role, and neighbor rollups<br><code>summary</code>: Show compact OSPFv2 process summary counts</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Column order</dt><dd>area-id, type, interface-count</dd></div>
 </dl>
 <h3>Description</h3><p>Returns the router-id, the areas, the ABR and ASBR status, and the<br>stub-router (max-metric) state.</p>
 <h3>Arguments</h3>
@@ -137,7 +139,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

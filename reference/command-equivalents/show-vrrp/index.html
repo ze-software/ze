@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>show vrrp - Command Equivalents - Ze</title>
-        <meta name="description" content="Show every VRRP virtual router." />
+        <meta name="description" content="Show VRRP virtual routers and counters." />
         <meta property="og:title" content="show vrrp - Command Equivalents - Ze" />
-        <meta property="og:description" content="Show every VRRP virtual router." />
+        <meta property="og:description" content="Show VRRP virtual routers and counters." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="show vrrp - Command Equivalents - Ze" />
-        <meta name="twitter:description" content="Show every VRRP virtual router." />
+        <meta name="twitter:description" content="Show VRRP virtual routers and counters." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
@@ -48,7 +48,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Command map</span>
     <h1 id="command-equivalent-detail-title">show vrrp</h1>
-    <p>Show every VRRP virtual router.</p>
+    <p>Show VRRP virtual routers and counters.</p>
 </div>
 <div class="cmd-detail-grid">
 <article class="cmd-detail-card cmd-detail-ze"><h2>Ze command</h2>
@@ -59,15 +59,26 @@
 <div><dt>Wire method</dt><dd><code>ze-vrrp:show-vrrp</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>interface</code> <code>statistics</code></dd></div>
-<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, no-more, save</dd></div>
-<div><dt>Pipes, when the answer has rows</dt><dd>match, count, first, last, display, fill</dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill, resolve, origin</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>limit name &lt;value&gt;</code>: Select virtual routers hosted on one parent interface<br><code>statistics</code>: Show per-virtual-router advertisement and packet-error counters<br><code>status</code>: Show VRRP operational health and instance counts<br><code>summary</code>: Show compact VRRP virtual-router totals</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>virtual-addresses</dd></div>
+<div><dt>Column order</dt><dd>interface, unit, group, vrid, family, state, priority, effective-priority, virtual-addresses, device, version, is-owner, preempt, accept-mode, configured-interval-milliseconds, active-interval-milliseconds, since</dd></div>
 </dl>
-<h3>Description</h3><p>Per router: its group name, VRID, address family, state (initialize,<br>backup, master), configured and effective priority, virtual addresses, and the<br>macvlan device that carries the virtual MAC.</p>
+<h3>Description</h3><p>Per virtual router: its group name, VRID, address family, state (initialize,<br>backup, master), configured and effective priority, virtual addresses, and the<br>macvlan device that carries the virtual MAC. The answer wraps the virtual routers in an<br>instances array. Narrow by parent interface with<br>&#39;| limit name &lt;interface&gt;&#39;, or view counters, health, or compact totals with<br>&#39;| statistics&#39;, &#39;| status&#39;, or &#39;| summary&#39;.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Examples</h3>
+<table class="cmd-examples"><thead><tr><th>Command</th><th>Summary</th></tr></thead><tbody>
+<tr><td><code>show vrrp</code></td><td>Show all VRRP virtual routers</td></tr>
+<tr><td><code>show vrrp | limit name eth0</code></td><td>Show virtual routers on parent interface eth0</td></tr>
+<tr><td><code>show vrrp | statistics</code></td><td>Show per-virtual-router counters</td></tr>
+<tr><td><code>show vrrp | status</code></td><td>Show VRRP operational health and virtual routers</td></tr>
+<tr><td><code>show vrrp | summary</code></td><td>Show compact VRRP virtual-router totals</td></tr>
+</tbody></table>
 </article>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -132,7 +143,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 17:38 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC</span>
                 </div>
             </div>
         </footer>

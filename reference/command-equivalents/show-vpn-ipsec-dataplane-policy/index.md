@@ -11,11 +11,11 @@ Show the Security Policy Database the kernel holds\.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: not declared
-- Address fields: none
-- Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Answer shape: tab
+- Address fields: src\, dst\, tunnel\-src\, tunnel\-dst
+- Column order: direction\, action\, src\, dst\, src\-port\, dst\-port\, upper\-proto\, priority\, spd\, role\, mode\, if\-id\, if\-index\, reqid\, tunnel\-src\, tunnel\-dst\, owner\, owner\-known\, icmp\-error\-return\, icmp\-error\-yield\, icmp\-error\-payload\, displaced\-final\-entry\, displaced\-final\-action
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
+- Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none

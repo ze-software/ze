@@ -5,7 +5,7 @@ Group route changes into named atomic commits\.
 ## Ze command
 
 - Registry path: `request commit`
-- Usage: `request commit`
+- Usage: `request commit <list|start|end|eor|rollback|show|withdraw> [name <name>] [route <route>]`
 - Mode: Daemon
 - Wire method: `ze-bgp:commit`
 - Backends: any backend
@@ -14,18 +14,22 @@ Group route changes into named atomic commits\.
 - Answer shape: not declared
 - Address fields: none
 - Column order: none
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, no\-more\, save
-- Pipes, when the answer has rows: match\, count\, first\, last\, display\, fill
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save
+- Pipes, when the answer has rows: status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: none
 - Pipe aliases: none
 
-Actions\: start \(begin a commit\)\, end \(finalize\)\, eor \(signal end of RIB\)\, rollback \(undo\)\, show \(inspect\)\, withdraw \(remove all routes in a commit\)\, list \(show all commits\)\. Grammar\: request commit \<action\> \<name\> \[args\]\.
+Actions\: start \(begin a commit\)\, end \(finalize\)\, eor \(signal end of RIB\)\, rollback \(undo\)\, show \(inspect\)\, withdraw \(queue a route withdrawal\)\, list \(show all commits\)\. Grammar\: request commit \<action\> \[\<name\>\] \[route \<prefix\>\]\.
 
 ## Arguments
 
-No command-specific arguments listed.
+| Name | Type | Required | Values | Summary | Description |
+| --- | --- | --- | --- | --- | --- |
+| `action` | enum | yes | `list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw` | Commit action\. | What to do with the commit\. Every action except list needs a name\. |
+| `name` | string | no | any value of this type | Commit name\. | The name of the commit the action operates on\. start is what first creates it\. list takes none\. |
+| `route` | string | no | any value of this type | Prefix to withdraw\. | The IPv4 or IPv6 prefix whose withdrawal withdraw queues\. Only withdraw takes it\, and withdraw needs it\. |
 
 ## Mapping intents
 

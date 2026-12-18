@@ -71,6 +71,7 @@ JunOS-style two-layer model: physical interfaces with named logical units.</p>
 <li><a href="#tunnel-validation-scope">Tunnel Validation Scope</a></li>
 <li><a href="#wireguard-configuration">WireGuard Configuration</a>
 <ol>
+<li><a href="#allowed-ips-and-policy-address-groups">Allowed IPs and policy address groups</a></li>
 <li><a href="#key-material-and-9-encoding">Key material and $9$ encoding</a></li>
 <li><a href="#reconciliation">Reconciliation</a></li>
 <li><a href="#port-conflict-detection">Port conflict detection</a></li>
@@ -459,7 +460,7 @@ addresses, or report-bus warnings.</p>
 </tr>
 <tr>
 <td></td>
-<td>DNS from DHCP and from PPPoE IPCP (RFC 1877) to, tracked per lease and ordered DHCPv4, DHCPv6, PPP: a renewal or renegotiation without DNS, or a lease or session end, removes that lease's servers only. <span class="ev-src"><span class="ev-ref"><code>/tmp/resolv.conf</code></span></span></td>
+<td>DNS from DHCP and from PPPoE IPCP (RFC 1877) into the in-memory resolver registry (and <code>resolv-conf-path</code> when configured off the appliance), tracked per lease and ordered DHCPv4, DHCPv6, PPP: a renewal or renegotiation without DNS, or a lease or session end, removes that lease's servers only</td>
 <td>have</td>
 <td></td>
 </tr>
@@ -1716,6 +1717,29 @@ ride the same <code>interface-unit</code> grouping used everywhere else.</p>
     }
 }
 </code></pre>
+<h3 id="allowed-ips-and-policy-address-groups">Allowed IPs and policy address groups</h3>
+<p>Each peer's <code>allowed-ips</code> leaf-list uses <code>policy:address-member</code>, accepting
+canonical CIDR prefixes, bare hosts (normalized to <code>/32</code> or <code>/128</code>), lone
+<code>none</code>, and static <code>@&lt;name&gt;</code> references to <code>policy address-group</code> definitions
+delivered via <code>ConfigReads: ["policy"]</code>.</p>
+<ul>
+<li><strong>Host bits refused:</strong> a prefix with host bits set (such as <code>10.0.0.1/24</code>) is
+refused at validation and commit with the exact repair command to set the
+canonical network.</li>
+<li><strong>No duplicate prefixes across peers:</strong> after expanding all <code>@group</code>
+references, two peers on the same WireGuard interface cannot carry the same
+prefix (distinct more-specific prefixes on different peers remain allowed).</li>
+<li><strong>Clearing allowed IPs:</strong> setting <code>allowed-ips [ none ]</code>, referencing a group
+holding <code>none</code>, or referencing an inverted group that evaluates to an empty
+complement (<code>EmptyComplements</code>) alone replaces the peer's prefixes with an
+empty allowed-IP list on the kernel device (<code>ReplacePeers: true</code>), rather than
+retaining stale prefixes.</li>
+<li><strong>Startup boot hold:</strong> <code>interface</code> declares narrow
+<code>BootHoldRoots: ["interface/wireguard"]</code> rather than a broad root-wide
+<code>HoldsBoot</code>. A WireGuard peer referencing an unknown or invalid policy group
+stops startup, while VPP startup pruning of kernel-only <code>interface/.../dhcp</code>
+and <code>interface/tunnel/.../gre/ttl</code> remains unaffected.</li>
+</ul>
 <h3 id="key-material-and-9-encoding">Key material and <code>$9$</code> encoding</h3>
 <p><code>private-key</code> and peer <code>preshared-key</code> are marked <code>ze:sensitive</code> in YANG.
 The config parser auto-decodes <code>$9$</code>-prefixed values on load
@@ -1974,8 +1998,8 @@ that.</p>
 </table>
 <p><code>rdnss dns-source</code> chooses where the advertised resolvers come from: the
 <code>dns-source</code> list of <code>docs/features/dns-resolver.md</code>. <code>configured</code> is
-<code>server</code>, <code>received</code> is every IPv6 resolver Ze learned (DHCPv6, an accepted
-Router Advertisement, the host's resolv.conf), and <code>self</code> is the unit's own
+<code>server</code>, <code>received</code> is every IPv6 resolver Ze learned (DHCPv6 or an accepted
+Router Advertisement), and <code>self</code> is the unit's own
 global or unique-local address. <code>radius</code> is refused. With no <code>dns-source</code>
 the list is <code>source [ configured received ]</code>, <code>mode first-usable</code>: a unit
 with <code>server</code> set advertises exactly that, and a unit with none advertises
@@ -2210,10 +2234,11 @@ fail-closed (exact-or-reject).</p>
 <h2 id="plugin-owned-bridges-and-links">Plugin-Owned Bridges and Links</h2>
 <p>A plugin compiled into ze that granted itself device name prefixes
 (<code>iface.MustGrantOwnedDeviceNames</code>, from its <code>init()</code>) can also own bridges and
-links. It asks for them through engine operations, so the same calls work when
-the plugin runs internal and when it runs as a separate process, and the owner
-is the plugin's authenticated name (<code>docs/architecture/api/process-protocol.md</code>,
-"Owned interface devices and firewall table contribution").</p>
+links. The engine checks the grant against the plugin's compiled registration
+name, even when the endpoint uses an alias. To fork a plugin that holds a
+grant, configure <code>bus { endpoint &lt;name&gt; { internal &lt;granted-plugin&gt;; process separate; } }</code>.
+An <code>external</code> endpoint receives no grant, even when it runs the same binary.
+See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#owned-interface-devices-and-firewall-table-contribution" target="_blank" rel="noopener">Owned interface devices and firewall table contribution</a>.</p>
 <p><strong>Bridges.</strong> A plugin sends its complete set of bridges: name, MTU and
 addresses. Each name lies inside one of its granted prefixes. iface records the
 set and runs the owned-device pass before it answers, so the answer is the
@@ -2270,6 +2295,7 @@ links. The VPP backend refuses both, naming <code>set interface backend kernel</
 and the backend of a build for another system refuses both as unsupported. The gauge
 <code>ze_iface_owned_devices{owner}</code> counts an owner's bridges and links with its
 macvlans.</p>
+<!-- test: internal/component/iface/device_owner_test.go -- TestOwnedDeviceRefusalNamesForkedRegistration -->
 <h2 id="bus-topics">Bus Topics</h2>
 <table>
 <thead>
@@ -3023,7 +3049,7 @@ available through ordinary interface discovery without gaining this lease.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

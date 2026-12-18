@@ -110,7 +110,7 @@
 <li>An import <code>as-path-prepend</code> is now refused on a route server client (RFC 7947 Section 2.2.2.1) and on a peer with <code>no-prepend</code> in its <code>local-options</code>.</li>
 <li>Ze no longer sends the Origin Validation State community to eBGP peers (RFC 8097 Section 2). To send it to a peer you trust, set <code>send-origin-validation-state true</code> in its <code>session</code>.</li>
 <li>FlowSpec routes are now sent with an empty next hop, including those that redirect to an IP address (RFC 8955 Section 4). <code>flowspec-redirect-next-hop true</code> in the peer's <code>session</code> brings back the older behaviour from the draft, and <code>ze exabgp migrate</code> sets it when a migrated config needs it.</li>
-<li>A path is no longer selected when its SRv6 Service SID can not be reached (RFC 9252 Section 5). <code>show bgp rib | match srv6-sid-unresolvable</code> lists these paths, and <code>ignore true</code> under <code>srv6-sid-resolvability</code> keeps the old behaviour.</li>
+<li>A path is no longer selected when its SRv6 Service SID can not be reached (RFC 9252 Section 5). <code>show rib bgp | match srv6-sid-unresolvable</code> lists these paths, and <code>ignore true</code> under <code>srv6-sid-resolvability</code> keeps the old behaviour.</li>
 <li>The prefix-count metrics now carry a <code>mode</code> label, <code>offered</code> or <code>installed</code>, which dashboards that add them up should allow for.</li>
 </ul>
 <p>Before moving to the new build, <code>ze config validate</code> lists every refused setting with its fix.</p>
@@ -223,7 +223,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 13:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

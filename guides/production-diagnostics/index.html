@@ -120,7 +120,7 @@
 </tr>
 <tr>
 <td>BGP session flapping</td>
-<td><code>show system kernel-log level warning count 50</code></td>
+<td><code>show system kernel-log | limit level warning | first 50</code></td>
 </tr>
 <tr>
 <td>High CPU</td>
@@ -136,11 +136,11 @@
 </tr>
 <tr>
 <td>FD exhaustion</td>
-<td><code>show system file-descriptors summary</code></td>
+<td><code>show system file-descriptors | summary</code></td>
 </tr>
 <tr>
 <td>Goroutine leak</td>
-<td><code>show system goroutines summary</code></td>
+<td><code>show system goroutines | limit mode summary</code></td>
 </tr>
 <tr>
 <td>Daemon stall or hung command</td>
@@ -152,7 +152,7 @@
 </tr>
 <tr>
 <td>Reload history and correlation</td>
-<td><code>show system reload history</code></td>
+<td><code>show system reload | history</code></td>
 </tr>
 <tr>
 <td>Dataplane drift</td>
@@ -176,7 +176,7 @@
 </tr>
 <tr>
 <td>Process killed</td>
-<td><code>show system kernel-log level err</code></td>
+<td><code>show system kernel-log | limit level err</code></td>
 </tr>
 <tr>
 <td>Route, link, or address changes</td>
@@ -184,11 +184,11 @@
 </tr>
 <tr>
 <td>Packet-level debugging</td>
-<td><code>show capture interface eth0 tcp port 179 count 10 format text</code></td>
+<td><code>show capture interface eth0 tcp port 179 format text | first 10</code></td>
 </tr>
 <tr>
 <td>Config commits but does nothing</td>
-<td><code>ze doctor --json</code> (look for <code>doctor-config-root-unclaimed</code>)</td>
+<td><code>ze doctor '|' json</code> (look for <code>doctor-config-root-unclaimed</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -216,7 +216,7 @@ show capture raw action stop protocol bgp
 </code></pre>
 <h3 id="2-bgp-session-flapping">2. BGP Session Flapping</h3>
 <p><strong>Check kernel log for link events:</strong></p>
-<pre><code>show system kernel-log level warning count 50
+<pre><code>show system kernel-log | limit level warning | first 50
 </code></pre>
 <p><strong>Stream live link/route events to correlate with flaps:</strong></p>
 <pre><code>monitor system netlink all
@@ -238,17 +238,17 @@ show capture raw action stop protocol bfd
 <p>The dump returns a base64-encoded pcap in <code>bfd-pcap</code>. If the BFD plugin is
 unavailable, the start command reports why it could not start the capture.</p>
 <p><strong>Live packet capture on the interface (replaces tcpdump):</strong></p>
-<pre><code>show capture interface eth0 tcp port 179 count 20 format text
+<pre><code>show capture interface eth0 tcp port 179 format text | first 20
 show capture interface eth0 tcp port 179 duration 10s format pcap
 </code></pre>
 <h3 id="3-bgp-routes-not-received">3. BGP Routes Not Received</h3>
-<pre><code>show bgp peer | limit peer &lt;selector&gt; | extensive
+<pre><code>show bgp peer | limit peer &lt;selector&gt;
 show capture raw action start protocol bgp
 show capture raw action dump protocol bgp format json
 </code></pre>
 <p>Check UPDATE messages in the capture for the expected NLRI.</p>
 <h3 id="4-bgp-routes-not-advertised">4. BGP Routes Not Advertised</h3>
-<pre><code>show bgp peer | limit peer &lt;selector&gt; | extensive
+<pre><code>show bgp peer | limit peer &lt;selector&gt;
 </code></pre>
 <p>Check advertised route counts, filter configuration, and export policy.</p>
 <h3 id="5-high-cpu-usage">5. High CPU Usage</h3>
@@ -257,7 +257,7 @@ show capture raw action dump protocol bgp format json
 </code></pre>
 <p>Decode the base64 output with <code>go tool pprof</code>.</p>
 <p><strong>Check goroutine distribution:</strong></p>
-<pre><code>show system goroutines summary
+<pre><code>show system goroutines | limit mode summary
 </code></pre>
 <p>A large count in one state (e.g., "running") suggests a hot loop.</p>
 <p><strong>Check system metrics:</strong></p>
@@ -275,16 +275,16 @@ show capture raw action dump protocol bgp format json
 </code></pre>
 <p>If VmRSS is much larger than heap-in-use, memory is held outside Go's heap (cgo, mmap).</p>
 <p><strong>Check goroutines for leaks:</strong></p>
-<pre><code>show system goroutines summary
-show system goroutines blocked
+<pre><code>show system goroutines | limit mode summary
+show system goroutines | limit mode blocked
 </code></pre>
 <h3 id="7-file-descriptor-exhaustion">7. File Descriptor Exhaustion</h3>
 <p><strong>Check FD usage and limits:</strong></p>
-<pre><code>show system file-descriptors summary
+<pre><code>show system file-descriptors | summary
 </code></pre>
 <p>If total is close to soft-limit, the process is near exhaustion.</p>
 <p><strong>Inspect individual FDs:</strong></p>
-<pre><code>show system file-descriptors detail
+<pre><code>show system file-descriptors | recursive
 </code></pre>
 <p>Look for unexpected socket or pipe accumulation.</p>
 <p><strong>Cross-reference with sockets:</strong></p>
@@ -292,19 +292,19 @@ show system goroutines blocked
 </code></pre>
 <h3 id="8-goroutine-leak">8. Goroutine Leak</h3>
 <p><strong>Get current count and distribution:</strong></p>
-<pre><code>show system goroutines summary
+<pre><code>show system goroutines | limit mode summary
 </code></pre>
 <p>Normal count depends on configuration. A steadily increasing count indicates a leak.</p>
 <p><strong>Find blocked goroutines:</strong></p>
-<pre><code>show system goroutines blocked
+<pre><code>show system goroutines | limit mode blocked
 </code></pre>
 <p>Large numbers stuck in "chan receive" or "select" with the same stack suggest leaked goroutines.</p>
 <p><strong>Full stack dump for analysis:</strong></p>
-<pre><code>show system goroutines full
+<pre><code>show system goroutines | limit mode full
 </code></pre>
 <h3 id="9-process-killed-oom-signal">9. Process Killed (OOM / Signal)</h3>
 <p><strong>Check kernel log for OOM killer or signal events:</strong></p>
-<pre><code>show system kernel-log level err
+<pre><code>show system kernel-log | limit level err
 </code></pre>
 <p>Look for "Out of memory" or "Killed process" messages.</p>
 <p><strong>Check current memory state:</strong></p>
@@ -316,7 +316,7 @@ show errors
 </code></pre>
 <h3 id="10-interface-down-link-flap">10. Interface Down / Link Flap</h3>
 <pre><code>show interface
-show system kernel-log level warning
+show system kernel-log | limit level warning
 monitor system netlink link
 </code></pre>
 <p><code>monitor system netlink link</code> streams live link state changes (up/down/create/delete). Press Esc to stop.</p>
@@ -331,7 +331,7 @@ monitor system netlink route
 <pre><code>show dns lookup &lt;hostname&gt; type A
 </code></pre>
 <p><strong>Check cache state:</strong></p>
-<pre><code>show dns cache stats
+<pre><code>show dns cache list | statistics
 show dns cache list
 </code></pre>
 <p>High miss rate with low hit rate suggests upstream resolver issues. <code>list</code>
@@ -355,13 +355,13 @@ show config diff
 nobody. Ze picks the plugins for a config change by matching the changed path
 against the config roots each plugin declares. A path that matches nothing is
 stored and delivered to no one.</p>
-<pre><code>ze doctor --json
+<pre><code>ze doctor '|' json
 ze show diagnostic doctor-config-root-unclaimed
 </code></pre>
 <p><code>doctor-config-root-unclaimed</code> names the subtree. The usual cause is a plugin
 that is not in this binary or did not start; check with <code>ze plugin list</code>.</p>
 <h3 id="13b-ipsec-peers-never-establish">13b. IPsec Peers Never Establish</h3>
-<pre><code>ze doctor --json
+<pre><code>ze doctor '|' json
 ze show diagnostic doctor-ipsec-iface
 </code></pre>
 <p>Run <code>ze config validate</code> to check the IPsec configuration. The IKE verifier
@@ -378,22 +378,22 @@ runtime resolves a logical name through the configured interface backend.
 If the check reports a missing device, account for any <code>os-name</code> or MAC
 selector, or a VPP interface, when comparing it with the runtime result.</p>
 <h3 id="14-plugin-crash-restart-loop">14. Plugin Crash / Restart Loop</h3>
-<pre><code>show errors count 20
+<pre><code>show errors | first 20
 show warnings
-show system goroutines summary
-show system kernel-log level err count 20
+show system goroutines | limit mode summary
+show system kernel-log | limit level err | first 20
 </code></pre>
 <h3 id="15-cli-ssh-unresponsive">15. CLI / SSH Unresponsive</h3>
 <p><strong>If the daemon is reachable via another path (web, MCP):</strong></p>
-<pre><code>show system goroutines blocked
+<pre><code>show system goroutines | limit mode blocked
 show system sockets
-show system file-descriptors summary
+show system file-descriptors | summary
 </code></pre>
 <p>Look for goroutines stuck in "semacquire" or "IO wait".</p>
 <h3 id="16-web-ui-unreachable">16. Web UI Unreachable</h3>
 <pre><code>show tcp-check &lt;router-ip&gt; 3443
 show system sockets tcp port 3443
-show system goroutines summary
+show system goroutines | limit mode summary
 show errors
 </code></pre>
 <h3 id="17-telemetry-metrics-gaps">17. Telemetry / Metrics Gaps</h3>
@@ -433,7 +433,7 @@ reverse DNS hostnames instead.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../assets/demos/traceroute.cast?v=62346c593a"
+      data-cast-src="../../assets/demos/traceroute.cast?v=514b0e2748"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -441,19 +441,19 @@ reverse DNS hostnames instead.</p>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../assets/demos/traceroute.cast?v=62346c593a">Download the asciicast</a> or
-      <a href="../../assets/demos/traceroute.txt?v=2b9d95cc69">read the transcript</a>.</p>
+      page's own player. <a href="../../assets/demos/traceroute.cast?v=514b0e2748">Download the asciicast</a> or
+      <a href="../../assets/demos/traceroute.txt?v=218424e1bb">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze 26.11.20</span><span>33 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../assets/demos/traceroute.txt?v=2b9d95cc69">Plain-text transcript</a>
+    <span>Ze dev-26.51.50</span><span>32 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../assets/demos/traceroute.txt?v=218424e1bb">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
     <pre><code>$ ssh ze-demo
-ze# run show traceroute 192.0.2.53
-ze# run monitor traceroute 192.0.2.53
+ze&gt; show traceroute 192.0.2.53
+ze&gt; monitor traceroute 192.0.2.53
 
 The destination and router live in an isolated Linux network-namespace lab. Ze sends real ICMP probes, then shows the same path as a one-shot trace and as a continuously refreshed loss and latency table. No public DNS or Internet route is used.</code></pre>
   </details>
@@ -517,24 +517,24 @@ The destination and router live in an isolated Linux network-namespace lab. Ze s
 <h2 id="flight-recorder">Flight Recorder</h2>
 <p>By default, Ze runs Go's execution trace flight recorder with a 10-second, 4 MiB rolling window and a 4-snapshot ring buffer. Disable it with <code>environment { flight-recorder false; }</code> (or <code>ze.flight-recorder=false</code>, default <code>true</code>) when you want to avoid runtime execution-trace overhead. Automatic captures run under a 30-second cooldown when Ze detects recovered task panics, slow plugin deliveries, hung command handlers, or watchdog stalls.</p>
 <pre><code>show system trace
-show system trace id &lt;id&gt;
+show system trace | limit id &lt;id&gt;
 request system trace snapshot
 </code></pre>
-<p><code>show system trace</code> lists flight-recorder status and retained snapshot metadata. <code>show system trace id &lt;id&gt;</code> returns one snapshot as base64 (<code>go-trace-base64</code>) for <code>go tool trace</code>. <code>request system trace snapshot</code> captures the current window immediately and bypasses the automatic cooldown.</p>
+<p><code>show system trace</code> lists flight-recorder status and retained snapshot metadata. <code>show system trace | limit id &lt;id&gt;</code> returns one snapshot as base64 (<code>go-trace-base64</code>) for <code>go tool trace</code>. <code>request system trace snapshot</code> captures the current window immediately and bypasses the automatic cooldown.</p>
 <h2 id="plugin-runtime-inspection">Plugin Runtime Inspection</h2>
-<p>Five diagnostic commands accept the <code>| plugin &lt;name&gt;</code> pipe filter to inspect a running plugin endpoint instead of the daemon:</p>
+<p>Five diagnostic commands accept the <code>| limit plugin &lt;name&gt;</code> pipe filter to inspect a running plugin endpoint instead of the daemon:</p>
 <ul>
-<li><code>show system goroutines | plugin &lt;name&gt;</code></li>
-<li><code>show system profile type heap | plugin &lt;name&gt;</code> (composable with <code>| summary</code>)</li>
-<li><code>show runtime memory | plugin &lt;name&gt;</code></li>
-<li><code>show system memory | plugin &lt;name&gt;</code></li>
-<li><code>show log recent | plugin &lt;name&gt;</code> (composable with <code>| operation &lt;id&gt;</code>)</li>
+<li><code>show system goroutines | limit plugin &lt;name&gt;</code></li>
+<li><code>show system profile type heap | limit plugin &lt;name&gt;</code> (composable with <code>| summary</code>)</li>
+<li><code>show runtime memory | limit plugin &lt;name&gt;</code></li>
+<li><code>show system memory | limit plugin &lt;name&gt;</code></li>
+<li><code>show log recent | limit plugin &lt;name&gt;</code> (composable with <code>| limit operation &lt;id&gt;</code>)</li>
 </ul>
-<pre><code>show system goroutines summary | plugin bgp-rib
-show system profile type cpu duration 10s | plugin bgp-rib | summary
-show runtime memory | plugin bgp-rib
-show system memory | plugin bgp-rib
-show log recent level warn | plugin bgp-rib
+<pre><code>show system goroutines | limit mode summary | limit plugin bgp-rib
+show system profile type cpu duration 10s | limit plugin bgp-rib | summary
+show runtime memory | limit plugin bgp-rib
+show system memory | limit plugin bgp-rib
+show log recent | limit level warn | limit plugin bgp-rib
 </code></pre>
 <p>Each plugin serves runtime inspection on an independent SDK worker so inspection does not wait behind busy event handlers. When an external plugin RPC fails or times out, Ze never sends <code>SIGQUIT</code> to the child. Instead, Ze returns a non-lethal host snapshot with <code>fallback: true</code>, <code>fallback-reason</code> (<code>timeout</code>, <code>unsupported</code>, or <code>transport-error</code>), Linux <code>/proc/&lt;pid&gt;</code> host statistics, and up to 32 <code>stderr-tail</code> lines.</p>
 <h2 id="daemon-watchdog-and-hung-command-handlers">Daemon Watchdog and Hung Command Handlers</h2>
@@ -545,22 +545,22 @@ show log recent level warn | plugin bgp-rib
 <p>Built-in operator command handlers run with a 60-second execution deadline. A handler that does not return before its deadline is recorded in <code>hung-handlers</code>, triggers a flight-recorder capture, and raises <code>doctor-command-handler-hung</code>.</p>
 <h2 id="reload-history-and-operation-correlation">Reload History and Operation Correlation</h2>
 <p>Configuration reloads assign an operation ID that links entries across daemon rings.</p>
-<pre><code>show system reload status
-show system reload history count 10
-show system reload history | operation &lt;id&gt;
-show log recent | operation &lt;id&gt;
-show log recent | plugin &lt;name&gt; | operation &lt;id&gt;
-show event recent | operation &lt;id&gt;
-show errors | operation &lt;id&gt;
-show audit | operation &lt;id&gt;
+<pre><code>show system reload | status
+show system reload | history | first 10
+show system reload | history | limit operation &lt;id&gt;
+show log recent | limit operation &lt;id&gt;
+show log recent | limit plugin &lt;name&gt; | limit operation &lt;id&gt;
+show event recent | limit operation &lt;id&gt;
+show errors | limit operation &lt;id&gt;
+show audit | limit operation &lt;id&gt;
 </code></pre>
-<p><code>show system reload status</code> reports the reload generation, last outcome, completion time, and <code>last-operation-id</code>. <code>show system reload history [count &lt;1..32&gt;]</code> lists recent reload transactions newest first. Use <code>| operation &lt;id&gt;</code> across <code>show log recent</code>, <code>show event recent</code>, <code>show errors</code>, <code>show audit</code>, and <code>show system reload history</code> to correlate one transaction across all five surfaces.</p>
+<p><code>show system reload | status</code> reports the reload generation, last outcome, completion time, and <code>last-operation-id</code>. <code>show system reload | history [| first &lt;1..32&gt;]</code> lists recent reload transactions newest first. Use <code>| limit operation &lt;id&gt;</code> across <code>show log recent</code>, <code>show event recent</code>, <code>show errors</code>, <code>show audit</code>, and <code>show system reload | history</code> to correlate one transaction across all five surfaces.</p>
 <h2 id="dataplane-drift">Dataplane Drift</h2>
 <p><code>show system drift</code> runs read-only intent-versus-actual checks across registered dataplane subsystems (<code>firewall</code>, <code>fib-kernel</code>, and <code>interface</code>).</p>
 <pre><code>show system drift
-show system drift | subsystem firewall
-show system drift | subsystem fib-kernel
-show system drift | subsystem interface
+show system drift | limit subsystem firewall
+show system drift | limit subsystem fib-kernel
+show system drift | limit subsystem interface
 </code></pre>
 <p>Each subsystem check runs with a 5-second timeout and returns up to 64 findings (<code>missing</code>, <code>extra</code>, or <code>mismatch</code>). Divergences and read errors also surface as <code>doctor-dataplane-drift</code> warnings in <code>show doctor</code>.</p>
 <h2 id="firewall-decision-trace">Firewall Decision Trace</h2>
@@ -573,8 +573,8 @@ show firewall trace table &lt;name&gt; chain input protocol udp source-port 5300
 <h2 id="bad-packet-reproducers">Bad-Packet Reproducers</h2>
 <p>Ze keeps a 16-entry circular ring of offending wire frames (up to 4 KiB per frame, stored as hex) captured on cold error and panic paths. It records BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and raw wire frames attached to recovered <code>taskguard</code> panics.</p>
 <pre><code>show system bad-packets
-show system bad-packets count 10
-show system bad-packets | protocol bgp
+show system bad-packets | first 10
+show system bad-packets | limit protocol bgp
 </code></pre>
 <h2 id="recovered-task-panics">Recovered Task Panics</h2>
 <p>Network-input task boundaries use <code>taskguard</code> so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises <code>doctor-internal-defect</code> on the report bus so <code>show errors</code>, <code>show doctor</code>, and <code>show system triage</code> report it.</p>
@@ -608,9 +608,9 @@ show system profile block | summary
 <h3 id="concurrent-profiling">Concurrent Profiling</h3>
 <p>CPU profiling is mutex-protected. A second concurrent request returns an error. This prevents resource contention from overlapping profiles.</p>
 <h2 id="platform-detection">Platform Detection</h2>
-<p><code>show system platform</code> reports the runtime platform type and capability flags:</p>
-<pre><code>show system platform
-show system platform | json
+<p><code>show host | platform</code> reports the runtime platform type and capability flags:</p>
+<pre><code>show host | platform
+show host | platform | json
 </code></pre>
 <p>Detected platforms: <strong>gokrazy</strong>, <strong>systemd</strong>, <strong>container</strong>, <strong>plain-linux</strong>, <strong>darwin</strong>.</p>
 <p>Capability flags: <code>read-only-root</code>, <code>perm-available</code>, <code>systemd-available</code>, <code>gokrazy-update-socket</code>, <code>gokrazy-ui-available</code>, <code>reboot-allowed</code>, <code>persistent-storage-writable</code>, <code>fd-limit-soft-current</code>, <code>fd-limit-hard-max</code>, <code>fd-limit-raisable</code>.</p>
@@ -662,7 +662,7 @@ show system platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 19:29 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
                 </div>
             </div>
         </footer>

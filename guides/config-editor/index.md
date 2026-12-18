@@ -11,7 +11,12 @@ ze config edit myconfig.conf        # Edit specific file
 ```
 
 Stored editing runs inside the owning daemon over an SSH terminal session. When
-no daemon answers, the editor starts an ephemeral daemon and connects to it.
+no daemon answers, the editor starts an ephemeral daemon and connects to it,
+and stops that daemon when the editor quits. The config's folder must hold a
+store (`ze init` creates one); a running daemon creates it at start. The
+ephemeral daemon serves that folder's store even when the operator's
+environment sets `ze.config.dir` (or `ZE_CONFIG_DIR`) to another folder.
+<!-- source: internal/component/config/cli/cmd_edit.go -- ephemeralDaemonEnv -->
 Once connected, the local process holds no writable store handle. Terminal
 resizing and input travel over the SSH PTY, and the daemon persists drafts and
 command history.
@@ -106,7 +111,8 @@ profile before it runs. Each verb that changes the candidate, the store or the
 running configuration (`set`, `delete`, `commit`, `rollback`, `load` and the
 others) is judged in the profile's `edit` section by its permission string,
 such as `config set` or `config commit`. Browsing is never checked: `edit`,
-`up`, `top`, `show`, `who`, `option` and `help` work for every user. A refused
+`up`, `top`, `show` (`show sessions` included), `option` and `help` work for
+every user. A refused
 line changes nothing and answers:
 
 ```
@@ -168,6 +174,10 @@ candidate intact. See [Web interface](../web-interface/index.md#collections-and-
 | `discard all` | Drop every pending change (in an editing session, every change of this session) |
 | `discard <path>` | Drop the pending changes at or under the path, and keep every other change |
 | `rollback <N>` | Restore revision N |
+| `show sessions` | List the editing sessions that hold pending changes, with their session ids |
+| `discard session <session-id>` | Drop the pending changes of another editing session, named by its id as `show sessions` lists it |
+| `resume session all` | Take over the pending changes of every earlier session of your account |
+| `resume session <session-id>` | Take over the pending changes of one earlier session of your account, named by its id as `show sessions` lists it |
 | `top` | Navigate to config root |
 | `top <command>` | Run one command as if at the root, and stay where you are unless the command moves you |
 | `up` | Navigate up one level |
@@ -175,6 +185,16 @@ candidate intact. See [Web interface](../web-interface/index.md#collections-and-
 | `exit` | Exit editor |
 <!-- source: internal/component/cli/editor_commands.go -- editor commands (set, delete, show, diff, commit, rollback) -->
 <!-- source: internal/component/cli/editor_help.go -- editorCommands, EditorHelpEntries -->
+
+`delete` names a setting, never its value. A path the configuration schema
+cannot reach is refused before anything is recorded, so a mistyped delete
+leaves your pending changes exactly as they were. Typing the value after a
+single-value setting, as in
+`delete system authentication user alice public-keys k1 type ssh-ed25519`,
+is refused with the command to use instead,
+`delete system authentication user alice public-keys k1 type`. A name the
+level does not define is refused with the closest name it does.
+<!-- source: internal/component/cli/editor_commands.go -- DeleteByPath, refuseUnresolvableDelete -->
 
 A schema flag takes no value: `set firewall table filter chain input term
 allow-bgp then accept` enables the presence action, and `set system conntrack
@@ -211,6 +231,45 @@ SSH edits remain pending.
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
 
+`show sessions` lists every editing session that holds pending changes, by
+its id (`user@origin%start`), with its change count, and marks your own with
+`*`. It takes no further word, and outside an editing session it is refused.
+`sessions` is a keyword after `show`, as `confirmed` and `saved` are; no
+configuration node bears the name.
+<!-- source: internal/component/cli/model_commands_session.go -- cmdShowSessions, cmdShowSessionsRequest -->
+
+`discard session <session-id>` drops another session's pending changes the
+way that session's own `discard all` would: its assignments and structural
+operations, and the changes it saved to the draft. It closes no connection.
+The other sessions of the same account keep theirs. Copy the id from
+`show sessions`. `discard session` with no id, and an id that no session
+holds, are refused and name `show sessions`, so a mistyped id never reads as
+done. Your own session is refused too and names `discard all`, which drops
+your changes and keeps the session open. A store failure fails the command,
+and the session's changes stay pending. The command needs the
+`config discard` permission. `session` is a keyword after `discard`, as `all`
+is, so `discard all` and `discard <path>` keep their meaning.
+<!-- source: internal/component/cli/editor_commit.go -- DiscardOtherSession, errDiscardUnknownSession, errDiscardOwnSession -->
+<!-- source: internal/component/cli/model_commands_session.go -- cmdDiscardOtherSession, errUsageDiscardSession -->
+<!-- source: internal/component/cli/config_permission.go -- configPermissions -->
+
+`resume session <session-id>` takes over the pending changes of an earlier
+session of your own account over the same access (SSH, or the attached
+console): its assignments and structural operations, saved or not. They
+become changes of your session, so `show | changes` lists them and
+`commit now` publishes them. `resume session all` takes over every such
+session, oldest first, so where two of them set the same leaf the later value
+stands. The answer lists what was taken over. Another account's session, your
+own session and an id that no session holds are refused and name
+`show sessions`. `resume session all` with nothing to resume is refused the
+same way, and so is `resume` without `session`. The command needs the
+`config set` permission, because it puts changes into your candidate as
+typing them does.
+[Session mode](#editing-modes) describes when the editor offers it.
+<!-- source: internal/component/cli/editor_resume_earlier.go -- ResumableSessions, ResumeEarlierSession, errResumeNotEarlierSession, errResumeNoEarlierSession -->
+<!-- source: internal/component/cli/model_commands_resume.go -- cmdResumeSession -->
+<!-- source: internal/component/cli/editor_draft.go -- ResumeSessionChanges -->
+
 In an editing session a bare `discard` is refused and names both forms above.
 Without an editing session, a bare
 `discard` drops every change, and `discard <path>` puts back the committed
@@ -228,11 +287,18 @@ configuration. `force` is a modifier that only follows `commit now` or
 and a second `commit confirmed` are refused: answer the window first with
 `commit accept` or `commit abort`. The SSH editor, `ze config edit` and the web
 terminal share this grammar.
-With nothing pending, the SSH editor and the web terminal answer `commit now`
-with "no changes to commit" and apply nothing, and `commit confirmed <seconds>`
-with "no changes to commit: no confirmed commit was opened", because a window
-over no change would revert nothing.
+With nothing pending, the SSH editor, `ze config edit` and the web terminal
+answer `commit now` and `commit now force` with "no changes to commit" and
+apply, record and reload nothing, and `commit confirmed <seconds>` with "no
+changes to commit: no confirmed commit was opened", because a window over no
+change would revert nothing. Inside an open window, a `commit confirmed
+<seconds> force` with nothing pending gets the same answer and leaves the
+countdown as it was. A commit still checks the configuration first, so an
+invalid configuration is refused even with nothing pending. `ze config edit -`
+is the exception: its commit always writes the configuration to stdout, so the
+pipeline stage produces it whether or not you changed anything.
 <!-- source: internal/component/cli/contract/commit.go -- NothingToCommit -->
+<!-- source: internal/component/cli/model_commands_commit.go -- fileCommitHasNothingPending -->
 <!-- source: internal/component/cli/contract/commit.go -- ParseCommit, commitSubcommands -->
 
 A commit that validation refuses says on the status line how many errors and
@@ -431,9 +497,9 @@ anyway. Each other user's pending change that it overrides is removed from that
 user's change file, or from the shared draft when they already ran `save`, and
 nothing else of theirs is touched. Their next commit does not bring it back. Every
 editor session of theirs, SSH or web, reports "Your change at <path> was
-discarded by <you>'s forced commit" once: an SSH session at its next check for
-changes by other sessions (every two seconds, a check that waits while one of
-their own commands runs, or when they next connect), a web
+discarded by <you>'s forced commit" once: an SSH session on its status line at
+its next check for changes by other sessions (every two seconds, a check that
+waits while one of their own commands runs, or when they next connect), a web
 session in the notification bar of each open page within a second, or when a
 page next opens if none was open, and again at the next second for a page whose
 event stream was too full to take it. From then on each session shows the
@@ -525,7 +591,7 @@ changes stop a session, and in what order, is in
 
 The `|` after an editor command belongs to the editor's own filter language.
 It is separate from the operational command operators published by
-`ze help command --json`, so names such as `blame`, `compare`, and `history`
+`ze help command '|' json`, so names such as `blame`, `compare`, and `history`
 apply here without becoming operational pipe operators.
 <!-- source: internal/component/cli/model_load.go -- dispatchWithPipe, ClassifyShowPipes -->
 <!-- source: internal/component/cli/completer.go -- showPipeFilters, completePipeFilter -->
@@ -549,7 +615,13 @@ The removed value comes from the current committed configuration; the review
 does not change the candidate or the original metadata used to detect conflicts.
 Renames, copies, creation and activation retain their recorded operation kinds.
 At an editing context, review includes only operations overlapping that path.
-<!-- source: internal/component/cli/editor_pending_diff.go -- PendingReview, RenderPendingChanges -->
+When one of the session's pending changes is recorded at an address the schema
+cannot read back, review refuses and names `discard all` as the fix: nothing
+else removes such a record, and the discard removes the session's other
+pending changes too, so run `show` first to note them. A review that cannot
+read the committed configuration or the session's files names `show doctor`,
+which checks the configuration store.
+<!-- source: internal/component/cli/editor_pending_diff.go -- PendingReview, RenderPendingChanges, pendingReviewFailure, pendingRecordFailure -->
 
 An explicit comparison target, an alternate `show` source or an explicit
 `format tree` or `format config` pipe selects the tree comparison described
@@ -597,9 +669,10 @@ text output and the JSON output agree.
 What a command says back is masked too. `ze config set` writes
 `set <path> /* SECRET-DATA */` rather than the password the operator typed, and
 so do its `--dry-run` line, the `set` status line of the SSH CLI editor, the
-adoption prompt of `ze config edit`, and both sides of a commit conflict. A
-refusal names the rule the value broke and not the value. The path stays in the
-clear, so the operator still reads which leaf was written.
+resume offer a session opens on and the answer of `resume session`, and both
+sides of a commit conflict. A refusal names the rule the value broke and not
+the value. The path stays in the clear, so the operator still reads which leaf
+was written.
 
 To read the actual value of a `ze:sensitive` leaf, copy its `$9$` form from
 the config file and run `ze secret decode '$9$...'`, or `ze secret decode -`
@@ -617,7 +690,17 @@ every `set` before the `commit` reads the draft. Nothing is dropped and no
 command is refused for arriving while another is in flight. A command starts
 only once the answer of the one before it is on screen, so answers appear in
 the same order: `commit abort` typed straight after `commit confirmed` always
-ends with the abort's answer. While a command is in flight, the two-second
+ends with the abort's answer. Leaving takes its turn the same way: `exit`,
+`quit`, Ctrl-D and Escape on an empty prompt, typed or pasted behind a command
+still in flight, are never refused for it. Once that command's answer is on
+screen the editor does what it does with nothing in flight: it leaves, or
+asks first when changes are pending (Escape always asks). The question, like
+the one `stop` and `restart` ask, then holds the message line above the prompt
+until you answer it, so the next key answers a question you can see. A command
+typed after the exit still runs in its turn and its output still fills the
+screen, but its status line or its error lands beneath the question: the key
+that cancels the question (any key but `y`, and on a question to quit any key
+but `y` and Escape) dismisses it and shows that line. While a command is in flight, the two-second
 check for changes by other sessions waits: it neither re-reads the draft under
 the running command nor looks at a confirmed-commit window, so a session's own
 accept or abort is never reported as another session's. When the session ends with
@@ -625,6 +708,8 @@ commands still queued, because the SSH client went away or the operator left,
 those commands are dropped unrun: a command that no operator will ever see the
 answer of does not change the draft.
 <!-- source: internal/component/cli/model_commands.go -- dispatchQueue -->
+<!-- source: internal/component/cli/model_keys.go -- requestExit, decideExit, askQuestion, endQuestion -->
+<!-- source: internal/component/cli/model_render.go -- feedbackLine -->
 <!-- source: internal/component/cli/model.go -- handleDraftPoll -->
 
 ## Other Config Subcommands
@@ -637,10 +722,10 @@ answer of does not change the draft.
 | `ze config dump <file>` | Dump parsed config as JSON tree |
 | `ze config diff <a> <b>` | Compare two config files |
 | `ze config diff <N> <file>` | Compare rollback revision N against current |
-| `ze config set <file> <path> <value>` | Set a single value programmatically |
+| `ze config set <file> <path> <value>` | Set a single value programmatically, in a stored config or a loose file |
 | `ze config history <file>` | List available rollback revisions |
 | `ze config rollback <N> <file>` | Restore revision N |
-| `ze config archive <name> <file>` | Archive config to named destination ([details](../config-archive/index.md)) |
+| `ze config archive <name>` | Ask the running daemon to archive its config to the named destination ([details](../config-archive/index.md)) |
 | `ze config completion <file>` | Query YANG completion engine (debugging) |
 <!-- source: internal/component/config/cli/main.go -- subcommandHandlers, storageHandlers -->
 
@@ -667,14 +752,25 @@ need on-disk revision history that a piped config does not have.
 
 `validate`, `show`, and a diff between two explicit paths read those paths
 without opening a store. Equal filenames in different folders remain separate
-inputs. An offline `set` writes the supplied file and records its previous
-content only when that folder already holds a store. Without one it prints
-`no version recorded`; it does not create a store. `history`, numbered `diff`,
-and `rollback` require the folder's history and name `ze init` when it is absent.
-An offline writer refuses while the daemon owns that store. Import, stored
-rename and indexed rollback instead send their operations to that store's
-owning daemon.
-<!-- source: internal/component/config/cli/editor_stdin.go -- openEditableConfig, noticeUnrecordedVersion -->
+inputs. An offline `set`, `deactivate` or `activate` of a stored config (one
+the folder's store holds, the rule shell rollback follows, see
+[Rollback](#rollback)) edits the store's active version and publishes the
+result as a new active version, the previous one kept as its rollback, as
+import's replace and shell rollback do: `ze config cat` prints it and bare
+`ze start` boots it. A file of the same name in the folder is left as it is.
+Such an edit is refused, naming `ze start <config>`, while a daemon that
+stopped during a confirmed commit left its window recorded, because that
+daemon's next start would revert it. Any other name is a loose file: the
+command writes it and records its previous content only when that folder
+already holds a store. Without one it prints `no version recorded`; it does
+not create a store. `ze config edit -f <file>` edits the file it names as a
+loose file, and refuses a name the store holds as a stored config, naming
+`ze config edit <name>` (see [Editing Modes](#editing-modes)). `history`,
+numbered `diff`, and `rollback` require the
+folder's history and name `ze init` when it is absent. An offline writer
+refuses while the daemon owns that store. Import, stored rename and indexed
+rollback instead send their operations to that store's owning daemon.
+<!-- source: internal/component/config/cli/editor_stdin.go -- openEditableConfig, openOfflineConfig, publishStoredEdit, noticeUnrecordedVersion -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- compareDiffInputs -->
 <!-- source: internal/component/config/cli/cmd_import.go -- cmdImportThroughDaemon -->
 <!-- source: internal/component/config/cli/config_rename_daemon.go -- renameConfigThroughDaemon -->
@@ -724,7 +820,7 @@ Offline, an import into a config whose confirmed commit was left open by a
 daemon that then stopped is refused, as `ze config rollback` is: that daemon's
 next start reverts the commit, which would undo the import. The refusal names
 `ze start <config>`.
-<!-- source: internal/component/config/cli/cmd_import.go -- cmdImportWithStorage, cmdImportThroughDaemon, cmdImportNames, cmdImportExists, cmdImportConfirm -->
+<!-- source: internal/component/config/cli/cmd_import.go -- cmdImportWithStorage, cmdImportThroughDaemon, cmdImportNames, storeHoldsConfig, cmdImportConfirm -->
 <!-- source: internal/component/config/storage/daemonroute/daemonroute.go -- ConfigLine, Send, OverSSH, UnansweredRefusal -->
 <!-- source: internal/component/config/confirm/store.go -- WriteOutsideRecorded -->
 <!-- source: internal/component/config/storage/config_name.go -- PlainConfigName -->
@@ -737,7 +833,15 @@ The selected source determines the editor's mode.
 
 **File mode** (`ze config edit -f <file>`): the editor reads and writes the
 explicit loose file. It keeps its `.edit` recovery file alongside it, and
-records rollback versions in an existing store in the file's folder.
+records rollback versions in an existing store in the file's folder. A name
+that store holds as a stored config (the rule shell rollback follows, see
+[Rollback](#rollback)) is not a loose file, whether or not a file of that
+name sits in the folder: `-f` refuses it before the editor opens and names
+`ze config edit <name>`, which edits the stored config through the daemon.
+Saving such a file would add it to the stored config's history while the
+config `ze start` boots stays unchanged.
+<!-- source: internal/component/config/cli/editor_stdin.go -- refuseFileModeStoredConfig -->
+
 `commit confirmed` restores from that history, so in a folder with no store it
 refuses before writing anything and names `ze init`. A file changed externally
 since it was opened causes commit to fail rather than overwrite the edit.
@@ -748,12 +852,47 @@ without `-f` to serve the web editor from the owning daemon.
 owning daemon gives each session an identity (`user@origin%timestamp`) and a
 per-user change file. Commit applies the session's changes with conflict
 detection. The same store holds draft recovery and history for every surface.
+Each `set` and `delete` reads the committed configuration to record the value
+it replaces, which commit's conflict detection compares against. When the
+committed configuration no longer reads or parses, the edit is refused and the
+change file is left as it was: it is never treated as an empty configuration.
+<!-- source: internal/component/cli/editor_draft.go -- readCommittedTreeFrom, writeThroughSet, writeThroughDelete -->
+
+The committed configuration is written as `set` lines, and each leaf a session
+committed carries the user and time of its last commit. A later commit of the
+same leaf, a committed `rollback` included, replaces that line: the file holds
+the leaf's current value once and never the value it replaced. Earlier values
+are in the history `show | history` lists.
+<!-- source: internal/component/cli/editor_commit.go -- buildCommitMeta -->
 
 The session CLI retains its shared saved-draft view, including other sessions'
 saved values and annotations. Commit still publishes only the committing
 session's changes. The browser instead keeps its candidate view isolated.
 <!-- source: internal/component/cli/editor.go -- NewEditorWithStorage, NewIsolatedEditorWithStorage -->
 <!-- source: internal/component/cli/editor_view.go -- workingViewMetadata -->
+
+A session that was lost, such as an SSH connection that dropped, leaves its
+pending changes behind under its own session id. A later session cannot commit
+them until it resumes them. When you open an SSH session, `ze config edit` or
+the attached console, and an earlier session of your account over the same
+access holds pending changes, the editor opens on an offer: each such session
+with its id and its changes, secrets masked, and the commands that take them
+over (`resume session <session-id>`, or `resume session all`) or drop them
+(`discard session <session-id>`). Typing anything else declines: the changes
+stay pending, `show sessions` and `show | changes all` keep counting them, and
+the next session you open is offered them again.
+
+The editor cannot tell a lost session from one you still have open in another
+terminal: the daemon learns that a connection dropped only when SSH notices,
+which can be long after you reconnected. The offer therefore lists every other
+session of your account over the same access, and you decide. Resuming the
+changes of a session that is still open moves them to the resuming session,
+and the other session no longer commits them. A user whose profile does not
+allow `config set` is not offered to resume them.
+<!-- source: internal/component/cli/model_commands_resume.go -- OfferResume, cmdResumeSession -->
+<!-- source: internal/component/cli/editor_resume_earlier.go -- ResumableSessions -->
+<!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
+<!-- source: internal/component/cli/client/main.go -- newAttachedModel -->
 
 The browser automatically resumes pending changes from your earlier web
 sessions. It keeps your SSH intent separate. Saving publishes your assignments
@@ -825,8 +964,10 @@ committed content. The downloaded artifact preserves those saved sessions.
 When the editor takes the config name from the store, it reads the store's
 instance name. If that key exists but cannot be read (a CRC mismatch, an I/O
 error), `ze config edit` exits with an error that names `ze doctor` and
-`ze init`, rather than opening `ze.conf`. With no store at all it uses
-`ze.conf`.
+`ze init`, rather than opening `ze.conf`. With no store at all in the config's
+folder, `ze config edit` exits with `no configuration store` and names
+`ze init`, before it looks for a daemon or starts one; `ze config edit -f`
+needs no store and, given no file, edits `ze.conf`.
 <!-- source: internal/component/config/cli/cmd_edit.go -- cmdEditWithStorage -->
 <!-- source: internal/core/resolve/resolve.go -- DefaultConfig -->
 <!-- source: internal/component/config/cli/backup_flag.go -- openBackup, publishInBackup -->
@@ -877,6 +1018,12 @@ from its store"; `commit now` still works there. The web editor of
 `ze start --web-only` has no daemon and answers the same way.
 <!-- source: internal/component/cli/commit_window.go -- errCommitConfirmedNeedsDaemon, WindowCommit.Run -->
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitRequest, commitValidationRefusal -->
+
+For a list keyed by an address, `deactivate` and `activate` select the same
+entry whether you type a bare host or its full host prefix. For a positional
+entry such as `capability nexthop`, toggle the parent container instead.
+<!-- source: internal/component/config/yang_schema.go -- SupportsEntryActivation -->
+<!-- source: internal/component/cli/editor_activation.go -- applyNodeActivation -->
 
 `insert` is supported in session mode: `InsertLeafListValue` routes through
 `writeThroughMemberOp`, and so do `deactivate` and `activate` when they name a
@@ -947,6 +1094,12 @@ load their parsed entry names and values through the same per-user transaction.
 The browser's graphical collection forms use this replacement path, so a saved
 row order and the committed order agree.
 
+An empty address restriction such as `allow-from [ ]` fails validation.
+Deleting its last member leaves the same empty list. Set the list to
+`none` to admit nobody, or delete the whole leaf to remove the restriction.
+If you delete a whole list and add members before committing, only the
+new members remain. A group's own `cidr` list may be empty.
+
 For a list of named entries, both forms keep existing entries in their current
 positions and append new entries in the order the input names them. A `replace`
 removes omitted entries but does not move the entries it retains; it is not a
@@ -969,7 +1122,9 @@ with its square.
 <!-- source: internal/component/cli/editor_draft.go -- openChangeFile, writeChangeFile, readCommittedTree -->
 <!-- source: internal/component/config/parser.go -- ParseAt -->
 
-Use file mode (`ze config edit -f`) for the blocked operations above.
+File mode (`ze config edit -f`) edits a loose file the store does not hold;
+a configuration the store holds is edited in session mode
+(`ze config edit <name>`), and `-f` refuses it.
 
 | Feature | File mode | Session mode | Backup mode |
 |---------|-----------|--------------|-------------|
@@ -1099,8 +1254,9 @@ gRPC or gNMI config session commit, `request data restore` of the daemon's
 config, `update bgp config`, the web raw-source editor, a config push from the
 managed hub, which the hub receives as the error in its acknowledgement, and
 `rollback <N>` in a session editor (SSH or web terminal), which writes the file
-directly. `ze config rollback <N> <file>` from the shell runs outside the
-daemon and needs the store to itself, so a running daemon refuses it as busy.
+directly. `ze config rollback <N> <file>` from the shell, while the daemon
+owns the store, goes to that daemon as `request data config rollback`, which
+the window refuses the same way.
 With the daemon stopped, it reads the window's record in the store: a daemon
 that stopped during a window reverts that window when it starts, so the
 rollback is refused, and the refusal names `ze start <file>` to start the
@@ -1116,7 +1272,14 @@ status line shows "A confirmed commit by <user> is pending:
 <N>s left." A session that saw the window open reports how it closed: a
 timeout says "Timeout: configuration automatically rolled back", and an accept
 or abort from another of your sessions says the window "was closed by another
-session". A web user with a page open sees the same lines in the
+session". In an SSH session these lines, like every notice of the two-second
+check for changes by other sessions, take the status line and never replace a
+command's answer on screen: a conflict list, a `show` or an error with its fix
+stays until your next command or Esc, and the configuration view drawn then
+holds the configuration the window left.
+<!-- source: internal/component/cli/model.go -- handleDraftPoll -->
+
+A web user with a page open sees the same lines in the
 notification bar, refreshed every second over the page's live-update stream:
 the countdown or whose window is pending, and how a window ended unless the
 web user closed it themselves. Inside your own window, `commit confirmed <seconds> force` applies
@@ -1129,8 +1292,12 @@ rather than in a daemon. Inside that window, `commit now` and a plain
 `commit confirmed` are refused as in a session editor, and
 `commit confirmed <seconds> force` takes the same nested form: the new changes
 apply, the countdown restarts at `<seconds>`, and an abort or a timeout restores
-the backup the first commit recorded.
-<!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitRequest, cmdCommitConfirmedNested -->
+the backup the first commit recorded. `rollback <N>` is refused inside that
+window, because the abort or timeout would restore that backup and undo the
+rollback. The refusal names `commit abort`: abort the window, then roll back.
+Editing the candidate (`set`, `delete`, `load`, `discard`) stays open in the
+window, because it writes nothing to the configuration until a commit.
+<!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitRequest, cmdCommitConfirmedNested, cmdRollback, errRollbackInConfirmWindow -->
 
 The open window is recorded in the store before the commit applies, so no
 commit is ever applied without its revert: a record that cannot be saved
@@ -1204,14 +1371,14 @@ stored revisions after the automatic rollback, before testing acceptance.
 
 Load a risky hostname change over SSH, observe automatic rollback, then accept a second change and prove it persists on the same running router.
 
-[Download the asciicast recording](../../assets/demos/commit-confirmed.cast?v=8a0a534d94) · [Plain-text transcript](../../assets/demos/commit-confirmed.txt?v=74b77a20fb)
+[Download the asciicast recording](../../assets/demos/commit-confirmed.cast?v=2f457c6d9f) · [Plain-text transcript](../../assets/demos/commit-confirmed.txt?v=abc89d4000)
 
-Recorded with Ze 26.11.20 in a Linux namespace lab using Ze recorder. Duration: 1 minute 52 seconds.
+Recorded with Ze dev-26.51.50 in a Linux namespace lab using Ze recorder. Duration: 1 minute 54 seconds.
 
 ```console
 Commit confirmed: rollback and acceptance on the running router
 
-Connect with sshpass -e ssh ze-demo. The SSH editor starts from edge-original.
+Connect with sshpass -e ssh ze-demo and type configure. The editor starts from edge-original.
 Load topics/commit-confirmed/1-trial-host.conf, review
 show | compare, then run commit confirmed 15. Ze's timeout is in seconds,
 unlike Junos commit confirmed, whose timeout is in minutes.
@@ -1219,20 +1386,21 @@ unlike Junos commit confirmed, whose timeout is in minutes.
 $ ze-demo card topic-commit-confirmed lab
 $ ze-demo card topic-commit-confirmed overview
 $ sshpass -e ssh ze-demo
-ze# show system host
+ze> configure
+ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
 ze# commit confirmed 15
 
 Show the active edge-trial value, then deliberately leave the change
-unaccepted. Wait for the actual automatic rollback notice. Inspect show
-system host for edge-original, the empty show | compare view, and
+unaccepted. Wait for the actual automatic rollback notice. Use show system
+to check that host is edge-original, then check the empty show | compare view and
 show | changes for the explicit No pending changes response.
 
-ze# show system host
+ze# show system
 
 After the automatic rollback:
-ze# show system host
+ze# show system
 ze# show | compare
 ze# show | changes
 
@@ -1246,7 +1414,7 @@ ze# commit confirmed 15
 ze# commit accept
 
 After waiting beyond the deadline:
-ze# show system host
+ze# show system
 
 Leave the editor and run:
 ze# exit
@@ -1286,9 +1454,17 @@ owner confirms the requested name, revision and published version.
 <!-- source: internal/component/config/cli/config_rollback_daemon.go -- rollbackConfigThroughDaemon, configRollbackDaemonAnswer.selectedTime -->
 <!-- source: internal/component/config/storage/cli/data_rpc_rollback.go -- handleDataConfigRollback, rollbackDaemonConfig -->
 
-A loose file still restores directly from its folder's history when no daemon
-owns that store.
-<!-- source: internal/component/config/cli/cmd_rollback.go -- cmdRollbackThrough -->
+A config is stored when the folder's store holds its name: an active version,
+or the file an import wrote, the config `ze config cat <name>` prints. Such a
+config always rolls back through the store, whether or not a file of the same
+name sits in the folder; that file is left as it is. A numbered
+`ze config diff <N> <file>` likewise compares revision N against the stored
+config. A loose file, which the store keeps only history for, restores
+directly from its folder's history when no daemon owns that store: the file is
+rewritten and the content it replaced is recorded as a new revision.
+<!-- source: internal/component/config/cli/cmd_rollback.go -- cmdRollbackThrough, fileNamesStoredConfig, rollbackLooseFile -->
+<!-- source: internal/component/config/cli/cmd_import.go -- storeHoldsConfig -->
+<!-- source: internal/component/config/cli/cmd_diff.go -- readDiffInputs -->
 
 In a session editor, rollback restores the saved configuration to that
 session's candidate. Review the changes and commit them to publish and apply
@@ -1314,5 +1490,5 @@ ze config validate config.conf      # Pre-flight validation
 ze config edit config.conf          # Interactive editing
 ze config diff 3 config.conf       # Compare with revision 3
 ze config rollback 3 config.conf   # Restore revision 3
-ze config archive prod config.conf # Archive to named destination
+ze config archive prod             # Archive the daemon's config to the prod destination
 ```
