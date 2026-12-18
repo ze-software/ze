@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -1125,6 +1127,18 @@ func parseAnswerLine(t *testing.T, line []byte) AnswerTail {
 	return tail
 }
 
+// unknownCommandText is the message the daemon frames for `shwo bgp peers`: the
+// whole operator error unknownCommandRefusal (internal/component/plugin/server)
+// builds for a line whose first word starts no command, rendered as it renders
+// it. This package cannot import that server, so the three parts are written
+// here; exec-answer-unconditional.ci requires the same text from a daemon.
+func unknownCommandText() string {
+	return opererr.Wrap(errors.New("unknown command"),
+		`unknown command "shwo bgp peers"`,
+		`no registered command takes these words: no command starts with the word "shwo"`,
+		"show command catalog").Error()
+}
+
 // answerKindLines writes one line of every kind under id, in the order the
 // published line table lists them. The tests below read the wire the shipped
 // writers produce rather than a spelling of their own.
@@ -1134,7 +1148,7 @@ func answerKindLines(id uint64) map[string]string {
 		AnswerKindRecord:        string(AppendAnswerItem(nil, id, json.RawMessage(`{"peer":"10.0.0.1","state":"established"}`))),
 		AnswerKindFault:         string(AppendAnswerFault(nil, id, json.RawMessage(`{"path":"bgp/peer/10.0.0.2","message":"nexthop unreachable"}`))),
 		AnswerKindTerminator:    string(AppendAnswerTerminator(nil, id, 1, 1, "")),
-		AnswerKindNotUnderstood: string(AppendAnswerNotUnderstood(nil, id, "", "unknown command: shwo bgp peers")),
+		AnswerKindNotUnderstood: string(AppendAnswerNotUnderstood(nil, id, "", unknownCommandText())),
 	}
 }
 
