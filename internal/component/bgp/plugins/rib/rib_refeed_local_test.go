@@ -61,7 +61,7 @@ func buildIPv6SentUpdate(t *testing.T, ctxID bgpctx.ContextID, nextHop netip.Add
 //
 // VALIDATES: AC-6, AC-7, AC-10, AC-12 — DirectBridge reads ConfigStatic,
 // NextHopSelf, and Selected from *types.RawMessage (never se.Meta); JSON reads
-// config-static, next-hop-self, and selected from route-meta; show bgp rib sent
+// config-static, next-hop-self, and selected from route-meta; show rib bgp | advertised
 // stays unchanged; request bgp rib refeed-local selects only LocalOrigin &&
 // !ConfigStatic && !Selected rows for the captured session and family, sends
 // bound Expected writes with no replay marker and no BoRR/EoRR/EoR markers,
@@ -217,8 +217,8 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 	assert.True(t, entrySelected.Selected)
 	assert.True(t, entryConfig.ConfigStatic)
 
-	// Verify show bgp rib sent stays unchanged: next-hop shows resolved IP, never "self".
-	showStatus, showData, showErr := r.handleCommand(cmdShowRIB, "", nil, sdk.PipeOperation{Name: "sent"})
+	// Verify `show rib bgp | advertised` shows the resolved next-hop IP, never "self".
+	showStatus, showData, showErr := r.handleCommand(cmdShowRIB, "", nil, sdk.PipeOperation{Name: "advertised"})
 	require.NoError(t, showErr)
 	require.Equal(t, statusDone, showStatus)
 	records, ok := showData.(sdk.Records)
@@ -233,12 +233,14 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 		if row[rowKeyPrefix] == pfxSelf.String() {
 			foundSelfShow = true
 			attrs, hasAttrs := row[rowKeyAttributes].(map[string]any)
-			require.True(t, hasAttrs, "show bgp rib sent must nest attributes")
-			assert.Equal(t, selfNH.String(), attrs["next-hop"], "show bgp rib sent must preserve actual sent IP next hop")
+			require.True(t, hasAttrs, "an advertised row must nest attributes")
+			assert.Equal(t, selfNH.String(), row["next-hop"], "an advertised row must preserve the actual sent IP next hop")
 			_, hasNHSelf := row[bgptypes.NextHopSelfMeta]
-			_, hasSelected := row[bgptypes.SelectedMeta]
 			assert.False(t, hasNHSelf)
-			assert.False(t, hasSelected)
+			assert.NotContains(t, attrs, bgptypes.NextHopSelfMeta)
+			// `selected` is a core key: the entry's recorded fact, false on a
+			// route sent outside the election (C-3 of spec-show-rib-5-bgp-rib).
+			assert.Equal(t, false, row["selected"])
 		}
 	}
 	require.True(t, foundSelfShow)

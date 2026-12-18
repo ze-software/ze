@@ -1,16 +1,16 @@
 # Test: REST execute's ordered pipe list answers what the typed chain answers
 #
-# The one question: does POST /api/v1/execute with `show bgp rib` and the
-# `pipe` list `received` then `count` answer the count the typed line
-# `show bgp rib | received | count` answers, through the real bgp-rib, and is
-# a name `show bgp rib` does not take refused naming the valid ones?
+# The one question: does POST /api/v1/execute with `show rib` and the
+# `pipe` list `limit protocol bgp`, `received`, `count` answer the count the typed line
+# `show rib bgp | received | count` answers, through the real bgp-rib, and is
+# a name `show rib` does not take refused naming the valid ones?
 # TestRESTExecutePipeList holds the REST server over a fixture command; only a
 # daemon proves the list is judged against the RIB's own declared operations
 # (PipeOperationsForCommand over the started plugin's registration) and that
 # the written chain reaches bgp-rib as its declared list.
 #
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-15 (REST
-#   route of show bgp rib), AC-39 (a list argument word holding a pipe stays
+#   route of show rib), AC-39 (a list argument word holding a pipe stays
 #   one word).
 # PREVENTS: a route that drops the list (the bare rows answer), and one that
 #   splices list words as text (`a|b` opening a stage).
@@ -37,19 +37,19 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
 tmpfs=listed.json:terminator=EOF_LISTED
-{"command":"show bgp rib","pipe":[{"name":"received"},{"name":"count"}]}
+{"command":"show rib","pipe":[{"name":"limit","args":["protocol","bgp"]},{"name":"received"},{"name":"count"}]}
 EOF_LISTED
 
 tmpfs=typed.json:terminator=EOF_TYPED
-{"command":"show bgp rib | received | count"}
+{"command":"show rib bgp | received | count"}
 EOF_TYPED
 
 tmpfs=bogus.json:terminator=EOF_BOGUS
-{"command":"show bgp rib","pipe":[{"name":"bogus"}]}
+{"command":"show rib","pipe":[{"name":"bogus"}]}
 EOF_BOGUS
 
 tmpfs=word.json:terminator=EOF_WORD
-{"command":"show bgp rib","pipe":[{"name":"received"},{"name":"match","args":["nomatch|nothing"]},{"name":"count"}]}
+{"command":"show rib","pipe":[{"name":"limit","args":["protocol","bgp"]},{"name":"received"},{"name":"match","args":["nomatch|nothing"]},{"name":"count"}]}
 EOF_WORD
 
 stdin=ze-bgp:terminator=EOF_CONF
@@ -104,7 +104,7 @@ http=wait:seq=5:url=http://127.0.0.1:$PORT2/api/v1/rib/ipv4/unicast:status=200:c
 http=post:seq=6:url=http://127.0.0.1:$PORT2/api/v1/execute:status=200:sendfile=listed.json:contains="count":5:header=Authorization: Bearer pipe-chain-token
 # The typed line answers the same count over the same route.
 http=post:seq=7:url=http://127.0.0.1:$PORT2/api/v1/execute:status=200:sendfile=typed.json:contains="count":5:header=Authorization: Bearer pipe-chain-token
-# AC-15: a name show bgp rib does not take is refused, naming the valid ones
+# AC-15: a name show rib does not take is refused, naming the valid ones
 # (`received` is the RIB's own; the error envelope travels with status 200).
 http=post:seq=8:url=http://127.0.0.1:$PORT2/api/v1/execute:status=200:sendfile=bogus.json:contains=is not a pipe operation of:header=Authorization: Bearer pipe-chain-token
 http=post:seq=9:url=http://127.0.0.1:$PORT2/api/v1/execute:status=200:sendfile=bogus.json:contains=received:header=Authorization: Bearer pipe-chain-token

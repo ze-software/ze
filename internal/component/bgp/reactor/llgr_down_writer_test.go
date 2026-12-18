@@ -71,14 +71,14 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 			}, nil))
 			lowEventually(t, func() bool {
 				rows := llgrWriterRoutes(t, srv, "received", source.peer.addrString)
-				return len(rows) == 1 && rows[0].Prefix == "10.0.3.0/24" && rows[0].StaleLevel == 0
+				return len(rows) == 1 && rows[0].Prefix == "10.0.3.0/24" && rows[0].Attributes.StaleLevel == 0
 			}, "fresh received control route")
 			lowEventually(t, func() bool {
 				announced, stale, withdrawn := llgrDownWire(t, receiver, raw)
 				return announced == 1 && stale == 0 && withdrawn == 0
 			}, "initial control route on recipient TCP")
 			lowEventually(t, func() bool {
-				return len(llgrWriterRoutes(t, srv, "sent", receiver.peer.addrString)) == 1
+				return len(llgrWriterRoutes(t, srv, "advertised", receiver.peer.addrString)) == 1
 			}, "actual sent projection before DOWN")
 			writer := &ownershipRailFixture{destination: receiver.peer}
 			receipt := llgrWriterReceipt(t, writer, raw, 0, source.peer)
@@ -96,7 +96,7 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 			}, "LLGR_STALE control announcement on recipient TCP")
 			rows := llgrWriterRoutes(t, srv, "received", source.peer.addrString)
 			require.Len(t, rows, 1)
-			require.Equal(t, uint8(2), rows[0].StaleLevel)
+			require.Equal(t, uint8(2), rows[0].Attributes.StaleLevel)
 			require.True(t, retainsUnicast(), "the DOWN's retention verdict stands through LLGR entry")
 			require.Equal(t, receipt, llgrWriterReceipt(t, writer, raw, 0, source.peer),
 				"LLGR resend preserves the actual Session owner's receipt")

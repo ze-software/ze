@@ -1,9 +1,10 @@
 // Design: docs/architecture/api/commands.md — show bmp proxy handler.
 // Related: cmd_show_view.go — the plugin-side tree and its pipe views
+// Related: show_rib_provider.go — bmp protocol provider on show rib and its engine-side handler
 //
 // Owned by the bgp-bmp plugin so that removing the BMP surface removes the
-// `show bmp` command, its schema, and this handler together. See
-// ai/rules/plugins.md.
+// `show bmp` command, the `bmp` show-rib provider, its schema, and these
+// handlers together. See ai/rules/plugins.md.
 
 package bmp
 
@@ -23,6 +24,15 @@ func init() {
 			WireMethod:    wireShowBMP,
 			Handler:       forwardShowBMP,
 			PluginCommand: cmdShowBMP,
+		},
+		// Engine-side hidden RPC of the bmp provider on show rib. It names no
+		// PluginCommand because no plugin declares request bmp rib
+		// provider-query: forwardBMPRIBProviderQuery forwards directly to
+		// bgp-rib's request bgp rib query-routes and answers even when bgp-bmp
+		// is not running.
+		pluginserver.RPCRegistration{
+			WireMethod: wireBMPRIBProviderQuery,
+			Handler:    forwardBMPRIBProviderQuery,
 		},
 	)
 }

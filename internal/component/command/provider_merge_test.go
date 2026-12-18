@@ -67,7 +67,7 @@ func setUpMergedProviders(t *testing.T) {
 	RegisterDefaultSelector([]string{testProviderCommand}, SelectByFirstAccepting(
 		SelectorChoice{Key: "longest-match"}, SelectorChoice{Key: "protocol"}))
 	RegisterProtocolProvider(ProtocolProvider{
-		Command: testProviderCommand, Protocol: "bgp", HiddenCommand: "show bgp rib",
+		Command: testProviderCommand, Protocol: "bgp", HiddenCommand: "request bgp rib provider-query",
 		Keys:  []ProviderKey{{Key: "peer", Kind: "peer-selection"}, {Key: "community", Kind: "community"}},
 		Views: []PipeFilter{{Name: "received", Argument: ArgNone}, {Name: "advertised", Argument: ArgNone, ReplacesAnswer: true}},
 	})
@@ -134,7 +134,7 @@ func TestProtocolProviderPipelinePartition(t *testing.T) {
 		protocol, hidden, selected := line.Provider()
 		assert.True(t, selected)
 		assert.Equal(t, "bgp", protocol)
-		assert.Equal(t, "show bgp rib", hidden)
+		assert.Equal(t, "request bgp rib provider-query", hidden)
 	}
 	received := readProviderLine(t, "show rib bgp | received")
 	require.NoError(t, received.ResidualRefusal())

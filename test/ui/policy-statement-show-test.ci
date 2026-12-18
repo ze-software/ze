@@ -143,7 +143,7 @@ expect=stdout:contains=local-preference 200
 expect=stdout:contains=local-preference 150
 
 # 4. Dry-run never mutates live RIB state (sink peer announced zero routes).
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | best | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | best | json":exit=0
 reject=stdout:pattern=198\.51\.100\.0/24
 reject=stdout:pattern=0\.0\.0\.0/0
 

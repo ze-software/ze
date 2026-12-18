@@ -1,12 +1,11 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- opt-in pre-import routes.
+// Design: docs/architecture/api/commands.md -- unified show rib route row layout and nested BGP attributes
 package adj_rib_in
 
 import (
 	"cmp"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -15,11 +14,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	"github.com/ze-software/ze/internal/component/bgp/importobserve"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -36,18 +37,25 @@ type prePolicySelection struct {
 	// selector parsed once, nil when peerFilter is "". admitsPeer reads both,
 	// as for the received routes, so every selector form (a name, an address,
 	// a list, a glob, `as<N>`, a `!` exclusion) selects alike in both views.
-	peerFilter    string
-	peerSel       *selector.Selector
-	family        family.Family
-	prefix        netip.Prefix
-	matchPatterns []string
-	sliceOps      []rowSliceOp
-	countOnly     bool
+	peerFilter       string
+	peerSel          *selector.Selector
+	family           family.Family
+	hasPrefix        bool
+	prefixFilter     netip.Prefix
+	prefixRaw        string
+	longerFilter     netip.Prefix
+	exactFilter      netip.Prefix
+	coveringAddr     netip.Addr
+	longestMatchAddr netip.Addr
+	emptyTable       bool
+	attrFilters      adjRIBInAttrFilters
+	postOps          []rowPostOp
+	countOnly        bool
 }
 
 // admitsSession reports whether the selection admits the observed session
 // source, by its address, its configured name and its negotiated remote AS.
-func (s prePolicySelection) admitsSession(source importobserve.Session) bool {
+func (s *prePolicySelection) admitsSession(source importobserve.Session) bool {
 	// The config refuses an empty peer name (validatePeerName), so an empty
 	// Name is the observation's one spelling of a session with no name.
 	src := routeSource{address: source.Address, name: source.Name, nameKnown: source.Name != ""}
@@ -59,7 +67,7 @@ func (s prePolicySelection) admitsSession(source importobserve.Session) bool {
 // session was observed for, by the key it is watched under (name): its
 // address when the key is one (addr), else its name. No session told its
 // remote AS, so `as<N>` never admits it and `!as<N>` always does.
-func (s prePolicySelection) admitsWatched(name string, addr netip.Addr) bool {
+func (s *prePolicySelection) admitsWatched(name string, addr netip.Addr) bool {
 	src := routeSource{address: addr}
 	if !addr.IsValid() {
 		src.name, src.nameKnown = name, true
@@ -74,8 +82,7 @@ func matchesConfiguredPeer(name string, addr netip.Addr, source importobserve.Se
 	return addr.IsValid() && addr == source.Address
 }
 
-func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySelection, error) {
-	const prePolicyFix = "ze show bgp rib | pre-policy | limit peer <peer> | limit family <afi/safi>"
+func readPrePolicySelection(peer string, pipes []sdk.PipeOperation, definitions *policy.Registry) (prePolicySelection, error) {
 	selection := prePolicySelection{peerFilter: peer}
 	if selection.peerFilter == "*" {
 		selection.peerFilter = ""
@@ -93,16 +100,22 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 			if len(pipe.Args) != 2 {
 				return prePolicySelection{}, opererr.New(
 					"pre-policy limit filter requires a key and a value",
-					"Use | limit <key> <value> with one of peer, asn, family, or exact",
-					prePolicyFix,
+					"Use | limit <key> <value> with a supported show rib bgp limit key",
+					fixShowRIBPrePol,
 				)
 			}
 			key := strings.ToLower(pipe.Args[0])
 			value := pipe.Args[1]
-			if _, repeated := seenLimit[key]; repeated {
-				return prePolicySelection{}, fmt.Errorf("use the pre-policy %s filter once", key)
+			if !isRepeatableLimitKey(key) {
+				if _, repeated := seenLimit[key]; repeated {
+					return prePolicySelection{}, opererr.New(
+						"use the pre-policy "+key+" filter once",
+						"Each pre-policy | limit key may appear at most once on a query",
+						fixShowRIBPrePol,
+					)
+				}
+				seenLimit[key] = struct{}{}
 			}
-			seenLimit[key] = struct{}{}
 			switch key {
 			case routeKeyPeer, limitKeyASN:
 				peerSelector, err := readPeerLimit(pipeOpPrePolicy, key == limitKeyASN, value, pipePeer)
@@ -117,55 +130,107 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 			case routeKeyFamily:
 				fam, ok := family.LookupFamily(value)
 				if !ok {
-					return prePolicySelection{}, fmt.Errorf("unknown address family %q; use a registered AFI/SAFI such as ipv4/unicast", value)
+					return prePolicySelection{}, opererr.New(
+						"unknown address family "+strconv.Quote(value),
+						"Use a registered AFI/SAFI such as ipv4/unicast or ipv6/unicast",
+						showRIBLimitFix(routeKeyFamily, "ipv4/unicast", pipeOpPrePolicy),
+					)
 				}
 				selection.family = fam
+			case routeKeyPrefix:
+				if value == "" {
+					return prePolicySelection{}, opererr.New(
+						"invalid prefix \"\"",
+						"limit prefix expects a CIDR prefix or leading prefix text such as 192.0.2.0/24 or 192.0.2.",
+						showRIBLimitFix(routeKeyPrefix, "192.0.2.0/24", pipeOpPrePolicy),
+					)
+				}
+				selection.hasPrefix = true
+				selection.prefixRaw = value
+				if pfx, err := netip.ParsePrefix(value); err == nil {
+					selection.prefixFilter = pfx.Masked()
+				}
+			case limitKeyLonger:
+				pfx, err := netip.ParsePrefix(value)
+				if err != nil {
+					return prePolicySelection{}, opererr.Wrap(err,
+						"invalid prefix "+strconv.Quote(value)+" for limit longer",
+						"limit longer expects CIDR notation such as 10.0.0.0/8",
+						showRIBLimitFix(limitKeyLonger, "10.0.0.0/8", pipeOpPrePolicy),
+					)
+				}
+				selection.longerFilter = pfx.Masked()
 			case limitKeyExact:
 				prefix, err := netip.ParsePrefix(value)
 				if err != nil {
-					return prePolicySelection{}, fmt.Errorf("invalid prefix for pre-policy route filter %q: %w", value, err)
+					return prePolicySelection{}, opererr.Wrap(err,
+						"invalid prefix for pre-policy route filter "+strconv.Quote(value),
+						"limit exact expects CIDR notation such as 192.0.2.0/24",
+						showRIBLimitFix(limitKeyExact, "192.0.2.0/24", pipeOpPrePolicy),
+					)
 				}
-				selection.prefix = prefix.Masked()
+				selection.exactFilter = prefix.Masked()
+			case limitKeyCovering:
+				addr, err := netip.ParseAddr(value)
+				if err != nil {
+					return prePolicySelection{}, opererr.Wrap(err,
+						"invalid IP address "+strconv.Quote(value)+" for limit covering",
+						"limit covering expects an IPv4 or IPv6 host address",
+						showRIBLimitFix(limitKeyCovering, "192.0.2.1", pipeOpPrePolicy),
+					)
+				}
+				selection.coveringAddr = addr
+			case limitKeyLongestMatch:
+				addr, err := netip.ParseAddr(value)
+				if err != nil {
+					return prePolicySelection{}, opererr.Wrap(err,
+						"invalid IP address "+strconv.Quote(value)+" for limit longest-match",
+						"limit longest-match expects an IPv4 or IPv6 host address",
+						showRIBLimitFix(limitKeyLongestMatch, "192.0.2.1", pipeOpPrePolicy),
+					)
+				}
+				selection.longestMatchAddr = addr
+			case limitKeyTable:
+				if value != rowTableDefault {
+					selection.emptyTable = true
+				}
+			case limitKeyStale, limitKeyRPKI:
+				return prePolicySelection{}, missingFactLimitRefusal(pipeOpPrePolicy, key, pipes)
 			default:
-				return prePolicySelection{}, opererr.New(
-					"unsupported pre-policy limit key "+strconv.Quote(key),
-					"Pre-policy route queries support limit keys: peer, asn, family, exact",
-					prePolicyFix,
-				)
+				if err := parseAttrLimit(pipeOpPrePolicy, key, value, definitions, &selection.attrFilters); err != nil {
+					return prePolicySelection{}, err
+				}
 			}
 		case pipeOpCount:
 			selection.countOnly = true
 		case pipeOpFirst:
-			n, err := parsePositiveCountArg(pipeOpFirst, pipe.Args, "ze show bgp rib | pre-policy | first 10")
+			n, err := parsePositiveCountArg(pipeOpFirst, pipe.Args, "ze show rib bgp | pre-policy | first 10")
 			if err != nil {
 				return prePolicySelection{}, err
 			}
-			selection.sliceOps = append(selection.sliceOps, rowSliceOp{n: n})
+			selection.postOps = append(selection.postOps, rowPostOp{kind: rowPostOpFirst, n: n})
 		case pipeOpLast:
-			n, err := parsePositiveCountArg(pipeOpLast, pipe.Args, "ze show bgp rib | pre-policy | last 10")
+			n, err := parsePositiveCountArg(pipeOpLast, pipe.Args, "ze show rib bgp | pre-policy | last 10")
 			if err != nil {
 				return prePolicySelection{}, err
 			}
-			selection.sliceOps = append(selection.sliceOps, rowSliceOp{last: true, n: n})
+			selection.postOps = append(selection.postOps, rowPostOp{kind: rowPostOpLast, n: n})
 		case pipeOpMatch:
-			if len(pipe.Args) != 1 {
+			if len(pipe.Args) == 0 {
 				return prePolicySelection{}, opererr.New(
 					"match requires a search pattern",
 					"Supply text or a regular expression after | match",
-					"ze show bgp rib | pre-policy | match 192.0.2",
+					"ze show rib bgp | pre-policy | match 192.0.2",
 				)
 			}
-			selection.matchPatterns = append(selection.matchPatterns, pipe.Args[0])
-		case routeKeyPeer, routeKeyFamily, limitKeyExact:
-			var fix textbuf.Buffer
-			fix.Str("ze show bgp rib | pre-policy | limit ").Str(name).Str(" <value>")
-			return prePolicySelection{}, opererr.New(
-				"pre-policy filter "+strconv.Quote(name)+" moved under | limit",
-				"Single-key pre-policy filters now use | limit <key> <value>",
-				fix.String(),
-			)
+			selection.postOps = append(selection.postOps, rowPostOp{
+				kind:    rowPostOpMatch,
+				pattern: strings.Join(pipe.Args, " "),
+			})
+		case ribrows.ViewBest, ribrows.ViewHidden, ribrows.ViewECMP, ribrows.ViewTotals, ribrows.ViewHistogram:
+			return prePolicySelection{}, unsupportedSharedViewRefusal(pipeOpPrePolicy, name, pipes)
 		default:
-			return prePolicySelection{}, fmt.Errorf("unsupported pre-policy route filter %q", pipe.Name)
+			return prePolicySelection{}, undeclaredShowRIBOperationRefusal(pipe.Name)
 		}
 	}
 	if selection.peerFilter != "" {
@@ -187,11 +252,15 @@ type prePolicyViewPath struct {
 	prefix netip.Prefix
 }
 
-func (s *prePolicyStore) snapshot(selection prePolicySelection) (prePolicyView, error) {
+func (s *prePolicyStore) snapshot(selection *prePolicySelection) (prePolicyView, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if len(s.config.peers) == 0 {
-		return prePolicyView{}, errors.New("pre-policy routes are disabled; configure bgp pre-policy-rib peer <name> family <afi/safi>")
+		return prePolicyView{}, opererr.New(
+			"pre-policy routes are disabled; configure bgp pre-policy-rib peer <name> family <afi/safi>",
+			"Pre-policy route retention is opt-in and no peer or family is configured under bgp pre-policy-rib",
+			"ze show rib bgp | adj-rib-in",
+		)
 	}
 	view := prePolicyView{coverage: make([]map[string]any, 0)}
 	type sourceFamily struct {
@@ -219,7 +288,9 @@ func (s *prePolicyStore) snapshot(selection prePolicySelection) (prePolicyView, 
 				}
 				source := sourceFamily{owner: session.source.Owner, family: fam}
 				if _, already := seen[source]; !already {
-					view.addSession(session, fam, selection.prefix)
+					if err := view.addSession(session, fam, selection); err != nil {
+						return prePolicyView{}, err
+					}
 					seen[source] = struct{}{}
 				}
 			}
@@ -235,12 +306,103 @@ func (s *prePolicyStore) snapshot(selection prePolicySelection) (prePolicyView, 
 		}
 	}
 	if len(view.coverage) == 0 {
-		return prePolicyView{}, errors.New("no watched peer and family match; check bgp pre-policy-rib and the peer and family filters")
+		return prePolicyView{}, opererr.New(
+			"no watched peer and family match; check bgp pre-policy-rib and the peer and family filters",
+			"No peer and family configured under bgp pre-policy-rib matched the query filters",
+			"ze show rib bgp | pre-policy",
+		)
+	}
+	if selection.longestMatchAddr.IsValid() && len(view.paths) > 0 {
+		view.paths = filterPrePolicyLongestMatch(view.paths)
 	}
 	return view, nil
 }
 
-func (v *prePolicyView) addSession(session *prePolicySession, fam family.Family, prefix netip.Prefix) {
+// filterPrePolicyLongestMatch keeps, for each family, only the covering paths
+// whose prefix length is the longest present in paths.
+func filterPrePolicyLongestMatch(paths []prePolicyViewPath) []prePolicyViewPath {
+	bestBits := make(map[family.Family]int)
+	for i := range paths {
+		bits := paths[i].prefix.Bits()
+		if cur, ok := bestBits[paths[i].family]; !ok || bits > cur {
+			bestBits[paths[i].family] = bits
+		}
+	}
+	kept := paths[:0]
+	for i := range paths {
+		if paths[i].prefix.Bits() == bestBits[paths[i].family] {
+			kept = append(kept, paths[i])
+		}
+	}
+	return kept
+}
+
+func prePolicyRouteName(destination netip.Prefix, identity string) string {
+	if destination.IsValid() {
+		return destination.String()
+	}
+	return hex.EncodeToString([]byte(identity))
+}
+
+func (s *prePolicySelection) admitsPath(fam family.Family, key prePolicyPathKey, path prePolicyPath, destination netip.Prefix) (bool, error) {
+	if s.exactFilter.IsValid() {
+		if !destination.IsValid() {
+			return false, nil
+		}
+		if destination != s.exactFilter {
+			return false, nil
+		}
+	}
+	if s.hasPrefix {
+		if s.prefixFilter.IsValid() {
+			if !prefixContainedIn(destination, s.prefixFilter) {
+				return false, nil
+			}
+		} else if !strings.HasPrefix(prePolicyRouteName(destination, key.identity), s.prefixRaw) {
+			return false, nil
+		}
+	}
+	if s.longerFilter.IsValid() && !prefixContainedIn(destination, s.longerFilter) {
+		return false, nil
+	}
+	if s.coveringAddr.IsValid() {
+		if !destination.IsValid() {
+			return false, nil
+		}
+		if !destination.Contains(s.coveringAddr) {
+			return false, nil
+		}
+	}
+	if s.longestMatchAddr.IsValid() {
+		if !destination.IsValid() {
+			return false, nil
+		}
+		if !destination.Contains(s.longestMatchAddr) {
+			return false, nil
+		}
+	}
+	if s.attrFilters.nextHopAddr.IsValid() {
+		nh, ok := decodeWireNextHop(fam, path.nextHop, path.attributes)
+		if !ok {
+			return false, nil
+		}
+		if nh != s.attrFilters.nextHopAddr {
+			return false, nil
+		}
+	}
+	if s.attrFilters.needsAttrBytes() {
+		matched, err := s.attrFilters.matchesWireAttrs(path.attributes, true, path.asn4)
+		if err != nil {
+			return false, err
+		}
+		if !matched {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (v *prePolicyView) addSession(session *prePolicySession, fam family.Family, selection *prePolicySelection) error {
 	identity := session.source
 	routes := session.families[fam]
 	state := "awaiting-initial-routes"
@@ -271,27 +433,48 @@ func (v *prePolicyView) addSession(session *prePolicySession, fam family.Family,
 		covEntry[routeKeyPeer] = identity.Name
 	}
 	v.coverage = append(v.coverage, covEntry)
-	if routes == nil {
-		return
-	}
-	for key, path := range routes.paths {
-		var destination netip.Prefix
-		if isSimplePrefixFamily(fam) || nlrisplit.KeysByCIDR(fam) {
-			destination, _ = nlri.WirePrefixToKey([]byte(key.identity), fam)
+	if routes != nil && !selection.emptyTable {
+		for key, path := range routes.paths {
+			var destination netip.Prefix
+			if isSimplePrefixFamily(fam) || nlrisplit.KeysByCIDR(fam) {
+				destination, _ = nlri.WirePrefixToKey([]byte(key.identity), fam)
+			}
+			ok, err := selection.admitsPath(fam, key, path, destination)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+			v.paths = append(v.paths, prePolicyViewPath{peer: identity, family: fam, key: key, path: path, prefix: destination})
 		}
-		if prefix.IsValid() && destination != prefix {
-			continue
-		}
-		v.paths = append(v.paths, prePolicyViewPath{peer: identity, family: fam, key: key, path: path, prefix: destination})
 	}
+	return nil
+}
+
+// queryPrePolicyCommand handles `request bgp adj-rib-in query-pre-policy`,
+// refusing positional arguments and delegating pipe evaluation to store.show.
+func queryPrePolicyCommand(store *prePolicyStore, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+	if len(args) != 0 {
+		return statusError, nil, opererr.New(
+			"show rib bgp | pre-policy does not take positional arguments",
+			"peer, family, and route filters belong under | limit <key> <value>",
+			fixShowRIBPrePol,
+		)
+	}
+	result, err := store.show(peer, pipes)
+	if err != nil {
+		return statusError, nil, err
+	}
+	return statusDone, result, nil
 }
 
 func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, error) {
-	selection, err := readPrePolicySelection(peer, pipes)
+	selection, err := readPrePolicySelection(peer, pipes, s.inspectionPolicy.Load())
 	if err != nil {
 		return nil, err
 	}
-	view, err := s.snapshot(selection)
+	view, err := s.snapshot(&selection)
 	if err != nil {
 		return nil, err
 	}
@@ -304,17 +487,10 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 		return cmp.Or(cmp.Compare(coverageSortKey(a), coverageSortKey(b)), cmp.Compare(coverageFamily(a), coverageFamily(b)))
 	})
 	rows := make([]map[string]any, 0, len(view.paths))
-	type destination struct {
-		family family.Family
-		key    string
-	}
-	prefixes := make(map[destination]struct{})
 	for i := range view.paths {
-		held := &view.paths[i]
-		rows = append(rows, held.row())
-		prefixes[destination{family: held.family, key: held.key.identity}] = struct{}{}
+		rows = append(rows, view.paths[i].row())
 	}
-	rows, err = applyRowPipePostProcess(rows, selection.matchPatterns, selection.sliceOps)
+	rows, err = applyRowPipePostProcess(rows, selection.postOps)
 	if err != nil {
 		return nil, err
 	}
@@ -324,10 +500,14 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 	complete := !slices.ContainsFunc(view.coverage, func(familyStatus map[string]any) bool {
 		return familyStatus["status"] != coverageStatusComplete
 	})
+	routesTotal, prefixesTotal, routesSelected := countEnvelopeRows(rows, false)
 	return map[string]any{
-		"coverage":         map[string]any{"complete": complete, "families": view.coverage},
-		"selection-totals": map[string]any{"prefix-count": len(prefixes), "path-count": len(rows)},
-		routeKeyRoutes:     rows,
+		"coverage":                     map[string]any{"complete": complete, "families": view.coverage},
+		"selection-totals":             map[string]any{"prefix-count": prefixesTotal, "path-count": routesTotal},
+		ribrows.EnvelopeRoutes:         rows,
+		ribrows.EnvelopeRoutesTotal:    routesTotal,
+		ribrows.EnvelopePrefixesTotal:  prefixesTotal,
+		ribrows.EnvelopeRoutesSelected: routesSelected,
 	}, nil
 }
 
@@ -356,33 +536,31 @@ func coverageSortKey(entry map[string]any) string {
 
 func (held prePolicyViewPath) row() map[string]any {
 	path := held.path
-	row := map[string]any{
+	attrs := map[string]any{
 		routeKeyAddress:      held.peer.Address.String(),
 		routeKeyPeerOwner:    held.peer.Owner,
 		routeKeyConnectionID: held.peer.Connection,
-		routeKeyFamily:       held.family.String(),
 	}
 	if held.peer.Name != "" {
-		row[routeKeyPeer] = held.peer.Name
+		attrs[routeKeyPeer] = held.peer.Name
 	}
-	if held.prefix.IsValid() {
-		row[routeKeyPrefix] = held.prefix.String()
-	} else {
-		row["destination"] = hex.EncodeToString([]byte(held.key.identity))
+	prefix := prePolicyRouteName(held.prefix, held.key.identity)
+	if !held.prefix.IsValid() {
+		attrs["destination"] = prefix
 	}
 	if held.key.hasPathID {
-		row[routeKeyPathID] = held.key.pathID
+		attrs[routeKeyPathID] = held.key.pathID
 	}
 	if decoded, err := wireu.ParseNLRIs(path.nlri, held.family, false); err == nil && len(decoded) != 0 {
-		row["nlri"] = format.FormatNLRIsAsJSON(decoded, false)
+		attrs["nlri"] = format.FormatNLRIsAsJSON(decoded, false)
 	} else {
-		row[routeKeyNLRIHex] = hex.EncodeToString(path.nlri)
+		attrs[routeKeyNLRIHex] = hex.EncodeToString(path.nlri)
 	}
-	attrs := make(map[string]any)
+	var nextHopVal any
 	profile := attribute.MPNextHopProfile(attribute.AFI(held.family.AFI), attribute.SAFI(held.family.SAFI))
 	if hops, err := profile.DecodeNextHops(attribute.AFI(held.family.AFI), path.nextHop); err == nil && hops.Len() != 0 {
 		addresses := hops.Slice()
-		attrs[routeKeyNextHop] = addresses[0].String()
+		nextHopVal = addresses[0].String()
 		if len(addresses) > 1 {
 			attrs["link-local-next-hop"] = addresses[1].String()
 		}
@@ -390,10 +568,33 @@ func (held prePolicyViewPath) row() map[string]any {
 		attrs["next-hop-hex"] = hex.EncodeToString(path.nextHop)
 	}
 	appendPrePolicyAttributes(attrs, path)
-	if len(attrs) > 0 {
-		row[routeKeyAttributes] = attrs
+	if nh, ok := attrs[routeKeyNextHop]; ok {
+		if nextHopVal == nil {
+			nextHopVal = nh
+		}
+		delete(attrs, routeKeyNextHop)
 	}
-	return row
+	var metricVal any
+	if med, ok := wireAttrsMED(path.attributes); ok {
+		metricVal = med
+	}
+	return map[string]any{
+		routeKeyPrefix:     prefix,
+		routeKeyFamily:     held.family.String(),
+		rowKeyProtocol:     protocolNameBGP,
+		rowKeySelected:     nil,
+		routeKeyNextHop:    nextHopVal,
+		rowKeyInterface:    nil,
+		rowKeyDistance:     nil,
+		rowKeyMetric:       metricVal,
+		rowKeyAge:          nil,
+		rowKeyTable:        rowTableDefault,
+		rowKeyRouteType:    nil,
+		rowKeyHidden:       nil,
+		rowKeyHiddenReason: nil,
+		rowKeyECMPPaths:    nil,
+		routeKeyAttributes: attrs,
+	}
 }
 
 func appendPrePolicyAttributes(attributes map[string]any, path prePolicyPath) {

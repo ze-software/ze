@@ -474,15 +474,21 @@ func TestSpecialCheckerParsers(t *testing.T) {
 	if err != nil || count != 256 {
 		t.Fatalf("RIB count = %d, %v", count, err)
 	}
-	// A chainless `show bgp rib | json` prints its rows as a bare array.
-	recorder.output = `[{"peer":"172.30.0.3","direction":"received","prefix":"10.0.0.0/24"},{"peer":"172.30.0.3","direction":"received","prefix":"10.0.1.0/24"}]`
+	// `show rib bgp | sent-received | json` prints its rows beside the chain.
+	const documentRows = `[{"prefix":"10.0.0.0/24","attributes":{"peer":"172.30.0.3","direction":"received"}},` +
+		`{"prefix":"10.0.1.0/24","attributes":{"peer":"172.30.0.3","direction":"received"}}]`
+	recorder.output = zePipedRowsDocument(zeRIBRowsKey, zePipeSentReceived, documentRows)
 	count, err = zeRIBDocumentCount(t.Context(), recorder)
 	if err != nil || count != 2 {
 		t.Fatalf("RIB document count = %d, %v", count, err)
 	}
-	// The per-peer document this reader once took, the handler's envelope and
-	// null are each refused: none of them is counted as an empty RIB.
-	for _, refused := range []string{`{"adj-rib-in":{"peer":[{"prefix":"10.0.0.0/24"}]}}`, `{"routes":[]}`, `null`} {
+	// The per-peer document this reader once took, the handler's envelope with
+	// no chain, null, the bare rows and the rows of one direction alone are
+	// each refused: none of them is counted as the whole RIB.
+	for _, refused := range []string{
+		`{"adj-rib-in":{"peer":[{"prefix":"10.0.0.0/24"}]}}`, `{"routes":[]}`, `null`,
+		documentRows, zePipedRowsDocument(zeRIBRowsKey, zePipeReceived, documentRows),
+	} {
 		recorder.output = refused
 		if count, err = zeRIBDocumentCount(t.Context(), recorder); err == nil {
 			t.Fatalf("RIB document count read %s as %d rows", refused, count)
@@ -496,13 +502,12 @@ func TestSpecialCheckerParsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorder.output = zePipedRowsDocument(zeBestPathRowsKey, zePipeFirst, string(data))
+	recorder.output = zePipedRowsDocument(zeRIBRowsKey, zePipeFirst, string(data))
 	count, err = zeRIBBestRows(t.Context(), recorder)
 	if err != nil || count != 50 {
 		t.Fatalf("best rows = %d, %v", count, err)
 	}
-	// The bare rows the removed argument form (`show bgp rib best first 50`)
-	// printed carry no chain, so nothing shows `first` reached the daemon.
+	// Bare rows carry no chain, so nothing shows `first` reached the daemon.
 	recorder.output = string(data)
 	if count, err = zeRIBBestRows(t.Context(), recorder); err == nil {
 		t.Fatalf("best rows read a chainless array as %d rows", count)
@@ -1569,11 +1574,22 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	})
 
 	t.Run("ospf-lfa-frr", func(t *testing.T) {
-		rows := []map[string]any{{"prefix": "172.30.255.3/32", "next-hops": []any{
-			map[string]any{"protected": true, "backup": "172.30.0.3", "repair-labels": []any{"not-a-label"}},
-		}}}
+		rows, err := ospfFastRerouteRows(`{"routes": [{"prefix": "172.30.255.3/32", "protocol": "ospf", "next-hop": "172.30.0.2",
+			"attributes": {"protected": true, "backup": "172.30.0.3", "repair-labels": ["not-a-label"]}}]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !fastRerouteProtected(rows, false) {
 			t.Fatal("base LFA rejected a protected backup because of unused repair metadata")
+		}
+		unprotected := []map[string]any{{"prefix": "172.30.255.3/32", "attributes": map[string]any{"protected": false}}}
+		if fastRerouteProtected(unprotected, false) {
+			t.Fatal("an unprotected primary passed as protected")
+		}
+		for _, output := range []string{`[]`, `{"routes-count": 0}`, `not json`} {
+			if _, err := ospfFastRerouteRows(output); err == nil {
+				t.Fatalf("%q was read as a fast-reroute table", output)
+			}
 		}
 	})
 
@@ -1590,13 +1606,13 @@ func TestBespokeCheckerBranches(t *testing.T) {
 		if srProgrammed(sr) {
 			t.Fatal("disabled SR state passed")
 		}
-		rows := []map[string]any{{"prefix": "172.30.255.3/32", "next-hops": []any{
-			map[string]any{"protected": true, "backup": "172.30.0.3", "repair-labels": []any{float64(16000)}},
+		rows := []map[string]any{{"prefix": "172.30.255.3/32", "attributes": map[string]any{
+			"protected": true, "backup": "172.30.0.3", "repair-labels": []any{float64(16000)},
 		}}}
 		if !fastRerouteProtected(rows, true) {
 			t.Fatal("protected TI-LFA backup was rejected")
 		}
-		rows[0]["next-hops"] = []any{map[string]any{"protected": true, "backup": "172.30.0.3", "repair-labels": []any{float64(0x100000)}}}
+		rows[0]["attributes"] = map[string]any{"protected": true, "backup": "172.30.0.3", "repair-labels": []any{float64(0x100000)}}
 		if fastRerouteProtected(rows, true) {
 			t.Fatal("repair label wider than 20 bits passed")
 		}

@@ -21,7 +21,7 @@
 # 2. Boot `ze` with the route-path overlay plugin set: `bgp-rib` alone (no
 #    `bgp-rs`), `fib { dummy { } }` (pulls in `rib`), and a covering static
 #    route for 192.0.2.0/24 so 192.0.2.1 resolves per RFC 4271 Section 9.1.2.1.
-# 3. Verify both peers establish, `show bgp rib | sent` carries 198.51.100.0/24
+# 3. Verify both peers establish, `show rib bgp | advertised` carries 198.51.100.0/24
 #    (and `receiver` observes `18C63364` on the wire), `show fib dummy | json`
 #    holds 198.51.100.0/24 with `programmed: "no"`, and
 #    `show fib dummy | counters | json` reports `forwarding: "none"`,
@@ -143,7 +143,7 @@ cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp peer
 expect=stdout:contains=OK:
 cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show fib dummy" 192.0.2.0/24 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp rib | sent" 198.51.100.0/24:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
 
 # A-10: `bgp-rib` advertises the selected route to `perf-receiver` (neither peer

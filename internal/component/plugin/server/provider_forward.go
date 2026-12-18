@@ -157,3 +157,30 @@ func providerOfHiddenCommand(name string) (command.ProtocolProvider, bool) {
 	}
 	return command.ProtocolProvider{}, false
 }
+
+// internalOnlyCommandRefusal refuses direct operator execution of an internal
+// plugin-only plumbing command registered via command.RegisterInternalOnlyCommand,
+// while permitting plugin process dispatches (ctx.Sender.Process()) and
+// trusted in-process RPC callers (internalRPCIdentity).
+func internalOnlyCommandRefusal(ctx *CommandContext, name string) *opererr.Error {
+	if ctx != nil {
+		if _, sentByProcess := ctx.Sender.Process(); sentByProcess {
+			return nil
+		}
+		if ctx.Username == internalRPCIdentity {
+			return nil
+		}
+	}
+	fix, found := command.InternalOnlyCommandFix(name)
+	// refuse-by-default: guards Dispatcher.dispatchLine -- a command not registered as internal-only runs as typed.
+	if !found {
+		return nil
+	}
+	var problem textbuf.Buffer
+	problem.Str("the command ").Quoted(name).Str(" is an internal plugin command and cannot be run directly")
+	return opererr.New(
+		problem.String(),
+		"it is internal plumbing for cross-plugin and provider forwarding, not an operator command",
+		fix,
+	)
+}

@@ -440,14 +440,14 @@ environment {
 		envConfigDir: stateDir, envSSHHost: addrLoopback,
 		envSSHPort: strconv.Itoa(sshPort), envSSHPassword: valueTestPassword,
 	}
-	oversized := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", "operator", "-c", "show bgp rib | last 257")
+	oversized := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", "operator", "-c", "show rib bgp | last 257")
 	if err := fixture10RequireRefusal(oversized, "last", "at most 256"); err != nil {
 		return err
 	}
 	if !strings.Contains(strings.ToLower(oversized.stderr), "257") {
 		return fmt.Errorf("last refusal did not name supplied 257: %s", oversized.stderr)
 	}
-	surplus := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", "operator", "-c", "show bgp rib | count extra")
+	surplus := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", "operator", "-c", "show rib bgp | count extra")
 	if err := fixture10RequireRefusal(surplus, "count", "does not accept an argument"); err != nil {
 		return err
 	}

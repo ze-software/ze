@@ -10,7 +10,7 @@
 #   - a live reload removes peer-1's `filter import` and answers `applied`;
 #   - the downstream then holds exactly 10.72.2.0/24 and 10.72.3.0/24, both with
 #     the alternate's attributes: 10.72.1.0/24 was withdrawn and 10.72.3.0/24
-#     re-elected to peer-3, and `show bgp rib best` agrees;
+#     re-elected to peer-3, and `show rib bgp | best` agrees;
 #   - peer-1's detail shows the effective import final `reject`;
 #   - a new export to the source (192.168.2.0/24) still reaches its ORIGINAL
 #     socket, which answers with one mixed UPDATE (withdraw 10.72.1.0/24, add

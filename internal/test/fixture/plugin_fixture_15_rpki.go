@@ -14,7 +14,7 @@ func plugin15RPKIPassthrough(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15RPKIReady(ctx, p, false); err != nil {
 		return err
 	}
-	r := plugin15PollCommand(ctx, p, "show bgp rib | adj-rib-in", 40, 250*time.Millisecond, func(r plugin15Result) bool {
+	r := plugin15PollCommand(ctx, p, plugin14AdjRIBInCommand, 40, 250*time.Millisecond, func(r plugin15Result) bool {
 		return plugin15Done(r) && strings.Contains(r.text(), "0.0.0.0")
 	})
 	if !plugin15Done(r) {
@@ -130,7 +130,7 @@ func plugin15RPKILateSync(ctx context.Context, p *sdk.Plugin) error {
 	if count != 0 {
 		return fmt.Errorf("the cache synced before the UPDATE arrived, so this run does not exercise re-validation")
 	}
-	before, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rib | adj-rib-in"))
+	before, err := plugin15Map(plugin15Dispatch(ctx, p, plugin14AdjRIBInCommand))
 	if err != nil {
 		return err
 	}
@@ -147,7 +147,7 @@ func plugin15RPKILateSync(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin14AssertRouteValidation(ctx, p, "10.0.1.0/24", 3, true, "after cache synchronization"); err != nil {
 		return err
 	}
-	after, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rib | adj-rib-in"))
+	after, err := plugin15Map(plugin15Dispatch(ctx, p, plugin14AdjRIBInCommand))
 	if err != nil {
 		return err
 	}
@@ -155,9 +155,11 @@ func plugin15RPKILateSync(ctx context.Context, p *sdk.Plugin) error {
 	if !plugin14RouteValidation(after, "10.0.1.0/24", 3, true) {
 		return fmt.Errorf("the post-sync route lost its validation result: %v", after)
 	}
+	originalAttrs := plugin14Map(original[fieldAttributes])
+	retainedAttrs := plugin14Map(retained[fieldAttributes])
 	for _, key := range []string{"attr-hex", "nhop-hex", "nlri-hex"} {
-		if retained[key] != original[key] {
-			return fmt.Errorf("RPKI revalidation changed received %s: before=%v after=%v", key, original[key], retained[key])
+		if retainedAttrs[key] != originalAttrs[key] {
+			return fmt.Errorf("RPKI revalidation changed received %s: before=%v after=%v", key, originalAttrs[key], retainedAttrs[key])
 		}
 	}
 	fmt.Fprintln(os.Stderr, "OK re-validation retained 10.0.1.0/24 as ineligible once the cache synced")
@@ -347,7 +349,7 @@ func plugin15SourceMissing(ctx context.Context, p *sdk.Plugin, message string) e
 func plugin15AssertRouteAbsent(ctx context.Context, p *sdk.Plugin, prefix, label string) error {
 	var last map[string]any
 	if Poll(ctx, 20, 250*time.Millisecond, func() bool {
-		m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp rib | adj-rib-in"))
+		m, err := plugin15Map(plugin15Dispatch(ctx, p, plugin14AdjRIBInCommand))
 		if err != nil {
 			return false
 		}
@@ -415,7 +417,7 @@ func plugin15RPKITimeout(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15RPKIReady(ctx, p, false); err != nil {
 		return err
 	}
-	r := plugin15PollCommand(ctx, p, "show bgp rib | adj-rib-in", 60, 500*time.Millisecond, func(r plugin15Result) bool {
+	r := plugin15PollCommand(ctx, p, plugin14AdjRIBInCommand, 60, 500*time.Millisecond, func(r plugin15Result) bool {
 		text := r.text()
 		return plugin15Done(r) && strings.Contains(text, "10.0.1.0/24") && !strings.Contains(text, `"validation-state":4`) && !strings.Contains(text, `"validation-state": 4`)
 	})

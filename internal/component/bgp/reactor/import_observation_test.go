@@ -26,8 +26,8 @@ func (*preImportTestBus) Subscribe(string, string, func(any)) func() { return fu
 // TestPreImportObservationPrecedesPolicyRewrite proves the receive entry
 // point reaches the observer before the ingress step edits the UPDATE.
 // Accepted delivery still sees only the rewritten payload. The observation
-// names the remote AS the session negotiated, which `show bgp rib |
-// pre-policy | limit asn` selects by.
+// names the remote AS the session negotiated, which `show rib bgp |
+// limit asn <N> | pre-policy` selects by.
 func TestPreImportObservationPrecedesPolicyRewrite(t *testing.T) {
 	addr := netip.MustParseAddr("192.0.2.9")
 	enc := bgpctx.EncodingContextForASN4(true)

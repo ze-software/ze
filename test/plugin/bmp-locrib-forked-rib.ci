@@ -28,7 +28,7 @@
 #    static cover 101.1.101.0/24 on `lo`.
 # 4. The observer verifies bgp-rib runs forked (1 child PID), waits for
 #    test-collector to connect (`show bmp | collectors`), waits for 10.20.30.0/24
-#    in `show bgp rib best`, and waits for ze's initial-sync EOR to ze-peer.
+#    in `show rib bgp | best`, and waits for ze's initial-sync EOR to ze-peer.
 # 5. The observer reloads config2.conf (identical except `loc-rib true;`), which
 #    keeps the forked bgp-rib and test-collector's TCP session alive and drives
 #    startLocRIB to dump the populated table over the forked RPC rail.

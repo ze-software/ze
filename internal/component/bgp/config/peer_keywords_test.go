@@ -159,7 +159,7 @@ func TestPeerSubcommandKeywordsReadTheSelector(t *testing.T) {
 	}
 
 	// `show bgp peer` and its subcommands (`list`, `detail`, `history`, `rib`)
-	// were retired in favor of `show bgp` and `show bgp rib` pipe operations.
+	// were retired in favor of `show bgp` and `show rib bgp` pipe operations.
 	// None of them remain declared under a BGP `peer` container, and no BGP
 	// `peer` container has a bare child beside a path selector, so Colliding is
 	// empty.

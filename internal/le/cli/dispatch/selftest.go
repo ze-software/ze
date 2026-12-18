@@ -26,7 +26,7 @@ const surfaceFloor = 100
 var liveCommands = []string{
 	"show bgp", "show bgp peer", "show bgp peer | limit peer 10.0.0.1", "show bgp | status",
 	"request reload", "show status", "request halt",
-	"monitor bgp", "show bgp rib", "show runtime memory",
+	"monitor bgp", "show rib bgp", "show runtime memory",
 }
 
 // deadCommands must all fail to resolve. Each is a spelling removed by the

@@ -16,30 +16,33 @@ import (
 func policyFinalImportedAttributes(ctx context.Context, plugin *sdk.Plugin, prefix string, med byte) error {
 	var stored struct {
 		Routes []struct {
-			Address    string `json:"address"`
-			Key        string `json:"key"`
-			Attributes string `json:"attr-hex"`
-			NextHop    string `json:"nhop-hex"`
+			Attributes struct {
+				Address    string `json:"address"`
+				Key        string `json:"key"`
+				Attributes string `json:"attr-hex"`
+				NextHop    string `json:"nhop-hex"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp rib | adj-rib-in", &stored)
+	status, err := Dispatch(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in", &stored)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
-		return fmt.Errorf("show bgp rib | adj-rib-in: status=%s", status)
+		return fmt.Errorf("show rib | limit protocol bgp | adj-rib-in: status=%s", status)
 	}
 	for _, route := range stored.Routes {
-		if route.Address != addrLoopback {
+		attrs := route.Attributes
+		if attrs.Address != addrLoopback {
 			continue
 		}
-		if route.Key != "ipv4/unicast:"+prefix {
+		if attrs.Key != "ipv4/unicast:"+prefix {
 			continue
 		}
-		if !strings.EqualFold(route.NextHop, "C0000201") {
-			return fmt.Errorf("%s next hop changed: %s", prefix, route.NextHop)
+		if !strings.EqualFold(attrs.NextHop, "C0000201") {
+			return fmt.Errorf("%s next hop changed: %s", prefix, attrs.NextHop)
 		}
-		attributes, err := hex.DecodeString(route.Attributes)
+		attributes, err := hex.DecodeString(attrs.Attributes)
 		if err != nil {
 			return fmt.Errorf("%s stored attributes: %w", prefix, err)
 		}

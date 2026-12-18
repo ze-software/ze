@@ -206,7 +206,7 @@ var scenarioOperations = map[string][]operation{
 	//
 	// ZE'S OWN VIEW CARRIES THE RECEIVE HALF. The send guard alone keeps a
 	// relayed set off FRR, so with the receive scan reverted FRR's table is
-	// unchanged; ze's `show bgp rib` then holds the injected set prefix, and
+	// unchanged; ze's `show rib bgp | sent-received` then holds the injected set prefix, and
 	// the treat-as-withdraw log line is missing.
 	"bgp-rfc9774-as-set-frr": {
 		{kind: opFRRSession, argument: zeLabAddress},
@@ -389,7 +389,7 @@ var scenarioOperations = map[string][]operation{
 	// injector's path wins on LOCAL_PREF. ze keys the route on RD and prefix
 	// with the label stripped (nlrisplit keyVPN), so the paths compete
 	// whatever labels they carry. The best table is read by peer, not prefix:
-	// `show bgp rib | best` renders a VPN NLRI as a CIDR (journal,
+	// `show rib bgp | best` renders a VPN NLRI as a CIDR (journal,
 	// silent-fall-through.md). FRR exports the route from its default
 	// instance (frr.conf, export vpn), so no Linux VRF device is needed: a
 	// "router bgp ... vrf" instance stayed inactive on a Docker kernel with no
@@ -407,12 +407,12 @@ var scenarioOperations = map[string][]operation{
 		// The FRR-side wait proves the route was exported before ze is asked
 		// about it, so an empty best table is never judged.
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}, contains: []string{srv6IneligiblePrefix}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | best"), contains: []string{srv6IneligibleFRRAddress}, timeout: 90 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received"), contains: []string{srv6IneligibleInjectorAddress}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib bgp | best"), contains: []string{srv6IneligibleFRRAddress}, timeout: 90 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib bgp | received"), contains: []string{srv6IneligibleInjectorAddress}, timeout: 60 * time.Second},
 		{
 			kind:    opRequireAbsent,
 			peer:    "ze",
-			command: zeCommand("show bgp rib | best"),
+			command: zeCommand("show rib bgp | best"),
 			absent:  []string{srv6IneligibleInjectorAddress},
 			proof:   []string{srv6IneligibleFRRAddress},
 		},
@@ -1261,13 +1261,14 @@ var scenarioOperations = map[string][]operation{
 		// was before, the answer is empty and this step stays red.
 		{kind: opWaitContains, peer: peerZePeer, command: zeCommand("show ospf ipv6 neighbor | limit address-family ipv4-unicast"), contains: []string{zeOSPFv3IPv4AF, zeOSPFv3IPv4InstanceID, `"router-id": "172.30.0.2"`, zeOSPFNeighborFull}, timeout: 90 * time.Second},
 		{kind: opWaitContains, peer: peerZePeer, command: []string{"ip", "-N", "-4", ipObjectRoute, ipActionShow, "10.99.0.0/24"}, contains: []string{"10.99.0.0/24", "via " + zeLabAddress, "proto 250"}, timeout: 120 * time.Second},
-		// The peer's own view of the route it installed: routeSnapshot reads the routes the
-		// IPv4-unicast engine's last SPF run selected, the same set that run handed the
+		// The peer's own view of the route it installed: the ospf provider of show rib reads
+		// the routes each engine's last SPF run selected, the same set that run handed the
 		// installer (spf.Computer.Run, c.last), so the AS-External 10.99.0.0/24 the kernel
-		// holds above is a row here. A route view that read the IPv6-unicast engine alone would
-		// answer only that engine's routes, none of them 10.99.0.0/24 or tagged ipv4-unicast,
-		// so this step would stay red.
-		{kind: opWaitContains, peer: peerZePeer, command: zeCommand("show ospf ipv6 route | limit address-family ipv4-unicast"), contains: []string{zeOSPFv3IPv4AF, zeOSPFv3IPv4InstanceID, `"prefix": "10.99.0.0/24"`}, timeout: 60 * time.Second},
+		// holds above is a row here, computed by the OSPFv3 IPv4-unicast instance: version 3,
+		// Instance ID 64 (RFC 5838 Section 2.1), family ipv4/unicast. An answer that read the
+		// IPv6-unicast engine alone would hold no row of 10.99.0.0/24, so this step would stay
+		// red.
+		{kind: opWaitContains, peer: peerZePeer, command: zeCommand(zeShowRIBOSPF + " | limit exact 10.99.0.0/24"), contains: []string{`"family": "ipv4/unicast"`, `"version": 3`, zeOSPFv3IPv4InstanceID, `"prefix": "10.99.0.0/24"`}, timeout: 60 * time.Second},
 	},
 	"ospf-multiarea-frr": {
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowOSPFNeighbor}, contains: []string{ospfStateFull}, timeout: 90 * time.Second},

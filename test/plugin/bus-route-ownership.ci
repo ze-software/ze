@@ -312,7 +312,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file b1.ready:exit=0
 expect=stdout:contains=OK: marker file b1.ready appeared
 
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24 198.51.100.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
 
 # Stop a -> 198.51.100.0/24 is withdrawn while 203.0.113.0/24 stays from b.
@@ -326,7 +326,7 @@ expect=stdout:contains=OK:
 cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | json" '"updates-sent": 5':exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | advertised":exit=0
 expect=stdout:contains=203.0.113.0/24
 reject=stdout:contains=198.51.100.0/24
 
@@ -341,7 +341,7 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=14:exec=le test fixture plugin/bus-wait-file a2.ready:exit=0
 expect=stdout:contains=OK: marker file a2.ready appeared
 
-cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show bgp rib" 198.51.100.0/24:exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=16:exec=le test fixture plugin/bus-touch-file a2.exit:exit=0
@@ -357,7 +357,7 @@ expect=stdout:contains=OK: wrote marker file b2.go
 cmd=foreground:seq=19:exec=le test fixture plugin/bus-wait-file b2.done:exit=0
 expect=stdout:contains=OK: marker file b2.done appeared
 
-cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show bgp rib" 198.51.100.0/24 192.0.2.0/24:exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 198.51.100.0/24 192.0.2.0/24:exit=0
 expect=stdout:contains=OK:
 
 cmd=stop:seq=21:name=daemon2:signal=term

@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -118,15 +119,28 @@ func (r *RIBManager) autoExpireStale(peerOwner uint64, owner *peerGRState) {
 // is the table's only writer.
 type CommandHandler func(r *RIBManager, selector string, args []string) (string, any, error)
 
-// PipelineHandler is the signature of the unified RIB show command (`show bgp rib`).
+// PipelineHandler is the signature of the unified RIB show command (`request bgp rib query-routes`).
 // pipe is the list the engine declared for the line, in chain order
 // (ExecuteCommandInput.Pipe), and the handler builds its stages from it alone;
 // args holds any leftover tokens on the path.
 type PipelineHandler func(r *RIBManager, selector string, args []string, pipe []sdk.PipeOperation) (string, any, error)
 
-// cmdShowRIB is the unified RIB inspection path whose views and stages are
-// driven by declared pipe operations.
-const cmdShowRIB = "show bgp rib"
+// cmdShowRIB is the hidden plugin command that answers BGP's table for
+// `show rib bgp` and `show rib bmp`. Its views and stages are driven by the
+// declared pipe operations the forwarding provider hands over (`request bgp
+// rib provider-query` in bgp-cmd-rib, the bmp provider's hidden RPC). bgp-rib
+// alone declares and answers it; the ze:hidden of its node keeps it out of
+// every help, completion and catalog listing.
+const cmdShowRIB = "request bgp rib query-routes"
+
+// operatorShowRIB is the line an operator reads BGP's table with. A refusal of
+// cmdShowRIB names it: the hidden command is no line to type.
+const operatorShowRIB = "show rib bgp"
+
+// cmdInjectWireRoute is the hidden internal command that routes wire-level
+// protocol route injection (such as BMP Route Monitoring) across the process
+// boundary when bgp-rib runs forked.
+const cmdInjectWireRoute = "request bgp rib wire-inject"
 
 // ribCommandEntry holds a registered command handler. run takes the declared
 // list for every command: a command registered through registerCommand
@@ -186,22 +200,22 @@ func refuseUndeclaredOperation(name, operation string) error {
 		fix.String())
 }
 
-// refuseRouteReadArguments refuses a word left on the path of a route read.
-// The route reads take their selection as pipe operations, which the engine
-// hands as the declared list, so a word here was bound to nothing and cannot
-// be read. The engine's line reader already runs a declared operation's name
-// typed alone as its view and refuses one inside a longer line
-// (command.CanonicalLine), rewrites a default-selector word into its `| limit`
-// as `bgp/plugins/cmd/rib` declares it,
-// so no word reaches here on the dispatcher's route; this answers a caller that
-// skipped it, on every route into the plugin.
-func refuseRouteReadArguments(path string, args []string) (pipelineRefusal, bool) {
+// refuseRouteReadArguments refuses a word handed to the route read
+// (cmdShowRIB) as an argument. The read takes its selection as pipe
+// operations, which the engine hands as the declared list, so a word here was
+// bound to nothing and cannot be read. The engine's line reader judges every
+// word typed after show rib bgp (command.CanonicalLine), and the proxy of the
+// hidden command refuses one its node declares no leaf for (positionalArgs,
+// bgp/plugins/cmd/rib), so no word reaches here on the dispatcher's route;
+// this answers a caller that skipped it, on every route into the plugin. The
+// refusal names the operator's line (operatorShowRIB).
+func refuseRouteReadArguments(args []string) (pipelineRefusal, bool) {
 	if len(args) == 0 {
 		return pipelineRefusal{}, false
 	}
 	var problem, fix textbuf.Buffer
-	problem.Str(path).Str(" takes its selection after a pipe, and was given the argument ").Str(args[0])
-	fix.Str(path).Str(" | count")
+	problem.Str(operatorShowRIB).Str(" takes its selection after a pipe, and was given the argument ").Str(args[0])
+	fix.Str(operatorShowRIB).Str(" | count")
 	return pipelineRefusal{reason: opererr.New(problem.String(),
 		"The route list was not read because a word on the command path selects nothing.",
 		fix.String())}, true
@@ -226,6 +240,7 @@ func doRegisterBuiltinCommands() {
 		{[]string{ribevents.RefeedLocalCommand}, (*RIBManager).refeedLocalCommand},
 		{[]string{ribevents.RefreshSelectedCommand}, (*RIBManager).refreshSelectedCommand},
 		{[]string{flowSpecGateCommand}, (*RIBManager).flowSpecGateAnswerCommand},
+		{[]string{ribinspect.CommandQuerySelected}, (*RIBManager).querySelectedCommand},
 		{[]string{cmdFleetSourceBGPRIB}, (*RIBManager).fleetSourceCommand},
 		{[]string{"clear bgp rib in"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
@@ -290,13 +305,13 @@ func doRegisterBuiltinCommands() {
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.injectRoute(sel, args)
 			}},
+		{[]string{cmdInjectWireRoute},
+			func(r *RIBManager, _ string, args []string) (string, any, error) {
+				return r.injectWireRouteCommand(args)
+			}},
 		{[]string{"request bgp rib withdraw peer"},
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.withdrawRoute(sel, args)
-			}},
-		{[]string{"show bgp rib rpf"},
-			func(r *RIBManager, _ string, args []string) (string, any, error) {
-				return r.rpfLookup(args)
 			}},
 		{[]string{"request bgp rib fastpath"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
@@ -313,10 +328,20 @@ func doRegisterBuiltinCommands() {
 	}
 
 	// The unified RIB inspection command builds its view and filter stages from
-	// the declared pipe operations alone (showPipeline).
+	// the declared pipe operations (showPipeline). Internal callers such as
+	// bgp-bmp's `show bmp | rib` may pass the keyword pair `protocol <name>`
+	// (optionally followed by `peer <key>` pairs resolved from `| limit asn`)
+	// via DispatchCommandArgs so no `request` action command owns `| limit`.
 	if err := registerPipelineCommand(cmdShowRIB,
 		func(r *RIBManager, sel string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
-			if refusal, refused := refuseRouteReadArguments(cmdShowRIB, args); refused {
+			if promoted, ok := promoteProtocolQueryArgs(args); ok {
+				withProto := make([]sdk.PipeOperation, 0, len(promoted)+len(pipe))
+				withProto = append(withProto, promoted...)
+				withProto = append(withProto, pipe...)
+				pipe = withProto
+				args = nil
+			}
+			if refusal, refused := refuseRouteReadArguments(args); refused {
 				return commandAnswer(refusal)
 			}
 			return commandAnswer(r.showPipeline(sel, pipe))
@@ -330,6 +355,37 @@ func doRegisterBuiltinCommands() {
 
 	registerSourceCommands()
 	registerInjectCommands()
+}
+
+// promoteProtocolQueryArgs converts internal DispatchCommandArgs pairs of the
+// form `protocol <name> [peer <key> ...]` into `| limit` pipe operations for
+// cmdShowRIB. Returns (nil, false) for any other argument shape so unexpected
+// words reach refuseRouteReadArguments.
+func promoteProtocolQueryArgs(args []string) ([]sdk.PipeOperation, bool) {
+	if len(args) < 2 {
+		return nil, false
+	}
+	if len(args)%2 != 0 {
+		return nil, false
+	}
+	if args[0] != limitKeyProtocol {
+		return nil, false
+	}
+	if args[1] == "" {
+		return nil, false
+	}
+	ops := make([]sdk.PipeOperation, 0, len(args)/2)
+	ops = append(ops, sdk.PipeOperation{Name: filterLimit, Args: []string{limitKeyProtocol, args[1]}})
+	for i := 2; i < len(args); i += 2 {
+		if args[i] != rowKeyPeer {
+			return nil, false
+		}
+		if args[i+1] == "" {
+			return nil, false
+		}
+		ops = append(ops, sdk.PipeOperation{Name: filterLimit, Args: []string{rowKeyPeer, args[i+1]}})
+	}
+	return ops, true
 }
 
 // injectRoute inserts a route into adj-rib-in as if received from a peer.
@@ -504,7 +560,8 @@ func (r *RIBManager) injectRoute(_ string, args []string) (string, any, error) {
 			warnBuf.Str("next hop ").Str(suppliedNextHop.String()).
 				Str(" is not resolvable in the Loc-RIB; route retained in Adj-RIB-In but excluded from best-path selection (RFC 4271 Section 9.1.2). Check covering routes with ze show rib or inspect excluded routes with ").
 				Str(unresolvedNextHopDoctorFix).Byte('.')
-			resp[rowKeyNextHopResolvable] = false
+			resp[rowKeyHidden] = true
+			resp[rowKeyHiddenReason] = reasonNextHopUnresolvable
 			resp[jsonKeyWarning] = warnBuf.String()
 			logger().Warn("injected BGP route has an unresolvable next hop",
 				"code", codeDoctorBGPNextHopUnresolvable,
@@ -616,92 +673,6 @@ func (r *RIBManager) withdrawRoute(_ string, args []string) (string, any, error)
 	r.reconcileBestPath(fam, nlriBytes)
 
 	return statusDone, map[string]any{jsonKeyWithdrawn: prefix, rowKeyPeer: args[0], rowKeyFamily: familyStr, jsonKeyExisted: removed}, nil
-}
-
-// rpfLookup performs a Reverse Path Forwarding lookup: longest-prefix-match
-// against the Loc-RIB for a given family and source address. Accepts the
-// canonical keyword-value pairs (`family <afi/safi> address <ip>`) forwarded by
-// cmd/rib as well as direct 2-token `[<family>, <address>]` calls.
-func (r *RIBManager) rpfLookup(args []string) (string, any, error) {
-	familyStr, addrStr, ok := parseRPFArgs(args)
-	if !ok {
-		return statusError, "", opererr.New(
-			"show bgp rib rpf requires family and address",
-			"RPF lookup requires both an address family and a source IP address",
-			"show bgp rib rpf family ipv4/unicast address 192.0.2.1",
-		)
-	}
-
-	fam, ok := parseFamily(familyStr)
-	if !ok {
-		return statusError, "", fmt.Errorf("unknown family: %s", familyStr)
-	}
-	if !isSimplePrefixFamily(fam) {
-		return statusError, "", fmt.Errorf("rpf only supports CIDR families (IPv4/IPv6 unicast/multicast), not %s", familyStr)
-	}
-
-	addr, err := netip.ParseAddr(addrStr)
-	if err != nil {
-		return statusError, "", fmt.Errorf("invalid source address: %s", addrStr)
-	}
-
-	loc := r.locRIB.Load()
-
-	if loc == nil {
-		return statusError, "", fmt.Errorf("loc-rib not available")
-	}
-
-	best, pfx, found := loc.LPM(fam, addr)
-	// refuse-by-default: guards doRegisterBuiltinCommands -- show bgp rib rpf explicitly reports found:false as a structured lookup answer
-	if !found {
-		return statusDone, map[string]any{
-			jsonKeySource: addrStr,
-			rowKeyFamily:  familyStr,
-			"found":       false,
-		}, nil
-	}
-
-	nextHop := ""
-	if best.NextHop.IsValid() {
-		nextHop = best.NextHop.String()
-	}
-	return statusDone, map[string]any{
-		jsonKeySource:    addrStr,
-		rowKeyFamily:     familyStr,
-		"found":          true,
-		"matched-prefix": pfx.String(),
-		rowKeyNextHop:    nextHop,
-		"distance":       best.AdminDistance,
-		"metric":         best.Metric,
-	}, nil
-}
-
-// parseRPFArgs reads either keyword-value pairs (`family <fam> address <ip>` in
-// either order) or positional `[<fam>, <ip>]` arguments.
-func parseRPFArgs(args []string) (fam, addr string, ok bool) {
-	if len(args) == 4 {
-		for i := 0; i < 4; i += 2 {
-			switch strings.ToLower(args[i]) {
-			case rowKeyFamily:
-				if fam != "" {
-					return "", "", false
-				}
-				fam = args[i+1]
-			case rowKeyAddress:
-				if addr != "" {
-					return "", "", false
-				}
-				addr = args[i+1]
-			default:
-				return "", "", false
-			}
-		}
-		return fam, addr, fam != "" && addr != ""
-	}
-	if len(args) == 2 {
-		return args[0], args[1], args[0] != "" && args[1] != ""
-	}
-	return "", "", false
 }
 
 // parseASNList parses a comma-separated list of ASNs into uint32 slice.
@@ -1963,23 +1934,28 @@ func releaseCandidates(candidates []*Candidate) {
 }
 
 // candidateAdmitted reports whether a stored path may enter the decision
-// process at all: the RFC 9252 SRv6 and RFC 4271 Section 5.1.3 exclusions, the
-// same for every family.
+// process at all: the RFC 8212 import denial, RFC 9252 Section 7 SRv6, and
+// RFC 4271 Section 5.1.3 self NEXT_HOP exclusions, the same for every family.
 func (r *RIBManager) candidateAdmitted(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) bool {
 	admitted, _ := r.candidateAdmittedWithSelf(fam, peerRIB, entry, selfNextHops)
 	return admitted
 }
 
-// candidateAdmittedWithSelf evaluates candidateAdmitted and returns the
-// excluded self NEXT_HOP address when RFC 4271 Section 5.1.3 rejects the path.
-func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (bool, netip.Addr) {
+// candidateAdmissionExclusion evaluates the store-level candidacy exclusions
+// in RFC order and returns the single hiddenReason that excluded the path, or
+// hiddenReasonNone when admitted. Both the decision process
+// (candidateAdmittedWithSelf) and the show row annotator (markHiddenFacts)
+// call this one function so the row and the election cannot disagree (C-4).
+func candidateAdmissionExclusion(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (hiddenReason, netip.Addr) {
 	// RFC 8212 Section 3: an applied import denial excludes the path in place.
-	if !peerRIB.SourcePolicyEligible(entry.SourcePolicyEpoch) {
-		return false, netip.Addr{}
+	if peerRIB != nil && !peerRIB.SourcePolicyEligible(entry.SourcePolicyEpoch) {
+		return hiddenReasonImportPolicyDenied, netip.Addr{}
 	}
-	// RFC 9252 Section 5: path with SRv6 Service TLVs but no valid SID is ineligible.
+	// RFC 9252 Section 7: "The path having any such Prefix-SID attribute without
+	// any valid SRv6 SID information MUST be considered ineligible during the
+	// selection of the best path for the corresponding prefix."
 	if isSRv6Ineligible(fam, entry) {
-		return false, netip.Addr{}
+		return hiddenReasonSRv6SIDInvalid, netip.Addr{}
 	}
 	// RFC 4271 Section 5.1.3: "A BGP speaker SHALL NOT install a route with
 	// itself as the next hop." A route naming one of this speaker's own
@@ -1999,19 +1975,32 @@ func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *stora
 	// map and so are untouched by this test.
 	if selfNextHops != nil && len(*selfNextHops) > 0 {
 		if nh := entryNextHopAddr(fam, entry); isSelfNextHop(selfNextHops, nh) {
-			// RFC 4271 Section 6.3: "the error SHOULD be logged, and the route
-			// SHOULD be ignored". A guard that drops a route in silence is how
-			// "routes vanish sometimes" gets reported instead of the cause.
-			logger().Warn("route excluded from best-path: its next hop is this speaker's own address",
-				"code", codeDoctorBGPNextHopSelfExcluded,
-				"peer", peerRIB.PeerAddr(), "next-hop", nh, "family", fam,
-				"rfc", "RFC 4271 Section 5.1.3",
-				"action", "route not installed; another path to this prefix is used if one exists",
-				"fix", fixShowBGPRIB)
-			return false, nh
+			return hiddenReasonNextHopSelf, nh
 		}
 	}
-	return true, netip.Addr{}
+	return hiddenReasonNone, netip.Addr{}
+}
+
+// candidateAdmittedWithSelf evaluates candidateAdmissionExclusion and returns
+// the excluded self NEXT_HOP address when RFC 4271 Section 5.1.3 rejects the
+// path, logging the Section 6.3 warning on the election path.
+func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (bool, netip.Addr) {
+	reason, selfNH := candidateAdmissionExclusion(fam, peerRIB, entry, selfNextHops)
+	if reason == hiddenReasonNone {
+		return true, netip.Addr{}
+	}
+	if reason == hiddenReasonNextHopSelf {
+		// RFC 4271 Section 6.3: "the error SHOULD be logged, and the route
+		// SHOULD be ignored". A guard that drops a route in silence is how
+		// "routes vanish sometimes" gets reported instead of the cause.
+		logger().Warn("route excluded from best-path: its next hop is this speaker's own address",
+			"code", codeDoctorBGPNextHopSelfExcluded,
+			"peer", peerRIB.PeerAddr(), "next-hop", selfNH, "family", fam,
+			"rfc", "RFC 4271 Section 5.1.3",
+			"action", "route not installed; another path to this prefix is used if one exists",
+			"fix", fixShowBGPRIB)
+	}
+	return false, selfNH
 }
 
 // extractCandidate builds a Candidate from a RouteEntry by reading pool handles.
@@ -2142,7 +2131,7 @@ const (
 	kwBoundSession = "session"
 	kwBoundFamily  = "family"
 
-	fixShowRIBStatus      = "ze show bgp rib | status"
+	fixShowRIBStatus      = "ze show rib bgp | status"
 	fixRefeedLocalCmd     = "ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
 	fixRefreshSelectedCmd = "ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
 )

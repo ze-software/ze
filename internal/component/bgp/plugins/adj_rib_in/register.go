@@ -3,8 +3,11 @@ package adj_rib_in
 import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/adj_rib_in/yang"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
@@ -17,6 +20,7 @@ func adjRIBInBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request peer"},
 		{Message: events.NamespaceCLI + ":request bgp rib flowspec-gate"},
+		{Message: events.NamespaceCLI + ":" + ribinspect.CommandQuerySelected},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationGate},
 		{Message: ribevents.Namespace + ":" + ribevents.EventGateQuery},
@@ -43,11 +47,16 @@ func adjRIBInBusReceives() []rpc.MessageReceiveDecl {
 }
 
 func init() {
+	command.RegisterInternalOnlyCommand(cmdAdjRIBInQueryRoutes, "show rib bgp | adj-rib-in")
+	command.RegisterInternalOnlyCommand(cmdAdjRIBInQueryPrePolicy, "show rib bgp | pre-policy")
+	command.RegisterInternalOnlyCommand(cmdAdjRIBInQueryStatus, "show rib bgp | adj-rib-in | status")
+
 	reg := registry.Registration{
 		Name:                    "bgp-adj-rib-in",
 		Description:             "Adj-RIB-In storage (raw hex replay)",
 		YANG:                    yang.ZeBGPAdjRibInConf,
 		ConfigRoots:             []string{prePolicyConfigRoot},
+		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyPrePolicyConfig,
 		RFCs:                    []string{"4271"},
 		RunEngine:               runAdjRIBInPlugin,

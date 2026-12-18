@@ -3551,7 +3551,7 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
     "failures": [
       {
         "message": "an ordinary destination has no deciding refresh worker",
-        "fix": "ze show bgp rib status"
+        "fix": "ze show rib bgp"
       },
       {
         "message": "selected output dispatcher failed fatally",
@@ -3670,7 +3670,7 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 		}{
 			{
 				name:        "dropped visible failure row",
-				old:         "| an ordinary destination has no deciding refresh worker |  | `ze show bgp rib status` |\n",
+				old:         "| an ordinary destination has no deciding refresh worker |  | `ze show rib bgp` |\n",
 				replacement: "",
 				hidden:      hiddenFixtures,
 			},
@@ -3775,7 +3775,7 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 			{
 				name: "primary HTML visible failure",
 				path: "reference/cli/index.html",
-				old:  "<code>ze show bgp rib status</code>",
+				old:  "<code>ze show rib bgp</code>",
 				new:  "<code>ze show version</code>",
 			},
 			{
@@ -3787,7 +3787,7 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 			{
 				name: "primary Markdown visible failure",
 				path: "reference/cli/index.md",
-				old:  "(fix: `ze show bgp rib status`)",
+				old:  "(fix: `ze show rib bgp`)",
 				new:  "(fix: `ze show version`)",
 			},
 			{
@@ -3805,13 +3805,13 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 			{
 				name: "equivalent Markdown failure",
 				path: "reference/command-equivalents/" + slug + "/index.md",
-				old:  "| an ordinary destination has no deciding refresh worker |  | `ze show bgp rib status` |",
-				new:  "| stale message |  | `ze show bgp rib status` |",
+				old:  "| an ordinary destination has no deciding refresh worker |  | `ze show rib bgp` |",
+				new:  "| stale message |  | `ze show rib bgp` |",
 			},
 			{
 				name: "llms.txt failure",
 				path: "llms.txt",
-				old:  "`ze show bgp rib status`",
+				old:  "`ze show rib bgp`",
 				new:  "`ze show version`",
 			},
 			{

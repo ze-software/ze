@@ -1,6 +1,6 @@
 # BGP RIB Plugin (`internal/component/bgp/plugins/rib`)
 
-Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best-path selection, selected-output dispatch and route refresh replay, source-policy lifecycle ownership, and mirroring of selected BGP winners into the unified Loc-RIB. Does not own the cross-protocol unified Loc-RIB (`internal/core/rib/`) or the BGP FSM and wire transport (`internal/component/bgp/reactor/`).
+Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best-path selection, selected-output dispatch and route refresh replay, source-policy lifecycle ownership, mirroring of selected BGP winners into the unified Loc-RIB, and BGP's route inspection pipeline (`request bgp rib query-routes` answering `show rib bgp` and `show rib bmp` in the unified `show rib` row shape from `ribrows`, including `| limit origin`, `| limit rpki`, and `| limit stale` filters, plus `request bgp rib query-selected` batch selection lookups for `bgp-adj-rib-in`). Does not own the cross-protocol unified Loc-RIB (`internal/core/rib/`) or the BGP FSM and wire transport (`internal/component/bgp/reactor/`).
 
 ## Primary design document (read first)
 
@@ -28,7 +28,7 @@ Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best
 
 ## Packages here
 
-- `.` — `bgp-rib` plugin runtime, Adj-RIB-In/Adj-RIB-Out management, best-path selection, selected output dispatch, replay, source-policy ownership, and Loc-RIB mirroring.
+- `.` — `bgp-rib` plugin runtime, Adj-RIB-In/Adj-RIB-Out management, best-path selection, selected output dispatch, replay, source-policy ownership, Loc-RIB mirroring, and hidden inspection commands (`request bgp rib query-routes` emitting unified `ribrows`-shaped rows with `origin`/`rpki`/`stale` filters for `show rib bgp` and `show rib bmp`, and `request bgp rib query-selected` answering batch selection queries for `bgp-adj-rib-in`).
 - `pool` — Per-attribute-type BGP path-attribute pools (`Origin`, `ASPath`, `LocalPref`, `MED`, `NextHop`, communities, labels, SRv6 SID, Adj-RIB-Out) for fine-grained deduplication.
 - `poolcmd` — `pool-stats` (`ze-bgp:pool-stats`) operator command reporting per-attribute-pool occupancy and deduplication rates.
 - `poolcmd/yang` — Embedded compiled YANG schema for the `pool-stats` command.

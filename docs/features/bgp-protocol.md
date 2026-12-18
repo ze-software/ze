@@ -125,7 +125,7 @@ AS number is configured or typed at a command.
 That includes a route distinguisher in every form Ze parses one, and the
 administrator of an extended community such as `target:1.10:5`. It also
 includes the `as-path` of `show bgp encode route`, the MVPN `source-as`, the
-`show bgp rib | path` filter, the `AS<n>` peer selector, and `rpki validate`. The
+`show rib bgp | limit path` filter, the `AS<n>` peer selector, and `rpki validate`. The
 `./le mrt` command reads them on `--peer-asn` and `--local-as`.
 
 One reader answers each of those forms. `selector.ParseASNSelector` is the
@@ -161,7 +161,7 @@ every AS number as `X.Y`.
 
 The leaf reaches every surface an operator reads an AS number on:
 
-- the route rows of `show bgp rib`
+- the route rows of `show rib bgp`
 - the peer rows of `show bgp peer` and of bare `show bgp`
 - the ROA and ASPA rows of `show bgp rpki`
 - the `show bgp irr` rows
@@ -406,7 +406,7 @@ modifies or rejects them. The shared pool bounds total retained paths
 (`maximum-paths`, range 1..262144, default 32768) and wire bytes
 (`maximum-wire-bytes`, range 1024..268435456, default 33554432). Pre-policy
 copies never install routes into Loc-RIB or advertise routes to peers. Inspect
-retained paths with `show bgp rib | pre-policy`, using `| limit peer` (any
+retained paths with `show rib bgp | pre-policy`, using `| limit peer` (any
 peer selector), `| limit asn`, `| limit family`, or `| limit exact` pipes.
 
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- pre-policy-rib -->

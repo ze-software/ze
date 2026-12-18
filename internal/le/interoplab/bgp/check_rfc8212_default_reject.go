@@ -17,7 +17,7 @@ const (
 	rfc8212FRRPrefix     = "10.81.1.0/24"
 	rfc8212SinkPrefix    = "10.81.15.0/24"
 	rfc8212FRRAddress    = "172.30.0.3"
-	rfc8212ShowRIBBest   = "show bgp rib | best"
+	rfc8212ShowRIBBest   = "show rib bgp | best"
 	rfc8212FRRAdvertised = "show bgp ipv4 unicast neighbors " + zeLabAddress + " advertised-routes json"
 )
 

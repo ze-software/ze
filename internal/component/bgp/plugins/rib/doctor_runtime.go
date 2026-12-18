@@ -32,7 +32,7 @@ const (
 
 	fixUnstorableFamily  = "ze show plugin list"
 	fixShowErrors        = "ze show errors"
-	fixShowBGPRIB        = "ze show bgp rib"
+	fixShowBGPRIB        = "ze show rib bgp"
 	fixShowBGPPeers      = "ze show bgp peer"
 	fixShowBGPPeerPrefix = "ze show bgp peer | limit peer "
 

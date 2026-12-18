@@ -63,7 +63,10 @@ func liveKeepSessionCheckerBranches(t *testing.T) {
 		t.Fatalf("moved generation passed: %v", err)
 	}
 
-	routes := []rpkiReloadRoute{{Key: "ipv4/unicast:10.0.0.0/24"}, {Key: attachLiveRouteKey}}
+	routes := []rpkiReloadRoute{
+		{Attributes: rpkiReloadRouteAttrs{Key: "ipv4/unicast:10.0.0.0/24"}},
+		{Attributes: rpkiReloadRouteAttrs{Key: attachLiveRouteKey}},
+	}
 	if !adjRIBInHolds(routes, attachLiveRouteKey) {
 		t.Fatal("held route not found")
 	}

@@ -186,7 +186,7 @@ func plugin01Quiesce(ctx context.Context, plugin *sdk.Plugin) error {
 
 func plugin01TotalRoutes(ctx context.Context, plugin *sdk.Plugin, attempts int) bool {
 	return Poll(ctx, attempts, plugin01PollDelay, func() bool {
-		data, status, err := plugin01DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+		data, status, err := plugin01DispatchMap(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status")
 		if err != nil || status != rpc.StatusDone {
 			return false
 		}

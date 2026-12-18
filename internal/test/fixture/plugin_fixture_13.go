@@ -387,7 +387,7 @@ func forwardedPrivateAS13(name, peer, adjective string) Driver {
 
 func removePrivateASImport13(ctx context.Context, args []string) error {
 	return observe13(ctx, "test-remove-private-as", func(ctx context.Context, plugin *sdk.Plugin) error {
-		result := pollCommand13(ctx, plugin, "show bgp rib | adj-rib-in | status", 20, 250*time.Millisecond, func(result commandResult13) bool {
+		result := pollCommand13(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status", 20, 250*time.Millisecond, func(result commandResult13) bool {
 			return done13(result) && number13(result.object()["total-routes"]) >= 1
 		})
 		if number13(result.object()["total-routes"]) < 1 {

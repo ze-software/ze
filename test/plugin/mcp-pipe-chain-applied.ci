@@ -21,7 +21,7 @@
 # test/plugin/external-yang-command-api-parameters.ci's daemon (ze init, ze
 # start, SSH on $PORT2, MCP on $PORT3), with dispatch-pipe-chain-refused.ci's
 # peer, which injects five routes into the Adj-RIB-In. The routes are awaited
-# on STATE: wait-routes.sh polls the bare `show bgp rib` (no chain, so the
+# on STATE: wait-routes.sh polls the bare `show rib bgp` (no chain, so the
 # change under test cannot alter it, AC-10) over SSH until all five prefixes
 # are listed, bounded at 100 attempts.
 
@@ -51,7 +51,7 @@ EOF_PEER
 
 stdin=mcp:terminator=EOF_MCP
 wait-established
-show bgp rib | received | count
+show rib bgp | received | count
 show bgp peer | statistics | count
 EOF_MCP
 
@@ -111,7 +111,7 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start pipe.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=5:exec=le test mcp --port $PORT3:stdin=mcp:timeout=30s

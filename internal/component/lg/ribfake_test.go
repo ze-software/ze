@@ -1,130 +1,143 @@
 // Design: docs/architecture/api/birdwatcher-compat.md -- the fixture follows the engine
-// Related: server_test.go -- mockDispatch answers every `show bgp rib` command through this file
+// Related: server_test.go -- mockDispatch answers every `show rib` command through this file
 
 package lg
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 )
 
-// The bgp-rib answers this package's tests are fed.
+// The `show rib` answers this package's tests are fed.
 //
-// Each answer is the shape the plugin produces, and each one names the producer
-// it copies. A fixture written for what the looking glass wished the engine said
-// hid two defects at once: the fake answered `show bgp rib best <family>` with
-// `{"routes":[...]}`, while the plugin refused that spelling and, given the right
-// one, answers under `best-path`. The best-routes table was empty on every router
-// and green in every test. `test/plugin/lg-best-table.ci` drives the real plugin
-// and is the check that these copies still match it.
+// Each answer matches the unified D-3 `routes` envelope and `ribrows.Histogram`
+// shape `bgp-rib` and `show rib`'s finisher produce
+// (internal/component/bgp/plugins/rib/rib_pipeline_row.go,
+// internal/core/rib/ribrows/answer.go). `test/plugin/lg-best-table.ci` and
+// `test/plugin/lg-received-sent.ci` drive the real plugin and verify that
+// these copies still match it.
 
-// fakeBestPathAnswer is what `show bgp rib | best | limit family ipv4/unicast` answers:
-// rows under bestPathEnvelopeKey, each one bestResult
-// (internal/component/bgp/plugins/rib/rib_pipeline_best.go), its attributes
-// rendered by enrichRouteMapFromEntry.
-const fakeBestPathAnswer = `{"best-path":[{"family":"ipv4/unicast","prefix":"10.0.0.0/24",` +
-	`"best-peer":"10.0.0.1","attributes":{"next-hop":"10.0.0.1","origin":"igp",` +
-	`"as-path":[65001],"local-preference":100}}]}`
+// fakeBestPathAnswer is what
+// `show rib | limit protocol bgp | limit family ipv4/unicast | best` answers:
+// one flat D-3 row per member path of BGP's selection under `routes`, with
+// `age: null`, `selected: true`, `attributes.peer`, `attributes.best: true`,
+// and the envelope counters.
+const fakeBestPathAnswer = `{"routes":[{"prefix":"10.0.0.0/24","family":"ipv4/unicast","protocol":"bgp",` +
+	`"selected":true,"next-hop":"10.0.0.1","interface":null,"distance":null,"metric":null,` +
+	`"age":null,"table":"default","route-type":null,"hidden":false,"hidden-reason":null,"ecmp-paths":null,` +
+	`"attributes":{"peer":"10.0.0.1","direction":"received","best":true,"origin":"igp",` +
+	`"as-path":[65001],"local-preference":100}}],` +
+	`"routes-total":1,"prefixes-total":1,"routes-selected":1}`
 
-// fakeReceivedRow and fakeSentRow are one row each of what `show bgp rib`
-// answers with no terminal: rows under showRowsEnvelopeKey, each one
-// serializeRouteItem (internal/component/bgp/plugins/rib/rib_pipeline.go),
-// naming its own peer and direction as fields and nesting its path
-// attributes under `attributes`. The received row is a route 10.0.0.1 sent
-// Ze; the sent row is a route Ze sent 10.0.0.1, under a prefix the received
-// side does not hold, so an answer that mixes the two scopes shows.
+// fakeReceivedRow, fakeAdvertisedRow and fakeBMPRow are one D-3 row each of
+// what `show rib | limit protocol bgp` and `show rib | limit protocol bmp`
+// answer (showRow, internal/component/bgp/plugins/rib/rib_pipeline_row.go):
+// the fourteen core keys at the top of the row and BGP metadata (`peer`,
+// `direction`, `best`) beside path attributes under `attributes`. The received
+// row is a route 10.0.0.1 sent Ze; the advertised row is a route Ze sent
+// 10.0.0.1 under a distinct prefix so mixing the two scopes shows.
 const (
-	fakeReceivedRow = `{"peer":"10.0.0.1","direction":"received",` +
-		`"family":"ipv4/unicast","prefix":"10.0.0.0/24","attributes":{"next-hop":"10.0.0.1","origin":"igp",` +
+	fakeReceivedRow = `{"prefix":"10.0.0.0/24","family":"ipv4/unicast","protocol":"bgp",` +
+		`"selected":false,"next-hop":"10.0.0.1","interface":null,"distance":null,"metric":0,` +
+		`"age":null,"table":"default","route-type":null,"hidden":false,"hidden-reason":null,"ecmp-paths":null,` +
+		`"attributes":{"peer":"10.0.0.1","direction":"received","best":false,"origin":"igp",` +
 		`"as-path":[65001,65002],"local-preference":100,"med":0,` +
 		`"community":["65000:100","65001:200"],"large-community":["65000:0:100"]}}`
-	fakeSentRow = `{"peer":"10.0.0.1","direction":"sent",` +
-		`"family":"ipv4/unicast","prefix":"192.0.2.0/24","attributes":{"next-hop":"10.0.0.254","origin":"igp",` +
+	fakeAdvertisedRow = `{"prefix":"192.0.2.0/24","family":"ipv4/unicast","protocol":"bgp",` +
+		`"selected":true,"next-hop":"10.0.0.254","interface":null,"distance":null,"metric":null,` +
+		`"age":null,"table":"default","route-type":null,"hidden":false,"hidden-reason":null,"ecmp-paths":null,` +
+		`"attributes":{"peer":"10.0.0.1","direction":"advertised","origin":"igp",` +
 		`"as-path":[],"local-preference":100}}`
+	fakeBMPRow = `{"prefix":"10.0.0.0/24","family":"ipv4/unicast","protocol":"bmp",` +
+		`"selected":false,"next-hop":"10.0.0.1","interface":null,"distance":null,"metric":0,` +
+		`"age":null,"table":null,"route-type":null,"hidden":false,"hidden-reason":null,"ecmp-paths":null,` +
+		`"attributes":{"peer":"10.0.0.1","direction":"received","origin":"igp",` +
+		`"as-path":[65001,65002],"local-preference":100,"med":0,` +
+		`"community":["65000:100","65001:200"],"large-community":["65000:0:100"]}}`
 )
 
-// fakeRouteRowsAnswer is the `received` scope: the rows 10.0.0.1 sent Ze.
-const fakeRouteRowsAnswer = `{"routes":[` + fakeReceivedRow + `]}`
+// fakeRouteRowsAnswer is the `received` view: the rows 10.0.0.1 sent Ze.
+const fakeRouteRowsAnswer = `{"routes":[` + fakeReceivedRow + `],"routes-total":1,"prefixes-total":1,"routes-selected":0}`
 
-// fakeSentRowsAnswer is the `sent` scope: the rows Ze sent 10.0.0.1.
-const fakeSentRowsAnswer = `{"routes":[` + fakeSentRow + `]}`
+// fakeAdvertisedRowsAnswer is the `advertised` view: the rows Ze sent 10.0.0.1.
+const fakeAdvertisedRowsAnswer = `{"routes":[` + fakeAdvertisedRow + `],"routes-total":1,"prefixes-total":1,"routes-selected":1}`
 
-// fakeBothRowsAnswer is the default scope, `sent-received`, which
-// parsePipelineOperations applies when no scope operation is given: both
-// directions.
-const fakeBothRowsAnswer = `{"routes":[` + fakeReceivedRow + `,` + fakeSentRow + `]}`
+// fakeBothRowsAnswer is the `sent-received` view: both directions.
+const fakeBothRowsAnswer = `{"routes":[` + fakeReceivedRow + `,` + fakeAdvertisedRow + `],"routes-total":2,"prefixes-total":2,"routes-selected":1}`
 
-// The `count` terminal per scope: showPipeline answers jsonKeyCount, counting
-// the rows the scope selected. The default scope counts both directions.
+// fakeBMPRowsAnswer is the BMP provider answer: injected routes (`table: null`, `selected: false`).
+const fakeBMPRowsAnswer = `{"routes":[` + fakeBMPRow + `],"routes-total":1,"prefixes-total":1,"routes-selected":0}`
+
+// fakeEmptyRowsAnswer is an empty unified `show rib` envelope.
+const fakeEmptyRowsAnswer = `{"routes":[],"routes-total":0,"prefixes-total":0,"routes-selected":0}`
+
+// The `count` and `histogram` terminals per scope. `| histogram` answers
+// ribrows.Histogram rows with no top-level `count` key.
 const (
-	fakeCountAnswer         = `{"count":100}`
-	fakeSentCountAnswer     = `{"count":50}`
-	fakeBothCountAnswer     = `{"count":150}`
-	fakeHistogramAnswer     = `{"histogram":{"ipv4/unicast":{"24":100}},"count":100}`
-	fakeSentHistogramAnswer = `{"histogram":{"ipv4/unicast":{"24":50}},"count":50}`
-	fakeBothHistogramAnswer = `{"histogram":{"ipv4/unicast":{"24":150}},"count":150}`
+	fakeCountAnswer               = `{"count":100}`
+	fakeAdvertisedCountAnswer     = `{"count":50}`
+	fakeBothCountAnswer           = `{"count":150}`
+	fakeHistogramAnswer           = `{"histogram":[{"family":"ipv4/unicast","prefix-length":24,"prefixes":100}]}`
+	fakeAdvertisedHistogramAnswer = `{"histogram":[{"family":"ipv4/unicast","prefix-length":24,"prefixes":50}]}`
+	fakeBothHistogramAnswer       = `{"histogram":[{"family":"ipv4/unicast","prefix-length":24,"prefixes":150}]}`
 )
 
-// fakeScopeAnswers maps the scope a command selects to its answer for each
-// terminal, "" being the route rows. Scope "" is the default, sent-received.
+// fakeScopeAnswers maps the BGP scope a command selects to its answer for each
+// terminal, "" being the route rows. Scope "" defaults to `received`.
 var fakeScopeAnswers = map[string]map[string]string{
 	"received":      {"": fakeRouteRowsAnswer, "count": fakeCountAnswer, "histogram": fakeHistogramAnswer},
-	"sent":          {"": fakeSentRowsAnswer, "count": fakeSentCountAnswer, "histogram": fakeSentHistogramAnswer},
-	"advertised":    {"": fakeSentRowsAnswer, "count": fakeSentCountAnswer, "histogram": fakeSentHistogramAnswer},
+	"advertised":    {"": fakeAdvertisedRowsAnswer, "count": fakeAdvertisedCountAnswer, "histogram": fakeAdvertisedHistogramAnswer},
 	"sent-received": {"": fakeBothRowsAnswer, "count": fakeBothCountAnswer, "histogram": fakeBothHistogramAnswer},
-	"":              {"": fakeBothRowsAnswer, "count": fakeBothCountAnswer, "histogram": fakeBothHistogramAnswer},
+	"":              {"": fakeRouteRowsAnswer, "count": fakeCountAnswer, "histogram": fakeHistogramAnswer},
 }
 
-// The pipe operations parsePipelineOperations and parseBestPipelineOperations
-// accept (rib_pipeline.go and rib_pipeline_best.go). Stage 3 routes keyed
-// filters through `| limit <key> <value>` and selects the best-path view via
-// `| best`. Legacy bare filters and positional subcommands after `show bgp rib`
-// are refused.
+// The pipe operations `show rib` and its `bgp`/`bmp` providers accept.
+// `| sent` is deleted and refused. Every `| limit` must precede every view
+// (`received`, `advertised`, `sent-received`, `candidates`, `best`, `hidden`,
+// `ecmp`) and every terminal (`count`, `histogram`, `graph`, `reason`).
 var (
-	fakeRIBScopes    = map[string]bool{"advertised": true, "sent": true, "received": true, "sent-received": true, "candidates": true}
+	fakeRIBScopes    = map[string]bool{"advertised": true, "received": true, "sent-received": true, "candidates": true}
 	fakeRIBFilters   = map[string]bool{"match": true, "first": true, "last": true}
 	fakeRIBTerminals = map[string]bool{"count": true, "histogram": true, "graph": true}
 )
 
-// fakeRIBOperation is one pipe operation of a `show bgp rib` line: its name
-// and its argument words, as the engine's partition hands them to the plugin
+// fakeRIBOperation is one pipe operation of a `show rib` line: its name
+// and its argument words, as the engine's partition hands them to the provider
 // (sdk.PipeOperation).
 type fakeRIBOperation struct {
 	name string
 	args []string
 }
 
-// The selectors and filters the fake applies rather than only parses, each
-// with the meaning the plugin gives it. Every other limit key is parsed and
-// ignored, which a test cannot mistake for a result, because the fixed rows
-// carry only one prefix per direction.
+// The selectors and views the fake applies rather than only parses, each with
+// the meaning the engine and `bgp-rib` give it.
 const (
-	// fakeRIBBest selects the best-path view via `| best`.
-	fakeRIBBest = "best"
-	// fakeRIBLimit selects keyed filters via `| limit <key> <value>`.
-	fakeRIBLimit = "limit"
-	// fakeRIBCovering keeps the rows whose prefix contains one address, the
-	// most specific first within each peer.
+	fakeRIBBest     = "best"
+	fakeRIBHidden   = "hidden"
+	fakeRIBECMP     = "ecmp"
+	fakeRIBLimit    = "limit"
 	fakeRIBCovering = "covering"
-	// fakeRIBExact keeps the rows of exactly one prefix.
-	fakeRIBExact = "exact"
-	// fakeRIBPrefix keeps a row whose prefix text starts with the value
-	// (prefixFilter in rib_pipeline.go).
-	fakeRIBPrefix = "prefix"
-	// fakeRIBPath is validated as aspathmatch.ParsePattern does and keeps the
-	// rows aspathmatch.Pattern.Matches keeps (internal/core/bgp/aspathmatch).
-	fakeRIBPath = "path"
+	fakeRIBExact    = "exact"
+	fakeRIBPrefix   = "prefix"
+	fakeRIBPath     = "path"
 )
 
 // fakeRIBQuery is what fakeRIBPipeline read from one command.
 type fakeRIBQuery struct {
+	protocol string
 	scope    string
 	terminal string
+	best     bool
+	hidden   bool
+	ecmp     bool
 	covering netip.Addr   // valid only when the command carried `limit covering`
 	exact    netip.Prefix // valid only when the command carried `limit exact`
 	prefixes []string     // the value of every `limit prefix` text filter
@@ -139,28 +152,53 @@ func (q fakeRIBQuery) selects() bool {
 	return len(q.prefixes) > 0 || len(q.paths) > 0
 }
 
-// fakeRIBAnswer answers one `show bgp rib ...` line as bgp-rib would.
+// fakeRIBAnswer answers one canonical `show rib | limit protocol <p> ...` line
+// as the engine and `bgp-rib` would.
 //
-// It refuses what the plugin refuses, with the plugin's error envelope: any
-// positional word on the command path after `show bgp rib` (including retired
-// `best`, `status`, `protocol`), legacy bare filter names outside `| limit`,
-// an operation it does not know, and anything after a terminal. A fake that
-// answers every spelling cannot catch a caller that sends the wrong one.
+// It refuses what the engine refuses, with an error envelope: any `show bgp rib`
+// line, any positional word after `show rib`, a missing or unknown protocol,
+// deleted `| sent`, any `| limit` typed after a view, an unknown operation,
+// and anything after a terminal. A fake that accepts deleted spellings or
+// misordered pipes would hide a broken sender.
 func fakeRIBAnswer(cmd string) string {
-	query, best, refusal := fakeRIBRead(cmd)
+	query, refusal := fakeRIBRead(cmd)
 	if refusal != "" {
 		return `{"error":` + strconv.Quote(refusal) + `}`
 	}
-	scope, terminal := query.scope, query.terminal
 
-	if query.selects() {
-		if best {
-			return fakeSelectedAnswer(fakeBestPathAnswer, "best-path", "", query)
+	if query.protocol == "bmp" {
+		if query.best || query.hidden || query.ecmp {
+			switch query.terminal {
+			case "count":
+				return `{"count":0}`
+			case "histogram":
+				return `{"histogram":[]}`
+			default:
+				return fakeEmptyRowsAnswer
+			}
 		}
-		return fakeSelectedAnswer(fakeScopeAnswers[scope][""], "routes", "peer", query)
+		if query.selects() {
+			return fakeSelectedAnswer(fakeBMPRowsAnswer, query)
+		}
+		switch query.terminal {
+		case "count":
+			return `{"count":1}`
+		case "histogram":
+			return `{"histogram":[{"family":"ipv4/unicast","prefix-length":24,"prefixes":1}]}`
+		default:
+			return fakeBMPRowsAnswer
+		}
 	}
 
-	if best {
+	scope, terminal := query.scope, query.terminal
+	if query.selects() {
+		if query.best {
+			return fakeSelectedAnswer(fakeBestPathAnswer, query)
+		}
+		return fakeSelectedAnswer(fakeScopeAnswers[scope][""], query)
+	}
+
+	if query.best {
 		switch terminal {
 		case "count":
 			return fakeCountAnswer
@@ -172,54 +210,40 @@ func fakeRIBAnswer(cmd string) string {
 	switch terminal {
 	case "count", "histogram":
 	default:
-		// The fake has no shape of its own for `graph`, so it answers the
-		// route rows, as it did before scopes were told apart.
 		terminal = ""
 	}
 	return fakeScopeAnswers[scope][terminal]
 }
 
-// fakeRIBRead splits one `show bgp rib` line the way the engine's partition
-// and the plugin's command lookup do: the command part before the first `|`
-// must be exactly `show bgp rib`, and each `|` after it starts one pipe
-// operation, its first word the name and the rest its argument words.
-// It answers what fakeRIBPipeline reads from those operations, whether the
-// line carried `| best`, or the reason the plugin refuses it. Any word on
-// the command path past `show bgp rib` (such as retired `best` or `protocol`)
-// is refused.
-func fakeRIBRead(cmd string) (fakeRIBQuery, bool, string) {
+// fakeRIBRead splits one `show rib` line the way the engine's partition does:
+// the command part before the first `|` must be exactly `show rib`, and each
+// `|` after it starts one pipe operation. Any other command path (including
+// deleted `show bgp rib` or positional words after `show rib`) is refused.
+func fakeRIBRead(cmd string) (fakeRIBQuery, string) {
 	segments := strings.Split(cmd, "|")
-	path := strings.Fields(strings.TrimPrefix(strings.TrimSpace(segments[0]), "show bgp rib"))
-	if len(path) > 0 {
-		return fakeRIBQuery{}, false, "show bgp rib takes its selection after a pipe, and was given the argument " + path[0]
+	head := strings.TrimSpace(segments[0])
+	if head != "show rib" {
+		return fakeRIBQuery{}, "unknown command: " + head + " (use canonical show rib | limit protocol <bgp|bmp> ...)"
 	}
 
 	operations := make([]fakeRIBOperation, 0, len(segments)-1)
 	for _, segment := range segments[1:] {
 		words := strings.Fields(segment)
 		if len(words) == 0 {
-			return fakeRIBQuery{}, false, "empty pipe operation"
+			return fakeRIBQuery{}, "empty pipe operation"
 		}
 		operations = append(operations, fakeRIBOperation{name: words[0], args: words[1:]})
 	}
 	return fakeRIBPipeline(operations)
 }
 
-// fakeRIBAfterTerminal is the refusal of an operation, keyword, typed after
-// the terminal it names, in the words afterTerminalProblem gives it
-// (rib_pipeline.go). A terminal is a view that replaces the routes with its
-// answer, so through the daemon the dispatcher's partition refuses such a line
-// before bgp-rib is asked; the fake, which stands in for both, refuses it with
-// the plugin's words, and refuses a `| best` typed there too, as the partition
-// does.
+// fakeRIBAfterTerminal is the refusal of an operation typed after a terminal.
 func fakeRIBAfterTerminal(terminal, keyword string) string {
 	return "internal fault: the RIB was handed | " + keyword + " after the terminal | " + terminal +
 		", and the dispatcher hands nothing typed after a terminal"
 }
 
-// fakeRIBValue reads the one value of a value-taking operation as
-// operationValue does: `match` joins its words with one space, every other
-// operation takes exactly one word.
+// fakeRIBValue reads the one value of a value-taking operation.
 func fakeRIBValue(operation fakeRIBOperation, missing string) (string, string) {
 	if len(operation.args) == 0 {
 		return "", missing
@@ -234,8 +258,7 @@ func fakeRIBValue(operation fakeRIBOperation, missing string) (string, string) {
 		operation.name + ` "` + strings.Join(operation.args, " ") + `"`
 }
 
-// fakeRIBNoValue refuses an argument word on a scope, `best`, or a terminal,
-// as operationTakesNoValue does.
+// fakeRIBNoValue refuses an argument word on a view or terminal.
 func fakeRIBNoValue(operation fakeRIBOperation) string {
 	if len(operation.args) == 0 {
 		return ""
@@ -243,90 +266,123 @@ func fakeRIBNoValue(operation fakeRIBOperation) string {
 	return operation.name + " takes no value, and was given " + operation.args[0]
 }
 
-// fakeRIBPipeline walks the operations the way the Stage 3 plugin parser does
-// and answers the scope, the terminal it ends in, the rows it selects, and
-// whether `| best` was requested, or the reason it refuses them. The best-path
-// walk takes no scope operation and accepts the `reason` terminal. Keyed
-// filters (`peer`, `family`, `prefix`, `exact`, `covering`, `path`, `regexp`,
-// `community`, `community-list`, `as-path-list`, `protocol`) must be written
-// as `| limit <key> <value>`.
-func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, bool, string) {
-	best := false
-	for _, operation := range operations {
-		if operation.name == fakeRIBBest {
-			best = true
-			break
-		}
-	}
-
+// fakeRIBPipeline walks the operations as the engine's partition and `bgp-rib`
+// do. Every `| limit` must precede every view (`received`, `advertised`,
+// `sent-received`, `candidates`, `best`, `hidden`, `ecmp`) and every terminal.
+func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, string) {
 	var query fakeRIBQuery
 	peerSelected := false
+	viewSeen := false
+	firstView := ""
 	for _, operation := range operations {
 		keyword := operation.name
-		if keyword == fakeRIBBest {
+		if keyword == fakeRIBBest || keyword == fakeRIBHidden || keyword == fakeRIBECMP {
 			if refusal := fakeRIBNoValue(operation); refusal != "" {
-				return fakeRIBQuery{}, best, refusal
+				return fakeRIBQuery{}, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
+				return fakeRIBQuery{}, fakeRIBAfterTerminal(query.terminal, keyword)
+			}
+			if !viewSeen {
+				viewSeen = true
+				firstView = keyword
+			}
+			switch keyword {
+			case fakeRIBBest:
+				query.best = true
+			case fakeRIBHidden:
+				query.hidden = true
+			case fakeRIBECMP:
+				query.ecmp = true
 			}
 			continue
 		}
-		if !best && fakeRIBScopes[keyword] {
+		if fakeRIBScopes[keyword] {
 			if refusal := fakeRIBNoValue(operation); refusal != "" {
-				return fakeRIBQuery{}, best, refusal
+				return fakeRIBQuery{}, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
+				return fakeRIBQuery{}, fakeRIBAfterTerminal(query.terminal, keyword)
+			}
+			if query.best {
+				return fakeRIBQuery{}, "scope " + keyword + " cannot be combined with | best"
 			}
 			if query.scope != "" {
-				return fakeRIBQuery{}, best, "multiple route direction filters: " + query.scope + " and " + keyword
+				return fakeRIBQuery{}, "multiple route direction filters: " + query.scope + " and " + keyword
+			}
+			if !viewSeen {
+				viewSeen = true
+				firstView = keyword
 			}
 			query.scope = keyword
 			continue
 		}
-		if fakeRIBTerminals[keyword] || (best && keyword == "reason") {
+		if fakeRIBTerminals[keyword] || (query.best && keyword == "reason") {
 			if refusal := fakeRIBNoValue(operation); refusal != "" {
-				return fakeRIBQuery{}, best, refusal
+				return fakeRIBQuery{}, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
+				return fakeRIBQuery{}, fakeRIBAfterTerminal(query.terminal, keyword)
 			}
 			query.terminal = keyword
 			continue
 		}
 		if keyword == fakeRIBLimit {
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
+				return fakeRIBQuery{}, fakeRIBAfterTerminal(query.terminal, keyword)
 			}
-			if refusal := fakeRIBLimitFilter(&query, operation, best, &peerSelected); refusal != "" {
-				return fakeRIBQuery{}, best, refusal
+			if viewSeen {
+				return fakeRIBQuery{}, "| limit must precede view | " + firstView
+			}
+			if refusal := fakeRIBLimitFilter(&query, operation, &peerSelected); refusal != "" {
+				return fakeRIBQuery{}, refusal
 			}
 			continue
 		}
 		if !fakeRIBFilters[keyword] {
-			return fakeRIBQuery{}, best, "unknown keyword: " + keyword
+			return fakeRIBQuery{}, "unknown keyword: " + keyword
 		}
 		if query.terminal != "" {
-			return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
+			return fakeRIBQuery{}, fakeRIBAfterTerminal(query.terminal, keyword)
 		}
 		if _, refusal := fakeRIBValue(operation, keyword+" requires a value"); refusal != "" {
-			return fakeRIBQuery{}, best, refusal
+			return fakeRIBQuery{}, refusal
 		}
 	}
-	if query.covering.IsValid() && query.scope != "received" {
-		return fakeRIBQuery{}, best, "covering reads received routes only, not sent routes"
+
+	if query.protocol != "bgp" && query.protocol != "bmp" {
+		return fakeRIBQuery{}, "show rib requires | limit protocol bgp or | limit protocol bmp"
 	}
-	if query.exact.IsValid() && query.scope != "received" {
-		return fakeRIBQuery{}, best, "exact reads received routes only, not sent routes"
+	if query.protocol == "bmp" {
+		if query.scope != "" {
+			return fakeRIBQuery{}, "scope " + query.scope + " is not available on show rib bmp"
+		}
+		return query, ""
 	}
-	return query, best, ""
+	if query.best && query.covering.IsValid() {
+		return fakeRIBQuery{}, "covering is not available on show rib bgp | best: " +
+			"it reads received routes, so use show rib bgp | limit covering <address> | received"
+	}
+	if query.best && query.exact.IsValid() {
+		return fakeRIBQuery{}, "exact is not available on show rib bgp | best: " +
+			"it reads received routes, so use show rib bgp | limit exact <prefix> | received"
+	}
+	effectiveScope := query.scope
+	if effectiveScope == "" {
+		effectiveScope = "received"
+	}
+	if query.covering.IsValid() && effectiveScope != "received" {
+		return fakeRIBQuery{}, "covering reads received routes only, not advertised routes"
+	}
+	if query.exact.IsValid() && effectiveScope != "received" {
+		return fakeRIBQuery{}, "exact reads received routes only, not advertised routes"
+	}
+	return query, ""
 }
 
 // fakeRIBLimitFilter reads one keyed `| limit <key> <value>` operation into
-// query, refusing duplicate selectors, covering/exact on `| best`, unknown
-// keys, and invalid values.
-func fakeRIBLimitFilter(query *fakeRIBQuery, operation fakeRIBOperation, best bool, peerSelected *bool) string {
+// query, refusing duplicate selectors, unknown keys, and invalid values.
+func fakeRIBLimitFilter(query *fakeRIBQuery, operation fakeRIBOperation, peerSelected *bool) string {
 	if len(operation.args) < 2 || operation.args[1] == "" {
 		return "limit requires <key> <value>"
 	}
@@ -335,16 +391,20 @@ func fakeRIBLimitFilter(query *fakeRIBQuery, operation fakeRIBOperation, best bo
 	}
 	key, value := operation.args[0], operation.args[1]
 	switch key {
+	case "protocol":
+		if query.protocol != "" {
+			return "duplicate limit protocol filter"
+		}
+		if value != "bgp" && value != "bmp" {
+			return "unknown protocol " + strconv.Quote(value)
+		}
+		query.protocol = value
 	case "peer":
 		if *peerSelected {
 			return "duplicate limit peer filter"
 		}
 		*peerSelected = true
 	case fakeRIBCovering:
-		if best {
-			return "covering is not available on show bgp rib | best: " +
-				"it reads received routes, so use show bgp rib | received | limit covering <address>"
-		}
 		if query.covering.IsValid() {
 			return "duplicate covering filter: one address per lookup"
 		}
@@ -357,10 +417,6 @@ func fakeRIBLimitFilter(query *fakeRIBQuery, operation fakeRIBOperation, best bo
 		}
 		query.covering = addr
 	case fakeRIBExact:
-		if best {
-			return "exact is not available on show bgp rib | best: " +
-				"it reads received routes, so use show bgp rib | received | limit exact <prefix>"
-		}
 		if query.exact.IsValid() {
 			return "duplicate exact filter: one prefix per lookup"
 		}
@@ -379,7 +435,7 @@ func fakeRIBLimitFilter(query *fakeRIBQuery, operation fakeRIBOperation, best bo
 			return refusal
 		}
 		query.paths = append(query.paths, value)
-	case "family", "community", "regexp", "community-list", "as-path-list", "protocol":
+	case "family", "community", "regexp", "community-list", "as-path-list", "longer", "next-hop", "table", "origin", "rpki", "stale":
 	default:
 		return "limit does not accept key " + strconv.Quote(key)
 	}
@@ -443,9 +499,7 @@ func fakeExactPrefix(value string) (netip.Prefix, string) {
 	return prefix, ""
 }
 
-// fakeExactZonelessExample is the example a zoned exact value is offered, as
-// exactZonelessExample answers it: the value with its zone dropped and its
-// mask kept, a zoned address's host prefix, or the generic example.
+// fakeExactZonelessExample is the example a zoned exact value is offered.
 func fakeExactZonelessExample(value string) string {
 	address, rest, _ := strings.Cut(value, "%")
 	if _, mask, hasMask := strings.Cut(rest, "/"); hasMask {
@@ -461,7 +515,7 @@ func fakeExactZonelessExample(value string) string {
 }
 
 // fakeExactExample is the prefix an exact refusal offers when the value gives
-// none, as exactExample answers it: of the IP version the value looks like.
+// none: of the IP version the value looks like.
 func fakeExactExample(value string) string {
 	if strings.Contains(value, ":") {
 		return "2001:db8::/32"
@@ -470,10 +524,7 @@ func fakeExactExample(value string) string {
 }
 
 // fakePathPatternBody answers the AS numbers part of a path value, without
-// its anchors, and whether a $ closed it. The engine reads the end anchor
-// once, directly after the last AS number (aspathmatch.ParsePattern,
-// internal/core/bgp/aspathmatch), so a $ anywhere else,
-// or one that follows no digit, is the refusal.
+// its anchors, and whether a $ closed it.
 func fakePathPatternBody(pattern string) (body string, endAnchored bool, refusal string) {
 	body, endAnchored = strings.CutSuffix(strings.TrimPrefix(pattern, "^"), "$")
 	if strings.Contains(body, "$") {
@@ -491,10 +542,7 @@ func fakePathPatternBody(pattern string) (body string, endAnchored bool, refusal
 	return body, true, ""
 }
 
-// fakePathPatternRefusal checks a path value as aspathmatch.ParsePattern does:
-// one optional leading ^, then AS numbers joined by commas, each read by
-// asn.Parse, empty pieces skipped, then one optional $ directly after the
-// last AS number.
+// fakePathPatternRefusal checks a path value as aspathmatch.ParsePattern does.
 func fakePathPatternRefusal(pattern string) string {
 	body, _, refusal := fakePathPatternBody(pattern)
 	if refusal != "" {
@@ -512,12 +560,7 @@ func fakePathPatternRefusal(pattern string) string {
 	return ""
 }
 
-// fakeMatchASPath keeps a row as aspathmatch.Pattern.Matches does: the
-// pattern's AS numbers as a contiguous run anywhere in the path, at its start
-// after a leading ^,
-// at its end before a closing $, or as the whole path between both. A pattern
-// holding no AS number keeps every row; one holding an AS number asn.Parse
-// refuses, or a misplaced $, keeps none.
+// fakeMatchASPath keeps a row as aspathmatch.Pattern.Matches does.
 func fakeMatchASPath(path []uint32, pattern string) bool {
 	anchored := strings.HasPrefix(pattern, "^")
 	body, endAnchored, refusal := fakePathPatternBody(pattern)
@@ -556,8 +599,20 @@ func fakeMatchASPath(path []uint32, pattern string) bool {
 	return false
 }
 
-// fakeRowASPath is the AS path of one fixed row: the row's own `as-path`, or
-// the one under `attributes`, where every bgp-rib row nests it.
+// fakeRowPeer reads a row's peer from `attributes.peer` (the D-3 layout) or
+// top-level `peer`.
+func fakeRowPeer(row map[string]any) string {
+	if attrs, ok := row["attributes"].(map[string]any); ok {
+		if peer, ok := attrs["peer"].(string); ok {
+			return peer
+		}
+	}
+	peer, _ := row["peer"].(string)
+	return peer
+}
+
+// fakeRowASPath is the AS path of one fixed row: under `attributes`, where
+// every D-3 BGP row nests it, or top-level `as-path`.
 func fakeRowASPath(row map[string]any) []uint32 {
 	raw, has := row["as-path"].([]any)
 	if !has {
@@ -605,28 +660,29 @@ func fakeRowSelected(row map[string]any, query fakeRIBQuery) bool {
 	return true
 }
 
-// fakeSelectedAnswer answers a query over the rows of one fixed answer: the
-// rows under key the query keeps (fakeRowSelected). A covering lookup lists
-// them most specific first within each value of peerField (all rows are one
-// group when peerField is ""), the peers in the order they first appear;
-// every other query keeps the fixed order within each peer. The `count` and
-// `histogram`
-// terminals count those rows, in the shapes the fixed answers above use.
-func fakeSelectedAnswer(answer, key, peerField string, query fakeRIBQuery) string {
+// fakeSelectedAnswer answers a query over the rows of one fixed `routes`
+// answer: the rows the query keeps (fakeRowSelected). A covering lookup lists
+// them most specific first within each peer, the peers in the order they first
+// appear; every other query keeps the fixed order within each peer. `count`
+// and `histogram` answer in the shapes `bgp-rib` produces (`{"count": N}` and
+// `ribrows.Histogram`).
+func fakeSelectedAnswer(answer string, query fakeRIBQuery) string {
 	decoder := json.NewDecoder(strings.NewReader(answer))
 	decoder.UseNumber()
-	var body map[string][]map[string]any
+	var body struct {
+		Routes []map[string]any `json:"routes"`
+	}
 	if err := decoder.Decode(&body); err != nil {
 		panic("BUG: fixed rib answer does not decode: " + err.Error())
 	}
 
 	var peers []string
 	groups := map[string][]map[string]any{}
-	for _, row := range body[key] {
+	for _, row := range body.Routes {
 		if !fakeRowSelected(row, query) {
 			continue
 		}
-		peer, _ := row[peerField].(string)
+		peer := fakeRowPeer(row)
 		if _, seen := groups[peer]; !seen {
 			peers = append(peers, peer)
 		}
@@ -649,28 +705,164 @@ func fakeSelectedAnswer(answer, key, peerField string, query fakeRIBQuery) strin
 	case "count":
 		out = map[string]any{"count": len(rows)}
 	case "histogram":
-		histogram := map[string]map[string]int{}
-		for _, row := range rows {
-			family, _ := row["family"].(string)
-			if histogram[family] == nil {
-				histogram[family] = map[string]int{}
-			}
-			histogram[family][strconv.Itoa(fakeRowBits(row))]++
+		type bucketKey struct {
+			family string
+			bits   int
 		}
-		out = map[string]any{"histogram": histogram, "count": len(rows)}
+		seen := map[bucketKey]map[string]struct{}{}
+		for _, row := range rows {
+			fam, _ := row["family"].(string)
+			pfx, _ := row["prefix"].(string)
+			key := bucketKey{family: fam, bits: fakeRowBits(row)}
+			if seen[key] == nil {
+				seen[key] = map[string]struct{}{}
+			}
+			seen[key][pfx] = struct{}{}
+		}
+		type histRow struct {
+			Family       string `json:"family"`
+			PrefixLength int    `json:"prefix-length"`
+			Prefixes     int    `json:"prefixes"`
+		}
+		hist := make([]histRow, 0, len(seen))
+		for key, prefixes := range seen {
+			hist = append(hist, histRow{
+				Family:       key.family,
+				PrefixLength: key.bits,
+				Prefixes:     len(prefixes),
+			})
+		}
+		slices.SortFunc(hist, func(a, b histRow) int {
+			if c := cmp.Compare(a.Family, b.Family); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.PrefixLength, b.PrefixLength)
+		})
+		out = map[string]any{"histogram": hist}
 	default:
-		out = map[string]any{key: rows}
+		type pfxKey struct {
+			family string
+			prefix string
+		}
+		prefixes := map[pfxKey]struct{}{}
+		selected := 0
+		for _, row := range rows {
+			fam, _ := row["family"].(string)
+			pfx, _ := row["prefix"].(string)
+			prefixes[pfxKey{family: fam, prefix: pfx}] = struct{}{}
+			if sel, ok := row["selected"].(bool); ok && sel {
+				selected++
+			}
+		}
+		out = map[string]any{
+			"routes":          rows,
+			"routes-total":    len(rows),
+			"prefixes-total":  len(prefixes),
+			"routes-selected": selected,
+		}
 	}
 	encoded, err := json.Marshal(out)
 	if err != nil {
-		panic("BUG: covering answer does not encode: " + err.Error())
+		panic("BUG: selected answer does not encode: " + err.Error())
 	}
 	return string(encoded)
 }
 
-// fakeRowBits is the prefix length of one fixed row. fakeCoveringAnswer has
+// fakeRowBits is the prefix length of one fixed row. fakeRowSelected has
 // already parsed every row it passes here.
 func fakeRowBits(row map[string]any) int {
 	text, _ := row["prefix"].(string)
 	return netip.MustParsePrefix(text).Bits()
+}
+
+// TestLGTestDoubleRefusesDeletedSpelling proves the Looking Glass test double
+// accepts canonical `show rib | limit protocol <bgp|bmp> ...` lines and refuses
+// deleted spellings (`show bgp rib`, `| sent`) and `| limit` after a view.
+//
+// VALIDATES: spec-show-rib-12-bgp-product-senders AC-5 and D-5.
+// PREVENTS: a sender left on a retired command spelling or wrong pipe order
+// passing unit tests against a lenient fake.
+func TestLGTestDoubleRefusesDeletedSpelling(t *testing.T) {
+	dispatch := mockDispatch()
+
+	// Canonical BGP and BMP lines succeed with unified D-3 rows.
+	accepted := []struct {
+		name      string
+		cmd       string
+		wantProto string
+	}{
+		{"bgp received", "show rib | limit protocol bgp | limit peer 10.0.0.1 | received", "bgp"},
+		{"bgp advertised", "show rib | limit protocol bgp | limit peer 10.0.0.1 | advertised", "bgp"},
+		{"bgp best", "show rib | limit protocol bgp | limit family ipv4/unicast | best", "bgp"},
+		{"bmp peer", "show rib | limit protocol bmp | limit peer 192.0.2.8:12345:10.0.0.1", "bmp"},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := dispatch.JSON(t.Context(), plugin.CallerIdentity{}, tc.cmd)
+			defer res.TransportComplete()
+			if err != nil {
+				t.Fatalf("dispatch(%q) failed: %v", tc.cmd, err)
+			}
+			body := parseJSON(res.Output)
+			if body == nil {
+				t.Fatalf("dispatch(%q) returned unreadable JSON: %s", tc.cmd, res.Output)
+			}
+			if errMsg := getStr(body, "error"); errMsg != "" {
+				t.Fatalf("dispatch(%q) refused: %s", tc.cmd, errMsg)
+			}
+			routes, ok := body["routes"].([]any)
+			if !ok || len(routes) == 0 {
+				t.Fatalf("dispatch(%q) routes = %v, want non-empty D-3 rows", tc.cmd, body["routes"])
+			}
+			row, _ := routes[0].(map[string]any)
+			if got := getStr(row, "protocol"); got != tc.wantProto {
+				t.Errorf("protocol = %q, want %q", got, tc.wantProto)
+			}
+		})
+	}
+
+	// Deleted `show bgp rib` spellings are refused by mockDispatch as unknown
+	// commands and by fakeRIBAnswer with an error envelope.
+	deletedSpellings := []string{
+		"show bgp rib",
+		"show bgp rib | received | limit peer 10.0.0.1",
+		"show bgp rib | sent | limit peer 10.0.0.1",
+		"show bgp rib | best | limit family ipv4/unicast",
+		"show bgp rib | limit protocol bmp | limit peer peer1",
+	}
+	for _, cmd := range deletedSpellings {
+		t.Run("deleted/"+cmd, func(t *testing.T) {
+			if _, err := dispatch(t.Context(), plugin.CallerIdentity{}, cmd); err == nil {
+				t.Errorf("mockDispatch accepted deleted spelling %q, want error", cmd)
+			}
+			ans := parseJSON(fakeRIBAnswer(cmd))
+			if getStr(ans, "error") == "" {
+				t.Errorf("fakeRIBAnswer(%q) = %v, want error envelope", cmd, ans)
+			}
+		})
+	}
+
+	// Deleted `| sent` scope and any `| limit` typed after a view are refused.
+	refusedPipelines := []string{
+		"show rib | limit protocol bgp | limit peer 10.0.0.1 | sent",
+		"show rib | limit protocol bgp | received | limit peer 10.0.0.1",
+		"show rib | limit protocol bgp | advertised | limit peer 10.0.0.1",
+		"show rib | limit protocol bgp | best | limit family ipv4/unicast",
+		"show rib | limit protocol bgp | received | limit exact 10.0.0.0/24",
+		"show rib | limit protocol bgp | received | limit covering 10.0.0.1",
+		"show rib | limit protocol bgp | received | limit path 65001",
+	}
+	for _, cmd := range refusedPipelines {
+		t.Run("refused/"+cmd, func(t *testing.T) {
+			res, err := dispatch.JSON(t.Context(), plugin.CallerIdentity{}, cmd)
+			defer res.TransportComplete()
+			if err != nil {
+				return
+			}
+			ans := parseJSON(res.Output)
+			if getStr(ans, "error") == "" {
+				t.Errorf("mockDispatch(%q) = %v, want refusal error", cmd, ans)
+			}
+		})
+	}
 }

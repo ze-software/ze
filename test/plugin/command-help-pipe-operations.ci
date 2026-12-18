@@ -1,8 +1,8 @@
 # Test: show command help and the published catalog answer one pipe-operations list
 #
-# The one question: for a command that declares and overrides operations
-# (`show bgp rib`), one that declares none (`show arp`) and one with
-# aliases (`show bgp`), do `show command help <name> | json` on a running
+# The one question: for a command that declares operations and opens to protocol
+# providers (`show rib`), one that declares none (`show arp`) and one with
+# aliases (`show bgp peer`), do `show command help <name> | json` on a running
 # daemon and the offline `ze help command | json` both answer one
 # `pipe-operations` list from the one introspection function, with the old
 # keys gone? The introspection function's unit tests prove the join over the
@@ -73,11 +73,11 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start help.conf:name=daemon:ready=Ze running.
 
-# show bgp rib: an override (`count`), an own operation (`histogram`) and a
+# show rib: a BGP provider operation (`count`), an own operation (`histogram`) and a
 # generic (`select`), each tagged with its source.
-cmd=foreground:seq=3:exec=ze cli -c 'show command help "show bgp rib" | json':exit=0
+cmd=foreground:seq=3:exec=ze cli -c 'show command help "show rib" | json':exit=0
 expect=stdout:contains="pipe-operations"
-expect=stdout:pattern="name": ?"count",[^}]*"source": ?"override"
+expect=stdout:pattern="name": ?"count",[^}]*"protocol": ?"bgp",[^}]*"source": ?"provider"
 expect=stdout:pattern="name": ?"histogram",[^}]*"source": ?"command"
 expect=stdout:pattern="name": ?"select",[^}]*"source": ?"generic"
 expect=stdout:contains=Count matching routes without serializing rows

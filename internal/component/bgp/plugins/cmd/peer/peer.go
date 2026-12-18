@@ -177,8 +177,8 @@ func init() {
 	// rows (docs/architecture/api/commands.md, Design decisions, the three
 	// 2026-12-14 rows). Each registers a child boundary, so the metadata below
 	// describes that command alone: a floor at the next typed keyword keeps it
-	// off any command another owner registers below it (`show bgp rib`,
-	// `show bgp rpki`, ...), without a second inventory of commands owned by
+	// off any command another owner registers below it (`show bgp rpki`,
+	// ...), without a second inventory of commands owned by
 	// other packages. No word keeps the metadata: the dispatcher judges every
 	// word typed after either command (a child, a view, the default `peer` key
 	// of `show bgp peer`, or a refusal) before the pipe chain, so no tail

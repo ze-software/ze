@@ -127,19 +127,21 @@ func TestAdjRIBInQueryRoutesFilterAndNestedAttributes(t *testing.T) {
 
 	firstRow, ok := routes[0].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "192.0.2.1", firstRow[routeKeyAddress])
-	assert.Equal(t, "edge1", firstRow[routeKeyPeer])
 	assert.Equal(t, "10.0.0.0/24", firstRow[routeKeyPrefix])
 	assert.Equal(t, "ipv4/unicast", firstRow[routeKeyFamily])
+	assert.Equal(t, "192.0.2.1", firstRow[routeKeyNextHop])
 	attrs, ok := firstRow[routeKeyAttributes].(map[string]any)
 	require.True(t, ok, "route row must nest attributes")
-	assert.Equal(t, "192.0.2.1", attrs[routeKeyNextHop])
+	assert.Equal(t, "192.0.2.1", attrs[routeKeyAddress])
+	assert.Equal(t, "edge1", attrs[routeKeyPeer])
 	assert.NotNil(t, attrs["origin"])
 
 	secondRow, ok := routes[1].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "192.0.2.2", secondRow[routeKeyAddress])
-	assert.NotContains(t, secondRow, routeKeyPeer, "peer name must be omitted when empty")
+	secondAttrs, ok := secondRow[routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "second route row must nest attributes")
+	assert.Equal(t, "192.0.2.2", secondAttrs[routeKeyAddress])
+	assert.NotContains(t, secondAttrs, routeKeyPeer, "peer name must be omitted when empty")
 
 	// | limit peer matches configured name as well as IP.
 	byName := query(t, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "edge1"}})
@@ -159,7 +161,9 @@ func TestAdjRIBInQueryRoutesFilterAndNestedAttributes(t *testing.T) {
 	require.Len(t, notNameRoutes, 1)
 	notNameRow, ok := notNameRoutes[0].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "192.0.2.2", notNameRow[routeKeyAddress], "the unnamed peer is outside every name")
+	notNameAttrs, ok := notNameRow[routeKeyAttributes].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "192.0.2.2", notNameAttrs[routeKeyAddress], "the unnamed peer is outside every name")
 
 	// | limit family, | limit prefix, | limit exact, | limit covering narrow cleanly.
 	byExact := query(t,
@@ -187,15 +191,18 @@ func TestAdjRIBInQueryRoutesFilterAndNestedAttributes(t *testing.T) {
 	require.Len(t, lastRows, 1)
 	lastRow, isRow := lastRows[0].(map[string]any)
 	require.True(t, isRow, "| last answers each route as an object")
-	assert.Equal(t, "192.0.2.2", lastRow[routeKeyAddress])
+	lastAttrs, ok := lastRow[routeKeyAttributes].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "192.0.2.2", lastAttrs[routeKeyAddress])
 
 	matched := query(t, sdk.PipeOperation{Name: pipeOpMatch, Args: []string{"edge1"}})
 	assert.Len(t, matched[routeKeyRoutes], 1)
 
-	// Legacy bare filters are refused with Stage 3 limit guidance.
+	// Legacy bare filters are refused with the undeclared-operation refusal.
 	_, _, legacyErr := r.handleCommand(cmdAdjRIBInQueryRoutes, nil, "*", sdk.PipeOperation{Name: routeKeyFamily, Args: []string{"ipv4/unicast"}})
 	require.Error(t, legacyErr)
-	assert.Contains(t, legacyErr.Error(), "| limit")
+	assert.Contains(t, legacyErr.Error(), `show command help "show rib"`)
+	assert.NotContains(t, legacyErr.Error(), "| limit")
 }
 
 // TestAdjRIBInQueryPrePolicyLimitFilters verifies that pre-policy queries
@@ -222,19 +229,20 @@ func TestAdjRIBInQueryPrePolicyLimitFilters(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &doc))
 	require.Len(t, doc.Routes, 1)
 	row := doc.Routes[0]
-	assert.Equal(t, "192.0.2.1", row[routeKeyAddress])
-	assert.Equal(t, "edge", row[routeKeyPeer])
 	assert.Equal(t, "203.0.113.0/24", row[routeKeyPrefix])
+	assert.Equal(t, "192.0.2.1", row[routeKeyNextHop])
 	rowAttrs, ok := row[routeKeyAttributes].(map[string]any)
 	require.True(t, ok, "pre-policy route row must nest attributes")
-	assert.Equal(t, "192.0.2.1", rowAttrs[routeKeyNextHop])
+	assert.Equal(t, "192.0.2.1", rowAttrs[routeKeyAddress])
+	assert.Equal(t, "edge", rowAttrs[routeKeyPeer])
 	assert.NotNil(t, rowAttrs["origin"])
 	assert.NotContains(t, row, "origin", "path attributes must stay nested under attributes")
 
-	// Legacy bare peer filter is refused.
+	// Legacy bare peer filter is refused with the undeclared-operation refusal.
 	_, err = store.show("", []sdk.PipeOperation{{Name: routeKeyPeer, Args: []string{"edge"}}})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "| limit")
+	assert.Contains(t, err.Error(), `show command help "show rib"`)
+	assert.NotContains(t, err.Error(), "| limit")
 }
 
 // TestAdjRIBInQueryStatusPeerRowArray verifies that
@@ -269,7 +277,7 @@ func TestAdjRIBInQueryStatusPeerRowArray(t *testing.T) {
 }
 
 // TestAdjRIBInQueryStatusHonoursLimits drives the status command with the
-// operations show bgp rib declares and forwards: `show bgp rib <prefix> |
+// operations show rib declares and forwards: `show rib bgp <prefix> |
 // adj-rib-in | status` arrives with the default selector staged as
 // `| limit prefix`, and the `| limit` keys of the route query reach it too.
 //
@@ -278,7 +286,7 @@ func TestAdjRIBInQueryStatusPeerRowArray(t *testing.T) {
 // total, keep a row for each peer the peer limit admits, and refuse a route
 // operation (`| first`, `| match`, `| count`) or an operation the Adj-RIB-In
 // does not hold, each with its fix.
-// PREVENTS: handleCommand answering r.status() without reading the pipes, so
+// PREVENTS: handleCommand answering r.statusWithError without reading the pipes, so
 // a prefix or peer typed on the line was dropped and the whole Adj-RIB-In
 // counted as if it were the narrowed one.
 func TestAdjRIBInQueryStatusHonoursLimits(t *testing.T) {
@@ -354,6 +362,6 @@ func TestAdjRIBInQueryStatusHonoursLimits(t *testing.T) {
 			sdk.PipeOperation{Name: pipeOpAdjRIBIn}, sdk.PipeOperation{Name: pipeOpStatus}, op)
 		require.Error(t, err, "| %s is refused beside | status", op.Name)
 		assert.Contains(t, err.Error(), "| "+op.Name)
-		assert.Contains(t, err.Error(), "fix: ze show bgp rib | adj-rib-in | status")
+		assert.Contains(t, err.Error(), "fix: ze show rib bgp | adj-rib-in | status")
 	}
 }

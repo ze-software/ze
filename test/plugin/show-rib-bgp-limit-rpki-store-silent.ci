@@ -1,0 +1,195 @@
+# Test: show rib bgp | limit rpki refuses within GateLookupTimeout when forked
+#       bgp-adj-rib-in is silent and does not answer eligibility queries
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon with RPKI origin validation enabled and
+# `bgp-adj-rib-in` running in a separate OS process (`process separate`), when
+# the forked `bgp-adj-rib-in` process stops answering its eligibility command
+# (`SIGSTOP`), does `show rib bgp | limit rpki invalid` refuse the whole answer
+# within one `GateLookupTimeout` (5s) naming the problem, the eligibility
+# command, and `ze doctor` with no `routes` list — and recover cleanly once the
+# receive store resumes (`SIGCONT`)? Unit tests mock `GateDispatch` returning
+# `context.DeadlineExceeded` (`TestLimitRPKIRefusesWhenStoreStopped`); only a
+# live daemon with a real forked `bgp-adj-rib-in` proves the cross-process RPC
+# deadline and whole-answer refusal over SSH.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-15 (a), C-6, Wiring Test row 6.
+# PREVENTS: `| limit rpki` silently turning a timed-out eligibility RPC into
+#   `false` and answering `{"routes":[]}` or hanging until the 60s operator
+#   timeout when forked `bgp-adj-rib-in` stops responding.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (AS 65001) sends a Valid route (10.0.1.0/24) and an Invalid route
+# (10.0.3.0/24, AS_PATH [65001, 65999]) against VRP 10.0.0.0/8,24,65001.
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+option=await-file:path=peer.go
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040A000001180A0001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE9000101CF4003040A000001180A0003
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=rpki-store-silent.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		process separate;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true
+			port $PORT3
+		}
+		action {
+			invalid reject;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=probe-silent-store.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import json
+import os
+import signal
+import subprocess
+import time
+
+
+def run_cli(cmd, timeout=25):
+    return subprocess.run(["ze", "cli", "-c", cmd], capture_output=True, text=True, timeout=timeout)
+
+
+subs_proc = run_cli("show system subsystem list | json compact")
+if subs_proc.returncode != 0:
+    raise AssertionError(f"subsystem list failed: {subs_proc.stderr!r}")
+subs = json.loads(subs_proc.stdout).get("subsystems", [])
+adj = next((s for s in subs if s.get("name") == "adj-rib-in"), None)
+if adj is None or adj.get("process-mode") != "external" or not isinstance(adj.get("pid"), int) or adj["pid"] <= 0:
+    raise AssertionError(f"expected forked adj-rib-in with live pid, got: {adj!r}")
+pid = adj["pid"]
+
+# Freeze the forked receive store with SIGSTOP so its connection stays open
+# (no FailureFatal daemon shutdown) while it cannot answer eligibility queries.
+os.kill(pid, signal.SIGSTOP)
+try:
+    t0 = time.monotonic()
+    res = run_cli("show rib bgp | limit rpki invalid", timeout=25)
+    elapsed = time.monotonic() - t0
+    if res.returncode == 0:
+        raise AssertionError(f"expected refusal while adj-rib-in is silent, got rc=0 stdout={res.stdout!r}")
+    if '"routes"' in res.stdout:
+        raise AssertionError(f"refusal must emit no routes list, got stdout={res.stdout!r}")
+    if "the RFC 6811 validation state could not be read" not in res.stderr:
+        raise AssertionError(f"missing problem text in stderr={res.stderr!r}")
+    if "request bgp adj-rib-in eligibility" not in res.stderr:
+        raise AssertionError(f"missing eligibility command in stderr={res.stderr!r}")
+    if "ze doctor" not in res.stderr:
+        raise AssertionError(f"missing ze doctor fix in stderr={res.stderr!r}")
+    if elapsed > 20.0:
+        raise AssertionError(f"refusal took {elapsed:.2f}s, exceeding bounded GateLookupTimeout")
+finally:
+    os.kill(pid, signal.SIGCONT)
+
+# Confirm recovery once adj-rib-in resumes answering eligibility queries.
+rec = run_cli("show rib bgp | limit rpki invalid | json compact")
+if rec.returncode != 0 or '"prefix":"10.0.3.0/24"' not in rec.stdout:
+    raise AssertionError(f"expected recovery after SIGCONT, rc={rec.returncode} out={rec.stdout!r} err={rec.stderr!r}")
+
+print(f"OK: silent forked adj-rib-in refused within {elapsed:.2f}s and recovered after SIGCONT")
+EOF_PROBE
+
+cmd=background:seq=1:name=rtr:exec=le mock rtr --port $PORT3 --vrp 10.0.0.0/8,24,65001 --refresh 1 --retry 1:ready=le mock rtr: listening on
+cmd=background:seq=2:name=peer:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start rpki-store-silent.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait until RTR is synced before peer sends its routes, then
+# wait until both routes are RPKI-validated across forked adj-rib-in.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rpki | json compact" '"synced":true' '"vrp-count":1':timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=python3 -c 'open("peer.go", "w").close()':exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki valid | json compact" 10.0.1.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki invalid | json compact" 10.0.3.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-15 (a): freeze forked adj-rib-in, assert bounded whole-answer refusal, then resume and confirm recovery.
+cmd=foreground:seq=9:exec=python3 probe-silent-store.py:exit=0
+expect=stdout:contains=OK: silent forked adj-rib-in refused within
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=peer
+cmd=stop:seq=12:name=rtr

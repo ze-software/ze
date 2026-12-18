@@ -156,10 +156,10 @@ func requireIRRRoutes(document string, accepted bool) error {
 	}
 	found, completed := false, false
 	for _, route := range answer.Routes {
-		if route.Address != loopbackSecondPeerAddress {
+		if route.Attributes.Address != loopbackSecondPeerAddress {
 			continue
 		}
-		switch route.Key {
+		switch route.Attributes.Key {
 		case "ipv4/unicast:192.168.0.0/24":
 			return fmt.Errorf("IRR admitted the outside prefix: %s", document)
 		case excludedControl:
@@ -214,7 +214,7 @@ func requireIRRCustomerCleared() error {
 	if peerState == peerEstablished {
 		return fmt.Errorf("previous customer session remains established")
 	}
-	document, err = showcaseCLI("show bgp rib | adj-rib-in | json | no-more")
+	document, err = showcaseCLI(showAdjRIBIn)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func requireIRRCustomerCleared() error {
 		return fmt.Errorf("customer departure answer lacks Adj-RIB-In: %s", document)
 	}
 	for _, route := range answer.Routes {
-		if route.Address == loopbackSecondPeerAddress {
+		if route.Attributes.Address == loopbackSecondPeerAddress {
 			return fmt.Errorf("previous customer routes have not cleared: %s", document)
 		}
 	}

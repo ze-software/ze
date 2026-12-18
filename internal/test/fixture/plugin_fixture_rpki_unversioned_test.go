@@ -58,12 +58,12 @@ func TestCheckPrefixPendingAndInstalledState(t *testing.T) {
 	emptyRIB := map[string]any{"routes": []any{}}
 	validRIB := map[string]any{
 		"routes": []any{
-			map[string]any{"address": "127.0.0.1", "key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(1)},
+			map[string]any{"attributes": map[string]any{"address": "127.0.0.1", "key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(1)}},
 		},
 	}
 	notFoundRIB := map[string]any{
 		"routes": []any{
-			map[string]any{"address": "127.0.0.1", "key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(2)},
+			map[string]any{"attributes": map[string]any{"address": "127.0.0.1", "key": "ipv4/unicast:10.0.1.0/24", "validation-state": float64(2)}},
 		},
 	}
 

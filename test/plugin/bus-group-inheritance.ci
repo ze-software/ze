@@ -218,12 +218,12 @@ reject=stderr:pattern=panic
 cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file t1-r1.up:exit=0
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file t2-r1.up:exit=0
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-assert-implied poll-file-contains s6-collector.log 203.0.113.0/24:exit=0
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp rib" 198.51.100.0/24:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp" 198.51.100.0/24:exit=0
 
 # t1 went to collector only; t2 went to Loc-RIB only.
 cmd=foreground:seq=9:exec=le test fixture plugin/bus-assert-implied file-not-contains s6-collector.log 198.51.100.0/24:exit=0
 cmd=foreground:seq=10:exec=le test fixture plugin/bus-assert-implied file-not-contains s6-collector.log 127.0.0.3:exit=0
-cmd=foreground:seq=11:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp":exit=0
 expect=stdout:contains=198.51.100.0/24
 reject=stdout:contains=203.0.113.0/24
 

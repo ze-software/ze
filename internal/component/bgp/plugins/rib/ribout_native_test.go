@@ -115,14 +115,15 @@ func TestSentNativeInventoryRoundTrip(t *testing.T) {
 					if got := bgp.FormatAnnounceCommand(routes[0]); got != commands[0] {
 						t.Fatalf("refresh and replay disagree:\n%s\n%s", got, commands[0])
 					}
-					row := serializeRouteItem(RouteItem{Family: tc.fam, Prefix: routes[0].Prefix, OutRoute: routes[0]})
-					if !tc.cidr && row["raw-nlri"] != hex.EncodeToString(raw) {
+					row := showRow(RouteItem{Family: tc.fam, Prefix: routes[0].Prefix, OutRoute: routes[0]})
+					attributes, _ := row[rowKeyAttributes].(map[string]any)
+					if !tc.cidr && attributes["raw-nlri"] != hex.EncodeToString(raw) {
 						t.Fatalf("opaque show row = %#v", row)
 					}
 					if row["prefix"] == "invalid Prefix" {
 						t.Fatal("show contains invalid CIDR placeholder")
 					}
-					if addPath && row["path-id"] != uint32(0) {
+					if addPath && attributes["path-id"] != uint32(0) {
 						t.Fatalf("zero path ID missing from show: %#v", row)
 					}
 					if structured {
@@ -442,7 +443,7 @@ func feedNativeSent(t *testing.T, r *RIBManager, peer netip.Addr, peerOwner uint
 // carry the RFC 7911 Path Identifier exactly when the route carries one.
 //
 // VALIDATES: AC-10, RFC 7911 Sections 2 and 3: an ADD-PATH route with
-// identifier 0 is published with "path-id" 0 (serializeRouteItem) and replayed
+// identifier 0 is published with "path-id" 0 (routeRowAttributes) and replayed
 // with "path-information 0" (formatCursorCommands); a value the route does not
 // carry appears on neither surface.
 // PREVENTS: Presence decided by comparing the identifier with zero, which
@@ -451,11 +452,11 @@ func TestAddPathIdentifierZeroIsAnIdentifier(t *testing.T) {
 	carried := &Route{Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "192.0.2.10", AddPath: true}
 	notCarried := &Route{Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "192.0.2.10", PathID: 42}
 
-	row := serializeRouteItem(RouteItem{Family: carried.Family, Prefix: carried.Prefix, OutRoute: carried})
+	row := routeRowAttributes(RouteItem{Family: carried.Family, Prefix: carried.Prefix, OutRoute: carried})
 	if got, ok := row["path-id"]; !ok || got != uint32(0) {
 		t.Fatalf("carried identifier 0: path-id = %v (present %v), want 0", got, ok)
 	}
-	row = serializeRouteItem(RouteItem{Family: notCarried.Family, Prefix: notCarried.Prefix, OutRoute: notCarried})
+	row = routeRowAttributes(RouteItem{Family: notCarried.Family, Prefix: notCarried.Prefix, OutRoute: notCarried})
 	if got, ok := row["path-id"]; ok {
 		t.Fatalf("identifier not carried: path-id = %v, want no member", got)
 	}

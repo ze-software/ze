@@ -2,9 +2,9 @@
 // Related: ../../../../cmd/ze/internal/cmdutil/cmdutil.go -- the only consumer
 // that must translate back to absolute paths (AbsoluteVerbPath).
 //
-// `ze show bgp rib` and the interactive `show bgp rib` walk two
+// `ze show rib bgp` and the interactive `show rib bgp` walk two
 // different trees. This file owns the first: a tree RELATIVE to one verb, where
-// the command above is `bgp rib`. verbContextPath maps an absolute CLI
+// the command above is `rib bgp`. verbContextPath maps an absolute CLI
 // path into that tree and AbsoluteVerbPath maps it back out.
 package client
 

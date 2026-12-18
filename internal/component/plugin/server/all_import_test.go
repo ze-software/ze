@@ -11,6 +11,10 @@ import (
 
 	// Trigger all plugin init() registrations for integration tests.
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+
+	// Install BGP's routing distance key resolver alongside plugin/all's
+	// bgp/plugin registration, matching cmd/ze/infra_bgp.go.
+	_ "github.com/ze-software/ze/internal/component/bgp/config"
 )
 
 // buildTestWireToPath creates a WireMethod->path map from the shared YANG loader.

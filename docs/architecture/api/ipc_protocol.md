@@ -1147,7 +1147,7 @@ action is refused (`docs/architecture/api/commands.md`, "Named Commits
 | `rib command help "<cmd>"` | Command details |
 | `rib command complete "<partial>"` | Completion |
 | `rib event list` | List available RIB event types |
-| `show rib bgp \| received [\| limit peer <selector>]` | Show Adj-RIB-In |
+| `show rib bgp [\| limit peer <selector>] \| received` | Show Adj-RIB-In |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 
 **Future (BGP cache in bgp subsystem):**

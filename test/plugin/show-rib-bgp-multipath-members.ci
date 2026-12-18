@@ -1,0 +1,208 @@
+# Test: show rib bgp, | candidates, and | best report identical multipath
+#       members before and after a non-winning sibling peer goes down, and the
+#       departed sibling's next hop leaves the Loc-RIB (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon with `bgp multipath maximum-paths 2` and two
+# equal-cost eBGP peers (`peer1` winner, `peer2` sibling) announcing
+# `10.1.0.0/24`, do received (`show rib bgp`), `| candidates`, and `| best`
+# all mark both members `selected: true`, `ecmp-paths: 2` (`best: true` on
+# `peer1` alone), and once `peer2`'s session goes down (with no other route
+# changing), do all three views immediately agree on the remaining single
+# winner (`selected: true`, `ecmp-paths: null`, `routes-selected: 1`) while
+# `peer2`'s next hop leaves the system Loc-RIB (`show rib | ecmp` becomes
+# empty)? Unit tests drive `checkRouteBestChange` and `purgeBestPrevForOwner`
+# in memory (`TestDepartedSiblingElectsItsRoutesAgain`); only a live daemon
+# proves a real peer TCP teardown triggers sibling re-election across `bgp-rib`
+# and `sysrib` over SSH.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-21, C-14, Wiring Test row 13.
+# PREVENTS: `purgeBestPrevForOwner` skipping prefixes where the departed peer
+#   was only a multipath sibling and leaving its dead next hop in `bgp-rib`'s
+#   recorded set and in the Loc-RIB.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001, router-id 192.0.2.1): equal-cost winner for 10.1.0.0/24.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A0000018004040000000A180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, AS 65001, router-id 192.0.2.2): equal-cost non-winning sibling
+# for 10.1.0.0/24; stopped mid-test so its session goes down while peer1 stays up.
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A0000028004040000000A180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+tmpfs=multipath-members.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	multipath {
+		maximum-paths 2;
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start multipath-members.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until both equal-cost members are elected in bgp-rib and mirrored to sysrib.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | best | json compact" '"ecmp-paths":2' '"next-hop":"10.0.0.1"' '"next-hop":"10.0.0.2"' '"routes-selected":2':timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib | limit exact 10.1.0.0/24 | ecmp | json compact" '"ecmp-paths":2' 10.0.0.1 10.0.0.2:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-21 (before departure): received, candidates, and | best agree on both members.
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="next-hop":"10.0.0.2"
+expect=stdout:contains="selected":true
+expect=stdout:contains="ecmp-paths":2
+expect=stdout:contains="best":true
+expect=stdout:contains="best":false
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="routes-selected":2
+
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | candidates | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="next-hop":"10.0.0.2"
+expect=stdout:contains="ecmp-paths":2
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="routes-selected":2
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | best | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="next-hop":"10.0.0.2"
+expect=stdout:contains="ecmp-paths":2
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="routes-selected":2
+
+# Take down the non-winning sibling peer2 while winner peer1 stays up.
+cmd=stop:seq=10:name=peer2
+
+# State barrier: wait until bgp-rib re-elects 10.1.0.0/24 and removes peer2's next hop from Loc-RIB.
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show rib bgp | best | json compact" '"ecmp-paths":null' '"routes-total":1' '"routes-selected":1':timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show rib | limit exact 10.1.0.0/24 | ecmp | json compact" '"routes":[]':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-21 (after sibling departure): received, candidates, and | best all agree on
+# peer1 alone with ecmp-paths null and peer2's next hop gone from BGP and Loc-RIB.
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="selected":true
+expect=stdout:contains="best":true
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":1
+reject=stdout:contains=10.0.0.2
+
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp | candidates | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":1
+reject=stdout:contains=10.0.0.2
+
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp | best | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":1
+reject=stdout:contains=10.0.0.2
+
+cmd=foreground:seq=16:exec=ze cli -c "show rib | limit exact 10.1.0.0/24 | json compact":exit=0
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="ecmp-paths":null
+reject=stdout:contains=10.0.0.2
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=17:name=daemon:signal=term
+cmd=stop:seq=18:name=peer1

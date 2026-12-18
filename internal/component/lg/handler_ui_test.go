@@ -869,11 +869,11 @@ func TestSearchSendsCoveringForBareAddress(t *testing.T) {
 	cases := []struct {
 		name, form, command string
 	}{
-		{"bare address", "prefix=10.0.0.1", "show bgp rib | received | limit covering 10.0.0.1"},
-		{"bare address with a path filter", "prefix=10.0.0.1&aspath=65001", "show bgp rib | received | limit covering 10.0.0.1 | limit path 65001"},
-		{"prefix with its length", "prefix=10.0.0.0/24", "show bgp rib | received | limit exact 10.0.0.0/24"},
-		{"prefix with host bits set", "prefix=10.0.0.1/24", "show bgp rib | received | limit exact 10.0.0.0/24"},
-		{"ipv4 last valid length", "prefix=10.0.0.0/32", "show bgp rib | received | limit exact 10.0.0.0/32"},
+		{"bare address", "prefix=10.0.0.1", "show rib | limit protocol bgp | limit covering 10.0.0.1 | received"},
+		{"bare address with a path filter", "prefix=10.0.0.1&aspath=65001", "show rib | limit protocol bgp | limit covering 10.0.0.1 | limit path 65001 | received"},
+		{"prefix with its length", "prefix=10.0.0.0/24", "show rib | limit protocol bgp | limit exact 10.0.0.0/24 | received"},
+		{"prefix with host bits set", "prefix=10.0.0.1/24", "show rib | limit protocol bgp | limit exact 10.0.0.0/24 | received"},
+		{"ipv4 last valid length", "prefix=10.0.0.0/32", "show rib | limit protocol bgp | limit exact 10.0.0.0/32 | received"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -900,7 +900,7 @@ func TestSearchSendsCoveringForBareAddress(t *testing.T) {
 // address nor a prefix is refused on the page and never reaches bgp-rib.
 //
 // VALIDATES: an IPv4 length of 33 and a word are each answered by the error
-// banner naming the value, the reason and a valid form, and no `show bgp rib`
+// banner naming the value, the reason and a valid form, and no `show rib`
 // command is sent.
 func TestSearchRefusesAnInvalidPrefix(t *testing.T) {
 	cases := []struct {
@@ -944,13 +944,13 @@ func TestSearchSendsEnginePathGrammar(t *testing.T) {
 		name, aspath, command string
 		listed                bool
 	}{
-		{"two AS numbers with a space", "65001 65002", "show bgp rib | received | limit path 65001,65002", true},
-		{"anchored run", "^65001 65002", "show bgp rib | received | limit path ^65001,65002", true},
-		{"anchored first AS", "^65001", "show bgp rib | received | limit path ^65001", true},
-		{"commas and spaces", "65001 , 65002", "show bgp rib | received | limit path 65001,65002", true},
-		{"reverse order", "65002 65001", "show bgp rib | received | limit path 65002,65001", false},
-		{"anchored at a later AS", "^65002", "show bgp rib | received | limit path ^65002", false},
-		{"last valid as number", "4294967295", "show bgp rib | received | limit path 4294967295", false},
+		{"two AS numbers with a space", "65001 65002", "show rib | limit protocol bgp | limit path 65001,65002 | received", true},
+		{"anchored run", "^65001 65002", "show rib | limit protocol bgp | limit path ^65001,65002 | received", true},
+		{"anchored first AS", "^65001", "show rib | limit protocol bgp | limit path ^65001 | received", true},
+		{"commas and spaces", "65001 , 65002", "show rib | limit protocol bgp | limit path 65001,65002 | received", true},
+		{"reverse order", "65002 65001", "show rib | limit protocol bgp | limit path 65002,65001 | received", false},
+		{"anchored at a later AS", "^65002", "show rib | limit protocol bgp | limit path ^65002 | received", false},
+		{"last valid as number", "4294967295", "show rib | limit protocol bgp | limit path 4294967295 | received", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -990,11 +990,11 @@ func TestSearchSendsTheEndAnchor(t *testing.T) {
 		name, aspath, command string
 		listed                bool
 	}{
-		{"origin", "65002$", "show bgp rib | received | limit path 65002$", true},
-		{"crossed, not originated", "65001$", "show bgp rib | received | limit path 65001$", false},
-		{"exact path", "^65001 65002$", "show bgp rib | received | limit path ^65001,65002$", true},
-		{"exact path, one AS short", "^65001$", "show bgp rib | received | limit path ^65001$", false},
-		{"run at the end", "65001,65002$", "show bgp rib | received | limit path 65001,65002$", true},
+		{"origin", "65002$", "show rib | limit protocol bgp | limit path 65002$ | received", true},
+		{"crossed, not originated", "65001$", "show rib | limit protocol bgp | limit path 65001$ | received", false},
+		{"exact path", "^65001 65002$", "show rib | limit protocol bgp | limit path ^65001,65002$ | received", true},
+		{"exact path, one AS short", "^65001$", "show rib | limit protocol bgp | limit path ^65001$ | received", false},
+		{"run at the end", "65001,65002$", "show rib | limit protocol bgp | limit path 65001,65002$ | received", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1025,7 +1025,7 @@ func TestSearchSendsTheEndAnchor(t *testing.T) {
 // alternation, a wildcard, a class, a repetition and an AS number past
 // 4294967295 are each answered by the error banner naming the value, stating
 // that the field takes AS numbers separated by spaces with an optional
-// leading ^, and ending on a valid example; no `show bgp rib` command is sent.
+// leading ^, and ending on a valid example; no `show rib` command is sent.
 // One $ directly after the last AS number is the end anchor the engine reads,
 // so it is no longer in this list (TestSearchSendsTheEndAnchor).
 // PREVENTS: a regular expression accepted by the page and refused by the
@@ -1063,19 +1063,23 @@ func TestSearchRefusesUnsupportedPathCharacters(t *testing.T) {
 // 192.0.0.0/24, letting the peer match pick the /24 row for a /2 detail.
 func TestRouteDetailAsksForExactlyThePrefix(t *testing.T) {
 	const rib = `{"routes":[` +
-		`{"peer":"10.0.0.1","direction":"received","family":"ipv4/unicast","prefix":"192.0.0.0/24",` +
-		`"next-hop":"10.0.0.1","origin":"igp","as-path":[65024],"local-preference":100},` +
-		`{"peer":"10.0.0.2","direction":"received","family":"ipv4/unicast","prefix":"192.0.0.0/2",` +
-		`"next-hop":"10.0.0.2","origin":"igp","as-path":[65002],"local-preference":100}]}`
+		`{"prefix":"192.0.0.0/24","family":"ipv4/unicast","protocol":"bgp","selected":false,` +
+		`"next-hop":"10.0.0.1","interface":"","distance":20,"metric":0,"age":null,"table":"main",` +
+		`"route-type":"ebgp","hidden":false,"hidden-reason":"","ecmp-paths":1,` +
+		`"attributes":{"peer":"10.0.0.1","direction":"received","best":false,"origin":"igp","as-path":[65024],"local-preference":100}},` +
+		`{"prefix":"192.0.0.0/2","family":"ipv4/unicast","protocol":"bgp","selected":false,` +
+		`"next-hop":"10.0.0.2","interface":"","distance":20,"metric":0,"age":null,"table":"main",` +
+		`"route-type":"ebgp","hidden":false,"hidden-reason":"","ecmp-paths":1,` +
+		`"attributes":{"peer":"10.0.0.2","direction":"received","best":false,"origin":"igp","as-path":[65002],"local-preference":100}}]}`
 
 	var commands []string
 	dispatch := func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
 		commands = append(commands, cmd)
-		query, _, refusal := fakeRIBRead(cmd)
+		query, refusal := fakeRIBRead(cmd)
 		if refusal != "" {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"error":`+strconv.Quote(refusal)+`}`)), nil
 		}
-		answer := fakeSelectedAnswer(rib, "routes", "peer", query)
+		answer := fakeSelectedAnswer(rib, query)
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(answer)), nil
 	}
 	srv, err := NewLGServer(LGConfig{ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}}, Dispatch: dispatch, AuthMode: "open"})
@@ -1090,8 +1094,8 @@ func TestRouteDetailAsksForExactlyThePrefix(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	if len(commands) != 1 || commands[0] != "show bgp rib | received | limit exact 192.0.0.0/2" {
-		t.Fatalf("commands = %q, want [show bgp rib | received | limit exact 192.0.0.0/2]", commands)
+	if len(commands) != 1 || commands[0] != "show rib | limit protocol bgp | limit exact 192.0.0.0/2 | received" {
+		t.Fatalf("commands = %q, want [show rib | limit protocol bgp | limit exact 192.0.0.0/2 | received]", commands)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "<dt>Prefix</dt><dd>192.0.0.0/2</dd>") {

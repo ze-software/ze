@@ -1,4 +1,4 @@
-// Detail: rib.go -- registerPipeFilters marks | totals, | histogram, | graph and | reason as views
+// Detail: show_rib_provider.go -- the bgp provider's views, | reason and | graph marked as replacing the answer
 
 package rib
 
@@ -8,19 +8,22 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	// The BGP value kinds the `| limit` keys of show bgp rib name.
+	// The BGP value kinds the bgp provider's `| limit` keys name.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
 
-// TestRIBViewEndsTheCommandData asks whether a view of `show bgp rib`, a
-// catalog view (`| status`, `| summary`, `| count`) or one of the RIB's own
-// marked as replacing the answer (`| totals`, `| histogram`, `| graph`,
-// `| reason`), ends
-// the operations the dispatcher hands the RIB.
+// TestRIBViewEndsTheCommandData asks whether a view of `show rib bgp`, a
+// catalog view (`| status`, `| summary`, `| count`), one of show rib's shared
+// views marked as replacing the answer (`| totals`, `| histogram`) or one of
+// the bgp provider's (`| graph`, `| reason`), ends the operations the
+// dispatcher hands the RIB.
 //
 // Method: the dispatcher reads each line; its refusal and fix, or the
-// operations it hands the command, are checked.
+// operations it hands the command, are checked. The provider partition writes
+// the fix in the shorthand `show rib bgp`, and hands the selecting
+// `| limit protocol bgp` stage first.
 //
 // VALIDATES: spec-cli-command-rationalization-families, "Operations after a
 // view", and the row on `| limit` as pre-processing
@@ -33,19 +36,19 @@ import (
 // exist.
 func TestRIBViewEndsTheCommandData(t *testing.T) {
 	for _, tc := range []struct{ input, wantFix string }{
-		{"show bgp rib | status | limit peer edge1", "show bgp rib | limit peer edge1 | status"},
-		{"show bgp rib | summary | limit family ipv4/unicast", "show bgp rib | limit family ipv4/unicast | summary"},
-		{"show bgp rib | status | received", "show bgp rib | received | status"},
-		{"show bgp rib | totals | received", "show bgp rib | received | totals"},
-		{"show bgp rib | histogram | best", "show bgp rib | best | histogram"},
-		{"show bgp rib | count | limit peer edge1", "show bgp rib | limit peer edge1 | count"},
-		{"show bgp rib | status | totals", "show bgp rib | totals"},
-		{"show bgp rib | histogram | graph", "show bgp rib | graph"},
-		{"show bgp rib | best | reason | limit peer edge1", "show bgp rib | best | limit peer edge1 | reason"},
-		{"show bgp rib | best | reason | cidr-only", "show bgp rib | best | cidr-only | reason"},
-		{"show bgp rib | best | count | reason", "show bgp rib | best | reason"},
+		{"show rib bgp | status | limit peer edge1", "show rib bgp | limit peer edge1 | status"},
+		{"show rib bgp | summary | limit family ipv4/unicast", "show rib bgp | limit family ipv4/unicast | summary"},
+		{"show rib bgp | status | received", "show rib bgp | received | status"},
+		{"show rib bgp | totals | received", "show rib bgp | received | totals"},
+		{"show rib bgp | histogram | best", "show rib bgp | best | histogram"},
+		{"show rib bgp | count | limit peer edge1", "show rib bgp | limit peer edge1 | count"},
+		{"show rib bgp | status | totals", "show rib bgp | totals"},
+		{"show rib bgp | histogram | graph", "show rib bgp | graph"},
+		{"show rib bgp | best | reason | limit peer edge1", "show rib bgp | best | limit peer edge1 | reason"},
+		{"show rib bgp | best | reason | cidr-only", "show rib bgp | best | cidr-only | reason"},
+		{"show rib bgp | best | count | reason", "show rib bgp | best | reason"},
 	} {
-		line, err := command.ReadDispatchLine(tc.input)
+		line, err := command.ReadDispatchLineWith(tc.input, deletedShowRIBResolver)
 		require.NoError(t, err, tc.input)
 		refusal := line.ResidualRefusal()
 		require.Error(t, refusal, "%s must be refused before the RIB is asked", tc.input)
@@ -57,12 +60,12 @@ func TestRIBViewEndsTheCommandData(t *testing.T) {
 		input    string
 		declared []string
 	}{
-		{"show bgp rib | received | status | summary", []string{pipeOpReceived, pipeOpStatus}},
-		{"show bgp rib | totals | status", []string{pipeOpTotals}},
-		{"show bgp rib | graph | count", []string{pipeOpGraph}},
-		{"show bgp rib | best | reason | count", []string{pipeOpBest, pipeOpReason}},
+		{"show rib bgp | received | status | summary", []string{"limit", pipeOpReceived, pipeOpStatus}},
+		{"show rib bgp | totals | status", []string{"limit", ribrows.ViewTotals}},
+		{"show rib bgp | graph | count", []string{"limit", pipeOpGraph}},
+		{"show rib bgp | best | reason | count", []string{"limit", ribrows.ViewBest, pipeOpReason}},
 	} {
-		line, err := command.ReadDispatchLine(tc.input)
+		line, err := command.ReadDispatchLineWith(tc.input, deletedShowRIBResolver)
 		require.NoError(t, err, tc.input)
 		require.NoError(t, line.ResidualRefusal(), tc.input)
 		var names []string

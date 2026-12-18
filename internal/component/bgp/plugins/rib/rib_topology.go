@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/graph"
 )
 
-// graphAnswerKey is the envelope key `show bgp rib ... | graph` answers under.
+// graphAnswerKey is the envelope key `show rib bgp ... | graph` answers under.
 // The text rendering finds the box-drawing renderer by it (register.go,
 // command.MustRegisterTextRenderer), so the payload stays data for `| json`.
 const graphAnswerKey = "graph"
@@ -46,7 +46,7 @@ type graphEdgeAnswer struct {
 // narrowing that fixes it.
 func errGraphTooManyNodes(nodes int) error {
 	return fmt.Errorf("%w: narrow the routes with a filter before graph, for example "+
-		"`show bgp rib | received | limit prefix 10.0.0.0/8 | graph`", graph.TooManyNodesError(nodes))
+		"`show rib bgp | limit prefix 10.0.0.0/8 | received | graph`", graph.TooManyNodesError(nodes))
 }
 
 // newGraphAnswer converts the built topology to its wire form. Empty lists

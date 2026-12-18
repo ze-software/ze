@@ -47,9 +47,8 @@ const (
 // on the screen.
 var familyShaped = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 
-// positionalFamilyTells are registered families no help text of `show bgp rib
-// rpf` quotes, so only an offered value puts one on the screen after
-// `show bgp rib `.
+// positionalFamilyTells are registered families no help text of `show rib rpf`
+// quotes, so only an offered value puts one on the screen after `show rib `.
 var positionalFamilyTells = []string{familyIPv4Flow, familyIPv6Flow, "ipv4/multicast", "l2vpn/evpn", "ipv4/mpls-vpn"}
 
 func init() {
@@ -250,13 +249,13 @@ func familyValuesOffered(ctx context.Context, env []string) error {
 	return nil
 }
 
-// ribValuesOffered: `show bgp rib`'s own `| limit family` key completes the
+// ribValuesOffered: `show rib bgp`'s `| limit family` key completes the
 // registered families through the same path; no family is offered as a
-// positional word after `show bgp rib `; and `| limit protocol ` offers every
+// positional word after `show rib `; and `| limit protocol ` offers every
 // protocol the redistribution registry holds, `bgp` among them, and nothing
 // else.
 func ribValuesOffered(ctx context.Context, env []string) error {
-	const familyLine = "show bgp rib | limit family "
+	const familyLine = "show rib bgp | limit family "
 	screen, err := displayFillTabAfter(ctx, env, familyLine, completionsTitle, familyIPv4Unicast)
 	if err != nil {
 		return err
@@ -265,10 +264,10 @@ func ribValuesOffered(ctx context.Context, env []string) error {
 		return err
 	}
 
-	// `rpf` is the child command of `show bgp rib`: its offer is the state the
+	// `rpf` is a child command of `show rib`: its offer is the state the
 	// Tab frame draws. A positional family hint would sit beside it in the
 	// menu.
-	const bareLine = "show bgp rib "
+	const bareLine = "show rib "
 	bare, err := displayFillTabAfter(ctx, env, bareLine, "rpf")
 	if err != nil {
 		return err
@@ -286,7 +285,7 @@ func ribValuesOffered(ctx context.Context, env []string) error {
 	if !slices.Contains(protocols, ribProtocolBGP) {
 		return fmt.Errorf("the daemon's RIB protocols %q do not hold %q", protocols, ribProtocolBGP)
 	}
-	const protocolLine = "show bgp rib | limit protocol "
+	const protocolLine = "show rib | limit protocol "
 	wanted := append([]string{completionsTitle}, protocols...)
 	offered, err := displayFillTabAfter(ctx, env, protocolLine, wanted...)
 	if err != nil {
@@ -400,7 +399,7 @@ func dropdownRows(screen string) []string {
 // kind's enumeration). The fixture's own process links no plugin, so its
 // registry is not the daemon's.
 func registeredRIBProtocols(ctx context.Context, env []string) ([]string, error) {
-	const line = "show bgp rib | limit protocol nosuchprotocol"
+	const line = "show rib | limit protocol nosuchprotocol"
 	var out bytes.Buffer
 	refuse := exec.CommandContext(ctx, "ze", "cli", "-c", line)
 	refuse.Env = env

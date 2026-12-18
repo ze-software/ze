@@ -2,19 +2,12 @@ package lg
 
 import "testing"
 
-// TestExtractRoutesNormalizesFlatRows pins the shape `show bgp rib` answers.
+// TestExtractRoutesNormalizesFlatRows pins the shape `show rib` answers.
 //
-// It answers ONE envelope under `routes`, one row per route, each row carrying
-// `peer` and `direction` as fields (owner ruling, 2026-08-23). extractRoutes
-// already had a `routes` branch, written for a different producer that answered
-// an already-flat list, and it returned those rows UNTOUCHED. So the day
-// `show bgp rib` started answering `routes`, that branch silently became the
-// path every RIB answer took: attributes stayed wrapped and no row carried
-// `peer-address`, so the looking-glass graph drew nothing and answered
-// "No routes found".
-//
-// Nothing errored. An empty graph reads like a true answer about an empty RIB,
-// which is why only a functional test caught it.
+// It answers ONE envelope under `routes`, one row per route, each BGP row
+// carrying `peer` and `direction` under `attributes` (or at top level in legacy
+// producers). extractRoutes normalizes every row: lifting `attributes`,
+// unwrapping attribute flag wrappers, and copying `peer` into `peer-address`.
 //
 // VALIDATES: a flat row reaches the graph with the two fields it reads.
 // PREVENTS: an added payload key colliding with an existing branch that handles
@@ -47,31 +40,31 @@ func TestExtractRoutesNormalizesFlatRows(t *testing.T) {
 	}
 }
 
-// TestExtractRoutesLiftsNestedRouteAttributes pins the row `show bgp rib`
-// answers for a received or sent route: its path attributes nested under
-// `attributes` (serializeRouteItem,
-// internal/component/bgp/plugins/rib/rib_pipeline.go).
+// TestExtractRoutesLiftsNestedRouteAttributes pins the unified D-3 row
+// `show rib | limit protocol bgp` answers for a received or advertised route:
+// core fields (`prefix`, `family`, `protocol`, `next-hop`, ...) at top level
+// and BGP metadata (`peer`, `direction`, `best`, path attributes) nested under
+// `attributes` (internal/component/bgp/plugins/rib/rib_pipeline_row.go).
 //
-// normalizeRouteRows lifted no `attributes` record, so every route table, the
-// search page, the birdwatcher endpoints and the next-hop graph read an empty
-// next hop and AS path from every row: the next-hop column was blank and the
-// graph drew nothing.
-//
-// VALIDATES: a received row reaches the page with its next hop and unwrapped
-// AS path at the top of the row, and a row field is not overwritten.
+// VALIDATES: a received row reaches the page with its peer lifted to
+// `peer-address`, its next hop and unwrapped AS path at the top of the row,
+// and a non-nil core field is never overwritten by an attribute.
 // PREVENTS: the looking glass rendering rows with no attributes over a full RIB.
 func TestExtractRoutesLiftsNestedRouteAttributes(t *testing.T) {
 	got := extractRoutes(map[string]any{
 		"routes": []any{
 			map[string]any{
-				"peer":      "192.0.2.1",
-				"direction": "received",
-				"family":    "ipv4/unicast",
-				"prefix":    "10.0.0.0/24",
+				"family":   "ipv4/unicast",
+				"prefix":   "10.0.0.0/24",
+				"protocol": "bgp",
+				"selected": false,
+				"next-hop": "198.51.100.7",
 				"attributes": map[string]any{
-					"next-hop": "198.51.100.7",
-					"as-path":  map[string]any{"value": "65001"},
-					"prefix":   "attribute must not replace the row's prefix",
+					"peer":      "192.0.2.1",
+					"direction": "received",
+					"best":      false,
+					"as-path":   map[string]any{"value": "65001"},
+					"prefix":    "attribute must not replace the row's prefix",
 				},
 			},
 		},
@@ -102,7 +95,7 @@ func TestExtractRoutesLiftsNestedRouteAttributes(t *testing.T) {
 }
 
 // TestExtractRoutesStillHandlesTheGroupedShape keeps the other producers
-// working. The grouped shape is not dead: only `show bgp rib` left it.
+// working. The grouped shape is not dead: only `show rib` left it.
 func TestExtractRoutesStillHandlesTheGroupedShape(t *testing.T) {
 	got := extractRoutes(map[string]any{
 		"adj-rib-in": map[string]any{
@@ -127,52 +120,90 @@ func TestExtractRoutesStillHandlesTheGroupedShape(t *testing.T) {
 	}
 }
 
-// TestExtractRoutesReadsTheBestPathEnvelope pins the shape `show bgp rib | best`
-// answers: rows under `best-path`, each naming its winner in `best-peer` and
-// carrying its attributes nested under `attributes` (bestResult,
-// internal/component/bgp/plugins/rib/rib_pipeline_best.go).
+// TestExtractRoutesReadsTheBestPathEnvelope pins the unified D-3 shape
+// `show rib | limit protocol bgp | best` answers: rows under `routes`, each
+// carrying core fields (`prefix`, `family`, `protocol`, `selected`, `next-hop`,
+// `ecmp-paths`, `age: null`) at top level and BGP metadata (`peer`, `best`,
+// path attributes) nested under `attributes`
+// (internal/component/bgp/plugins/rib/rib_pipeline_row.go).
 //
-// extractRoutes read only `routes`, `prefixes` and the grouped shape, so every
-// best-path answer extracted to nothing and the best-routes table was empty.
-//
-// VALIDATES: a best-path row reaches the route table with its prefix, its
-// attributes at the top level, its peer as `peer-address`, and marked best.
-// PREVENTS: the best table rendering empty over a full Loc-RIB.
+// VALIDATES: best-path rows (the winner with `best: true` and a multipath
+// sibling with `selected: true, best: false`) reach the route table with their
+// prefix, attributes at top level, peer lifted to `peer-address`, and `best`
+// preserved without relying on retired `best-path` or `best-peer` keys.
+// PREVENTS: the best table rendering empty over a full Loc-RIB or conflating a
+// multipath sibling with the election winner.
 func TestExtractRoutesReadsTheBestPathEnvelope(t *testing.T) {
 	got := extractRoutes(map[string]any{
-		"best-path": []any{
+		"routes": []any{
 			map[string]any{
-				"family":    "ipv4/unicast",
-				"prefix":    "10.0.0.0/24",
-				"best-peer": "192.0.2.1",
+				"prefix":     "10.0.0.0/24",
+				"family":     "ipv4/unicast",
+				"protocol":   "bgp",
+				"selected":   true,
+				"next-hop":   "192.0.2.1",
+				"age":        nil,
+				"ecmp-paths": float64(2),
 				"attributes": map[string]any{
-					"next-hop": "192.0.2.1",
-					"as-path":  map[string]any{"value": "65001"},
+					"peer":    "192.0.2.1",
+					"best":    true,
+					"as-path": map[string]any{"value": "65001"},
+				},
+			},
+			map[string]any{
+				"prefix":     "10.0.0.0/24",
+				"family":     "ipv4/unicast",
+				"protocol":   "bgp",
+				"selected":   true,
+				"next-hop":   "192.0.2.2",
+				"age":        nil,
+				"ecmp-paths": float64(2),
+				"attributes": map[string]any{
+					"peer":    "192.0.2.2",
+					"best":    false,
+					"as-path": map[string]any{"value": "65001"},
 				},
 			},
 		},
 	})
 
-	if len(got) != 1 {
-		t.Fatalf("extractRoutes answered %d rows, want 1", len(got))
+	if len(got) != 2 {
+		t.Fatalf("extractRoutes answered %d rows, want 2", len(got))
 	}
-	row, ok := got[0].(map[string]any)
+	winner, ok := got[0].(map[string]any)
 	if !ok {
-		t.Fatalf("row is %T, want a record", got[0])
+		t.Fatalf("row[0] is %T, want a record", got[0])
 	}
-	if row["prefix"] != "10.0.0.0/24" {
-		t.Errorf("prefix = %v, want 10.0.0.0/24", row["prefix"])
+	if winner["prefix"] != "10.0.0.0/24" {
+		t.Errorf("prefix = %v, want 10.0.0.0/24", winner["prefix"])
 	}
-	if row["peer-address"] != "192.0.2.1" {
-		t.Errorf("peer-address = %v, want the row's best-peer", row["peer-address"])
+	if winner["peer-address"] != "192.0.2.1" {
+		t.Errorf("peer-address = %v, want 192.0.2.1", winner["peer-address"])
 	}
-	if row["next-hop"] != "192.0.2.1" {
-		t.Errorf("next-hop = %v; the attributes must reach the top of the row", row["next-hop"])
+	if winner["next-hop"] != "192.0.2.1" {
+		t.Errorf("next-hop = %v, want 192.0.2.1", winner["next-hop"])
 	}
-	if row["as-path"] != "65001" {
-		t.Errorf("as-path = %v, want the unwrapped value", row["as-path"])
+	if winner["as-path"] != "65001" {
+		t.Errorf("as-path = %v, want the unwrapped value", winner["as-path"])
 	}
-	if row["best"] != true {
-		t.Errorf("best = %v; every best-path row is the best path for its prefix", row["best"])
+	if winner["best"] != true {
+		t.Errorf("winner best = %v, want true", winner["best"])
+	}
+	if winner["selected"] != true {
+		t.Errorf("winner selected = %v, want true", winner["selected"])
+	}
+
+	sibling, ok := got[1].(map[string]any)
+	if !ok {
+		t.Fatalf("row[1] is %T, want a record", got[1])
+	}
+	if sibling["peer-address"] != "192.0.2.2" {
+		t.Errorf("sibling peer-address = %v, want 192.0.2.2", sibling["peer-address"])
+	}
+	if sibling["best"] != false {
+		t.Errorf("sibling best = %v, want false for a multipath sibling", sibling["best"])
+	}
+	if sibling["selected"] != true {
+		t.Errorf("sibling selected = %v, want true for a multipath sibling", sibling["selected"])
 	}
 }

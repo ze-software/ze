@@ -1,4 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — inspecting paths for one route
+// Design: docs/architecture/api/commands.md — unified show rib route row layout and nested BGP attributes
 // Related: rib_pipeline_covering.go — the received trie walks used by detail
 // Related: rib_pipeline_best.go — reusable best-path explanation
 
@@ -17,7 +18,8 @@ import (
 )
 
 type routeDetailPath struct {
-	row    map[string]any
+	row    map[string]any // the row's attributes, where the provenance goes
+	full   map[string]any // the row itself
 	source detailSourcePath
 }
 
@@ -82,14 +84,19 @@ func (r *RIBManager) enrichRouteProvenance(source pipelineIterator) map[string]a
 				dp.row["learned-best-path"] = prov.selection
 			}
 		}
-		rows = append(rows, dp.row)
+		rows = append(rows, dp.full)
 	}
 	return map[string]any{showRowsEnvelopeKey: rows}
 }
 
+// detailPath is the row of one path with its provenance. The provenance is
+// BGP's own, so it sits under the row's `attributes` beside the peer (C-2);
+// the row itself is showRow's, every core key on it. result.row is the
+// attributes map, which the caller extends; result.full is the row.
 func (r *RIBManager) detailPath(item RouteItem) routeDetailPath {
-	row := showRow(item)
-	result := routeDetailPath{row: row}
+	full := showRow(item)
+	row, _ := full[rowKeyAttributes].(map[string]any)
+	result := routeDetailPath{row: row, full: full}
 	if !item.HasInEntry {
 		return result
 	}

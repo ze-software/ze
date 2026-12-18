@@ -214,7 +214,7 @@ expect=stdout:contains="ESTABLISHED"
 cmd=foreground:seq=16:exec=ze cli -c "show bgp peer rib":exit=1
 expect=stderr:contains=no BGP peer matches "rib"
 expect=stderr:contains=fix: show bgp peer | limit peer core2
-reject=stderr:contains=show bgp rib | limit peer
+reject=stderr:contains=show rib bgp | limit peer
 reject=stdout:contains="routes":[
 
 # 2026-12-14: bare `show bgp` answers the whole BGP data and declares no default

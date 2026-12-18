@@ -6,10 +6,10 @@
 #            `| select` over the peer row), and `RegisterChildBoundary`
 #            (internal/component/bgp/plugins/cmd/peer/peer.go) keeps each of
 #            them off the sibling subjects `show bgp update-delay` and
-#            `show bgp rib`, through the real daemon rather than the registry.
+#            `show rib bgp`, through the real daemon rather than the registry.
 #            `peers` is driven too: no `show bgp` subject declares it, so each
 #            refuses it as any name it does not take.
-# PREVENTS:  `show bgp rib | statistics` or `show bgp update-delay | history`
+# PREVENTS:  `show rib bgp | statistics` or `show bgp update-delay | history`
 #            answering through a view inherited from `show bgp peer`, instead of
 #            saying the operator named an operator that does not exist there.
 #

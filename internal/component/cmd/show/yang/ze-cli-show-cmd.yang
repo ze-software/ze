@@ -415,10 +415,12 @@ see nothing from this peer'.";
 
         // NOTE: the entire `show bgp ...` subtree is owned by the BGP command
         // packages so that removing the BGP surface removes it (no dangling
-        // command node). `show bgp` and `show bgp rib` live in
-        // internal/component/bgp/plugins/cmd/{peer,rib}/schema; the offline
+        // command node). `show bgp` lives in
+        // internal/component/bgp/plugins/cmd/peer/yang and BGP's RIB commands
+        // (`clear bgp rib`, `request bgp rib`) live in
+        // internal/component/bgp/plugins/cmd/rib/yang; the offline
         // `show bgp decode` / `show bgp encode` diagnostics live in
-        // cmd/ze/bgp/schema next to their handlers. The central show schema
+        // internal/component/bgp/cli/yang next to their handlers. The central show schema
         // declares no `container bgp`. See ai/rules/plugin-self-containment.md.
 
         // NOTE: `show env` subtree is owned by the env plugin.

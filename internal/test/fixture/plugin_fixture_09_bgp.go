@@ -59,7 +59,7 @@ func llgrReadvertise09(ctx context.Context, _ []string) error {
 		}
 		var best commandResult09
 		Poll(ctx, 60, 250*time.Millisecond, func() bool {
-			best = dispatch09(ctx, p, "show bgp rib | best")
+			best = dispatch09(ctx, p, "show rib | limit protocol bgp | best")
 			return done09(best) && strings.Contains(best.text, "10.0.0.0/24")
 		})
 		if !strings.Contains(best.text, "10.0.0.0/24") {
@@ -357,11 +357,11 @@ func medRemovalBeforeDecision09(ctx context.Context, _ []string) error {
 		if err := p12WaitPeersEOR(ctx, p, "filtered-peer"); err != nil {
 			return err
 		}
-		status := pollCommand09(ctx, p, "show bgp rib | adj-rib-in | status", 80, func(r commandResult09) bool { return done09(r) && strings.Contains(r.text, `"total-routes":1`) })
+		status := pollCommand09(ctx, p, "show rib | limit protocol bgp | adj-rib-in | status", 80, func(r commandResult09) bool { return done09(r) && strings.Contains(r.text, `"total-routes":1`) })
 		if !strings.Contains(status.text, `"total-routes":1`) {
 			return fmt.Errorf("adj-rib-in never stored the route: %s", status.text)
 		}
-		rib := dispatch09(ctx, p, "show bgp rib | adj-rib-in")
+		rib := dispatch09(ctx, p, "show rib | limit protocol bgp | adj-rib-in")
 		peerRoutes := adjRIBInLoopbackPeerRows(rib.data)
 		if len(peerRoutes) != 1 {
 			return fmt.Errorf("127.0.0.1 stored %d routes, expected 1: %s", len(peerRoutes), rib.text)

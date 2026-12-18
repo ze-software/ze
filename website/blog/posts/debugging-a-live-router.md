@@ -164,7 +164,7 @@ Second, suppose the kernel matches the configuration and you want to know why tr
 show firewall trace table inet-edge protocol tcp source-address 198.51.100.10 destination-address 203.0.113.5 destination-port 443
 ```
 
-The output walks every chain, jump and term tried. It reports the matched term, the verdict (`accept`, `drop`, `reject` or NAT action) and whether the packet fell through to the chain's default policy. Some rules check live kernel state or packet fields the trace command does not accept yet, such as `destination-local`, IPsec transforms or `tcp-flags`. For those steps, Ze marks `unevaluated: true` and sets `incomplete: true` instead of guessing. For BGP, the same workflow works through `show bgp rib best | reason` and `show policy test`.
+The output walks every chain, jump and term tried. It reports the matched term, the verdict (`accept`, `drop`, `reject` or NAT action) and whether the packet fell through to the chain's default policy. Some rules check live kernel state or packet fields the trace command does not accept yet, such as `destination-local`, IPsec transforms or `tcp-flags`. For those steps, Ze marks `unevaluated: true` and sets `incomplete: true` instead of guessing. For BGP, the same workflow works through `show rib bgp | best | reason` and `show policy test`.
 
 ## When everyone wants an ETA and you are staring at a TAC ticket
 
@@ -174,7 +174,7 @@ When you cannot spot the cause, the default move is to dump everything the route
 
 What you wanted in that moment was a senior colleague with experience sitting beside you. Someone to narrow the problem down by dichotomy, halving the search space step by step until you find the cause. First rule out config versus kernel, then the core daemon versus one plugin, then a missing table versus a shadowed rule.
 
-Ze's diagnostic commands and built-in `ze-diagnostics` skill let an AI assistant run that read-only elimination pass. It starts from `show system triage`, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, `show firewall trace`, `show bgp rib best | reason`, `show policy test` or `show config validation` with `ze config fix --plan` points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.
+Ze's diagnostic commands and built-in `ze-diagnostics` skill let an AI assistant run that read-only elimination pass. It starts from `show system triage`, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, `show firewall trace`, `show rib bgp | best | reason`, `show policy test` or `show config validation` with `ze config fix --plan` points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.
 
 Sometimes that elimination shows a real bug in Ze or a failure nobody recognises. In that case, the router keeps enough evidence so you can restore service first and help us fix the bug afterwards. Once service is stable, `request support archive` ([`internal/core/supportreg`](https://github.com/ze-software/ze/blob/main/internal/core/supportreg/registry.go)) packages everything we need in one command with no arguments.
 

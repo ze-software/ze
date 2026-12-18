@@ -128,40 +128,40 @@ func TestAliasRegistrationRefusesFilterCollision(t *testing.T) {
 	t.Run("the filter registered first", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+		RegisterPipeFilters([]string{"show rib bgp"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		message := refusalMessage(t, func() {
-			RegisterAliases([]string{"show bgp rib"}, Alias{Name: "histogram", Expansion: "select prefix"})
+			RegisterAliases([]string{"show rib bgp"}, Alias{Name: "histogram", Expansion: "select prefix"})
 		})
-		requireMentions(t, message, "histogram", "show bgp rib", "pipe filter")
+		requireMentions(t, message, "histogram", "show rib bgp", "pipe filter")
 	})
 
 	t.Run("the alias registered first", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterAliases([]string{"show bgp rib"}, Alias{Name: "histogram", Expansion: "select prefix"})
+		RegisterAliases([]string{"show rib bgp"}, Alias{Name: "histogram", Expansion: "select prefix"})
 
 		message := refusalMessage(t, func() {
-			RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+			RegisterPipeFilters([]string{"show rib bgp"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 		})
-		requireMentions(t, message, "histogram", "show bgp rib", "pipe alias")
+		requireMentions(t, message, "histogram", "show rib bgp", "pipe alias")
 	})
 
 	t.Run("a global alias against a filter of one command", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+		RegisterPipeFilters([]string{"show rib bgp"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		message := refusalMessage(t, func() {
 			RegisterAliases(nil, Alias{Name: "histogram", Expansion: "select prefix"})
 		})
-		requireMentions(t, message, "histogram", "show bgp rib")
+		requireMentions(t, message, "histogram", "show rib bgp")
 	})
 
 	t.Run("paths that do not overlap are no collision", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+		RegisterPipeFilters([]string{"show rib bgp"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 		RegisterAliases([]string{"show bgp health"}, Alias{Name: "histogram", Expansion: "select peers"})
 
 		if aliases := AliasesForCommand("show bgp health"); len(aliases) != 1 {
@@ -396,31 +396,31 @@ func TestRegisterPluginAliasesRefusesFilterNameOnOverlappingPath(t *testing.T) {
 	t.Run("a filter on a shorter path", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+		RegisterPipeFilters([]string{"show rib bgp"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		message := pluginRefusal(t, PluginAlias{
-			Command: "show bgp rib best",
+			Command: "show rib bgp best",
 			Alias:   Alias{Name: "histogram", Expansion: "select prefix"},
 		})
-		requireMentions(t, message, "histogram", "show bgp rib", "pipe filter")
+		requireMentions(t, message, "histogram", "show rib bgp", "pipe filter")
 	})
 
 	t.Run("a filter on a longer path", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterPipeFilters([]string{"show bgp rib best"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+		RegisterPipeFilters([]string{"show rib bgp best"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		message := pluginRefusal(t, PluginAlias{
-			Command: "show bgp rib",
+			Command: "show rib bgp",
 			Alias:   Alias{Name: "histogram", Expansion: "select prefix"},
 		})
-		requireMentions(t, message, "histogram", "show bgp rib best", "pipe filter")
+		requireMentions(t, message, "histogram", "show rib bgp best", "pipe filter")
 	})
 
 	t.Run("a filter on a path that does not overlap", func(t *testing.T) {
 		resetAliasTables(t)
 
-		RegisterPipeFilters([]string{"show bgp rib"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
+		RegisterPipeFilters([]string{"show rib bgp"}, PipeFilter{Name: "histogram", Description: "Count routes by prefix length"})
 
 		if err := RegisterPluginAliases(testOwner, nil, []PluginAlias{{
 			Command: "show bgp health",

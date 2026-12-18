@@ -11,6 +11,9 @@ import (
 	"strings"
 )
 
+// requireBestRouteTransitInputs reads `show rib bgp | adj-rib-in`, which the
+// bgp-adj-rib-in plugin answers with rows of its own (address, key), never the
+// route row of bgp-rib.
 func requireBestRouteTransitInputs(output string, source, backup netip.Addr) error {
 	var document struct {
 		Routes []struct {
@@ -36,21 +39,30 @@ func requireBestRouteTransitInputs(output string, source, backup netip.Addr) err
 	return nil
 }
 
+// requireBestRouteTransitSelected reads the best rows of the denied prefix,
+// one per member path: exactly one is the winner, and source advertised it.
 func requireBestRouteTransitSelected(output string, source netip.Addr) error {
-	var paths []struct {
-		Prefix string `json:"prefix"`
-		Peer   string `json:"best-peer"`
-	}
-	if err := decodeZePipedRows(output, zeBestPathRowsKey, zePipeLimit, &paths); err != nil {
+	rows, err := decodeZeBGPRoutes(output, zePipeLimit+" "+zePipePrefix+" "+bestRouteTransitDenied)
+	if err != nil {
 		return err
 	}
-	if len(paths) != 1 {
+	var winners []string
+	for index := range rows {
+		if rows[index].Prefix != bestRouteTransitDenied {
+			return errors.New("denied-route answer from Ze names another prefix")
+		}
+		won, err := rows[index].winner()
+		if err != nil {
+			return err
+		}
+		if won {
+			winners = append(winners, rows[index].Attributes.Peer)
+		}
+	}
+	if len(winners) != 1 {
 		return errors.New("denied native prefix has no unique elected Ze route")
 	}
-	if paths[0].Prefix != bestRouteTransitDenied {
-		return errors.New("denied-route answer from Ze names another prefix")
-	}
-	peer, err := netip.ParseAddr(paths[0].Peer)
+	peer, err := netip.ParseAddr(winners[0])
 	if err != nil {
 		return err
 	}

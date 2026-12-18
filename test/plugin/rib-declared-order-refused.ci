@@ -1,7 +1,7 @@
 # Test: a declared operation runs only while no residual operation precedes it
 #
-# The one question: does the partition take a declared operation of `show bgp
-# rib` only while every operation before it was declared too, so the chain
+# The one question: does the partition take a declared operation of `show rib
+# bgp` only while every operation before it was declared too, so the chain
 # runs in the order typed: an own-named operation after a generic one is
 # refused with the reordered line, and a generic-named one after a residual one
 # runs as the generic over the answer in hand? The partition's unit tests prove
@@ -12,7 +12,7 @@
 # PREVENTS: foldFilters' formatSeen gate, which lifts a declared operation out
 #   of the chain wherever it stands unless a format came first.
 #
-# Red today: `show bgp rib | table | peer 127.0.0.1` answers a table, because
+# Red today: `show rib bgp | table | peer 127.0.0.1` answers a table, because
 #   foldFilters moves `peer` into the command words; it is not refused.
 # Not discriminating today: `| resolve | count` counts 5 both ways (the RIB's
 #   count and the generic count over five rows answer the same object). It is
@@ -92,23 +92,23 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start rib.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
 # An own-named declared operation after a residual one: refused by name, with
 # the operator's line reordered as the fix.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | table | limit peer 127.0.0.1"
+cmd=foreground:seq=5:exec=ze cli -c "show rib bgp | table | limit peer 127.0.0.1"
 expect=stderr:contains=limit
-expect=stderr:contains=show bgp rib | limit peer 127.0.0.1 | table
+expect=stderr:contains=show rib bgp | limit peer 127.0.0.1 | table
 reject=stdout:contains=10.1.0.0/24
 
 # The reordered line answers.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit peer 127.0.0.1 | table":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | limit peer 127.0.0.1 | table":exit=0
 expect=stdout:contains=10.1.0.0/24
 
 # A generic-named operation the command also declares, after a residual one:
 # it stays residual and the generic counts the resolved rows.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | resolve | count | json":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | resolve | count | json":exit=0
 expect=stdout:pattern="count": ?5
 
 cmd=stop:seq=8:name=daemon:signal=term

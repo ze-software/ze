@@ -175,10 +175,10 @@ system {
 		return fmt.Errorf("show bgp | summary answered no aggregates: %q", result.stdout)
 	}
 
-	// Wait for bgp-rib to finish registering on the bus so `show bgp rib` is
+	// Wait for bgp-rib to finish registering on the bus so `show rib bgp` is
 	// live before the child non-inheritance loop probes it.
 	ribReady, err := uiShowBgpChildrenDoNotInheritPoll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
-		probe, runErr := uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", "show bgp rib | text")
+		probe, runErr := uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", "show rib bgp | text")
 		if runErr != nil {
 			return false, runErr
 		}
@@ -196,7 +196,7 @@ system {
 	// one can miss the other. `show bgp peer` owns the `history` and
 	// `session-facts` views and the `capabilities` and `statistics` aliases
 	// (short names for a `| select` over the row); none of them may leak to
-	// `show bgp update-delay` or `show bgp rib`. (`summary` is a standard
+	// `show bgp update-delay` or `show rib bgp`. (`summary` is a standard
 	// catalog operator, so it is not peer-only.) `peers` is driven too: no
 	// `show bgp` subject declares it, so each refuses it as it refuses any
 	// name it does not take.
@@ -212,7 +212,7 @@ system {
 			expectedPhrase: "unknown pipe operator",
 		},
 		{
-			command:        cmdShowBGPRIB,
+			command:        "show rib bgp",
 			refusedPipes:   peerOnlyPipes,
 			expectedPhrase: "unknown pipe filter",
 		},

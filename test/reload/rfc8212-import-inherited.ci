@@ -7,7 +7,7 @@
 #   decomposer must route that group change to a modify-peer of peer-1, so the
 #   invalidation runs under a transaction. The observer then asserts exactly
 #   what rfc8212-import-invalidate.ci asserts: the downstream withdrawal and
-#   re-election to peer-3 (echoed bytes and `show bgp rib best`), effective
+#   re-election to peer-3 (echoed bytes and `show rib bgp | best`), effective
 #   import final `reject`, the export to the source still reaching its original
 #   socket, one mixed UPDATE counted once with its denied add not forwarded,
 #   unchanged session identity, no ROUTE-REFRESH and no DOWN event.

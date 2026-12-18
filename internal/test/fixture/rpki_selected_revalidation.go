@@ -1,6 +1,7 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- validation changes rerun selection.
 // Related: plugin_fixture_15_rpki.go -- deferred RTR synchronization and retained-byte checks.
-// Related: docs/architecture/rib/unified-locrib.md -- authoritative candidates and selected views.
+// Related: docs/architecture/rib/unified-locrib.md -- bare show rib: every Loc-RIB path, and its | best view.
+// Related: docs/architecture/core-design.md -- FIB Pipeline: what the system RIB publishes to its FIB writers.
 package fixture
 
 import (
@@ -22,6 +23,7 @@ const (
 	rpkiSelectedAttrHex = "attr-hex"
 	rpkiSelectedNHopHex = "nhop-hex"
 	rpkiSelectedNLRIHex = "nlri-hex"
+	cmdShowFIBDummy     = "show fib dummy"
 )
 
 func init() {
@@ -30,8 +32,9 @@ func init() {
 
 // rpkiSelectedRevalidation releases the first covering VRP only after both
 // received routes are retained and selected through the real daemon. It then
-// requires the Invalid route to leave BGP best and the authoritative Loc-RIB,
-// without deleting its received bytes or the independently Valid control.
+// requires the Invalid route to leave BGP best, the authoritative Loc-RIB and
+// what the system RIB forwards, without deleting its received bytes or the
+// independently Valid control.
 // This addition-only probe does not prove all of RFC 6811 Section 4.
 func rpkiSelectedRevalidation(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := waitRIBWinner(ctx, plugin, "10.0.0.0/24", "connected"); err != nil {
@@ -95,8 +98,12 @@ func rpkiSelectedFindRoute(data map[string]any, prefix string) map[string]any {
 		if !isMap {
 			continue
 		}
-		if row[columnAddress] == addrLoopback && row["key"] == wantKey {
-			return row
+		attrs, isAttrs := row[fieldAttributes].(map[string]any)
+		if !isAttrs {
+			continue
+		}
+		if attrs[columnAddress] == addrLoopback && attrs["key"] == wantKey {
+			return attrs
 		}
 	}
 	return nil
@@ -121,7 +128,7 @@ func rpkiSelectedRetained(ctx context.Context, plugin *sdk.Plugin, phase string,
 	var snapshots [2]rpkiSelectedWire
 	var last string
 	if Poll(ctx, 80, 100*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp rib | adj-rib-in")
+		raw, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in")
 		if err != nil {
 			last = err.Error()
 			return false
@@ -182,7 +189,7 @@ func rpkiSelectedRouteWire(route map[string]any) (rpkiSelectedWire, error) {
 	return wire, nil
 }
 
-// rpkiSelectedWait reads three independent selection surfaces. The positive
+// rpkiSelectedWait reads four independent selection surfaces. The positive
 // control must remain selected in each, so a disconnected or empty RIB cannot
 // satisfy the subject's negative phase.
 func rpkiSelectedWait(ctx context.Context, plugin *sdk.Plugin, subjectSelected bool, phase string) error {
@@ -194,7 +201,10 @@ func rpkiSelectedWait(ctx context.Context, plugin *sdk.Plugin, subjectSelected b
 		if last = rpkiSelectedCandidates(ctx, plugin, subjectSelected); last != nil {
 			return false
 		}
-		last = rpkiSelectedView(ctx, plugin, subjectSelected)
+		if last = rpkiSelectedView(ctx, plugin, subjectSelected); last != nil {
+			return false
+		}
+		last = rpkiSelectedForwarded(ctx, plugin, subjectSelected)
 		return last == nil
 	}) {
 		return nil
@@ -203,32 +213,56 @@ func rpkiSelectedWait(ctx context.Context, plugin *sdk.Plugin, subjectSelected b
 }
 
 func rpkiSelectedBest(ctx context.Context, plugin *sdk.Plugin, subjectSelected bool) error {
-	raw, err := requireDone02(ctx, plugin, "show bgp rib | best")
+	const cmd = "show rib | limit protocol bgp | best"
+	raw, err := requireDone02(ctx, plugin, cmd)
 	if err != nil {
 		return err
 	}
 	var answer struct {
-		Paths []struct {
-			Prefix string `json:"prefix"`
-			Peer   string `json:"best-peer"`
-		} `json:"best-path"`
+		Routes []struct {
+			Prefix     string `json:"prefix"`
+			Selected   *bool  `json:"selected"`
+			Attributes struct {
+				Peer string `json:"peer"`
+				Best *bool  `json:"best"`
+			} `json:"attributes"`
+		} `json:"routes"`
 	}
 	if err := decode02(raw, &answer); err != nil {
 		return err
 	}
-	if answer.Paths == nil {
-		return fmt.Errorf("show bgp rib | best has no path list: %s", text02(raw))
+	if answer.Routes == nil {
+		return fmt.Errorf("%s has no routes list: %s", cmd, text02(raw))
 	}
 	subject, control := false, false
-	for _, path := range answer.Paths {
-		if path.Prefix == rpkiSelectedSubject {
+	for index, row := range answer.Routes {
+		if row.Prefix == "" {
+			return fmt.Errorf("%s row %d carries no prefix: %s", cmd, index, text02(raw))
+		}
+		if row.Selected == nil {
+			return fmt.Errorf("%s row %d of %s carries no selected: %s", cmd, index, row.Prefix, text02(raw))
+		}
+		if row.Attributes.Peer == "" {
+			return fmt.Errorf("%s row %d of %s carries no attributes.peer: %s", cmd, index, row.Prefix, text02(raw))
+		}
+		if row.Attributes.Best == nil {
+			return fmt.Errorf("%s row %d of %s carries no attributes.best: %s", cmd, index, row.Prefix, text02(raw))
+		}
+		if row.Prefix == rpkiSelectedSubject {
 			subject = true
-			if path.Peer != addrLoopback {
-				return fmt.Errorf("subject best peer is %q, want its actual ingress peer", path.Peer)
+			if !*row.Selected {
+				return fmt.Errorf("subject BGP best row is not selected: %s", text02(raw))
+			}
+			if row.Attributes.Peer != addrLoopback {
+				return fmt.Errorf("subject best peer is %q, want its actual ingress peer", row.Attributes.Peer)
 			}
 		}
-		if path.Prefix == rpkiSelectedControl {
-			control = path.Peer == addrLoopback
+		if row.Prefix == rpkiSelectedControl {
+			if *row.Attributes.Best {
+				if row.Attributes.Peer == addrLoopback {
+					control = true
+				}
+			}
 		}
 	}
 	if subject != subjectSelected {
@@ -240,17 +274,19 @@ func rpkiSelectedBest(ctx context.Context, plugin *sdk.Plugin, subjectSelected b
 	return nil
 }
 
+// rpkiSelectedCandidates reads every Loc-RIB path of both prefixes from one
+// bare show rib answer, so the subject and the control come from the same
+// snapshot of the authority.
 func rpkiSelectedCandidates(ctx context.Context, plugin *sdk.Plugin, subjectSelected bool) error {
-	raw, err := requireDone02(ctx, plugin, "show rib candidates")
+	raw, err := requireDone02(ctx, plugin, cmdShowRIB)
 	if err != nil {
 		return err
 	}
-	var rows []candidateRow
-	if err := decode02(raw, &rows); err != nil {
-		return err
-	}
-	if rows == nil {
-		return fmt.Errorf("show rib candidates has no candidate list: %s", text02(raw))
+	// ribCandidatesOf refuses an answer with no routes list, so an unreadable
+	// answer is never read as the subject's absence.
+	rows, err := ribCandidatesOf(cmdShowRIB, raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w: %s", cmdShowRIB, err, text02(raw))
 	}
 	// A successful authority read and the selected control distinguish absence
 	// from a failed lookup. Ineligible input may remain an unselected candidate.
@@ -289,47 +325,98 @@ func rpkiSelectedCandidates(ctx context.Context, plugin *sdk.Plugin, subjectSele
 	return nil
 }
 
+// rpkiSelectedView reads show rib | best: a prefix is held only when the
+// Loc-RIB's selected rows carry the priority the system RIB installed its
+// winner at (ribWinnerRows). Its rows come from the Loc-RIB candidate scan, so
+// it cannot show a system-RIB winner the Loc-RIB no longer selects
+// (selectedGroupOf, internal/component/sysrib/show_rib.go); rpkiSelectedForwarded
+// reads that.
 func rpkiSelectedView(ctx context.Context, plugin *sdk.Plugin, subjectSelected bool) error {
-	raw, err := requireDone02(ctx, plugin, "show rib")
+	rows, raw, err := readRIBBest(ctx, plugin)
 	if err != nil {
 		return err
 	}
-	var rows []struct {
-		Prefix   string `json:"prefix"`
-		Protocol string `json:"protocol"`
-		NextHop  string `json:"next-hop"`
+	subject, err := rpkiSelectedHeld(rows, rpkiSelectedSubject)
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, raw)
 	}
-	if err := decode02(raw, &rows); err != nil {
+	control, err := rpkiSelectedHeld(rows, rpkiSelectedControl)
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, raw)
+	}
+	if subject != subjectSelected {
+		return fmt.Errorf("system selected view subject presence=%t, want %t: %s", subject, subjectSelected, raw)
+	}
+	if !control {
+		return fmt.Errorf("system selected view lost its accepted control: %s", raw)
+	}
+	return nil
+}
+
+// rpkiSelectedHeld answers whether the system RIB holds prefix, and refuses a
+// held prefix whose rows are not the BGP path over the expected next hop.
+func rpkiSelectedHeld(rows []ribRow, prefix string) (bool, error) {
+	group := ribWinnerRows(rows, prefix)
+	for i := range group {
+		if group[i].Protocol != importSourceBGP {
+			return false, fmt.Errorf("selected %s protocol is %q, want bgp", prefix, group[i].Protocol)
+		}
+		if group[i].NextHop == nil {
+			return false, fmt.Errorf("selected %s has no next hop, want %s", prefix, rpkiSelectedNextHop)
+		}
+		if *group[i].NextHop != rpkiSelectedNextHop {
+			return false, fmt.Errorf("selected %s next hop is %q, want %s", prefix, *group[i].NextHop, rpkiSelectedNextHop)
+		}
+	}
+	return len(group) != 0, nil
+}
+
+// fibDummyRoute is one row of the show fib dummy answer: a route the system
+// RIB published to its FIB writers, which fib-dummy holds.
+type fibDummyRoute struct {
+	Prefix   string `json:"prefix"`
+	Protocol string `json:"protocol"`
+	NextHop  string `json:"next-hop"`
+}
+
+// rpkiSelectedForwarded reads what the system RIB forwards, as fib-dummy holds
+// it. It is the one surface whose rows are the system RIB's own published
+// output rather than the Loc-RIB scan, so it catches a system-RIB winner left
+// in forwarding after the Loc-RIB dropped the subject. A held row must be the
+// BGP path over the expected next hop, and the control must stay held, so an
+// empty table or a writer that never received the routes cannot satisfy the
+// negative phase.
+func rpkiSelectedForwarded(ctx context.Context, plugin *sdk.Plugin, subjectSelected bool) error {
+	raw, err := requireDone02(ctx, plugin, cmdShowFIBDummy)
+	if err != nil {
 		return err
 	}
-	if rows == nil {
-		return fmt.Errorf("show rib has no selected-route list: %s", text02(raw))
+	var routes []fibDummyRoute
+	if err := decode02(raw, &routes); err != nil {
+		return fmt.Errorf("%s: %w: %s", cmdShowFIBDummy, err, text02(raw))
 	}
 	subject, control := false, false
-	for _, row := range rows {
-		if row.Prefix != rpkiSelectedSubject {
-			if row.Prefix != rpkiSelectedControl {
-				continue
-			}
-		}
-		if row.Protocol != importSourceBGP {
-			return fmt.Errorf("selected %s protocol is %q, want bgp", row.Prefix, row.Protocol)
-		}
-		if row.NextHop != rpkiSelectedNextHop {
-			return fmt.Errorf("selected %s next hop is %q, want %s", row.Prefix, row.NextHop, rpkiSelectedNextHop)
-		}
-		if row.Prefix == rpkiSelectedSubject {
+	for _, route := range routes {
+		switch route.Prefix {
+		case rpkiSelectedSubject:
 			subject = true
-		}
-		if row.Prefix == rpkiSelectedControl {
+		case rpkiSelectedControl:
 			control = true
+		default:
+			continue
+		}
+		if route.Protocol != importSourceBGP {
+			return fmt.Errorf("forwarded %s protocol is %q, want bgp: %s", route.Prefix, route.Protocol, text02(raw))
+		}
+		if route.NextHop != rpkiSelectedNextHop {
+			return fmt.Errorf("forwarded %s next hop is %q, want %s: %s", route.Prefix, route.NextHop, rpkiSelectedNextHop, text02(raw))
 		}
 	}
 	if subject != subjectSelected {
-		return fmt.Errorf("system selected view subject presence=%t, want %t: %s", subject, subjectSelected, text02(raw))
+		return fmt.Errorf("system RIB forwarding subject presence=%t, want %t: %s", subject, subjectSelected, text02(raw))
 	}
 	if !control {
-		return fmt.Errorf("system selected view lost its accepted control: %s", text02(raw))
+		return fmt.Errorf("system RIB forwarding lost its accepted control: %s", text02(raw))
 	}
 	return nil
 }

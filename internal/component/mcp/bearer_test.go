@@ -366,7 +366,7 @@ func TestStreamable_BearerListScopeEnforcement(t *testing.T) {
 	dispatched := 0
 	commands := func() ([]CommandInfo, error) {
 		return []CommandInfo{
-			{Name: "show bgp rib", ShortHelp: "Show RIB", ReadOnly: true},
+			{Name: "show rib", ShortHelp: "Show RIB", ReadOnly: true},
 			{Name: "show bgp peer detail", ShortHelp: "Show peer detail", ReadOnly: true, TakesSelector: true},
 			{Name: "show config artifact source", ShortHelp: "Show raw source", ReadOnly: false},
 			// ze_show_config is a mixed group: one read-only action beside
@@ -422,18 +422,18 @@ func TestStreamable_BearerListScopeEnforcement(t *testing.T) {
 		wantScope  string
 	}{
 		// reader (mcp.read only)
-		{"reader allowed read-only generated tool", "reader-token", capsNone, "ze_show_bgp", `{"action":"rib"}`, http.StatusOK, ""},
+		{"reader allowed read-only generated tool", "reader-token", capsNone, "ze_show_rib", `{}`, http.StatusOK, ""},
 		{"reader allowed ze_reference", "reader-token", capsNone, "ze_reference", `{}`, http.StatusOK, ""},
-		{"reader allowed ze_execute read-only", "reader-token", capsNone, "ze_execute", `{"command":"show bgp rib"}`, http.StatusOK, ""},
+		{"reader allowed ze_execute read-only", "reader-token", capsNone, "ze_execute", `{"command":"show rib"}`, http.StatusOK, ""},
 		{"reader allowed ze_execute read-only with selector", "reader-token", capsNone, "ze_execute", `{"command":"show bgp peer 192.0.2.1 detail"}`, http.StatusOK, ""},
-		{"reader allowed ze_execute read-only with pipe", "reader-token", capsNone, "ze_execute", `{"command":"show bgp rib | count"}`, http.StatusOK, ""},
+		{"reader allowed ze_execute read-only with pipe", "reader-token", capsNone, "ze_execute", `{"command":"show rib | count"}`, http.StatusOK, ""},
 		{"reader denied mutating generated tool", "reader-token", capsNone, "ze_send", `{"action":"bgp update"}`, http.StatusForbidden, ScopeWrite},
 		{"reader denied mutating task-required tool", "reader-token", capsTasks, "ze_send", `{"action":"bgp update"}`, http.StatusForbidden, ScopeWrite},
 		{"reader denied NotReadOnly show generated tool", "reader-token", capsNone, "ze_show_config", `{"action":"artifact source"}`, http.StatusForbidden, ScopeWrite},
 		{"reader denied ze_execute mutating", "reader-token", capsNone, "ze_execute", `{"command":"send bgp update"}`, http.StatusForbidden, ScopeWrite},
 		{"reader denied ze_execute NotReadOnly show", "reader-token", capsNone, "ze_execute", `{"command":"show config artifact source"}`, http.StatusForbidden, ScopeWrite},
 		{"reader denied ze_execute unrecognized command", "reader-token", capsNone, "ze_execute", `{"command":"show mystery"}`, http.StatusForbidden, ScopeWrite},
-		{"reader denied ze_execute pipe save", "reader-token", capsNone, "ze_execute", `{"command":"show bgp rib | save /tmp/x"}`, http.StatusForbidden, ScopeWrite},
+		{"reader denied ze_execute pipe save", "reader-token", capsNone, "ze_execute", `{"command":"show rib | save /tmp/x"}`, http.StatusForbidden, ScopeWrite},
 
 		// A generated call is authorized on the command line it runs, read
 		// once. A struct decode took the LAST case-insensitive `action` key and
@@ -449,24 +449,24 @@ func TestStreamable_BearerListScopeEnforcement(t *testing.T) {
 		// writer (mcp.write only)
 		{"writer allowed mutating generated tool", "writer-token", capsNone, "ze_send", `{"action":"bgp update"}`, http.StatusOK, ""},
 		{"writer allowed ze_execute mutating", "writer-token", capsNone, "ze_execute", `{"command":"send bgp update"}`, http.StatusOK, ""},
-		{"writer denied read-only generated tool", "writer-token", capsNone, "ze_show_bgp", `{"action":"rib"}`, http.StatusForbidden, ScopeRead},
+		{"writer denied read-only generated tool", "writer-token", capsNone, "ze_show_rib", `{}`, http.StatusForbidden, ScopeRead},
 		{"writer denied ze_reference", "writer-token", capsNone, "ze_reference", `{}`, http.StatusForbidden, ScopeRead},
 
 		// both (mcp.read + mcp.write)
-		{"both allowed read-only", "both-token", capsNone, "ze_show_bgp", `{"action":"rib"}`, http.StatusOK, ""},
+		{"both allowed read-only", "both-token", capsNone, "ze_show_rib", `{}`, http.StatusOK, ""},
 		{"both allowed mutating", "both-token", capsNone, "ze_send", `{"action":"bgp update"}`, http.StatusOK, ""},
 
 		// admin (mcp.admin satisfies both read and write)
-		{"admin allowed read-only", "admin-token", capsNone, "ze_show_bgp", `{"action":"rib"}`, http.StatusOK, ""},
+		{"admin allowed read-only", "admin-token", capsNone, "ze_show_rib", `{}`, http.StatusOK, ""},
 		{"admin allowed mutating", "admin-token", capsNone, "ze_send", `{"action":"bgp update"}`, http.StatusOK, ""},
 		{"admin allowed ze_reference", "admin-token", capsNone, "ze_reference", `{}`, http.StatusOK, ""},
 
 		// unrelated custom scope denies both read and write
-		{"other denied read-only", "other-token", capsNone, "ze_show_bgp", `{"action":"rib"}`, http.StatusForbidden, ScopeRead},
+		{"other denied read-only", "other-token", capsNone, "ze_show_rib", `{}`, http.StatusForbidden, ScopeRead},
 		{"other denied mutating", "other-token", capsNone, "ze_send", `{"action":"bgp update"}`, http.StatusForbidden, ScopeWrite},
 
 		// empty scope list imposes no scope restriction
-		{"unscoped allowed read-only", "unscoped-token", capsNone, "ze_show_bgp", `{"action":"rib"}`, http.StatusOK, ""},
+		{"unscoped allowed read-only", "unscoped-token", capsNone, "ze_show_rib", `{}`, http.StatusOK, ""},
 		{"unscoped allowed mutating", "unscoped-token", capsNone, "ze_send", `{"action":"bgp update"}`, http.StatusOK, ""},
 	}
 
@@ -519,7 +519,7 @@ func TestStreamable_BearerListIgnoresOAuthRequiredScopes(t *testing.T) {
 		OAuth: OAuthConfig{RequiredScopes: []string{ScopeAdmin}},
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{
-				{Name: "show bgp rib", ShortHelp: "Show RIB", ReadOnly: true},
+				{Name: "show rib", ShortHelp: "Show RIB", ReadOnly: true},
 				{Name: "show bgp summary", ShortHelp: "Show summary", ReadOnly: true},
 			}, nil
 		},
@@ -534,9 +534,9 @@ func TestStreamable_BearerListIgnoresOAuthRequiredScopes(t *testing.T) {
 		t.Run(token, func(t *testing.T) {
 			before := dispatched.Load()
 			// "show" has one depth-2 subgroup here, so groupCommands builds the
-			// depth-1 group "show": tool ze_show, action "bgp rib".
+			// depth-1 group "show": tool ze_show, action "rib".
 			status, parsed := postMCPAuth(t, hs, token, methodToolsCall, capsNone,
-				`{"name":"ze_show","arguments":{"action":"bgp rib"}}`)
+				`{"name":"ze_show","arguments":{"action":"rib"}}`)
 			if status != http.StatusOK {
 				t.Fatalf("status = %d, want 200: oauth required-scopes gated a bearer-list identity (body %v)", status, parsed)
 			}

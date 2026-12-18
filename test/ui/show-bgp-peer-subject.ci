@@ -187,7 +187,7 @@ expect=stdout:contains=OK:
 # Route barrier: the RIB holds the fence route, so the session settled all
 # four UPDATEs before it (see the header). The needle is a prefix; no later
 # step asserts on this command's answer.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 10.0.0.0/24 203.0.113.0/24:timeout=60s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json compact" 10.0.0.0/24 203.0.113.0/24:timeout=60s:exit=0
 expect=stdout:contains=OK:
 
 # ---------------------------------------------------------------------------
@@ -325,9 +325,9 @@ expect=stdout:pattern="routes-sent": ?[0-9]+[,}]
 reject=stdout:contains="routes-active"
 reject=stdout:contains="routes-offered"
 
-# The RIB holds the two accepted routes and not the denied one (`show bgp rib`
+# The RIB holds the two accepted routes and not the denied one (`show rib bgp`
 # answers as before, AC-1).
-cmd=foreground:seq=27:exec=ze cli -c "show bgp rib | received | json compact":exit=0
+cmd=foreground:seq=27:exec=ze cli -c "show rib bgp | received | json compact":exit=0
 expect=stdout:contains=203.0.113.0/24
 expect=stdout:contains=10.0.0.0/24
 reject=stdout:contains=198.51.100.0/24

@@ -28,9 +28,11 @@ import (
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -38,7 +40,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -281,6 +282,12 @@ type AdjRIBInManager struct {
 	nowFn func() time.Time
 	// dispatchSessionReady overrides plugin.DispatchCommand in unit tests.
 	dispatchSessionReady func(ctx context.Context, command string) error
+	// querySelectedDispatch sends request bgp rib query-selected batches to
+	// bgp-rib through the SDK's DispatchCommandArgs (internal and forked alike).
+	querySelectedDispatch ribinspect.DispatchArgs
+	// inspectionPolicy holds the read-only policy registry delivered through
+	// ConfigReads for `| limit community-list` and `| limit as-path-list`.
+	inspectionPolicy atomic.Pointer[policy.Registry]
 
 	// routeRelayer, if set, overrides the engine relay call for replay delivery.
 	// Used in tests to verify peer-up triggers replay without an engine.
@@ -370,8 +377,8 @@ func newSeqMap() *seqmap.Map[compactRouteKey, *RawRoute] {
 // hidden there.
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		// Plugin-to-plugin plumbing for `show bgp rib | adj-rib-in`,
-		// `show bgp rib | pre-policy`, and `show bgp rib | adj-rib-in | status`.
+		// Plugin-to-plugin plumbing for `show rib bgp | adj-rib-in`,
+		// `show rib bgp | pre-policy`, and `show rib bgp | adj-rib-in | status`.
 		{Name: cmdAdjRIBInQueryRoutes, Shape: "tab"},
 		{Name: cmdAdjRIBInQueryPrePolicy, Shape: "tab"},
 		{Name: cmdAdjRIBInQueryStatus, Shape: "doc"},
@@ -421,6 +428,9 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	}
 	r.emitValidation = r.emitValidationEvent
 	r.announceGate = r.emitValidationGateEvent
+	r.querySelectedDispatch = func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
+		return p.DispatchCommandArgs(ctx, command, args, "")
+	}
 	p.OnBye(r.removeValidationOwner)
 
 	inputs := &prePolicyRuntime{bus: registry.GetEventBus()}
@@ -523,22 +533,11 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	inputConfig := sdk.NewConfigTx(prePolicyConfig{}, parsePrePolicyConfig, inputs.install)
+	inputConfig := newAdjRIBInConfigTx(r, inputs)
 	inputConfig.Register(p)
 	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
 		if command == cmdAdjRIBInQueryPrePolicy {
-			if len(args) != 0 {
-				return statusError, nil, opererr.New(
-					"show bgp rib | pre-policy does not take positional arguments",
-					"peer, family, and exact filters belong under | limit <key> <value>",
-					"ze show bgp rib | pre-policy | limit peer <peer> | limit family <afi/safi>",
-				)
-			}
-			result, err := inputs.store.show(peer, pipes)
-			if err != nil {
-				return statusError, nil, err
-			}
-			return statusDone, result, nil
+			return queryPrePolicyCommand(&inputs.store, args, peer, pipes)
 		}
 		return r.handleCommand(command, args, peer, pipes...)
 	})
@@ -671,7 +670,7 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	// not name the prefix (RFC4271-4.3-5, RFC4271-4.3-7). Removing before inserting is
 	// what makes the announce win; inserting first left the prefix absent.
 	//
-	// This view backs `show bgp rib | adj-rib-in` and BMP. It must not disagree with the RIB
+	// This view backs `show rib bgp | adj-rib-in` and BMP. It must not disagree with the RIB
 	// plugin about the same event, which is what the old ordering caused once
 	// internal/component/bgp/plugins/rib was fixed and this was not.
 

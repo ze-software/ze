@@ -79,9 +79,9 @@ type Declared struct {
 // The two channels are weighed by PATH LENGTH together rather than one after
 // the other. A reader that asked the registries first and the plugin second
 // would give an ancestor's registry declaration to a command that declares its
-// own: `show bgp rib` declares eleven route columns in the tree, and
-// `show bgp rib help` answers subcommands, so the second published the first's
-// columns and its address fields until this resolution replaced that one.
+// own: `show rib` declares route columns in the tree, and a child command
+// like `show rib rpf` answers a lookup record, so without this resolution
+// the child would publish the parent's columns and address fields.
 //
 // A plugin declaration that names no column and no address field is a BARRIER
 // and not an absence, which is the same rule RegisterPluginShapes writes into

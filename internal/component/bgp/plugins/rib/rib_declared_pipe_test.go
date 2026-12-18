@@ -15,7 +15,7 @@ import (
 )
 
 // TestRouteReadTakesScopeAtAnyPosition proves a scope operation of
-// `show bgp rib` is read wherever it sits before the terminal
+// `show rib bgp` is read wherever it sits before the terminal
 // (AC-26 of spec-pipe-chain-honored-on-every-command-surface).
 //
 // METHOD: the same received scope typed first, after a filter, and just
@@ -54,7 +54,7 @@ func TestRouteReadRefusesArgumentForm(t *testing.T) {
 	assert.Equal(t, statusError, status, cmdShowRIB)
 	assert.Empty(t, data, cmdShowRIB)
 	assert.Contains(t, err.Error(), "takes its selection after a pipe, and was given the argument received", cmdShowRIB)
-	assert.Contains(t, err.Error(), cmdShowRIB+" | count", cmdShowRIB)
+	assert.Contains(t, err.Error(), operatorShowRIB+" | count", cmdShowRIB)
 }
 
 // TestPlainCommandRefusesAPipeOperation proves a command that declares no pipe
@@ -71,7 +71,7 @@ func TestPlainCommandRefusesAPipeOperation(t *testing.T) {
 	assert.Equal(t, statusDone, status)
 }
 
-// TestProtocolRefusesScopeOperation proves a scope on `show bgp rib | limit protocol`
+// TestProtocolRefusesScopeOperation proves a scope on `show rib <protocol>`
 // is refused naming it, on an empty protocol RIB too (D-3): a protocol RIB
 // holds received routes only, so the scope could only be ignored.
 func TestProtocolRefusesScopeOperation(t *testing.T) {
@@ -79,7 +79,7 @@ func TestProtocolRefusesScopeOperation(t *testing.T) {
 	status, _, err := r.showProtocolPipeline("bmp", ribPipe("advertised", "count"))
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)
-	assert.Contains(t, err.Error(), "show bgp rib | limit protocol bmp takes no scope, and was given advertised")
+	assert.Contains(t, err.Error(), "show rib bmp takes no scope, and was given advertised")
 
 	status, _, err = r.showProtocolPipeline("bmp", ribPipe("count"))
 	require.NoError(t, err, "the same line without the scope is answered")
@@ -112,7 +112,7 @@ func TestDeclaredFilterValueWords(t *testing.T) {
 // daemon half).
 //
 // METHOD: the plugin runs on its RPC connection with no DirectBridge, so the
-// request crosses as JSON. `show bgp rib` with the list [count] must answer
+// request crosses as JSON. `show rib bgp` with the list [count] must answer
 // the count document; the same request with no list answers the route rows.
 // A transport that dropped the list would answer rows for both.
 func TestForkedRIBReceivesTheDeclaredList(t *testing.T) {
@@ -131,7 +131,7 @@ func TestForkedRIBReceivesTheDeclaredList(t *testing.T) {
 	connection := manager.GetProcess("bgp-rib").Conn()
 
 	counted, err := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
-		Serial: "declared-count", Command: "show bgp rib", Pipe: []rpc.PipeOperation{{Name: terminalCount}},
+		Serial: "declared-count", Command: "request bgp rib query-routes", Pipe: []rpc.PipeOperation{{Name: terminalCount}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, counted.Status)
@@ -139,7 +139,7 @@ func TestForkedRIBReceivesTheDeclaredList(t *testing.T) {
 	require.NoError(t, json.Unmarshal(counted.Data, &count))
 	assert.Equal(t, map[string]any{jsonKeyCount: float64(0)}, count)
 
-	bare, err := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{Serial: "bare", Command: "show bgp rib"})
+	bare, err := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{Serial: "bare", Command: "request bgp rib query-routes"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, bare.Status)
 	var rows map[string]any

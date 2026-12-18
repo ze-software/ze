@@ -200,7 +200,7 @@ func prepareQuickstart(ctx context.Context, binary, repository, work string, inp
 	}
 	environment := daemonEnvironment(os.Environ(), dir, daemonStoreDisk)
 	updates := [][]string{
-		{"environment", "ssh", "server", "main", leafPort, strconv.Itoa(int(input.sshPort))},
+		{"environment", programSSH, "server", "main", leafPort, strconv.Itoa(int(input.sshPort))},
 		{namespaceBGP, fieldPeer, input.peer, containerConnection, "local", leafPort, strconv.Itoa(int(input.bgpPort))},
 		{namespaceBGP, fieldPeer, input.peer, containerConnection, "remote", leafPort, strconv.Itoa(int(input.bgpPort))},
 	}
@@ -314,14 +314,16 @@ func checkQuickstart(ctx context.Context, binary string, environment []string, p
 	if summary.Established != 1 {
 		return fmt.Errorf("SSH port %d reports %d established peers, want 1", port, summary.Established)
 	}
-	answer, err = queryQuickstart(ctx, binary, environment, port, "show bgp rib | received | json compact")
+	answer, err = queryQuickstart(ctx, binary, environment, port, "show rib bgp | received | json compact")
 	if err != nil {
 		return err
 	}
 	var rib struct {
 		Routes []struct {
-			Prefix    netip.Prefix         `json:"prefix"`
-			Direction rpc.MessageDirection `json:"direction"`
+			Prefix     netip.Prefix `json:"prefix"`
+			Attributes struct {
+				Direction rpc.MessageDirection `json:"direction"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	if err := json.Unmarshal([]byte(answer), &rib); err != nil {
@@ -333,7 +335,7 @@ func checkQuickstart(ctx context.Context, binary string, environment []string, p
 	if rib.Routes[0].Prefix != expected {
 		return fmt.Errorf("SSH port %d received %s, want %s", port, rib.Routes[0].Prefix, expected)
 	}
-	if rib.Routes[0].Direction != rpc.DirectionReceived {
+	if rib.Routes[0].Attributes.Direction != rpc.DirectionReceived {
 		return fmt.Errorf("SSH port %d answered an outbound route for a received-route query", port)
 	}
 	return nil

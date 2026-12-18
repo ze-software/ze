@@ -133,7 +133,7 @@ func bestRouteTransitWaitSessions(ctx context.Context, check *interoplab.CheckCo
 }
 
 func bestRouteTransitWaitZe(ctx context.Context, check *interoplab.CheckContext, source, backup netip.Addr) error {
-	command := zeCommand("show bgp rib | adj-rib-in")
+	command := zeCommand("show rib bgp | adj-rib-in")
 	last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "both native transit candidates retained before source withdrawal"},
 		func(probe context.Context) (string, error) {
 			return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))
@@ -146,7 +146,7 @@ func bestRouteTransitWaitZe(ctx context.Context, check *interoplab.CheckContext,
 }
 
 func bestRouteTransitWaitDenied(ctx context.Context, check *interoplab.CheckContext, source netip.Addr) error {
-	command := zeCommand("show bgp rib | best | limit prefix " + bestRouteTransitDenied)
+	command := zeCommand("show rib bgp | limit prefix " + bestRouteTransitDenied + " | best")
 	last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: time.Second, Description: "export-excluded transit route remains elected at its original source"},
 		func(probe context.Context) (string, error) {
 			return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))

@@ -1,11 +1,12 @@
-# Question: does a word after show bgp rib select the same received paths
-# as the explicit IP selector, with an actionable refusal for other words?
+# Question: does a word after show rib select the same routes as the explicit
+# IP selector, and does a second word after show rib bgp get an actionable refusal?
 # Only a live CLI can compare the bytes across SSH, dispatch and the RIB.
 # Two peers supply different covering prefixes so selecting a longest match
 # per peer would leak the /8 into the address answer.
 # VALIDATES: spec-cli-command-rationalization-families AC-63.
 # PREVENTS: treating every bare word as a prefix substring.
 
+option=needs-linux
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
@@ -113,44 +114,44 @@ cmd=background:seq=2:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 -
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=4:exec=ze start rib.conf:name=daemon:ready=Ze running.
 
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 10.0.0.0/8 10.10.0.0/24:timeout=30s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib | json compact" 10.0.0.0/8 10.10.0.0/24:timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib 10.10.0.1 | json compact":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show rib 10.10.0.1 | json compact":exit=0
 expect=stdout:contains=10.10.0.0/24
 reject=stdout:contains=10.0.0.0/8
-cmd=foreground:seq=7:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show bgp rib | limit longest-match 10.10.0.1 | json compact" "show bgp rib 10.10.0.1 | json compact":exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show rib | limit longest-match 10.10.0.1 | json compact" "show rib 10.10.0.1 | json compact":exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=8:exec=le test fixture daemon/same-answer 10.0.0.0/8 "show bgp rib | limit exact 10.0.0.0/8 | json compact" "show bgp rib 10.0.0.0/8 | json compact":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer 10.0.0.0/8 "show rib | limit exact 10.0.0.0/8 | json compact" "show rib 10.0.0.0/8 | json compact":exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=9:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show bgp rib | limit prefix 10.10. | json compact" "show bgp rib 10.10. | json compact":exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show rib | limit prefix 10.10. | json compact" "show rib 10.10. | json compact":exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib edge1":exit=1
-expect=stderr:contains="show bgp rib edge1"
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp edge1":exit=1
+expect=stderr:contains="show rib bgp edge1"
 expect=stderr:contains=| limit peer selects
-expect=stderr:contains=fix: show bgp rib | limit peer edge1
-cmd=foreground:seq=11:exec=ze cli -c "show bgp rib 65000":exit=1
-expect=stderr:contains="show bgp rib 65000"
+expect=stderr:contains=fix: show rib bgp | limit peer edge1
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp 65000":exit=1
+expect=stderr:contains="show rib bgp 65000"
 expect=stderr:contains=| limit asn selects
-expect=stderr:contains=fix: show bgp rib | limit asn 65000
-cmd=foreground:seq=12:exec=ze cli -c "show bgp rib 192.0.2.*":exit=1
-expect=stderr:contains="show bgp rib 192.0.2.*"
+expect=stderr:contains=fix: show rib bgp | limit asn 65000
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp 192.0.2.*":exit=1
+expect=stderr:contains="show rib bgp 192.0.2.*"
 expect=stderr:contains=| limit peer selects
-expect=stderr:contains=fix: show bgp rib | limit peer 192.0.2.*
+expect=stderr:contains=fix: show rib bgp | limit peer 192.0.2.*
 
 # Neither text can begin an IPv6 prefix as Ze prints it. A later double
 # colon cannot repair a single leading colon, and with only two groups left
 # no run of zeros can be longer than the pair already written out.
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rib :1::2":exit=1
-expect=stderr:contains="show bgp rib :1::2"
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp :1::2":exit=1
+expect=stderr:contains="show rib bgp :1::2"
 expect=stderr:contains=IPv6 groups
-expect=stderr:contains=fix: show bgp rib | limit longest-match
-cmd=foreground:seq=14:exec=ze cli -c "show bgp rib 2001:0:0:1:2:3:":exit=1
-expect=stderr:contains="show bgp rib 2001:0:0:1:2:3:"
+expect=stderr:contains=fix: show rib bgp | limit longest-match
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp 2001:0:0:1:2:3:":exit=1
+expect=stderr:contains="show rib bgp 2001:0:0:1:2:3:"
 expect=stderr:contains=IPv6 groups
-expect=stderr:contains=fix: show bgp rib | limit longest-match
+expect=stderr:contains=fix: show rib bgp | limit longest-match
 
 cmd=stop:seq=15:name=daemon:signal=term
 cmd=stop:seq=16:name=peer2

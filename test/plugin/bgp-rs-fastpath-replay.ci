@@ -10,7 +10,7 @@
 option=timeout:value=20s
 
 # ze-peer announces the route as soon as the session is up. The observer waits
-# until the Loc-RIB holds it (show bgp rib rpf) and only then enables the fast
+# until the Loc-RIB selects it (show rib bgp | limit exact ... | best) and only then enables the fast
 # path. linger keeps the route installed while the observer checks: without it
 # the peer closes on ze's End-of-RIB and ze withdraws the route on session down.
 stdin=peer:terminator=EOF_PEER

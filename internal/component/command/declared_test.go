@@ -2,8 +2,8 @@
 // channel by path length TOGETHER, and answers what the same declarations would
 // leave in the registries inside a running daemon.
 // PREVENTS: a command that declares its own answer publishing an ancestor's,
-// which is what put eleven route columns and two address fields on
-// `show bgp rib help`.
+// which would put a parent table's route columns and address fields on a
+// child command such as `show rib rpf`.
 
 package command
 

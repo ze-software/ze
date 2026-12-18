@@ -406,7 +406,7 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	ipv4Family := family.IPv4Unicast
 
 	// Before marking stale, show received should not have "stale" field.
-	_, data, err := r.handleCommand("show bgp rib", "192.0.2.1", nil, ribPipe("received")...)
+	_, data, err := r.handleCommand("request bgp rib query-routes", "192.0.2.1", nil, ribPipe("received")...)
 	require.NoError(t, err)
 	var before map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &before))
@@ -416,8 +416,14 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	for _, rt := range routes {
 		rtMap, ok := rt.(map[string]any)
 		require.True(t, ok)
-		_, hasStale := rtMap[rowKeyStale]
-		assert.False(t, hasStale, "non-stale routes should not have stale field")
+		attrs, isRecord := rtMap[rowKeyAttributes].(map[string]any)
+		require.True(t, isRecord, "every row carries its attributes, got %v", rtMap)
+		for place, fields := range map[string]map[string]any{"attributes": attrs, "the top level": rtMap} {
+			_, hasStale := fields[rowKeyStale]
+			assert.False(t, hasStale, "non-stale routes should not have stale under %s", place)
+			_, hasLevel := fields[rowKeyStaleLevel]
+			assert.False(t, hasLevel, "non-stale routes should not have stale-level under %s", place)
+		}
 	}
 
 	// Mark all peer 1 routes as stale.
@@ -429,7 +435,7 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	r.bgpPeers[1].Insert(ipv4Family, attrBytes, []byte{24, 192, 168, 0}) // fresh 192.168.0.0/24
 
 	// Show received should have "stale": true on stale routes, no "stale" on fresh.
-	_, data, err = r.handleCommand("show bgp rib", "192.0.2.1", nil, ribPipe("received")...)
+	_, data, err = r.handleCommand("request bgp rib query-routes", "192.0.2.1", nil, ribPipe("received")...)
 	require.NoError(t, err)
 	var after map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &after))
@@ -442,25 +448,26 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	for _, rt := range routes {
 		rtMap, ok := rt.(map[string]any)
 		require.True(t, ok)
-		// The stale marks are route metadata: they sit on the row, never under
-		// its path attributes (rib-storage-design.md, "Stale Route Tracking").
-		attrs, _ := rtMap[rowKeyAttributes].(map[string]any)
-		_, nestedStale := attrs[rowKeyStale]
-		assert.False(t, nestedStale, "stale must not be nested under attributes")
-		_, nestedLevel := attrs[rowKeyStaleLevel]
-		assert.False(t, nestedLevel, "stale-level must not be nested under attributes")
-		if stale, has := rtMap[rowKeyStale]; has {
-			if s, ok := stale.(bool); ok && s {
-				staleCount++
-				// Verify stale-level is also present with numeric value.
-				lvl, hasLevel := rtMap[rowKeyStaleLevel]
-				assert.True(t, hasLevel, "stale routes should have stale-level field")
-				assert.Equal(t, float64(1), lvl, "default stale level should be 1")
-				continue
-			}
+		// The stale marks are BGP's own facts: they sit under the row's
+		// attributes, never beside its core keys (C-2 of
+		// spec-show-rib-5-bgp-rib).
+		_, topStale := rtMap[rowKeyStale]
+		assert.False(t, topStale, "stale must not sit at the top level of the row")
+		_, topLevel := rtMap[rowKeyStaleLevel]
+		assert.False(t, topLevel, "stale-level must not sit at the top level of the row")
+		attrs, isRecord := rtMap[rowKeyAttributes].(map[string]any)
+		require.True(t, isRecord, "every row carries its attributes, got %v", rtMap)
+		if stale, has := attrs[rowKeyStale]; has {
+			assert.Equal(t, true, stale, "a stale mark is written only when true")
+			staleCount++
+			// Verify stale-level is also present with numeric value.
+			lvl, hasLevel := attrs[rowKeyStaleLevel]
+			assert.True(t, hasLevel, "stale routes should have stale-level field")
+			assert.Equal(t, float64(1), lvl, "default stale level should be 1")
+			continue
 		}
 		freshCount++
-		_, hasLevel := rtMap[rowKeyStaleLevel]
+		_, hasLevel := attrs[rowKeyStaleLevel]
 		assert.False(t, hasLevel, "fresh routes should not have stale-level field")
 	}
 	assert.Equal(t, 2, staleCount, "should have 2 stale routes")

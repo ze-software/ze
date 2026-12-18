@@ -53,7 +53,7 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	for i, cmd := range regInput.Commands {
 		commandNames[i] = cmd.Name
 	}
-	assert.Contains(t, commandNames, "show bgp rib")
+	assert.Contains(t, commandNames, "request bgp rib query-routes")
 	assert.Contains(t, commandNames, "clear bgp rib in")
 	assert.Contains(t, commandNames, "clear bgp rib out")
 	// GR support commands (RFC 4724)
@@ -61,12 +61,6 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	assert.Contains(t, commandNames, "request bgp rib release-routes")
 	assert.Contains(t, commandNames, "request bgp rib mark-stale")
 	assert.Contains(t, commandNames, "request bgp rib purge-stale")
-	// RPF lookup. Declared here or the engine's command registry cannot route
-	// it: the handler, the CLI proxy (ze-bgp:rib-rpf) and the YANG container
-	// all existed from the start, so it tab-completed while every dispatch
-	// failed with "plugin command not registered". test/plugin/rpf-multicast.ci
-	// covers the runtime path.
-	assert.Contains(t, commandNames, "show bgp rib rpf")
 	// Route injection (manual RIB manipulation)
 	assert.Contains(t, commandNames, "request bgp rib inject")
 	assert.Contains(t, commandNames, "request bgp rib withdraw peer")
@@ -75,8 +69,12 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	assert.Contains(t, commandNames, "request bgp rib withdraw router")
 	// Zero-copy forward-handle fast path (rib-arch-6)
 	assert.Contains(t, commandNames, "request bgp rib fastpath")
-	// Retired commands moved onto `show bgp rib` pipe views or standard help.
+	// Retired commands: BGP's table is the hidden query-routes command the
+	// show rib providers forward to, and the RPF lookup is sysrib's show rib
+	// rpf, so bgp-rib declares neither operator path.
 	for _, retired := range []string{
+		"show bgp rib",
+		"show bgp rib rpf",
 		"show bgp rib status",
 		"show bgp rib best",
 		"show bgp rib best status",

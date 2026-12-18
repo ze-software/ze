@@ -1,8 +1,8 @@
-# Test: unresolved BGP next-hop visibility in inject, show bgp rib, and show doctor
+# Test: unresolved BGP next-hop visibility in inject, show rib bgp, and show doctor
 #
 # Question: when an operator injects a BGP route with an unresolvable next hop
-# into a running daemon, do `request bgp rib inject`, `show bgp rib | match
-# next-hop-unresolvable`, `show bgp rib | best`, and `show doctor` expose the
+# into a running daemon, do `request bgp rib inject`, `show rib bgp | match
+# next-hop-unresolvable`, `show rib bgp | best`, and `show doctor` expose the
 # exclusion end to end, and does committing a covering static route elect the
 # route and clear the doctor warning without re-injection?
 #
@@ -16,7 +16,7 @@
 #            end through the real daemon, bgp-rib, system Loc-RIB, static, and
 #            SSH CLI.
 # PREVENTS: silent best-path exclusion after `request bgp rib inject`, missing
-#           `next-hop-unresolvable` annotation in `show bgp rib`, missing or
+#           `next-hop-unresolvable` annotation in `show rib bgp`, missing or
 #           stale `doctor-bgp-next-hop-unresolvable` warnings in `show doctor`.
 # Linux-only: `interface { backend kernel }` and `static` (`next interface lo`) require Linux netlink sockets and loopback interface `lo`.
 option=needs-linux
@@ -76,17 +76,18 @@ tmpfs=rib-unresolved-next-hop-visibility.script:terminator=EOF_SCRIPT
 # AC-2: inject with an unresolvable next hop retains the route and warns.
 cli request bgp rib inject 192.0.2.1 ipv4/unicast 10.80.1.0/24 nexthop 198.51.100.129 | no-more | json compact
 has "injected":"10.80.1.0/24"
-has "next-hop-resolvable":false
+has "hidden":true
+has "hidden-reason":"next-hop-unresolvable"
 has "warning":
 has 198.51.100.129
 
-# AC-1: show bgp rib marks the excluded route, filterable via | match next-hop-unresolvable,
-# while show bgp rib | best excludes it.
-cli show bgp rib | match next-hop-unresolvable | no-more | json compact
+# AC-1: show rib bgp marks the excluded route, filterable via | match next-hop-unresolvable,
+# while show rib bgp | best excludes it.
+cli show rib bgp | match next-hop-unresolvable | no-more | json compact
 has "prefix":"10.80.1.0/24"
-has "next-hop-resolvable":false
-has "ineligible-reason":"next-hop-unresolvable"
-cli show bgp rib | best | no-more | json compact
+has "hidden":true
+has "hidden-reason":"next-hop-unresolvable"
+cli show rib bgp | best | no-more | json compact
 lacks 10.80.1.0/24
 
 # AC-3: show doctor surfaces doctor-bgp-next-hop-unresolvable as a warning with its fix.
@@ -95,26 +96,29 @@ has "code":"doctor-bgp-next-hop-unresolvable"
 has "severity":"warning"
 has 10.80.1.0/24
 has 198.51.100.129
-has "fix":"ze show bgp rib | match next-hop-unresolvable"
+has "fix":"ze show rib bgp | match next-hop-unresolvable"
 
 # Install a real terminal static cover for 198.51.100.128/25 on lo (no kernel FIB writer).
 send set static table default route 198.51.100.128/25 next interface lo weight 1
 send commit now
 wait Session committed:
 
-# Reselection elects 10.80.1.0/24 without re-injection, removes the exclusion
-# fields from show bgp rib, and clears doctor-bgp-next-hop-unresolvable.
-cli show bgp rib | best | no-more | json compact
+# Reselection elects 10.80.1.0/24 without re-injection, clears hidden state
+# on show rib bgp, and clears doctor-bgp-next-hop-unresolvable.
+cli show rib bgp | best | no-more | json compact
 has "prefix":"10.80.1.0/24"
-cli show bgp rib | match next-hop-unresolvable | no-more | json compact
+has "hidden":false
+has "hidden-reason":null
+cli show rib bgp | match next-hop-unresolvable | no-more | json compact
 lacks 10.80.1.0/24
 cli show doctor | no-more | json compact
 lacks doctor-bgp-next-hop-unresolvable
 
-# Control (AC-2): injecting a route whose next hop resolves omits warning keys.
+# Control (AC-2): injecting a route whose next hop resolves omits warning and hidden keys.
 cli request bgp rib inject 192.0.2.1 ipv4/unicast 10.80.2.0/24 nexthop 198.51.100.130 | no-more | json compact
 has "injected":"10.80.2.0/24"
-lacks "next-hop-resolvable"
+lacks "hidden"
+lacks "hidden-reason"
 lacks "warning"
 EOF_SCRIPT
 

@@ -274,8 +274,8 @@ func isZeStepReloadConfig(relative string) bool {
 const (
 	zeCLICommand       = "cli"
 	zeSignalCommand    = "signal"
-	zeShowBGPRIB       = "show bgp rib"
-	zeShowBGPRIBStatus = "show bgp rib | status"
+	zeShowBGPRIB       = "show rib bgp | sent-received"
+	zeShowBGPRIBStatus = "show rib bgp | status"
 	zeShowBMPPeers     = "show bmp | peers"
 )
 
@@ -770,7 +770,7 @@ const (
 // mixedWidthASTrans is the AS number the reconstruction exists to remove, so it
 // may appear nowhere in FRR's view of the path.
 // mixedWidthRealAS is the same AS number as the tail of mixedWidthRealPair, and
-// it is read out of ze's own `show bgp rib` rather than out of a peer's table,
+// it is read out of ze's own `show rib bgp | sent-received` rather than out of a peer's table,
 // where the AS numbers are a JSON list and no rendering puts a space between
 // them.
 const (

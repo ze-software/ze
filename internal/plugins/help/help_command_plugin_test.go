@@ -198,11 +198,11 @@ func TestHelpCommandReportsAPluginDeclaredAlias(t *testing.T) {
 }
 
 // VALIDATES: a child command that declares its OWN answer publishes it, and
-// does not inherit the declaration of an ancestor path. `show bgp rib` declares
-// route/best/status column orders and four address fields
-// (internal/component/bgp/plugins/cmd/rib/rib.go), while its child
-// `show bgp rib rpf` declares a `doc` shape, its own column order, and its own
-// two address fields (`source`, `next-hop`).
+// does not inherit the declaration of an ancestor path. `show rib` declares
+// a `tab` shape, the route column order and two address fields
+// (`prefix`, `next-hop`; internal/component/sysrib/register.go, commandDecls),
+// while its child `show rib rpf` declares a `doc` shape, its own column order,
+// and its own three address fields (`source`, `matched-prefix`, `next-hop`).
 // PREVENTS: ancestor answer shapes, column orders, or address fields leaking
 // onto child commands across a child boundary.
 func TestHelpCommandGivesAMetaCommandItsOwnAnswer(t *testing.T) {
@@ -217,22 +217,22 @@ func TestHelpCommandGivesAMetaCommandItsOwnAnswer(t *testing.T) {
 		byPath[entry.Path] = entry
 	}
 
-	// The ancestor still declares the routes, best-path, and status tables, so
-	// the test compares parent and child declarations side by side.
-	parent, found := byPath["show bgp rib"]
-	require.True(t, found, "the catalog names no \"show bgp rib\"")
+	// The ancestor declares the route table, so the test compares parent and
+	// child declarations side by side.
+	parent, found := byPath["show rib"]
+	require.True(t, found, "the catalog names no \"show rib\"")
 	assert.Equal(t, "tab", parent.AnswerShape)
-	assert.Equal(t, []string{"address", "peer", "best-peer", "next-hop"}, parent.AddressFields)
-	require.Len(t, parent.ColumnOrders, 3)
+	assert.Equal(t, []string{"prefix", "next-hop"}, parent.AddressFields)
+	require.Len(t, parent.ColumnOrders, 1)
 
-	const childPath = "show bgp rib rpf"
+	const childPath = "show rib rpf"
 	child, named := byPath[childPath]
 	require.True(t, named, "the catalog names no %q", childPath)
 	assert.Equal(t, "doc", child.AnswerShape, "%q publishes the wrong shape", childPath)
 	assert.Equal(t, [][]string{{
 		"source", "family", "found", "matched-prefix", "next-hop", "distance", "metric",
 	}}, child.ColumnOrders, "%q publishes the wrong column order", childPath)
-	assert.Equal(t, []string{"source", "next-hop"}, child.AddressFields,
+	assert.Equal(t, []string{"source", "matched-prefix", "next-hop"}, child.AddressFields,
 		"%q publishes the wrong address fields", childPath)
 	for _, childOrder := range child.ColumnOrders {
 		for _, parentOrder := range parent.ColumnOrders {
@@ -241,7 +241,9 @@ func TestHelpCommandGivesAMetaCommandItsOwnAnswer(t *testing.T) {
 		}
 	}
 
-	for _, retired := range []string{"show bgp rib help", "show bgp rib events", "show bgp rib commands"} {
+	for _, retired := range []string{
+		"show bgp rib help", "show bgp rib events", "show bgp rib commands", "show bgp rib", "show bgp rib rpf",
+	} {
 		_, stillPresent := byPath[retired]
 		assert.False(t, stillPresent, "retired command %q still reached the published catalog", retired)
 	}

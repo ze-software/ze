@@ -124,7 +124,7 @@ const vpnWithdrawalReleasePrefix = "198.18.0.0/24"
 // (127.0.0.1), one per gate, in order. A source script expects each one
 // (NLRI bytes 18C00002, 18C63364, 18CB0071, 18644000, 18644001, 18644002)
 // before its next action.
-var vpnWithdrawalGatePrefixes = [...]string{"192.0.2.0/24", prefixTestNet2, "203.0.113.0/24", "100.64.0.0/24", "100.64.1.0/24", "100.64.2.0/24"}
+var vpnWithdrawalGatePrefixes = [...]string{prefixTestNet1, prefixTestNet2, geoipUSPrefixV4, "100.64.0.0/24", "100.64.1.0/24", "100.64.2.0/24"}
 
 // vpnWithdrawalGatesDefault is the gate count when no `gates` pair is given.
 const vpnWithdrawalGatesDefault = 3
@@ -205,7 +205,7 @@ func vpnWithdrawalPairError(args []string) error {
 func vpnWithdrawalWaitHeld(ctx context.Context, plugin *sdk.Plugin, address string) bool {
 	quoted := strconv.Quote(address)
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp rib | received")
+		result := command13(ctx, plugin, cmdShowBGPRIBReceived)
 		return done13(result) && strings.Contains(result.text(), quoted)
 	})
 }

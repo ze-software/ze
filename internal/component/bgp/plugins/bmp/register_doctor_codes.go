@@ -54,7 +54,7 @@ const (
 	fixShowBMPPeers      = "ze show bmp | peers"
 	fixShowBMPSessions   = "ze show bmp | sessions"
 	fixShowBMPCollectors = "ze show bmp | collectors"
-	fixShowBGPRIBBest    = "ze show bgp rib | best"
+	fixShowBGPRIBBest    = "ze show rib bgp | best"
 	fixShowPluginList    = "ze show plugin list"
 	fixSetBMPMaxSessions = "set environment bmp max-sessions <count>"
 	fixSetBGPRouterID    = "set bgp router-id <ipv4-address>"

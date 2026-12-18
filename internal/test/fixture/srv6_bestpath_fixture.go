@@ -48,9 +48,9 @@ const (
 	srv6BestPathStaticBGPNH   = "198.18.231.2"
 
 	srv6BestPathDoctorCode    = "doctor-bgp-srv6-sid-unresolvable"
-	srv6BestPathDoctorFix     = "ze show bgp rib | match srv6-sid-unresolvable"
+	srv6BestPathDoctorFix     = "ze show rib bgp | match srv6-sid-unresolvable"
 	srv6BestPathIneligibleKey = "srv6-sid-unresolvable"
-	srv6BestPathMatchCmd      = "show bgp rib | match srv6-sid-unresolvable"
+	srv6BestPathMatchCmd      = "show rib | limit protocol bgp | match srv6-sid-unresolvable"
 	srv6BestPathDoctorCmd     = "show doctor"
 	srv6BestPathDevice        = "srv6nh0" // The interface the next-hop covers of the SRv6 best-path scenarios name.
 	srv6BestPathExclMetric    = `ze_rib_srv6_sid_unresolvable_exclusions_total{family="ipv4/unicast"}`
@@ -64,17 +64,23 @@ const (
 	srv6BestPathFallbackASN uint16 = 65102
 )
 
-// srv6RIBRow models the operator-facing fields inspected on show bgp rib rows.
-type srv6RIBRow struct {
-	Peer              string `json:"peer"`
-	Family            string `json:"family"`
-	Prefix            string `json:"prefix"`
-	Best              *bool  `json:"best"`
-	SRv6SIDResolvable *bool  `json:"srv6-sid-resolvable"`
-	IneligibleReason  string `json:"ineligible-reason"`
+// srv6RIBRowAttrs models the BGP attributes fields inspected on show rib rows.
+type srv6RIBRowAttrs struct {
+	Peer string `json:"peer"`
+	Best *bool  `json:"best"`
 }
 
-// srv6RIBAnswer models the JSON envelope returned by show bgp rib commands.
+// srv6RIBRow models the operator-facing fields inspected on show rib rows.
+type srv6RIBRow struct {
+	Family       string          `json:"family"`
+	Prefix       string          `json:"prefix"`
+	Selected     bool            `json:"selected"`
+	Hidden       bool            `json:"hidden"`
+	HiddenReason string          `json:"hidden-reason"`
+	Attributes   srv6RIBRowAttrs `json:"attributes"`
+}
+
+// srv6RIBAnswer models the JSON envelope returned by show rib commands.
 type srv6RIBAnswer struct {
 	Routes []srv6RIBRow `json:"routes"`
 }
@@ -102,8 +108,8 @@ type srv6WireExpectation struct {
 // srv6BestPathUnresolvableDriver proves AC-1 and AC-2 end-to-end: an
 // unresolvable SRv6 Service SID path at higher LOCAL_PREF is excluded before
 // best-path selection, a reachable lower-LOCAL_PREF runner-up wins and is
-// advertised to a downstream peer, show bgp rib marks the retained SRv6 row
-// ineligible, show doctor surfaces doctor-bgp-srv6-sid-unresolvable, and the
+// advertised to a downstream peer, show rib marks the retained SRv6 row
+// hidden, show doctor surfaces doctor-bgp-srv6-sid-unresolvable, and the
 // Prometheus exclusion counter increments.
 func srv6BestPathUnresolvableDriver(ctx context.Context, args []string) error {
 	if len(args) != 1 {
@@ -166,7 +172,7 @@ func srv6BestPathUnresolvableDriver(ctx context.Context, args []string) error {
 		if err := srv6WaitExclusionMetric(ctx, plugin); err != nil {
 			return err
 		}
-		return importSay("srv6-bestpath-unresolvable: unresolvable SRv6 path excluded, runner-up advertised, show bgp rib and show doctor reported exclusion")
+		return importSay("srv6-bestpath-unresolvable: unresolvable SRv6 path excluded, runner-up advertised, show rib and show doctor reported exclusion")
 	})
 }
 
@@ -863,7 +869,7 @@ func srv6WaitReceivedCount(ctx context.Context, plugin *sdk.Plugin, prefix strin
 	}) {
 		return nil
 	}
-	return fmt.Errorf("show bgp rib | received never held %d rows for %s: %s", want, prefix, last)
+	return fmt.Errorf("show rib | limit protocol bgp | received never held %d rows for %s: %s", want, prefix, last)
 }
 
 func srv6CountPrefixRows(rows []srv6RIBRow, prefix string) int {
@@ -878,25 +884,22 @@ func srv6CountPrefixRows(rows []srv6RIBRow, prefix string) int {
 
 func srv6RowMatchesIneligible(rows []srv6RIBRow, peer, prefix string, wantIneligible bool) bool {
 	for _, row := range rows {
-		if row.Peer != peer {
+		if row.Attributes.Peer != peer {
 			continue
 		}
 		if row.Prefix != prefix {
 			continue
 		}
 		if wantIneligible {
-			if row.SRv6SIDResolvable == nil {
+			if !row.Hidden {
 				return false
 			}
-			if *row.SRv6SIDResolvable {
-				return false
-			}
-			return row.IneligibleReason == srv6BestPathIneligibleKey
+			return row.HiddenReason == srv6BestPathIneligibleKey
 		}
-		if row.SRv6SIDResolvable != nil {
+		if row.Hidden {
 			return false
 		}
-		return row.IneligibleReason != srv6BestPathIneligibleKey
+		return row.HiddenReason != srv6BestPathIneligibleKey
 	}
 	return false
 }
@@ -919,7 +922,7 @@ func srv6WaitRowMarkedIneligible(ctx context.Context, plugin *sdk.Plugin, peer, 
 	}) {
 		return nil
 	}
-	return fmt.Errorf("show bgp rib row (%s, %s) ineligible=%t not reached: %s", peer, prefix, wantIneligible, last)
+	return fmt.Errorf("show rib row (%s, %s) hidden=%t not reached: %s", peer, prefix, wantIneligible, last)
 }
 
 func srv6VerifyMatchPipe(ctx context.Context, plugin *sdk.Plugin, prefix string, wantPresent bool) error {

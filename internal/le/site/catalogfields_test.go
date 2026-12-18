@@ -61,7 +61,7 @@ const enrichedCommandCatalog = `[{
  "address-fields": ["target"],
  "column-orders": [["peer", "state"], ["prefix", "next-hop"]],
  "failures": [
-  {"message": "no active refresh worker for target", "fix": "ze show bgp rib status"},
+  {"message": "no active refresh worker for target", "fix": "ze show rib bgp"},
   {"message": "selected output dispatcher failed fatally",
    "why": "The dispatcher stopped deciding output for every destination.",
    "fix": "ze request plugin restart bgp-rib"}
@@ -284,9 +284,9 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 	},
 	"failures.fix": {
 		Reason:    "the fix names the exact corrective command or action for the declared failure.",
-		Reference: []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
-		Detail:    []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
-		LLMS:      []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
+		Reference: []string{"ze show rib bgp", "ze request plugin restart bgp-rib"},
+		Detail:    []string{"ze show rib bgp", "ze request plugin restart bgp-rib"},
+		LLMS:      []string{"ze show rib bgp", "ze request plugin restart bgp-rib"},
 	},
 	"examples.command": {
 		Reason:    "the example command shows an operator a canonical invocation they can run directly.",
@@ -608,7 +608,7 @@ func TestCLIReferenceHiddenCommandFailuresSection(t *testing.T) {
 				{
 					"message": "worker <missing> | stalled & blocked",
 					"why": "Dispatcher *stopped* deciding output; no retry.",
-					"fix": "ze show bgp rib status | count"
+					"fix": "ze show rib bgp | count"
 				}
 			]
 		}]`)
@@ -633,7 +633,7 @@ func TestCLIReferenceHiddenCommandFailuresSection(t *testing.T) {
 			"Refresh &lt;selected&gt; &amp; active routes",
 			"worker &lt;missing&gt; | stalled &amp; blocked",
 			"Dispatcher *stopped* deciding output; no retry.",
-			"fix: <code>ze show bgp rib status | count</code>",
+			"fix: <code>ze show rib bgp | count</code>",
 		} {
 			if !strings.Contains(page, want) {
 				t.Errorf("CLI reference HTML missing %q", want)
@@ -653,7 +653,7 @@ func TestCLIReferenceHiddenCommandFailuresSection(t *testing.T) {
 			"Refresh <selected> & active routes",
 			"worker <missing> | stalled & blocked",
 			"Dispatcher *stopped* deciding output; no retry.",
-			"ze show bgp rib status | count",
+			"ze show rib bgp | count",
 		} {
 			if !strings.Contains(mirrorText, want) {
 				t.Errorf("CLI reference mirror visible text missing %q", want)

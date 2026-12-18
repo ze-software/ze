@@ -77,9 +77,11 @@ func (f *filteredReceivedLive) send(t *testing.T, source *lowLivePeer, update *m
 
 func (f *filteredReceivedLive) command(t *testing.T, command string, args ...string) json.RawMessage {
 	t.Helper()
-	proc := f.source.peer.reactor.api.ProcessManager().GetProcess("bgp-adj-rib-in")
+	srv := f.source.peer.reactor.api
+	proc := srv.ProcessManager().GetProcess("bgp-adj-rib-in")
 	require.NotNil(t, proc)
-	return fixtureRIBCommand(t, f.source.peer.reactor.api, command, args...)
+	resp, err := srv.Dispatcher().ForwardToPlugin(llgrWriterOperator(t, srv), command, args, "*")
+	return llgrWriterAnswer(t, resp, err)
 }
 
 type filteredReceivedRow struct {
@@ -92,16 +94,24 @@ func (f *filteredReceivedLive) rows(t *testing.T, source *lowLivePeer) []filtere
 	t.Helper()
 	var answer struct {
 		Routes []struct {
-			Address string `json:"address"`
-			filteredReceivedRow
+			Family     string `json:"family"`
+			Attributes struct {
+				Address string `json:"address"`
+				AttrHex string `json:"attr-hex"`
+				NLRIHex string `json:"nlri-hex"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
 	addr := source.peer.Settings().Address.String()
 	var rows []filteredReceivedRow
 	for _, row := range answer.Routes {
-		if row.Address == addr {
-			rows = append(rows, row.filteredReceivedRow)
+		if row.Attributes.Address == addr {
+			rows = append(rows, filteredReceivedRow{
+				Family:  row.Family,
+				AttrHex: row.Attributes.AttrHex,
+				NLRIHex: row.Attributes.NLRIHex,
+			})
 		}
 	}
 	return rows

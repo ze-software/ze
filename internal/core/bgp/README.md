@@ -28,8 +28,9 @@ Pure BGP wire codecs, buffer-first writers, capability/attribute/NLRI registries
 ## Packages here
 
 - `asn` — RFC 5396 AS number textual notations (`asplain`, `asdot`, `asdot+`) parsing and formatting.
-- `aspathmatch` — Shared AS-path pattern and regexp matcher grammar for `show bgp rib`.
+- `aspathmatch` — Shared AS-path pattern and regexp matcher grammar and evaluation for `show rib bgp`.
 - `attribute` — BGP path attribute codes, `FlagsSpec` registration, wire codecs, AS4 reconciliation, communities, and MP_REACH next-hop profiles.
+- `attrmatch` — Shared COMMUNITIES membership and ORIGIN matching predicates for `show rib bgp`.
 - `busparticipant` — BGP peer and group bus-participant YANG schema path declarations.
 - `capability` — RFC 5492 BGP OPEN capability parsing, encoding, and session negotiation.
 - `configop` — Configuration operation labels owned by the BGP config root.

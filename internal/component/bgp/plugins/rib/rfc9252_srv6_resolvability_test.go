@@ -387,10 +387,10 @@ func TestLocRIBChangeReevaluatesSRv6Prefix(t *testing.T) {
 
 	rows := showBGPRIBRows(t, r, "received")
 	row := findRowByPrefix(t, rows, prefix.String())
-	_, hasResolvable := row[rowKeySRv6SIDResolvable]
-	require.False(t, hasResolvable)
-	_, hasReason := row[rowKeyIneligibleReason]
-	require.False(t, hasReason)
+	require.Equal(t, false, row["hidden"])
+	reason, hasReason := row["hidden-reason"]
+	require.True(t, hasReason, "the recovered row must carry the hidden-reason key")
+	require.Nil(t, reason)
 }
 
 // TestLocRIBRemovalReevaluatesSRv6Prefix proves AC-4: removing the covering
@@ -729,11 +729,11 @@ func TestSRv6ResolvabilityRecursionDepthAndDiscard(t *testing.T) {
 // TestForkedRIBSRv6SIDResolvability proves AC-6 and R-3: in forked placement
 // using engine route-metrics RPCs, SRv6 Service SID resolvability excludes
 // unreachable SIDs, promotes on revision advance, fails closed on RPC error,
-// and serves show bgp rib from cache during an outage with zero blocking RPCs.
+// and serves show rib bgp from cache during an outage with zero blocking RPCs.
 //
 // VALIDATES: forked bgp-rib parity for SRv6 SID admission, recovery, fail-closed
-// RPC handling, and cached show bgp rib annotations during outages.
-// PREVENTS: forked bgp-rib bypassing RFC 9252 Section 5 or stalling show bgp rib.
+// RPC handling, and cached show rib bgp annotations during outages.
+// PREVENTS: forked bgp-rib bypassing RFC 9252 Section 5 or stalling show rib bgp.
 func TestForkedRIBSRv6SIDResolvability(t *testing.T) {
 	registerBuiltinCommands()
 
@@ -801,15 +801,15 @@ func TestForkedRIBSRv6SIDResolvability(t *testing.T) {
 	routes := srv6IPv4Path(t, r, 1, netip.MustParseAddr("192.0.2.1"), nhV4, 100, sid1, wire1)
 	routes.Insert(family.IPv4Unicast, ipv4SRv6Attrs(nhV4.As4(), 100, sid2), wire2)
 
-	// Step 1: sid1 is initially unresolved -> excluded and annotated in show bgp rib.
+	// Step 1: sid1 is initially unresolved -> excluded and annotated in show rib bgp.
 	cands := gatherPrefixCandidatesWithLock(r, family.IPv4Unicast, pfx1, candidateAdmissionForwarding)
 	releaseCandidates(cands)
 	require.Empty(t, cands, "forked RIB must exclude unresolvable SRv6 Service SID")
 
 	rows := showBGPRIBRows(t, r, "received")
 	row1 := findRowByPrefix(t, rows, "10.92.90.0/24")
-	require.Equal(t, false, row1[rowKeySRv6SIDResolvable])
-	require.Equal(t, reasonSRv6SIDUnresolvable, row1[rowKeyIneligibleReason])
+	require.Equal(t, true, row1["hidden"])
+	require.Equal(t, "srv6-sid-unresolvable", row1["hidden-reason"])
 
 	// Step 2: Engine resolves sid1; simulate runRemoteMetrics cache clear on revision advance.
 	sid1Resolved.Store(true)
@@ -841,22 +841,22 @@ func TestForkedRIBSRv6SIDResolvability(t *testing.T) {
 	require.Empty(t, cands2, "forked RIB must fail closed when route-metrics RPC errors")
 	require.True(t, r.forkRIB.metricFailureActive())
 
-	// Step 4: Block RPCs and verify show bgp rib uses cache without issuing RPCs.
+	// Step 4: Block RPCs and verify show rib bgp uses cache without issuing RPCs.
 	blockLookups.Store(true)
 	callsBeforeShow := rpcCalls.Load()
 	rowsDuringOutage := showBGPRIBRows(t, r, "received")
 	require.Equal(t, callsBeforeShow, rpcCalls.Load(),
-		"show bgp rib must read cached SRv6 SID metrics without RPCs during an active outage")
+		"show rib bgp must read cached SRv6 SID metrics without RPCs during an active outage")
 
 	cachedRow := findRowByPrefix(t, rowsDuringOutage, "10.92.90.0/24")
-	_, hasRes := cachedRow[rowKeySRv6SIDResolvable]
-	require.False(t, hasRes, "cached resolvable SRv6 row must remain clean during outage")
-	_, hasReason := cachedRow[rowKeyIneligibleReason]
-	require.False(t, hasReason)
+	require.Equal(t, false, cachedRow["hidden"], "cached resolvable SRv6 row must remain clean during outage")
+	reason, hasReason := cachedRow["hidden-reason"]
+	require.True(t, hasReason, "cached resolvable SRv6 row must carry the hidden-reason key")
+	require.Nil(t, reason)
 
 	uncachedRow := findRowByPrefix(t, rowsDuringOutage, "10.92.91.0/24")
-	require.Equal(t, false, uncachedRow[rowKeySRv6SIDResolvable])
-	require.Equal(t, reasonSRv6SIDUnresolvable, uncachedRow[rowKeyIneligibleReason])
+	require.Equal(t, true, uncachedRow["hidden"])
+	require.Equal(t, "srv6-sid-unresolvable", uncachedRow["hidden-reason"])
 }
 
 // TestSRv6ResolvabilityBypassConfigAndReload proves AC-11, AC-9, and R-5:
@@ -1044,14 +1044,15 @@ func TestSRv6ResolvabilityBypassConfigAndReload(t *testing.T) {
 	})
 }
 
-// TestSRv6UnresolvableVisibilityShowAndDoctor proves AC-1 and R-2: show bgp rib
-// annotates unresolvable SRv6 CIDR and transposed VPNv4 rows while omitting
-// exclusion keys for resolvable, bypassed, and non-SRv6 rows; runtime doctor
-// check bgp-rib-unresolved-srv6-sid reports bounded samples, enforces the
-// 4096-entry cap with overflow deduplication, and clears on resolution,
-// withdrawal, and owner-scoped peer DOWN.
+// TestSRv6UnresolvableVisibilityShowAndDoctor proves AC-1 and R-2: show rib bgp
+// hides unresolvable SRv6 CIDR and transposed VPNv4 rows with their
+// hidden-reason while resolvable, bypassed, and non-SRv6 rows are not hidden;
+// runtime doctor check bgp-rib-unresolved-srv6-sid reports bounded samples,
+// enforces the 4096-entry cap with overflow deduplication, and clears on
+// resolution, withdrawal, and owner-scoped peer DOWN.
 //
-// VALIDATES: show bgp rib srv6-sid-resolvable / ineligible-reason JSON output,
+// VALIDATES: the row's hidden / hidden-reason JSON output (C-4 of
+// spec-show-rib-5-bgp-rib),
 // diagnostic.Lookup metadata, runtime doctor check lifecycle, and 4096 cap.
 // PREVENTS: silent SRv6 exclusion, stale doctor findings, or unbounded tracker
 // growth under unreachable locator churn.
@@ -1120,25 +1121,25 @@ func TestSRv6UnresolvableVisibilityShowAndDoctor(t *testing.T) {
 		rows := showBGPRIBRows(t, r, "received")
 
 		unresRow := findRowByPrefix(t, rows, "10.92.120.0/24")
-		require.Equal(t, false, unresRow[rowKeySRv6SIDResolvable])
-		require.Equal(t, reasonSRv6SIDUnresolvable, unresRow[rowKeyIneligibleReason])
+		require.Equal(t, true, unresRow["hidden"])
+		require.Equal(t, "srv6-sid-unresolvable", unresRow["hidden-reason"])
 
 		vpnRow := findRowByPrefix(t, rows, vpnDisplay)
-		require.Equal(t, false, vpnRow[rowKeySRv6SIDResolvable])
-		require.Equal(t, reasonSRv6SIDUnresolvable, vpnRow[rowKeyIneligibleReason])
+		require.Equal(t, true, vpnRow["hidden"])
+		require.Equal(t, "srv6-sid-unresolvable", vpnRow["hidden-reason"])
 
 		for _, cleanPfx := range []string{"10.92.121.0/24", "10.92.122.0/24", "10.92.123.0/24"} {
 			row := findRowByPrefix(t, rows, cleanPfx)
-			_, hasRes := row[rowKeySRv6SIDResolvable]
-			require.False(t, hasRes, "clean/resolvable/bypassed prefix %s must omit srv6-sid-resolvable", cleanPfx)
-			_, hasReason := row[rowKeyIneligibleReason]
-			require.False(t, hasReason, "clean/resolvable/bypassed prefix %s must omit ineligible-reason", cleanPfx)
+			require.Equal(t, false, row["hidden"], "clean/resolvable/bypassed prefix %s must not be hidden", cleanPfx)
+			reason, hasReason := row["hidden-reason"]
+			require.True(t, hasReason, "clean/resolvable/bypassed prefix %s must carry the hidden-reason key", cleanPfx)
+			require.Nil(t, reason, "clean/resolvable/bypassed prefix %s must state no hidden-reason", cleanPfx)
 		}
 
 		matched := showBGPRIBRows(t, r, "received", "match", reasonSRv6SIDUnresolvable)
 		require.Len(t, matched, 2)
 
-		// Read-only `show bgp rib | best` must exclude unresolvable SRv6 routes
+		// Read-only `show rib bgp | best` must exclude unresolvable SRv6 routes
 		// without incrementing ze_rib_srv6_sid_unresolvable_exclusions_total.
 		// ipv4/unicast counted 2 exclusions (tx.Configure reselection + explicit checkBestPathChange);
 		// ipv4/mpls-vpn counted 1 exclusion (feedReceived selection).
@@ -1160,7 +1161,7 @@ func TestSRv6UnresolvableVisibilityShowAndDoctor(t *testing.T) {
 
 		metricsAfterShowBest := scrapeRIBMetrics(t, reg)
 		require.Equal(t, metricsBeforeShowBest, metricsAfterShowBest,
-			"read-only show bgp rib | best must not increment ze_rib_srv6_sid_unresolvable_exclusions_total")
+			"read-only show rib bgp | best must not increment ze_rib_srv6_sid_unresolvable_exclusions_total")
 	})
 
 	t.Run("doctor_lifecycle_owner_isolation_and_4096_cap", func(t *testing.T) {

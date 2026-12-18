@@ -41,7 +41,7 @@ type KeyValueDecl struct {
 // operation that one word typed after the command may be the value of, and the
 // value kind that judges whether the word is meant for it. Kind empty judges
 // the word by the key's own kind (key-values). A Kind of its own is narrower
-// than the key's: `show bgp rib` takes as its prefix-text key only a word that
+// than the key's: `show rib` takes as its prefix-text key only a word that
 // can begin an IP prefix (`10.0.`), while `| limit prefix` typed in full takes
 // any text. The kind's answer is then judged by the key's own kind, so the
 // rewritten line passes the judgment the pipe form typed in full passes.

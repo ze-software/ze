@@ -1,9 +1,9 @@
 # Test: Class K display commands (`show bfd profile`, `show env get`, `show skill`,
-#       `show bgp reject-asn`, `show interface`) and `show bgp rib` narrow
+#       `show bgp reject-asn`, `show interface`) and `show rib bgp` narrow
 #       server-side through `| limit <key> <value>` over the live daemon and
 #       local routes, and refuse unknown limit keys and words a command does not take.
 #
-# The one question: through the live daemon over SSH and local CLI, do `show bgp rib`,
+# The one question: through the live daemon over SSH and local CLI, do `show rib bgp`,
 # Class K daemon commands (`show bfd profile`, `show bgp reject-asn`), and Class K
 # local-data commands (`show env get`, `show skill`) accept `| limit <key> <value>`,
 # narrow their answers to the named item alone, run one word typed after a command
@@ -89,11 +89,11 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start classk.conf:name=daemon:ready=Ze running.
 
-# 1. `show bgp rib | limit peer <sel>` dispatches across the bgp-rib plugin bus;
+# 1. `show rib bgp | limit peer <sel>` dispatches across the bgp-rib plugin bus;
 #    an unknown limit key is refused before dispatch.
-cmd=foreground:seq=3:exec=ze cli -c "show bgp rib | limit peer 192.0.2.1 | json":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show rib bgp | limit peer 192.0.2.1 | json":exit=0
 expect=stdout:contains="routes"
-cmd=foreground:seq=4:exec=ze cli -c "show bgp rib | limit bogus 192.0.2.1":exit=1
+cmd=foreground:seq=4:exec=ze cli -c "show rib bgp | limit bogus 192.0.2.1":exit=1
 expect=stderr:contains=limit
 reject=stdout:contains="routes"
 

@@ -923,6 +923,6 @@ func TestOwnerExcludedResendOperatorErrorPrecedence(t *testing.T) {
 		require.Equal(t, statusError, status)
 		rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 		require.NoError(t, parseErr)
-		require.Equal(t, "ze show bgp rib | status", rendered.Fix())
+		require.Equal(t, "ze show rib bgp | status", rendered.Fix())
 	})
 }

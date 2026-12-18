@@ -1,12 +1,12 @@
 // Design: docs/architecture/plugin/rib-storage-design.md — iterator pipeline for RIB show commands
 //
-// Package aspathmatch holds the two AS-path grammars `show bgp rib` takes
-// under `| limit`: the `path` pattern and the `regexp` dialect. They live in
-// one core leaf so the value kinds that judge a typed value
-// (internal/component/bgp/plugin) and the RIB that converts the accepted
-// value (internal/component/bgp/plugins/rib) read one grammar: two readers
-// would let a value be accepted by the dispatcher and then match nothing in
-// the RIB, which reads as "no route has that path".
+// Package aspathmatch holds the two AS-path grammars `show rib bgp` takes
+// under `| limit`: the `path` pattern and the `regexp` dialect, together with
+// their matchers over flat AS paths. They live in one core leaf so the value
+// kinds that judge a typed value (internal/component/bgp/plugin) and both RIB
+// plugins (`bgp-rib` and `bgp-adj-rib-in`) read and evaluate one grammar: two
+// implementations would let a value be accepted by the dispatcher and then
+// match differently in one view, or drift between views.
 package aspathmatch
 
 import (
@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -185,4 +186,80 @@ func CompileRegexp(pattern string) (*regexp.Regexp, error) {
 		return nil, errors.New(problem.String())
 	}
 	return compiled, nil
+}
+
+// appendASPath appends asPath formatted as plain decimal AS numbers
+// (asn.NotationPlain) separated by single ASCII spaces to dst and returns the
+// extended slice. An empty asPath appends nothing.
+func appendASPath(dst []byte, asPath []uint32) []byte {
+	for i, number := range asPath {
+		if i > 0 {
+			dst = append(dst, ' ')
+		}
+		dst = asn.Append(dst, number, asn.NotationPlain)
+	}
+	return dst
+}
+
+// FlattenASPath returns every AS number of every segment of path in wire order
+// (AS_SEQUENCE, AS_SET, AS_CONFED_SEQUENCE, and AS_CONFED_SET included).
+// Returns nil when path is nil or contains no AS numbers.
+func FlattenASPath(path *attribute.ASPath) []uint32 {
+	if path == nil {
+		return nil
+	}
+	total := 0
+	for _, seg := range path.Segments {
+		total += len(seg.ASNs)
+	}
+	if total == 0 {
+		return nil
+	}
+	flat := make([]uint32, 0, total)
+	for _, seg := range path.Segments {
+		flat = append(flat, seg.ASNs...)
+	}
+	return flat
+}
+
+// FlattenWireASPath parses a raw wire AS_PATH attribute value (RFC 4271
+// Section 4.3 / RFC 6793) and flattens every segment in wire order. Returns
+// nil, nil for an empty AS_PATH value, and an error for malformed or truncated
+// segment bytes.
+func FlattenWireASPath(data []byte, asn4 bool) ([]uint32, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	parsed, err := attribute.ParseASPath(data, asn4)
+	if err != nil {
+		return nil, err
+	}
+	return FlattenASPath(parsed), nil
+}
+
+// RegexpMatcher evaluates one compiled AS-path regular expression against flat
+// AS paths while reusing a single scratch buffer across calls.
+// NOT safe for concurrent use: each walk holds its own RegexpMatcher.
+type RegexpMatcher struct {
+	pattern *regexp.Regexp
+	scratch []byte
+}
+
+// NewRegexpMatcher constructs a RegexpMatcher for pattern.
+func NewRegexpMatcher(pattern *regexp.Regexp) *RegexpMatcher {
+	return &RegexpMatcher{pattern: pattern}
+}
+
+// Matches reports whether asPath, formatted as plain decimal AS numbers
+// separated by single spaces, matches the compiled regular expression.
+// Returns false when the receiver or its compiled pattern is nil.
+func (m *RegexpMatcher) Matches(asPath []uint32) bool {
+	if m == nil {
+		return false
+	}
+	if m.pattern == nil {
+		return false
+	}
+	m.scratch = appendASPath(m.scratch[:0], asPath)
+	return m.pattern.Match(m.scratch)
 }

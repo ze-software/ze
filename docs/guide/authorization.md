@@ -90,24 +90,24 @@ is not started either, because nothing can authenticate.
 When `regex` is absent or `false`, the `match` string is compared as a
 **case-insensitive prefix with word-boundary enforcement**.
 
-A match string of `"show bgp rib"` matches:
+A match string of `"show rib"` matches:
 
-- `show bgp rib` (exact)
-- `show bgp rib rpf family ipv4/unicast address 192.0.2.1` (prefix + space boundary)
-- `show bgp rib | limit peer 10.0.0.1` (prefix + pipe arguments)
-- `SHOW BGP RIB | status` (case insensitive)
+- `show rib` (exact)
+- `show rib rpf family ipv4/unicast address 192.0.2.1` (prefix + space boundary)
+- `show rib | limit protocol bgp | limit peer 10.0.0.1` (prefix + pipe arguments)
+- `SHOW RIB | status` (case insensitive)
 
 It does **not** match:
 
-- `show bgp ribs` (no word boundary after "rib")
-- `show bgp` (match string is longer than the command)
-- `show bgp rpki` ("rpki" is not "rib" + space)
+- `show ribs` (no word boundary after "rib")
+- `show` (match string is longer than the command)
+- `show route` ("route" is not "rib" + space)
 
 **The key insight: prefix matching authorizes the command stem, not the
-arguments.** When you allow `"show bgp rib"`, all subcommands and pipe
-operations that follow (such as `rpf`, `| best`, `| limit peer <sel>`, or
-`| status`) are implicitly permitted. This is the standard network OS
-approach: authorize the command, not every parameter.
+arguments.** When you allow `"show rib"`, all subcommands and pipe
+operations that follow (such as `rpf`, `| best`, `| limit protocol bgp`,
+`| limit peer <sel>`, or `| status`) are implicitly permitted. This is the
+standard network OS approach: authorize the command, not every parameter.
 
 ### Regex matching
 
@@ -120,7 +120,7 @@ Examples:
 
 | Pattern | Matches | Does not match |
 |---------|---------|----------------|
-| `"^show bgp (rib\|rpki)( \|$)"` | `show bgp rib`, `show bgp rpki`, `show bgp rib \| limit peer 10.0.0.1` | `show bgp rs`, `show bgp irr` |
+| `"^show bgp (peer\|rpki)( \|$)"` | `show bgp peer`, `show bgp rpki`, `show bgp peer \| limit peer 10.0.0.1` | `show bgp rs`, `show bgp irr` |
 | `"peer .* show"` | `peer 10.0.0.1 show`, `peer myrouter show` | `peer 10.0.0.1 list` |
 | `"^restart$"` | `restart` | `restart now` |
 | `"^clear (bgp\|counters)"` | `clear bgp peer1`, `clear counters all` | `clear l2tp session` |
@@ -465,7 +465,7 @@ profile monitoring {
         default-action deny
         entry 10 {
             action allow
-            match "show bgp rib"
+            match "show rib | limit protocol bgp"
         }
         entry 20 {
             action allow
@@ -478,7 +478,8 @@ profile monitoring {
 }
 ```
 
-This user can run `show bgp rib` (with or without pipe operations such as
+This user can run `show rib bgp` (authorized on its canonical line
+`show rib | limit protocol bgp`, with or without pipe operations such as
 `| limit peer 10.0.0.1`) and `show bgp rpki`, but nothing else.
 
 ### Deny dangerous commands (denylist)
@@ -513,18 +514,18 @@ run {
     default-action deny
     entry 10 {
         action deny
-        match "show bgp rib rpf"
+        match "show rib rpf"
     }
     entry 20 {
         action allow
-        match "show bgp rib"
+        match "show rib"
     }
 }
 ```
 
-Entry 10 blocks `show bgp rib rpf` (and anything starting with
-that prefix). Entry 20 allows all other `show bgp rib` commands. Order
-matters: if entry 20 came first, it would match `show bgp rib rpf`
+Entry 10 blocks `show rib rpf` (and anything starting with
+that prefix). Entry 20 allows all other `show rib` commands. Order
+matters: if entry 20 came first, it would match `show rib rpf`
 before entry 10 could deny it.
 
 ### Restrict sub-commands with regex
@@ -537,13 +538,13 @@ run {
     default-action deny
     entry 10 {
         action allow
-        match "^show bgp (rib|rpki)( |$)"
+        match "^show bgp (peer|rpki)( |$)"
         regex true
     }
 }
 ```
 
-This allows `show bgp rib` and `show bgp rpki` (with or
+This allows `show bgp peer` and `show bgp rpki` (with or
 without trailing arguments or pipes) but denies `show bgp rs` or
 `show bgp irr`.
 

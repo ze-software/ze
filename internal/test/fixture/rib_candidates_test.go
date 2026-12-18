@@ -162,8 +162,8 @@ func TestRIBCandidatesGatherPaths(t *testing.T) {
 // VALIDATES: The received view ties each peer and prefix to its BGP attributes.
 // PREVENTS: Accepting the right route with a changed wire attribute.
 func TestProspectiveReceivedAttributes(t *testing.T) {
-	const raw = `{"pipe":[{"op":"received"}],"routes":[{"prefix":"192.0.2.0/24","peer":"127.0.0.2",
-		"attributes":{"next-hop":"198.18.230.3","local-preference":{"value":200},"origin":{"value":"igp"},"as-path":{"value":[65002]}}}]}`
+	const raw = `{"pipe":[{"op":"limit","arg":"protocol bgp"},{"op":"received"}],"routes":[{"prefix":"192.0.2.0/24","next-hop":"198.18.230.3",
+		"attributes":{"peer":"127.0.0.2","local-preference":{"value":200},"origin":{"value":"igp"},"as-path":{"value":[65002]}}}]}`
 	expected := map[string]rfc4271ProspectiveReceivedPath{
 		importJudgedPrefix: {Peer: rfc4271NextHopPeerA, NextHop: rfc4271NextHopDirect, Preference: 200},
 	}

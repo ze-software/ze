@@ -174,7 +174,7 @@ cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer
 expect=stdout:contains=OK:
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib | best" 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rib | sent" 198.51.100.0/24:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
 
 # 1. Loc-RIB selected table carries 198.51.100.0/24 and 203.0.113.0/24, never bogon 192.0.2.0/24.
@@ -205,7 +205,7 @@ expect=stdout:pattern="hidden-by": ?"central"
 expect=stdout:pattern="hidden-reason": ?"rib import"
 
 # 5. Redistribute to BGP advertises 198.51.100.0/24 with MED 50 and excludes 192.0.2.0/24 and 203.0.113.0/24.
-cmd=foreground:seq=11:exec=ze cli -c "show bgp rib | sent | json":exit=0
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | advertised | json":exit=0
 expect=stdout:pattern="198\.51\.100\.0/24"
 expect=stdout:pattern=(?s)"med":\s*\{[^}]*"value":\s*50
 reject=stdout:pattern="192\.0\.2\.0/24"

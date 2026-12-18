@@ -2888,7 +2888,7 @@ diagnostic exceeds that bound must provide an explicit bounded projection and
 an existing retrieval path for omitted live details; the SDK refuses an
 oversized failure instead of silently truncating it. The RIB names whole
 destination identities, states omitted counts and points to the current
-`selected-output` list in `ze show bgp rib | status`.
+`selected-output` list in `ze show rib bgp | status`.
 
 A live export-final transition uses a targeted `state` event with state `up`,
 the existing `destination-session` and the recipient's
@@ -6245,7 +6245,7 @@ Plugins can dispatch commands to other plugins via the external-compatible strin
 ```
 
 The `command` line may carry a pipe chain, written as an operator types it:
-`show bgp rib | received | count` answers the count of the received routes.
+`show rib bgp | received | count` answers the count of the received routes.
 The dispatcher reads the line once, command part and chain. The operations the
 command declares reach its handler as a list, and the rest of the chain runs
 over the answer the way it does on every other surface. A format such as

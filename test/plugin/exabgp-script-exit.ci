@@ -314,7 +314,7 @@ reject=stderr:pattern=panic
 
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file r1.gen1:exit=0
 expect=stdout:contains=OK: marker file r1.gen1 appeared
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 
 # Trigger exit 3 -> withdraw -> ProcessManager respawns wrapper with NEW PID -> Stage 3 accepted -> re-announce.
@@ -326,7 +326,7 @@ expect=stdout:contains=OK: marker file r1.gen2 appeared
 
 cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | json" '"updates-sent": 4':exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=foreground:seq=10:exec=python3 verify-pids.py two-distinct respawn.pids:exit=0
 expect=stdout:contains=OK: wrapper respawned with new PID
@@ -341,7 +341,7 @@ reject=stderr:pattern=panic
 
 cmd=foreground:seq=15:exec=le test fixture plugin/bus-wait-file r2.gen1:exit=0
 expect=stdout:contains=OK: marker file r2.gen1 appeared
-cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=17:exec=le test fixture plugin/bus-touch-file exit2.go:exit=0
@@ -351,7 +351,7 @@ cmd=foreground:seq=18:exec=le test fixture daemon/await-answer-all "show warning
 expect=stdout:contains=OK:
 cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer edge1 | json" '"updates-sent": 3':exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=20:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=20:exec=ze cli -c "show rib bgp | advertised":exit=0
 reject=stdout:contains=203.0.113.0/24
 cmd=foreground:seq=21:exec=python3 verify-pids.py exactly-one norespawn.pids:exit=0
 expect=stdout:contains=OK: respawn false kept single wrapper PID
@@ -366,7 +366,7 @@ reject=stderr:pattern=panic
 
 cmd=foreground:seq=26:exec=le test fixture plugin/bus-wait-file r3.gen1:exit=0
 expect=stdout:contains=OK: marker file r3.gen1 appeared
-cmd=foreground:seq=27:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=27:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=28:exec=le test fixture plugin/bus-touch-file exit3.go:exit=0
@@ -380,7 +380,7 @@ expect=stdout:contains=OK: wrote marker file fence3.go
 cmd=foreground:seq=31:exec=le test fixture plugin/bus-wait-file fence3.done:exit=0
 expect=stdout:contains=OK: marker file fence3.done appeared
 
-cmd=foreground:seq=32:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24 192.0.2.0/24:exit=0
+cmd=foreground:seq=32:exec=le test fixture daemon/await-answer-all "show rib bgp | advertised" 203.0.113.0/24 192.0.2.0/24:exit=0
 expect=stdout:contains=OK:
 
 cmd=stop:seq=33:name=daemon3:signal=term

@@ -132,9 +132,9 @@ func fixture06Registration(name string) *sdk.Registration {
 			Sends: []sdk.MessageSendDecl{
 				{Message: busMsgSysRIBInst},
 				{Message: "cli:request bgp rib inject"},
-				{Message: "cli:show bgp rib"},
 				{Message: busMsgShowBGP},
-				// Covers `show rib | best`, `show rib | ecmp` and `show rib nexthop`.
+				// Covers `show rib | limit protocol bgp ...`, `show rib | best`,
+				// `show rib | ecmp` and `show rib nexthop`.
 				{Message: "cli:show rib"},
 			},
 		}

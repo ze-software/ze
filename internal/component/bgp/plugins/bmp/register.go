@@ -2,6 +2,7 @@ package bmp
 
 import (
 	bmpyang "github.com/ze-software/ze/internal/component/bgp/plugins/bmp/yang"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -19,7 +20,7 @@ import (
 func bmpBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request bgp rib withdraw router"},
-		{Message: events.NamespaceCLI + ":show bgp rib"},
+		{Message: events.NamespaceCLI + ":" + cmdBGPRIBQueryRoutes},
 		{Message: events.NamespaceCLI + ":request bgp rib withdraw protocol"},
 		{Message: ribevents.Namespace + ":" + ribevents.EventReplayRequest},
 		{Message: bgpevents.Namespace + ":" + bgpevents.SendRaw},
@@ -53,6 +54,9 @@ func bmpBusReceives() []rpc.MessageReceiveDecl {
 const bmpPluginName = "bgp-bmp"
 
 func init() {
+	command.RegisterProtocolProvider(bmpRIBProvider())
+	registerBMPProviderAnswer()
+
 	if err := config.RegisterServiceBlock(configPathReceiver, "bmp-collector"); err != nil {
 		panic("BUG: bgp-bmp: service block registration: " + err.Error())
 	}

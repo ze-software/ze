@@ -375,7 +375,7 @@ func TestDispatcherListCommands(t *testing.T) {
 	if err := d.Register("alpha show", nil, "Show alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Register("show bgp rib", nil, "Show the RIB"); err != nil {
+	if err := d.Register("show rib", nil, "Show the RIB"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -389,7 +389,7 @@ func TestDispatcherListCommands(t *testing.T) {
 	}
 	assert.True(t, names["daemon shutdown"])
 	assert.True(t, names["alpha show"])
-	assert.True(t, names["show bgp rib"])
+	assert.True(t, names["show rib"])
 }
 
 // TestCommandContextNilServer verifies accessor methods return nil safely when Server is nil.
@@ -757,12 +757,12 @@ func TestDispatchNoSelectorNeeded(t *testing.T) {
 func TestForwardToPluginNotRegistered(t *testing.T) {
 	d := NewDispatcher()
 
-	resp, err := d.ForwardToPlugin(nil, "show bgp rib status", nil, "*")
+	resp, err := d.ForwardToPlugin(nil, "request bgp rib query-routes", nil, "*")
 	require.Error(t, err)
 	assert.Nil(t, resp)
 	assert.True(t, errors.Is(err, ErrUnknownCommand),
 		"expected ErrUnknownCommand, got: %v", err)
-	assert.Contains(t, err.Error(), "show bgp rib status")
+	assert.Contains(t, err.Error(), "request bgp rib query-routes")
 }
 
 // TestForwardToPluginRegistered verifies ForwardToPlugin finds registered commands.
@@ -776,11 +776,11 @@ func TestForwardToPluginRegistered(t *testing.T) {
 	// Register a plugin command (process not running)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib status"},
+		{Name: "request bgp rib query-routes"},
 	})
 
 	// ForwardToPlugin should find the command but fail because process isn't running
-	resp, err := d.ForwardToPlugin(nil, "show bgp rib status", nil, "*")
+	resp, err := d.ForwardToPlugin(nil, "request bgp rib query-routes", nil, "*")
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, ErrUnknownCommand),
 		"command should be found in registry, got: %v", err)
@@ -805,7 +805,7 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 
 	d := NewDispatcher()
 	d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib status"},
+		{Name: "request bgp rib query-routes"},
 	})
 
 	pluginConn := ipc.NewPluginConn(pluginSide, pluginSide)
@@ -826,7 +826,7 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 	parentCtx, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 
-	resp, err := d.ForwardToPlugin(&CommandContext{RequestContext: parentCtx}, "show bgp rib status", nil, "*")
+	resp, err := d.ForwardToPlugin(&CommandContext{RequestContext: parentCtx}, "request bgp rib query-routes", nil, "*")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -845,18 +845,18 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 }
 
 // TestForwardToPluginBuiltinConflict verifies that registering a builtin
-// with "show bgp rib rpf" conflicts with a plugin command "show bgp rib rpf".
-// The path is a real child of show bgp rib: "status" is a view of show bgp rib
-// (its pipe operation), so a builtin child named "status" is refused when it
-// registers, before the plugin conflict this test is about could be reached.
+// with "show rib rpf" conflicts with a plugin command "show rib rpf".
+// "rpf" is a real child of show rib, not a view: a builtin child named like a
+// view of its parent (such as "status" on show rib) is refused at registration,
+// before the plugin conflict this test is about could be reached.
 //
-// VALIDATES: Builtin proxy "show bgp rib rpf" blocks plugin registration of same name.
+// VALIDATES: Builtin proxy "show rib rpf" blocks plugin registration of same name.
 // PREVENTS: Duplicate command name confusion in dispatch.
 func TestForwardToPluginBuiltinConflict(t *testing.T) {
 	d := NewDispatcher()
 
-	// Register builtin "show bgp rib rpf" (the proxy handler)
-	if err := d.Register("show bgp rib rpf", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	// Register builtin "show rib rpf" (the proxy handler)
+	if err := d.Register("show rib rpf", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "RIB reverse-path check"); err != nil {
 		t.Fatal(err)
@@ -865,9 +865,9 @@ func TestForwardToPluginBuiltinConflict(t *testing.T) {
 	// Plugin tries to register same name -- should be rejected
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	results := d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib rpf"},
+		{Name: "show rib rpf"},
 	})
-	assert.False(t, results[0].OK, "plugin 'rib rpf' should conflict with builtin 'rib rpf'")
+	assert.False(t, results[0].OK, "plugin 'show rib rpf' should conflict with builtin 'show rib rpf'")
 	assert.Contains(t, results[0].Error, "conflicts with builtin")
 }
 
@@ -2414,7 +2414,9 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 		{input: "show bgp peer", key: "show bgp peer"},
 		{input: "show bgp peer ipv4", key: "show bgp peer", args: []string{"ipv4"}},
 		{input: "show bgp update-delay", key: "show bgp update-delay"},
-		{input: "show bgp rib", key: "show bgp rib"},
+		{input: "show rib", key: "show rib"},
+		{input: "show rib nexthop", key: "show rib nexthop"},
+		{input: "show rib bgp", key: "show rib", args: []string{"bgp"}},
 		{input: "show ospf", key: "show ospf"},
 		{input: "show ospf instance", key: "show ospf instance"},
 		{input: "show system ntp", key: "show system ntp"},

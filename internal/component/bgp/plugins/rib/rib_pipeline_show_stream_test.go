@@ -30,18 +30,18 @@ func seedShowRows(t testing.TB, r *RIBManager, rows int) {
 	r.bgpPeers[1] = peerRIB
 }
 
-// showRecords answers the walk `show bgp rib` produces.
+// showRecords answers the walk `show rib bgp` produces.
 func showRecords(t testing.TB, r *RIBManager) sdk.Records {
 	t.Helper()
-	status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received")...)
+	status, payload, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe("received")...)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	records, ok := payload.(sdk.Records)
-	require.True(t, ok, "show bgp rib must answer with a walk, got %T", payload)
+	require.True(t, ok, "show rib bgp must answer with a walk, got %T", payload)
 	return records
 }
 
-// TestShowPipelineStreams holds `show bgp rib` to writing one line for each row
+// TestShowPipelineStreams holds `show rib bgp` to writing one line for each row
 // once the table passes the buffering window.
 //
 // VALIDATES: spec-record-answers-3-zero-alloc AC-4 -- rows stream and the
@@ -83,7 +83,7 @@ func TestShowPipelineCollapsesInsideTheWindow(t *testing.T) {
 // TestShowPipelineNoLockAcrossWrite proves no answer line is written while
 // peerMu is held.
 //
-// VALIDATES: spec-record-answers-3-zero-alloc AC-5 for `show bgp rib`, which
+// VALIDATES: spec-record-answers-3-zero-alloc AC-5 for `show rib bgp`, which
 // held peerMu.RLock across its whole drain until this conversion.
 // PREVENTS: an operator's slow terminal holding the lock every received UPDATE
 // needs. handleReceivedStructured takes peerMu.Lock for each UPDATE it
@@ -113,7 +113,7 @@ func showTerminalRowKeys(t *testing.T, r *RIBManager) []string {
 	t.Helper()
 
 	var document map[string]any
-	source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{}, false)
+	source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{})
 	buffered := newRoutesDocument(source).Meta().JSON
 	release()
 	require.NoError(t, json.Unmarshal([]byte(buffered), &document))
@@ -124,8 +124,8 @@ func showTerminalRowKeys(t *testing.T, r *RIBManager) []string {
 	for _, raw := range rows {
 		row, isRow := raw.(map[string]any)
 		require.True(t, isRow)
-		peer, _ := row["peer"].(string)
-		direction, _ := row["direction"].(string)
+		peer, _ := attrVal(row, "peer").(string)
+		direction, _ := attrVal(row, "direction").(string)
 		famName, _ := row["family"].(string)
 		prefix, _ := row["prefix"].(string)
 		var key textbuf.Buffer

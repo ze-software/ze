@@ -114,7 +114,7 @@ func partitionRefusal(t *testing.T, part pipePartition) *opererr.Error {
 // VALIDATES: spec-cli-command-rationalization-families, "Operations after a
 // view" steps 1 to 4; docs/architecture/api/commands.md Design decisions, the
 // row on `| limit` as pre-processing.
-// PREVENTS: `show bgp rib | status | limit peer edge1` handed to the command
+// PREVENTS: `show rib bgp | status | limit peer edge1` handed to the command
 // whole, which then folds the limit into the narrowing as if typed first, and
 // `| status | summary` reaching the command instead of the generic.
 func TestPartitionStopsClaimingAfterAView(t *testing.T) {

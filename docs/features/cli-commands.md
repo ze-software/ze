@@ -132,11 +132,13 @@ runtime cannot disagree. `| resolve` and `| origin` are listed only where the
 command declares a field that holds an address.
 
 Every `show bgp` command declares one. Go compiled into the daemon declares
-ten paths (`show bgp peer`, `show bgp update-delay`, `show bgp rib`,
-`show bgp rib rpf`, `show bgp irr`, `show bgp irr check`, `show bgp reject-asn`,
+eight paths (`show bgp peer`, `show bgp update-delay`, `show bgp irr`,
+`show bgp irr check`, `show bgp reject-asn`,
 `show bgp reject-asn known transit-free`, `show bgp decode`, and
-`show bgp encode`). A plugin process declares the other three in its startup
-message: `show bgp rpki`, `show bgp rs`, and `show bgp healthcheck`. An
+`show bgp encode`). BGP's RIB provider declares its shape, columns, table cells,
+and address fields on its hidden command `request bgp rib provider-query`
+(`show rib bgp`). A plugin process declares the other three `show bgp` paths in
+its startup message: `show bgp rpki`, `show bgp rs`, and `show bgp healthcheck`. An
 undeclared command still refuses what it cannot support, from the answer it has
 in hand, after it runs.
 No operator selects one list out of an answer that holds several, so that

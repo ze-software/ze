@@ -11,7 +11,7 @@
 # `bgp:update`/`bgp:refresh` sends toward `peer1`. Three things must hold:
 #
 #   1. the operator's narrowed receive filter is in force: the Loc-RIB counts
-#      the peer as up (`show bgp rib status`)
+#      the peer as up (`show rib bgp | status`)
 #   2. `show event delivery` reports exactly one `bgp-rib` edge carrying only
 #      `refresh`, `state`, and `update`, with no `send` grants (so redistribution
 #      neither widened `receive` back to `eor`/`negotiated` nor added `send`)

@@ -380,13 +380,15 @@ func rfc8212ReloadBest(ctx context.Context, p *sdk.Plugin, prefix, owner string)
 	var queryErr error
 	if Poll(ctx, 60, liveStagesPollDelay, func() bool {
 		var answer struct {
-			Paths []struct {
-				Prefix string `json:"prefix"`
-				Peer   string `json:"best-peer"`
-			} `json:"best-path"`
+			Routes []struct {
+				Prefix     string `json:"prefix"`
+				Attributes struct {
+					Peer string `json:"peer"`
+				} `json:"attributes"`
+			} `json:"routes"`
 		}
 		var status string
-		status, queryErr = Dispatch(ctx, p, "show bgp rib | best | limit prefix "+prefix, &answer)
+		status, queryErr = Dispatch(ctx, p, "show rib | limit protocol bgp | limit prefix "+prefix+" | best", &answer)
 		last = answer
 		if queryErr != nil {
 			return false
@@ -395,12 +397,12 @@ func rfc8212ReloadBest(ctx context.Context, p *sdk.Plugin, prefix, owner string)
 			return false
 		}
 		if owner == "" {
-			return len(answer.Paths) == 0
+			return len(answer.Routes) == 0
 		}
-		if len(answer.Paths) != 1 {
+		if len(answer.Routes) != 1 {
 			return false
 		}
-		return answer.Paths[0].Prefix == prefix && answer.Paths[0].Peer == owner
+		return answer.Routes[0].Prefix == prefix && answer.Routes[0].Attributes.Peer == owner
 	}) {
 		return nil
 	}

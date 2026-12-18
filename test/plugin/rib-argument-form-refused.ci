@@ -1,17 +1,16 @@
 # Test: the RIB's old argument form is refused, naming the pipe form
 #
 # The one question: when an operator types a declared pipe operation of a RIB
-# command as an argument (`show bgp rib received count`), does the engine's
+# command as an argument (`show rib bgp received count`), does the engine's
 # argument validator refuse it before any plugin runs, naming the word as a
 # pipe operation of that command and printing the same line in the pipe form?
 # A unit test of ValidateArgs proves the rule over a registered set; only a
-# daemon proves the RIB's real declarations (registerPipeFilters, the set of
-# `show bgp peer rib`) and the YANG of the four readers feed it, over SSH.
+# daemon proves the RIB's real declarations (registerPipeFilters, the BGP
+# provider of `show rib`) feed it, over SSH.
 #
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-8 (the
-#   argument form of `show bgp rib`, `show bgp rib best` and `show bgp rib
-#   protocol`) and AC-34 (the scope as a leaf of `show bgp peer <selector>
-#   rib`). The pipe form of each line is the positive control and answers.
+#   argument form of `show rib bgp`), AC-34, and spec-show-rib-4-bgp-commands.
+#   The pipe form of each line is the positive control and answers.
 # PREVENTS: the argument grammar of parsePipelineArgs, parseBestPipelineArgs
 #   and showProtocolPipeline staying a second carrier of the operations.
 #
@@ -81,10 +80,10 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start rib.conf:name=daemon:ready=Ze running.
 
-# AC-8, show bgp rib.
-cmd=foreground:seq=3:exec=ze cli -c "show bgp rib received count"
+# AC-8, show rib bgp.
+cmd=foreground:seq=3:exec=ze cli -c "show rib bgp received count"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp rib | received | count
+expect=stderr:contains=show rib bgp | received | count
 # A reject reads both streams of the command's span, and the refusal's own fix
 # line and the daemon's SSH log line both hold the word `count`: the reject is
 # on a counted answer (`"count": 0` in JSON, `count: 0` as text), never on the
@@ -92,28 +91,28 @@ expect=stderr:contains=show bgp rib | received | count
 reject=stdout:pattern=count"?: ?[0-9]
 
 # The pipe form of the same line answers (an empty RIB counts 0).
-cmd=foreground:seq=4:exec=ze cli -c "show bgp rib | received | count | json":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show rib bgp | received | count | json":exit=0
 expect=stdout:pattern="count": ?0
 
-# AC-8, show bgp rib: `best` is a declared pipe operation, not an argument.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp rib best count"
+# AC-8, show rib bgp: `best` is a declared pipe operation, not an argument.
+cmd=foreground:seq=5:exec=ze cli -c "show rib bgp best count"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp rib | best | count
+expect=stderr:contains=show rib bgp | best | count
 reject=stdout:pattern=count"?: ?[0-9]
 
-# AC-8, show bgp rib: `limit` is a declared pipe operation, not an argument.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib limit peer 127.0.0.2"
+# AC-8, show rib bgp: `limit` is a declared pipe operation, not an argument.
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp limit peer 127.0.0.2"
 expect=stderr:contains=pipe operation
-expect=stderr:contains=show bgp rib | limit peer 127.0.0.2
+expect=stderr:contains=show rib bgp | limit peer 127.0.0.2
 
-# `show bgp rib` declares no argument named protocol, and two words are more
+# `show rib` declares no argument named protocol, and two words are more
 # than its default selector takes, so the line gets the ordinary leftover-word
 # refusal, whose fix is the selector's first key filled with its kind's
 # example, never the typed words.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib protocol bmp":exit=1
-expect=stderr:contains="show bgp rib protocol bmp" holds the words protocol bmp, which show bgp rib does not take
-expect=stderr:contains=show bgp rib declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
-expect=stderr:contains=fix: show bgp rib | limit longest-match 192.0.2.1
+cmd=foreground:seq=7:exec=ze cli -c "show rib protocol bmp":exit=1
+expect=stderr:contains="show rib protocol bmp" holds the words protocol bmp, which show rib does not take
+expect=stderr:contains=show rib declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
+expect=stderr:contains=fix: show rib | limit longest-match 192.0.2.1
 reject=stderr:contains=retired
 reject=stdout:pattern="routes"
 
@@ -129,11 +128,11 @@ expect=stderr:contains="show bgp peer peer1 rib" holds the words peer1 rib, whic
 expect=stderr:contains=show bgp peer declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
 expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
 reject=stderr:contains=retired
-reject=stderr:contains=show bgp rib
+reject=stderr:contains=show rib bgp
 reject=stdout:pattern="routes"
 
 # The pipe form of the peer-scoped line answers.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | limit peer peer1 | received | count | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit peer peer1 | received | count | json":exit=0
 expect=stdout:pattern="count": ?0
 reject=stderr:contains=unknown
 

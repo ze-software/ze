@@ -1,5 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- validation eligibility between receive stores
 // RFC: standards/rfc/short/draft-ietf-sidrops-aspa-verification.md -- Section 5.7 retained ineligible routes
+// Related: validation_state.go -- ValidationStateLookup, RouteValidationStateBatch
 package ribevents
 
 import (
@@ -8,6 +9,7 @@ import (
 	"math"
 	"net/netip"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
@@ -114,13 +116,31 @@ func (r *ValidationRoute) UnmarshalJSON(data []byte) error {
 // Implementations MUST be safe for concurrent calls and MUST NOT emit events.
 type ValidationLookup func(route ValidationRoute, msgID uint64) bool
 
+// ValidationLookupConfig holds the callbacks a receive-gate owner registers
+// with RegisterValidationOwner.
+type ValidationLookupConfig struct {
+	Eligible ValidationLookup
+	Present  func(ValidationRoute) bool
+	Progress EligibilityProgress
+	State    ValidationStateLookup
+	// StateCheck runs before answering a validation-state batch (including an
+	// empty batch) so a stopped or disabled store reports its error even when
+	// no route queries were supplied.
+	StateCheck func() error
+}
+
 type validationProvider struct {
-	progress EligibilityProgress
-	command  string
-	eligible ValidationLookup
-	present  func(ValidationRoute) bool
+	progress   EligibilityProgress
+	command    string
+	eligible   ValidationLookup
+	present    func(ValidationRoute) bool
+	state      ValidationStateLookup
+	stateCheck func() error
 	// batch answers many queries at once. It MUST write every answer.
 	batch func(queries []EligibilityQuery, answers []bool)
+	// stateBatch answers RFC 6811 validation states for queries without writing
+	// defaults on failure.
+	stateBatch func(queries []EligibilityQuery, timeout time.Duration) ([]RouteValidationState, error)
 	// announced marks a provider NoteValidationGate installed from an
 	// announcement, as opposed to one the gate's owner registered here.
 	announced bool
@@ -128,24 +148,45 @@ type validationProvider struct {
 
 var validationLookup atomic.Pointer[validationProvider]
 
-// RegisterValidationLookup installs the receive gate before peer events start.
-// The owner MUST unregister with nil after stopping event delivery.
-func RegisterValidationLookup(fn ValidationLookup, present func(ValidationRoute) bool, progress ...EligibilityProgress) {
-	if fn == nil {
+// RegisterValidationOwner installs the receive gate with its full callback set
+// (eligibility, presence, causal progress, and RFC 6811 validation state).
+// Passing a nil Eligible unregisters the gate.
+func RegisterValidationOwner(cfg ValidationLookupConfig) {
+	if cfg.Eligible == nil {
 		validationLookup.Store(nil)
 		return
 	}
-	provider := &validationProvider{eligible: fn, present: present}
-	if len(progress) > 0 {
-		provider.progress = progress[0]
+	provider := &validationProvider{
+		eligible:   cfg.Eligible,
+		present:    cfg.Present,
+		progress:   cfg.Progress,
+		state:      cfg.State,
+		stateCheck: cfg.StateCheck,
 	}
 	provider.batch = provider.answerEach
+	provider.stateBatch = provider.answerStates
 	validationLookup.Store(provider)
 }
 
+// RegisterValidationLookup installs the receive gate before peer events start.
+// The owner MUST unregister with nil after stopping event delivery.
+func RegisterValidationLookup(fn ValidationLookup, present func(ValidationRoute) bool, progress ...EligibilityProgress) {
+	cfg := ValidationLookupConfig{Eligible: fn, Present: present}
+	if len(progress) > 0 {
+		cfg.Progress = progress[0]
+	}
+	RegisterValidationOwner(cfg)
+}
+
 // answerEach is the batch of a provider whose lookup runs in this process.
+// Queries with State set fail closed here, matching the remote path; callers
+// wanting RFC 6811 states MUST use RouteValidationStateBatch.
 func (p *validationProvider) answerEach(queries []EligibilityQuery, answers []bool) {
 	for i := range queries {
+		if queries[i].State {
+			answers[i] = false
+			continue
+		}
 		if queries[i].Present {
 			answers[i] = p.present != nil && p.present(queries[i].Route)
 			continue
@@ -164,15 +205,20 @@ var gateLogger = slogutil.LazyLogger("bgp.ribevents")
 // never judged, with no error anywhere. The first refusal is logged, so an
 // operator learns why nothing is advertised.
 var unservedValidation = &validationProvider{
-	eligible:  refuseUnservedRoute,
-	present:   func(ValidationRoute) bool { return false },
-	batch:     refuseUnservedBatch,
-	announced: true,
+	eligible:   refuseUnservedRoute,
+	present:    func(ValidationRoute) bool { return false },
+	batch:      refuseUnservedBatch,
+	stateBatch: refuseUnservedStateBatch,
+	announced:  true,
 }
 
 // refuseUnservedBatch refuses every query, as refuseUnservedRoute does.
 func refuseUnservedBatch(queries []EligibilityQuery, answers []bool) {
 	for i := range queries {
+		if queries[i].State {
+			answers[i] = false
+			continue
+		}
 		if queries[i].Present {
 			answers[i] = false
 			continue
@@ -288,6 +334,10 @@ func RouteEligibleBatch(queries []EligibilityQuery, answers []bool) {
 	provider := validationLookup.Load()
 	if provider == nil {
 		for i := range queries {
+			if queries[i].State {
+				answers[i] = false
+				continue
+			}
 			answers[i] = !queries[i].Present
 		}
 	} else {
@@ -304,6 +354,9 @@ func flowSpecBatch(queries []EligibilityQuery, answers []bool) {
 	var indexes []int
 	var asked []FlowSpecQuery
 	for i := range queries {
+		if queries[i].State {
+			continue
+		}
 		if !IsFlowSpec(queries[i].Route.Family) {
 			continue
 		}

@@ -176,7 +176,7 @@ func TestRIBBestChangePublish(t *testing.T) {
 // the withdrawal immediately instead of waiting for a later UPDATE per
 // prefix.
 // PREVENTS: a peer-DOWN handler regression that leaves stale best-path
-// records referencing a departed peer -- the "show bgp rib best"
+// records referencing a departed peer -- the "show rib bgp | best"
 // staleness reported at the TODO(bestprev-purge) removal.
 func TestPurgeBestPrevForPeer(t *testing.T) {
 	bus := newTestEventBus()

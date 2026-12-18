@@ -77,16 +77,18 @@ func policyFinalAlternate(ctx context.Context, plugin *sdk.Plugin, state *policy
 
 func policyFinalPreferred(ctx context.Context, plugin *sdk.Plugin) error {
 	var best struct {
-		Paths []struct {
-			Prefix string `json:"prefix"`
-			Peer   string `json:"best-peer"`
-		} `json:"best-path"`
+		Routes []struct {
+			Prefix     string `json:"prefix"`
+			Attributes struct {
+				Peer string `json:"peer"`
+			} `json:"attributes"`
+		} `json:"routes"`
 	}
 	var lastErr error
 	if !Poll(ctx, 60, liveStagesPollDelay, func() bool {
 		var status string
-		best.Paths = nil
-		status, lastErr = Dispatch(ctx, plugin, "show bgp rib | best | limit prefix "+policyFinalAlternatePrefix, &best)
+		best.Routes = nil
+		status, lastErr = Dispatch(ctx, plugin, "show rib | limit protocol bgp | limit prefix "+policyFinalAlternatePrefix+" | best", &best)
 		if lastErr != nil {
 			return false
 		}
@@ -94,15 +96,15 @@ func policyFinalPreferred(ctx context.Context, plugin *sdk.Plugin) error {
 			lastErr = fmt.Errorf("best-path query status=%s", status)
 			return false
 		}
-		if len(best.Paths) != 1 {
+		if len(best.Routes) != 1 {
 			return false
 		}
-		return best.Paths[0].Prefix == policyFinalAlternatePrefix && best.Paths[0].Peer == addrLoopback
+		return best.Routes[0].Prefix == policyFinalAlternatePrefix && best.Routes[0].Attributes.Peer == addrLoopback
 	}) {
 		if lastErr != nil {
-			return fmt.Errorf("shorter denied path was not the preferred candidate: paths=%v error=%w", best.Paths, lastErr)
+			return fmt.Errorf("shorter denied path was not the preferred candidate: paths=%v error=%w", best.Routes, lastErr)
 		}
-		return fmt.Errorf("shorter denied path was not the preferred candidate: paths=%v", best.Paths)
+		return fmt.Errorf("shorter denied path was not the preferred candidate: paths=%v", best.Routes)
 	}
 	return nil
 }

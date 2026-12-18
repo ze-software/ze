@@ -57,6 +57,15 @@ func validationSourceRIB(t *testing.T, bus *testEventBus) *RIBManager {
 // startup handshake. Tests feed its public bridge, never its private route map.
 func startValidationReceiver(t *testing.T, bus *testEventBus) (*rpc.DirectBridge, context.Context) {
 	t.Helper()
+	return startValidationReceiverWithRIB(t, bus, nil)
+}
+
+// startValidationReceiverWithRIB runs startValidationReceiver and, when r is
+// non-nil, wires DirectBridge.SetDispatchCommandArgs to r.handleCommand so
+// bgp-adj-rib-in's queryRoutes can resolve BGP selection state via
+// request bgp rib query-selected.
+func startValidationReceiverWithRIB(t *testing.T, bus *testEventBus, r *RIBManager) (*rpc.DirectBridge, context.Context) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 	registration := registry.Lookup("bgp-adj-rib-in")
@@ -65,6 +74,19 @@ func startValidationReceiver(t *testing.T, bus *testEventBus) (*rpc.DirectBridge
 	}
 	previousValidator := rpc.GetBatchValidator()
 	bridge := rpc.NewDirectBridge()
+	if r != nil {
+		bridge.SetDispatchCommandArgs(func(_ context.Context, cmd string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
+			status, data, err := r.handleCommand(cmd, peer, args)
+			if err != nil {
+				return nil, err
+			}
+			raw, err := json.Marshal(data)
+			if err != nil {
+				return nil, err
+			}
+			return &rpc.DispatchCommandOutput{Status: status, Data: raw}, nil
+		})
+	}
 	// The engine's part of Adj-RIB-In's emit-event: decode the payload and
 	// emit the typed event on the bus the selecting RIB subscribes to.
 	bridge.SetEmitEvent(func(namespace, eventType, _, _, event string) (int, error) {
@@ -217,15 +239,17 @@ func validationStored(t *testing.T, bridge *rpc.DirectBridge, ctx context.Contex
 		t.Fatal(err)
 	}
 	var result struct {
-		Routes []validationStoredRoute `json:"routes"`
+		Routes []struct {
+			Attributes validationStoredRoute `json:"attributes"`
+		} `json:"routes"`
 	}
 	if err := json.Unmarshal(out.Data, &result); err != nil {
 		t.Fatal(err)
 	}
 	var matched []validationStoredRoute
 	for _, rt := range result.Routes {
-		if rt.Address == "192.0.2.1" {
-			matched = append(matched, rt)
+		if rt.Attributes.Address == "192.0.2.1" {
+			matched = append(matched, rt.Attributes)
 		}
 	}
 	return matched
@@ -262,7 +286,7 @@ func TestASPARetentionReceiveRecovery(t *testing.T) {
 				loc := electionFixtureLocRIB(t, r, netip.MustParseAddr("192.0.2.9"))
 				unsubscribe := ribevents.ValidationChange.Subscribe(bus, r.validationChanged)
 				t.Cleanup(unsubscribe)
-				bridge, ctx := startValidationReceiver(t, bus)
+				bridge, ctx := startValidationReceiverWithRIB(t, bus, r)
 				if arrival == "early" {
 					validationDecision(t, bridge, ctx, text, "i", 10)
 					if got := validationStored(t, bridge, ctx); len(got) != 0 {
@@ -307,7 +331,7 @@ func TestASPARetentionReplacementWithdrawal(t *testing.T) {
 			r := validationSourceRIB(t, bus)
 			loc := electionFixtureLocRIB(t, r, netip.MustParseAddr("192.0.2.9"), netip.MustParseAddr("192.0.2.10"))
 			t.Cleanup(ribevents.ValidationChange.Subscribe(bus, r.validationChanged))
-			bridge, ctx := startValidationReceiver(t, bus)
+			bridge, ctx := startValidationReceiverWithRIB(t, bus, r)
 			validationReceive(t, bridge, r, 10, 9)
 			validationDecision(t, bridge, ctx, false, "a", 10)
 			validationSelection(t, r, loc, true, "192.0.2.9")
@@ -358,7 +382,7 @@ func TestDisabledRPKISelectionFirstReceiveBecomesSelectable(t *testing.T) {
 	r := validationSourceRIB(t, bus)
 	loc := electionFixtureLocRIB(t, r, netip.MustParseAddr("192.0.2.9"))
 	t.Cleanup(ribevents.ValidationChange.Subscribe(bus, r.validationChanged))
-	bridge, ctx := startValidationReceiver(t, bus)
+	bridge, ctx := startValidationReceiverWithRIB(t, bus, r)
 	if _, err := bridge.ExecuteCommand(ctx, "disable", "request bgp adj-rib-in disable-validation", nil, "", nil); err != nil {
 		t.Fatal(err)
 	}

@@ -12,8 +12,8 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestRIBShowSelectsASessionByItsName proves `show bgp rib | received | limit
-// peer <name>` and `show bgp rib | best | limit peer <name>` answer the routes
+// TestRIBShowSelectsASessionByItsName proves `show rib bgp | received | limit
+// peer <name>` and `show rib bgp | best | limit peer <name>` answer the routes
 // of the session configured under that name.
 //
 // Method: two sessions, each holding one route, report their names on the
@@ -23,7 +23,7 @@ import (
 // every other session's, and a name no session carries (the same name in
 // another case included) none.
 // PREVENTS: a name selector reaching bgp-rib without its recorded peer name
-// and matching nothing, so `show bgp rib | received | limit peer injector`
+// and matching nothing, so `show rib bgp | received | limit peer injector`
 // answered 0 routes for a session holding 1000.
 func TestRIBShowSelectsASessionByItsName(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -54,6 +54,7 @@ func TestRIBShowSelectsASessionByItsName(t *testing.T) {
 			Reason:             rpc.ReasonAttached,
 		})
 	}
+	r.reselectAIGPRoutes()
 
 	tests := []struct {
 		args []string

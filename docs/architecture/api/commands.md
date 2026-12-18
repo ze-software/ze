@@ -54,7 +54,7 @@
 | Full-store restore captures the daemon's restart action before staging the backup. Once the private snapshot is verified, the storage owner passes its identity to restart preparation. A preparation failure rejects the restore and preserves the running store. | internal/component/config/storage/cli/data_rpc_full_restore.go acceptFullRestore, internal/component/plugin/server/daemon_restart.go CaptureRestoreRestart, internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter | verified: TestFullRestoreGRMarkerAdmission exercises a refused restore followed by a successful retry | 2026-12-01 |
 | Restart and reboot prepare a local BGP marker before returning success when graceful restart is enabled. If durable publication fails, the operator receives the storage error and the current daemon keeps serving. An accepted response releases teardown after the transport writes it. | internal/component/plugin/server/daemon_restart.go Server.acceptStop, internal/component/bgp/config/register.go prepareGRMarker, cmd/ze/hub/infra_setup.go infraSetup | verified: TestRestartGRMarkerAdmission covers preparation failure, retry and response delivery on both requests | 2026-12-01 |
 | Before accepting a full-store restore, the admission lock covers construction of its on-disk snapshot and ownership record. Only then is the snapshot assigned to the accepted recovery state. | internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter, internal/component/config/storage/daemon_recovery_snapshot.go buildRecoverySnapshot | verified: StageWriter assigns recoveryAccepted after buildRecoverySnapshot returns | 2026-12-01 |
-| `show bgp rib \| status` returns JSON arrays of rows: `route-counts` rows carry `address` (and `peer` when unique), `route-counts-by-owner` rows carry `owner` (and `address` / `peer` when known), and `gr-state` rows carry `owner` and `address`. `show bgp rib` declares `address`, `peer`, `best-peer`, and `next-hop` as address fields so `\| resolve` and `\| origin` decorate status, route, and `\| best` rows uniformly. | internal/component/bgp/plugins/rib/rib_commands.go RIBManager.statusWithPrefixCounts, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.add, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.encodeAddressRows, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.encodeOwnerRows, internal/component/bgp/plugins/cmd/rib/rib.go registerPipeFilters | verified: functions read on 2026-12-08; no daemon was run | 2026-12-08 |
+| `show rib bgp \| status` returns JSON arrays of rows: `route-counts` rows carry `address` (and `peer` when unique), `route-counts-by-owner` rows carry `owner` (and `address` / `peer` when known), and `gr-state` rows carry `owner` and `address`. The `bgp` provider's hidden command `request bgp rib provider-query` declares `address`, `peer`, and `next-hop` as address fields so `\| resolve` and `\| origin` decorate status, route, and `\| best` rows uniformly. | internal/component/bgp/plugins/rib/rib_commands.go RIBManager.statusWithPrefixCounts, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.add, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.encodeAddressRows, internal/component/bgp/plugins/rib/rib_status_counts.go ribStatusCounts.encodeOwnerRows, internal/component/bgp/plugins/cmd/rib/rib.go registerProviderAnswer | verified: functions read on 2026-12-17; no daemon was run | 2026-12-17 |
 | Cisco IOS XR displays the longest matching prefix for `show bgp <ip-address>` typed with no mask or prefix length. The `show bgp` page of the IOS XR 3.7 BGP command reference says, of its `ip-address` argument: "If the network mask and prefix length is omitted, then the software displays the longest matching prefix for the network address", and in its usage guidelines: "If the mask and prefix length are omitted, the details of the longest matching prefix for the IP address are displayed". | https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html as-read-2026-12-12 `show bgp` | verified: the command reference page was downloaded and both sentences read on 2026-12-12; this verifies what the documentation says, and no IOS XR router was run | 2026-12-12 |
 | FRR answers `show [ip] bgp A.B.C.D` (an address with no mask) with the longest match: the paths of the most specific prefix in the table that contains the address, in one table, and "% Network not in table" when none does. The `show_ip_bgp_route` handler sets `prefix_check = 0` for `A.B.C.D` and `1` for `A.B.C.D/M`, and calls `bgp_show_route`. `bgp_show_route_in_table` looks the address up with `bgp_node_match`, which is `route_node_match` of `lib/table.c` ("Find matched prefix"), and shows that node's paths unless `prefix_check` asks for an exact length. | https://github.com/FRRouting/frr 4f91a72fd3 bgpd/bgp_route.c show_ip_bgp_route, https://github.com/FRRouting/frr 4f91a72fd3 bgpd/bgp_route.c bgp_show_route, https://github.com/FRRouting/frr 4f91a72fd3 bgpd/bgp_route.c bgp_show_route_in_table, https://github.com/FRRouting/frr 4f91a72fd3 bgpd/bgp_table.h bgp_node_match, https://github.com/FRRouting/frr 4f91a72fd3 lib/table.c route_node_match | verified: the source was read on 2026-12-12 to learn the behaviour (clean room: no code copied). No FRR daemon was run | 2026-12-12 |
 | The Junos `show route` reference describes its `destination-prefix` option only as "(Optional) Display active entries for the specified address or range of addresses". It does not say whether an address with no length answers the longest match or every route that contains it. The page defines no `exact` option, and shows `exact` only in an example. | https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html as-read-2026-12-12 `destination-prefix` option (the URL redirected to networkingdocs.hpe.com) | unverified: what Junos answers for an address with no length is not stated. A `show route <address>` run on a Junos router holding a covering /8 and /24, or a Juniper page that defines it, settles it | 2026-12-12 |
@@ -217,8 +217,8 @@ path under a builtin, and the shorter match must leave that path to the plugin.
 registered command. It asks all three registries the dispatcher resolves from: the
 builtin keys, the plugin registry, and the subsystem handlers. The test is a
 registered PATH, never the presence of leftover tokens, because leftovers are how
-every argument-taking command works. `show bgp rib rpf family ipv4/unicast address 192.0.2.1`
-reaches the registered `show bgp rib rpf` command with its required `family` and
+every argument-taking command works. `show rib rpf family ipv4/unicast address 192.0.2.1`
+reaches the registered `show rib rpf` command with its required `family` and
 `address` leaves, while BGP family narrowing and per-peer views live as pipe
 operations on `show bgp peer` (`| limit family <afi/safi>`, `| summary`, `| capabilities`,
 `| statistics`).
@@ -2254,7 +2254,7 @@ show bgp peer | limit peer <sel> | session-facts              # Structured order
 show bgp peer | limit peer <sel> | capabilities               # Short for | select name address state capabilities
 show bgp peer | limit peer <sel> | statistics                 # Short for | select name address remote-as state up-down statistics
 show bgp peer | limit peer <sel> | history                    # Show FSM transition history (omit | limit peer for all peers)
-show bgp rib | limit peer <sel>                               # Show peer Adj-RIB routes
+show rib bgp | limit peer <sel>                               # Show peer Adj-RIB routes
 request peer <selector> teardown <cease-subcode> [<message>]  # Disconnect peer with a Cease
 request peer <selector> disable [<message>]                   # Hold the peer administratively down
 request peer <selector> notify <code> <subcode> [<text>]      # Disconnect one peer with any NOTIFICATION
@@ -2690,79 +2690,86 @@ before value.
 <!-- source: internal/core/rib/ribrows/row.go -- Core, Row -->
 
 ```
-show bgp rib [| view] [| limit <key> <value>...] [| terminal]  # Unified route display with pipeline
-    views: received | advertised | sent | sent-received | candidates | best [| reason] |
-           adj-rib-in | pre-policy | status | summary
-    limit keys: peer, asn, family, prefix, exact, covering, longest-match, path, regexp,
-                community, community-list, as-path-list, protocol
-    covering, longest-match, exact: read the received routes (the scope with no
-             scope typed; refused on sent, advertised and sent-received). covering
-             lists every prefix containing the address, most specific first per
-             peer; longest-match only the paths of the most specific prefix
-             containing it over every selected peer, one per family, each row
-             marked best or not; exact the paths of one prefix
+show rib bgp [| limit <key> <value>...] [| view] [| terminal]  # Unified BGP route display through show rib's bgp provider
+    views: received (default) | advertised | sent-received | candidates | best [| reason] |
+           hidden | ecmp | adj-rib-in | pre-policy | status | summary
+    limit keys: shared show rib keys (family, prefix, exact, covering, longest-match, longer,
+                next-hop, table, protocol) plus BGP provider keys (peer, asn, path, regexp,
+                community, community-list, as-path-list, origin, rpki, stale)
+    covering, longest-match, exact: read the received routes (the default scope; refused on
+             advertised and sent-received). covering lists every prefix containing the address,
+             most specific first per peer; longest-match only the paths of the most specific
+             prefix containing it over every selected peer, one per family, each row carrying
+             selected; exact the paths of one prefix
     asn: the routes learned from the peers whose remote AS is the number (the
              peers | limit peer as<N> selects); a line takes asn or peer
-    one word: an IP form only (the 2026-12-12 decision row): an address runs as
-             | limit longest-match <address>, a prefix as | limit exact <prefix>, the
-             start of a prefix (10.0., 2001:db8:) as | limit prefix <text>; any
-             other word is refused with the | limit form it most likely meant
+    origin, rpki, stale: enumerated BGP filters (origin: igp, egp, incomplete;
+             rpki: valid, invalid, not-found; stale: gr, llgr)
+    one word after show rib: an IP form or registered protocol (SelectByFirstAccepting):
+             an address runs as | limit longest-match <address>, a prefix as | limit exact <prefix>,
+             the start of a prefix (10.0., 2001:db8:) as | limit prefix <text>, and a registered
+             protocol name (bgp, ospf, isis, static, connected, bmp) as | limit protocol <name>;
+             a leftover word after show rib bgp is refused with the | limit form BGP's provider
+             redirect names
     path pattern: <asn>[,<asn>...] is a run anywhere in the AS path;
              ^ first ties the run to the start of the path, $ last ties it to the end
              (65001$: originated by AS 65001; ^65010,65001$: exactly that path)
     reducers: first <n>, last <n> (the routes stay rows)
-    terminals: count, totals, histogram, graph (AS topology in text), and | reason
-             under | best. Each is a view that replaces the routes with its answer
+    terminals: count, totals (ribrows.Totals: routes, prefixes, selected), histogram
+             (ribrows.Histogram: prefix counts per length), graph (AS topology in text),
+             and | reason under | best. Each is a view that replaces the routes with its answer
              (ReplacesAnswer, or the catalog's | count), so it is the last operation
              the RIB is handed: an operation of the RIB's own name typed after one
              is refused by the partition with the line that runs it before the
-             view (show bgp rib | totals | limit peer edge1 -> show bgp rib | limit
+             view (show rib bgp | totals | limit peer edge1 -> show rib bgp | limit
              peer edge1 | totals), a second view typed after one is fixed as the
-             later view alone (show bgp rib | totals | histogram -> show bgp rib
+             later view alone (show rib bgp | totals | histogram -> show rib bgp
              | histogram), and a catalog operation after one runs over its answer.
              Handed an operation after a terminal anyway, the RIB answers an
              internal fault (afterTerminalProblem)
-    received row: age is the whole seconds since the route's stored attributes last
-             changed; an equal re-announcement keeps it growing. Absent when the RIB
-             holds no time for the route, and on advertised rows
-    best row (show bgp rib | best): no age, with or without | json. The RIB records
-             when the winning route last changed, not when it became best; the age
-             is on that route's received row
-    provenance: show bgp rib | limit exact <prefix> | recursive (or | limit covering <ip>
+    route rows (every view, | best included): unified show rib envelope ({"routes": [...],
+             "routes-total", "prefixes-total", "routes-selected"}) with the fourteen core keys
+             at top level and BGP route metadata + path attributes under attributes. age is
+             the whole seconds since the route's stored attributes last changed (null when
+             unrecorded or on advertised rows); selected is true on the winner and multipath
+             siblings (attributes.best marks the winner), ecmp-paths counts equal-cost members
+             (>= 2, else null), hidden and hidden-reason mark candidacy exclusions
+    provenance: show rib bgp | limit exact <prefix> | recursive (or | limit covering <ip>
              | recursive, or | limit longest-match <ip> | recursive)
     status and summary: count the routes the operations before them select. With no
              narrowing, or | limit family alone (under | best too), they read the
              table sizes; any other | limit key typed before the view, a scope,
-             | first, | last or | match walks the selected routes, as | count
-             does, and answers the same keys over them: per-peer rows and gr-state
+             | first, | last or | match walks the selected routes, in both
+             directions when no scope is named (| count then counts the received
+             ones alone), and answers the same keys over them: per-peer rows and gr-state
              for the peers holding a counted route, without the table facts
              (rib-entries, rib-record-bytes, table-version, selected-output).
              | best | status then counts the selected received routes.
              A | limit typed after the view is refused when the line is built, its
-             fix the line with the | limit before the view (show bgp rib | status
-             | limit peer edge1 -> show bgp rib | limit peer edge1 | status): | limit
+             fix the line with the | limit before the view (show rib bgp | status
+             | limit peer edge1 -> show rib bgp | limit peer edge1 | status): | limit
              narrows the RIB's routes before it answers, and the view has replaced
              them (the 2026-12-12 decision row on a | limit after a view). | where
-             filters the view's answer (show bgp rib | status | where peer == edge1).
+             filters the view's answer (show rib bgp | status | where peer == edge1).
              The partition refuses it (lateOperationRefusal), so the RIB is not
              asked. Another operation after the view runs its generic over the
-             counts, in the engine (show bgp rib | status | summary); an operation
+             counts, in the engine (show rib bgp | status | summary); an operation
              of the RIB's own name there (a scope) is refused by the partition
-             with the line that runs it before the view (show bgp rib | received
-             | status), and a terminal there with the terminal alone (show bgp rib
-             | status | totals -> show bgp rib | totals). The RIB is handed
+             with the line that runs it before the view (show rib bgp | received
+             | status), and a terminal there with the terminal alone (show rib bgp
+             | status | totals -> show rib bgp | totals). The RIB is handed
              nothing after | status or | summary, and no terminal before it:
              handed either, it answers an internal fault (viewNotLastRefusal).
              | adj-rib-in | status counts only the routes every peer, family, prefix,
-             exact, covering and longest-match limit selects (show bgp rib 10.0.0.0/8 | adj-rib-in | status)
-show bgp rib | status                        # RIB status (peer/owner route-count arrays and gr-state)
+             exact, covering and longest-match limit selects (show rib bgp | limit exact 10.0.0.0/8 | adj-rib-in | status)
+show rib bgp | status                        # RIB status (peer/owner route-count arrays and gr-state)
 clear bgp rib in <selector>                  # Clear Adj-RIB-In (* for all peers)
 clear bgp rib out <selector> [family <family>] # Resend Adj-RIB-Out (* for all, optional family)
 clear bgp rib out-excluding-owner owner <id> [family <family>] # Replay except one exact configured owner
 clear bgp rib advertised <selector> [family <family>] # Withdraw Adj-RIB-Out (* for all, optional family)
 request bgp rib inject <peer> <family> <prefix> [attrs] # Insert synthetic forwarding candidate (no session needed)
 request bgp rib withdraw peer <peer> <family> <prefix>  # Remove matching synthetic forwarding candidate
-show bgp rib rpf family <family> address <source-addr>  # RPF lookup (longest-prefix-match in Loc-RIB)
+show rib rpf family <family> address <source-addr>      # RPF lookup (longest-prefix-match in Loc-RIB)
 ```
 
 Generic pipes apply to the answer the command produced. The operator language has exactly one statement, `pipeCatalog`, and [`docs/features/pipe-operators.generated.md`](../../features/pipe-operators.generated.md) is that table published; naming the operators here again is the drift this catalog exists to end. What a given command owes is published per command by `ze help command '|' json`, derived from the shape it declares, and an operator the shape cannot support is refused by name before the command runs.
@@ -3370,7 +3377,7 @@ peer
     └── group
 
 rib
-├── routes [| sent|advertised|received|sent-received] [| filter ...] [| count|first|last|histogram|graph]
+├── routes [| advertised|received|sent-received] [| filter ...] [| count|first|last|histogram|graph]
 ├── best [| filter ...] [| count|first|last|histogram|graph|reason]
 ├── status
 ├── clear [in|out]
@@ -3876,8 +3883,8 @@ kind expected, and whose fix is the command with the words its grammar took
 (`request bgp rib withdraw protocol bmp 192.0.2.1`), in pipe form where the
 command has a view or `| limit` keys. Before any suggested pipe, the generic
 fix shows the syntax of each required keyword-only leaf still missing.
-For example, `show bgp rib rpf ipv4/unicast 10.10.0.5` is refused with the
-fix `show bgp rib rpf family <family> address <address>`. The fix leaves the
+For example, `show rib rpf ipv4/unicast 10.10.0.5` is refused with the
+fix `show rib rpf family <family> address <address>`. The fix leaves the
 values for the operator to supply. A lone leftover word that exactly one
 `ze:keyword-only` leaf accepts, whose keyword the line does not hold, on a
 command with no default selector, is that leaf's value typed without its
@@ -3914,10 +3921,10 @@ for a plugin owner), each entry the `| limit` key the word is the value of,
 the value kind that recognises it, looked up by name when the word is judged,
 and the sentence the why adds. The first entry whose kind takes the word, and
 whose key the line's operation set declares with a type that accepts it,
-decides the fix (`show bgp rib member-a` gets `show bgp rib | limit peer
-member-a`, `show bgp rib 65000` gets `show bgp rib | limit asn 65000`); an
+decides the fix (`show rib bgp member-a` gets `show rib bgp | limit peer
+member-a`, `show rib bgp 65000` gets `show rib bgp | limit asn 65000`); an
 entry naming no key stops the search and the fix shows the selector's forms
-(`show bgp rib 256.` gets `show bgp rib | limit longest-match 192.0.2.1`). No
+(`show rib bgp 256.` gets `show rib bgp | limit longest-match 192.0.2.1`). No
 value kind's `Belongs` is read for this fix. On a command open to protocol
 providers the redirects are read in one order:
 
@@ -4874,7 +4881,7 @@ after a command, each by exact path, never inherited:
 | Registry | Declares | Read by |
 |----------|----------|---------|
 | `RegisterDefaultSelector` | what one word after the command stands for: `SelectByKey(<key>)`, the value of one of its `\| limit` keys, `SelectByFirstAccepting(<choices>...)`, the value of the first of two or more keys whose kind (the choice's own kind, else the key's) accepts the word, a word no choice accepts refused, or `SelectFirst()`, the count of `\| first <n>`. A second, different selector for one command panics | `DefaultSelectorForCommand` |
-| `RegisterValueKind` | a value kind: its check (accepted with a canonical value, unknown, malformed, and with a refusal the reason its producer gave, or none: a number past its range, a prefix whose host bits are set and the network that holds it, an end anchor out of place; a reason for a malformed value never holds the value as typed), noun, plural, example, form sentence, optional enumeration, and an optional `Belongs` that names, for a refused value, another key of the same operation the value is a value of (a direction typed as a monitor's `\| limit event`), or no key and a sentence that explains the refusal better than the kind's own why (`both` typed as a monitor's `\| limit event`), and an optional `Nearest` that names, for a value of the kind's form the check does not hold, the accepted value the operator most likely meant (the address-family kind answers `ipv6/unicast` for `ipv6` and `ipv6-unicast`, from the family registry, never a list of short forms). `PipeFilter.KeyKinds` (and a plugin's `key-values`) names a key's kind. This package registers `name`, `unsigned-id`, `ip-address`, `ip-address-no-zone`, `prefix-or-address` and `boolean`; every other kind is registered by its owner | `JudgeKeyValue` for `\| <op> <key> <value>`, and the default selector's word (`KindRefusal.Why`, which the leftover-word refusal reads). A refusal reads `unknown <noun> <value>` or `invalid <noun> in \| <op> <key>` (the second for an empty value too, which leaves nothing to echo), its why the reason the check gave when it gave one (`show bgp rib \| limit exact 10.0.0.1/8` is told its host bits are set and that 10.0.0.0/8 holds it), else the sorted enumeration (`KindWhy`) or the form sentence (a kind that declares both gives the form sentence for a malformed value and the enumeration for an unknown one, so `monitor event \| limit event "update, !keepalive"` is told the form an event selection takes), its fix the command, the pipe typed before, the key and a value the kind accepts: the one `Nearest` names for an unknown value, when the check accepts it and the protocol provider the line selects answers it (`refusedValueFix`), so `show rib ospf \| limit family ipv6` stays refused and is fixed as `show rib ospf \| limit family ipv6/unicast`; else the example (`KindExample`), as for a malformed value, which is never echoed, so no fix is derived from it. When `Belongs` names a key the operation declares and that key's kind accepts the value, the why is the sentence `Belongs` gives and the fix types the value for that key (`monitor event \| limit event sent` is fixed as `monitor event \| limit direction sent`). When `Belongs` names no key and gives a sentence, the why is that sentence and the fix is the command and the pipe typed before alone (`monitor bgp \| limit event both` is told that a stream with no `\| limit direction` already carries both directions, and fixed as `monitor bgp`). A key naming a kind no package registered refuses its value, naming the kind; a key naming no kind is not judged until every owner types its keys |
+| `RegisterValueKind` | a value kind: its check (accepted with a canonical value, unknown, malformed, and with a refusal the reason its producer gave, or none: a number past its range, a prefix whose host bits are set and the network that holds it, an end anchor out of place; a reason for a malformed value never holds the value as typed), noun, plural, example, form sentence, optional enumeration, and an optional `Belongs` that names, for a refused value, another key of the same operation the value is a value of (a direction typed as a monitor's `\| limit event`), or no key and a sentence that explains the refusal better than the kind's own why (`both` typed as a monitor's `\| limit event`), and an optional `Nearest` that names, for a value of the kind's form the check does not hold, the accepted value the operator most likely meant (the address-family kind answers `ipv6/unicast` for `ipv6` and `ipv6-unicast`, from the family registry, never a list of short forms). `PipeFilter.KeyKinds` (and a plugin's `key-values`) names a key's kind. This package registers `name`, `unsigned-id`, `ip-address`, `ip-address-no-zone`, `prefix-or-address` and `boolean`; every other kind is registered by its owner | `JudgeKeyValue` for `\| <op> <key> <value>`, and the default selector's word (`KindRefusal.Why`, which the leftover-word refusal reads). A refusal reads `unknown <noun> <value>` or `invalid <noun> in \| <op> <key>` (the second for an empty value too, which leaves nothing to echo), its why the reason the check gave when it gave one (`show rib bgp \| limit exact 10.0.0.1/8` is told its host bits are set and that 10.0.0.0/8 holds it), else the sorted enumeration (`KindWhy`) or the form sentence (a kind that declares both gives the form sentence for a malformed value and the enumeration for an unknown one, so `monitor event \| limit event "update, !keepalive"` is told the form an event selection takes), its fix the command, the pipe typed before, the key and a value the kind accepts: the one `Nearest` names for an unknown value, when the check accepts it and the protocol provider the line selects answers it (`refusedValueFix`), so `show rib ospf \| limit family ipv6` stays refused and is fixed as `show rib ospf \| limit family ipv6/unicast`; else the example (`KindExample`), as for a malformed value, which is never echoed, so no fix is derived from it. When `Belongs` names a key the operation declares and that key's kind accepts the value, the why is the sentence `Belongs` gives and the fix types the value for that key (`monitor event \| limit event sent` is fixed as `monitor event \| limit direction sent`). When `Belongs` names no key and gives a sentence, the why is that sentence and the fix is the command and the pipe typed before alone (`monitor bgp \| limit event both` is told that a stream with no `\| limit direction` already carries both directions, and fixed as `monitor bgp`). A key naming a kind no package registered refuses its value, naming the kind; a key naming no kind is not judged until every owner types its keys |
 | `RegisterLeftoverRedirect` | a command's ordered leftover-word redirect, beside its default selector: `RedirectEntry` values, each the `\| limit` key a word left over after the command is the value of (or none, for a mistyped form of the selector's own choices), the value kind that recognises the word (or none, the key's own type), and the sentence the refusal's why gives. `ValidateLeftoverRedirect` judges its shape on its own (each entry a key or a kind, keys and kinds lowercase tokens, no key named twice), for a compiled-in owner (a BUG panic) and a plugin owner alike; a plugin owner declares it in `PluginCommandDeclaration.LeftoverRedirect`, recorded under its name by `RegisterPluginCommandDeclarations` and withdrawn by `UnregisterPluginCommandDeclarations`. Whether each key is one of the command's `\| limit` keys and each kind is registered is judged by the registry walk (`TestProtocolProvidersWellFormed`) | `LeftoverRedirectForCommand` |
 | `RegisterProviderCommand`, `RegisterProtocolProvider` | the first opens a command to protocol providers, from its owner's `init()`; the second registers one protocol's provider on such a command, keyed by `(command, protocol)`: its hidden command, the `\| limit` keys (each with its value kind) and views it adds, the address families it answers, and its leftover-word redirect. The provider's keys and views are never written into the command's own operation set. `ValidateProtocolProvider` judges a declaration on its own (paths named, a protocol of 1 to 64 bytes as a lowercase token, keys, kinds and views a command may declare, nothing named twice, the redirect's shape); the registry then refuses a second provider of one `(command, protocol)` (the first keeps it), and a protocol or view named like a child command or a view of the command, a view shadowing a pipe alias, a key the command's own `\| limit` declares, each as an operator error, a BUG panic in-tree. `RegisterPluginProtocolProviders` is the plugin-owner entry: it also refuses a command not open to providers, records nothing of a refused batch, and `UnregisterPluginProtocolProviders` withdraws the owner's providers. A child command recorded after a provider and named like its protocol or a view is refused by the view-named-like-a-child check. What `init()` order hides from a compiled-in registration (a command not open, a clash with what registers later), a protocol `redistevents` does not name, a hidden command that is no recorded command path, an unregistered kind, a redirect key neither the command nor the provider declares, and a supported family the kind of the command's `\| limit family` key refuses are judged by the registry walk (`TestProtocolProvidersWellFormed`) | `ProtocolProviderFor`, `ProtocolProviders`, `IsProviderCommand`, `ProviderCommands` |
 | `RegisterProviderAnswerFinisher` | the finisher of a command its owner opened to providers, registered by that owner from `init()` after `RegisterProviderCommand`: it completes each provider's answer with what the command's envelope derives from the rows, as `show rib`'s does its counters. `FinishDocument` completes an answer built whole, `FinishRows` a streamed one, whose rows it reads as they pass and never holds, and either leaves alone an answer that is not the command's envelope. The dispatcher applies it to every provider's answer, on the engine-side and on the plugin route, before any caller or pipe operation reads it, and states nothing for a walk that did not run to its end. A path not open to providers and a second finisher of one command are BUG panics | `ProviderAnswerFinisherFor` |
@@ -5061,10 +5068,10 @@ skipped exactly where dispatch binds it, so a command-declared pipe operation
 resolves cleanly on both the dispatcher and every surface's own partition. A word
 the model places nowhere inside the path still does not reach the declaration.
 An operation word typed alone after its command runs as that view:
-`show bgp rib received` answers what `show bgp rib | received` answers. Typed
+`show rib best` answers what `show rib | best` answers. Typed
 inside a longer line, it is refused, naming the registered path, with its fix
 written from the command as typed, for example
-`fix: show bgp rib | received | count`. A word counts as an operation wherever
+`fix: show rib bgp | received | count`. A word counts as an operation wherever
 it is typed, whether or not the model declares arguments, when the words typed
 before it resolve to a declaration that holds it, the lookup the partition
 makes for the fix line (`pipeOperationWordAt`). Past a child boundary those
@@ -5080,18 +5087,19 @@ The generic reads it over the rows of an answer (`matchRows`) and over one
 event of a stream (`applyEventMatch`). A command that overrides `match` to
 select its rows before its answer exists calls `command.RowHoldsText` over the
 row it would answer, so it keeps exactly the rows the generic keeps over the
-bare answer. The RIB does this for `show bgp rib` (including `| limit protocol`
-and `| best`), each over its own row: a `show bgp rib` row shows the route's
-direction, a `| best` row does not, and `| match received` keeps rows on the
-first and none on the second, as the generic does. An override that searched a
-field list of its own is a second definition, and it differs from the row the
-day a field is added to one of the two. `TestRIBOverridesKeepGenericMeaning`
-and `TestRIBBestOverridesKeepGenericMeaning` compare each RIB override with the
+bare answer. The RIB does this for every route answer of its hidden command
+`request bgp rib query-routes` (including `| limit protocol` and `| best`),
+over the one BGP row every view writes (`showRow`), so `| match received`
+keeps a `| best` row as it keeps a received one: both show the direction under
+`attributes`. An override that searched a field list of its own is a second
+definition, and it differs from the row the day a field is added to it.
+`TestRIBOverridesKeepGenericMeaning` and
+`TestRIBBestOverridesKeepGenericMeaning` compare each RIB override with the
 generic over the same rows.
 
 <!-- source: internal/component/command/pipe.go -- RowHoldsText, rowHoldsText, matchRows, applyEventMatch -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- matchFilter, showRowJSON -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_best.go -- bestRowJSON -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_row.go -- showRow, showRowJSON -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- matchFilter -->
 <!-- source: internal/component/command/answer_shape.go -- RegisterShape, ShapeForCommand, RegisterAddressFields, AddressFieldsForCommand -->
 <!-- source: internal/component/command/column_order.go -- commandRegistry, lookup -->
 <!-- source: internal/component/command/invocation_path.go -- invocationReachesCommandPath -->
@@ -5146,11 +5154,11 @@ rule to that lookup. `declare` reads what the path already holds:
 | non-empty | a DIFFERENT non-empty value | `panic("BUG:")`, naming the registry, the path and both values |
 
 An empty declaration is a FLOOR and never a claim. It stops a shorter path being
-inherited, and it says nothing about what the answer holds. `show bgp rib` is the
-case this rule was written for. The BGP peer command plugin confines the parent
-metadata with `RegisterChildBoundary`, and the rib command plugin declares `tab` for
-`show bgp rib`. Under the earlier last-writer-wins rule, package initialization
-order decided which of the two the path answered.
+inherited, and it says nothing about what the answer holds. `show rib rpf` is the
+case this rule serves. The system RIB confines parent metadata on `show rib` with
+`RegisterChildBoundary`, and `show rib rpf` declares `doc` for itself. Under the
+earlier last-writer-wins rule, package initialization order decided which of the
+two the path answered.
 
 Every in-tree caller declares from `init()`, so two different non-empty values
 are a state only a Ze defect reaches. The panic reports it before the daemon
@@ -5204,10 +5212,10 @@ An answer holds rows as a JSON array of row objects, each carrying its own
 identity field (such as `address`, `peer`, or `owner`). A map whose values all
 share one record shape can still be read as rows by `rowSet`, while a map that
 mixes an object with a list under different keys is one document because its
-keys are field names rather than identities. In `show bgp rib | adj-rib-in`,
+keys are field names rather than identities. In `show rib bgp | adj-rib-in`,
 each route row carries `address` (peer IP), `peer` (configured name when
 present), `filtered` (`bool`), and, when denied on ingress for an `rs-client`
-peer, `filter-step` (the denying ingress step name). `show bgp rib | adj-rib-in
+peer, `filter-step` (the denying ingress step name). `show rib bgp | adj-rib-in
 | status` reports `filtered-routes` and `validation-decisions-dropped` beside
 `total-routes` and a `peers` array of per-peer count rows.
 <!-- source: internal/component/command/answer_shape.go -- rowSet, identityValuesShareOneShape, selectRows -->
@@ -5242,13 +5250,14 @@ as an address.
 <!-- source: internal/component/command/pipe_origin.go -- originJSON -->
 
 Every `show bgp` command declares a shape, and two channels write them. Go
-compiled into the daemon declares the ten builtin and shim-backed paths
-(`show bgp peer`, `show bgp update-delay`, `show bgp rib`, `show bgp rib rpf`,
-`show bgp irr`, `show bgp irr check`, `show bgp reject-asn`,
-`show bgp reject-asn known transit-free`, `show bgp decode`, and
-`show bgp encode`). `show bgp rib` (including its `| adj-rib-in` and
-`| pre-policy` forwarding to `bgp-adj-rib-in`) and `show bgp irr` are served by
-plugin processes, and in-core shims declare for them. Scope is therefore the
+compiled into the daemon declares the eight builtin and shim-backed paths
+(`show bgp peer`, `show bgp update-delay`, `show bgp irr`, `show bgp irr check`,
+`show bgp reject-asn`, `show bgp reject-asn known transit-free`, `show bgp decode`,
+and `show bgp encode`). `show bgp irr` is served by a plugin process, and an
+in-core shim declares for it; BGP's RIB provider declares its shape, column
+orders, table cells, and address fields on its hidden command
+`request bgp rib provider-query` (`show rib bgp`, including its `| adj-rib-in`
+and `| pre-policy` forwarding to `bgp-adj-rib-in`). Scope is therefore the
 registration site rather than the process boundary.
 
 The plugins for `show bgp rpki`, `show bgp rs` and `show bgp healthcheck`
@@ -5257,7 +5266,7 @@ Stage 1 repeats the same declarations. The shapes remain available while the
 plugins are stopped. See "A plugin declares its own answer shape" below.
 
 A SELECTOR spelling on an action path declares nothing of its own. Display
-commands (`show bgp peer`, `show bgp rib`, `show bgp rs`, `show bgp irr`) carry no
+commands (`show bgp peer`, `show rib bgp`, `show bgp rs`, `show bgp irr`) carry no
 selector inside the command path and instead narrow through `| limit peer <sel>`,
 so their declared shape sits directly on the registered command path and applies
 before dispatch.
@@ -5354,7 +5363,7 @@ overflow. Explicit `| transpose` (banded across the screen), `| vertical`, and
 <!-- source: internal/component/plugin/server/last_stop.go -- LastStopEntry -->
 <!-- source: internal/plugins/debug/show.go -- drawDebugModules -->
 <!-- source: internal/plugins/env/env.go -- showAll -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerProviderAnswer -->
 
 A command declares one order per record shape. `show bgp peer` renders an
 outer record and a list of peer rows. Both carry an `uptime` key in a different
@@ -5481,14 +5490,14 @@ operation of the command's own name declared with `ReplacesAnswer`
 (`replaces-answer` at Stage 1), such as a counters view. The view is the
 last operation the command is handed. After the first residual operation or
 that view, a generic name the command also declares runs as the generic over
-the answer in hand, so `show bgp rib | status | summary` runs the generic
+the answer in hand, so `show rib bgp | status | summary` runs the generic
 `| summary` over the status answer, and `| where` filters the view's answer.
 A name only the command declares is refused when the line is built
 (`lateOperationRefusal`), with an operator error whose fix is the line fixed:
 an operation that works on the command's data (a scope such as `| received`,
 any `| limit`) moves before the operation it was typed after, since the
-command applies it before its answer exists (`show bgp rib | status | limit
-peer edge1` is fixed as `show bgp rib | limit peer edge1 | status`, the
+command applies it before its answer exists (`show rib bgp | status | limit
+peer edge1` is fixed as `show rib bgp | limit peer edge1 | status`, the
 2026-12-12 decision row on `| limit` as pre-processing). A second view of the
 command's own name marked `ReplacesAnswer`, typed after a view, replaces it,
 since the command answers one view: where `| statistics` carries the mark,
@@ -5549,7 +5558,7 @@ holds both, and runs each fix line.
 
 ### A drawing for an answer: the registered text renderer
 
-Some data reads only as a drawing. `show bgp rib ... graph` answers the AS
+Some data reads only as a drawing. `show rib bgp ... graph` answers the AS
 topology as data, `{"graph":{"nodes":[{"asn":..,"name":..,"layer":..}],"edges":[{"from":..,"to":..}]}}`,
 and an operator wants the box diagram, not a table of nodes. The answer stays
 data, so `| json`, `| yaml` and every program read the structure, and its owner
@@ -6214,7 +6223,7 @@ reason.
 <!-- source: internal/plugins/container/sibling.go -- RegisterSiblingCommand, addCommand -->
 <!-- source: internal/component/command/column_order.go -- declarationRegistry, declare, declareFor, withdraw -->
 <!-- source: internal/component/command/completer.go -- completeCommandFields, completePipeForCommand, completePipeArg -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerProviderAnswer -->
 <!-- source: internal/component/bgp/plugins/filter_irr/cmd_irr.go -- registerIRRShapes -->
 
 ### The chain over a row generator
@@ -6228,12 +6237,26 @@ time. `applyPipesRecords` is the record half of `ApplyPipes`. `| match`,
 
 A format operator changes no record. `RenderRecords` and
 `RenderRecordsWithOptions` render what the chain produced (honoring
-`RenderOptions.Width`, `MaxDepth`, `Orientation`, and `part.renderDepth`).
-They write per record for one chain alone: `| ndjson`, over an answer
-that declares no column schema, whose chain folded no column metadata.
-Every other format needs a document. A column width needs every row, and metadata
-rides in the envelope.
-<!-- source: internal/component/command/render_records.go -- RenderRecords, RenderRecordsWithOptions, streamsPerRecord, writeDocument -->
+`RenderOptions.Width`, `MaxDepth`, `Orientation`, `Resolve`, and
+`part.renderDepth`), canonicalizing the line first so a shorthand such as
+`show rib bgp | ndjson` and its pipe form `show rib | limit protocol bgp | ndjson`
+follow the same path. They write per record for one chain alone: `| ndjson`,
+over an answer that declares no column schema, whose chain folded no
+row-selection metadata (`hasRowSelectionMeta`). Declared command-owned
+operations (`| limit ...`, views) stream under `| ndjson` and leave the
+envelope without a `pipe` key so `| ndjson` prints one shape at every answer
+size, streamed and collapsed alike: one canonical JSON line per row (and per
+collapsed rejected row), followed by one last canonical JSON line carrying
+every other key of the envelope (alphabetical key order, `<`, `>`, `&`
+unescaped), or that last line alone when there are zero rows. A line transform
+after `| ndjson` (`| ndjson | count`, `| ndjson | last 1`, `| ndjson | match`)
+reads the rows alone and omits the trailing scalars line. A residual
+row-selection chain such as `| first 5 | ndjson` folds its `pipe` metadata into
+the envelope and stays one document at every size. Every other format needs a
+document, because column widths need every row and document metadata rides in
+the envelope.
+<!-- source: internal/component/command/render_records.go -- RenderRecords, RenderRecordsWithOptions, streamsPerRecord, writeDocument, writeScalarsLine -->
+<!-- source: internal/component/command/pipe.go -- applyNDJSONForChain, ndjsonEnvelope, hasRowSelectionMeta, injectsMetaBeforeFormat -->
 
 `| table` and `| text` therefore collect. That cost is paid once, in the
 renderer, and the record stage forwards the records untouched.

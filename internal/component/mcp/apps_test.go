@@ -31,7 +31,7 @@ func uiAnnotatedCommands() ([]CommandInfo, error) {
 			},
 		},
 		{Name: "show bgp peer detail", ShortHelp: "Peer details"},
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
+		{Name: "show rib status", ShortHelp: "RIB summary"},
 		{Name: "show config dump", ShortHelp: "Dump config"},
 	}, nil
 }

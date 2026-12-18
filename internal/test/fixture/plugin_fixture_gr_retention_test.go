@@ -93,7 +93,7 @@ func TestCheckGRRouteStale(t *testing.T) {
 	prefix := grRetentionPrefixes[0]
 	valid := map[string]any{
 		"routes": []any{
-			map[string]any{"prefix": prefix, "stale": true, "stale-level": float64(1)},
+			map[string]any{"prefix": prefix, "attributes": map[string]any{"stale": true, "stale-level": float64(1)}},
 		},
 	}
 	if err := checkGRRouteStale(valid, prefix, 1); err != nil {
@@ -104,9 +104,9 @@ func TestCheckGRRouteStale(t *testing.T) {
 		payload map[string]any
 	}{
 		{"empty routes", map[string]any{"routes": []any{}}},
-		{"fresh route", map[string]any{"routes": []any{map[string]any{"prefix": prefix}}}},
-		{"wrong stale level", map[string]any{"routes": []any{map[string]any{"prefix": prefix, "stale": true, "stale-level": float64(2)}}}},
-		{"missing stale bool", map[string]any{"routes": []any{map[string]any{"prefix": prefix, "stale-level": float64(1)}}}},
+		{"fresh route", map[string]any{"routes": []any{map[string]any{"prefix": prefix, "attributes": map[string]any{}}}}},
+		{"wrong stale level", map[string]any{"routes": []any{map[string]any{"prefix": prefix, "attributes": map[string]any{"stale": true, "stale-level": float64(2)}}}}},
+		{"missing stale bool", map[string]any{"routes": []any{map[string]any{"prefix": prefix, "attributes": map[string]any{"stale-level": float64(1)}}}}},
 	} {
 		if err := checkGRRouteStale(bad.payload, prefix, 1); err == nil {
 			t.Errorf("case %q: expected error, got nil", bad.name)

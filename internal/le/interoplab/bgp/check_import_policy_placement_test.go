@@ -76,7 +76,7 @@ func newImportPolicyProofLab(protocol, placement string) *importPolicyProofLab {
 	put("ze", ribCandidatesCommand(netip.MustParsePrefix(ospfImportTaggedPrefix)), `{"routes":[{"prefix":"10.88.1.0/24","protocol":"ospf","distance":200,"attributes":{"instance":0}},{"prefix":"10.88.1.0/24","protocol":"static","distance":150,"selected":true,"attributes":{"instance":0}}]}`)
 	put("ze", ribCandidatesCommand(netip.MustParsePrefix(ospfImportUntaggedPrefix)), `{"routes":[{"prefix":"10.88.2.0/24","protocol":"ospf","distance":110,"selected":true,"attributes":{"instance":0}},{"prefix":"10.88.2.0/24","protocol":"static","distance":150,"attributes":{"instance":0}}]}`)
 	put("ze", ribCandidatesCommand(netip.MustParsePrefix(ospfImportCentralPrefix)), `{"routes":[{"prefix":"10.88.3.0/24","protocol":"ospf","distance":110,"hidden":true,"hidden-reason":"rib import","attributes":{"instance":0,"hidden-by":"central"}}]}`)
-	put("ze", zeCommand("show ospf route"), ospfImportCentralPrefix+"\n"+ospfImportUntaggedPrefix)
+	put("ze", zeCommand(zeShowRIBOSPF), `{"routes":[{"prefix":"10.88.2.0/24","family":"ipv4/unicast","protocol":"ospf","selected":true,"attributes":{"area":"0.0.0.0","version":2,"instance-id":0}},{"prefix":"10.88.3.0/24","family":"ipv4/unicast","protocol":"ospf","selected":true,"attributes":{"area":"0.0.0.0","version":2,"instance-id":0}}]}`)
 	put("ze", zeCommand(zeShowRIBBest), ospfImportUntaggedPrefix)
 	put("ze", []string{"ip", "-4", ipObjectRoute, ipActionShow}, ospfImportUntaggedPrefix+" via 172.30.0.4")
 	return lab
@@ -147,7 +147,7 @@ func TestOSPFImportCentralRequiresGateAndHealthyControl(t *testing.T) {
 	for _, tc := range []struct{ name, command, answer, reason string }{
 		{"central path visible", "show rib | limit exact 10.88.3.0/24", `{"routes":[{"prefix":"10.88.3.0/24","protocol":"ospf","distance":110,"selected":true,"attributes":{"instance":0}}]}`, "central OSPF hidden candidate"},
 		{"wrong chain", "show rib | limit exact 10.88.3.0/24", `{"routes":[{"prefix":"10.88.3.0/24","protocol":"ospf","distance":110,"hidden":true,"hidden-reason":"ospf import","attributes":{"instance":0,"hidden-by":"source"}}]}`, "central OSPF hidden candidate"},
-		{"missing SPF subject", "show ospf route", ospfImportUntaggedPrefix, "central OSPF assertion 1"},
+		{"missing SPF subject", zeShowRIBOSPF, `{"routes":[{"prefix":"10.88.2.0/24","family":"ipv4/unicast","protocol":"ospf","selected":true}]}`, "central OSPF assertion 1"},
 		{"hidden subject forwarded", zeShowRIBBest, ospfImportCentralPrefix + "\n" + ospfImportUntaggedPrefix, "central OSPF assertion 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

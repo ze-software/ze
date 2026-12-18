@@ -89,8 +89,10 @@ nested data tree per subject** (`plan/records/ruling-cli-structured-tree-and-pip
 - `show bgp rpki` owns validation settings, session and record totals,
   `cache-servers[]`, `roas[]`, and `aspas[]`, each reached by a pipe over
   `show bgp rpki`.
-- `show bgp rib` owns route tables, direction views, best-path views, and
-  summaries under uniform `| limit <key> <value>` filters.
+- `show rib` owns the unified control-plane routing table (Loc-RIB candidates
+  and protocol providers such as `show rib bgp`, `show rib ospf`, `show rib isis`,
+  `show rib bmp`, `show rib static`, and `show rib connected`), direction views,
+  best-path views, and summaries under uniform `| limit <key> <value>` filters.
 - `show host` owns host overview fields alongside `cpu`, `memory`, `nics`,
   `storage`, `thermal`, `dmi`, `kernel`, and `platform`.
 
@@ -284,7 +286,7 @@ whole language in minutes. Every generic operator lives in one catalog
 
 | Goal | Operator | Behavior | Status |
 |------|----------|----------|--------|
-| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, and `show bgp healthcheck` declare `status` and `summary` overrides, and so do the non-BGP subjects such as `show interface`, `show host`, `show ospf`, `show isis`, `show bfd`, `show vrrp`, `show vpn ipsec` and `show ddos`; subjects that keep counters add `\| statistics`, `\| counters` or `\| errors` the same way) |
+| **Standard views** | `\| status`, `\| summary` | Subject health (`\| status`) and compact overview/totals (`\| summary`), replacing path-baked `status`, `summary`, and `brief` subcommands | Shipped (`show bgp`, `show rib bgp`, `show bgp rpki`, `show bgp rs`, `show bgp irr`, and `show bgp healthcheck` declare `status` and `summary` overrides, and so do the non-BGP subjects such as `show interface`, `show host`, `show ospf`, `show isis`, `show bfd`, `show vrrp`, `show vpn ipsec` and `show ddos`; subjects that keep counters add `\| statistics`, `\| counters` or `\| errors` the same way) |
 | **Zoom into branch** | `\| get <field[.sub]>` | Extracts a nested object or table and re-roots it at depth `0` (short command aliases expand to it) | Shipped |
 | **Depth control** | `\| depth <n>`, `\| recursive` | Expands nested structures to depth `<n>` or fully, overriding the default nested summary | Shipped |
 | **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Shipped |

@@ -24,11 +24,8 @@ func refusingDispatch() CommandDispatcher {
 // TestAPIRoutesTableAnswersTheBestPaths drives routes/table through a dispatcher
 // that answers as bgp-rib does.
 //
-// The table asked for `show bgp rib best ipv4/unicast`, which the plugin refuses,
-// and read the refusal as an empty table. It also could not read the best-path
-// envelope the plugin answers when asked correctly.
-//
-// VALIDATES: the table holds the best path, learnt from its best peer, primary.
+// VALIDATES: the table holds the best path, learnt from its best peer, primary,
+// with age_available false because best-path rows carry age: null.
 // PREVENTS: an empty best table over a full Loc-RIB.
 func TestAPIRoutesTableAnswersTheBestPaths(t *testing.T) {
 	base, client := startPagServer(t, mockDispatch())
@@ -51,6 +48,9 @@ func TestAPIRoutesTableAnswersTheBestPaths(t *testing.T) {
 	if route["primary"] != true {
 		t.Errorf("primary = %v; a row of the best table is the best path", route["primary"])
 	}
+	if route["age_available"] != false {
+		t.Errorf("age_available = %v; best-path rows carry age: null", route["age_available"])
+	}
 }
 
 // TestAPIRoutesTableRefusesAnEngineError proves an engine refusal is not
@@ -71,12 +71,8 @@ func TestAPIRoutesTableRefusesAnEngineError(t *testing.T) {
 // TestAPIRoutesCountAnswersTheStoredCount drives routes/count through a
 // dispatcher that refuses what bgp-rib refuses.
 //
-// The endpoint asked for `show bgp rib count peer <name>`. The plugin refuses a
-// filter after a terminal, and the endpoint read the refusal as a count of 0.
-//
-// The fake answers 100 for the `received` scope and 150 with no scope keyword,
-// the plugin's default `sent-received`, so the endpoint that counted the routes
-// Ze sent the peer as learned from it answers 150 here.
+// The fake answers 100 for `| received | count` and 50 for
+// `| advertised | count`, refusing any `| limit` after a view or terminal.
 //
 // VALIDATES: the received count the plugin answers reaches the client.
 // PREVENTS: a count of 0 over a peer whose routes are stored, and a count that
@@ -108,15 +104,11 @@ func TestAPIRoutesCountRefusesAnEngineError(t *testing.T) {
 // TestUIPeerPageReadsTheHistogram proves the peer page asks for the histogram in
 // a spelling bgp-rib accepts.
 //
-// The page asked for `show bgp rib histogram peer <address>`, which the plugin
-// refused as a filter after a terminal, so the page showed an error and no
-// histogram for every peer. A peer selector typed after `| histogram` is still
-// refused, as an operation after the terminal (fakeRIBAfterTerminal).
-//
-// The page never shows the plugin's refusal text: a refused command reaches it
-// as engineRefusal's text inside the error banner, the only markup that writes
-// class="error-banner" (errorBanner). So the test refuses the banner, whatever
-// order the operations take, and requires the histogram row fakeHistogramAnswer
+// A peer selector typed after a view or terminal is refused (fakeRIBAfterView,
+// fakeRIBAfterTerminal). The page never shows the plugin's refusal text: a
+// refused command reaches it as engineRefusal's text inside the error banner,
+// the only markup that writes class="error-banner" (errorBanner). So the test
+// refuses the banner and requires the histogram row fakeHistogramAnswer
 // carries, in the markup of peerRoutesContent's prefix-length table.
 //
 // VALIDATES: the histogram the plugin answers reaches the page.
@@ -139,5 +131,75 @@ func TestUIPeerPageReadsTheHistogram(t *testing.T) {
 	}
 	if !strings.Contains(body, "10.0.0.0/24") {
 		t.Fatalf("the peer page lists no route:\n%s", body)
+	}
+}
+
+// TestPeerPageReadsHistogramRows proves the peer page and flattenHistogram read
+// the unified ribrows.Histogram rows (`family`, `prefix-length` int or null,
+// `prefixes`) cleanly, including families whose NLRI has no prefix length.
+//
+// VALIDATES: spec-show-rib-5-bgp-rib AC-19 / C-12 — numeric prefix lengths
+// render as `/<n>` sorted ascending within each family, and `prefix-length: null`
+// renders an empty length cell with no leading `/` and no error banner.
+// PREVENTS: reading retired `prefix-count` / `count` / `"unknown"` histogram
+// keys or rendering `<td>/</td>` for non-prefix families such as EVPN.
+func TestPeerPageReadsHistogramRows(t *testing.T) {
+	const multiHist = `{"histogram":[` +
+		`{"family":"ipv6/unicast","prefix-length":48,"prefixes":12},` +
+		`{"family":"ipv4/unicast","prefix-length":24,"prefixes":100},` +
+		`{"family":"l2vpn/evpn","prefix-length":null,"prefixes":3},` +
+		`{"family":"ipv4/unicast","prefix-length":0,"prefixes":1}` +
+		`]}`
+
+	// Verify flattenHistogram sorting and formatting directly.
+	got := flattenHistogram(parseJSON(multiHist))
+	want := []histogramRow{
+		{Family: "ipv4/unicast", Length: "0", Count: "1"},
+		{Family: "ipv4/unicast", Length: "24", Count: "100"},
+		{Family: "ipv6/unicast", Length: "48", Count: "12"},
+		{Family: "l2vpn/evpn", Length: "", Count: "3"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("flattenHistogram returned %d rows (%+v), want %d (%+v)", len(got), got, len(want), want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// Verify the peer page renders every row cleanly, with empty cell for null prefix-length.
+	inner := mockDispatch()
+	dispatch := func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+		if cmd == "show rib | limit protocol bgp | limit peer 10.0.0.1 | received | histogram" {
+			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(multiHist)), nil
+		}
+		return inner(ctx, caller, cmd)
+	}
+
+	base, client := startPagServer(t, dispatch)
+	resp := doGet(t, client, base+"/lg/peer/10.0.0.1")
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	body := string(raw)
+	if strings.Contains(body, `class="error-banner"`) {
+		t.Fatalf("the peer page shows an engine refusal:\n%s", body)
+	}
+	for _, snippet := range []string{
+		"<tr><td>ipv4/unicast</td><td>/0</td><td>1</td></tr>",
+		"<tr><td>ipv4/unicast</td><td>/24</td><td>100</td></tr>",
+		"<tr><td>ipv6/unicast</td><td>/48</td><td>12</td></tr>",
+		"<tr><td>l2vpn/evpn</td><td></td><td>3</td></tr>",
+	} {
+		if !strings.Contains(body, snippet) {
+			t.Errorf("peer page missing histogram row %q:\n%s", snippet, body)
+		}
+	}
+	if strings.Contains(body, "<td>/</td>") {
+		t.Errorf("peer page rendered a bare slash for prefix-length: null:\n%s", body)
 	}
 }

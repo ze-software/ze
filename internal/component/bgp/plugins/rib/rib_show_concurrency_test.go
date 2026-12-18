@@ -110,7 +110,7 @@ func walkBesideRIBWriter(t *testing.T, peerRIB *storage.PeerRIB, nlris [][]byte,
 	writer.Wait()
 }
 
-// TestShowPipelineWalkSurvivesConcurrentUpdates runs `show bgp rib` beside the
+// TestShowPipelineWalkSurvivesConcurrentUpdates runs `show rib bgp` beside the
 // writer that removes the routes it reads.
 //
 // VALIDATES: AC-5 of spec-record-answers-3-zero-alloc -- a RIB dump runs while
@@ -127,14 +127,14 @@ func TestShowPipelineWalkSurvivesConcurrentUpdates(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
 	walkBesideRIBWriter(t, peerRIB, nlris, func() {
-		status, _, err := r.handleCommand("show bgp rib", "*", nil)
+		status, _, err := r.handleCommand("request bgp rib query-routes", "*", nil)
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 	})
 }
 
 // TestShowProtocolPipelineWalkSurvivesConcurrentUpdates runs
-// `show bgp rib | limit protocol` beside the same writer.
+// `show rib | limit protocol` beside the same writer.
 //
 // VALIDATES: AC-5, for the protocol-scoped source. A BMP monitored peer's RIB is
 // written by the BMP feed and read by this command, on two goroutines.
@@ -154,4 +154,72 @@ func TestShowProtocolPipelineWalkSurvivesConcurrentUpdates(t *testing.T) {
 		require.Equal(t, statusDone, status)
 		require.NotNil(t, result)
 	})
+}
+
+// TestBestPipelineWalkSurvivesConcurrentElections runs `| best` and `| best |
+// count` beside concurrent best-path elections (checkBestPathChange) and
+// PeerRIB mutations, proving the lock-order contract (R-14): elections take
+// bestPrev shard -> peerMu -> PeerRIB, and `| best` never holds peerMu across
+// a bestPrev shard read.
+//
+// VALIDATES: spec-show-rib-5-bgp-rib R-14 -- no lock-order inversion between
+// `| best` / `| best | count` reading recorded selections and concurrent
+// elections updating bestPrevStore.
+// PREVENTS: a deadlock where `| best` holds peerMu.RLock while requesting a
+// bestPrev shard read lock and a concurrent election holds that shard's write
+// lock while requesting peerMu.RLock.
+func TestBestPipelineWalkSurvivesConcurrentElections(t *testing.T) {
+	r := newTestRIBManager(t)
+	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
+	peerRIB := storage.NewPeerRIB("192.0.2.1")
+	nlris := seedShowWalkRIB(t, peerRIB)
+	r.bgpPeers[1] = peerRIB
+	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
+	r.reselectAIGPRoutes()
+
+	fam := family.IPv4Unicast
+	attrs := concatBytes(testWireOriginIGP, testWireASPath65001, testWireNextHop, testWireLocalPref100)
+
+	stop := make(chan struct{})
+	var writer sync.WaitGroup
+	writer.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			for _, nlri := range nlris {
+				peerRIB.Remove(fam, nlri)
+				r.checkBestPathChange(fam, nlri, false, nil)
+				peerRIB.Insert(fam, attrs, nlri)
+				r.checkBestPathChange(fam, nlri, false, nil)
+			}
+		}
+	})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range showWalkRepeats {
+			status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpBest)...)
+			require.NoError(t, err)
+			require.Equal(t, statusDone, status)
+			require.NotNil(t, payload)
+
+			status, countPayload, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipeOpBest, "count")...)
+			require.NoError(t, err)
+			require.Equal(t, statusDone, status)
+			require.NotNil(t, countPayload)
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(walkDeadline):
+		t.Fatalf("| best did not finish within %s beside concurrent elections: lock-order inversion (R-14)", walkDeadline)
+	}
+
+	close(stop)
+	writer.Wait()
 }

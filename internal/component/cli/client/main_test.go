@@ -365,19 +365,23 @@ func TestCommandTree(t *testing.T) {
 		t.Error("show bgp peer command missing")
 	}
 
-	// Check RIB subcommands (proxy handlers forwarding to bgp-rib plugin).
-	if show.Children["bgp"].Children["rib"] == nil {
-		t.Fatal("show bgp rib command missing")
+	// BGP's table is the bgp provider of show rib; show bgp holds no rib
+	// (docs/architecture/api/commands.md, Design decisions, 2026-12-13).
+	if _, ok := show.Children["bgp"].Children["rib"]; ok {
+		t.Error("show bgp must not carry rib: BGP's table is show rib bgp")
+	}
+	rib := show.Children["rib"]
+	if rib == nil {
+		t.Fatal("show rib command missing")
 		return
 	}
-	rib := show.Children["bgp"].Children["rib"]
-	for _, retired := range []string{"status", "best"} {
-		if _, ok := rib.Children[retired]; ok {
-			t.Errorf("show bgp rib must not carry retired subcommand: %s", retired)
+	for _, view := range []string{"status", "best"} {
+		if _, ok := rib.Children[view]; ok {
+			t.Errorf("show rib must not carry %s as a subcommand: it is a view", view)
 		}
 	}
 	if _, ok := rib.Children["rpf"]; !ok {
-		t.Error("show bgp rib missing subcommand: rpf")
+		t.Error("show rib missing subcommand: rpf")
 	}
 	clear := tree.Children["clear"]
 	if clear == nil || clear.Children["bgp"] == nil || clear.Children["bgp"].Children["rib"] == nil {
@@ -741,9 +745,9 @@ func TestHistoryDedup(t *testing.T) {
 }
 
 // VALIDATES: AC-12 — on the tree BuildCommandTree builds, Tab in the value
-// position of `show bgp rib | limit family` offers the registered address
+// position of `show rib bgp | limit family` offers the registered address
 // families, builtin and plugin-registered alike, from the key's value kind;
-// the show bgp rib node carries no positional family hint, since a family
+// the show rib node carries no positional family hint, since a family
 // typed after the command is the value of `| limit family`.
 // PREVENTS: missing family completions in both CLI and shell, and a second
 // family list beside the kind that judges the value.
@@ -754,16 +758,16 @@ func TestBuildCommandTreeFamilyValueHints(t *testing.T) {
 	}
 
 	show := tree.Children["show"]
-	if show == nil || show.Children["bgp"] == nil || show.Children["bgp"].Children["rib"] == nil {
-		t.Fatal("show bgp rib node missing from command tree")
+	if show == nil || show.Children["rib"] == nil {
+		t.Fatal("show rib node missing from command tree")
 	}
-	if show.Children["bgp"].Children["rib"].ValueHints != nil {
-		t.Error("show bgp rib node keeps a positional family hint; a family is the value of | limit family")
+	if show.Children["rib"].ValueHints != nil {
+		t.Error("show rib node keeps a positional family hint; a family is the value of | limit family")
 	}
 
-	hints := command.NewTreeCompleter(tree).Complete("show bgp rib | limit family ")
+	hints := command.NewTreeCompleter(tree).Complete("show rib bgp | limit family ")
 	if len(hints) == 0 {
-		t.Fatal("show bgp rib | limit family offered no families")
+		t.Fatal("show rib bgp | limit family offered no families")
 	}
 
 	// Check that both builtin and plugin-registered families are present.
@@ -776,7 +780,7 @@ func TestBuildCommandTreeFamilyValueHints(t *testing.T) {
 	}
 	for _, want := range []string{"ipv4/unicast", "ipv6/unicast", "ipv4/mpls-vpn", "l2vpn/evpn"} {
 		if !found[want] {
-			t.Errorf("show bgp rib | limit family missing family %q, got %v", want, hints)
+			t.Errorf("show rib bgp | limit family missing family %q, got %v", want, hints)
 		}
 	}
 }

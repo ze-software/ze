@@ -1,24 +1,25 @@
-# Test: Unified `show bgp rib` tree, best-path reason, lazy provenance, row-array status, RPF leaves, and refusals.
+# Test: Unified `show rib bgp` tree, best-path reason, lazy provenance, row-array status, `show rib rpf` leaves, and refusals.
 #
 # QUESTION: Through a live daemon with two eBGP peers advertising competing paths
-# for `10.10.0.0/24` into `bgp-rib`, does `show bgp rib` serve
-# `| best | limit family ipv4/unicast | reason`, attach lazy provenance fields
+# for `10.10.0.0/24` into `bgp-rib`, does `show rib bgp` serve
+# `| limit family ipv4/unicast | best | reason`, attach lazy provenance fields
 # (`attributes-changed-at`, `source-peer-owner`, `source-connection-id`,
 # `source-router-id`, `peer-type`, `advertised-peers`, `learned-best-path`) under
 # `| limit exact 10.10.0.0/24 | recursive`, emit `route-counts`,
 # `route-counts-by-owner`, and `gr-state` as JSON arrays under `| status`, answer
-# `show bgp rib rpf family ipv4/unicast address <ip>`, and refuse positional RPF,
-# words `show bgp rib` does not take, and legacy bare filters?
+# `show rib rpf family ipv4/unicast address <ip>`, and refuse positional RPF,
+# words `show rib` / `show rib bgp` do not take, and legacy bare filters?
 # WHY NOT A UNIT TEST: Unit tests test RIB pipelines and YANG leaves in isolation;
 # only a live daemon with real BGP sessions, Loc-RIB next-hop resolution, and SSH
-# dispatch proves end-to-end forwarding from `cmd/rib` to `bgp-rib`, lazy
+# dispatch proves end-to-end forwarding from `show rib` to `bgp-rib`, lazy
 # provenance assembly, GR status array serialization, and refusal routing.
 #
-# VALIDATES: spec-show-bgp-structured-tree User Story 3, AC-5, AC-6, AC-8, AC-K3.
+# VALIDATES: spec-show-bgp-structured-tree User Story 3, AC-5, AC-6, AC-8, AC-K3; spec-show-rib-4-bgp-commands; spec-show-rib-5-bgp-rib.
 # PREVENTS: map-keyed `route-counts`/`route-counts-by-owner`/`gr-state`, dropped
 #   routeDetail provenance fields under `| recursive`, positional RPF acceptance,
-#   or words `show bgp rib` does not take, or bare filters, answering.
+#   or words `show rib` / `show rib bgp` do not take, or bare filters, answering.
 
+option=needs-linux
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
@@ -130,21 +131,21 @@ cmd=background:seq=4:exec=ze start rib.conf:name=daemon:ready=Ze running.
 
 # State barriers: wait until both routes are stored, best-path is elected and
 # advertised to edge2, and Loc-RIB holds 10.10.0.0/24 for RPF lookup.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | limit exact 10.10.0.0/24 | recursive | json compact" '"source-router-id":"127.0.0.1"' '"source-router-id":"127.0.0.2"' '"advertised-peers":[' '"learned-best-path":{' '"attributes-changed-at":':timeout=30s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | limit exact 10.10.0.0/24 | recursive | json compact" '"source-router-id":"127.0.0.1"' '"source-router-id":"127.0.0.2"' '"advertised-peers":[' '"learned-best-path":{' '"attributes-changed-at":':timeout=30s:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rib rpf family ipv4/unicast address 10.10.0.5 | json compact" '"found":true' '"matched-prefix":"10.10.0.0/24"':timeout=30s:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib rpf family ipv4/unicast address 10.10.0.5 | json compact" '"found":true' '"matched-prefix":"10.10.0.0/24"':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-# AC-5: `show bgp rib | best | limit family ipv4/unicast | reason | json`.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | best | limit family ipv4/unicast | reason | json compact":exit=0
+# AC-5: `show rib bgp | limit family ipv4/unicast | best | reason | json`.
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | limit family ipv4/unicast | best | reason | json compact":exit=0
 expect=stdout:contains="best-path-reason":[
 expect=stdout:contains="family":"ipv4/unicast"
 expect=stdout:contains="prefix":"10.10.0.0/24"
 expect=stdout:contains="winner-peer":"127.0.0.1"
 expect=stdout:contains="steps":[
 
-# AC-6: `show bgp rib | limit exact <pfx> | recursive | json` attaches all lazy provenance fields.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | limit exact 10.10.0.0/24 | recursive | json compact":exit=0
+# AC-6: `show rib bgp | limit exact <pfx> | recursive | json` attaches all lazy provenance fields.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit exact 10.10.0.0/24 | recursive | json compact":exit=0
 expect=stdout:contains="prefix":"10.10.0.0/24"
 expect=stdout:contains="attributes-changed-at":"
 expect=stdout:contains="source-peer-owner":
@@ -155,23 +156,23 @@ expect=stdout:contains="advertised-peers":[
 expect=stdout:contains="learned-best-path":{
 expect=stdout:contains="winner-peer":"127.0.0.1"
 
-# AC-8: Keyword-leaf `show bgp rib rpf family ipv4/unicast address <ip> | json` succeeds.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib rpf family ipv4/unicast address 10.10.0.5 | json compact":exit=0
+# AC-8: Keyword-leaf `show rib rpf family ipv4/unicast address <ip> | json` succeeds.
+cmd=foreground:seq=9:exec=ze cli -c "show rib rpf family ipv4/unicast address 10.10.0.5 | json compact":exit=0
 expect=stdout:contains="source":"10.10.0.5"
 expect=stdout:contains="family":"ipv4/unicast"
 expect=stdout:contains="found":true
 expect=stdout:contains="matched-prefix":"10.10.0.0/24"
 expect=stdout:contains="next-hop":"192.0.2.1"
 
-# AC-8: Positional `show bgp rib rpf ipv4/unicast <ip>` is refused by YANG validation.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib rpf ipv4/unicast 10.10.0.5":exit=1
+# AC-8: Positional `show rib rpf ipv4/unicast <ip>` is refused by YANG validation.
+cmd=foreground:seq=10:exec=ze cli -c "show rib rpf ipv4/unicast 10.10.0.5":exit=1
 expect=stderr:contains=family
 reject=stdout:contains="found":true
 
-# AC-K3: Populate GR state via mark-stale so `show bgp rib | status | json` emits
+# AC-K3: Populate GR state via mark-stale so `show rib bgp | status | json` emits
 # all three row arrays (`route-counts`, `route-counts-by-owner`, `gr-state`) and zero maps.
 cmd=foreground:seq=11:exec=ze cli -c "request bgp rib mark-stale 127.0.0.1 120":exit=0
-cmd=foreground:seq=12:exec=ze cli -c "show bgp rib | status | json compact":exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | status | json compact":exit=0
 expect=stdout:contains="running":true
 expect=stdout:contains="route-counts":[
 reject=stdout:contains="route-counts":{
@@ -182,39 +183,47 @@ reject=stdout:contains="gr-state":{
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="owner":"
 
-# AC-5: `status` and `best` are views of `show bgp rib`,
-# so typed alone each runs as its pipe form and answers what seq 12 and the
-# `| best` view answer (spec-cli-command-rationalization-families AC-9).
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rib status | json compact":exit=0
-expect=stdout:contains="running":true
-expect=stdout:contains="route-counts":[
-reject=stdout:contains="route-counts":{
+# AC-5: `best` is a view of `show rib` (typed alone as `show rib best`), while
+# `show rib bgp | best` returns unified D-3 `routes[]` rows (not `"best-path":[`),
+# and a second word after `show rib bgp` is refused naming the piped view.
+cmd=foreground:seq=13:exec=ze cli -c "show rib best | json compact":exit=0
+expect=stdout:contains="routes":[
+reject=stdout:contains="best-path":[
 
-cmd=foreground:seq=14:exec=ze cli -c "show bgp rib best | json compact":exit=0
-expect=stdout:contains="best-path":[
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp | best | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="selected":true
+expect=stdout:contains="attributes":{
+expect=stdout:contains="peer":"127.0.0.1"
+expect=stdout:contains="best":true
+reject=stdout:contains="best-path":[
 
-# AC-5: two words are more than the default selector of `show bgp rib` takes,
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp status":exit=1
+expect=stderr:contains="show rib bgp status" holds the word status after the protocol bgp, which show rib does not take
+expect=stderr:contains=fix: show rib bgp | status
+
+# AC-5: two words are more than the default selector of `show rib` takes,
 # and it declares no argument named protocol: the ordinary leftover-word
 # refusal names the words, why, and the selector's first key as the fix.
-cmd=foreground:seq=15:exec=ze cli -c "show bgp rib protocol bmp":exit=1
-expect=stderr:contains="show bgp rib protocol bmp" holds the words protocol bmp, which show bgp rib does not take
+cmd=foreground:seq=16:exec=ze cli -c "show rib protocol bmp":exit=1
+expect=stderr:contains="show rib protocol bmp" holds the words protocol bmp, which show rib does not take
 expect=stderr:contains=one word after it is the value of its default selector, never two or more
-expect=stderr:contains=fix: show bgp rib | limit longest-match 192.0.2.1
+expect=stderr:contains=fix: show rib | limit longest-match 192.0.2.1
 reject=stderr:contains=limit protocol bmp
 reject=stdout:contains="routes":[
 
 # AC-5: Legacy bare filters refuse cleanly.
-cmd=foreground:seq=16:exec=ze cli -c "show bgp rib | family ipv4/unicast":exit=1
-expect=stderr:contains=unknown pipe filter for show bgp rib: family
+cmd=foreground:seq=17:exec=ze cli -c "show rib bgp | family ipv4/unicast":exit=1
+expect=stderr:contains=unknown pipe filter for show rib: family
 reject=stdout:contains="10.10.0.0/24"
 
-cmd=foreground:seq=17:exec=ze cli -c "show bgp rib | aspath 65001":exit=1
-expect=stderr:contains=unknown pipe filter for show bgp rib: aspath
+cmd=foreground:seq=18:exec=ze cli -c "show rib bgp | aspath 65001":exit=1
+expect=stderr:contains=unknown pipe filter for show rib: aspath
 reject=stdout:contains="10.10.0.0/24"
 
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
-cmd=stop:seq=18:name=daemon:signal=term
-cmd=stop:seq=19:name=peer2
-cmd=stop:seq=20:name=peer1
+cmd=stop:seq=19:name=daemon:signal=term
+cmd=stop:seq=20:name=peer2
+cmd=stop:seq=21:name=peer1

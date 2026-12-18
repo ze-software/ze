@@ -12,8 +12,8 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// TestAdjRIBInLongestMatch proves `show bgp rib <address> | adj-rib-in`, which
-// runs as `| adj-rib-in | limit longest-match <address>`, answers the routes of
+// TestAdjRIBInLongestMatch proves `show rib bgp <address> | adj-rib-in`, which
+// runs as `| limit longest-match <address> | adj-rib-in`, answers the routes of
 // the most specific prefix containing the address over every selected peer,
 // in the rows and in the status counts alike: the first peer holds
 // 10.0.0.0/24 and the second only 10.0.0.0/16, so 10.0.0.9 answers the first
@@ -48,7 +48,9 @@ func TestAdjRIBInLongestMatch(t *testing.T) {
 	require.Len(t, rows, 1, "only the longest prefix over both peers answers: %v", rows)
 	row, isRow := rows[0].(map[string]any)
 	require.True(t, isRow)
-	assert.Equal(t, "192.0.2.1", row[routeKeyAddress])
+	attrs, ok := row[routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "route row must carry attributes")
+	assert.Equal(t, "192.0.2.1", attrs[routeKeyAddress])
 	assert.Equal(t, "10.0.0.0/24", row[routeKeyPrefix])
 
 	// The second peer's /16 is the longest match of an address outside the /24.

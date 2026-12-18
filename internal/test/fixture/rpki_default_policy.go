@@ -79,7 +79,7 @@ func rpkiDefaultPolicyState(ctx context.Context, plugin *sdk.Plugin) error {
 	var answer struct {
 		Routes []rpkiDefaultPolicyRoute `json:"routes"`
 	}
-	status, err = Dispatch(ctx, plugin, "show bgp rib | adj-rib-in", &answer)
+	status, err = Dispatch(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in", &answer)
 	if err != nil {
 		return err
 	}
@@ -93,45 +93,48 @@ func rpkiDefaultPolicyState(ctx context.Context, plugin *sdk.Plugin) error {
 	// The command's documented state values are 1 (Valid) and 3 (Invalid).
 	expected := map[string]uint8{"ipv4/unicast:10.0.1.0/24": 3, "ipv4/unicast:10.0.2.0/24": 1}
 	for _, route := range routes {
-		if route.Address != addrLoopback {
-			return fmt.Errorf("received-route inspection attributed %q to %q, want %s", route.Key, route.Address, addrLoopback)
+		attrs := route.Attributes
+		if attrs.Address != addrLoopback {
+			return fmt.Errorf("received-route inspection attributed %q to %q, want %s", attrs.Key, attrs.Address, addrLoopback)
 		}
-		state, found := expected[route.Key]
+		state, found := expected[attrs.Key]
 		if !found {
-			return fmt.Errorf("received-route inspection returned unknown or duplicate route %q", route.Key)
+			return fmt.Errorf("received-route inspection returned unknown or duplicate route %q", attrs.Key)
 		}
-		if route.State == nil {
-			return fmt.Errorf("route %s omitted its validation state", route.Key)
+		if attrs.State == nil {
+			return fmt.Errorf("route %s omitted its validation state", attrs.Key)
 		}
-		if *route.State != state {
-			return fmt.Errorf("route %s has validation state %d, want %d", route.Key, *route.State, state)
+		if *attrs.State != state {
+			return fmt.Errorf("route %s has validation state %d, want %d", attrs.Key, *attrs.State, state)
 		}
-		if route.Ineligible == nil {
-			return fmt.Errorf("route %s omitted its eligibility", route.Key)
+		if attrs.Ineligible == nil {
+			return fmt.Errorf("route %s omitted its eligibility", attrs.Key)
 		}
-		if *route.Ineligible {
-			return fmt.Errorf("route %s is ineligible without a configured rejection", route.Key)
+		if *attrs.Ineligible {
+			return fmt.Errorf("route %s is ineligible without a configured rejection", attrs.Key)
 		}
-		if route.Attributes == "" {
-			return fmt.Errorf("route %s omitted its received attributes", route.Key)
+		if attrs.Attributes == "" {
+			return fmt.Errorf("route %s omitted its received attributes", attrs.Key)
 		}
-		if route.NextHop == "" {
-			return fmt.Errorf("route %s omitted its received next hop", route.Key)
+		if attrs.NextHop == "" {
+			return fmt.Errorf("route %s omitted its received next hop", attrs.Key)
 		}
-		if route.NLRI == "" {
-			return fmt.Errorf("route %s omitted its received NLRI", route.Key)
+		if attrs.NLRI == "" {
+			return fmt.Errorf("route %s omitted its received NLRI", attrs.Key)
 		}
-		delete(expected, route.Key)
+		delete(expected, attrs.Key)
 	}
 	return nil
 }
 
 type rpkiDefaultPolicyRoute struct {
-	Address    string `json:"address"`
-	Key        string `json:"key"`
-	State      *uint8 `json:"validation-state"`
-	Ineligible *bool  `json:"ineligible"`
-	Attributes string `json:"attr-hex"`
-	NextHop    string `json:"nhop-hex"`
-	NLRI       string `json:"nlri-hex"`
+	Attributes struct {
+		Address    string `json:"address"`
+		Key        string `json:"key"`
+		State      *uint8 `json:"validation-state"`
+		Ineligible *bool  `json:"ineligible"`
+		Attributes string `json:"attr-hex"`
+		NextHop    string `json:"nhop-hex"`
+		NLRI       string `json:"nlri-hex"`
+	} `json:"attributes"`
 }

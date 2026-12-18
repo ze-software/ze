@@ -276,7 +276,7 @@ system {
 		{"show bgp update-delay | count", pipeCount, shapeOneDocument},
 		{"show bgp update-delay | first 2", pipeFirst, shapeOneDocument},
 		{"show bgp decode | count", pipeCount, shapeOneDocument},
-		{"show bgp rib rpf | count", pipeCount, shapeOneDocument},
+		{"show rib rpf | count", pipeCount, shapeOneDocument},
 		{"show bgp irr check | first 1", pipeFirst, shapeOneDocument},
 		{"show bgp update-delay | resolve", pipeResolve, shapeIPAddress},
 		{"show bgp decode | resolve", pipeResolve, shapeIPAddress},
@@ -334,16 +334,16 @@ system {
 
 	// AC-19: the independently read command catalog must publish each declared
 	// shape and only the operators that shape always supports.
-	shape, always, err := published("show bgp rib")
+	shape, always, err := published("show rib")
 	if err != nil {
 		return err
 	}
 	if shape != shapeTab {
-		return fmt.Errorf("`show bgp rib` publishes shape %q, want tab", shape)
+		return fmt.Errorf("`show rib` publishes shape %q, want tab", shape)
 	}
 	for _, operator := range []string{pipeCount, pipeFirst, "select", pipeOrigin, pipeResolve} {
 		if _, ok := always[operator]; !ok {
-			return fmt.Errorf("`show bgp rib` does not publish `%s`: %v", operator, showBGPDeclaredShapesSortedSet(always))
+			return fmt.Errorf("`show rib` does not publish `%s`: %v", operator, showBGPDeclaredShapesSortedSet(always))
 		}
 	}
 

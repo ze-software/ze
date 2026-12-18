@@ -22,15 +22,15 @@ func llgrLifecycle(scenario string) Driver {
 		return runPlugin13(ctx, "observer", func(ctx context.Context, p *sdk.Plugin) (scenarioErr error) {
 			defer func() { ReportFailure(scenarioErr) }()
 			count := func(filter string, want int) bool {
-				r := command13(ctx, p, "show bgp rib | received | "+filter+" | count")
+				r := command13(ctx, p, "show rib | limit protocol bgp | "+filter+" | received | count")
 				got, ok := countFrom13(r)
 				return done13(r) && ok && got == want
 			}
 			wait := func(phase string, predicate func() bool) error {
 				fmt.Fprintln(os.Stderr, "observing LLGR: "+phase)
 				if !Poll(ctx, 150, 100*time.Millisecond, predicate) {
-					fmt.Fprintln(os.Stderr, "failed LLGR observation: "+phase+": "+command13(ctx, p, "show bgp rib | received").text())
-					return fmt.Errorf("%s: %s", phase, command13(ctx, p, "show bgp rib | received").text())
+					fmt.Fprintln(os.Stderr, "failed LLGR observation: "+phase+": "+command13(ctx, p, "show rib | limit protocol bgp | received").text())
+					return fmt.Errorf("%s: %s", phase, command13(ctx, p, "show rib | limit protocol bgp | received").text())
 				}
 				return nil
 			}
@@ -158,7 +158,7 @@ func llgrLifecycle(scenario string) Driver {
 }
 
 func llgrRouteLevel(ctx context.Context, p *sdk.Plugin, prefix string, want int) bool {
-	r := command13(ctx, p, "show bgp rib | received | limit prefix "+prefix)
+	r := command13(ctx, p, "show rib | limit protocol bgp | limit prefix "+prefix+" | received")
 	if !done13(r) {
 		return false
 	}
@@ -173,7 +173,11 @@ func llgrRouteLevel(ctx context.Context, p *sdk.Plugin, prefix string, want int)
 	if !ok {
 		return false
 	}
-	level, present := row["stale-level"]
+	attrs, ok := row[fieldAttributes].(map[string]any)
+	if !ok {
+		return false
+	}
+	level, present := attrs["stale-level"]
 	if want == 0 {
 		return !present
 	}

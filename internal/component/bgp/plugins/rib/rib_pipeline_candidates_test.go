@@ -48,16 +48,18 @@ func TestCandidateRouteViewShowsAcceptedAndLocalPaths(t *testing.T) {
 
 	var result struct {
 		Routes []struct {
-			Direction string `json:"direction"`
-			Owner     uint64 `json:"origin-peer-owner"`
-			Prefix    string `json:"prefix"`
+			Prefix     string `json:"prefix"`
+			Attributes struct {
+				Direction string `json:"direction"`
+				Owner     uint64 `json:"origin-peer-owner"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	answer := r.showPipeline("first", ribPipe("candidates", "limit", "exact", prefix.String()))
 	require.NoError(t, json.Unmarshal([]byte(anyToJSONStr(t, answer)), &result))
 	require.Len(t, result.Routes, 2)
-	require.Equal(t, "local", result.Routes[0].Direction)
-	require.Equal(t, uint64(1), result.Routes[0].Owner)
+	require.Equal(t, "local", result.Routes[0].Attributes.Direction)
+	require.Equal(t, uint64(1), result.Routes[0].Attributes.Owner)
 	require.Equal(t, prefix.String(), result.Routes[0].Prefix)
-	require.Equal(t, "received", result.Routes[1].Direction)
+	require.Equal(t, "received", result.Routes[1].Attributes.Direction)
 }

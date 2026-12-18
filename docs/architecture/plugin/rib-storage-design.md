@@ -446,7 +446,7 @@ A failed barrier names unresolved destination addresses and Session tokens.
 Its operator error fits the existing 4096-byte event-settlement failure field;
 the IPC limit is unchanged. When complete causes exceed that field, the reply
 keeps whole identities in address/Session order, explicitly counts omitted
-identities and cause details, and ends with `ze show bgp rib | status` as its fix.
+identities and cause details, and ends with `ze show rib bgp | status` as its fix.
 The local error chain still retains the original deadline and every destination
 cause. `selected-output` in that existing status document lists every current
 unsettled destination, its pending and in-flight counts, readiness and any full
@@ -918,7 +918,7 @@ in `commandDecls()`, no YANG RPC):
 ### Condition-flip direct-row refeed and settled selected family refresh
 
 `ribOutEntry` stores two plain boolean scalars beside `ConfigStatic` and
-`LocalOrigin` (separate from display `NextHop`, so `show bgp rib sent` stays
+`LocalOrigin` (separate from display `NextHop`, so `show rib bgp | advertised` stays
 unchanged): `NextHopSelf` (send-scoped next-hop-self origination intent) and
 `Selected` (true when the final writer's installed path record carries selected
 output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
@@ -1285,14 +1285,15 @@ Every `request bgp rib` and `request bgp adj-rib-in` command whose handler
 reads words (`inject`, `withdraw`, `mark-stale`, `purge-stale`, `retain-routes`,
 `release-routes`, `attach-community`, `delete-with-community`, the six
 `source` commands, `recovery`, `drain-replay`, `reconcile-export-local`,
-`refeed-local`, `refresh-selected`, `flowspec-gate`; `replay`, `accept-routes`,
+`refeed-local`, `refresh-selected`, `flowspec-gate`, `query-selected`; `replay`, `accept-routes`,
 `reject-routes`, `revalidate`, `enable-validation`, `eligibility`,
 `batch-validate`) declares those words as leaves of its node in
 `ze-rib-cmd.yang`, in the order the handler reads them. A value the handler
 reads in its place is a plain leaf, a value it reads after a keyword is
 `ze:keyword-only`, a word list (`retain-routes` families, `recovery` keys,
 `refresh-selected` prefixes, `batch-validate` decisions) is a
-`ze:rest-of-line` leaf, and a JSON payload or a key list declares a 16 MiB
+`ze:rest-of-line` leaf, and a JSON payload or a key list (`eligibility` and
+`query-selected` `leaf query`) declares a 16 MiB
 length, since an undeclared string is capped at 1024 bytes. An identifier
 (`path-id`, `msg-id`, `connection-id`, `session-id`) is a string of digits,
 as the CLI grammar's R8 requires; the handler still parses the number.
@@ -1310,16 +1311,23 @@ router`, `replay routes` and `replay path`. A command whose siblings put an
 action keyword where it puts its first value types that value with the
 keyword `peer` (R6, R11): `withdraw peer <peer> <family> <prefix>` and
 `replay peer <peer> [<from-index> [<max-msg-id>]]`. The plugins that send
-these commands (`bgp-gr`, `bgp-bmp`, `bgp-rpki`, `bgp-rs`, `bgp-rr`) send
+these commands (`bgp-gr`, `bgp-bmp`, `bgp-rpki`, `bgp-rs`, `bgp-rr`,
+`bgp-adj-rib-in`) send
 them with pre-split arguments (`DispatchCommandArgs`), which the dispatcher
 forwards to the plugin without the builtin table, judging the words against
 the node of the name sent, so a plugin name that is no node path would have
 every word refused (`TestPluginCommandIsTheNodePath` holds the two
-spellings equal). `claim-replay` and `disable-validation` read no word and declare no
-node here, and the hidden query commands are reached only from `show bgp rib`,
-whose proxy (`forwardToAdjRIBIn`) hands them no word.
+spellings equal). `bgp-adj-rib-in` sends `request bgp rib query-selected` in
+bounded JSON batches (`ribinspect.SelectionBatchMax`, each bounded by
+`ribevents.GateLookupTimeout`) under its `cli:request bgp rib query-selected`
+send grant after releasing its store locks, refusing the whole `| adj-rib-in`
+answer if `bgp-rib` cannot answer. `claim-replay` and `disable-validation` read
+no word and declare no node here, and the hidden query commands are reached only
+from the `bgp` provider's `request bgp rib provider-query` (`forwardRibRoutes`),
+which hands them no positional word.
 
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- positionalCommands, positionalArgs, forwardPositional -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- positionalCommands, positionalArgs, forwardPositional, forwardRibRoutes -->
+<!-- source: internal/component/bgp/ribinspect/selection.go -- CommandQuerySelected, SelectionBatchMax, QuerySelectedBatch, AnswerSelection -->
 <!-- source: internal/component/command/tail_judgment.go -- leftoverRefusal -->
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
 
@@ -1899,8 +1907,19 @@ the configured maximum.
 
 `bgp pre-policy-rib peer <name> family <afi/safi>` enables an independent
 diagnostic copy for that exact peer name or address and family. Inspect it with
-`show bgp rib | pre-policy`. The `| limit peer`, `| limit asn`, `| limit family`,
-and `| limit exact` filters select peers, a family, or an exact prefix. The view
+`show rib bgp | pre-policy`, placing every `| limit` before the view (for
+example `show rib bgp | limit peer <peer> | limit family <afi/safi> | pre-policy`).
+Both `| adj-rib-in` and `| pre-policy` answer every shared `show rib` `| limit`
+key (`family`, `longest-match`, `covering`, `longer`, `exact`, `prefix`,
+`next-hop`, and `table`, where `table default` keeps every row and any other
+configured table answers empty rows and zero counts) and BGP's own keys (`peer`,
+`asn`, `path`, `regexp`, `community`, `origin`, `community-list`,
+`as-path-list`) through the shared predicates (`aspathmatch`, `attrmatch`) and
+configured-list evaluator (`ribinspect`, fed by the `policy` root `bgp-adj-rib-in`
+declares in `ConfigReads`). `| adj-rib-in` also answers `| limit rpki <state>`
+against stored `ValidationState`. Keys whose fact the store does not hold —
+`| limit stale` on both views and `| limit rpki` on `| pre-policy` — are refused
+with the missing fact and the living `ze show rib bgp ... | received` fix. The view
 selects its peers through the Adj-RIB-In's own peer match (`admitsPeer`,
 `readPeerLimit`), so `| limit peer` takes every selector form (a name, an
 address, a list, a glob, `as<N>`, a `!` exclusion), a name compared exactly
@@ -1913,13 +1932,26 @@ selects it and `!as<N>` always does. A line selects its peers once. A line
 whose filters admit no watched peer and family, such as a name no watched
 peer carries, is refused, naming `bgp pre-policy-rib` and the filters to
 check, rather than answered as an empty selection.
+Both views emit the uniform `show rib` flat row contract: the fourteen core
+keys (`prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`,
+`distance`, `metric`, `age`, `table`, `route-type`, `hidden`, `hidden-reason`,
+`ecmp-paths`) at the top of each row, the store's own fields beside decoded
+path attributes under `attributes`, and the `routes-total`, `prefixes-total`,
+and `routes-selected` envelope counters. On `| pre-policy`, `selected`,
+`hidden`, `hidden-reason`, and `routes-selected` are JSON `null` because the
+rows precede import policy and BGP selection; `| adj-rib-in` populates
+`selected` from `bgp-rib` via `request bgp rib query-selected` and sets
+`hidden: true` with `hidden-reason` `validation-ineligible` or
+`import-policy-denied`.
 `coverage.complete`
 reports whether every selected exchange is complete. `coverage.families` explains
 the state of each selected peer and family. The `routes` rows show the
 currently held paths, including paths that import policy denied.
-`selection-totals` counts distinct destinations and held paths after those
-filters. General row pipes can further narrow the displayed rows.
+`selection-totals` stays an object beside `routes`, carrying the pre-policy
+counts (`prefix-count`, `path-count`). General row pipes can further narrow the
+displayed rows.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- readPrePolicySelection, admitsSession, admitsWatched -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/query_filters.go -- parseAttrLimit, missingFactLimitRefusal, selectionUnavailableRefusal -->
 <!-- source: internal/component/bgp/reactor/import_observation.go -- importSessionOf -->
 
 The in-process reactor lends each UPDATE admitted by session validation and
@@ -2019,7 +2051,7 @@ Operator address selectors deliberately match every owner with that observed
 address. Name selectors match the configured name recorded by the state event,
 exactly and case included, through the comparison the Adj-RIB-In views share
 (`selector.MatchesPeerName`): the config holds `edge-A` and `edge-a` as two
-peers, so one `| limit peer edge-A` selects the same peers in `show bgp rib`,
+peers, so one `| limit peer edge-A` selects the same peers in `show rib bgp`,
 `| adj-rib-in` and `| pre-policy`, and a session with no recorded name is
 selected by no name and by every `!<name>`.
 An internal lifecycle operation carries its captured owner directly. Route
@@ -2107,8 +2139,12 @@ ignored; a versioned decision (non-zero `MsgID`) for a newer UPDATE waits for
 its route and removes the previous path from selection immediately. Zero means
 an unversioned decision that applies only to a pending or installed route
 currently stored; when no route is stored, it is not buffered, is dropped, and
-is counted in `dropped` (and in `show bgp rib | adj-rib-in | status` under
-`validation-decisions-dropped`). The text batch command uses nine fields per
+is counted in `dropped` (and in `show rib bgp | adj-rib-in | status` under
+`validation-decisions-dropped`). On `show rib bgp | adj-rib-in`, a retained
+`Ineligible` path carries core `hidden: true` with `hidden-reason`
+`validation-ineligible` (and an RFC 7947 import-filtered path carries
+`hidden: true` with `hidden-reason` `import-policy-denied`), while
+`| limit rpki <state>` filters against stored `ValidationState`. The text batch command uses nine fields per
 decision: `action peer family prefix pathID state msgID peerOwner connectionID`.
 Its actions are `a` (accept), `r` (remove), and `i` (retain ineligible);
 accepted and retained routes carry the origin state, 1 (Valid), 2 (NotFound), or
@@ -2260,6 +2296,34 @@ announcement. A failed announcement fails the command, so `bgp-rpki` reports
 that validation is not in force. A forked store stores each route's message ID
 from the JSON event, so the msgID match holds there too, and it emits
 `ValidationChange` once validation is enabled, as the daemon's store does.
+
+The same gate command carries RFC 6811 validation-state queries for
+`show rib bgp | limit rpki` without adding a second channel to the receive
+store. A state request sets `EligibilityRequest.State` (`"state": true`) and
+sets `EligibilityQuery.State` on each entry; mixing state queries with
+eligibility queries or setting `Present` on a state query is refused. The gate
+owner answers in `EligibilityAnswer.States` (`{"states": [...]}`) in query
+order, using the six-word wire vocabulary: `valid`, `invalid`, `not-found`,
+`not-validated`, `pending`, and `unavailable` (no matching pending or installed
+route of that generation, or a pending update superseding an older installed
+generation). Eligibility answers carry no `states`, state answers carry no
+`answers`, and `pending` answers carry neither. `ribevents.RouteValidationStateBatch`
+queries the gate in process or across the process boundary in
+`EligibilityBatchMax` chunks under `GateLookupTimeout`, writing no default on
+failure: disabled validation, an unserved remote gate, a missing dispatch, a
+stopped store, a command error or timeout, a non-`done` status, a `pending`
+answer, a count mismatch, unexpected `answers`, an unknown state word, or any
+`unavailable` entry returns a nil slice and a `*ribevents.ValidationStateError`
+on the first chunk that fails. Empty state batches fail closed identically on
+both sides of the process boundary: in-process providers run `StateCheck`
+(`validationStateReady`) before returning, and remote callers still dispatch
+`EligibilityRequest{State: true}` under `GateLookupTimeout`, where
+`AnswerEligibility` runs the owner's `EligibilityStateProvider.Check` before
+any query loop so a disabled, stopped, failing, or silent receive store refuses
+rather than succeeding with no rows.
+<!-- source: internal/core/bgp/ribevents/validation_state.go -- RouteValidationState, ValidationStateError, RouteValidationStateBatch, askGateStateOwner -->
+<!-- source: internal/core/bgp/ribevents/gate_remote.go -- EligibilityRequest, EligibilityQuery, EligibilityAnswer, EligibilityStateProvider, AnswerEligibility, LookupEligibilityRequest -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- validationStateReady, routeValidationState, routeValidationStateLocked, eligibilityAnswerCommand -->
 
 RTR responses retain their Cache Response's protocol version and Session ID
 until End of Data. The transport rejects valid payloads and End of Data
@@ -2444,7 +2508,7 @@ wins: peer family > peer > group family > group > global `bgp` family > global
 
 `installConfig` publishes the parsed `srv6ResolvabilityConfig` through an
 `atomic.Pointer` (`RIBManager.srv6ResolvabilityCfg`) so candidate gathering
-(`candidateSRv6SIDResolved`) and `show bgp rib` (`entrySRv6SIDResolvedForShow`)
+(`candidateSRv6SIDResolved`) and `show rib bgp` (`entrySRv6SIDResolvedForShow`)
 read rules lock-free. Whenever a commit or rollback changes the effective rules,
 `installConfig` invokes `reselectAIGPRoutes` so retained Adj-RIB-In SRv6 routes
 re-enter or leave best-path selection immediately without waiting for another
@@ -2734,16 +2798,31 @@ re-elected before Loc-RIB removal, without an intermediate withdrawal.
 
 The Loc-RIB mirror writes one BGP path per prefix under Instance 0
 (`bgpLocRIBInstance`): the RFC 4271 decision is already made here, and a second
-BGP path in the Loc-RIB would be ranked by distance and metric alone. A peer
-going down drops the records its paths won (`purgeBestPrevForPeer`), and
-`emitPurgedWithdraws` then re-elects each of those routes from the paths that
-remain before it publishes anything: a route with a survivor goes to it in one
-Update and never leaves the Loc-RIB, and only a route left with no candidate is
-withdrawn. Each route is published as soon as its election answers, one batch
-per route. The check that no best is recorded for a withdrawn route and its
-removal from the Loc-RIB run under one hold of the bestPrev shard lock
-(`withdrawIfUnheld`), the lock an UPDATE's election records and mirrors under,
-so a best a concurrent UPDATE elects for the route is never removed behind it.
+BGP path in the Loc-RIB would be ranked by distance and metric alone. When
+multipath elects two or more equal-cost paths (`maximum-paths >= 2`),
+`bestPrevStore` records the sibling set beside the winner under the same shard
+lock (`siblings` for CIDR prefixes, `opaqueSiblings` for non-CIDR routes; both
+maps stay `nil` at `maximum-paths 1` and unchanged elections write and allocate
+nothing). Each sibling entry carries its peer's interner slot (acquired before
+`peerMu` is released, just like the winner), path ID and ADD-PATH flag, and for
+non-CIDR routes its received wire route. When an election cannot be recorded
+because an interner table is full (`doctor-bgp-best-change-untracked`), the
+shard marks the route unrecorded (`unrecorded` / `opaqueUnrecorded`) until the
+next recorded election or until no candidate remains.
+
+A peer going down drops the records its paths won and removes the departed peer
+from any route where it was a multipath sibling (`purgeBestPrevForPeer` /
+`purgeBestPrevSlot`), releasing every sibling peer-slot reference and queueing
+each affected route for re-election. `emitPurgedWithdraws` then re-elects each
+of those routes from the paths that remain before it publishes anything: a
+route with a survivor goes to it in one Update and never leaves the Loc-RIB (a
+departed sibling's stale next hop leaves the Loc-RIB immediately while the
+surviving winner stays), and only a route left with no candidate is withdrawn.
+Each route is published as soon as its election answers, one batch per route.
+The check that no best is recorded for a withdrawn route and its removal from
+the Loc-RIB run under one hold of the bestPrev shard lock (`withdrawIfUnheld`),
+the lock an UPDATE's election records and mirrors under, so a best a concurrent
+UPDATE elects for the route is never removed behind it.
 
 Other non-CIDR families take the same opaque-map backend `FamilyRIB` does, for the
 same reason: its NLRI leads with a label stack and a Route Distinguisher, or
@@ -3134,7 +3213,7 @@ func NewNLRISet(family FamilyKey, addPath bool) NLRISet {
 ### Route Change Time
 
 Each stored route holds the time its stored attributes last changed, so a
-reader can ask how long a route has been stable. `show bgp rib` answers it as
+reader can ask how long a route has been stable. `show rib bgp` answers it as
 the `age` member of a received row, and the looking glass shows that age.
 
 **Design:** `ChangedAt storage.RouteTime` on `RouteEntry`: per-route metadata
@@ -3145,7 +3224,7 @@ plus one, in four bytes.
 | Choice | Reason |
 |--------|--------|
 | Seconds since the RIB's own start, not since the Unix epoch | An age is a difference of two readings. Readings of one process's monotonic clock do not move when the wall clock is stepped, so an NTP correction never makes a route older or younger |
-| Plus one | Zero stays free. The zero value is `RouteTimeUnrecorded`: the route was stored without a reading. `RouteTime.AgeAt` answers no age for it, and the row then carries no `age` member, where a zero would read as "changed this second" |
+| Plus one | Zero stays free. The zero value is `RouteTimeUnrecorded`: the route was stored without a reading. `RouteTime.AgeAt` answers no age for it, and the row then writes `age` as `null`, where a zero would read as "changed this second" |
 | One-second resolution, four bytes | A looking glass shows ages in seconds, and four bytes hold 136 years of uptime. A reading the type cannot hold is `RouteTimeUnrecorded`, never a wrapped small number |
 | Nothing is persisted | A reading means nothing outside the process that took it. After a restart every route is relearned and is new |
 
@@ -3256,14 +3335,16 @@ handler's order, so a value typed after its leaf's keyword (`mark-stale peer
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go — markStaleCommand, registerCommunityCommands -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go — positionalCommands, positionalArgs, forwardPositional -->
 
-**Show output:** `show bgp rib | received` includes `"stale": true` and `"stale-level": N` on stale routes (omitted when level is 0),
-and `show bgp rib | best` the same two on the row of a stale best path. Both
-are route metadata, so they sit on the route row beside `prefix`, never inside
-its `attributes` map, which holds the BGP path attributes alone.
+**Show output:** `show rib bgp | received` includes `"stale": true` and
+`"stale-level": N` on stale routes (omitted when level is 0), and
+`show rib bgp | best` the same two on the row of a stale best path. Both are
+BGP's own route facts, so they sit under the row's `attributes`, beside the
+peer, the direction and the path attributes: the top level of a `show rib` row
+holds the fourteen core keys every protocol writes and nothing else.
 <!-- source: internal/component/bgp/plugins/rib/rib_attr_format.go — writeStaleFact -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_best.go — bestResultFor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_row.go — routeRowAttributes -->
 
-`show bgp rib | status` includes the aggregate `stale-routes` count and
+`show rib bgp | status` includes the aggregate `stale-routes` count and
 `gr-state` row array with `owner`, `address`, `stale-at`, and `expires-at`
 absolute times.
 
@@ -3419,66 +3500,112 @@ takes a reference to the entry's handles inside the read lock, so the caller
 dereferences them with no lock held, and the caller MUST call `Release` on the
 entry exactly once.
 
-The best-path walk is built on it. `bestPipeline` reads the peer maps under
-`peerMu` to build its item list, gives that lock back, and then hands its rows
-over one at a time; `bestSource.Next` retains each item's entry when the item is
-pulled and gives the reference back on the next pull. So no socket write happens
-while `peerMu` is held, which matters because `handleReceivedStructured` takes
-`peerMu.Lock` for every UPDATE it processes: a walk that held the read side
-across its writes would stall UPDATE processing for as long as an operator's
-terminal took to drain a full table.
+The best-path walk is built on it. `newBestSource` reads BGP's recorded
+selections without re-running elections during the walk: Phase 1 collects
+unique BGP routes under `peerMu.RLock` and releases it, Phase 2 reads each
+route's recorded winner and multipath siblings from its `bestPrev` shard with
+no `peerMu` or `PeerRIB` lock held (or from the lock-free `flowSpecState.best`
+snapshot for FlowSpec), and Phase 3 resolves each member's `PeerRIB` under
+`peerMu.RLock` (preserving `pathID` and `addPath` on the item and gathering
+candidates only for `| reason`). Both `bestPipeline` and `bestPathRows` never
+hold `peerMu` across a `bestPrev` shard read or across a socket write. If a
+route is marked unrecorded because an interner table was full, `| best` emits a
+rejected row naming the route under `doctor-bgp-best-change-untracked` rather
+than silently omitting it. Under RFC 4724 selection deferral, `bestPrev` holds
+no winners yet, so both `| received` and `| best` answer nothing selected until
+deferral releases. `bestSource.Next` retains each item's entry when the item is
+pulled and gives the reference back on the next pull, so no socket write
+happens while any lock is held.
 
 **The reference covers the item last handed over and nothing else.** A pipeline
 stage that HOLDS items past the pull that produced them is outside that cover
 and takes a reference of its own. `last N` is that stage: it drains the whole
 walk into a ring of N and emits from the ring afterwards, so without one, every
-row `show bgp rib | best | last N` produced but the final one would be encoded from
+row `show rib bgp | best | last N` produced but the final one would be encoded from
 a released slot. `applyBestStages` is where the ring is given its reference and
 where the release it owes is returned to the caller.
 
-`show bgp rib` holds `peerMu.RLock` only to build its sources
+`show rib bgp` holds `peerMu.RLock` only to build its sources
 (`newShowSource`). Each source then materializes one peer at a time: the
 adj-rib-in half retains every entry it buffers inside the PeerRIB walk, and the
 adj-rib-out half takes `peerMu` again for each peer. No lock is held while a row
 is serialized or yielded.
 
-**A received row says whether its path won.** After a peer's walk has given the
-PeerRIB lock back, `markBestFacts` looks each buffered CIDR row up in the
-`bestPrev` store under that prefix's shard read lock, and the row carries
-`best`: `true` when the recorded winner names this peer and, under ADD-PATH,
-this path identifier, `false` otherwise or when no winner is recorded. The
+**A received row says whether its path is selected and whether it won.** While
+buffering a peer's routes, `inboundSource` computes each non-CIDR route's
+canonical route key (`routeIdentity`, dropping path IDs and labels). After the
+walk has given the `PeerRIB` lock back, `markBestFacts` looks every buffered
+row up: CIDR and non-CIDR routes in `bestPrev` under one hold of the owning
+shard's read lock (`selectionFactOf`), and FlowSpec rules in the immutable
+`flowSpecState.best` snapshot with no lock (`flowSpecSelectionFact`). The
 lookup MUST run with no other lock held, because an election takes the shard
-lock before `peerMu` and the PeerRIB lock; a lookup made inside the walk, or
+lock before `peerMu` and the `PeerRIB` lock; a lookup made inside the walk, or
 under `peerMu`, would wait behind a queued writer that is itself waiting on the
-election. A protocol RIB's rows answer `false`, because its routes never enter
-the election. A non-CIDR row carries no `best`: its winner is keyed by wire
-NLRI, which the row no longer holds, and an absent member says the RIB could
-not tell, where `false` would claim it lost. Sent rows carry none either.
+election.
+
+For every family:
+- The recorded winner carries `selected: true`, `attributes.best: true`, and
+  `ecmp-paths` equal to the recorded set size when `>= 2` (else `null`).
+- Each recorded multipath sibling carries `selected: true`,
+  `attributes.best: false`, and `ecmp-paths` equal to the recorded set size.
+- Every other received or candidate path carries `selected: false`,
+  `attributes.best: false`, and `ecmp-paths: null`.
+- A route whose election could not be recorded (interner full) or whose wire
+  NLRI yields no route key carries `selected: null`, `ecmp-paths: null`, and
+  omits `attributes.best`, never claiming `false`.
+- A protocol RIB's injected rows (such as `bmp`) carry `table: null`,
+  `selected: false`, `attributes.best: false`, `hidden: false`,
+  `hidden-reason: null`, and `ecmp-paths: null`, because their routes never
+  enter BGP's decision process.
+- Sent (`| advertised`) rows read `selected` directly from
+  `ribOutEntry.Selected` (`true` on selected paths, `false` on direct/local
+  rows sent outside the election) and carry no `attributes.best`.
 
 **A received row says how long ago its route changed.** After the same walk,
 `markReadAt` stamps the buffered rows with one reading of the route clock, and
 `writeRouteAge` writes `age`: a JSON number, the whole seconds from the route's
 `ChangedAt` to that reading. The reading is taken after the walk, so it is
 never earlier than a time one of the walked entries holds. A row whose
-route holds no reading carries no `age`, and sent rows carry none: an
-Adj-RIB-Out copy keeps no time. The member is additive, so a reader that does
-not know it is unaffected.
+route holds no reading writes `age` as `null`, and so do sent rows: an
+Adj-RIB-Out copy keeps no time.
 
-**A best row carries no `age`**, in the walk `show bgp rib | best` answers with
-and under `| json` alike. The RIB records when the winning route's
-attributes last changed. It does not record when that route became the best
-one: a route unchanged for a week becomes best the second a better one is
-withdrawn. One `age` on a best row would be read as the time the path has been
-best, which the RIB cannot state, so `bestSource.Next` takes no reading of the
-route clock and the row has no member. The age of the winning route is on its
-received row.
+**A best row writes `age` as `null`**, in the walk `show rib bgp | best`
+answers with and in the document a short walk collapses to alike. The RIB
+records when the winning route's attributes last changed. It does not record
+when that route became the best one: a route unchanged for a week becomes best
+the second a better one is withdrawn. One `age` on a best row would be read as
+the time the path has been best, which the RIB cannot state, so
+`bestSource.Next` takes no reading of the route clock and the row keeps the
+`null` every core key it holds no value for is written as. The age of the
+winning route is on its received row.
+
+**Every BGP row is one row.** Received, advertised, sent-received, candidates,
+`| best` and an injected protocol's rows are all written by `showRow`: the
+fourteen core keys of a `show rib` row, a key BGP holds no value for written
+`null` (`interface`, `distance` and `route-type` always), and BGP's own facts
+under `attributes` (including `path-id` and `add-path` on ADD-PATH rows, while
+core `prefix` carries the bare route without `[pathID=N]` so two paths of one
+prefix count as one in `prefixes-total`). `| best` answers one row per member
+path of BGP's recorded selection, the winner and each multipath sibling in
+decision-process order, all `selected`, each carrying the set's size in
+`ecmp-paths`, and `best` under `attributes` true on the winner alone. A
+received row excluded from selection carries `hidden: true` and the exact
+exclusion in `hidden-reason` (`markHiddenFacts`: `validation-ineligible`,
+`import-policy-denied`, `srv6-sid-invalid`, `next-hop-self`,
+`next-hop-unresolvable`, or `srv6-sid-unresolvable`). The streamed walk and the
+match stage both encode through `showRow`, so `| match` searches what the
+answer shows, and a walk that ends inside the buffering window collapses to the
+same rows. bgp-rib writes no envelope counter: `show rib`'s provider-answer
+finisher derives them from the rows.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_row.go -- showRow, routeRowAttributes, routeRowWriter, streamRows -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_best.go -- newBestSource, bestRecordedEntry, bestFault -->
 <!-- source: internal/component/bgp/plugins/rib/rib_route_age.go -- markReadAt, writeRouteAge, rowKeyAge -->
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- LookupRetained -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_best.go -- bestPipeline, bestPathRows, bestSource, applyBestStages -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- showPipeline, newShowSource, inboundSource, lastFilter -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markBestFacts, bestFactOf, writeBestFact -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_bestfact.go -- markBestFacts, markHiddenFacts, selectionFactOf, lookupRecordedSelection, writeBestFact -->
 
-The route reads on `show bgp rib` (including `| best` and `| limit protocol <name>`)
+The route reads on `show rib bgp` (including `| best` and `show rib <protocol>`)
 build their stages from the declared pipe operations. The engine sends those
 operations in `ExecuteCommandInput.Pipe` on DirectBridge and the forked
 transport, and handlers read no selection from arguments. A scope is taken at
@@ -3513,13 +3640,23 @@ when known.
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_candidates.go -- newCandidateTableSource -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_detail.go -- enrichRouteProvenance, detailPath -->
 
-RIB status (`show bgp rib | status`) reports accepted and sent path counts as
+RIB status (`show rib bgp | status`) reports accepted and sent path counts as
 `in` and `out` in row arrays. The BGP summary asks for distinct
 `accepted-prefixes` and `sent-prefixes` as well. These count one destination
 per family even when it has multiple ADD-PATH paths. Ordinary status polling
 skips the outbound destination walk. The `route-counts-by-owner` array
 distinguishes configured sessions sharing an address (`owner`, `address`,
 `peer`). The `route-counts` array sums counts per `address`.
+
+`| status` and `| summary` report both directions, so a line that names no
+scope counts the received and the advertised routes, whether the figures come
+from the table sizes or, on a line narrowed by more than the family, from a
+walk. The `received` default of the row and `| count` reads does not apply to
+them: it would write `routes-out` as 0 for routes that were sent. The figures
+`show bgp peer | limit peer <selector>` shows come from such a line. A scope
+the line names is kept, and so is the received walk of `| limit exact`,
+`covering` and `longest-match`, which reads no advertised route.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_status.go -- countSelectedRoutes, statusScope -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- statusWithPrefixCounts -->
 <!-- source: internal/component/bgp/plugins/rib/rib_status_counts.go -- ribStatusCounts, encodeAddressRows, encodeOwnerRows, outDestinationCount -->
 The refusal preserves the parser's reason and names a valid count command, in the
@@ -3532,7 +3669,7 @@ oversized graph, use the same refusal path.
 
 ### The covering read
 
-`show bgp rib | received | limit covering <address>` answers every received route whose
+`show rib bgp | limit covering <address> | received` answers every received route whose
 prefix contains one IPv4 or IPv6 address: within each peer the most specific
 prefix first, across the peer's families (two families holding a prefix of one
 length answer it in family order), with every ADD-PATH path of each prefix. It is
@@ -3558,7 +3695,7 @@ to the default backend.
 `covering` is a source selector, like `peer`, and not a filter stage:
 `parsePipelineOperations` reads the address once into a `receivedWalk`, and the
 received sources (`inboundSource`, and `protocolInboundSource` for
-`show bgp rib | limit protocol <name>`) read each peer through that walk. A stage would see every row the
+`show rib <protocol>`) read each peer through that walk. A stage would see every row the
 source yields, which is the scan the read exists to avoid. The walk changes
 which entries a source reads and nothing else, so the locking and the pool
 references of the section above apply unchanged, and the filters and
@@ -3569,7 +3706,7 @@ not an address is refused by the dispatcher before the line reaches the RIB,
 by the key's `ip-address-no-zone` value kind, with a form that works;
 `prefix` keeps its text meaning, partial form included. The scopes that hold
 sent routes refuse `covering`, naming the received form, because the
-Adj-RIB-Out is held in maps with no trie to walk. `show bgp rib | best` refuses it
+Adj-RIB-Out is held in maps with no trie to walk. `show rib bgp | best` refuses it
 too: its source collects prefixes with a whole-table walk of every peer.
 <!-- source: internal/core/rib/store/store_bart.go -- Store.Covering -->
 <!-- source: internal/core/rib/store/store_map.go -- Store.Covering -->
@@ -3580,10 +3717,10 @@ too: its source collects prefixes with a whole-table walk of every peer.
 
 ### The longest-match read
 
-`show bgp rib | limit longest-match <address>`, which `show bgp rib <address>`
+`show rib bgp | limit longest-match <address>`, which `show rib bgp <address>`
 runs as, answers the longest match: the received paths of the most specific
 prefix containing the address, one prefix per family, with every ADD-PATH path
-of it and each row's `best` mark. The longest prefix is taken over every
+of it and each row's `selected` mark. The longest prefix is taken over every
 selected peer, never per peer, so a peer holding only a shorter covering prefix
 contributes no row. Since that prefix is known only once every selected peer has
 been asked, each source constructor resolves the walk before it reads a row:
@@ -3591,18 +3728,20 @@ it reads each selected peer's covering path (`PeerRIB.IterateCovering`, bounded
 by the address length) to find the longest prefix of each family, then reads
 those prefixes alone (`PeerRIB.IterateExact`). The candidates scope also counts
 the locally originated routes containing the address. An address no route
-contains answers no row. The value kind, the refusal on the sent scopes and on
+contains answers no row. The value kind, the refusal on the advertised scopes and on
 `| best`, and the refusal of a second lookup key on the line are those of
-`covering`. `bgp-adj-rib-in` answers the same key under `| adj-rib-in`, taking
-the longest prefix over the routes its other limits admit.
+`covering`. `bgp-adj-rib-in` answers the same key under both `| adj-rib-in` and
+`| pre-policy`, taking the longest prefix per family over the routes its other
+limits admit.
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- longestMatchRead, resolveLongestMatch, longestMatchConflict, refuseLongestMatchScope, longestMatchOnBestRefusal -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- newInboundSource, newProtocolInboundSource -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_candidates.go -- narrowToLongestMatch -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- resolveLongestMatchLocked, admitsLongestMatch -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- filterPrePolicyLongestMatch -->
 
 ### The exact read
 
-`show bgp rib | received | limit exact <prefix>` answers the received routes whose prefix
+`show rib bgp | limit exact <prefix> | received` answers the received routes whose prefix
 is that prefix: within each peer, family by family, every ADD-PATH path of it.
 It is the read a looking glass needs when a user types a prefix with its mask.
 The `prefix` filter cannot answer that question. It is a text filter
@@ -3632,8 +3771,8 @@ value kind (`checkExactPrefix`), and the RIB converts the accepted value once
 bits set, never masking `10.0.0.1/8` into `10.0.0.0/8`, because the store keys its entries by the masked prefix and
 masking silently would answer a prefix the operator did not write. One command
 takes `covering` or `exact`, never both (`walkConflictRefusal`). The scopes
-follow `covering`: `received` and `show bgp rib | limit protocol <name>` answer, while the
-scopes holding sent routes and `show bgp rib | best` refuse with the received
+follow `covering`: `received` and `show rib <protocol>` answer, while the
+scopes holding sent routes and `show rib bgp | best` refuse with the received
 form, since neither the sent sources nor the best-path source take a walk.
 <!-- source: internal/component/bgp/plugins/rib/storage/familyrib.go -- iterateExact -->
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- IterateExact, appendAddressFamilies -->

@@ -42,11 +42,11 @@ wait-established
 # Adj-RIB-In. le test mcp has no "poll a command until its output contains X"
 # directive, so this remains a fixed hold rather than a condition wait.
 wait 1s
-# ze_show_bgp carries `ze:task-support required`, so this is the exact call that
+# ze_show_rib carries `ze:task-support required`, so this is the exact call that
 # task-rib-routes.ci gets a task handle for. call-sync REQUIRES resultType
 # "complete" and refuses a taskId, so both halves of AC-6 are enforced by the
 # directive itself rather than by pattern matching alone.
-call-sync ze_show_bgp {"action":"rib"}
+call-sync ze_show_rib {"pipe":[{"name":"limit","args":["protocol","bgp"]}]}
 EOF_MCP
 
 stdin=ze-bgp:terminator=EOF_CONF
@@ -109,7 +109,7 @@ expect=exit:code=0
 # Without this, "no task handle" would also be satisfied by a server that
 # refused the call outright -- which is the D-2 failure mode.
 expect=stdout:contains=10.0.0.0/24
-# `show bgp rib` answers FLAT ROWS: one envelope under `routes`, one row per
+# `show rib bgp` answers FLAT ROWS: one envelope under `routes`, one row per
 # route, each row carrying `peer` and `direction` as fields (owner ruling,
 # 2026-08-23). It answered an object keyed by direction and then by peer
 # before, which is where `adj-rib-in` came from. Asserting the row FIELD is

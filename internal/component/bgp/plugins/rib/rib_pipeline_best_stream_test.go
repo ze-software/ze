@@ -2,10 +2,11 @@
 // answers with rows, so a large table streams and no socket write happens while
 // peerMu is held.
 //
-// The goal of this file is the pair of properties the conversion has to keep:
-// the payload an operator reads is the payload the same command produced before
-// it (AC-8), and the walk holds no lock across the write that carries a row
-// (AC-5). Both are driven through the command an operator runs rather than
+// The goal of this file is the pair of properties the walk has to keep: the
+// payload an operator reads is, byte for byte, the one the row contract states
+// (AC-3 and C-2 of spec-show-rib-5-bgp-rib), and the walk holds no lock across
+// the write that carries a row (AC-5 of spec-record-answers-3-zero-alloc). Both
+// are driven through the command an operator's line reaches rather than
 // through the pipeline function, so a change that keeps the function and moves
 // the command still meets them.
 
@@ -30,17 +31,39 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// bestPathGoldenPayload is the answer `show bgp rib | best` produced for
-// seedBestPathFixture BEFORE the walk answered with rows, captured on
-// 2026-08-22 from the implementation that built one document under peerMu.
+// bestPathGoldenPayload is the `| best` answer AC-3 and C-2 of
+// spec-show-rib-5-bgp-rib state for seedBestPathFixture: the routes envelope
+// and one row per prefix, each with the fourteen core keys, null where a best
+// row holds no value, and the winner's own facts and path attributes under
+// `attributes`. bgp-rib writes no counter: show rib's finisher adds them.
 //
-// It is written out rather than derived, because a golden derived from the code
-// under test moves with it. What would have to break for this to notice: a
-// changed field name, a changed field ORDER, a dropped or gained attribute, a
-// changed number spelling, a lost peer, a lost prefix, or the envelope key
-// changing from best-path. What it cannot notice is a change that keeps every
-// byte, which is what AC-8 asks for.
-const bestPathGoldenPayload = `{"best-path":[{"family":"ipv4/unicast","prefix":"10.0.0.0/24","best-peer":"192.0.2.2","attributes":{"as-path":{"optional":false,"partial":false,"transitive":true,"value":[65001]},"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200},"next-hop":"10.0.0.1","origin":{"optional":false,"partial":false,"transitive":true,"value":"igp"}}},{"family":"ipv4/unicast","prefix":"172.16.0.0/24","best-peer":"192.0.2.1","attributes":{"as-path":{"optional":false,"partial":false,"transitive":true,"value":[65001]},"community":{"optional":true,"partial":false,"transitive":true,"value":["65000:100"]},"local-preference":{"optional":false,"partial":false,"transitive":true,"value":100},"next-hop":"10.0.0.1","origin":{"optional":false,"partial":false,"transitive":true,"value":"igp"}}}]}`
+// It is written by hand from that contract and never pasted from the output,
+// because a golden derived from the code under test moves with it. What would
+// have to break for this to notice: a changed field name, a changed field
+// ORDER, a dropped or gained key or attribute, a null written as a zero, a
+// changed number spelling, a lost peer, a lost prefix, or a changed envelope
+// key.
+const bestPathGoldenPayload = `{"routes":[` +
+	`{"age":null,"attributes":{` +
+	`"as-path":{"optional":false,"partial":false,"transitive":true,"value":[65001]},` +
+	`"best":true,"direction":"received",` +
+	`"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200},` +
+	`"origin":{"optional":false,"partial":false,"transitive":true,"value":"igp"},` +
+	`"peer":"192.0.2.2"},` +
+	`"distance":null,"ecmp-paths":null,"family":"ipv4/unicast","hidden":false,"hidden-reason":null,` +
+	`"interface":null,"metric":null,"next-hop":"10.0.0.1","prefix":"10.0.0.0/24","protocol":"bgp",` +
+	`"route-type":null,"selected":true,"table":"default"},` +
+	`{"age":null,"attributes":{` +
+	`"as-path":{"optional":false,"partial":false,"transitive":true,"value":[65001]},` +
+	`"best":true,` +
+	`"community":{"optional":true,"partial":false,"transitive":true,"value":["65000:100"]},` +
+	`"direction":"received",` +
+	`"local-preference":{"optional":false,"partial":false,"transitive":true,"value":100},` +
+	`"origin":{"optional":false,"partial":false,"transitive":true,"value":"igp"},` +
+	`"peer":"192.0.2.1"},` +
+	`"distance":null,"ecmp-paths":null,"family":"ipv4/unicast","hidden":false,"hidden-reason":null,` +
+	`"interface":null,"metric":null,"next-hop":"10.0.0.1","prefix":"172.16.0.0/24","protocol":"bgp",` +
+	`"route-type":null,"selected":true,"table":"default"}]}`
 
 // seedBestPathFixture fills r with two prefixes across two peers: one prefix
 // both peers carry (so the decision process picks one) and one only the first
@@ -72,19 +95,20 @@ func seedBestPathFixture(t *testing.T, r *RIBManager) {
 	only := []byte{24, 172, 16, 0}
 	attrCommunity := concatBytes(attrLow, testWireCommunity65000100)
 	peerA.Insert(fam, attrCommunity, only)
+	r.reselectAIGPRoutes()
 }
 
 // testWireCommunity65000100 carries COMMUNITIES = 65000:100.
 var testWireCommunity65000100 = []byte{0xC0, 0x08, 0x04, 0xFD, 0xE8, 0x00, 0x64}
 
-// TestBestPipelinePayloadUnchanged drives the command an operator runs and
-// holds its answer to the bytes the same command produced before the walk
-// answered with rows (AC-8).
+// TestBestPipelinePayloadUnchanged drives the command an operator's line
+// reaches and holds its answer to the bytes the row contract states for the
+// fixture (bestPathGoldenPayload).
 //
-// VALIDATES: AC-8 -- a converted command's payload is byte-identical to the
-// payload it produced before this spec, for a walk inside the buffering window.
-// PREVENTS: the conversion changing the document an operator, a plugin, or a
-// buffered surface reads, which is the one thing this refactor must not do.
+// VALIDATES: spec-show-rib-5-bgp-rib AC-3 and C-2 -- the `| best` document of a
+// walk inside the buffering window, byte for byte.
+// PREVENTS: a change to the walk or the row writer changing the document an
+// operator, a plugin, or a buffered surface reads.
 func TestBestPipelinePayloadUnchanged(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedBestPathFixture(t, r)
@@ -134,6 +158,7 @@ func seedBestPathRows(t testing.TB, r *RIBManager, rows int) *storage.PeerRIB {
 	}
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peerRIB
+	r.reselectAIGPRoutes()
 	return peerRIB
 }
 
@@ -146,7 +171,7 @@ func bestRecords(t testing.TB, r *RIBManager) sdk.Records {
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	records, ok := payload.(sdk.Records)
-	require.True(t, ok, "show bgp rib | best must answer with a walk, got %T", payload)
+	require.True(t, ok, "show rib bgp | best must answer with a walk, got %T", payload)
 	return records
 }
 
@@ -273,10 +298,9 @@ func TestBestPipelineHandleSafeOutsideLock(t *testing.T) {
 	peerRIB.Insert(fam, attrs, nlri)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peerRIB
+	r.reselectAIGPRoutes()
 
-	r.peerMu.RLock()
 	source := newBestSource(r, "*", nil)
-	r.peerMu.RUnlock()
 	defer source.release()
 
 	item, ok := source.Next()
@@ -292,9 +316,9 @@ func TestBestPipelineHandleSafeOutsideLock(t *testing.T) {
 	// The row is built after the route is gone and still carries the attributes
 	// it was selected with, because Next took a reference to them inside the
 	// storage lock.
-	result := bestResultFor(item)
-	require.NotEmpty(t, result.Attrs, "the row lost the attributes its reference was taken for")
-	assert.Equal(t, "10.0.0.1", result.Attrs["next-hop"])
+	row := showRow(item)
+	assert.Contains(t, row[rowKeyAttributes], "as-path", "the row lost the attributes its reference was taken for")
+	assert.Equal(t, "10.0.0.1", row[rowKeyNextHop])
 }
 
 // TestBestPathRowsReleaseWhenTheWalkStops proves the reference is given back on
@@ -340,7 +364,7 @@ func TestBestPathRowsReleaseWhenTheWalkStops(t *testing.T) {
 // one stage that breaks the source's "at most one held at a time" contract.
 //
 // VALIDATES: AC-12 of spec-record-answers-3-zero-alloc -- the pool-handle
-// dereference is safe outside the lock, for `show bgp rib | best | last N` as well
+// dereference is safe outside the lock, for `show rib bgp | best | last N` as well
 // as for the bare walk.
 // PREVENTS: the row reading attributes the RIB has already released. In a
 // release build a released slot returns to its shard's free list and is
@@ -353,9 +377,7 @@ func TestBestPathRowsHandleSafeUnderLastFilter(t *testing.T) {
 	fam := family.IPv4Unicast
 	first := []byte{32, 10, 0, 0, 0}
 
-	r.peerMu.RLock()
 	source := newBestSource(r, "*", nil)
-	r.peerMu.RUnlock()
 	defer source.release()
 
 	current, releaseStages := applyBestStages(source, []pipelineStage{{kind: "last", arg: "3"}})
@@ -371,10 +393,9 @@ func TestBestPathRowsHandleSafeUnderLastFilter(t *testing.T) {
 	// gives back its own reference; only the ring's reference is left.
 	require.True(t, peerRIB.Remove(fam, first))
 
-	result := bestResultFor(item)
-	require.NotEmpty(t, result.Attrs, "the row lost the attributes its reference was taken for")
-	assert.Equal(t, "10.0.0.1", result.Attrs["next-hop"])
-	assert.Contains(t, result.Attrs, "as-path", "the row lost the AS path its reference was taken for")
+	row := showRow(item)
+	assert.Equal(t, "10.0.0.1", row[rowKeyNextHop], "the row lost the next hop its reference was taken for")
+	assert.Contains(t, row[rowKeyAttributes], "as-path", "the row lost the AS path its reference was taken for")
 }
 
 // TestBestPathRowsLastFilterReleasesItsRing proves the ring gives every
@@ -383,7 +404,7 @@ func TestBestPathRowsHandleSafeUnderLastFilter(t *testing.T) {
 //
 // VALIDATES: R-1 -- every acquisition has a paired release, including the ones
 // `last N` takes for the rows it keeps.
-// PREVENTS: `show bgp rib | best | last N` leaking N pool references per run.
+// PREVENTS: `show rib bgp | best | last N` leaking N pool references per run.
 func TestBestPathRowsLastFilterReleasesItsRing(t *testing.T) {
 	r := newTestRIBManager(t)
 	peerRIB := seedBestPathRows(t, r, 3)
@@ -396,9 +417,7 @@ func TestBestPathRowsLastFilterReleasesItsRing(t *testing.T) {
 	require.True(t, handle.IsValid())
 
 	func() {
-		r.peerMu.RLock()
 		source := newBestSource(r, "*", nil)
-		r.peerMu.RUnlock()
 		defer source.release()
 
 		current, releaseStages := applyBestStages(source, []pipelineStage{{kind: "last", arg: "3"}})

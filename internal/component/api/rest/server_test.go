@@ -69,7 +69,7 @@ func testEngine() *api.APIEngine {
 			{Name: "show bgp peer", ShortHelp: "Show BGP summary", ReadOnly: true},
 			{Name: "show status", ShortHelp: "Show process status", ReadOnly: true},
 			{Name: "bgp monitor", ShortHelp: "Monitor BGP events", ReadOnly: true},
-			{Name: "show bgp rib", ShortHelp: "Show routes", ReadOnly: true, Params: []api.ParamMeta{
+			{Name: "show rib", ShortHelp: "Show routes", ReadOnly: true, Params: []api.ParamMeta{
 				{Name: "family", Type: "string", ShortHelp: "Address family"},
 			}},
 			{Name: "request reload", ShortHelp: "Reload config", ReadOnly: false},
@@ -879,12 +879,12 @@ func TestRESTExecuteInvalidJSON(t *testing.T) {
 // PREVENTS: describe endpoint broken.
 func TestRESTDescribeCommand(t *testing.T) {
 	srv := testServer(t)
-	r := do(t, srv, "GET", "/api/v1/commands/show/bgp/rib", "")
+	r := do(t, srv, "GET", "/api/v1/commands/show/rib", "")
 	assert.Equal(t, http.StatusOK, r.Status)
 
 	var cmd api.CommandMeta
 	require.NoError(t, json.Unmarshal([]byte(r.Body), &cmd))
-	assert.Equal(t, "show bgp rib", cmd.Name)
+	assert.Equal(t, "show rib", cmd.Name)
 	assert.Len(t, cmd.Params, 1)
 }
 
@@ -911,7 +911,7 @@ func TestRESTCommandKeysAreKebabCase(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(r.Body), &reload))
 	assert.Equal(t, false, reload["read-only"], "read-only false MUST be sent, not omitted")
 
-	r = do(t, srv, "GET", "/api/v1/commands/show/bgp/rib", "")
+	r = do(t, srv, "GET", "/api/v1/commands/show/rib", "")
 	require.Equal(t, http.StatusOK, r.Status)
 	var rib map[string]any
 	require.NoError(t, json.Unmarshal([]byte(r.Body), &rib))
@@ -941,10 +941,10 @@ func TestRESTDescribeCommandNotFound(t *testing.T) {
 // PREVENTS: params silently ignored.
 func TestRESTExecuteWithParams(t *testing.T) {
 	srv := testServer(t)
-	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp rib","params":{"family":"ipv4/unicast"}}`)
+	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show rib","params":{"family":"ipv4/unicast"}}`)
 	assert.Equal(t, http.StatusOK, r.Status)
 	// The fake executor answers an unknown command with {"result":"ok","message":"<command>"}.
-	assert.Contains(t, r.Body, "show bgp rib family ipv4/unicast")
+	assert.Contains(t, r.Body, "show rib family ipv4/unicast")
 }
 
 // VALIDATES: Execute rejects param keys with whitespace.
@@ -988,20 +988,20 @@ func TestRESTRIBFamilyWhitespace(t *testing.T) {
 //
 // Method: the test engine's executor answers an unknown command with the line
 // it received as its message, so the body shows what the route sent. The RIB
-// takes its selection as pipe operations and the dispatcher refuses the
-// argument form (`show bgp rib family <family>`), so each route writes
-// `| limit family <family>` (with `| best` for best-path queries) after `show bgp rib`.
+// takes its selection as canonical pipe operations with every `| limit` before
+// the view: `show rib | limit protocol bgp | limit family <family>` followed by
+// `| sent-received` (for the family route) or `| best` (for best-path queries).
 //
 // VALIDATES: GET /api/v1/rib/<family> and /api/v1/rib/<family>/best send the
-// pipe form.
-// PREVENTS: a convenience route spelling a RIB read the dispatcher refuses.
+// canonical pipe form.
+// PREVENTS: a convenience route spelling a deleted or misordered RIB read.
 func TestRESTRIBRouteSendsThePipeForm(t *testing.T) {
 	cases := []struct {
 		url  string
 		want string
 	}{
-		{url: "/api/v1/rib/ipv4%2Funicast", want: "show bgp rib | limit family ipv4/unicast"},
-		{url: "/api/v1/rib/ipv4%2Funicast/best", want: "show bgp rib | best | limit family ipv4/unicast"},
+		{url: "/api/v1/rib/ipv4%2Funicast", want: `"message":"show rib | limit protocol bgp | limit family ipv4/unicast | sent-received"`},
+		{url: "/api/v1/rib/ipv4%2Funicast/best", want: `"message":"show rib | limit protocol bgp | limit family ipv4/unicast | best"`},
 	}
 	for _, c := range cases {
 		t.Run(c.url, func(t *testing.T) {
@@ -1011,6 +1011,73 @@ func TestRESTRIBRouteSendsThePipeForm(t *testing.T) {
 			assert.Contains(t, r.Body, c.want)
 		})
 	}
+}
+
+// VALIDATES: AC-3 -- REST /api/v1/rib/{family} dispatches the exact canonical
+// `| sent-received` line, /api/v1/rib/{family}/best dispatches the exact
+// canonical `| best` line, an invalid family answers 400 without dispatching,
+// and an unauthorized caller answers 403 after judging the canonical line.
+// PREVENTS: drifting to the default received view on the family route, putting
+// `| limit` after a view, or bypassing authorization on RIB convenience routes.
+func TestRESTRIBRouteLines(t *testing.T) {
+	var dispatched []string
+	exec := func(_ context.Context, _ api.CallerIdentity, cmd string) (*plugin.Response, error) {
+		dispatched = append(dispatched, cmd)
+		return plugin.NewResponse(api.StatusDone, plugin.Map{"result": "ok"}), nil
+	}
+	cmds := func() ([]api.CommandMeta, error) {
+		return []api.CommandMeta{
+			{Name: "show rib", ShortHelp: "Show routes", ReadOnly: true},
+		}, nil
+	}
+	engine := api.NewAPIEngine(exec, cmds, func(_, _ string) bool { return true }, nil)
+	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
+		return &fakeEditor{values: make(map[string]string)}, nil
+	})
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, sessions, func() []byte { return []byte("{}") })
+	require.NoError(t, err)
+
+	cases := []struct {
+		url  string
+		want string
+	}{
+		{url: "/api/v1/rib/ipv4%2Funicast", want: "show rib | limit protocol bgp | limit family ipv4/unicast | sent-received"},
+		{url: "/api/v1/rib/ipv4%2Funicast/best", want: "show rib | limit protocol bgp | limit family ipv4/unicast | best"},
+	}
+	for _, c := range cases {
+		dispatched = nil
+		r := do(t, srv, "GET", c.url, "")
+		require.Equal(t, http.StatusOK, r.Status, r.Body)
+		require.Equal(t, []string{c.want}, dispatched)
+	}
+
+	dispatched = nil
+	bad := do(t, srv, "GET", "/api/v1/rib/ipv4%20unicast", "")
+	assert.Equal(t, http.StatusBadRequest, bad.Status)
+	assert.Empty(t, dispatched)
+
+	var authUser, authCmd string
+	deniedEngine := api.NewAPIEngine(exec, cmds, func(username, command string) bool {
+		authUser = username
+		authCmd = command
+		return false
+	}, nil)
+	deniedSrv, err := NewRESTServer(RESTConfig{
+		ListenAddrs: []string{"127.0.0.1:0"},
+		Authentication: testAuthentication("", func(header string) (string, bool) {
+			return "alice", header == "Bearer alice-token"
+		}, nil),
+	}, deniedEngine, sessions, func() []byte { return []byte("{}") })
+	require.NoError(t, err)
+
+	dispatched = nil
+	denied := doWithHeader(t, deniedSrv, "GET", "/api/v1/rib/ipv4%2Funicast", "", map[string]string{
+		"Authorization": "Bearer alice-token",
+	})
+	assert.Equal(t, http.StatusForbidden, denied.Status)
+	assert.Equal(t, "alice", authUser)
+	assert.Equal(t, "show rib | limit protocol bgp | limit family ipv4/unicast | sent-received", authCmd)
+	assert.Empty(t, dispatched)
 }
 
 // TestRESTPeerRefreshSendsTheFamily checks the line the refresh route hands

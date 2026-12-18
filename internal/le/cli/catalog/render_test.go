@@ -362,7 +362,7 @@ func TestRenderIncludesDeclaredFailuresAndHiddenSection(t *testing.T) {
 			Failures: []command.CommandFailure{
 				{
 					Message: "worker missing | retry",
-					Fix:     "ze show bgp rib | count",
+					Fix:     "ze show rib bgp | count",
 				},
 				{
 					Message: "dispatcher stopped fatally",
@@ -402,7 +402,7 @@ func TestRenderIncludesDeclaredFailuresAndHiddenSection(t *testing.T) {
 	}
 	for _, want := range []string{
 		"**Failures:**\n\n| Error | Why | Fix |\n|-------|-----|-----|",
-		`| worker missing \| retry |  | ` + "`" + `ze show bgp rib \| count` + "`" + ` |`,
+		`| worker missing \| retry |  | ` + "`" + `ze show rib bgp \| count` + "`" + ` |`,
 		`| dispatcher stopped fatally | The \*dispatcher\* stopped deciding output. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
 	} {
 		if !strings.Contains(clearSection, want) {

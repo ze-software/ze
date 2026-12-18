@@ -99,7 +99,7 @@ func TestMUPFixtureHelpers(t *testing.T) {
 	t.Run("checkMUPAdjRIBInData", func(t *testing.T) {
 		doc := map[string]any{
 			"routes": []any{
-				map[string]any{"address": "127.0.0.1", "nlri-hex": "010004110000FDE90000000140C000020100000001"},
+				map[string]any{"attributes": map[string]any{"address": "127.0.0.1", "nlri-hex": "010004110000FDE90000000140C000020100000001"}},
 			},
 		}
 		require.NoError(t, checkMUPAdjRIBInData(doc,

@@ -21,9 +21,13 @@ const (
 )
 
 type rpkiReloadRoute struct {
+	Family     string               `json:"family"`
+	Attributes rpkiReloadRouteAttrs `json:"attributes"`
+}
+
+type rpkiReloadRouteAttrs struct {
 	Address    string `json:"address"`
 	Key        string `json:"key"`
-	Family     string `json:"family"`
 	Attributes string `json:"attr-hex"`
 	NextHop    string `json:"nhop-hex"`
 	NLRI       string `json:"nlri-hex"`
@@ -207,13 +211,14 @@ func readRPKIReloadPhase(ctx context.Context, check *interoplab.CheckContext, ac
 	var received struct {
 		Routes []rpkiReloadRoute `json:"routes"`
 	}
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp rib | adj-rib-in", &received); err != nil {
+	// bgp-adj-rib-in answers this view with rows of its own (rpkiReloadRoute).
+	if err := queryRPKIReloadJSON(ctx, check.Lab, "show rib bgp | adj-rib-in", &received); err != nil {
 		return nil, err
 	}
 	source := networkHostAddress(check.Network, 3)
 	var sourceRoutes []rpkiReloadRoute
 	for _, route := range received.Routes {
-		if route.Address == source {
+		if route.Attributes.Address == source {
 			sourceRoutes = append(sourceRoutes, route)
 		}
 	}
@@ -221,25 +226,15 @@ func readRPKIReloadPhase(ctx context.Context, check *interoplab.CheckContext, ac
 	if err != nil {
 		return nil, err
 	}
-	var best []struct {
-		Prefix string `json:"prefix"`
-		Peer   string `json:"best-peer"`
-	}
-	// The line carries | first, so its answer is the best-path envelope beside
-	// the chain, which queryRPKIReloadJSON's whole-document decode cannot read
-	// into rows.
-	const rpkiReloadBestCommand = "show bgp rib | best | first 10"
+	const rpkiReloadBestCommand = "show rib bgp | best | first 10"
 	bestArgv := zeCommand(rpkiReloadBestCommand)
 	bestOutput, err := check.Lab.Query(ctx, "ze", bestArgv, queryEnvironment("ze", bestArgv))
 	if err != nil {
 		return nil, err
 	}
-	if err := decodeZePipedRows(bestOutput, zeBestPathRowsKey, zePipeFirst, &best); err != nil {
+	selected, err := rpkiReloadWinners(bestOutput)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w; output: %s", rpkiReloadBestCommand, err, bestOutput)
-	}
-	selected := make(map[string]string, len(best))
-	for _, route := range best {
-		selected[route.Prefix] = route.Peer
 	}
 	if selected[rpkiReloadControl] != source || (selected[rpkiReloadInvalid] == source) != accepted || (!accepted && selected[rpkiReloadInvalid] != "") {
 		return nil, fmt.Errorf("best paths %v do not match Invalid accepted=%t with Valid control from %s", selected, accepted, source)
@@ -258,11 +253,37 @@ func readRPKIReloadPhase(ctx context.Context, check *interoplab.CheckContext, ac
 	return routes, nil
 }
 
+// rpkiReloadWinners reads the `show rib bgp | best | first 10` answer into the
+// peer that advertised the winner of each prefix. A multipath sibling is a row
+// of its own and wins nothing, and a prefix with two winners is refused.
+func rpkiReloadWinners(output string) (map[string]string, error) {
+	rows, err := decodeZeBGPRoutes(output, zePipeFirst)
+	if err != nil {
+		return nil, err
+	}
+	winners := make(map[string]string, len(rows))
+	for index := range rows {
+		row := &rows[index]
+		won, err := row.winner()
+		if err != nil {
+			return nil, err
+		}
+		if !won {
+			continue
+		}
+		if other, twice := winners[row.Prefix]; twice {
+			return nil, fmt.Errorf("ze names two winners of %s: %s and %s", row.Prefix, other, row.Attributes.Peer)
+		}
+		winners[row.Prefix] = row.Attributes.Peer
+	}
+	return winners, nil
+}
+
 func requireRPKIReloadRoutes(received []rpkiReloadRoute, accepted bool, original map[string]rpkiReloadRoute) (map[string]rpkiReloadRoute, error) {
 	routes := make(map[string]rpkiReloadRoute, 2)
 	for _, route := range received {
 		for _, prefix := range []string{rpkiReloadInvalid, rpkiReloadControl} {
-			if route.Key != "ipv4/unicast:"+prefix {
+			if route.Attributes.Key != "ipv4/unicast:"+prefix {
 				continue
 			}
 			if _, duplicate := routes[prefix]; duplicate {
@@ -277,10 +298,33 @@ func requireRPKIReloadRoutes(received []rpkiReloadRoute, accepted bool, original
 		if prefix == rpkiReloadInvalid {
 			state, ineligible = 3, !accepted
 		}
-		if !exists || route.Family != zeIPv4Unicast || route.State == nil || route.Ineligible == nil || *route.State != state || *route.Ineligible != ineligible || route.Attributes == "" || route.NextHop == "" || route.NLRI == "" {
+		attrs := route.Attributes
+		badRoute := !exists || route.Family != zeIPv4Unicast
+		if badRoute {
 			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
 		}
-		if before, ok := original[prefix]; ok && (route.Attributes != before.Attributes || route.NextHop != before.NextHop || route.NLRI != before.NLRI) {
+		if attrs.State == nil {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if attrs.Ineligible == nil {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if *attrs.State != state {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if *attrs.Ineligible != ineligible {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if attrs.Attributes == "" {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if attrs.NextHop == "" {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if attrs.NLRI == "" {
+			return nil, fmt.Errorf("retained %s does not have validation-state=%d ineligible=%t and received wire attributes: %+v", prefix, state, ineligible, route)
+		}
+		if before, ok := original[prefix]; ok && (attrs.Attributes != before.Attributes.Attributes || attrs.NextHop != before.Attributes.NextHop || attrs.NLRI != before.Attributes.NLRI) {
 			return nil, fmt.Errorf("policy reload changed retained received bytes for %s", prefix)
 		}
 	}

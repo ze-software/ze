@@ -354,7 +354,7 @@ func bgpRetainedPurge(ctx context.Context, plugin *sdk.Plugin, address string, o
 // following received-route comparison separately checks physical provenance.
 func bgpRetainedGRState(ctx context.Context, plugin *sdk.Plugin, original bgpRetainedRoute) (map[string]any, error) {
 	var row map[string]any
-	result := pollCommand13(ctx, plugin, "show bgp rib | status", grSenderFactsAttempts, grSenderFactsDelay,
+	result := pollCommand13(ctx, plugin, "show rib | limit protocol bgp | status", grSenderFactsAttempts, grSenderFactsDelay,
 		func(result commandResult13) bool {
 			row = nil
 			if !done13(result) {
@@ -385,8 +385,8 @@ func bgpRetainedGRState(ctx context.Context, plugin *sdk.Plugin, original bgpRet
 			}
 			return false
 		})
-	fmt.Fprintln(os.Stderr, "retained-validation: show bgp rib | status =", result.status, string(result.raw))
-	if err := requireDone13("show bgp rib | status", result); err != nil {
+	fmt.Fprintln(os.Stderr, "retained-validation: show rib | limit protocol bgp | status =", result.status, string(result.raw))
+	if err := requireDone13("show rib | limit protocol bgp | status", result); err != nil {
 		return nil, err
 	}
 	if row == nil {

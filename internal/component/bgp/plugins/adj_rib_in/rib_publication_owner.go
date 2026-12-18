@@ -44,7 +44,12 @@ func (r *AdjRIBInManager) failValidationOwner(cause error) {
 		r.terminal = cause
 	}
 	r.mu.Unlock()
-	ribevents.RegisterValidationLookup(refuseValidationRoute, refusePresentRoute)
+	ribevents.RegisterValidationOwner(ribevents.ValidationLookupConfig{
+		Eligible:   refuseValidationRoute,
+		Present:    refusePresentRoute,
+		State:      r.refuseValidationState,
+		StateCheck: r.stoppedValidationError,
+	})
 	if r.plugin != nil {
 		if err := r.plugin.Close(); err != nil {
 			logger().Error("receive store could not close after validation publication failed; restart ze",
@@ -55,6 +60,21 @@ func (r *AdjRIBInManager) failValidationOwner(cause error) {
 
 func refuseValidationRoute(ribevents.ValidationRoute, uint64) bool { return false }
 func refusePresentRoute(ribevents.ValidationRoute) bool            { return false }
+
+func (r *AdjRIBInManager) stoppedValidationError() error {
+	cause := r.validationFailure()
+	if cause == nil {
+		cause = errReceiveStoreStopped
+	}
+	return &ribevents.ValidationStateError{
+		Kind:  ribevents.ValidationStateFailureStoreStopped,
+		Cause: cause,
+	}
+}
+
+func (r *AdjRIBInManager) refuseValidationState(ribevents.ValidationRoute, uint64) (ribevents.RouteValidationState, error) {
+	return ribevents.ValidationStateUnspecified, r.stoppedValidationError()
+}
 
 func (r *AdjRIBInManager) validationFailure() error {
 	r.mu.RLock()
@@ -108,5 +128,10 @@ func (r *AdjRIBInManager) releaseValidationOwner() {
 	if !gated {
 		return
 	}
-	ribevents.RegisterValidationLookup(refuseValidationRoute, refusePresentRoute)
+	ribevents.RegisterValidationOwner(ribevents.ValidationLookupConfig{
+		Eligible:   refuseValidationRoute,
+		Present:    refusePresentRoute,
+		State:      r.refuseValidationState,
+		StateCheck: r.stoppedValidationError,
+	})
 }

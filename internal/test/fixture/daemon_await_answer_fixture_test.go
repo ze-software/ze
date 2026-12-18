@@ -96,12 +96,12 @@ func TestDaemonAwaitAnswerAll(t *testing.T) {
 echo "10.1.0.0/24 10.2.0.0/24"`)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		require.NoError(t, daemonAwaitAnswerAll(ctx, []string{"show bgp rib", "10.1.0.0/24", "10.2.0.0/24"}))
+		require.NoError(t, daemonAwaitAnswerAll(ctx, []string{"show rib bgp", "10.1.0.0/24", "10.2.0.0/24"}))
 		calls := awaitAnswerCalls(t, argv)
 		assert.Len(t, calls, 2)
 	})
 	t.Run("usage", func(t *testing.T) {
-		require.Error(t, daemonAwaitAnswerAll(t.Context(), []string{"show bgp rib"}))
-		require.Error(t, daemonAwaitAnswerAll(t.Context(), []string{"show bgp rib", "10.1.0.0/24", ""}))
+		require.Error(t, daemonAwaitAnswerAll(t.Context(), []string{"show rib bgp"}))
+		require.Error(t, daemonAwaitAnswerAll(t.Context(), []string{"show rib bgp", "10.1.0.0/24", ""}))
 	})
 }

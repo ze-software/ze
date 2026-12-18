@@ -31,9 +31,9 @@ const unwindFailureBound = 10 * time.Second
 
 func TestGroupCommands(t *testing.T) {
 	commands := []CommandInfo{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-		{Name: "show bgp rib", ShortHelp: "Show routes"},
-		{Name: "show bgp rib best status", ShortHelp: "Best-path status"},
+		{Name: "show rib status", ShortHelp: "RIB summary"},
+		{Name: "show rib", ShortHelp: "Show routes"},
+		{Name: "show rib best status", ShortHelp: "Best-path status"},
 		{Name: "show bgp peer list", ShortHelp: "List peers"},
 		{Name: "show config dump", ShortHelp: "Dump config"},
 		{Name: "show config diff", ShortHelp: "Diff configs"},
@@ -74,11 +74,18 @@ func TestGroupCommands(t *testing.T) {
 		t.Fatal("expected 'show version' group")
 	}
 
+	// "show rib" groups RIB show actions under verb-first grammar.
+	if g, ok := byPrefix["show rib"]; !ok {
+		t.Fatal("expected 'show rib' group")
+	} else if len(g.actions) != 3 {
+		t.Fatalf("show rib: expected 3 actions, got %d", len(g.actions))
+	}
+
 	// "show bgp" groups BGP show actions under verb-first grammar.
 	if g, ok := byPrefix["show bgp"]; !ok {
 		t.Fatal("expected 'show bgp' group")
-	} else if len(g.actions) != 4 {
-		t.Fatalf("show bgp: expected 4 actions, got %d", len(g.actions))
+	} else if len(g.actions) != 1 {
+		t.Fatalf("show bgp: expected 1 action, got %d", len(g.actions))
 	}
 
 	// "metrics" at depth 1.
@@ -123,18 +130,18 @@ func TestToolName(t *testing.T) {
 
 func TestGenerateToolsSkipsHandcrafted(t *testing.T) {
 	groups := []toolGroup{
-		{prefix: "show bgp", actions: []action{{name: "rib status", shortHelp: "RIB summary", full: "show bgp rib status"}}},
+		{prefix: "show rib", actions: []action{{name: "status", shortHelp: "RIB summary", full: "show rib status"}}},
 		{prefix: "metrics", actions: []action{{name: "values", shortHelp: "Metric values", full: "metrics values"}}},
 	}
 
-	skip := map[string]bool{"ze_show_bgp": true}
+	skip := map[string]bool{"ze_show_rib": true}
 	tools, err := generateTools(groups, skip)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if len(tools) != 1 {
-		t.Fatalf("expected 1 tool (show bgp skipped), got %d", len(tools))
+		t.Fatalf("expected 1 tool (show rib skipped), got %d", len(tools))
 	}
 	name, _ := tools[0]["name"].(string)
 	if name != "ze_metrics" {
@@ -144,10 +151,10 @@ func TestGenerateToolsSkipsHandcrafted(t *testing.T) {
 
 func TestBuildToolDefActionEnum(t *testing.T) {
 	g := toolGroup{
-		prefix: "show bgp",
+		prefix: "show rib",
 		actions: []action{
-			{name: "rib", shortHelp: "Show routes", full: "show bgp rib"},
-			{name: "rib status", shortHelp: "RIB summary", full: "show bgp rib status"},
+			{name: "rpf", shortHelp: "Show RPF", full: "show rib rpf"},
+			{name: "status", shortHelp: "RIB summary", full: "show rib status"},
 		},
 	}
 
@@ -160,8 +167,8 @@ func TestBuildToolDefActionEnum(t *testing.T) {
 	}
 
 	name, _ := tool["name"].(string)
-	if name != "ze_show_bgp" {
-		t.Errorf("name = %q, want ze_show_bgp", name)
+	if name != "ze_show_rib" {
+		t.Errorf("name = %q, want ze_show_rib", name)
 	}
 
 	// Parse inputSchema to check action enum.
@@ -183,8 +190,8 @@ func TestBuildToolDefActionEnum(t *testing.T) {
 	if len(schema.Properties.Action.Enum) != 2 {
 		t.Fatalf("expected 2 action enums, got %d", len(schema.Properties.Action.Enum))
 	}
-	if schema.Properties.Action.Enum[0] != "rib" || schema.Properties.Action.Enum[1] != "rib status" {
-		t.Errorf("action enums = %v, want [rib rib status]", schema.Properties.Action.Enum)
+	if schema.Properties.Action.Enum[0] != "rpf" || schema.Properties.Action.Enum[1] != "status" {
+		t.Errorf("action enums = %v, want [rpf status]", schema.Properties.Action.Enum)
 	}
 	if len(schema.Required) != 1 || schema.Required[0] != "action" {
 		t.Errorf("required = %v, want [action]", schema.Required)
@@ -201,13 +208,14 @@ func TestDispatchGenerated(t *testing.T) {
 	}
 	// Keys are the valid actions; the value says whether the command reads an
 	// inline peer selector (dispatcher-derived, see Command.TakesInlineSelector).
-	valid := map[string]bool{"rib status": false, "rib": false, "peer detail": true}
+	validRIB := map[string]bool{"status": false, "rpf": false}
+	validBGP := map[string]bool{"summary": false, "peer detail": true}
 
 	// Action only.
-	args, _ := json.Marshal(map[string]string{"action": "rib status"})
-	result := s.dispatchGenerated("show bgp", valid, args)
-	if dispatched != "show bgp rib status" {
-		t.Errorf("dispatched = %q, want %q", dispatched, "show bgp rib status")
+	args, _ := json.Marshal(map[string]string{"action": "status"})
+	result := s.dispatchGenerated("show rib", validRIB, args)
+	if dispatched != "show rib status" {
+		t.Errorf("dispatched = %q, want %q", dispatched, "show rib status")
 	}
 	content, _ := result["content"].([]map[string]any)
 	if len(content) == 0 || content[0]["text"] != `{"result":"ok"}` {
@@ -215,10 +223,10 @@ func TestDispatchGenerated(t *testing.T) {
 	}
 
 	// Action + arguments.
-	args, _ = json.Marshal(map[string]string{"action": "rib", "arguments": "ipv4/unicast"})
-	s.dispatchGenerated("show bgp", valid, args)
-	if dispatched != "show bgp rib ipv4/unicast" {
-		t.Errorf("dispatched = %q, want %q", dispatched, "show bgp rib ipv4/unicast")
+	args, _ = json.Marshal(map[string]string{"action": "rpf", "arguments": "ipv4/unicast"})
+	s.dispatchGenerated("show rib", validRIB, args)
+	if dispatched != "show rib rpf ipv4/unicast" {
+		t.Errorf("dispatched = %q, want %q", dispatched, "show rib rpf ipv4/unicast")
 	}
 
 	// With peer: the selector goes AFTER the command's own `peer` keyword
@@ -226,7 +234,7 @@ func TestDispatchGenerated(t *testing.T) {
 	// The old prefix form built `peer 10.0.0.1 show bgp peer detail`, which the
 	// dispatcher resolves nowhere.
 	args, _ = json.Marshal(map[string]string{"action": "peer detail", "peer": "10.0.0.1"})
-	s.dispatchGenerated("show bgp", valid, args)
+	s.dispatchGenerated("show bgp", validBGP, args)
 	if dispatched != "show bgp peer 10.0.0.1 detail" {
 		t.Errorf("dispatched = %q, want %q", dispatched, "show bgp peer 10.0.0.1 detail")
 	}
@@ -234,8 +242,8 @@ func TestDispatchGenerated(t *testing.T) {
 	// A peer selector on an action that reads none is refused, not silently
 	// spliced somewhere the dispatcher would reject (fail closed).
 	dispatched = ""
-	args, _ = json.Marshal(map[string]string{"action": "rib status", "peer": "10.0.0.1"})
-	result = s.dispatchGenerated("show bgp", valid, args)
+	args, _ = json.Marshal(map[string]string{"action": "summary", "peer": "10.0.0.1"})
+	result = s.dispatchGenerated("show bgp", validBGP, args)
 	if _, isErr := result["isError"]; !isErr {
 		t.Error("expected error when peer is supplied for a non-selector action")
 	}
@@ -244,22 +252,22 @@ func TestDispatchGenerated(t *testing.T) {
 	}
 
 	// Whitespace in peer rejected.
-	args, _ = json.Marshal(map[string]string{"action": "rib status", "peer": "10.0 0.1"})
-	result = s.dispatchGenerated("show bgp", valid, args)
+	args, _ = json.Marshal(map[string]string{"action": "status", "peer": "10.0 0.1"})
+	result = s.dispatchGenerated("show rib", validRIB, args)
 	if _, isErr := result["isError"]; !isErr {
 		t.Error("expected error for whitespace in peer")
 	}
 
 	// Newline in arguments rejected.
-	args, _ = json.Marshal(map[string]string{"action": "rib status", "arguments": "foo\nbar"})
-	result = s.dispatchGenerated("show bgp", valid, args)
+	args, _ = json.Marshal(map[string]string{"action": "status", "arguments": "foo\nbar"})
+	result = s.dispatchGenerated("show rib", validRIB, args)
 	if _, isErr := result["isError"]; !isErr {
 		t.Error("expected error for newline in arguments")
 	}
 
 	// Nil validActions rejects all actions.
-	args, _ = json.Marshal(map[string]string{"action": "rib status"})
-	result = s.dispatchGenerated("show bgp", nil, args)
+	args, _ = json.Marshal(map[string]string{"action": "status"})
+	result = s.dispatchGenerated("show rib", nil, args)
 	if _, isErr := result["isError"]; !isErr {
 		t.Error("expected error when validActions is nil")
 	}
@@ -280,8 +288,8 @@ func TestAllToolsWithCommandLister(t *testing.T) {
 	s := &Streamable{cfg: StreamableConfig{
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{
-				{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-				{Name: "show bgp rib", ShortHelp: "Show routes"},
+				{Name: "show rib status", ShortHelp: "RIB summary"},
+				{Name: "show rib", ShortHelp: "Show routes"},
 				{Name: "show bgp peer list", ShortHelp: "List peers"},
 				{Name: "metrics values", ShortHelp: "Metric values"},
 				{Name: "metrics list", ShortHelp: "List metrics"},
@@ -291,8 +299,8 @@ func TestAllToolsWithCommandLister(t *testing.T) {
 	}}
 
 	tools := allToolsForTest(t, s, clientCapabilities{})
-	// All handcrafted tools + 3 auto-generated groups (show-bgp, metrics, show-config).
-	const autoGenerated = 3
+	// All handcrafted tools + 4 auto-generated groups (show-rib, show-bgp, metrics, show-config).
+	const autoGenerated = 4
 	if want := len(handcraftedTools) + autoGenerated; len(tools) != want {
 		t.Errorf("got %d tools, want %d (%d handcrafted + %d auto-generated)",
 			len(tools), want, len(handcraftedTools), autoGenerated)
@@ -310,6 +318,9 @@ func TestAllToolsWithCommandLister(t *testing.T) {
 	}
 	if !names["ze_reference"] {
 		t.Error("missing handcrafted ze_reference tool")
+	}
+	if !names["ze_show_rib"] {
+		t.Error("missing auto-generated ze_show_rib tool")
 	}
 	if !names["ze_show_bgp"] {
 		t.Error("missing auto-generated ze_show_bgp tool")
@@ -551,8 +562,8 @@ func TestCallToolGeneratedViaHTTP(t *testing.T) {
 		},
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{
-				{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-				{Name: "show bgp rib", ShortHelp: "Show routes"},
+				{Name: "show rib status", ShortHelp: "RIB summary"},
+				{Name: "show rib", ShortHelp: "Show routes"},
 				{Name: "show bgp peer list", ShortHelp: "List peers"},
 				{Name: "show config dump", ShortHelp: "Dump config"},
 			}, nil
@@ -560,12 +571,12 @@ func TestCallToolGeneratedViaHTTP(t *testing.T) {
 	})
 	defer cleanup()
 
-	// Call the auto-generated ze_show_bgp tool with action "rib status".
+	// Call the auto-generated ze_show_rib tool with action "status".
 	_, result := postMCP(t, hs, methodToolsCall, capsNone,
-		`{"name":"ze_show_bgp","arguments":{"action":"rib status"}}`)
+		`{"name":"ze_show_rib","arguments":{"action":"status"}}`)
 
-	if dispatched != "show bgp rib status" {
-		t.Errorf("dispatched = %q, want %q", dispatched, "show bgp rib status")
+	if dispatched != "show rib status" {
+		t.Errorf("dispatched = %q, want %q", dispatched, "show rib status")
 	}
 	res, ok := result["result"].(map[string]any)
 	if !ok {
@@ -592,7 +603,7 @@ func TestCallToolAutoGeneratedViaHTTPSecondTool(t *testing.T) {
 		},
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{
-				{Name: "show bgp rib status", ShortHelp: "RIB summary"},
+				{Name: "show rib status", ShortHelp: "RIB summary"},
 				{Name: "show bgp peer list", ShortHelp: "List peers"},
 				{Name: "metrics values", ShortHelp: "Metric values"},
 			}, nil
@@ -629,9 +640,9 @@ func TestGroupCommandsEmpty(t *testing.T) {
 func TestGroupCommandsActionContent(t *testing.T) {
 	// Finding #3: assert action content, not just counts.
 	commands := []CommandInfo{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-		{Name: "show bgp rib", ShortHelp: "Show routes"},
-		{Name: "show bgp rib best status", ShortHelp: "Best-path status"},
+		{Name: "show rib status", ShortHelp: "RIB summary"},
+		{Name: "show rib", ShortHelp: "Show routes"},
+		{Name: "show rib best status", ShortHelp: "Best-path status"},
 		{Name: "show bgp peer list", ShortHelp: "List peers"},
 		{Name: "show config dump", ShortHelp: "Dump config"},
 	}
@@ -640,25 +651,32 @@ func TestGroupCommandsActionContent(t *testing.T) {
 	for _, g := range groups {
 		byPrefix[g.prefix] = g
 	}
-	g, ok := byPrefix["show bgp"]
+	g, ok := byPrefix["show rib"]
 	if !ok {
-		t.Fatal("expected 'show bgp' group")
+		t.Fatal("expected 'show rib' group")
 	}
 	want := []struct{ name, full, help string }{
-		{"peer list", "show bgp peer list", "List peers"},
-		{"rib", "show bgp rib", "Show routes"},
-		{"rib best status", "show bgp rib best status", "Best-path status"},
-		{"rib status", "show bgp rib status", "RIB summary"},
+		{"", "show rib", "Show routes"},
+		{"best status", "show rib best status", "Best-path status"},
+		{"status", "show rib status", "RIB summary"},
 	}
 	if len(g.actions) != len(want) {
-		t.Fatalf("actions: got %d, want %d", len(g.actions), len(want))
+		t.Fatalf("show rib actions: got %d, want %d", len(g.actions), len(want))
 	}
 	for i, w := range want {
 		a := g.actions[i]
 		if a.name != w.name || a.full != w.full || a.shortHelp != w.help {
-			t.Errorf("action[%d] = {%q, %q, %q}, want {%q, %q, %q}",
+			t.Errorf("show rib action[%d] = {%q, %q, %q}, want {%q, %q, %q}",
 				i, a.name, a.full, a.shortHelp, w.name, w.full, w.help)
 		}
+	}
+	bgpGroup, ok := byPrefix["show bgp"]
+	if !ok {
+		t.Fatal("expected 'show bgp' group")
+	}
+	if len(bgpGroup.actions) != 1 || bgpGroup.actions[0].name != "peer list" ||
+		bgpGroup.actions[0].full != "show bgp peer list" || bgpGroup.actions[0].shortHelp != "List peers" {
+		t.Errorf("show bgp actions = %+v, want [{peer list show bgp peer list List peers}]", bgpGroup.actions)
 	}
 }
 
@@ -764,14 +782,14 @@ func TestDispatchGeneratedMultiWordAction(t *testing.T) {
 		},
 	}
 
-	valid := map[string]bool{"rib best status": true, "rib": true, "rib status": true}
-	args, _ := json.Marshal(map[string]string{"action": "rib best status"})
-	result := s.dispatchGenerated("show bgp", valid, args)
+	valid := map[string]bool{"best status": true, "rpf": true, "status": true}
+	args, _ := json.Marshal(map[string]string{"action": "best status"})
+	result := s.dispatchGenerated("show rib", valid, args)
 	if _, isErr := result["isError"]; isErr {
 		t.Errorf("multi-word action should not be rejected: %v", result)
 	}
-	if dispatched != "show bgp rib best status" {
-		t.Errorf("dispatched = %q, want %q", dispatched, "show bgp rib best status")
+	if dispatched != "show rib best status" {
+		t.Errorf("dispatched = %q, want %q", dispatched, "show rib best status")
 	}
 }
 
@@ -781,9 +799,9 @@ func TestDispatchGeneratedInvalidAction(t *testing.T) {
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}}
 
-	valid := map[string]bool{"rib status": true, "rib": true}
-	args, _ := json.Marshal(map[string]string{"action": "rib ipv4/unicast peer * teardown"})
-	result := s.dispatchGenerated("show bgp", valid, args)
+	valid := map[string]bool{"status": true, "rpf": true}
+	args, _ := json.Marshal(map[string]string{"action": "ipv4/unicast peer * teardown"})
+	result := s.dispatchGenerated("show rib", valid, args)
 	if _, isErr := result["isError"]; !isErr {
 		t.Error("expected error for action not in enum")
 	}
@@ -835,9 +853,9 @@ func TestDispatchGeneratedDispatchError(t *testing.T) {
 			return nil, fmt.Errorf("connection refused")
 		},
 	}
-	valid := map[string]bool{"rib status": true}
-	args, _ := json.Marshal(map[string]string{"action": "rib status"})
-	result := s.dispatchGenerated("show bgp", valid, args)
+	valid := map[string]bool{"status": true}
+	args, _ := json.Marshal(map[string]string{"action": "status"})
+	result := s.dispatchGenerated("show rib", valid, args)
 	if _, isErr := result["isError"]; !isErr {
 		t.Error("expected error result when dispatch fails")
 	}
@@ -876,7 +894,7 @@ func TestHandcraftedSkipPreventsDuplicates(t *testing.T) {
 				// "commands" prefix would generate ze_commands, colliding with handcrafted.
 				{Name: "commands list", ShortHelp: "List commands"},
 				{Name: "commands help", ShortHelp: "Help on commands"},
-				{Name: "show bgp rib status", ShortHelp: "RIB summary"},
+				{Name: "show rib status", ShortHelp: "RIB summary"},
 				{Name: "show bgp peer list", ShortHelp: "List peers"},
 			}, nil
 		},
@@ -959,7 +977,7 @@ func TestTypedParamsInToolSchema(t *testing.T) {
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{
 				{
-					Name:      "show bgp rib",
+					Name:      "show rib",
 					ShortHelp: "Show routes",
 					Params: []ParamInfo{
 						{Name: "family", Type: "string", ShortHelp: "Address family", Required: false},
@@ -967,7 +985,7 @@ func TestTypedParamsInToolSchema(t *testing.T) {
 					},
 				},
 				{
-					Name:      "show bgp rib status",
+					Name:      "show rib status",
 					ShortHelp: "RIB summary",
 				},
 				{
@@ -991,18 +1009,24 @@ func TestTypedParamsInToolSchema(t *testing.T) {
 	}}
 
 	tools := allToolsForTest(t, s, clientCapabilities{})
-	// Find ze_show_bgp in the tool list.
+	// Find ze_show_rib, ze_show_bgp, and ze_show_config in the tool list.
 	var ribTool map[string]any
+	var bgpTool map[string]any
 	var configTool map[string]any
 	for _, tool := range tools {
-		if tool["name"] == "ze_show_bgp" {
+		switch tool["name"] {
+		case "ze_show_rib":
 			ribTool = tool
-		}
-		if tool["name"] == "ze_show_config" {
+		case "ze_show_bgp":
+			bgpTool = tool
+		case "ze_show_config":
 			configTool = tool
 		}
 	}
 	if ribTool == nil {
+		t.Fatal("ze_show_rib tool not found")
+	}
+	if bgpTool == nil {
 		t.Fatal("ze_show_bgp tool not found")
 	}
 
@@ -1044,10 +1068,25 @@ func TestTypedParamsInToolSchema(t *testing.T) {
 		t.Error("'arguments' should not be present when typed params exist")
 	}
 
-	// "peer" should still be present: this group contains a selector-taking
-	// command ("show bgp peer detail").
-	if _, ok := schema.Properties["peer"]; !ok {
-		t.Error("missing 'peer' property")
+	// "peer" should NOT be present on ze_show_rib (no selector-taking command).
+	if _, ok := schema.Properties["peer"]; ok {
+		t.Error("ze_show_rib advertises a 'peer' property but none of its commands take a selector")
+	}
+
+	// "peer" should still be present on ze_show_bgp: that group contains a
+	// selector-taking command ("show bgp peer detail").
+	bgpSchemaRaw, ok := bgpTool["inputSchema"].(json.RawMessage)
+	if !ok {
+		t.Fatal("ze_show_bgp inputSchema not json.RawMessage")
+	}
+	var bgpSchema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(bgpSchemaRaw, &bgpSchema); err != nil {
+		t.Fatalf("unmarshal ze_show_bgp schema: %v", err)
+	}
+	if _, ok := bgpSchema.Properties["peer"]; !ok {
+		t.Error("ze_show_bgp missing 'peer' property")
 	}
 
 	// ...and must be ABSENT from a group with no selector-taking command.
@@ -1078,8 +1117,8 @@ func TestTypedParamsInToolSchema(t *testing.T) {
 
 func TestToolDescriptor_TaskSupportField(t *testing.T) {
 	commands := []CommandInfo{
-		{Name: "show bgp rib dump", ShortHelp: "Dump RIB", TaskSupport: TaskSupportRequired},
-		{Name: "show bgp rib status", ShortHelp: "RIB summary", TaskSupport: TaskSupportOptional},
+		{Name: "show rib dump", ShortHelp: "Dump RIB", TaskSupport: TaskSupportRequired},
+		{Name: "show rib status", ShortHelp: "RIB summary", TaskSupport: TaskSupportOptional},
 		{Name: "show config dump", ShortHelp: "Dump config", TaskSupport: TaskSupportOptional},
 	}
 	groups := groupCommands(commands)
@@ -1157,8 +1196,8 @@ func TestToolDescriptor_UIMetaFromYANG(t *testing.T) {
 			},
 		},
 		{Name: "show bgp peer detail", ShortHelp: "Peer details"},
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-		{Name: "show bgp rib", ShortHelp: "Show routes"},
+		{Name: "show rib status", ShortHelp: "RIB summary"},
+		{Name: "show rib", ShortHelp: "Show routes"},
 		{Name: "show config dump", ShortHelp: "Dump config"},
 	}
 	groups := groupCommands(commands)
@@ -1237,8 +1276,8 @@ func TestToolDescriptor_UIMetaPermissionsAndCSP(t *testing.T) {
 
 func TestToolDescriptor_NoUIMetaWithoutResource(t *testing.T) {
 	commands := []CommandInfo{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-		{Name: "show bgp rib", ShortHelp: "Show routes"},
+		{Name: "show rib status", ShortHelp: "RIB summary"},
+		{Name: "show rib", ShortHelp: "Show routes"},
 		{Name: "show config dump", ShortHelp: "Dump config"},
 	}
 	groups := groupCommands(commands)
@@ -1460,10 +1499,10 @@ func TestMCPToolDefUsesSummaryAndHelp(t *testing.T) {
 	const ribHelp = "One row for each prefix.\nThe best path is marked with a star."
 
 	g := toolGroup{
-		prefix: "show bgp",
+		prefix: "show rib",
 		actions: []action{
-			{name: "rib", shortHelp: ribSummary, description: ribHelp, full: "show bgp rib"},
-			{name: "rib status", shortHelp: "Count the routes in the RIB.", full: "show bgp rib status"},
+			{name: "rpf", shortHelp: ribSummary, description: ribHelp, full: "show rib rpf"},
+			{name: "status", shortHelp: "Count the routes in the RIB.", full: "show rib status"},
 		},
 	}
 
@@ -1490,7 +1529,7 @@ func TestMCPToolDefUsesSummaryAndHelp(t *testing.T) {
 		t.Fatalf("unmarshal schema: %v", err)
 	}
 
-	want := "rib: " + ribSummary + ". rib status: Count the routes in the RIB."
+	want := "rpf: " + ribSummary + ". status: Count the routes in the RIB."
 	if schema.Properties.Action.Description != want {
 		t.Errorf("action description = %q, want %q", schema.Properties.Action.Description, want)
 	}
@@ -1501,8 +1540,8 @@ func TestMCPToolDefUsesSummaryAndHelp(t *testing.T) {
 	// One named action: the tool IS that command, so its description carries
 	// both halves, the summary first.
 	single := toolGroup{
-		prefix:  "show bgp",
-		actions: []action{{name: "rib", shortHelp: ribSummary, description: ribHelp, full: "show bgp rib"}},
+		prefix:  "show rib",
+		actions: []action{{name: "rpf", shortHelp: ribSummary, description: ribHelp, full: "show rib rpf"}},
 	}
 	singleTool, err := buildToolDef(single)
 	if err != nil {
@@ -1683,5 +1722,40 @@ func TestGenerateToolsReportsEncodeFailure(t *testing.T) {
 	}
 	if strings.Contains(resp.Error.Message, "command metadata unavailable") {
 		t.Errorf("tools/list error %q blames the command lister, which succeeded", resp.Error.Message)
+	}
+}
+
+// VALIDATES: AC-7 -- ze_execute's inputSchema command description shows living
+// command examples ('show bgp' and 'show rib bgp').
+// PREVENTS: advertising a retired BGP RIB spelling in MCP tools/list.
+func TestZeExecuteCommandExample(t *testing.T) {
+	s := &Streamable{cfg: StreamableConfig{}}
+	tools := allToolsForTest(t, s, clientCapabilities{})
+	var execTool map[string]any
+	for _, tool := range tools {
+		if tool[toolKeyName] == toolNameExecute {
+			execTool = tool
+			break
+		}
+	}
+	if execTool == nil {
+		t.Fatal("ze_execute tool not found")
+	}
+	schema, ok := execTool[schemaKeyInputSchema].(map[string]any)
+	if !ok {
+		t.Fatalf("ze_execute inputSchema = %T, want map[string]any", execTool[schemaKeyInputSchema])
+	}
+	props, ok := schema[schemaKeyProperties].(map[string]any)
+	if !ok {
+		t.Fatalf("ze_execute properties = %T, want map[string]any", schema[schemaKeyProperties])
+	}
+	cmdProp, ok := props[elicitFieldCommand].(map[string]any)
+	if !ok {
+		t.Fatalf("ze_execute command property = %T, want map[string]any", props[elicitFieldCommand])
+	}
+	desc, _ := cmdProp[schemaKeyDescription].(string)
+	const want = "The ze command to execute (e.g., 'show bgp', 'show rib bgp')."
+	if desc != want {
+		t.Errorf("ze_execute command description = %q, want %q", desc, want)
 	}
 }

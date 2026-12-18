@@ -264,7 +264,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	siblingMsgCtx := &pluginserver.CommandContext{
 		Server:        srv,
 		Sender:        plugin.ProcessSender("script-a"),
-		BusCLIMessage: "cli:show bgp rib",
+		BusCLIMessage: "cli:show bgp rpki",
 	}
 	_, err = srv.Dispatcher().Dispatch(siblingMsgCtx, "show bgp peer")
 	require.Error(t, err)

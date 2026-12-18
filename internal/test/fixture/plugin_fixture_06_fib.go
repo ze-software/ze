@@ -156,31 +156,46 @@ func fixture06FIBECMPRealtime(ctx context.Context, p *sdk.Plugin) error {
 // ecmpPrefix06 is the prefix the ECMP fixture injects and then inspects.
 const ecmpPrefix06 = "10.50.0.0/24"
 
-func fixture06BestEntry(ctx context.Context, p *sdk.Plugin) map[string]any {
-	data, err := fixture06DispatchObject(ctx, p, "show bgp rib | best")
+func fixture06BestEntries(ctx context.Context, p *sdk.Plugin) []map[string]any {
+	data, err := fixture06DispatchObject(ctx, p, "show rib | limit protocol bgp | best")
 	if err != nil {
 		return nil
 	}
-	rows, _ := data["best-path"].([]any)
+	rows, _ := data["routes"].([]any)
+	var matched []map[string]any
 	for _, raw := range rows {
 		entry, _ := raw.(map[string]any)
 		if entry["prefix"] == ecmpPrefix06 {
-			return entry
+			matched = append(matched, entry)
 		}
 	}
-	return nil
+	return matched
 }
 
-func fixture06SiblingCount(entry map[string]any) int {
-	if entry == nil {
+func fixture06SiblingCount(entries []map[string]any) int {
+	if len(entries) == 0 {
 		return -1
 	}
-	peers, _ := entry["multipath-peers"].([]any)
-	return len(peers)
+	return len(entries) - 1
+}
+
+func fixture06BestPeers(entries []map[string]any) (any, []any) {
+	var best any
+	var siblings []any
+	for _, entry := range entries {
+		attrs, _ := entry[fieldAttributes].(map[string]any)
+		peer := attrs[fieldPeer]
+		if attrs["best"] == true && best == nil {
+			best = peer
+			continue
+		}
+		siblings = append(siblings, peer)
+	}
+	return best, siblings
 }
 
 func fixture06FIBECMP(ctx context.Context, p *sdk.Plugin) error {
-	if _, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true }); err != nil {
+	if _, err := fixture06PollObject(ctx, p, "show rib | limit protocol bgp | status", 60, func(map[string]any) bool { return true }); err != nil {
 		return errors.New("rib plugin did not become ready")
 	}
 	if err := ecmpCovers06.install(ctx, p); err != nil {
@@ -199,41 +214,39 @@ func fixture06FIBECMP(ctx context.Context, p *sdk.Plugin) error {
 	if err := inject("10.0.0.2"); err != nil {
 		return err
 	}
-	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntry(ctx, p)) == 1 }) {
+	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntries(ctx, p)) == 1 }) {
 		return fmt.Errorf("AC-1: expected 1 multipath sibling for %s", prefix)
 	}
-	entry := fixture06BestEntry(ctx, p)
-	peers, _ := entry["multipath-peers"].([]any)
+	bestPeer, peers := fixture06BestPeers(fixture06BestEntries(ctx, p))
 	if err := fixture06AwaitECMP(ctx, p, prefix, "10.0.0.11", "10.0.0.12"); err != nil {
 		return fmt.Errorf("AC-1: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "OK AC-1: multipath 2-path: best=%v, siblings=%v\n", entry["best-peer"], peers)
+	fmt.Fprintln(os.Stderr, "OK AC-1: multipath 2-path: best=", bestPeer, "siblings=", peers)
 	if err := fixture06DispatchDone(ctx, p, "request bgp rib withdraw peer 10.0.0.2 ipv4/unicast "+prefix); err != nil {
 		return err
 	}
-	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntry(ctx, p)) == 0 }) {
+	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntries(ctx, p)) == 0 }) {
 		return fmt.Errorf("AC-2: multipath sibling remained after withdraw")
 	}
-	entry = fixture06BestEntry(ctx, p)
+	bestPeer, _ = fixture06BestPeers(fixture06BestEntries(ctx, p))
 	if err := fixture06AwaitECMP(ctx, p, prefix, "10.0.0.11"); err != nil {
 		return fmt.Errorf("AC-2: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "OK AC-2: single path after withdraw: best=%v\n", entry["best-peer"])
+	fmt.Fprintln(os.Stderr, "OK AC-2: single path after withdraw: best=", bestPeer)
 	if err := inject("10.0.0.2"); err != nil {
 		return err
 	}
 	if err := inject("10.0.0.3"); err != nil {
 		return err
 	}
-	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntry(ctx, p)) == 2 }) {
+	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntries(ctx, p)) == 2 }) {
 		return fmt.Errorf("AC-3: expected 2 multipath siblings for %s", prefix)
 	}
-	entry = fixture06BestEntry(ctx, p)
+	bestPeer, peers = fixture06BestPeers(fixture06BestEntries(ctx, p))
 	if err := fixture06AwaitECMP(ctx, p, prefix, "10.0.0.11", "10.0.0.12", "10.0.0.13"); err != nil {
 		return fmt.Errorf("AC-3: %w", err)
 	}
-	peers, _ = entry["multipath-peers"].([]any)
-	fmt.Fprintf(os.Stderr, "OK AC-3: multipath 3-path: best=%v, siblings=%v\n", entry["best-peer"], peers)
+	fmt.Fprintln(os.Stderr, "OK AC-3: multipath 3-path: best=", bestPeer, "siblings=", peers)
 	return fixture06WaitEOR(ctx, p, 1)
 }
 
@@ -267,7 +280,7 @@ func fixture06AwaitECMP(ctx context.Context, p *sdk.Plugin, prefix string, want 
 }
 
 func fixture06FIBMetric(ctx context.Context, p *sdk.Plugin) error {
-	if _, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true }); err != nil {
+	if _, err := fixture06PollObject(ctx, p, "show rib | limit protocol bgp | status", 60, func(map[string]any) bool { return true }); err != nil {
 		return errors.New("rib plugin did not become ready")
 	}
 	if err := fixture06DispatchDone(ctx, p, "request bgp rib inject 10.0.0.1 ipv4/unicast 10.20.0.0/24 origin igp med 200"); err != nil {
@@ -329,7 +342,7 @@ func fixture06NextHopEntry(ctx context.Context, p *sdk.Plugin, nextHop string) m
 }
 
 func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
-	if _, err := fixture06PollObject(ctx, p, "show bgp rib | status", 60, func(map[string]any) bool { return true }); err != nil {
+	if _, err := fixture06PollObject(ctx, p, "show rib | limit protocol bgp | status", 60, func(map[string]any) bool { return true }); err != nil {
 		return errors.New("rib plugin did not become ready")
 	}
 	// Three levels of recursion: 172.16.0.0/16 via 10.0.0.2, covered by

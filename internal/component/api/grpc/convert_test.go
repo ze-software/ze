@@ -66,7 +66,7 @@ func TestExecResultToProtoNil(t *testing.T) {
 
 func TestCommandMetaToProto(t *testing.T) {
 	cmd := api.CommandMeta{
-		Name:        "show bgp rib",
+		Name:        "show rib",
 		ShortHelp:   "Show RIB routes",
 		Description: "One row for each route the RIB holds.",
 		ReadOnly:    true,
@@ -76,7 +76,7 @@ func TestCommandMetaToProto(t *testing.T) {
 	}
 
 	info := commandMetaToProto(cmd)
-	assert.Equal(t, "show bgp rib", info.Name)
+	assert.Equal(t, "show rib", info.Name)
 	assert.Equal(t, "Show RIB routes", info.ShortHelp)
 	assert.Equal(t, "One row for each route the RIB holds.", info.Description)
 	assert.True(t, info.ReadOnly)

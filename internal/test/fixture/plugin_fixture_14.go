@@ -465,7 +465,7 @@ func plugin14OTCEgressFilter(ctx context.Context, plugin *sdk.Plugin) error {
 	if updates != 0 {
 		return fmt.Errorf("provider destination was sent %d UPDATEs for a route it was never advertised: %v", updates, dest)
 	}
-	_, adj, _ := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	_, adj, _ := plugin14DispatchMap(ctx, plugin, plugin14AdjRIBInStatusCommand)
 	total := -1
 	if value, exists := adj["total-routes"]; exists {
 		total = plugin14Number(value)
@@ -485,7 +485,7 @@ func plugin14OTCEgressStamp(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil || !plugin14DestGotRoute(status, value) {
 		return fmt.Errorf("dest peer was never sent the OTC-stamped route: %s", plugin14Text(value))
 	}
-	_, adj, err := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	_, adj, err := plugin14DispatchMap(ctx, plugin, plugin14AdjRIBInStatusCommand)
 	if err != nil {
 		return err
 	}
@@ -503,7 +503,7 @@ func plugin14OTCExportUnknown(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := waitEORSent13(ctx, plugin, "peer1"); err != nil {
 		return err
 	}
-	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp rib | adj-rib-in | status", func(_ string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 100, plugin14AdjRIBInStatusCommand, func(_ string, value any) bool {
 		return plugin14Number(plugin14Map(value)["total-routes"]) >= 1
 	})
 	if err != nil {
@@ -512,7 +512,7 @@ func plugin14OTCExportUnknown(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return err
 	}
-	_, data, err := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	_, data, err := plugin14DispatchMap(ctx, plugin, plugin14AdjRIBInStatusCommand)
 	if err != nil {
 		return err
 	}
@@ -592,7 +592,7 @@ func plugin14OTCIngressReject(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return err
 	}
-	_, data, err := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	_, data, err := plugin14DispatchMap(ctx, plugin, plugin14AdjRIBInStatusCommand)
 	if err != nil {
 		return err
 	}
@@ -657,7 +657,7 @@ func plugin14OTCUnicastScope(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil || !plugin14DestGotRoute(status, value) {
 		return fmt.Errorf("dest peer was never sent the multicast route: %s", plugin14Text(value))
 	}
-	_, data, err := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	_, data, err := plugin14DispatchMap(ctx, plugin, plugin14AdjRIBInStatusCommand)
 	if err != nil {
 		return err
 	}
@@ -669,7 +669,7 @@ func plugin14OTCUnicastScope(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func plugin14ModifyLocalpref(ctx context.Context, plugin *sdk.Plugin) error {
-	_, _, _ = plugin14PollCommand(ctx, plugin, 100, "show bgp rib | adj-rib-in | status", func(_ string, value any) bool {
+	_, _, _ = plugin14PollCommand(ctx, plugin, 100, plugin14AdjRIBInStatusCommand, func(_ string, value any) bool {
 		return plugin14Number(plugin14Map(value)["total-routes"]) >= 1
 	})
 	return nil
@@ -689,21 +689,21 @@ func plugin14RPFMulticast(ctx context.Context, plugin *sdk.Plugin) error {
 			return fmt.Errorf("inject status=%q data=%s: %w", status, plugin14Text(value), err)
 		}
 	}
-	_, _, _ = plugin14PollCommand(ctx, plugin, 100, "show bgp rib rpf family ipv4/multicast address 224.1.2.5", func(_ string, value any) bool {
+	_, _, _ = plugin14PollCommand(ctx, plugin, 100, "show rib rpf family ipv4/multicast address 224.1.2.5", func(_ string, value any) bool {
 		return plugin14Map(value)["matched-prefix"] == "224.1.0.0/16"
 	})
-	status, data, err := plugin14DispatchMap(ctx, plugin, "show bgp rib rpf family ipv4/multicast address 224.1.2.5")
+	status, data, err := plugin14DispatchMap(ctx, plugin, "show rib rpf family ipv4/multicast address 224.1.2.5")
 	if err != nil || status != rpc.StatusDone {
 		return fmt.Errorf("rpf status=%q: %w", status, err)
 	}
 	if data["found"] != true || data["matched-prefix"] != "224.1.0.0/16" {
 		return fmt.Errorf("unexpected RPF match: %v", data)
 	}
-	status, data, err = plugin14DispatchMap(ctx, plugin, "show bgp rib rpf family ipv4/multicast address 192.168.1.1")
+	status, data, err = plugin14DispatchMap(ctx, plugin, "show rib rpf family ipv4/multicast address 192.168.1.1")
 	if err != nil || status != rpc.StatusDone || data["found"] != false {
 		return fmt.Errorf("RPF no-match failed: status=%q data=%v: %w", status, data, err)
 	}
-	status, value, err = plugin14Dispatch(ctx, plugin, "show bgp rib rpf family l2vpn/evpn address 10.0.0.1")
+	status, value, err = plugin14Dispatch(ctx, plugin, "show rib rpf family l2vpn/evpn address 10.0.0.1")
 	if status != rpc.StatusError {
 		return fmt.Errorf("rpf non-CIDR should error, got status=%q data=%s: %w", status, plugin14Text(value), err)
 	}
@@ -729,8 +729,12 @@ func plugin14WaitRPKIReady(ctx context.Context, plugin *sdk.Plugin) error {
 	return plugin14Quiesce(ctx, plugin)
 }
 
-// plugin14AdjRIBInCommand is the command these presence assertions read.
-const plugin14AdjRIBInCommand = "show bgp rib | adj-rib-in"
+// plugin14AdjRIBInCommand and plugin14AdjRIBInStatusCommand are the Adj-RIB-In
+// commands these presence and status assertions read.
+const (
+	plugin14AdjRIBInCommand       = "show rib | limit protocol bgp | adj-rib-in"
+	plugin14AdjRIBInStatusCommand = "show rib | limit protocol bgp | adj-rib-in | status"
+)
 
 // plugin14AssertRouteValidation waits for the retained route's completed
 // validation result. Absence cannot distinguish rejection from a verdict
@@ -830,14 +834,15 @@ func plugin14RouteValidation(value any, prefix string, state int, ineligible boo
 	if route == nil {
 		return false
 	}
-	if plugin14Number(route["validation-state"]) != state {
+	attrs := plugin14Map(route[fieldAttributes])
+	if plugin14Number(attrs["validation-state"]) != state {
 		return false
 	}
-	if route["ineligible"] != ineligible {
+	if attrs["ineligible"] != ineligible {
 		return false
 	}
 	for _, key := range []string{"attr-hex", "nhop-hex", "nlri-hex"} {
-		wire, ok := route[key].(string)
+		wire, ok := attrs[key].(string)
 		if !ok {
 			return false
 		}

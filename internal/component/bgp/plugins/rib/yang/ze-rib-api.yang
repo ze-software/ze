@@ -13,6 +13,13 @@ module ze-rib-api {
     // Neither rpc reached a RIB command: the table in rib_commands.go holds
     // help, commands and events, and no entry answers either name. The live
     // pair is declared in ze-plugin-api.yang and ze-system-api.yang.
+    revision 2026-12-17 {
+        description "The show rpc is renamed query-routes: it is the input of the hidden plugin
+                     command request bgp rib query-routes, which the show rib providers
+                     (show rib bgp, show rib bmp) forward to. It leaves | advertised as
+                     the one word for the routes sent.";
+    }
+
     revision 2026-12-08 {
         description "Unify status, best, best-status, protocol, and Adj-RIB-In views onto
                      show via pipe operations and keyed | limit filters; retire standalone
@@ -58,13 +65,14 @@ module ze-rib-api {
 
     // RIB operations
 
-    rpc show {
-        description "Unified BGP RIB inspection over pipe operations: scope (| received, | sent,
-                     | advertised, | sent-received, | candidates), views (| best, | reason,
-                     | status, | summary, | adj-rib-in, | pre-policy), keyed narrowing
-                     (| limit <key> <value> for peer, asn, family, prefix, exact, covering,
-                     longest-match, path, regexp, community, community-list, as-path-list,
-                     protocol), lazy provenance
+    rpc query-routes {
+        description "BGP's table for show rib bgp and show rib bmp, answered by bgp-rib from
+                     the pipe operations the provider forwards: scope (| received, the default,
+                     | advertised, | sent-received, | candidates), views (| best, | hidden,
+                     | ecmp, | reason, | status, | summary, | adj-rib-in, | pre-policy), keyed
+                     narrowing (| limit <key> <value> for peer, asn, family, prefix, exact,
+                     covering, longest-match, longer, next-hop, table, path, regexp, community,
+                     community-list, as-path-list, protocol), lazy provenance
                      (| recursive, | depth <n>), and reducers (| count, | first, | last,
                      | match, | histogram, | graph, | totals).";
         ze:help "Query BGP RIB routes, best paths, status, and Adj-RIB-In views.";

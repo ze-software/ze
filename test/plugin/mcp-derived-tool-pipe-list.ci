@@ -1,15 +1,15 @@
 # Test: a derived MCP tool's ordered pipe list answers what the typed chain answers
 #
-# The one question: does the derived tool of `show bgp rib` (ze_show_bgp,
-# action rib) with the `pipe` list `received` then `count` answer the count
-# ze_execute answers for `show bgp rib | received | count`, through the real
+# The one question: does the derived tool of `show rib` (ze_show_rib)
+# with the `pipe` list `limit protocol bgp`, `received`, `count` answer the count
+# ze_execute answers for `show rib bgp | received | count`, through the real
 # bgp-rib, and is a name the command does not take refused naming the valid
 # ones? TestDerivedToolPipeList holds the tool over a fixture command; only a
 # daemon proves the list is judged against the started RIB's declared
 # operations and reaches bgp-rib as its declared list.
 #
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-15 (the
-#   derived MCP tool of show bgp rib).
+#   derived MCP tool of show rib).
 # PREVENTS: a derived tool that ignores `pipe` (every route, no count) or
 #   accepts any name.
 #
@@ -17,7 +17,7 @@
 #   the call is refused by the argument validator and no count is printed.
 #
 # Method: mcp-pipe-chain-applied.ci's daemon, peer and MCP client, the routes
-# awaited on STATE by wait-routes.sh (bare `show bgp rib` over SSH).
+# awaited on STATE by await-answer-all (`show rib bgp` over SSH).
 
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -45,12 +45,12 @@ EOF_PEER
 
 stdin=mcp:terminator=EOF_MCP
 wait-established
-@ze_show_bgp {"action":"rib","pipe":[{"name":"received"},{"name":"count"}]}
-show bgp rib | received | count
+@ze_show_rib {"pipe":[{"name":"limit","args":["protocol","bgp"]},{"name":"received"},{"name":"count"}]}
+show rib bgp | received | count
 EOF_MCP
 
 stdin=mcp-bogus:terminator=EOF_MCP_BOGUS
-@ze_show_bgp {"action":"rib","pipe":[{"name":"bogus"}]}
+@ze_show_rib {"pipe":[{"name":"bogus"}]}
 EOF_MCP_BOGUS
 
 tmpfs=pipe.conf:terminator=EOF_CONF
@@ -109,7 +109,7 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start pipe.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
 cmd=foreground:seq=5:exec=le test mcp --port $PORT3:stdin=mcp:timeout=30s
@@ -126,7 +126,7 @@ expect=exit:code=0
 expect=stdout:pattern=(?m)^\{"count": ?5[,}].*\n\{"count": ?5[,}]
 reject=stdout:contains="isError":true
 
-# AC-15: a name show bgp rib does not take is refused, naming the valid ones
+# AC-15: a name show rib does not take is refused, naming the valid ones
 # (`received` is the RIB's own operation). The client prints a tool error as
 # `error: command error: ...` on stderr and exits 1 (internal/test/cli/cmd_mcp.go
 # mcpFail, cmd_mcp_calls.go), as mcp-execute-missing-command.ci asserts. The

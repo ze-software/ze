@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/importobserve"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/family"
@@ -34,24 +37,96 @@ type prePolicyConfig struct {
 	maxBytes int
 }
 
-func parsePrePolicyConfig(sections []sdk.ConfigSection) (prePolicyConfig, bool, error) {
+// adjRIBInConfig holds the plugin's own bgp/pre-policy-rib root beside the
+// read-only policy registry used by `| limit community-list` and
+// `| limit as-path-list` on both views.
+type adjRIBInConfig struct {
+	prePolicy        prePolicyConfig
+	inspectionPolicy *policy.Registry
+}
+
+func samePrePolicyConfig(a, b prePolicyConfig) bool {
+	if a.maxPaths != b.maxPaths {
+		return false
+	}
+	if a.maxBytes != b.maxBytes {
+		return false
+	}
+	if len(a.peers) == 0 && len(b.peers) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(a.peers, b.peers)
+}
+
+func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSection) (adjRIBInConfig, bool, error) {
+	cfg := base
+	readPrePolicy := false
+	readPolicy := false
 	for _, section := range sections {
-		if section.Root != prePolicyConfigRoot {
-			continue
-		}
-		var wrapper map[string]any
-		if err := json.Unmarshal([]byte(section.Data), &wrapper); err != nil {
-			return prePolicyConfig{}, false, fmt.Errorf("read bgp pre-policy-rib: %w", err)
-		}
-		root := configvalue.Section(prePolicyConfigRoot, wrapper)
-		if root != nil {
-			cfg, err := readPrePolicyConfig(root)
-			return cfg, true, err
+		switch section.Root {
+		case policy.RootName:
+			definitions, err := policy.RegistryFromSection(section)
+			if err != nil {
+				return adjRIBInConfig{}, false, err
+			}
+			cfg.inspectionPolicy = definitions
+			readPolicy = true
+		case prePolicyConfigRoot:
+			var wrapper map[string]any
+			if err := json.Unmarshal([]byte(section.Data), &wrapper); err != nil {
+				return adjRIBInConfig{}, false, fmt.Errorf("read bgp pre-policy-rib: %w", err)
+			}
+			root := configvalue.Section(prePolicyConfigRoot, wrapper)
+			if root != nil {
+				parsed, err := readPrePolicyConfig(root)
+				if err != nil {
+					return adjRIBInConfig{}, false, err
+				}
+				cfg.prePolicy = parsed
+			} else {
+				cfg.prePolicy = prePolicyConfig{}
+			}
+			readPrePolicy = true
 		}
 	}
-	// The owner receives the selected section as a whole. Missing on a
-	// transaction that removes the root means install the disabled state.
-	return prePolicyConfig{}, true, nil
+	if readPrePolicy {
+		return cfg, true, nil
+	}
+	if readPolicy {
+		return cfg, true, nil
+	}
+	// Missing on a transaction that removes the owned root installs the disabled
+	// pre-policy state while keeping the last read-only policy registry.
+	cfg.prePolicy = prePolicyConfig{}
+	return cfg, true, nil
+}
+
+func newAdjRIBInConfigTx(r *AdjRIBInManager, inputs *prePolicyRuntime) *sdk.ConfigTx[adjRIBInConfig] {
+	var running atomic.Pointer[adjRIBInConfig]
+	parse := func(sections []sdk.ConfigSection) (adjRIBInConfig, bool, error) {
+		if current := running.Load(); current != nil {
+			return parseAdjRIBInConfigSections(*current, sections)
+		}
+		return parseAdjRIBInConfigSections(adjRIBInConfig{}, sections)
+	}
+	install := func(cfg adjRIBInConfig) error {
+		prev := running.Load()
+		if prev == nil || !samePrePolicyConfig(prev.prePolicy, cfg.prePolicy) {
+			if err := inputs.install(cfg.prePolicy); err != nil {
+				return err
+			}
+		}
+		if r != nil {
+			r.inspectionPolicy.Store(cfg.inspectionPolicy)
+		}
+		if inputs != nil {
+			inputs.store.inspectionPolicy.Store(cfg.inspectionPolicy)
+		}
+		installed := cfg
+		running.Store(&installed)
+		return nil
+	}
+	return sdk.NewConfigTx(adjRIBInConfig{}, parse, install)
 }
 
 func readPrePolicyConfig(root map[string]any) (prePolicyConfig, error) {
@@ -150,6 +225,6 @@ func (r *prePolicyRuntime) install(cfg prePolicyConfig) error {
 }
 
 func verifyPrePolicyConfig(sections []rpc.ConfigSection) error {
-	_, _, err := parsePrePolicyConfig(sections)
+	_, _, err := parseAdjRIBInConfigSections(adjRIBInConfig{}, sections)
 	return err
 }

@@ -83,7 +83,7 @@ func sysribBGPMetricDriver(ctx context.Context, args []string) error {
 		// reinjects these routes: both real RIB placements must reselect them.
 		for _, offer := range []struct{ prefix, peer, hop string }{
 			{sysribBGPMetricSubject, addrPeerOne, "10.249.1.1"},
-			{sysribBGPMetricSubject, "10.0.0.2", "10.249.4.1"},
+			{sysribBGPMetricSubject, addrPeerTwo, "10.249.4.1"},
 			{sysribBGPMetricAIGPSubject, "10.0.0.3", "10.249.2.1"},
 			{sysribBGPMetricAIGPSubject, "10.0.0.4", "10.249.3.1"},
 		} {
@@ -206,24 +206,26 @@ func sysribBGPMetricValues(ctx context.Context, p *sdk.Plugin, terminal, zero, m
 func sysribBGPMetricWinner(ctx context.Context, p *sdk.Plugin, prefix, peer, hop string) error {
 	var last string
 	if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
-		data, err := requireDone02(ctx, p, "show bgp rib | best")
+		data, err := requireDone02(ctx, p, "show rib | limit protocol bgp | best")
 		if err != nil {
 			last = err.Error()
 			return false
 		}
 		last = text02(data)
 		var answer struct {
-			BestPath []struct {
-				Prefix   string `json:"prefix"`
-				BestPeer string `json:"best-peer"`
-			} `json:"best-path"`
+			Routes []struct {
+				Prefix     string `json:"prefix"`
+				Attributes struct {
+					Peer string `json:"peer"`
+				} `json:"attributes"`
+			} `json:"routes"`
 		}
 		if decode02(data, &answer) != nil {
 			return false
 		}
-		for _, row := range answer.BestPath {
+		for _, row := range answer.Routes {
 			if row.Prefix == prefix {
-				return row.BestPeer == peer
+				return row.Attributes.Peer == peer
 			}
 		}
 		return false

@@ -390,3 +390,32 @@ func TestPeerRIBRemoveFamilyMatchingOwnsStorageTransaction(t *testing.T) {
 	require.Equal(t, stale, removed[0], "callback bytes must survive later storage mutation")
 	require.Equal(t, 2, rib.Len())
 }
+
+// TestPeerRIBIterateSortedDeterministicFamilyOrder proves IterateSorted visits
+// families in deterministic family order (IPv4 unicast before IPv6 unicast) on
+// every call, rather than Go's randomized map order over r.families.
+func TestPeerRIBIterateSortedDeterministicFamilyOrder(t *testing.T) {
+	rib := NewPeerRIB("192.0.2.1")
+	defer rib.Release()
+
+	attrs := []byte{0x40, 1, 1, 0}
+	rib.Insert(family.IPv6Unicast, attrs, []byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01})
+	rib.Insert(family.IPv4Unicast, attrs, []byte{24, 10, 1, 1})
+	rib.Insert(family.IPv4Unicast, attrs, []byte{24, 10, 1, 0})
+	rib.Insert(family.IPv4Multicast, attrs, []byte{24, 10, 2, 0})
+
+	want := []family.Family{
+		family.IPv4Unicast,
+		family.IPv4Unicast,
+		family.IPv4Multicast,
+		family.IPv6Unicast,
+	}
+	for range 32 {
+		var got []family.Family
+		rib.IterateSorted(func(fam family.Family, _ []byte, _ RouteEntry) bool {
+			got = append(got, fam)
+			return true
+		})
+		require.Equal(t, want, got)
+	}
+}

@@ -3,7 +3,7 @@
 # VALIDATES: two equal-cost BGP routes (distinct next-hops) produce a sysrib
 #            entry whose ecmp-paths carries the sibling next-hop, and shrinking
 #            the ECMP set (withdraw one) empties ecmp-paths -- i.e. BGP multipath
-#            reaches sysrib, not just the `show bgp rib best` display.
+#            reaches sysrib, not just the `show rib bgp | best` display.
 # PREVENTS: BGP ECMP collapsing to a single next-hop because SelectMultipath's
 #           siblings never reached the Loc-RIB / sysrib.
 

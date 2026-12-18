@@ -1,0 +1,167 @@
+# Test: show bgp rib, show bgp rib rpf and `| sent` are deleted with the
+#       ordinary refusal, the hidden provider RPC is refused when typed, and a
+#       word after `show rib bgp` is refused with the fix BGP's leftover-word
+#       redirect names (spec-show-rib-4-bgp-commands, spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through the live daemon over SSH with the whole composition root
+# linked, does an operator who types a deleted spelling (`show bgp rib`,
+# `show bgp rib rpf`, `show rib bgp | sent`) get the ordinary refusal naming no
+# replacement, does typing the hidden provider RPC directly get refused with the
+# canonical line, does completion after `show bgp` omit `rib`, and does a word
+# typed after `show rib bgp` reach its `| limit` fix through the redirect the
+# `bgp` provider registers? Unit tests prove the registry reading
+# (`TestShowBGPRibDeleted`, `TestBGPProviderLeftoverRedirect`) over the packages
+# they link; only the live daemon proves no YANG node, proxy, selector, or
+# redirect of `show bgp rib` reaches the binary an operator runs, and that the
+# dispatcher reads the provider's redirect after `show rib`'s selector took
+# `bgp`.
+#
+# VALIDATES: spec-show-rib-4-bgp-commands AC-4, AC-5, AC-6, user story 3;
+#   spec-show-rib-5-bgp-rib AC-2.
+# PREVENTS: a deleted spelling still answering or naming its replacement,
+#   `| sent` kept as a second spelling of `| advertised`, completion offering
+#   `rib` after `show bgp`, typing `request bgp rib provider-query` directly
+#   succeeding, an IP form fixed as an AS number, a mistyped IP form fixed as a
+#   peer name, or a view taken from the second word after `show rib`.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65001; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# AC-5: rib after show bgp is a word show bgp does not take, refused as any
+# word is, and the refusal names no replacement.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp rib":exit=1
+expect=stderr:contains=holds the word rib, which show bgp does not take
+reject=stderr:contains=show rib bgp
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=4:exec=ze cli -c "show bgp rib 192.0.2.0/24":exit=1
+expect=stderr:contains=which show bgp does not take
+reject=stderr:contains=show rib bgp
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | best":exit=1
+expect=stderr:contains=which show bgp does not take
+reject=stderr:contains=show rib bgp
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib rpf family ipv4/unicast address 192.0.2.1":exit=1
+expect=stderr:contains=which show bgp does not take
+reject=stderr:contains=show rib rpf
+reject=stdout:contains="found"
+
+# AC-5: completion after show bgp offers its children, rpki among them, and
+# never rib.
+cmd=foreground:seq=7:exec=ze cli -c "show command complete partial show bgp r":exit=0
+expect=stdout:contains=rpki
+reject=stdout:pattern=\brib\b
+
+# AC-4: | sent is an unknown view of show rib bgp, refused naming no
+# replacement; | advertised answers.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | sent":exit=1
+expect=stderr:contains=sent
+reject=stderr:contains=show rib bgp | advertised
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | advertised | count | json":exit=0
+expect=stdout:pattern="count": ?0
+
+# AC-6: a word after show rib bgp is a leftover word, its fix read from the
+# redirect the bgp provider registers: a peer name, an AS number no IP form
+# takes, a family, a community.
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp member-a":exit=1
+expect=stderr:contains=fix: show rib bgp | limit peer member-a
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp 65000":exit=1
+expect=stderr:contains=fix: show rib bgp | limit asn 65000
+reject=stderr:contains=| limit peer 65000
+
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp ipv4/unicast":exit=1
+expect=stderr:contains=fix: show rib bgp | limit family ipv4/unicast
+
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp 65000:100":exit=1
+expect=stderr:contains=fix: show rib bgp | limit community 65000:100
+
+# AC-6, D-2: the IP forms of show rib's selector are tried first, so `10`,
+# which begins an IPv4 prefix, is fixed as a prefix, never as an AS number.
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp 10.1.1.1":exit=1
+expect=stderr:contains=fix: show rib bgp | limit longest-match 10.1.1.1
+
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp 10.0.0.0/24":exit=1
+expect=stderr:contains=fix: show rib bgp | limit exact 10.0.0.0/24
+
+cmd=foreground:seq=16:exec=ze cli -c "show rib bgp 10.":exit=1
+expect=stderr:contains=fix: show rib bgp | limit prefix 10.
+
+cmd=foreground:seq=17:exec=ze cli -c "show rib bgp 10":exit=1
+expect=stderr:contains=fix: show rib bgp | limit prefix 10
+reject=stderr:contains=| limit asn 10
+
+# AC-6: a mistyped IP form names no key: the fix shows the address form and
+# does not copy the word.
+cmd=foreground:seq=18:exec=ze cli -c "show rib bgp 256.":exit=1
+expect=stderr:contains=fix: show rib bgp | limit longest-match
+reject=stderr:contains=| limit peer 256.
+
+# AC-6: a view is never taken from the second word after show rib.
+cmd=foreground:seq=19:exec=ze cli -c "show rib bgp received":exit=1
+expect=stderr:contains=fix: show rib bgp | received
+reject=stdout:contains="routes"
+
+# Spec 5 AC-2: typing the provider's hidden RPC directly is refused with the canonical line.
+cmd=foreground:seq=20:exec=ze cli -c "request bgp rib provider-query":exit=1
+expect=stderr:contains=fix: show rib | limit protocol bgp
+reject=stdout:contains="routes"
+
+cmd=stop:seq=21:name=daemon:signal=term

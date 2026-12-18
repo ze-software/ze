@@ -184,7 +184,7 @@ cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file edge1.up:exit=0
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log '"state":"up"':exit=0
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log 203.0.113.0/24:exit=0
 cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied file-contains collector.log 127.0.0.2:exit=0
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 
 # Step 2: SIGHUP reload adds new1; new1 establishes and collector records bgp:state for new1 automatically.
 cmd=foreground:seq=10:exec=le test fixture plugin/bus-sighup-reload reload-add-new1.conf running.conf r1.applied:exit=0

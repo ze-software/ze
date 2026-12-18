@@ -112,36 +112,36 @@ cmd=background:seq=2:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 -
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=4:exec=ze start rib.conf:name=daemon:ready=Ze running.
 
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 10.0.0.0/8 10.10.0.0/24:timeout=30s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json compact" 10.0.0.0/8 10.10.0.0/24:timeout=30s:exit=0
 expect=stdout:contains=OK:
 
 # The /8 comes through 65002 with 65001 at the end of the AS path.
 # Each peer also receives the other peer's prefix on export.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit asn 65001 | received | json compact":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | limit asn 65001 | received | json compact":exit=0
 expect=stdout:contains="peer":"127.0.0.1"
 expect=stdout:contains="value":[65001,65003]
 expect=stdout:contains=10.10.0.0/24
 reject=stdout:contains=10.0.0.0/8
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | limit asn 65002 | received | json compact":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | limit asn 65002 | received | json compact":exit=0
 expect=stdout:contains="peer":"127.0.0.2"
 expect=stdout:contains="value":[65002,65001]
 expect=stdout:contains=10.0.0.0/8
 reject=stdout:contains=10.10.0.0/24
 
 # Compare both directions byte for byte without the typed pipe metadata.
-cmd=foreground:seq=8:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show bgp rib | limit peer as65001 | raw" "show bgp rib | limit asn 65001 | raw":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer 10.10.0.0/24 "show rib bgp | limit peer as65001 | raw" "show rib bgp | limit asn 65001 | raw":exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=9:exec=le test fixture daemon/same-answer 10.0.0.0/8 "show bgp rib | limit peer as65002 | raw" "show bgp rib | limit asn 65002 | raw":exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/same-answer 10.0.0.0/8 "show rib bgp | limit peer as65002 | raw" "show rib bgp | limit asn 65002 | raw":exit=0
 expect=stdout:contains=OK:
 
 # AS 65003 is an origin only. It cannot identify a peer here.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib | limit asn 65003 | received | count | json compact":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit asn 65003 | received | count | json compact":exit=0
 expect=stdout:contains="count":0
-cmd=foreground:seq=11:exec=ze cli -c "show bgp rib | limit asn as65001":exit=1
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit asn as65001":exit=1
 expect=stderr:pattern=(?m)^error: invalid AS number in \| limit asn$
 expect=stderr:pattern=(?m)^An AS number is a decimal number from 0 to 4294967295, or the asdot form X\.Y$
-expect=stderr:pattern=(?m)^fix: show bgp rib \| limit asn 64500$
-reject=stderr:contains=fix: show bgp rib | limit asn as65001
+expect=stderr:pattern=(?m)^fix: show rib bgp \| limit asn 64500$
+reject=stderr:contains=fix: show rib bgp | limit asn as65001
 
 cmd=stop:seq=12:name=daemon:signal=term
 cmd=stop:seq=13:name=peer2

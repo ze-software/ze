@@ -603,8 +603,8 @@ func TestLastErrorFormat(t *testing.T) {
 }
 
 // TestParseRibRouteCounts verifies the per-peer route-counts and
-// route-counts-by-owner row arrays are extracted from a `show bgp rib | status`
-// JSON payload.
+// route-counts-by-owner row arrays are extracted from a
+// `show rib | limit protocol bgp | status` JSON payload.
 //
 // VALIDATES: the Stage 3 row-array shape RIBManager.status() emits
 // (`route-counts: [{address,in,out}]`, `route-counts-by-owner: [{owner,in,out}]`)
@@ -1258,28 +1258,14 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 // VALIDATES: no command path under `show bgp` takes the column orders or the
 // pipe aliases registered on it, and each active subject keeps the order it
 // declares itself.
-// PREVENTS: `show bgp rib` rendering peer columns and offering `| peers` over
-// route output. commandRegistry.lookup resolves by the longest matching prefix
+// PREVENTS: a path under `show bgp` rendering peer columns and offering
+// `| peers` over its own output, the deleted `show bgp rib` and
+// `show bgp rib rpf` among them, whose routes and `| status` record
+// `show rib | limit protocol bgp` and `show rib | limit protocol bgp | status`
+// now answer. commandRegistry.lookup resolves by the longest matching prefix
 // (internal/component/command/column_order.go), so `show bgp` reaches every one
 // of these paths unless a registered ancestor of it declares emptiness.
 func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
-	// The orders the rib command plugin declares for `show bgp rib`
-	// (registerPipeFilters in internal/component/bgp/plugins/cmd/rib/rib.go).
-	// RegisterChildBoundary isolates child commands under `show bgp rib`.
-	ribOrders := []command.ColumnOrder{
-		{
-			"address", "peer", "direction", "family", "prefix",
-			"path-id", "next-hop", "as-path", "origin", "local-preference",
-			"med", "community", "attributes",
-		},
-		{
-			"family", "prefix", "best-peer", "multipath-peers", "attributes",
-		},
-		{
-			"running", "peers", "routes-in", "routes-out", "stale-routes",
-			"route-counts", "route-counts-by-owner", "gr-state",
-		},
-	}
 	irrEntries := command.ColumnOrder{
 		"asn", "as-set", "status", "error",
 		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
@@ -1309,7 +1295,7 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		{command: "show bgp health"},
 		{command: "show bgp healthcheck", orders: healthcheckOrders},
 		{command: "show bgp irr", orders: []command.ColumnOrder{irrEntries}},
-		{command: "show bgp rib", orders: ribOrders},
+		{command: "show bgp rib"},
 		{command: "show bgp rpki", orders: rpkiOrders},
 		{command: "show bgp rs", orders: rsOrders},
 		// The one branch this package ANSWERS. It declares an order of its own
@@ -1330,10 +1316,7 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		{command: "show bgp rib best"},
 		{command: "show bgp rib best status"},
 		{command: "show bgp rib commands"},
-		{command: "show bgp rib rpf", orders: []command.ColumnOrder{{
-			"source", "family", "found",
-			"matched-prefix", "next-hop", "distance", "metric",
-		}}},
+		{command: "show bgp rib rpf"},
 		{command: "show bgp rib status"},
 		{command: "show bgp adj-rib-in status"},
 		// None of these words is a child command. `status`, `summary` and

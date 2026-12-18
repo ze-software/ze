@@ -1,0 +1,131 @@
+# Test: built-in read-only profile is refused hidden `request bgp rib
+#       query-routes` while allowed `show rib bgp` (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon with an SSH user bound to Ze's built-in
+# `read-only` authorization profile (with no custom `system authorization`
+# override), is `request bgp rib query-routes` refused as unauthorized before
+# anything reaches `bgp-rib`, while `show rib bgp` and
+# `show rib | limit protocol bgp` return BGP's routes to the same user? A unit
+# test drives `Dispatcher.Dispatch` with an in-memory store
+# (`TestReadOnlyProfileRefusedQueryRoutes`); only a live daemon proves SSH
+# login profile binding, built-in `read-only` write denial on `request`, and
+# canonical read authorization on `show rib bgp` end to end.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-16, Wiring Test row 7.
+# PREVENTS: `request bgp rib query-routes` being treated as read-only or
+#   `show rib bgp` being denied to the built-in `read-only` profile.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040A000001180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=read-only.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass" for both users.
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile admin
+		}
+		user viewer {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile read-only
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:exec=ze start read-only.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until peer1's route is selected in bgp-rib.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib bgp | json compact" 10.1.0.0/24 '"routes-selected":1':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-16: built-in read-only user is refused hidden `request bgp rib query-routes`
+# as unauthorized; nothing from bgp-rib reaches stdout.
+cmd=foreground:seq=4:exec=ze cli --user viewer -c "request bgp rib query-routes":exit=1
+expect=stderr:contains=command restricted by access control
+reject=stdout:contains=10.1.0.0/24
+reject=stdout:contains="routes"
+
+# Built-in read-only user is also refused the provider's hidden RPC.
+cmd=foreground:seq=5:exec=ze cli --user viewer -c "request bgp rib provider-query":exit=1
+reject=stdout:contains=10.1.0.0/24
+reject=stdout:contains="routes"
+
+# AC-16: the same read-only user IS allowed `show rib bgp` and
+# `show rib | limit protocol bgp` and receives BGP's rows.
+cmd=foreground:seq=6:exec=ze cli --user viewer -c "show rib bgp | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="protocol":"bgp"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":1
+
+cmd=foreground:seq=7:exec=ze cli --user viewer -c "show rib | limit protocol bgp | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="protocol":"bgp"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":1
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=9:name=peer

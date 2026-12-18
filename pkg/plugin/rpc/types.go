@@ -856,7 +856,7 @@ type CommandDecl struct {
 	// DefaultSelectorChoices names, in order, the `| limit` keys one word typed
 	// after the command may be the value of, in place of DefaultSelector: the
 	// word becomes the value of the first choice whose kind accepts it (`show
-	// bgp rib 10.1.1.1` runs as `| limit longest-match 10.1.1.1`, `show bgp rib
+	// rib 10.1.1.1` runs as `| limit longest-match 10.1.1.1`, `show rib
 	// 10.0.0.0/8` as `| limit exact 10.0.0.0/8`), and a word no choice accepts
 	// is refused, its fix naming the key a choice's kind says the word belongs
 	// to, or else the first choice's pipe form. It is the declaration an

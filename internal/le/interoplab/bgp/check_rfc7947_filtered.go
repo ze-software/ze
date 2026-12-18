@@ -30,8 +30,12 @@ type adjRIBInShowEnvelope struct {
 }
 
 type adjRIBInShowRoute struct {
+	Family     string                 `json:"family"`
+	Attributes adjRIBInShowRouteAttrs `json:"attributes"`
+}
+
+type adjRIBInShowRouteAttrs struct {
 	Address    string `json:"address"`
-	Family     string `json:"family"`
 	NLRIHex    string `json:"nlri-hex"`
 	Filtered   *bool  `json:"filtered"`
 	FilterStep string `json:"filter-step"`
@@ -45,11 +49,11 @@ type adjRIBInStatusEnvelope struct {
 func requireRSFilteredAdjRIBIn(raw, frrAddress string) error {
 	var env adjRIBInShowEnvelope
 	if err := json.Unmarshal([]byte(raw), &env); err != nil {
-		return fmt.Errorf("decode show bgp rib | adj-rib-in: %w", err)
+		return fmt.Errorf("decode show rib bgp | adj-rib-in: %w", err)
 	}
 	var rows []adjRIBInShowRoute
 	for _, row := range env.Routes {
-		if row.Address == frrAddress {
+		if row.Attributes.Address == frrAddress {
 			rows = append(rows, row)
 		}
 	}
@@ -58,22 +62,22 @@ func requireRSFilteredAdjRIBIn(raw, frrAddress string) error {
 	}
 	var sawAccepted, sawDenied bool
 	for _, row := range rows {
-		nlri := strings.ToLower(row.NLRIHex)
-		if row.Filtered == nil {
+		nlri := strings.ToLower(row.Attributes.NLRIHex)
+		if row.Attributes.Filtered == nil {
 			return fmt.Errorf("Adj-RIB-In row %s missing filtered boolean", nlri)
 		}
 		switch nlri {
 		case rsFilteredAcceptedNLRIHex:
-			if *row.Filtered {
+			if *row.Attributes.Filtered {
 				return fmt.Errorf("accepted prefix %s unexpectedly marked filtered", rsFilteredAcceptedPrefix)
 			}
 			sawAccepted = true
 		case rsFilteredDeniedNLRIHex:
-			if !*row.Filtered {
+			if !*row.Attributes.Filtered {
 				return fmt.Errorf("denied prefix %s not marked filtered", rsFilteredDeniedPrefix)
 			}
-			if row.FilterStep != rsFilteredPolicyStep {
-				return fmt.Errorf("denied prefix %s filter-step=%q, want %q", rsFilteredDeniedPrefix, row.FilterStep, rsFilteredPolicyStep)
+			if row.Attributes.FilterStep != rsFilteredPolicyStep {
+				return fmt.Errorf("denied prefix %s filter-step=%q, want %q", rsFilteredDeniedPrefix, row.Attributes.FilterStep, rsFilteredPolicyStep)
 			}
 			sawDenied = true
 		default:
@@ -92,7 +96,7 @@ func requireRSFilteredAdjRIBIn(raw, frrAddress string) error {
 func requireRSFilteredStatus(raw string) error {
 	var status adjRIBInStatusEnvelope
 	if err := json.Unmarshal([]byte(raw), &status); err != nil {
-		return fmt.Errorf("decode show bgp rib | adj-rib-in | status: %w", err)
+		return fmt.Errorf("decode show rib bgp | adj-rib-in | status: %w", err)
 	}
 	if status.TotalRoutes != 2 {
 		return fmt.Errorf("adj-rib-in status total-routes=%d, want 2", status.TotalRoutes)
@@ -157,7 +161,7 @@ func checkRouteServerFilteredAdjRIBIn(ctx context.Context, check *interoplab.Che
 	}
 
 	// Assertion 5: Ze's Adj-RIB-In retains BOTH FRR prefixes, marking 10.99.1.0/24 filtered.
-	showAdj := zeCommand("show bgp rib | adj-rib-in")
+	showAdj := zeCommand("show rib bgp | adj-rib-in")
 	lastAdj, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     45 * time.Second,
 		Interval:    time.Second,
@@ -171,8 +175,8 @@ func checkRouteServerFilteredAdjRIBIn(ctx context.Context, check *interoplab.Che
 		return fail(5, interoplab.WithSearchedOutput(err, lastAdj))
 	}
 
-	// Assertion 6: show bgp rib | adj-rib-in | status reports total-routes=2, filtered-routes=1.
-	statusCmd := zeCommand("show bgp rib | adj-rib-in | status")
+	// Assertion 6: show rib bgp | adj-rib-in | status reports total-routes=2, filtered-routes=1.
+	statusCmd := zeCommand("show rib bgp | adj-rib-in | status")
 	statusOut, err := check.Lab.Query(ctx, "ze", statusCmd, queryEnvironment("ze", statusCmd))
 	if err != nil {
 		return fail(6, err)
@@ -182,7 +186,7 @@ func checkRouteServerFilteredAdjRIBIn(ctx context.Context, check *interoplab.Che
 	}
 
 	// Assertion 7: Ze's Loc-RIB holds 10.99.0.0/24 and omits 10.99.1.0/24.
-	ribCmd := zeCommand("show bgp rib")
+	ribCmd := zeCommand(zeShowBGPRIB)
 	lastRib, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     30 * time.Second,
 		Interval:    time.Second,

@@ -11,7 +11,7 @@ An unversioned `bgp-adj-rib-in` validation verdict (`msgID` 0, including `accept
 
 Forked route-installing plugins (`bgp-rib`, `ospf`, `isis`, `static`, and `connected`) created their route-install sink on a background context, and forked `bgp-rib` next-hop metric lookups derived their timeout from a background context, so stopping a forked plugin could hang waiting on unanswered engine RPCs.
 
-When a peer-state delivery to a plugin timed out or failed, the BGP server logged a warning and continued to downstream plugins while leaving the failed plugin alive with stale state; a cyclic ordering declaration from an external plugin could also fall back to alphabetical process-name order and invert `bgp-gr` and `bgp-rib` on peer-down. After a peer reconnected and finished End-of-RIB (or reconnected without preserving any retained family), `bgp-gr` purged stale routes without releasing the retained cycle, leaving `gr-state` in `show bgp rib status` until the safety timer expired.
+When a peer-state delivery to a plugin timed out or failed, the BGP server logged a warning and continued to downstream plugins while leaving the failed plugin alive with stale state; a cyclic ordering declaration from an external plugin could also fall back to alphabetical process-name order and invert `bgp-gr` and `bgp-rib` on peer-down. After a peer reconnected and finished End-of-RIB (or reconnected without preserving any retained family), `bgp-gr` purged stale routes without releasing the retained cycle, leaving `gr-state` in `show rib bgp | status` until the safety timer expired.
 
 ## After
 
@@ -19,7 +19,7 @@ Unversioned validation decisions (`msgID` 0) now apply only to a pending or inst
 
 All five forked route-installing plugins bind their route-install sink to their plugin run context, and forked `bgp-rib` next-hop metric lookups derive their timeout from that same context. Cancelling the run context unblocks in-flight engine RPCs immediately and exits quietly without triggering persistent-failure retries or connection-close warnings.
 
-When peer-state delivery to a plugin fails or times out while the daemon is running, Ze warns naming the plugin, peer, event, and `ze.plugin.delivery.timeout`, stops the failed plugin generation so the supervisor raises the crash report and applies its declared failure policy, and then continues to the remaining recipients. Stage 1 startup refuses any external plugin ordering declaration that closes a dependency cycle with the selected plugins, and peer-state sorting no longer falls back to process name order. When Graceful Restart completes via End-of-RIB or a reconnect that purges every retained family, `bgp-gr` immediately releases the retained cycle so `gr-state` clears from `show bgp rib status` right away.
+When peer-state delivery to a plugin fails or times out while the daemon is running, Ze warns naming the plugin, peer, event, and `ze.plugin.delivery.timeout`, stops the failed plugin generation so the supervisor raises the crash report and applies its declared failure policy, and then continues to the remaining recipients. Stage 1 startup refuses any external plugin ordering declaration that closes a dependency cycle with the selected plugins, and peer-state sorting no longer falls back to process name order. When Graceful Restart completes via End-of-RIB or a reconnect that purges every retained family, `bgp-gr` immediately releases the retained cycle so `gr-state` clears from `show rib bgp | status` right away.
 
 ## Corrects
 

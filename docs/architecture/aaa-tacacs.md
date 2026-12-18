@@ -191,8 +191,8 @@ that removes, reorders or changes that command's arguments is denied.
 A line typed with a pipe chain is authorized as the dispatcher reads it: after
 the command's own arguments, the `cmd-arg` values carry each operation of the
 chain as a `|` value, the operation's name and its argument words, so a
-per-command policy on the server sees `show bgp rib | received | count`, not
-`show bgp rib`. The tokens come from the dispatcher's scan of the line, so a
+per-command policy on the server sees `show rib bgp | received | count`, not
+`show rib bgp`. The tokens come from the dispatcher's scan of the line, so a
 backslash in the chain (`| match a\b`) stays one literal word. They are for
 authorization only: the handler's arguments never hold a chain token, and the
 local fallback judges the same tokens.

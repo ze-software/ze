@@ -107,7 +107,7 @@ func checkPathsLimitReceive(ctx context.Context, check *interoplab.CheckContext)
 
 // observePathsLimitReceive reads Ze's Adj-RIB-In and its refusal counter once.
 func observePathsLimitReceive(ctx context.Context, lab interoplab.CheckerLab, birdAddress string) (pathsLimitReceiveObservation, error) {
-	command := zeCommand("show bgp rib | received")
+	command := zeCommand("show rib bgp | received")
 	routes, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return pathsLimitReceiveObservation{}, fmt.Errorf("query received routes: %w", err)
@@ -123,31 +123,26 @@ func observePathsLimitReceive(ctx context.Context, lab interoplab.CheckerLab, bi
 // decodePathsLimitReceive counts the received rows BIRD's session holds for each
 // prefix, and reads the refusal counter of that session from the metrics reply.
 func decodePathsLimitReceive(routesJSON, metricsJSON, birdAddress string) (pathsLimitReceiveObservation, error) {
-	var routes []struct {
-		Peer      string `json:"peer"`
-		Direction string `json:"direction"`
-		Prefix    string `json:"prefix"`
-		Family    string `json:"family"`
-	}
-	if err := decodeZePipedRows(routesJSON, zeRIBRowsKey, zePipeReceived, &routes); err != nil {
+	routes, err := decodeZeBGPRoutes(routesJSON, zePipeReceived)
+	if err != nil {
 		return pathsLimitReceiveObservation{}, fmt.Errorf("decode received routes: %w", err)
 	}
 	var observation pathsLimitReceiveObservation
 	observation.rows = routesJSON[:min(len(routesJSON), rowsShownMax)]
-	for _, route := range routes {
-		if route.Peer != birdAddress {
+	for index := range routes {
+		route := &routes[index]
+		if route.Attributes.Peer != birdAddress {
 			continue
 		}
-		if route.Direction != rpc.DirectionReceived.String() {
+		if route.Attributes.Direction != rpc.DirectionReceived {
 			continue
 		}
 		if route.Family != zeIPv4Unicast {
 			continue
 		}
-		// bgp-rib names an ADD-PATH row "10.70.0.0/24 [pathID=4]": the
-		// identifier is what keeps the paths of one prefix apart.
-		prefix, _, _ := strings.Cut(route.Prefix, " ")
-		switch prefix {
+		// bgp-rib carries bare CIDR prefixes on ADD-PATH rows (with path-id
+		// under attributes).
+		switch route.Prefix {
 		case pathsLimitReceivePrefix:
 			observation.held++
 		case pathsLimitReceiveOtherPrefix:

@@ -259,12 +259,12 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			drainSent()
 			rows := llgrWriterRoutes(t, api.server, "received", source)
 			require.Len(t, rows, 1)
-			expectedPrefix := "10.0.0.0/24"
+			require.Equal(t, "10.0.0.0/24", rows[0].Prefix)
 			if shared {
-				expectedPrefix += " [pathID=0]"
+				require.True(t, rows[0].Attributes.AddPath)
+				require.Zero(t, rows[0].Attributes.PathID)
 			}
-			require.Equal(t, expectedPrefix, rows[0].Prefix)
-			require.Zero(t, rows[0].StaleLevel)
+			require.Zero(t, rows[0].Attributes.StaleLevel)
 
 			// Release delayed work only AFTER the EOR action has reached its
 			// actual writer. A later reannouncement cannot excuse a transient
@@ -302,7 +302,7 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 				require.Equal(t, 1, staleWithdraws, "the unrefreshed owner must actually be withdrawn, not just deleted from RIB")
 				require.Zero(t, llgrWriterReceipt(t, f, staleRaw, stalePath, nil))
 			}
-			sentRows := llgrWriterRoutes(t, api.server, "sent", f.destination.Settings().Address.String())
+			sentRows := llgrWriterRoutes(t, api.server, "advertised", f.destination.Settings().Address.String())
 			wantSent := 1
 			if schedule == "other-source" {
 				wantSent = 2
@@ -367,7 +367,11 @@ func llgrWriterAnswer(t *testing.T, response *plugin.Response, err error) json.R
 
 type llgrWriterRoute struct {
 	Prefix     string `json:"prefix"`
-	StaleLevel uint8  `json:"stale-level"`
+	Attributes struct {
+		AddPath    bool   `json:"add-path"`
+		PathID     uint32 `json:"path-id"`
+		StaleLevel uint8  `json:"stale-level"`
+	} `json:"attributes"`
 }
 
 // llgrWriterRoutes reads one peer's routes through the operator's command line,
@@ -377,7 +381,7 @@ func llgrWriterRoutes(t *testing.T, srv *pluginserver.Server, direction, peer st
 	var result struct {
 		Routes []llgrWriterRoute `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, srv, "show bgp rib | "+direction+" | limit peer "+peer), &result))
+	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, srv, "show rib bgp | limit peer "+peer+" | "+direction), &result))
 	return result.Routes
 }
 

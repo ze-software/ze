@@ -39,7 +39,7 @@ func p12PrefixRuleOrder(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	total, ok := p12RouteTotal(ctx, plugin)
 	if !ok {
-		return fmt.Errorf("show bgp rib | adj-rib-in | status did not return total-routes")
+		return fmt.Errorf("show rib | limit protocol bgp | adj-rib-in | status did not return total-routes")
 	}
 	if total != 1 {
 		return fmt.Errorf("expected 1 route (one prefix denied, one accepted by the rule written first), got %d", total)
@@ -59,7 +59,7 @@ func p12PrefixReject(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	total, ok := p12RouteTotal(ctx, plugin)
 	if !ok {
-		return fmt.Errorf("show bgp rib | adj-rib-in | status did not return total-routes")
+		return fmt.Errorf("show rib | limit protocol bgp | adj-rib-in | status did not return total-routes")
 	}
 	if total != 0 {
 		return fmt.Errorf("expected 0 routes (implicit deny), got %d", total)
@@ -80,7 +80,7 @@ func p12WaitRoutes(minimum int) p12Scenario {
 }
 
 func p12RIBCount(ctx context.Context, plugin *sdk.Plugin) (int, bool) {
-	status, data, err := p12DispatchObject(ctx, plugin, "show bgp rib | received | count")
+	status, data, err := p12DispatchObject(ctx, plugin, cmdShowBGPRIBReceivedCount)
 	if err != nil || status != statusDone {
 		return 0, false
 	}
@@ -99,19 +99,19 @@ func p12WarnOnlyDropsNLRI(ctx context.Context, plugin *sdk.Plugin) error {
 		return readable && count >= 1
 	})
 	if !readable {
-		return fmt.Errorf("bgp-rib did not answer show bgp rib | received | count")
+		return fmt.Errorf("bgp-rib did not answer show rib | limit protocol bgp | received | count")
 	}
 	if count < 1 {
 		return fmt.Errorf("the control route never reached the RIB: count=%d, wanted at least 1", count)
 	}
-	fmt.Fprintf(os.Stderr, "OK control: an in-limit route is installed, show bgp rib | received | count=%d\n", count)
+	fmt.Fprintln(os.Stderr, "OK control: an in-limit route is installed, show rib | limit protocol bgp | received | count=", count)
 
 	Poll(ctx, 12, 250*time.Millisecond, func() bool {
 		count, readable = p12RIBCount(ctx, plugin)
 		return readable && count > 2
 	})
 	if !readable {
-		return fmt.Errorf("show bgp rib | received | count stopped answering")
+		return fmt.Errorf("show rib | limit protocol bgp | received | count stopped answering")
 	}
 	if count > 2 {
 		return fmt.Errorf("AC-2: warn-only must not install routes past the maximum: count=%d, maximum=2, announced=4, after-control=3", count)

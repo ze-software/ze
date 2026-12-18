@@ -8,7 +8,7 @@ found-by: review
 
 A failed interface lookup could look like a missing device, and an unavailable
 NTP reader could leave `show system date` reporting only the clock. Invalid
-`show bgp rib` arguments could return a successful response containing an error.
+`show rib bgp` arguments could return a successful response containing an error.
 
 An NTP client running in an external process could appear inactive because
 commands read the daemon's local state. Startup failure could leave its worker
@@ -66,7 +66,7 @@ An external BMP instance requesting that feed could start without receiving it.
 
 Dynamic BGP peers before AS negotiation and ADD-PATH families carrying
 identifier 0 were affected. Interface operations after a failed backend read
-and malformed `show bgp rib` commands could also report misleading results.
+and malformed `show rib bgp` commands could also report misleading results.
 
 ## Upstream
 

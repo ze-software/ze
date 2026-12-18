@@ -26,7 +26,7 @@ const (
 	srv6ResolvabilityDoctorCode    = "doctor-bgp-srv6-sid-unresolvable"
 	srv6ResolvabilityASPath        = "65001"
 	srv6ResolvabilityShowVPNJSON   = "show bgp ipv6 vpn rd all json"
-	// Ze's `show bgp rib` currently renders ipv6/mpls-vpn wire NLRIs (3-byte
+	// Ze's `show rib bgp` currently renders ipv6/mpls-vpn wire NLRIs (3-byte
 	// label + 8-byte RD 65001:1 + 8-byte IPv6 prefix 2001:db8:9252:1::/64) as a
 	// 16-byte CIDR (checkers.go, silent-fall-through.md). Whatever label FRR
 	// allocates, bytes 4..15 + /152 always end with ":fd:e900:0:120:10d:b892/152".
@@ -35,22 +35,6 @@ const (
 
 func srv6ResolvabilityMatchesVPNPrefix(prefix string) bool {
 	return strings.Contains(prefix, srv6IneligiblePrefix) || strings.HasSuffix(prefix, srv6ResolvabilityRenderedVPNKey)
-}
-
-// srv6ResolvabilityRIBRow models one received row of Ze's `show bgp rib`.
-type srv6ResolvabilityRIBRow struct {
-	Peer              string `json:"peer"`
-	Family            string `json:"family"`
-	Prefix            string `json:"prefix"`
-	SRv6SIDResolvable *bool  `json:"srv6-sid-resolvable"`
-	IneligibleReason  string `json:"ineligible-reason"`
-}
-
-// srv6ResolvabilityBestRow models one winner row of Ze's `show bgp rib | best`.
-type srv6ResolvabilityBestRow struct {
-	Family   string `json:"family"`
-	Prefix   string `json:"prefix"`
-	BestPeer string `json:"best-peer"`
 }
 
 // srv6ResolvabilityDoctorRow models one diagnostic row of Ze's `show doctor`.
@@ -129,7 +113,7 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	// excludes it from best-path, reports doctor-bgp-srv6-sid-unresolvable, and
 	// withholds it from frr-sink.
 	assertion = 4
-	showReceived := zeCommand("show bgp rib | received")
+	showReceived := zeCommand("show rib bgp | received")
 	if last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     60 * time.Second,
 		Interval:    time.Second,
@@ -155,10 +139,10 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 		return interoplab.WithSearchedOutput(fmt.Errorf("ze show doctor missing %s: %w", srv6ResolvabilityDoctorCode, err), last)
 	}
 
-	showBest := zeCommand("show bgp rib | best")
+	showBest := zeCommand("show rib bgp | best")
 	bestOut, err := check.Lab.Query(ctx, "ze", showBest, queryEnvironment("ze", showBest))
 	if err != nil {
-		return fmt.Errorf("query Ze show bgp rib | best: %w", err)
+		return fmt.Errorf("query Ze show rib bgp | best: %w", err)
 	}
 	if err := srv6ResolvabilityRequireBestVPN(bestOut, frrAddr, false); err != nil {
 		return interoplab.WithSearchedOutput(err, bestOut)
@@ -244,18 +228,18 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	return nil
 }
 
-// srv6ResolvabilityRequireRowExcluded verifies Ze's `show bgp rib | received`
+// srv6ResolvabilityRequireRowExcluded verifies Ze's `show rib bgp | received`
 // JSON holds a row from peer in srv6ResolvabilityVPNFamily whose SRv6 Service SID exclusion state
-// matches wantExcluded.
+// matches wantExcluded: hidden for srv6-sid-unresolvable, or not hidden at all.
+// A row hidden for another reason matches neither.
 func srv6ResolvabilityRequireRowExcluded(output, peer string, wantExcluded bool) error {
-	var doc struct {
-		Routes []srv6ResolvabilityRIBRow `json:"routes"`
+	rows, err := decodeZeBGPRoutes(output, zePipeReceived)
+	if err != nil {
+		return fmt.Errorf("decode Ze show rib bgp | received JSON: %w", err)
 	}
-	if err := json.Unmarshal([]byte(output), &doc); err != nil {
-		return fmt.Errorf("decode Ze show bgp rib JSON: %w", err)
-	}
-	for _, row := range doc.Routes {
-		if row.Peer != peer {
+	for index := range rows {
+		row := &rows[index]
+		if row.Attributes.Peer != peer {
 			continue
 		}
 		if row.Family != srv6ResolvabilityVPNFamily {
@@ -264,58 +248,52 @@ func srv6ResolvabilityRequireRowExcluded(output, peer string, wantExcluded bool)
 		if !srv6ResolvabilityMatchesVPNPrefix(row.Prefix) {
 			continue
 		}
-		if wantExcluded {
-			if row.SRv6SIDResolvable == nil {
-				return errors.New("SRv6 row missing srv6-sid-resolvable")
-			}
-			if *row.SRv6SIDResolvable {
-				return errors.New("SRv6 row has srv6-sid-resolvable=true, want false")
-			}
-			if row.IneligibleReason != srv6ResolvabilityIneligibleKey {
-				return fmt.Errorf("SRv6 row has ineligible-reason %q, want %q", row.IneligibleReason, srv6ResolvabilityIneligibleKey)
+		hidden, reason, err := row.exclusion()
+		if err != nil {
+			return err
+		}
+		if !wantExcluded {
+			if hidden {
+				return fmt.Errorf("resolved SRv6 row is still hidden for %q", reason)
 			}
 			return nil
 		}
-		if row.SRv6SIDResolvable != nil {
-			return errors.New("resolved SRv6 row still carries srv6-sid-resolvable")
+		if !hidden {
+			return errors.New("SRv6 row is not hidden, want it excluded")
 		}
-		if row.IneligibleReason == srv6ResolvabilityIneligibleKey {
-			return errors.New("resolved SRv6 row still carries srv6-sid-unresolvable")
+		if reason != srv6ResolvabilityIneligibleKey {
+			return fmt.Errorf("SRv6 row has hidden-reason %q, want %q", reason, srv6ResolvabilityIneligibleKey)
 		}
 		return nil
 	}
 	return fmt.Errorf("ze received RIB lacks %s row from %s", srv6ResolvabilityVPNFamily, peer)
 }
 
-// srv6ResolvabilityRequireBestVPN verifies Ze's `show bgp rib | best` JSON
-// presence of an ipv6/mpls-vpn winner from peer matches wantPresent.
-// `show bgp rib | best | json` renders either a top-level array of best rows or
-// a {"best-path":[...]} object depending on pipe flattening; accept both.
+// srv6ResolvabilityRequireBestVPN verifies Ze's `show rib bgp | best` JSON
+// presence of an ipv6/mpls-vpn winner from peer matches wantPresent. A
+// multipath sibling is a best row too and is no winner.
 func srv6ResolvabilityRequireBestVPN(output, peer string, wantPresent bool) error {
-	trimmed := strings.TrimSpace(output)
-	var rows []srv6ResolvabilityBestRow
-	if strings.HasPrefix(trimmed, "[") {
-		if err := json.Unmarshal([]byte(trimmed), &rows); err != nil {
-			return fmt.Errorf("decode Ze show bgp rib | best JSON: %w", err)
-		}
-	} else {
-		var doc struct {
-			BestPath []srv6ResolvabilityBestRow `json:"best-path"`
-		}
-		if err := json.Unmarshal([]byte(trimmed), &doc); err != nil {
-			return fmt.Errorf("decode Ze show bgp rib | best JSON: %w", err)
-		}
-		rows = doc.BestPath
+	rows, err := decodeZeBGPRoutes(output, zePipeBest)
+	if err != nil {
+		return fmt.Errorf("decode Ze show rib bgp | best JSON: %w", err)
 	}
 	found := false
-	for _, row := range rows {
+	for index := range rows {
+		row := &rows[index]
 		if row.Family != srv6ResolvabilityVPNFamily {
 			continue
 		}
 		if !srv6ResolvabilityMatchesVPNPrefix(row.Prefix) {
 			continue
 		}
-		if row.BestPeer == peer {
+		if row.Attributes.Peer != peer {
+			continue
+		}
+		won, err := row.winner()
+		if err != nil {
+			return err
+		}
+		if won {
 			found = true
 			break
 		}

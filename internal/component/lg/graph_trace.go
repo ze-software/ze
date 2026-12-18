@@ -529,9 +529,9 @@ func (t traceWalk) leave(exit traceEnd, asPath []uint32) traceWalk {
 
 // buildTraceGraph builds the trace from the rows of one prefix query
 // and the routers of the AS. routes MUST be the answer of the `received`
-// scope, as extractRoutes returns it (prefixLookup.receivedCommand): a row of
-// the `sent` scope names the peer Ze sent the route to, which would read as
-// that router's chosen route.
+// view, as extractRoutes returns it (prefixLookup.receivedCommand): a row of
+// the `advertised` view names the peer Ze sent the route to, which would read
+// as that router's chosen route.
 //
 // One walk starts at each router that sent a row, for each prefix the answer
 // holds: a lookup by address answers every covering prefix, and each is

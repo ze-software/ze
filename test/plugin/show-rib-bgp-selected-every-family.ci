@@ -1,0 +1,206 @@
+# Test: show rib bgp answers selected=true and attributes.best=true accurately
+#       for winners across non-CIDR families (ipv4/mpls-vpn under two different
+#       labels, l2vpn/evpn, ipv4/flow) as well as ipv4/unicast
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon with two iBGP peers advertising competing
+# paths (LOCAL_PREF 200 on `peer1` vs LOCAL_PREF 100 on `peer2`) for one route
+# in each of `ipv4/unicast`, `ipv4/mpls-vpn` (announced under two different
+# MPLS labels, 100 and 200, for the same RD+prefix), `l2vpn/evpn` (Type 5 IP
+# Prefix), and `ipv4/flow`, do received (`show rib bgp`), `| candidates`, and
+# `| best` mark `peer1`'s row `selected: true` + `attributes.best: true` and
+# `peer2`'s row `selected: false` + `attributes.best: false`, with `| best`
+# returning `peer1`'s winner alone for every family? Unit tests feed synthetic
+# PeerRIBs (`TestSelectedAnsweredForEveryFamily`); only a live daemon proves
+# real wire MP_REACH decoding, label-stripped `routeIdentity` matching, FlowSpec
+# reconciliation, and `show rib bgp` output across all four families over SSH.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-20, C-13, Wiring Test row 12.
+# PREVENTS: non-CIDR winners (VPNv4, EVPN, FlowSpec) reporting `selected: false`
+#   on received/candidates rows or VPN paths with distinct labels failing to
+#   compete as one route.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, iBGP AS 65000): LOCAL_PREF 200, NH 10.0.0.1 -> WINNER in all 4 families:
+#   ipv4/unicast:   10.1.0.0/24
+#   ipv4/mpls-vpn:  RD 65000:1, label 100, 10.50.0.0/24
+#   l2vpn/evpn:     Type 5 IP Prefix RD 65000:7, 10.77.0.0/24
+#   ipv4/flow:      dst 10.1.0.0/24 proto=6 port=80
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A000001400504000000C8180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0048020000003140010100400200400504000000C8800E200001800C00000000000000000A00000100700006410000FDE8000000010A3200
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0055020000003E800E2D001946040A0000010005220000FDE8000000070001020304050607080900000000180A4D00000000000000000140010100400200400504000000C8
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0044020000002D40010100400200400504000000C8800E1100018500000B01180A0100038106058150C010088006000000000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, iBGP AS 65000): LOCAL_PREF 100, NH 10.0.0.2 -> LOSER in all 4 families:
+#   ipv4/unicast:   10.1.0.0/24
+#   ipv4/mpls-vpn:  RD 65000:1, label 200 (different label!), 10.50.0.0/24
+#   l2vpn/evpn:     Type 5 IP Prefix RD 65000:7, 10.77.0.0/24
+#   ipv4/flow:      dst 10.1.0.0/24 proto=6 port=80
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004802000000314001010040020040050400000064800E200001800C00000000000000000A0000020070000C810000FDE8000000010A3200
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0055020000003E800E2D001946040A0000020005220000FDE8000000070001020304050607080900000000180A4D0000000000000000014001010040020040050400000064
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0044020000002D4001010040020040050400000064800E1100018500000B01180A0100038106058150C010088006000000000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+tmpfs=selected-every-family.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv4/mpls-vpn { prefix { maximum 10000; } }
+				l2vpn/evpn { prefix { maximum 10000; } }
+				ipv4/flow { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv4/mpls-vpn { prefix { maximum 10000; } }
+				l2vpn/evpn { prefix { maximum 10000; } }
+				ipv4/flow { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=verify-selected-families.py:mode=755:terminator=EOF_VERIFY
+#!/usr/bin/env python3
+import json
+import subprocess
+
+
+def cli_json(cmd):
+    proc = subprocess.run(["ze", "cli", "-c", cmd], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise AssertionError(f"{cmd!r} failed rc={proc.returncode}: stderr={proc.stderr!r}")
+    return json.loads(proc.stdout)
+
+
+families = ["ipv4/unicast", "ipv4/mpls-vpn", "l2vpn/evpn", "ipv4/flow"]
+for fam in families:
+    for scope_pipe in ["", "| candidates"]:
+        cmd = f"show rib bgp | limit family {fam} {scope_pipe} | json compact"
+        doc = cli_json(cmd)
+        routes = doc.get("routes", [])
+        if len(routes) != 2 or doc.get("routes-total") != 2 or doc.get("routes-selected") != 1:
+            raise AssertionError(f"{cmd}: want 2 routes (1 selected), got {doc!r}")
+        by_peer = {r["attributes"]["peer"]: r for r in routes}
+        if set(by_peer.keys()) != {"127.0.0.1", "127.0.0.2"}:
+            raise AssertionError(f"{cmd}: unexpected peers {by_peer!r}")
+        win = by_peer["127.0.0.1"]
+        lose = by_peer["127.0.0.2"]
+        if win.get("selected") is not True or win["attributes"].get("best") is not True:
+            raise AssertionError(f"{cmd}: winner must have selected=true and attributes.best=true, got {win!r}")
+        if lose.get("selected") is not False or lose["attributes"].get("best") is not False:
+            raise AssertionError(f"{cmd}: loser must have selected=false and attributes.best=false, got {lose!r}")
+
+    best_cmd = f"show rib bgp | limit family {fam} | best | json compact"
+    best_doc = cli_json(best_cmd)
+    best_routes = best_doc.get("routes", [])
+    if len(best_routes) != 1 or best_doc.get("routes-total") != 1 or best_doc.get("routes-selected") != 1:
+        raise AssertionError(f"{best_cmd}: want 1 winner route, got {best_doc!r}")
+    w = best_routes[0]
+    if w["attributes"].get("peer") != "127.0.0.1" or w.get("selected") is not True or w["attributes"].get("best") is not True:
+        raise AssertionError(f"{best_cmd}: expected peer1 winner, got {w!r}")
+
+print("OK: selected and attributes.best verified across ipv4/unicast, ipv4/mpls-vpn, l2vpn/evpn, and ipv4/flow")
+EOF_VERIFY
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start selected-every-family.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until all 8 routes (2 per family, 4 selected) are installed in bgp-rib.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | json compact" '"family":"ipv4/unicast"' '"family":"ipv4/mpls-vpn"' '"family":"l2vpn/evpn"' '"family":"ipv4/flow"' '"routes-total":8' '"routes-selected":4':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-20: verify winner/loser selected and attributes.best on received, candidates, and | best for all 4 families.
+cmd=foreground:seq=6:exec=python3 verify-selected-families.py:exit=0
+expect=stdout:contains=OK: selected and attributes.best verified across ipv4/unicast, ipv4/mpls-vpn, l2vpn/evpn, and ipv4/flow
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=stop:seq=8:name=peer2
+cmd=stop:seq=9:name=peer1

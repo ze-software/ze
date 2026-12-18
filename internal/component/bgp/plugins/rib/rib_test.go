@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
-	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -108,7 +107,7 @@ func TestParseEvent_StateFormat(t *testing.T) {
 // VALIDATES: CLI command requests are parsed correctly.
 // PREVENTS: Commands being ignored.
 func TestParseEvent_RequestFormat(t *testing.T) {
-	input := `{"type":"request","serial":"abc123","command":"show bgp rib status"}`
+	input := `{"type":"request","serial":"abc123","command":"request bgp rib query-routes"}`
 
 	event, err := parseEvent([]byte(input))
 	require.NoError(t, err)
@@ -116,7 +115,7 @@ func TestParseEvent_RequestFormat(t *testing.T) {
 	assert.Equal(t, rpc.EventKindUnspecified, event.GetEventType())
 	assert.Equal(t, "request", event.Type)
 	assert.Equal(t, "abc123", event.Serial)
-	assert.Equal(t, "show bgp rib status", event.Command)
+	assert.Equal(t, "request bgp rib query-routes", event.Command)
 }
 
 // TestHandleSent_StoresRoutes verifies routes are stored in Adj-RIB-Out.
@@ -649,7 +648,7 @@ func dataStr(t *testing.T, v any) string {
 // would have carried, so a test written against the document keeps asserting
 // the same thing.
 //
-// `show bgp rib` STREAMS when its chain names no terminal: it answers a row
+// `show rib bgp` STREAMS when its chain names no terminal: it answers a row
 // generator and the daemon never holds the whole table as one document
 // (spec-record-answers-3-zero-alloc AC-4). Collecting it here is a TEST
 // convenience and the opposite of what the product does, which is why the
@@ -670,7 +669,7 @@ func drainShowRecords(t testing.TB, records sdk.Records) map[string]any {
 
 // TestHandleCommand_RIBStatus verifies the status command.
 //
-// VALIDATES: "show bgp rib | status" returns status JSON via handleCommand.
+// VALIDATES: "show rib bgp | status" returns status JSON via handleCommand.
 // PREVENTS: Command registration breakage hiding RIB state.
 func TestHandleCommand_RIBStatus(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -708,7 +707,7 @@ func TestHandleCommand_RIBStatus(t *testing.T) {
 
 // TestHandleCommand_RIBShowReceived verifies received show with selector.
 //
-// VALIDATES: "show bgp rib" with received scope filters by peer selector.
+// VALIDATES: "request bgp rib query-routes" with received scope filters by peer selector.
 // PREVENTS: Wrong routes returned for filtered queries.
 func TestHandleCommand_RIBShowReceived(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -775,7 +774,7 @@ func TestHandleCommand_RIBShowReceived(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, data, err := r.handleCommand("show bgp rib", tt.selector, nil, ribPipe("received")...)
+			status, data, err := r.handleCommand("request bgp rib query-routes", tt.selector, nil, ribPipe("received")...)
 			require.NoError(t, err)
 			assert.Equal(t, "done", status)
 			if tt.wantPeer1 {
@@ -841,7 +840,7 @@ func TestHandleCommand_RIBInboundClear(t *testing.T) {
 
 // TestHandleCommand_RIBShowSent verifies sent show with selector.
 //
-// VALIDATES: "show bgp rib" with sent scope filters by peer selector.
+// VALIDATES: "request bgp rib query-routes" with sent scope filters by peer selector.
 // PREVENTS: Wrong routes returned for outbound queries.
 func TestHandleCommand_RIBShowSent(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -859,7 +858,7 @@ func TestHandleCommand_RIBShowSent(t *testing.T) {
 		},
 	})
 
-	status, data, err := r.handleCommand("show bgp rib", "10.0.0.1", nil, ribPipe("sent")...)
+	status, data, err := r.handleCommand("request bgp rib query-routes", "10.0.0.1", nil, ribPipe("advertised")...)
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 	assert.Contains(t, dataStr(t, data), "10.0.0.1")
@@ -970,13 +969,13 @@ func TestRIBPluginHandleCommandCanonicalNames(t *testing.T) {
 		wantOK  bool
 		wantIn  string // substring expected in data
 	}{
-		{"show bgp rib | status", cmdShowRIB, nil, ribPipe(pipeOpStatus), true, `"running":true`},
-		{"show bgp rib received", "show bgp rib", nil, ribPipe("received"), true, "10.0.0.1"},
+		{"show rib bgp | status", cmdShowRIB, nil, ribPipe(pipeOpStatus), true, `"running":true`},
+		{"show rib bgp | received", "request bgp rib query-routes", nil, ribPipe("received"), true, "10.0.0.1"},
 		{"clear bgp rib in", "clear bgp rib in", []string{"*"}, nil, true, `"cleared"`},
 		// The answer is flat rows now, so the direction is a FIELD rather than
 		// an envelope key: `"direction":"sent"` is what `adj-rib-out` used to
 		// be, and it says the same thing about the same route.
-		{"show bgp rib sent", "show bgp rib", nil, ribPipe("sent"), true, `"direction":"sent"`},
+		{"show rib bgp | advertised", "request bgp rib query-routes", nil, ribPipe("advertised"), true, `"direction":"sent"`},
 		{"clear bgp rib out", "clear bgp rib out", []string{"*"}, nil, true, `"resent"`},
 	}
 
@@ -1465,7 +1464,7 @@ func TestHandleCommand_InboundShow_PoolStorage(t *testing.T) {
 	require.Equal(t, 1, r.bgpPeers[1].Len())
 
 	// Call show command via handleCommand (unified pipeline, received scope)
-	status, data, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received")...)
+	status, data, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe("received")...)
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 	assert.Contains(t, dataStr(t, data), "10.0.0.1", "should contain peer address")
@@ -2566,7 +2565,7 @@ func TestInjectRoute_VisibleInShow(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	status, data, err := r.handleCommand("show bgp rib", "10.0.0.1", nil)
+	status, data, err := r.handleCommand("request bgp rib query-routes", "10.0.0.1", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 	assert.Contains(t, dataStr(t, data), "10.0.0.0/24")
@@ -3026,93 +3025,4 @@ func TestShowIteratesAllProtocols(t *testing.T) {
 	routesIn, ok := status["routes-in"].(float64)
 	require.True(t, ok)
 	assert.Equal(t, float64(2), routesIn)
-}
-
-func newTestRIBManagerWithLocRIB(t *testing.T) *RIBManager {
-	t.Helper()
-	r := newTestRIBManager(t)
-	loc := locrib.NewRIB()
-	r.SetLocRIB(loc)
-	t.Cleanup(func() { r.SetLocRIB(nil) })
-
-	loc.Insert(family.IPv4Multicast,
-		netip.MustParsePrefix("224.0.0.0/4"),
-		locrib.Path{
-			Source:        redistevents.ProtocolID(1),
-			Instance:      1,
-			NextHop:       netip.MustParseAddr("10.0.0.1"),
-			AdminDistance: 20,
-			Metric:        100,
-		})
-	loc.Insert(family.IPv4Multicast,
-		netip.MustParsePrefix("224.1.0.0/16"),
-		locrib.Path{
-			Source:        redistevents.ProtocolID(1),
-			Instance:      2,
-			NextHop:       netip.MustParseAddr("10.0.0.2"),
-			AdminDistance: 20,
-			Metric:        50,
-		})
-	return r
-}
-
-func TestRPFCommand_IPv4Multicast(t *testing.T) {
-	r := newTestRIBManagerWithLocRIB(t)
-
-	status, data, err := r.handleCommand("show bgp rib rpf", "", []string{"ipv4/multicast", "224.1.2.5"})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
-
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &resp))
-	assert.Equal(t, true, resp["found"])
-	assert.Equal(t, "224.1.0.0/16", resp["matched-prefix"])
-	assert.Equal(t, "10.0.0.2", resp["next-hop"])
-}
-
-func TestRPFCommand_IPv6Multicast(t *testing.T) {
-	r := newTestRIBManager(t)
-	loc := locrib.NewRIB()
-	r.SetLocRIB(loc)
-	t.Cleanup(func() { r.SetLocRIB(nil) })
-
-	loc.Insert(family.IPv6Multicast,
-		netip.MustParsePrefix("ff00::/8"),
-		locrib.Path{
-			Source:        redistevents.ProtocolID(1),
-			Instance:      1,
-			NextHop:       netip.MustParseAddr("2001:db8::1"),
-			AdminDistance: 20,
-		})
-
-	status, data, err := r.handleCommand("show bgp rib rpf", "", []string{"ipv6/multicast", "ff02::1"})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
-
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &resp))
-	assert.Equal(t, true, resp["found"])
-	assert.Equal(t, "ff00::/8", resp["matched-prefix"])
-	assert.Equal(t, "2001:db8::1", resp["next-hop"])
-}
-
-func TestRPFCommand_NoRoute(t *testing.T) {
-	r := newTestRIBManagerWithLocRIB(t)
-
-	status, data, err := r.handleCommand("show bgp rib rpf", "", []string{"ipv4/multicast", "192.168.1.1"})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
-
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &resp))
-	assert.Equal(t, false, resp["found"])
-}
-
-func TestRPFCommand_NonCIDR(t *testing.T) {
-	r := newTestRIBManager(t)
-
-	status, _, err := r.handleCommand("show bgp rib rpf", "", []string{"l2vpn/evpn", "10.0.0.1"})
-	assert.Equal(t, "error", status)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "CIDR families")
 }

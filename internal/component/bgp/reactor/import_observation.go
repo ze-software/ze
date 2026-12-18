@@ -88,7 +88,7 @@ func (r *Reactor) openImportObservation(peer *Peer) {
 // importSessionOf names the source an Opened or Update observation carries:
 // the peer's configured address and name, its incarnation, the connection,
 // and the remote AS the session negotiated (unknown while none is published),
-// which `show bgp rib | pre-policy | limit asn` selects by. session MUST be the
+// which `show rib bgp | limit asn <N> | pre-policy` selects by. session MUST be the
 // established session connection belongs to.
 func importSessionOf(peer *Peer, session *Session, connection uint64) importobserve.Session {
 	settings := peer.Settings()

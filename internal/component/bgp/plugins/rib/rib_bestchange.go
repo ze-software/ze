@@ -474,12 +474,44 @@ func (r bestPathRecord) resolve(interner *bestPrevInterner, action routeaction.A
 // to the GC mark phase. Labeled families alone retain an owned snapshot of the
 // last published label values beside those records; pool handles can be reused
 // after a withdrawal and therefore cannot identify the previous publication.
+//
+// Multipath sibling sets live in siblings / opaqueSiblings beside the winners,
+// populated only for routes whose selection has two or more members (zero
+// memory when maximum-paths <= 1). Each sibling holds its own counted peer
+// slot reference on bestPathInterner so departed-peer scans find routes where
+// the peer was only a sibling.
+//
+// Routes whose election could not be recorded because an interner table was
+// full are marked in unrecorded / opaqueUnrecorded until the next recorded
+// election or until no candidate remains.
 type bestPrevStore struct {
-	revision uint64 // Selected record writes and removals, under the shard lock.
-	cidr     bool
-	direct   *store.Store[bestPrevRecord] // cidr: one record per prefix
-	opaque   map[string]opaqueBestPrev    // !cidr: one record per route key (routeIdentity)
-	labels   map[netip.Prefix][]uint32    // CIDR labels only; bounded by direct's live records
+	revision         uint64 // Selected record writes and removals, under the shard lock.
+	cidr             bool
+	direct           *store.Store[bestPrevRecord]       // cidr: one record per prefix
+	opaque           map[string]opaqueBestPrev          // !cidr: one record per route key (routeIdentity)
+	labels           map[netip.Prefix][]uint32          // CIDR labels only; bounded by direct's live records
+	siblings         map[netip.Prefix][]bestPrevSibling // cidr multipath siblings; nil when no route has >= 2 members
+	opaqueSiblings   map[string][]opaqueBestPrevSibling // !cidr multipath siblings; nil when no route has >= 2 members
+	unrecorded       map[netip.Prefix]struct{}          // cidr routes whose election could not be recorded
+	opaqueUnrecorded map[string]struct{}                // !cidr routes whose election could not be recorded
+}
+
+// bestPrevSibling is one equal-cost multipath sibling beside the recorded CIDR
+// winner, ordered in decision-process order. Eight bytes with no pointers.
+type bestPrevSibling struct {
+	pathID  uint32
+	peerIdx uint16
+	addPath bool
+}
+
+// opaqueBestPrevSibling is one equal-cost multipath sibling beside a non-CIDR
+// winner, retaining the wire route it was received with (labels included,
+// without path identifier).
+type opaqueBestPrevSibling struct {
+	pathID  uint32
+	peerIdx uint16
+	addPath bool
+	route   string
 }
 
 // bestPrevRecord is the stored best path of one route: the packed winner and
@@ -566,22 +598,201 @@ func (s *bestPrevStore) insert(pfx netip.Prefix, routeKey []byte, rec bestPrevRe
 	s.direct.Insert(pfx, rec)
 }
 
-// delete removes the record under the same key lookup reads.
+// delete removes the record under the same key lookup reads. Callers MUST
+// extract and release any stored multipath siblings via takeCIDRSiblings or
+// takeOpaqueSiblings before or beside calling delete.
 func (s *bestPrevStore) delete(pfx netip.Prefix, nlriBytes []byte) {
 	if !s.cidr {
 		s.deleteOpaque(string(nlriBytes))
 		return
 	}
 	delete(s.labels, pfx)
+	if s.unrecorded != nil {
+		delete(s.unrecorded, pfx)
+	}
 	if s.direct.Delete(pfx) {
 		s.revision++
 	}
 }
 
 func (s *bestPrevStore) deleteOpaque(key string) {
+	if s.opaqueUnrecorded != nil {
+		delete(s.opaqueUnrecorded, key)
+	}
 	if _, found := s.opaque[key]; found {
 		delete(s.opaque, key)
 		s.revision++
+	}
+}
+
+func (s *bestPrevStore) cidrSiblings(pfx netip.Prefix) []bestPrevSibling {
+	if s.siblings == nil {
+		return nil
+	}
+	return s.siblings[pfx]
+}
+
+func (s *bestPrevStore) opaqueSiblingsOf(key []byte) []opaqueBestPrevSibling {
+	if s.opaqueSiblings == nil {
+		return nil
+	}
+	return s.opaqueSiblings[string(key)]
+}
+
+func (s *bestPrevStore) setCIDRSiblings(pfx netip.Prefix, sibs []bestPrevSibling) {
+	if len(sibs) == 0 {
+		if s.siblings != nil {
+			if _, existed := s.siblings[pfx]; existed {
+				delete(s.siblings, pfx)
+				s.revision++
+			}
+		}
+		return
+	}
+	if s.siblings == nil {
+		s.siblings = make(map[netip.Prefix][]bestPrevSibling)
+	}
+	s.siblings[pfx] = sibs
+	s.revision++
+}
+
+func (s *bestPrevStore) setOpaqueSiblings(key []byte, sibs []opaqueBestPrevSibling) {
+	k := string(key)
+	if len(sibs) == 0 {
+		if s.opaqueSiblings != nil {
+			if _, existed := s.opaqueSiblings[k]; existed {
+				delete(s.opaqueSiblings, k)
+				s.revision++
+			}
+		}
+		return
+	}
+	if s.opaqueSiblings == nil {
+		s.opaqueSiblings = make(map[string][]opaqueBestPrevSibling)
+	}
+	s.opaqueSiblings[k] = sibs
+	s.revision++
+}
+
+func (s *bestPrevStore) takeCIDRSiblings(pfx netip.Prefix) []bestPrevSibling {
+	if s.siblings == nil {
+		return nil
+	}
+	sibs := s.siblings[pfx]
+	if len(sibs) > 0 {
+		delete(s.siblings, pfx)
+	}
+	return sibs
+}
+
+func (s *bestPrevStore) takeOpaqueSiblings(key string) []opaqueBestPrevSibling {
+	if s.opaqueSiblings == nil {
+		return nil
+	}
+	sibs := s.opaqueSiblings[key]
+	if len(sibs) > 0 {
+		delete(s.opaqueSiblings, key)
+	}
+	return sibs
+}
+
+func (s *bestPrevStore) markUnrecorded(pfx netip.Prefix, routeKey []byte) {
+	if s.cidr {
+		if s.unrecorded == nil {
+			s.unrecorded = make(map[netip.Prefix]struct{})
+		}
+		s.unrecorded[pfx] = struct{}{}
+		return
+	}
+	if s.opaqueUnrecorded == nil {
+		s.opaqueUnrecorded = make(map[string]struct{})
+	}
+	s.opaqueUnrecorded[string(routeKey)] = struct{}{}
+}
+
+func (s *bestPrevStore) clearUnrecorded(pfx netip.Prefix, routeKey []byte) {
+	if s.cidr {
+		if s.unrecorded != nil {
+			delete(s.unrecorded, pfx)
+		}
+		return
+	}
+	if s.opaqueUnrecorded != nil {
+		delete(s.opaqueUnrecorded, string(routeKey))
+	}
+}
+
+func (s *bestPrevStore) isUnrecorded(pfx netip.Prefix, routeKey string) bool {
+	if s.cidr {
+		if s.unrecorded == nil {
+			return false
+		}
+		_, marked := s.unrecorded[pfx]
+		return marked
+	}
+	if s.opaqueUnrecorded == nil {
+		return false
+	}
+	_, marked := s.opaqueUnrecorded[routeKey]
+	return marked
+}
+
+func (r *RIBManager) sameCIDRSiblings(stored []bestPrevSibling, current []*Candidate) bool {
+	if len(stored) != len(current) {
+		return false
+	}
+	for i, s := range current {
+		st := stored[i]
+		if st.pathID != s.PathID {
+			return false
+		}
+		if st.addPath != s.AddPath {
+			return false
+		}
+		if r.bestPathInterner.peerAt(st.peerIdx) != s.PeerAddr {
+			return false
+		}
+		if r.bestPathInterner.ownerAt(st.peerIdx) != s.storeOwner {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *RIBManager) sameOpaqueSiblings(stored []opaqueBestPrevSibling, current []*Candidate) bool {
+	if len(stored) != len(current) {
+		return false
+	}
+	for i, s := range current {
+		st := stored[i]
+		if st.pathID != s.PathID {
+			return false
+		}
+		if st.addPath != s.AddPath {
+			return false
+		}
+		if st.route != s.Route {
+			return false
+		}
+		if r.bestPathInterner.peerAt(st.peerIdx) != s.PeerAddr {
+			return false
+		}
+		if r.bestPathInterner.ownerAt(st.peerIdx) != s.storeOwner {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *RIBManager) releaseCIDRSiblingPeers(sibs []bestPrevSibling) {
+	for _, s := range sibs {
+		r.bestPathInterner.releasePeer(s.peerIdx)
+	}
+}
+
+func (r *RIBManager) releaseOpaqueSiblingPeers(sibs []opaqueBestPrevSibling) {
+	for _, s := range sibs {
+		r.bestPathInterner.releasePeer(s.peerIdx)
 	}
 }
 
@@ -632,6 +843,7 @@ func (r *RIBManager) purgeBestPrevForPeer(peerAddr string) map[family.Family][]b
 		}
 		r.bestPathInterner.releasePeer(index)
 	}
+	r.purgeOrphanedUnrecorded()
 	return pending
 }
 
@@ -641,14 +853,113 @@ func (r *RIBManager) purgeBestPrevForOwner(peer bestPeer) map[family.Family][]be
 	// Clear unresolved next-hop tracking first: a peer whose routes never won
 	// best-path has no slot in bestPathInterner and would otherwise be skipped.
 	r.purgeUnresolvedByOwner(peer)
-	peerIdx, ok := r.bestPathInterner.retainPeer(peer)
-	if !ok {
-		// No stored record or admitted publication can reference this peer:
-		// changed elections reserve their slot before releasing peerMu.
-		return nil
+	var pending map[family.Family][]bestChangeEntry
+	if peerIdx, retained := r.bestPathInterner.retainPeer(peer); retained {
+		pending = r.purgeBestPrevSlot(peerIdx)
+		r.bestPathInterner.releasePeer(peerIdx)
 	}
-	defer r.bestPathInterner.releasePeer(peerIdx)
-	return r.purgeBestPrevSlot(peerIdx)
+	// Prune orphaned unrecorded markers whose peer may never have acquired a
+	// bestPathInterner slot (for example, when peers[] saturated), so departing
+	// peers cannot leave unrecorded/opaqueUnrecorded entries behind forever.
+	r.purgeOrphanedUnrecorded()
+	return pending
+}
+
+// purgeOrphanedUnrecorded removes unrecorded/opaqueUnrecorded entries whose
+// route is no longer held by any BGP peer. Caller MUST NOT hold peerMu or any
+// bestPrev shard lock (keeps shard.mu -> peerMu.RLock lock order).
+func (r *RIBManager) purgeOrphanedUnrecorded() {
+	if r.bestPrev == nil {
+		return
+	}
+	for _, fam := range r.bestPrev.familyList() {
+		fs := r.bestPrev.familyShards(fam, false)
+		if fs == nil {
+			continue
+		}
+		for i := range fs.shards {
+			sh := &fs.shards[i]
+			sh.mu.RLock()
+			hasEntries := len(sh.store.unrecorded) > 0 || len(sh.store.opaqueUnrecorded) > 0
+			sh.mu.RUnlock()
+			if !hasEntries {
+				continue
+			}
+			sh.mu.Lock()
+			r.peerMu.RLock()
+			if sh.store.cidr {
+				for pfx := range sh.store.unrecorded {
+					if !r.hasAnyBGPPrefixLocked(fam, pfx) {
+						delete(sh.store.unrecorded, pfx)
+					}
+				}
+				if len(sh.store.unrecorded) == 0 {
+					sh.store.unrecorded = nil
+				}
+			} else {
+				for key := range sh.store.opaqueUnrecorded {
+					if !r.hasAnyBGPRouteKeyLocked(fam, []byte(key)) {
+						delete(sh.store.opaqueUnrecorded, key)
+					}
+				}
+				if len(sh.store.opaqueUnrecorded) == 0 {
+					sh.store.opaqueUnrecorded = nil
+				}
+			}
+			r.peerMu.RUnlock()
+			sh.mu.Unlock()
+		}
+	}
+}
+
+// hasAnyBGPPrefixLocked reports whether any BGP peer still holds at least one
+// path for CIDR prefix pfx in fam. Caller MUST hold r.peerMu.RLock.
+func (r *RIBManager) hasAnyBGPPrefixLocked(fam family.Family, pfx netip.Prefix) bool {
+	var pathsArray [4]storage.PrefixPath
+	for _, peerRIB := range r.bgpPeers {
+		paths, _ := peerRIB.AppendPrefixPathsRetained(fam, pfx, pathsArray[:0])
+		if len(paths) > 0 {
+			for i := range paths {
+				paths[i].Release()
+			}
+			return true
+		}
+	}
+	for _, peerRIB := range r.ribInPool[bgpProtocolID] {
+		paths, _ := peerRIB.AppendPrefixPathsRetained(fam, pfx, pathsArray[:0])
+		if len(paths) > 0 {
+			for i := range paths {
+				paths[i].Release()
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// hasAnyBGPRouteKeyLocked reports whether any BGP peer still holds at least one
+// path for non-CIDR routeKey in fam. Caller MUST hold r.peerMu.RLock.
+func (r *RIBManager) hasAnyBGPRouteKeyLocked(fam family.Family, routeKey []byte) bool {
+	var pathsArray [4]storage.PrefixPath
+	for _, peerRIB := range r.bgpPeers {
+		paths, _ := peerRIB.AppendKeyPathsRetained(fam, routeKey, pathsArray[:0])
+		if len(paths) > 0 {
+			for i := range paths {
+				paths[i].Release()
+			}
+			return true
+		}
+	}
+	for _, peerRIB := range r.ribInPool[bgpProtocolID] {
+		paths, _ := peerRIB.AppendKeyPathsRetained(fam, routeKey, pathsArray[:0])
+		if len(paths) > 0 {
+			for i := range paths {
+				paths[i].Release()
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // purgeBestPrevSlot MUST run while its caller owns a scan reference to peerIdx.
@@ -668,7 +979,7 @@ func (r *RIBManager) purgeBestPrevSlot(peerIdx uint16) map[family.Family][]bestC
 			sh := &fs.shards[i]
 			sh.mu.Lock()
 			if !sh.store.cidr {
-				// Non-CIDR family: one map keyed by the wire NLRI. Deleting
+				// Non-CIDR family: one map keyed by the route identity. Deleting
 				// during the range is defined in Go, so no victim list is
 				// needed. No locrib.Remove: the mirror never ran for these
 				// families (see mirrorToLocRIB).
@@ -677,13 +988,52 @@ func (r *RIBManager) purgeBestPrevSlot(peerIdx uint16) map[family.Family][]bestC
 					if rec.rec.peerIdx() != peerIdx {
 						continue
 					}
+					oldSibs := sh.store.takeOpaqueSiblings(key)
 					sh.store.deleteOpaque(key)
 					r.bestPathInterner.releasePeer(peerIdx)
+					r.releaseOpaqueSiblingPeers(oldSibs)
 					changes = append(changes, bestChangeEntry{
 						Action:  ribevents.BestChangeWithdraw,
 						NLRI:    framedRouteNLRI(nil, best.route, rec.pathID, rec.addPath),
 						AddPath: rec.addPath,
 						PathID:  rec.pathID,
+					})
+				}
+				// Also find non-CIDR routes where the departed peer was a
+				// multipath sibling rather than the winner, remove it from
+				// the set, and queue the route for re-election (AC-21).
+				for key, sibs := range sh.store.opaqueSiblings {
+					kept := sibs[:0]
+					removed := 0
+					var sampleRoute string
+					for _, s := range sibs {
+						if s.peerIdx == peerIdx {
+							r.bestPathInterner.releasePeer(peerIdx)
+							if sampleRoute == "" {
+								sampleRoute = s.route
+							}
+							removed++
+							continue
+						}
+						kept = append(kept, s)
+					}
+					if removed == 0 {
+						continue
+					}
+					if len(kept) == 0 {
+						delete(sh.store.opaqueSiblings, key)
+					} else {
+						clear(sibs[len(kept):])
+						sh.store.opaqueSiblings[key] = kept
+					}
+					sh.store.revision++
+					route := sampleRoute
+					if winner, ok := sh.store.opaque[key]; ok {
+						route = winner.route
+					}
+					changes = append(changes, bestChangeEntry{
+						Action: ribevents.BestChangeWithdraw,
+						NLRI:   framedRouteNLRI(nil, route, 0, false),
 					})
 				}
 				sh.mu.Unlock()
@@ -702,13 +1052,44 @@ func (r *RIBManager) purgeBestPrevSlot(peerIdx uint16) map[family.Family][]bestC
 				return true
 			})
 			for _, v := range victims {
+				oldSibs := sh.store.takeCIDRSiblings(v.prefix)
 				sh.store.delete(v.prefix, nil)
 				r.bestPathInterner.releasePeer(peerIdx)
+				r.releaseCIDRSiblingPeers(oldSibs)
 				changes = append(changes, bestChangeEntry{
 					Action:  ribevents.BestChangeWithdraw,
 					Prefix:  v.prefix,
 					AddPath: v.rec.addPath,
 					PathID:  v.rec.pathID,
+				})
+			}
+			// Also find CIDR routes where the departed peer was a multipath
+			// sibling rather than the winner, remove it from the set, and
+			// queue the prefix for re-election so its stale next hop leaves
+			// the Loc-RIB immediately (AC-21).
+			for pfx, sibs := range sh.store.siblings {
+				kept := sibs[:0]
+				removed := 0
+				for _, s := range sibs {
+					if s.peerIdx == peerIdx {
+						r.bestPathInterner.releasePeer(peerIdx)
+						removed++
+						continue
+					}
+					kept = append(kept, s)
+				}
+				if removed == 0 {
+					continue
+				}
+				if len(kept) == 0 {
+					delete(sh.store.siblings, pfx)
+				} else {
+					sh.store.siblings[pfx] = kept
+				}
+				sh.store.revision++
+				changes = append(changes, bestChangeEntry{
+					Action: ribevents.BestChangeWithdraw,
+					Prefix: pfx,
 				})
 			}
 			sh.mu.Unlock()
@@ -814,8 +1195,8 @@ func (r *RIBManager) withdrawIfUnheld(fam family.Family, pfx netip.Prefix, route
 	if !pfx.IsValid() {
 		var scratch [nlrisplit.PrefixKeyScratchSize]byte
 		key, ok := routeIdentity(fam, route, false, false, scratch[:])
+		// refuse-by-default: guards RIBManager.emitPurgedWithdraws -- a route with no identity key cannot match a held record in bestPrev, so true reports unheld
 		if !ok {
-			// No key names a record, so none can hold the route.
 			return true
 		}
 		routeKey = key
@@ -976,6 +1357,13 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	prev, prevRoute, havePrev := sh.store.lookup(pfx, routeKey)
+	var prevSiblings []bestPrevSibling
+	var prevOpaqueSiblings []opaqueBestPrevSibling
+	if cidr {
+		prevSiblings = sh.store.cidrSiblings(pfx)
+	} else {
+		prevOpaqueSiblings = sh.store.opaqueSiblingsOf(routeKey)
+	}
 	var prevPeer string
 	var prevOwner uint64
 	var prevNextHop netip.Addr
@@ -989,8 +1377,9 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 
 	// Keep peer metadata intact against DOWN. Each gathered path independently
 	// retains its storage revision against UPDATE replacement or deletion.
-	// Reserve changed-winner publication before releasing peerMu; release all
-	// candidate handles and peerMu before synchronous Loc-RIB callbacks.
+	// Reserve changed-winner and changed-sibling publication before releasing
+	// peerMu; release all candidate handles and peerMu before synchronous
+	// Loc-RIB callbacks.
 	r.peerMu.RLock()
 	// peerLocked backs the explicit releases below with a deferred one, so a
 	// panic between the RLock and its release still drops the read lock: the
@@ -1008,11 +1397,13 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 	} else {
 		candidates = r.gatherKeyCandidatesLocked(fam, routeKey)
 	}
-	// SelectMultipath returns the same primary winner as SelectBest plus any
-	// equal-cost siblings (rib-arch-4). When multipath is off (maximum-paths<=1,
-	// the default) it returns nil siblings with no extra work, so the single-best
+	// selectMultipathInto returns the same primary winner as SelectBest plus
+	// any equal-cost siblings in deterministic decision-process order
+	// (rib-arch-4, AC-21). When multipath is off (maximum-paths<=1, the
+	// default) it returns nil siblings with no extra work, so the single-best
 	// path is unchanged.
-	newBest, siblings := SelectMultipath(candidates, r.maximumPaths.Load(), r.relaxASPath.Load())
+	var siblingBuf [8]*Candidate
+	newBest, siblings := selectMultipathInto(candidates, r.maximumPaths.Load(), r.relaxASPath.Load(), siblingBuf[:0])
 	// Manual and unrecorded passive inputs can supply forwarding, but neither
 	// enters the learned scope before recipient export. Partitioning retains
 	// every owned pointer; the normal all-received case runs one election.
@@ -1079,14 +1470,26 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 		releaseCandidates(candidates)
 		r.peerMu.RUnlock()
 		peerLocked = false
+		sh.store.clearUnrecorded(pfx, routeKey)
 		// No candidates remain -- withdraw if we had a previous best.
 		if !havePrev {
 			return bestChangeEntry{}, false
 		}
+		var oldCIDRSibs []bestPrevSibling
+		var oldOpaqueSibs []opaqueBestPrevSibling
+		if cidr {
+			oldCIDRSibs = sh.store.takeCIDRSiblings(pfx)
+		} else {
+			oldOpaqueSibs = sh.store.takeOpaqueSiblings(string(routeKey))
+		}
 		sh.store.delete(pfx, routeKey)
-		// DOWN must still find this owner while the synchronous withdrawal
+		// DOWN must still find these owners while the synchronous withdrawal
 		// mirror is in flight, even though no best record remains in the shard.
-		defer r.bestPathInterner.releasePeer(prev.rec.peerIdx())
+		defer func() {
+			r.bestPathInterner.releasePeer(prev.rec.peerIdx())
+			r.releaseCIDRSiblingPeers(oldCIDRSibs)
+			r.releaseOpaqueSiblingPeers(oldOpaqueSibs)
+		}()
 		// The Loc-RIB is prefix-keyed and feeds the kernel FIB, so it takes
 		// CIDR families only. See mirrorToLocRIB below for why.
 		// RFC 4271 Section 9.2: remove the unfeasible route from the Routing
@@ -1125,6 +1528,12 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 		prev.rec.isBlackhole() == (blackholeType == routetype.Blackhole) &&
 		!srv6SID.IsValid() && prev.rec.Flags()&flagHadSRv6SID == 0 &&
 		sameAttributeSet(prev.attrFingerprint, newBest.entry.AttrFingerprint)
+	var sameSiblings bool
+	if cidr {
+		sameSiblings = r.sameCIDRSiblings(prevSiblings, siblings)
+	} else {
+		sameSiblings = r.sameOpaqueSiblings(prevOpaqueSiblings, siblings)
+	}
 	var peerIdx uint16
 	if !sameBest {
 		// DOWN acquires peerMu before looking up this slot. Reserve it before
@@ -1133,10 +1542,62 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 		var admitted bool
 		peerIdx, admitted = r.bestPathInterner.internPeer(bestPeer{owner: newBest.storeOwner, address: newBest.PeerAddr})
 		if !admitted {
+			sh.store.markUnrecorded(pfx, routeKey)
 			releaseCandidates(candidates)
 			r.peerMu.RUnlock()
 			peerLocked = false
 			return bestChangeEntry{}, false
+		}
+	}
+	var newCIDRSiblings []bestPrevSibling
+	var newOpaqueSiblings []opaqueBestPrevSibling
+	if !sameSiblings && len(siblings) > 0 {
+		// Reserve each multipath sibling's peer slot before releasing peerMu
+		// for the same DOWN-fencing reason the winner's slot is reserved here
+		// (C-14, AC-21).
+		if cidr {
+			newCIDRSiblings = make([]bestPrevSibling, 0, len(siblings))
+			for _, s := range siblings {
+				sibIdx, admitted := r.bestPathInterner.internPeer(bestPeer{owner: s.storeOwner, address: s.PeerAddr})
+				if !admitted {
+					r.releaseCIDRSiblingPeers(newCIDRSiblings)
+					if !sameBest {
+						r.bestPathInterner.releasePeer(peerIdx)
+					}
+					sh.store.markUnrecorded(pfx, routeKey)
+					releaseCandidates(candidates)
+					r.peerMu.RUnlock()
+					peerLocked = false
+					return bestChangeEntry{}, false
+				}
+				newCIDRSiblings = append(newCIDRSiblings, bestPrevSibling{
+					pathID:  s.PathID,
+					peerIdx: sibIdx,
+					addPath: s.AddPath,
+				})
+			}
+		} else {
+			newOpaqueSiblings = make([]opaqueBestPrevSibling, 0, len(siblings))
+			for _, s := range siblings {
+				sibIdx, admitted := r.bestPathInterner.internPeer(bestPeer{owner: s.storeOwner, address: s.PeerAddr})
+				if !admitted {
+					r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
+					if !sameBest {
+						r.bestPathInterner.releasePeer(peerIdx)
+					}
+					sh.store.markUnrecorded(pfx, routeKey)
+					releaseCandidates(candidates)
+					r.peerMu.RUnlock()
+					peerLocked = false
+					return bestChangeEntry{}, false
+				}
+				newOpaqueSiblings = append(newOpaqueSiblings, opaqueBestPrevSibling{
+					pathID:  s.PathID,
+					peerIdx: sibIdx,
+					addPath: s.AddPath,
+					route:   s.Route,
+				})
+			}
 		}
 	}
 	var asPath []uint32
@@ -1238,6 +1699,16 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 	}
 
 	if sameBest {
+		if !sameSiblings {
+			if cidr {
+				sh.store.setCIDRSiblings(pfx, newCIDRSiblings)
+				r.releaseCIDRSiblingPeers(prevSiblings)
+			} else {
+				sh.store.setOpaqueSiblings(routeKey, newOpaqueSiblings)
+				r.releaseOpaqueSiblingPeers(prevOpaqueSiblings)
+			}
+		}
+		sh.store.clearUnrecorded(pfx, routeKey)
 		// A changed multipath set still reaches the Loc-RIB, which deduplicates
 		// true no-ops, but the best itself needs no new record or event.
 		// RFC 4271 Section 9.1.3: install in the Routing Table (Loc-RIB) before
@@ -1250,11 +1721,21 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 	nhIdx, ok := r.bestPathInterner.internNextHop(nextHop)
 	if !ok {
 		r.bestPathInterner.releasePeer(peerIdx)
+		if !sameSiblings {
+			r.releaseCIDRSiblingPeers(newCIDRSiblings)
+			r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
+		}
+		sh.store.markUnrecorded(pfx, routeKey)
 		return bestChangeEntry{}, false
 	}
 	metricIdx, ok := r.bestPathInterner.internMetric(bestPathMetrics{MED: newBest.MED, AIGP: newBest.AIGP, HasAIGP: newBest.HasAIGP})
 	if !ok {
 		r.bestPathInterner.releasePeer(peerIdx)
+		if !sameSiblings {
+			r.releaseCIDRSiblingPeers(newCIDRSiblings)
+			r.releaseOpaqueSiblingPeers(newOpaqueSiblings)
+		}
+		sh.store.markUnrecorded(pfx, routeKey)
 		return bestChangeEntry{}, false
 	}
 	var flags uint16
@@ -1274,6 +1755,16 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 	if havePrev {
 		r.bestPathInterner.releasePeer(prev.rec.peerIdx())
 	}
+	if !sameSiblings {
+		if cidr {
+			sh.store.setCIDRSiblings(pfx, newCIDRSiblings)
+			r.releaseCIDRSiblingPeers(prevSiblings)
+		} else {
+			sh.store.setOpaqueSiblings(routeKey, newOpaqueSiblings)
+			r.releaseOpaqueSiblingPeers(prevOpaqueSiblings)
+		}
+	}
+	sh.store.clearUnrecorded(pfx, routeKey)
 	if len(bestLabels) > 0 {
 		if sh.store.labels == nil {
 			sh.store.labels = make(map[netip.Prefix][]uint32)
@@ -1639,6 +2130,7 @@ func isSRv6Ineligible(fam family.Family, entry storage.RouteEntry) bool {
 		return false
 	}
 	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable OtherAttrs fails closed by excluding the path (ineligible=true) and raising CodeDoctorInternalDefect (RFC 9252 Section 7)
 	if err != nil {
 		if srv6UnreadableLogged.CompareAndSwap(false, true) {
 			var issues *issuequeue.Queue
@@ -1698,6 +2190,7 @@ func prefixSIDHasSRv6TLVs(prefixSIDValue []byte) bool {
 // OtherAttrs format: [type(1)][flags(1)][length(2)][value(n)]...
 func extractSRv6SIDResultFromOtherAttrs(fam family.Family, b storage.Bundle) pool.SRv6SIDResult {
 	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable OtherAttrs fails closed by excluding the path (ineligible=true) and raising CodeDoctorInternalDefect (RFC 9252 Section 7)
 	if err != nil {
 		return pool.SRv6SIDResult{}
 	}
@@ -1770,6 +2263,7 @@ func entryNextHopAddr(fam family.Family, entry storage.RouteEntry) netip.Addr {
 // The SAFI in that value selects the next-hop encoding; see mpNextHopAddr.
 func extractMPNextHopAddr(b storage.Bundle) netip.Addr {
 	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable OtherAttrs fails closed by excluding the path (ineligible=true) and raising CodeDoctorInternalDefect (RFC 9252 Section 7)
 	if err != nil {
 		return netip.Addr{}
 	}

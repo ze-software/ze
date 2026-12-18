@@ -41,7 +41,7 @@ const (
 	valueKindRoutePrefixText = "route-prefix-text"
 	// valueKindIPPrefixFragment is the start of an IPv4 or IPv6 prefix as Ze
 	// prints it (`10.0.`, `2001:db8:`, `10.0.0.0/2`): the one word typed
-	// after a route command (`show rib`, `show bgp rib`) its default selector
+	// after a route command (`show rib`) its default selector
 	// takes as the `| limit prefix` text, once neither an address nor an
 	// exact prefix took it (checkIPPrefixFragment). It is narrower than
 	// valueKindRoutePrefixText, which `| limit prefix` typed in full keeps: a

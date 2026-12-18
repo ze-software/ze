@@ -139,9 +139,9 @@ func TestUsageRendersTheDeclaredValues(t *testing.T) {
 				"[address-family <ipv6-unicast|ipv6-multicast|ipv4-unicast|ipv4-multicast>]",
 		},
 		{path: "show policy chain", want: "show policy chain [import|export]", limitKeys: []string{"peer"}},
-		// The direction and peer filter are pipe operations of the command, not modifier
-		// groups of the model, so the usage line stops at the subject (D-9).
-		{path: "show bgp rib", want: "show bgp rib"},
+		// The protocol, direction, and peer filters are pipe operations of the command,
+		// not modifier groups of the model, so the usage line stops at the subject (D-9).
+		{path: "show rib", want: "show rib"},
 		// Whole-form alternation: each output form is its own command, so the
 		// line an operator reads names the form rather than an alternation the
 		// parent's description used to spell. The algorithm is a closed set the
@@ -788,7 +788,7 @@ func TestDeclaredASNLeafTakesTheFullWidth(t *testing.T) {
 //
 // VALIDATES: bare display commands carry no inherited selector leaf in their
 // argument definitions, so the bare invocation still reaches its handler.
-// PREVENTS: a mandatory selector leaf leaking onto `show bgp` or `show bgp rib`,
+// PREVENTS: a mandatory selector leaf leaking onto `show bgp peer` or `show rib`,
 // which would make Phase 3 of command.ValidateArgs (command.go) refuse the bare
 // invocation with "required argument missing: selector".
 func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
@@ -796,7 +796,7 @@ func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
 	require.NoError(t, err)
 	argDefs := yang.PathToArgDefs(loader)
 
-	for _, path := range []string{"show bgp peer", "show bgp rib"} {
+	for _, path := range []string{"show bgp peer", "show rib"} {
 		t.Run(path, func(t *testing.T) {
 			assert.Empty(t, argDefs[path], "the container's leaf reached a command that takes none")
 

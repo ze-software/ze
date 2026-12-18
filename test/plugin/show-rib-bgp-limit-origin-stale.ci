@@ -1,0 +1,249 @@
+# Test: show rib bgp | limit origin and | limit stale narrow received BGP routes
+#       by RFC 4271 ORIGIN and RFC 4724/9494 GR/LLGR stale levels
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon receiving real wire UPDATEs from multiple eBGP
+# peers (carrying IGP, EGP, and INCOMPLETE ORIGIN attributes, plus a received
+# LLGR_STALE community under negotiated LLGR capability) and marking peers stale
+# at level 1 (GR) and level 2 (LLGR) via `request bgp rib mark-stale`, do
+# `show rib bgp | limit origin igp|egp|incomplete` and
+# `show rib bgp | limit stale gr|llgr` return exactly the matching paths with
+# matching envelope counters? Unit tests seed storage entries directly
+# (`TestLimitOriginFilter`, `TestLimitStaleFilter`); only a live daemon proves
+# real wire attribute ingestion, LLGR_STALE capability marking, `mark-stale`
+# command dispatch, and the `bgp` provider pipeline work together end to end.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-11, AC-14, C-6, user story 4.
+# PREVENTS: ORIGIN filters dropping or confusing igp/egp/incomplete, fresh paths
+#   matching `| limit stale`, `gr` leaking level-2 LLGR routes, or `llgr`
+#   missing paths received with the LLGR_STALE community (`ReceivedLLGRStale`).
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001): sends IGP (10.1.0.0/24), EGP (10.2.0.0/24),
+# and INCOMPLETE (10.3.0.0/24). Later marked GR-stale (level 1).
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040A000001180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010140020602010000FDE94003040A000001180A0200
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010240020602010000FDE94003040A000001180A0300
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, AS 65002, LLGR negotiated): sends fresh 10.4.0.0/24 (IGP)
+# and 10.6.0.0/24 (IGP + LLGR_STALE community 65535:6 -> ReceivedLLGRStale).
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA4003040A000002180A0400
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEA4003040A000002C00804FFFF0006180A0600
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+# Peer3 (127.0.0.3, AS 65003): sends 10.5.0.0/24 (IGP). Later marked LLGR-stale (level 2).
+stdin=peer3:terminator=EOF_PEER3
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65003
+option=open:value=router-id:id=192.0.2.3
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEB4003040A000003180A0500
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER3
+
+tmpfs=origin-stale.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2 10.0.0.3";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability {
+				graceful-restart {
+					short-lived { restart-time 120; }
+					long-lived { family { ipv4/unicast 3600; } }
+				}
+			}
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer3 {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.6; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=background:seq=3:name=peer3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peer3
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start origin-stale.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until all 6 routes from all 3 peers are installed in bgp-rib.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | json compact" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24 10.6.0.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-11: | limit origin igp|egp|incomplete narrows to the exact matching routes.
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | limit origin igp | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="prefix":"10.4.0.0/24"
+expect=stdout:contains="prefix":"10.5.0.0/24"
+expect=stdout:contains="prefix":"10.6.0.0/24"
+expect=stdout:contains="routes-total":4
+expect=stdout:contains="prefixes-total":4
+reject=stdout:contains="10.2.0.0/24"
+reject=stdout:contains="10.3.0.0/24"
+
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit origin egp | json compact":exit=0
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+reject=stdout:contains="10.1.0.0/24"
+reject=stdout:contains="10.3.0.0/24"
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit origin incomplete | json compact":exit=0
+expect=stdout:contains="prefix":"10.3.0.0/24"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+reject=stdout:contains="10.1.0.0/24"
+reject=stdout:contains="10.2.0.0/24"
+
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit origin egp | best | json compact":exit=0
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.1.0.0/24"
+
+# Before mark-stale: no GR-stale route exists, while 10.6.0.0/24 (received
+# LLGR_STALE under negotiated LLGR) already matches | limit stale llgr.
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit stale gr | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit stale llgr | json compact":exit=0
+expect=stdout:contains="prefix":"10.6.0.0/24"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.4.0.0/24"
+reject=stdout:contains="10.5.0.0/24"
+
+# Mark peer1 GR-stale (level 1) and peer3 LLGR-stale (level 2); peer2 stays fresh.
+cmd=foreground:seq=13:exec=ze cli -c "request bgp rib mark-stale 127.0.0.1 120 1":exit=0
+cmd=foreground:seq=14:exec=ze cli -c "request bgp rib mark-stale 127.0.0.3 120 2":exit=0
+
+# AC-14 + User Story 4: | limit stale gr selects level 1 only; | limit stale llgr
+# selects both level 2 (mark-stale) and ReceivedLLGRStale; fresh 10.4.0.0/24 matches neither.
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp | limit stale gr | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="prefix":"10.3.0.0/24"
+expect=stdout:contains="routes-total":3
+expect=stdout:contains="prefixes-total":3
+reject=stdout:contains="10.4.0.0/24"
+reject=stdout:contains="10.5.0.0/24"
+reject=stdout:contains="10.6.0.0/24"
+
+cmd=foreground:seq=16:exec=ze cli -c "show rib bgp | limit stale llgr | json compact":exit=0
+expect=stdout:contains="prefix":"10.5.0.0/24"
+expect=stdout:contains="prefix":"10.6.0.0/24"
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="prefixes-total":2
+reject=stdout:contains="10.1.0.0/24"
+reject=stdout:contains="10.4.0.0/24"
+
+# Compose | limit origin and | limit stale together.
+cmd=foreground:seq=17:exec=ze cli -c "show rib bgp | limit origin egp | limit stale gr | json compact":exit=0
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.1.0.0/24"
+reject=stdout:contains="10.3.0.0/24"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=18:name=daemon:signal=term
+cmd=stop:seq=19:name=peer3
+cmd=stop:seq=20:name=peer2
+cmd=stop:seq=21:name=peer1

@@ -38,7 +38,7 @@ func startRouteAgeClock(r *RIBManager) *routeAgeClock {
 	return hand
 }
 
-// receivedRouteRow answers the received row `show bgp rib` writes for the test
+// receivedRouteRow answers the received row `show rib bgp` writes for the test
 // prefix 10.0.0.0/24.
 func receivedRouteRow(t *testing.T, r *RIBManager) map[string]any {
 	t.Helper()
@@ -69,7 +69,7 @@ func injectRouteAgeRoute(t *testing.T, r *RIBManager, extra ...string) {
 }
 
 // TestRowCarriesAge stores a route, lets thirty seconds pass on the route
-// clock, and reads the row `show bgp rib` writes for it (AC-7, engine side).
+// clock, and reads the row `show rib bgp` writes for it (AC-7, engine side).
 //
 // VALIDATES: a received row carries an `age` member, a JSON number counting
 // whole seconds since the route last changed.

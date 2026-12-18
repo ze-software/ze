@@ -79,7 +79,7 @@ func awaitGRInitialRoutesAndEOR(ctx context.Context, plugin *sdk.Plugin) error {
 		if peerCounter13(lastPeer, "eor-received") < 1 {
 			return false
 		}
-		lastStatus = command13(ctx, plugin, "show bgp rib | status")
+		lastStatus = command13(ctx, plugin, "show rib | limit protocol bgp | status")
 		if !done13(lastStatus) {
 			return false
 		}
@@ -136,11 +136,11 @@ func awaitGRPeerDisconnected(ctx context.Context, plugin *sdk.Plugin, expectReta
 }
 
 func verifyGRRoutesRetained(ctx context.Context, plugin *sdk.Plugin) error {
-	statusRes := pollCommand13(ctx, plugin, "show bgp rib | status", 40, grRetentionDelay, func(r commandResult13) bool {
+	statusRes := pollCommand13(ctx, plugin, "show rib | limit protocol bgp | status", 40, grRetentionDelay, func(r commandResult13) bool {
 		return done13(r) && grStateRow(r, grRetentionPeerAddr) != nil
 	})
-	fmt.Fprintln(os.Stderr, "gr-retention: show bgp rib | status =", statusRes.status, string(statusRes.raw))
-	if err := requireDone13("show bgp rib | status after TCP loss", statusRes); err != nil {
+	fmt.Fprintln(os.Stderr, "gr-retention: show rib | limit protocol bgp | status =", statusRes.status, string(statusRes.raw))
+	if err := requireDone13("show rib | limit protocol bgp | status after TCP loss", statusRes); err != nil {
 		return err
 	}
 	if err := checkGRRetainedStatus(statusRes, grRetentionPeerAddr, grRetentionRouteCount, grRetentionRestartTime); err != nil {
@@ -148,8 +148,8 @@ func verifyGRRoutesRetained(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 
 	for _, prefix := range grRetentionPrefixes {
-		routeRes := command13(ctx, plugin, "show bgp rib | received | limit prefix "+prefix)
-		if err := requireDone13("show bgp rib | received "+prefix, routeRes); err != nil {
+		routeRes := command13(ctx, plugin, "show rib | limit protocol bgp | limit prefix "+prefix+" | received")
+		if err := requireDone13("show rib | limit protocol bgp | limit prefix "+prefix+" | received", routeRes); err != nil {
 			return err
 		}
 		if err := checkGRRouteStale(routeRes.object(), prefix, 1); err != nil {
@@ -162,23 +162,23 @@ func verifyGRRoutesRetained(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func verifyGRNotificationRetainsNothing(ctx context.Context, plugin *sdk.Plugin) error {
-	statusRes := pollCommand13(ctx, plugin, "show bgp rib | status", 40, grRetentionDelay, func(r commandResult13) bool {
+	statusRes := pollCommand13(ctx, plugin, "show rib | limit protocol bgp | status", 40, grRetentionDelay, func(r commandResult13) bool {
 		if !done13(r) {
 			return false
 		}
 		obj := r.object()
 		return number13(obj["routes-in"]) == 0 && grStateRow(r, grRetentionPeerAddr) == nil
 	})
-	fmt.Fprintln(os.Stderr, "gr-notification: show bgp rib | status =", statusRes.status, string(statusRes.raw))
-	if err := requireDone13("show bgp rib | status after NOTIFICATION", statusRes); err != nil {
+	fmt.Fprintln(os.Stderr, "gr-notification: show rib | limit protocol bgp | status =", statusRes.status, string(statusRes.raw))
+	if err := requireDone13("show rib | limit protocol bgp | status after NOTIFICATION", statusRes); err != nil {
 		return err
 	}
 	if err := checkGRNotificationClearedStatus(statusRes, grRetentionPeerAddr); err != nil {
 		return err
 	}
 
-	countRes := command13(ctx, plugin, "show bgp rib | received | count")
-	if err := requireDone13("show bgp rib | received | count after NOTIFICATION", countRes); err != nil {
+	countRes := command13(ctx, plugin, "show rib | limit protocol bgp | received | count")
+	if err := requireDone13("show rib | limit protocol bgp | received | count after NOTIFICATION", countRes); err != nil {
 		return err
 	}
 	got, ok := countFrom13(countRes)
@@ -235,12 +235,13 @@ func ribStatusPeerIn(status map[string]any, peerAddr string) (int, bool) {
 	return 0, false
 }
 
-// checkGRRetainedStatus validates show bgp rib | status after a GR peer's TCP
-// loss: exact routes-in, per-peer in count, stale-routes, and gr-state row.
+// checkGRRetainedStatus validates show rib | limit protocol bgp | status after
+// a GR peer's TCP loss: exact routes-in, per-peer in count, stale-routes, and
+// gr-state row.
 func checkGRRetainedStatus(statusRes commandResult13, peerAddr string, wantRoutes, wantRestartTime int) error {
 	obj := statusRes.object()
 	if obj == nil {
-		return fmt.Errorf("show bgp rib | status returned nil JSON object: %s", statusRes.raw)
+		return fmt.Errorf("show rib | limit protocol bgp | status returned nil JSON object: %s", statusRes.raw)
 	}
 	row := grStateRow(statusRes, peerAddr)
 	if row == nil {
@@ -250,53 +251,58 @@ func checkGRRetainedStatus(statusRes commandResult13, peerAddr string, wantRoute
 		return err
 	}
 	if got := number13(obj["routes-in"]); got != wantRoutes {
-		return fmt.Errorf("show bgp rib | status routes-in=%d after TCP loss, want %d: %s", got, wantRoutes, statusRes.raw)
+		return fmt.Errorf("show rib | limit protocol bgp | status routes-in=%d after TCP loss, want %d: %s", got, wantRoutes, statusRes.raw)
 	}
 	peerIn, ok := ribStatusPeerIn(obj, peerAddr)
 	if !ok {
-		return fmt.Errorf("show bgp rib | status missing route-counts[%s].in after TCP loss: %s", peerAddr, statusRes.raw)
+		return fmt.Errorf("show rib | limit protocol bgp | status missing route-counts[%s].in after TCP loss: %s", peerAddr, statusRes.raw)
 	}
 	if peerIn != wantRoutes {
-		return fmt.Errorf("show bgp rib | status route-counts[%s].in=%d after TCP loss, want %d: %s", peerAddr, peerIn, wantRoutes, statusRes.raw)
+		return fmt.Errorf("show rib | limit protocol bgp | status route-counts[%s].in=%d after TCP loss, want %d: %s", peerAddr, peerIn, wantRoutes, statusRes.raw)
 	}
 	if got := number13(obj["stale-routes"]); got != wantRoutes {
-		return fmt.Errorf("show bgp rib | status stale-routes=%d after TCP loss, want %d: %s", got, wantRoutes, statusRes.raw)
+		return fmt.Errorf("show rib | limit protocol bgp | status stale-routes=%d after TCP loss, want %d: %s", got, wantRoutes, statusRes.raw)
 	}
 	return nil
 }
 
-// checkGRRouteStale validates that show bgp rib | received | limit prefix <prefix>
-// returns exactly one route marked stale at wantLevel.
+// checkGRRouteStale validates that show rib | limit protocol bgp | limit prefix
+// <prefix> | received returns exactly one route marked stale at wantLevel.
 func checkGRRouteStale(payload map[string]any, prefix string, wantLevel int) error {
 	if payload == nil {
-		return fmt.Errorf("show bgp rib | received for %s returned nil object", prefix)
+		return fmt.Errorf("show rib | limit protocol bgp | received for %s returned nil object", prefix)
 	}
 	rows, ok := payload["routes"].([]any)
 	if !ok {
-		return fmt.Errorf("show bgp rib | received for %s missing routes array: %v", prefix, payload)
+		return fmt.Errorf("show rib | limit protocol bgp | received for %s missing routes array: %v", prefix, payload)
 	}
 	if len(rows) != 1 {
-		return fmt.Errorf("show bgp rib | received for %s returned %d rows, want 1: %v", prefix, len(rows), rows)
+		return fmt.Errorf("show rib | limit protocol bgp | received for %s returned %d rows, want 1: %v", prefix, len(rows), rows)
 	}
 	row, ok := rows[0].(map[string]any)
 	if !ok {
-		return fmt.Errorf("show bgp rib | received for %s row is not an object: %v", prefix, rows[0])
+		return fmt.Errorf("show rib | limit protocol bgp | received for %s row is not an object: %v", prefix, rows[0])
 	}
-	if row["stale"] != true {
+	attrs, ok := row[fieldAttributes].(map[string]any)
+	if !ok {
+		return fmt.Errorf("retained route %s is missing attributes object: %v", prefix, row)
+	}
+	if attrs["stale"] != true {
 		return fmt.Errorf("retained route %s is missing stale=true: %v", prefix, row)
 	}
-	if got := number13(row["stale-level"]); got != wantLevel {
+	if got := number13(attrs["stale-level"]); got != wantLevel {
 		return fmt.Errorf("retained route %s has stale-level=%d, want %d: %v", prefix, got, wantLevel, row)
 	}
 	return nil
 }
 
-// checkGRNotificationClearedStatus validates show bgp rib | status after a peer
-// closes with a BGP NOTIFICATION: zero routes retained and no gr-state row.
+// checkGRNotificationClearedStatus validates show rib | limit protocol bgp | status
+// after a peer closes with a BGP NOTIFICATION: zero routes retained and no
+// gr-state row.
 func checkGRNotificationClearedStatus(statusRes commandResult13, peerAddr string) error {
 	obj := statusRes.object()
 	if obj == nil {
-		return fmt.Errorf("show bgp rib | status returned nil JSON object: %s", statusRes.raw)
+		return fmt.Errorf("show rib | limit protocol bgp | status returned nil JSON object: %s", statusRes.raw)
 	}
 	if row := grStateRow(statusRes, peerAddr); row != nil {
 		return fmt.Errorf("NOTIFICATION close unexpectedly created gr-state row for %s: %v", peerAddr, row)

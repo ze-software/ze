@@ -3,6 +3,8 @@
 package bgp
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,12 +19,23 @@ import (
 //
 // PREVENTS: vacuous absence checks or mis-parsed FRR/Ze JSON envelopes.
 func TestSRv6ResolvabilityPredicates(t *testing.T) {
-	excludedJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152","srv6-sid-resolvable":false,"ineligible-reason":"srv6-sid-unresolvable"}]}`
-	excludedHumanJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"2001:db8:9252:1::/64","srv6-sid-resolvable":false,"ineligible-reason":"srv6-sid-unresolvable"}]}`
-	resolvedJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152"}]}`
-	otherPeerJSON := `{"routes":[{"peer":"172.30.0.9","family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152","srv6-sid-resolvable":false,"ineligible-reason":"srv6-sid-unresolvable"}]}`
-	wrongPrefixExcludedJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:dead/152","srv6-sid-resolvable":false,"ineligible-reason":"srv6-sid-unresolvable"}]}`
-	wrongPrefixResolvedJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"fc00:0:1::/48"}]}`
+	// received writes the `show rib bgp | received | json` document holding the
+	// one IPv6 VPN row bgp-rib answers for peer, exclusion naming its hidden keys.
+	const (
+		unresolvable = `"hidden":true,"hidden-reason":"srv6-sid-unresolvable",`
+		admitted     = `"hidden":false,"hidden-reason":null,`
+		vpnKey       = "1:100:fd:e900:0:120:10d:b892/152"
+	)
+	received := func(peer, prefix, exclusion string) string {
+		return zePipedRowsDocument(zeRIBRowsKey, zePipeReceived,
+			`[{"family":"ipv6/mpls-vpn","prefix":"`+prefix+`",`+exclusion+`"attributes":{"peer":"`+peer+`","direction":"received"}}]`)
+	}
+	excludedJSON := received("172.30.0.3", vpnKey, unresolvable)
+	excludedHumanJSON := received("172.30.0.3", "2001:db8:9252:1::/64", unresolvable)
+	resolvedJSON := received("172.30.0.3", vpnKey, admitted)
+	otherPeerJSON := received("172.30.0.9", vpnKey, unresolvable)
+	wrongPrefixExcludedJSON := received("172.30.0.3", "1:100:fd:e900:0:120:10d:dead/152", unresolvable)
+	wrongPrefixResolvedJSON := received("172.30.0.3", "fc00:0:1::/48", admitted)
 
 	require.NoError(t, srv6ResolvabilityRequireRowExcluded(excludedJSON, "172.30.0.3", true))
 	require.NoError(t, srv6ResolvabilityRequireRowExcluded(excludedHumanJSON, "172.30.0.3", true))
@@ -34,21 +47,67 @@ func TestSRv6ResolvabilityPredicates(t *testing.T) {
 	require.Error(t, srv6ResolvabilityRequireRowExcluded(wrongPrefixResolvedJSON, "172.30.0.3", false))
 	require.Error(t, srv6ResolvabilityRequireRowExcluded("not-json", "172.30.0.3", true))
 
-	bestWithVPN := `{"best-path":[{"family":"ipv4/unicast","prefix":"10.92.52.0/24","best-peer":"172.30.0.3"},{"family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152","best-peer":"172.30.0.3"}]}`
-	bestArrayWithVPN := `[{"family":"ipv4/unicast","prefix":"10.92.52.0/24","best-peer":"172.30.0.3"},{"family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152","best-peer":"172.30.0.3"}]`
-	bestWrongPrefixVPN := `[{"family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:dead/152","best-peer":"172.30.0.3"}]`
-	bestNoVPN := `[{"family":"ipv4/unicast","prefix":"10.92.52.0/24","best-peer":"172.30.0.3"}]`
+	// A row hidden for another reason is neither excluded by its SID nor
+	// resolved, and a row without one of the two keys answers neither question.
+	otherReasonJSON := received("172.30.0.3", vpnKey, `"hidden":true,"hidden-reason":"next-hop-unresolvable",`)
+	noHiddenJSON := received("172.30.0.3", vpnKey, `"hidden-reason":"srv6-sid-unresolvable",`)
+	noHiddenNullReasonJSON := received("172.30.0.3", vpnKey, `"hidden-reason":null,`)
+	noReasonJSON := received("172.30.0.3", vpnKey, `"hidden":false,`)
+	for _, excluded := range []bool{true, false} {
+		require.Error(t, srv6ResolvabilityRequireRowExcluded(otherReasonJSON, "172.30.0.3", excluded))
+		require.Error(t, srv6ResolvabilityRequireRowExcluded(noHiddenJSON, "172.30.0.3", excluded))
+		require.Error(t, srv6ResolvabilityRequireRowExcluded(noHiddenNullReasonJSON, "172.30.0.3", excluded))
+		require.Error(t, srv6ResolvabilityRequireRowExcluded(noReasonJSON, "172.30.0.3", excluded))
+	}
+
+	bestRow := func(family, prefix string, won bool) string {
+		return fmt.Sprintf(`{"family":%q,"prefix":%q,"attributes":{"peer":"172.30.0.3","direction":"received","best":%t}}`, family, prefix, won)
+	}
+	bestDoc := func(rows string) string {
+		return zePipedRowsDocument(zeRIBRowsKey, zePipeBest, rows)
+	}
+	control := bestRow("ipv4/unicast", "10.92.52.0/24", true)
+	vpnWinner := bestRow("ipv6/mpls-vpn", vpnKey, true)
+	bestWithVPN := `{"routes":[` + control + `,` + vpnWinner + `],"pipe":[{"op":"limit","arg":"protocol bgp"},{"op":"best"}]}`
+	bestArrayWithVPN := `[` + control + `,` + vpnWinner + `]`
+	bestPipedWithVPN := bestDoc(bestArrayWithVPN)
+	bestWrongPrefixVPN := bestDoc(`[` + bestRow("ipv6/mpls-vpn", "1:100:fd:e900:0:120:10d:dead/152", true) + `]`)
+	bestNoVPN := bestDoc(`[` + control + `]`)
+	bestEmpty := bestDoc(`[]`)
+	// A multipath sibling is a best row that did not win.
+	bestSiblingVPN := bestDoc(`[` + bestRow("ipv6/mpls-vpn", vpnKey, false) + `]`)
+	require.Error(t, srv6ResolvabilityRequireBestVPN(bestSiblingVPN, "172.30.0.3", true))
+	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestSiblingVPN, "172.30.0.3", false))
+	// A row that does not say whether it won, a row naming no peer, a bare
+	// array, an answer with no routes list, a chainless routes object, and a
+	// chain lacking `best` are no proof that the route is present or absent.
+	bestUnsaidVPN := bestDoc(strings.Replace(bestArrayWithVPN, `"attributes":{"peer":"172.30.0.3","direction":"received","best":true}}]`, `"attributes":{"peer":"172.30.0.3","direction":"received"}}]`, 1))
+	bestNoPeerVPN := bestDoc(`[{"family":"ipv6/mpls-vpn","prefix":"` + vpnKey + `","attributes":{"direction":"received","best":true}}]`)
+	bestChainWithoutBest := zePipedRowsDocument(zeRIBRowsKey, zePipeReceived, bestArrayWithVPN)
+	bestLimitOnlyChain := `{"routes":[` + control + `,` + vpnWinner + `],"pipe":[{"op":"limit","arg":"protocol bgp"}]}`
+	for _, present := range []bool{true, false} {
+		require.Error(t, srv6ResolvabilityRequireBestVPN(bestUnsaidVPN, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(bestNoPeerVPN, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(`{}`, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(bestArrayWithVPN, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(`[]`, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(`{"routes":[]}`, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(bestChainWithoutBest, "172.30.0.3", present))
+		require.Error(t, srv6ResolvabilityRequireBestVPN(bestLimitOnlyChain, "172.30.0.3", present))
+	}
 	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestWithVPN, "172.30.0.3", true))
-	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestArrayWithVPN, "172.30.0.3", true))
-	require.Error(t, srv6ResolvabilityRequireBestVPN(bestArrayWithVPN, "172.30.0.3", false))
-	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestArrayWithVPN, "172.30.0.9", false))
+	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestPipedWithVPN, "172.30.0.3", true))
+	require.Error(t, srv6ResolvabilityRequireBestVPN(bestPipedWithVPN, "172.30.0.3", false))
+	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestPipedWithVPN, "172.30.0.9", false))
 	require.Error(t, srv6ResolvabilityRequireBestVPN(bestWrongPrefixVPN, "172.30.0.3", true))
 	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestWrongPrefixVPN, "172.30.0.3", false))
 	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestNoVPN, "172.30.0.3", false))
 	require.Error(t, srv6ResolvabilityRequireBestVPN(bestNoVPN, "172.30.0.3", true))
+	require.NoError(t, srv6ResolvabilityRequireBestVPN(bestEmpty, "172.30.0.3", false))
+	require.Error(t, srv6ResolvabilityRequireBestVPN(bestEmpty, "172.30.0.3", true))
 	require.Error(t, srv6ResolvabilityRequireBestVPN("not-json", "172.30.0.3", false))
 
-	docWithFinding := `{"diagnostics":[{"code":"doctor-bgp-srv6-sid-unresolvable","severity":"warning","message":"1 BGP route excluded","fix":"ze show bgp rib | match srv6-sid-unresolvable"}]}`
+	docWithFinding := `{"diagnostics":[{"code":"doctor-bgp-srv6-sid-unresolvable","severity":"warning","message":"1 BGP route excluded","fix":"ze show rib bgp | match srv6-sid-unresolvable"}]}`
 	docEmpty := `{"diagnostics":[]}`
 	require.NoError(t, srv6ResolvabilityRequireDoctor(docWithFinding, true))
 	require.Error(t, srv6ResolvabilityRequireDoctor(docWithFinding, false))

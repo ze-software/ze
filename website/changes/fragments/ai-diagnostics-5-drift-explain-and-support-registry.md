@@ -5,7 +5,7 @@ topic: Diagnostics
 
 ## Before
 
-Silent intent-vs-actual dataplane drift was checked only by `firewall.AuditTables()` for warning management, with no unified read-only drift query or checks for `fib-kernel` and `interface` across internal and forked plugins. Firewall rules had no offline decision-trace command beside BGP's `show bgp rib best | reason` and `show policy test`. Malformed BGP wire frames and recovered panic frames were logged as summaries and discarded rather than retained as raw hex reproducers. `request support archive` used a hardcoded 20-module map that omitted live daemon runtime rings, and MCP `resources/read` served only static `ui://` embedded assets with a 1-hour cache TTL.
+Silent intent-vs-actual dataplane drift was checked only by `firewall.AuditTables()` for warning management, with no unified read-only drift query or checks for `fib-kernel` and `interface` across internal and forked plugins. Firewall rules had no offline decision-trace command beside BGP's `show rib bgp | best | reason` and `show policy test`. Malformed BGP wire frames and recovered panic frames were logged as summaries and discarded rather than retained as raw hex reproducers. `request support archive` used a hardcoded 20-module map that omitted live daemon runtime rings, and MCP `resources/read` served only static `ui://` embedded assets with a 1-hour cache TTL.
 
 ## After
 

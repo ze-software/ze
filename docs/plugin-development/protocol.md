@@ -1305,7 +1305,7 @@ its UPDATE if the validator runs ahead of `bgp-adj-rib-in` ingestion.
 A decision with `MsgID` zero is unversioned: it applies only to a pending or
 installed route currently stored for that source. When no route is stored, it is
 not buffered, is dropped, and is counted in `BatchValidateResult.Dropped`
-(`dropped`) and in `show bgp rib | adj-rib-in | status` (`validation-decisions-dropped`);
+(`dropped`) and in `show rib bgp | adj-rib-in | status` (`validation-decisions-dropped`);
 any route arriving later resolves on its own verdict or the fail-open timeout.
 <!-- source: pkg/plugin/rpc/bridge.go -- ValidationDecision, BatchValidateResult -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- BatchValidate -->

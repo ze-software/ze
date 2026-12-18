@@ -74,7 +74,7 @@ reload config2.conf
 await-file b-modified
 reload config3.conf
 await-file b-withdrawn
-has show bgp rib | best => 10.0.0.0/24
+has show rib bgp | best => 10.0.0.0/24
 has show bgp peer | limit peer 127.0.0.1 => "updates-received":1,
 has show bgp peer | limit peer 127.0.0.2 => "connections-established":1,
 has show bgp peer | limit peer 127.0.0.2 => "connections-dropped":0,

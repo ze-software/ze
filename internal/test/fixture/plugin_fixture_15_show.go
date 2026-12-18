@@ -58,12 +58,12 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 	if !strings.Contains(detail.text(), "cluster-id") {
 		return fmt.Errorf("missing cluster-id: %.300s", detail.text())
 	}
-	rib := plugin15PollCommand(ctx, p, "show bgp rib | best", 40, 250*time.Millisecond, func(r plugin15Result) bool {
+	rib := plugin15PollCommand(ctx, p, "show rib | limit protocol bgp | best", 40, 250*time.Millisecond, func(r plugin15Result) bool {
 		m, err := plugin15Map(r)
 		if err != nil {
 			return false
 		}
-		entries, _ := m["best-path"].([]any)
+		entries, _ := m["routes"].([]any)
 		for _, value := range entries {
 			row, _ := value.(map[string]any)
 			if row["prefix"] == prefixTenOne {
@@ -80,7 +80,7 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	found := false
-	entries, _ := m["best-path"].([]any)
+	entries, _ := m["routes"].([]any)
 	for _, value := range entries {
 		row, _ := value.(map[string]any)
 		found = found || row["prefix"] == prefixTenOne
@@ -314,7 +314,7 @@ func plugin15ShowBGPChildren(ctx context.Context, p *sdk.Plugin) error {
 	for _, command := range []string{
 		cmdShowBGPRPKIStatus,
 		commandShowRSPeers,
-		"show bgp rib | adj-rib-in",
+		"show rib | limit protocol bgp | adj-rib-in",
 		"show bgp healthcheck",
 	} {
 		r := plugin15Dispatch(ctx, p, command)
@@ -546,7 +546,7 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 	const routes = 12
 	var failures []string
-	ready := plugin15PollCommand(ctx, p, "show bgp rib | status", 40, 250*time.Millisecond, plugin15Done)
+	ready := plugin15PollCommand(ctx, p, "show rib | limit protocol bgp | status", 40, 250*time.Millisecond, plugin15Done)
 	if !plugin15Done(ready) {
 		failures = append(failures, "rib plugin did not become ready")
 	}
@@ -566,14 +566,14 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 		}
 		fmt.Fprintf(os.Stderr, "OK inject-%d: status=done\n", i)
 	}
-	best := plugin15Dispatch(ctx, p, "show bgp rib | best")
+	best := plugin15Dispatch(ctx, p, "show rib | limit protocol bgp | best")
 	if plugin15Done(best) {
 		fmt.Fprintln(os.Stderr, "OK best: status=done")
 		data, err := plugin15Map(best)
 		if err != nil {
 			failures = append(failures, "best: invalid document: "+err.Error())
 		} else {
-			entries, ok := data["best-path"].([]any)
+			entries, ok := data["routes"].([]any)
 			if ok {
 				if len(entries) == routes {
 					fmt.Fprintf(os.Stderr, "OK best: %d rows\n", len(entries))
@@ -599,30 +599,33 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 				}
 				if len(entries) != 0 {
 					first, _ := entries[0].(map[string]any)
-					for _, field := range []string{fieldFamily, columnPrefix, fieldBestPeer, fieldAttributes} {
+					for _, field := range []string{fieldFamily, columnPrefix, columnNextHop, fieldAttributes} {
 						if _, ok := first[field]; !ok {
 							failures = append(failures, fmt.Sprintf("best: row is missing %q", field))
 						}
 					}
 					attributes, _ := first[fieldAttributes].(map[string]any)
-					if attributes["next-hop"] == addrPeerOne {
+					if _, ok := attributes[fieldPeer]; !ok {
+						failures = append(failures, "best: attributes is missing peer: "+fmt.Sprint(attributes))
+					}
+					if first[columnNextHop] == addrPeerOne {
 						fmt.Fprintln(os.Stderr, "OK best: the row carries the attributes it was selected with")
 					} else {
-						failures = append(failures, fmt.Sprintf("best: row lost its next-hop: %v", attributes))
+						failures = append(failures, "best: row lost its next-hop: "+fmt.Sprint(first))
 					}
 				}
 			} else {
-				failures = append(failures, "best: no best-path envelope")
+				failures = append(failures, "best: no routes envelope")
 			}
 		}
 	} else {
 		failures = append(failures, fmt.Sprintf("best: expected status=done, got=%s data=%s", best.status, best.text()))
 	}
-	first := plugin15Dispatch(ctx, p, "show bgp rib | best | first 2")
+	first := plugin15Dispatch(ctx, p, "show rib | limit protocol bgp | best | first 2")
 	if plugin15Done(first) {
 		fmt.Fprintln(os.Stderr, "OK best-first: status=done")
 		data, _ := plugin15Map(first)
-		entries, _ := data["best-path"].([]any)
+		entries, _ := data["routes"].([]any)
 		if len(entries) == 2 {
 			fmt.Fprintln(os.Stderr, "OK best-first: the walk stopped at two rows")
 		} else {
@@ -631,7 +634,7 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 	} else {
 		failures = append(failures, fmt.Sprintf("best-first: expected status=done, got=%s", first.status))
 	}
-	count := plugin15Dispatch(ctx, p, "show bgp rib | best | count")
+	count := plugin15Dispatch(ctx, p, "show rib | limit protocol bgp | best | count")
 	if plugin15Done(count) {
 		fmt.Fprintln(os.Stderr, "OK best-count: status=done")
 		data, _ := plugin15Map(count)
@@ -672,12 +675,12 @@ func plugin15RIBUnderLoad(ctx context.Context, p *sdk.Plugin) error {
 	var failures []string
 	for walks < walksMax {
 		walkCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		r := plugin15Dispatch(walkCtx, p, "show bgp rib | count")
+		r := plugin15Dispatch(walkCtx, p, "show rib | limit protocol bgp | sent-received | count")
 		timedOut := walkCtx.Err() == context.DeadlineExceeded
 		cancel()
 		if r.err != nil && r.status == statusError {
 			if timedOut {
-				return fmt.Errorf("`show bgp rib | count` did not answer within 20s at count-%d: the walk is wedged against the UPDATE path", walks)
+				return fmt.Errorf("`show rib | limit protocol bgp | sent-received | count` did not answer within 20s at count-%d: the walk is wedged against the UPDATE path", walks)
 			}
 			continue
 		}
@@ -702,11 +705,11 @@ func plugin15RIBUnderLoad(ctx context.Context, p *sdk.Plugin) error {
 			partial++
 			if partial == 1 {
 				docCtx, docCancel := context.WithTimeout(ctx, 20*time.Second)
-				doc := plugin15Dispatch(docCtx, p, "show bgp rib")
+				doc := plugin15Dispatch(docCtx, p, "show rib | limit protocol bgp | sent-received")
 				docTimedOut := docCtx.Err() == context.DeadlineExceeded
 				docCancel()
 				if docTimedOut {
-					return fmt.Errorf("`show bgp rib` did not answer within 20s at document: the walk is wedged against the UPDATE path")
+					return fmt.Errorf("`show rib | limit protocol bgp | sent-received` did not answer within 20s at document: the walk is wedged against the UPDATE path")
 				}
 				if plugin15Done(doc) {
 					var value any

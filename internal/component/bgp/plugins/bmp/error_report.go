@@ -382,7 +382,7 @@ func (bp *bmpPlugin) reportLocRIBEncodeFailure(fam family.Family, prefix netip.P
 		)
 	}
 	reportErr := bp.issueQueue().RaiseError(codeDoctorBMPLocRIBInert, subj, msg, fixShowBGPRIBBest, failed)
-	logger().Warn("bmp: loc-rib route monitoring for one best change not sent; run `ze show bgp rib | best` to read the route",
+	logger().Warn("bmp: loc-rib route monitoring for one best change not sent; run `ze show rib bgp | best` to read the route",
 		"code", codeDoctorBMPLocRIBInert,
 		"family", fam.String(),
 		"prefix", prefix,

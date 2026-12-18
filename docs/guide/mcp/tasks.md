@@ -115,8 +115,8 @@ Nothing special: an ordinary `tools/call`. <!-- doc-links: ignore (JSON-RPC meth
   "id": 1,
   "method": "tools/call",
   "params": {
-    "name": "ze_show_bgp",
-    "arguments": { "action": "rib" },
+    "name": "ze_request_subscribe",
+    "arguments": { "event": "update" },
     "_meta": {
       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
       "io.modelcontextprotocol/clientCapabilities": {
@@ -127,7 +127,7 @@ Nothing special: an ordinary `tools/call`. <!-- doc-links: ignore (JSON-RPC meth
 }
 ```
 
-Because `show bgp rib` is annotated `required`, the server registers a task,
+Because `request subscribe` is annotated `required`, the server registers a task,
 starts a worker, and answers immediately with a `CreateTaskResult`:
 
 ```json

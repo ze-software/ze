@@ -77,7 +77,7 @@ func statusRow(t *testing.T, document map[string]any, list, key, value string) m
 }
 
 // TestRIBStatusCountsTheNarrowedRoutes drives showPipeline with the
-// operations the engine declares for `show bgp rib ... | status` and
+// operations the engine declares for `show rib bgp ... | status` and
 // `| summary`, with and without `| best`.
 //
 // VALIDATES: a `| limit` key other than family, a scope, or a peer typed
@@ -86,7 +86,7 @@ func statusRow(t *testing.T, document map[string]any, list, key, value string) m
 // routes and their peers, and the table facts the selection does not narrow
 // are left out. `| best | status` scoped to a family counts that family alone,
 // and a narrowing under `| best` counts the selected received routes.
-// PREVENTS: `show bgp rib 10.0.0.0/8 | status` (the default selector staged
+// PREVENTS: `show rib bgp 10.0.0.0/8 | status` (the default selector staged
 // as `| limit prefix`) answering the whole table's counts as the prefix's, a
 // declared pipe refused instead of applied, and `| best | status` dropping
 // its family.
@@ -133,6 +133,15 @@ func TestRIBStatusCountsTheNarrowedRoutes(t *testing.T) {
 	require.True(t, isRow, "gr-state row: %v", gr[0])
 	assert.Equal(t, "2", grRow[kwBoundOwner])
 
+	// The peer list asks for its selected peers' figures with this line, so a
+	// peer that was sent a route reads it there, with no scope named.
+	selected := statusDocument(t, r, "limit", "peer", "192.0.2.1", "status")
+	assert.EqualValues(t, 3, selected["routes-in"])
+	assert.EqualValues(t, 1, selected["routes-out"], "10.0.0.0/24 sent to edge1")
+	sentTo := statusRow(t, selected, "route-counts-by-owner", kwBoundOwner, "1")
+	assert.EqualValues(t, 3, sentTo["accepted-prefixes"])
+	assert.EqualValues(t, 1, sentTo["sent-prefixes"])
+
 	// `| best | status` keeps its family, and counts a narrowing's routes.
 	best := statusDocument(t, r, "best", "status")
 	assert.EqualValues(t, 5, best["total-routes"])
@@ -163,10 +172,10 @@ func TestRIBStatusRefusesOperationsHandedAfterTheView(t *testing.T) {
 		operations []string
 		problem    string
 	}{
-		{[]string{"status", "limit", "prefix", "10.0.0."}, "show bgp rib was handed | limit after | status"},
-		{[]string{"limit", "prefix", "10.0.0.", "status", "received"}, "show bgp rib was handed | received after | status"},
-		{[]string{"summary", "status"}, "show bgp rib was handed | status after | summary"},
-		{[]string{"totals", "status"}, "show bgp rib was handed | status after the terminal | totals"},
+		{[]string{"status", "limit", "prefix", "10.0.0."}, "show rib bgp was handed | limit after | status"},
+		{[]string{"limit", "prefix", "10.0.0.", "status", "received"}, "show rib bgp was handed | received after | status"},
+		{[]string{"summary", "status"}, "show rib bgp was handed | status after | summary"},
+		{[]string{"totals", "status"}, "show rib bgp was handed | status after the terminal | totals"},
 	} {
 		answer := r.showPipeline("*", ribPipe(tc.operations...))
 		refusal, refused := answer.(pipelineRefusal)

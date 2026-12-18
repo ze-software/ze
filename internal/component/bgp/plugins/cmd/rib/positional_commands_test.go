@@ -39,6 +39,7 @@ const (
 	pathRefeedLocal           = "request bgp rib refeed-local"
 	pathRefreshSelected       = "request bgp rib refresh-selected"
 	pathFlowSpecGate          = "request bgp rib flowspec-gate"
+	pathQuerySelected         = "request bgp rib query-selected"
 	pathAdjReplay             = "request bgp adj-rib-in replay peer"
 	pathAdjReplayRoutes       = "request bgp adj-rib-in replay routes"
 	pathAdjReplayPath         = "request bgp adj-rib-in replay path"
@@ -148,6 +149,7 @@ func TestPositionalCommandsKeepTheirLines(t *testing.T) {
 		{path: pathRefreshSelected, tokens: []string{"192.0.2.1", "owner", "1", "session", "2", "family", "ipv4/unicast"}},
 		{path: pathRefreshSelected, tokens: []string{"192.0.2.1", "owner", "1", "session", "2", "family", "ipv4/unicast", "prefix", "10.0.0.0/24", "18c0a8"}},
 		{path: pathFlowSpecGate, tokens: []string{flowJSON}},
+		{path: pathQuerySelected, tokens: []string{`{"queries":[]}`}},
 		{path: pathAdjReplay, tokens: []string{"127.0.0.2", "0"}},
 		{path: pathAdjReplay, tokens: []string{"127.0.0.2"}},
 		{path: pathAdjReplay, tokens: []string{"127.0.0.2", "0", "42"}},
@@ -254,6 +256,7 @@ func TestPositionalCommandsRefuseAStrayWord(t *testing.T) {
 		{pathReconcileExportLocal, []string{"192.0.2.1", "1", "1", stray}},
 		{pathRefeedLocal, []string{"192.0.2.1", "owner", "1", "session", "2", "family", "ipv4/unicast", stray}},
 		{pathFlowSpecGate, []string{"{}", stray}},
+		{pathQuerySelected, []string{"{}", stray}},
 		{pathAdjReplay, []string{"127.0.0.2", "0", "42", stray}},
 		{pathAdjReplayRoutes, []string{"127.0.0.2", "0", "42", "family", "ipv4/unicast", stray}},
 		{pathAdjReplayPath, []string{"127.0.0.2", "10.0.0.1", "ipv4/unicast", "10.0.0.0/24", "0", "4", "9", stray}},

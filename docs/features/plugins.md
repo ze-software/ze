@@ -4,7 +4,7 @@
 
 | Plugin | Description |
 |--------|-------------|
-| bgp-rib | Mandatory Route Information Base -- stores received/sent routes and restores eligible in-memory sent history on peer reconnect. No durable daemon or plugin restart storage. See [migration](../guide/plugins.md#migrating-from-bgp-persist). |
+| bgp-rib | Mandatory Route Information Base -- stores received/sent routes (queried through `show rib bgp` via the `bgp` provider's hidden `request bgp rib query-routes` command) and restores eligible in-memory sent history on peer reconnect. No durable daemon or plugin restart storage. See [migration](../guide/plugins.md#migrating-from-bgp-persist). |
 | bgp-adj-rib-in | Adj-RIB-In -- raw hex replay of received routes, including pre-policy retention of ingress-denied UPDATEs (`update-filtered`) for `rs-client true` peers (RFC 7947 Section 2.1) <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleReceivedStructured --> |
 | bgp-rs | Route server -- client-to-client route reflection (RFC 7947). Forwards via the typed `Plugin.ForwardCached` / `ReleaseCached` fast path (rs-fastpath-3): DirectBridge in-process, `ze-plugin-engine:forward-cached` over newline-framed YANG RPC for out-of-process plugins. No text-RPC tokenise on the hot path. `bgp-adj-rib-in` is an optional dep; when absent, forwarding still works and replay-on-peer-up is disabled with a WARN. |
 | bgp-watchdog | Deferred route announcement with named watchdog groups |

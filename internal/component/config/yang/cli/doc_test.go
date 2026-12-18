@@ -38,7 +38,7 @@ func TestDocList(t *testing.T) {
 
 	out := buf.String()
 	assert.Contains(t, out, "show bgp", "should list show bgp")
-	assert.Contains(t, out, "show bgp rib", "should list show bgp rib")
+	assert.Contains(t, out, "show rib", "should list show rib")
 	assert.Contains(t, out, "request shutdown", "should list request shutdown")
 	assert.Contains(t, out, "Command", "should have header")
 }
@@ -70,9 +70,9 @@ func TestDocCommandNoParams(t *testing.T) {
 // PREVENTS: Case-insensitive matching failure.
 func TestDocCommandCaseInsensitive(t *testing.T) {
 	var buf bytes.Buffer
-	err := formatDocCommand(&buf, "SHOW BGP RIB")
+	err := formatDocCommand(&buf, "SHOW RIB")
 	require.NoError(t, err)
-	assert.Contains(t, buf.String(), "show bgp rib")
+	assert.Contains(t, buf.String(), "show rib")
 }
 
 // PREVENTS: Empty command string treated as valid.

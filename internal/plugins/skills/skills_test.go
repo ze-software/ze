@@ -584,7 +584,7 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		"show system drift",
 		"show system bad-packets",
 		"show firewall trace",
-		"show bgp rib | best | reason",
+		"show rib bgp | best | reason",
 		"| limit plugin <name>",
 		"| limit operation <id>",
 	} {
@@ -611,7 +611,7 @@ func TestSkillsDiagnosticsIncludesParts3To5AndRouting(t *testing.T) {
 		"show firewall trace",
 		"unevaluated: true",
 		"incomplete: true",
-		"show bgp rib | best | reason",
+		"show rib bgp | best | reason",
 		"show policy test",
 		"show system bad-packets",
 		"| limit protocol bgp",

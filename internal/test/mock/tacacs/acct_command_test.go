@@ -28,7 +28,7 @@ func TestAcctRecordCarriesTheCommand(t *testing.T) {
 		}
 		return body
 	}
-	accounted := []string{"task_id=7", "start_time=1", "service=shell", "cmd=show", "cmd-arg=bgp", "cmd-arg=rib", "cmd-arg=|", "cmd-arg=count"}
+	accounted := []string{"task_id=7", "start_time=1", "service=shell", "cmd=show", "cmd-arg=rib", "cmd-arg=bgp", "cmd-arg=|", "cmd-arg=count"}
 	for _, tc := range []struct {
 		name        string
 		body        []byte
@@ -36,8 +36,8 @@ func TestAcctRecordCarriesTheCommand(t *testing.T) {
 		commandSent bool
 		line        string
 	}{
-		{"command and arguments", encode(t, accounted), "show bgp rib | count", true,
-			`tacacs-mock: ACCT START seq=1 total=3 cmd="show bgp rib | count"`},
+		{"command and arguments", encode(t, accounted), "show rib bgp | count", true,
+			`tacacs-mock: ACCT START seq=1 total=3 cmd="show rib bgp | count"`},
 		{"empty command", encode(t, []string{"task_id=8", "start_time=1", "service=shell", "cmd="}), "", true,
 			`tacacs-mock: ACCT START seq=1 total=3 cmd=""`},
 		{"no cmd argument", encode(t, []string{"task_id=9", "start_time=1", "service=shell"}), "", false,

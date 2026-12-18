@@ -274,7 +274,7 @@ func forwardLoad08(expected int, required []string, label string) plugin08Scenar
 		}
 		var total float64
 		if !Poll(ctx, 80, 250*time.Millisecond, func() bool {
-			status, raw, err := command08(ctx, p, "show bgp rib | adj-rib-in | status")
+			status, raw, err := command08(ctx, p, "show rib | limit protocol bgp | adj-rib-in | status")
 			if err != nil || status != statusDone {
 				return false
 			}

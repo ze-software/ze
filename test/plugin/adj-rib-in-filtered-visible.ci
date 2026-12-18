@@ -1,4 +1,4 @@
-# QUESTION: Does an rs-client peer's loop-denied UPDATE appear in `show bgp adj-rib-in` (json/yaml/table) marked filtered with filter-step "loop", stay absent from `show bgp rib`, and update `ze_adjribin_routes_filtered`?
+# QUESTION: Does an rs-client peer's loop-denied UPDATE appear in `show bgp adj-rib-in` (json/yaml/table) marked filtered with filter-step "loop", stay absent from `show rib bgp`, and update `ze_adjribin_routes_filtered`?
 # A unit test cannot decide real daemon startup, BGP session ingress loop denial, plugin delivery, CLI pipe rendering, and Prometheus metric export end to end.
 
 stdin=peer:terminator=EOF_PEER

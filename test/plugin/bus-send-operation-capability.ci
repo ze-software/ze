@@ -5,7 +5,8 @@
 # emit-event acme:alert with counter 4 in Run 1, and in a separate Run 2 where
 # the endpoint declares system-rib:route-install, bgp:raw, and acme:alert, do
 # all four operations take real effect (route enters then leaves show rib, wire
-# route enters bgp-rib protocol bmp, and collector records acme:alert)? A unit
+# route enters bgp-rib protocol bmp (visible on show bmp | rib and show rib bmp),
+# and collector records acme:alert)? A unit
 # test cannot decide this because the path spans TLS Stage 1 declarations,
 # live locrib.Default(), sysrib, bgp-rib's RegisterRouteInjector, and live
 # cross-endpoint event delivery.
@@ -103,6 +104,9 @@ environment {
 			port $PORT2;
 		}
 	}
+	bmp {
+		enabled true;
+	}
 }
 telemetry {
 	prometheus {
@@ -189,13 +193,18 @@ expect=stdout:contains=OK: marker file collector.done appeared
 cmd=foreground:seq=12:exec=ze cli -c "show rib":exit=0
 reject=stdout:contains=198.51.100.0/24
 
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rib | limit protocol bmp":exit=0
+cmd=foreground:seq=13:exec=ze cli -c "show bmp":exit=0
+
+cmd=foreground:seq=14:exec=ze cli -c "show bmp | rib":exit=0
 expect=stdout:contains=203.0.113.0/24
 
-cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-collector collector.log /bus/endpoint/inj s37-alert s37-unauth:exit=0
+cmd=foreground:seq=15:exec=ze cli -c "show rib bmp":exit=0
+expect=stdout:contains=203.0.113.0/24
+
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-assert-collector collector.log /bus/endpoint/inj s37-alert s37-unauth:exit=0
 expect=stdout:contains=OK: collector recorded sender=/bus/endpoint/inj detail=s37-alert (1 event)
 
-cmd=foreground:seq=15:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/inj 0:exit=0
+cmd=foreground:seq=17:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/inj 0:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/inj = 0
 
-cmd=stop:seq=16:name=daemon2:signal=term
+cmd=stop:seq=18:name=daemon2:signal=term

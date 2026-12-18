@@ -511,8 +511,8 @@ A command that cannot support an operator MUST refuse it BY NAME. Silence tells
 the operator their intent was honored.
 
 A command can also own operations of its own. An owned operation runs in the
-handler rather than over the answer: `show bgp rib | limit peer 10.0.0.1`
-reaches the handler as the command `show bgp rib` with the declared operation
+handler rather than over the answer: `show rib bgp | limit peer 10.0.0.1`
+reaches the `bgp` provider on `show rib` with the declared operation
 `limit peer 10.0.0.1`, and the line is never rewritten. A command takes an owned
 operation only while no generic one precedes it, and declares a generic's name
 only where the catalog lets it override that operator: every data operator, and
@@ -536,7 +536,7 @@ the subject and enumerate all items, with no item selector before the pipe
 Each narrowing command declares `limit` with its registered YANG key names
 (`PipeFilter.Keys`, offered on Tab after `| limit `), so single-item and
 keyed selection takes one shape everywhere: `show bgp peer | limit peer edge1`,
-`show bgp rib | limit peer 10.0.0.1`, `show interface | limit name eth0`,
+`show rib bgp | limit peer 10.0.0.1`, `show interface | limit name eth0`,
 `show interface | limit type bridge`, `show l2tp session | limit id 42`. Where
 a subject offers a richer detail view, the command declares `| extensive`
 (`ArgNone`) so the daemon gathers full fields only when asked
@@ -545,17 +545,22 @@ subcommand. `show bgp peer` declares no `| extensive`: its rows always carry
 the detail fields, and its views are `| history` and `| session-facts`. RIB attribute filters (`family`,
 `prefix`, `exact`, `covering`, `path`, `regexp`, `community`, `community-list`,
 `as-path-list`, `protocol`) also live under `| limit <key> <value>` on
-`show bgp rib`.
+`show rib bgp`.
 
-**`show bgp rib` owns the unified RIB pipe set.** `show bgp rib` declares the
-scope words (`received`, `advertised`, `sent`, `sent-received`, `candidates`),
-views (`best` with `reason`, `adj-rib-in`, `pre-policy`, `status`, `summary`),
-and all its `| limit` keys. Protocol-table queries (`| limit protocol <name>`)
-hold received routes only, so `show bgp rib | limit protocol bmp | advertised`
-is refused with its valid set. `show bgp rib | best` refuses scopes and
-`| limit covering`/`longest-match`/`exact`, and accepts `| reason`. `RegisterChildBoundary`
-isolates `show bgp rib rpf` so it never inherits route pipe filters.
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+**`show rib` and its `bgp` provider own the unified RIB pipe set.** `show rib`
+declares the shared keys (`family`, `prefix`, `exact`, `covering`, `longest-match`,
+`longer`, `next-hop`, `table`, `protocol`) and shared views (`best`, `hidden`,
+`ecmp`, `totals`, `histogram`), while BGP's provider adds BGP's scope words
+(`received`, `advertised`, `sent-received`, `candidates`), views (`reason`,
+`adj-rib-in`, `pre-policy`, `status`, `summary`, `graph`), and extra `| limit`
+keys (`peer`, `asn`, `path`, `regexp`, `community`, `community-list`,
+`as-path-list`, `origin`, `rpki`, `stale`). BMP's provider (`show rib bmp`)
+holds received routes only, so `show rib bmp | advertised` is refused.
+`show rib bgp | best` refuses scopes and `| limit covering`/`longest-match`/
+`exact`, and accepts `| reason`. `RegisterChildBoundary` isolates `show rib rpf`
+and `show rib nexthop` so they never inherit route pipe filters.
+<!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBPipeDecls -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider, ribProviderKeys, ribProviderViews -->
 
 ## Idempotency: what the model records
 
@@ -715,7 +720,7 @@ changed, and it is not a bug list.
 | L-3 | `delete` carries three roles | It removes a config tree node, a live kernel resource, AND a runtime-state key of the daemon's store (`delete data key`), so one word means three things | Earned, and stated in `verbs.go`. `create` has no config sense, so pairing it with a second deletion verb would add a word to carry no new meaning. The store key passes the same test: it existed and stops existing, so it takes `delete` before the residual `request` |
 | L-4 | `clear` never resets a session | All five reference CLIs reset a BGP session with `clear` or `reset` | Earned AS A RULE and NOT TRUE TODAY, and the two must not be read together. The rule keeps one meaning for `clear`. The cost is that an operator's first guess fails, and the error message has to carry them to `request peer <sel> teardown`. The tree breaks it in nine places, listed at T-21. So the first guess currently SUCCEEDS everywhere except BGP. That is worse than either answer alone, because the word means one thing in one protocol and another everywhere else. Until T-21 is closed this row states a target, not behavior |
 | L-5 | Rendering has no flag | Operators arriving from any of the five reach for a flag or a per-command keyword | Earned. Rendering belongs to the pipe layer on every command, so one operator set serves 363 commands and only the operator composes (`command-namespacing.md`) |
-| L-6 | The narrowing operator is `\| limit <key> <val>` (settled 2026-11-24) | Replaces field-named `\| peer <sel>` on `show bgp rib` and path selectors across all Class S and Class K display commands with one uniform keyed operator `\| limit <key> <val>` naming the registered YANG key (`PipeFilter.Keys`, autocompleted on Tab after `\| limit `) | Settled by Thomas on 2026-11-24 (Q2, Q3, Q4) and 2026-12-06 (Q11): display commands stop at the subject, enumerate bare, narrow via `\| limit <key> <val>`, and request full detail via `\| extensive`; fleet-alarm page sizing uses `\| first <N>` so `limit` has one uniform meaning across every command |
+| L-6 | The narrowing operator is `\| limit <key> <val>` (settled 2026-11-24) | Replaces field-named `\| peer <sel>` on `show rib bgp` and path selectors across all Class S and Class K display commands with one uniform keyed operator `\| limit <key> <val>` naming the registered YANG key (`PipeFilter.Keys`, autocompleted on Tab after `\| limit `) | Settled by Thomas on 2026-11-24 (Q2, Q3, Q4) and 2026-12-06 (Q11): display commands stop at the subject, enumerate bare, narrow via `\| limit <key> <val>`, and request full detail via `\| extensive`; fleet-alarm page sizing uses `\| first <N>` so `limit` has one uniform meaning across every command |
 | L-7 | `request interface <name> up` and `down` (settled 2026-12-06) | The admin flag was ambiguous between `update` and `request` | Settled by Thomas on 2026-12-06 (`plan/records/ruling-no-request-interface-mutations.md`): interface admin state (`up`/`down`), MTU, MAC, and migration MUST be changed by editing configuration and committing, never via `request interface` commands. All five `request interface` commands are removed |
 | L-8 | `send` is a root verb | It is a thirteenth canonical verb, where every other change class sits under one of twelve | Settled by Thomas on 2026-09-05, in two words: "send bgp". The axis decides it. `request` changes the system, and `send` puts a message outside it, so a send is not a request. The price is one entry in `command.Verbs` and one row in its golden test. Authorization costs nothing. `IsReadOnlyPath` allowlists the read verbs and answers false for every verb it does not name, so a new root verb counts as writing by default. A profile then denies it through its `Edit` section default. That default is the ZERO value, because `Deny` is `Action = iota`. So a profile that declares a `run` block and no `edit` block refuses `send`, with no entry naming it. `builtinReadOnlyProfile` is not the mechanism, because it has no non-test caller: the one shipped path that builds a profile reads operator config YANG. `ping` and `traceroute` are root verbs in every reference CLI, and `send` sits beside them |
 

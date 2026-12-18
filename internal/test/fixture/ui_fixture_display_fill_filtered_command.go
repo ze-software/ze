@@ -237,7 +237,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 		return err
 	}
 
-	whole, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | text")
+	whole, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show rib bgp | sent-received | text")
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 
 	// An unclassified kind is dropped here in silence, so a passing run needs
 	// the answer to change.
-	cut, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | select prefix | text")
+	cut, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show rib bgp | sent-received | select prefix | text")
 	if err != nil {
 		return err
 	}
@@ -270,7 +270,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 	}
 
 	// Fill is the second kind, and it is classified in the same switch.
-	filled, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | select prefix | fill alpha | text")
+	filled, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show rib bgp | sent-received | select prefix | fill alpha | text")
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func exerciseDisplayAndFill(ctx context.Context, daemon *uiDisplayFillFilteredCo
 	}
 
 	// A server-side filter of the command's own still folds beside them.
-	both, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show bgp rib | limit prefix 10.10 | select prefix | text")
+	both, err := uiDisplayFillFilteredCommandRunCLI(ctx, dir, cliEnv, "show rib bgp | limit prefix 10.10 | sent-received | select prefix | text")
 	if err != nil {
 		return err
 	}
@@ -324,9 +324,18 @@ func uiDisplayFillFilteredCommandRunCLI(ctx context.Context, dir string, env []s
 }
 
 func headerOf(text string) ([]string, error) {
-	// Text output writes the header row first and draws no border, so the first
-	// non-empty line names the columns.
-	for line := range strings.SplitSeq(text, "\n") {
+	// A D-3 show rib answer renders its envelope counters above a `routes:`
+	// heading followed by the table header row; when `| select` narrows to a
+	// row field, the table header is the first non-empty line.
+	lines := strings.Split(text, "\n")
+	start := 0
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "routes:" {
+			start = i + 1
+			break
+		}
+	}
+	for _, line := range lines[start:] {
 		if fields := strings.Fields(line); len(fields) != 0 {
 			return fields, nil
 		}

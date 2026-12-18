@@ -62,14 +62,17 @@ func TestPendingRefusalReplyRequiresOpenAndEOF(t *testing.T) {
 // TestPendingRefusalReceivedRequiresOriginalRoute checks the SSH answer used
 // to prove that the original socket still delivers UPDATEs after the collision.
 func TestPendingRefusalReceivedRequiresOriginalRoute(t *testing.T) {
-	const received = `{"op":"received"}`
+	const received = `{"op":"limit","arg":"protocol bgp"},{"op":"received"}`
 	const row = `{
-		"direction":"received",
 		"family":"ipv4/unicast",
-		"ineligible-reason":"next-hop-unresolvable",
+		"hidden":true,
+		"hidden-reason":"next-hop-unresolvable",
 		"next-hop":"10.250.1.1",
-		"peer":"127.0.0.2",
-		"prefix":"198.51.100.0/24"
+		"prefix":"198.51.100.0/24",
+		"attributes":{
+			"direction":"received",
+			"peer":"127.0.0.2"
+		}
 	}`
 	envelope := func(operations, routes string) string {
 		return `{"pipe":[` + operations + `],"routes":[` + routes + `]}`
@@ -83,8 +86,10 @@ func TestPendingRefusalReceivedRequiresOriginalRoute(t *testing.T) {
 		{name: "bare rows", answer: `[` + row + `]`},
 		{name: "missing pipe", answer: `{"routes":[` + row + `]}`},
 		{name: "empty pipe", answer: envelope("", row)},
-		{name: "wrong operation", answer: envelope(`{"op":"best"}`, row)},
-		{name: "unexpected argument", answer: envelope(`{"op":"received","arg":"other"}`, row)},
+		{name: "missing protocol limit", answer: envelope(`{"op":"received"}`, row)},
+		{name: "wrong protocol limit", answer: envelope(`{"op":"limit","arg":"protocol static"},{"op":"received"}`, row)},
+		{name: "wrong operation", answer: envelope(`{"op":"limit","arg":"protocol bgp"},{"op":"best"}`, row)},
+		{name: "unexpected argument", answer: envelope(`{"op":"limit","arg":"protocol bgp"},{"op":"received","arg":"other"}`, row)},
 		{name: "extra operation", answer: envelope(received+`,{"op":"first","arg":"1"}`, row)},
 		{name: "wrong row key", answer: `{"pipe":[` + received + `],"data":[` + row + `]}`},
 		{name: "routes object", answer: `{"pipe":[` + received + `],"routes":` + row + `}`},

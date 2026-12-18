@@ -4,16 +4,23 @@ package adj_rib_in
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	// Register the BGP value kinds, protocol name, show rib command, and bgp
+	// provider so show rib bgp chains parse through the live registry.
+	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib"
+	_ "github.com/ze-software/ze/internal/component/bgp/redistribute"
 	"github.com/ze-software/ze/internal/component/command"
+	_ "github.com/ze-software/ze/internal/component/sysrib"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -96,34 +103,68 @@ func declareShapes(t *testing.T) {
 
 const pluginShapeOwner = "bgp-adj-rib-in-test"
 
+// showRIBTestResolver resolves `show rib` as the command dispatcher does, with
+// no YANG leaf, so the word after it (`bgp`, an address, a prefix) is judged by
+// show rib's default selector and provider partition.
+func showRIBTestResolver(words []string) (command.CommandResolution, error) {
+	if len(words) < 2 {
+		return command.CommandResolution{}, nil
+	}
+	if !strings.EqualFold(words[0], "show") || !strings.EqualFold(words[1], "rib") {
+		return command.CommandResolution{}, nil
+	}
+	return command.CommandResolution{Path: "show rib", Consumed: 2, Known: true, HoldsArgDefs: true}, nil
+}
+
+// withoutProtocolSelection drops the provider-selecting `| limit protocol bgp`
+// stage, matching plugin/server/provider_forward.go before handing declared
+// operations to bgp-adj-rib-in.
+func withoutProtocolSelection(ops []command.PipeOperation) []sdk.PipeOperation {
+	out := make([]sdk.PipeOperation, 0, len(ops))
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, pipeOpLimit) && len(op.Args) == 2 &&
+			strings.EqualFold(op.Args[0], ribrows.KeyProtocol) &&
+			strings.EqualFold(op.Args[1], protocolNameBGP) {
+			continue
+		}
+		out = append(out, sdk.PipeOperation{Name: op.Name, Args: op.Args})
+	}
+	return out
+}
+
 // answerOf runs a chain the way the CLI and daemon run it: the unified
-// `show bgp rib` declaration admits the chain and partitions it into declared
-// operations (handed to bgp-adj-rib-in) and the residual format chain (applied
-// to the JSON answer).
+// `show rib` declaration admits the chain, selects the `bgp` provider, and
+// partitions it into declared operations (handed to bgp-adj-rib-in) and the
+// residual format chain (applied to the JSON answer).
 func answerOf(t *testing.T, r *AdjRIBInManager, chain string) string {
 	t.Helper()
 
-	line, err := command.ReadDispatchLine(chain)
+	line, err := command.ReadDispatchLineWith(chain, showRIBTestResolver)
 	require.NoError(t, err, "%s failed to parse", chain)
+	require.NoError(t, line.ResidualRefusal(), "%s was refused", chain)
 
-	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(chain, "")
-	require.Empty(t, errMsg, "%s was refused", chain)
-
-	declared := line.DeclaredOperations()
-	sdkPipes := make([]sdk.PipeOperation, len(declared))
-	for i, op := range declared {
-		sdkPipes[i] = sdk.PipeOperation{Name: op.Name, Args: op.Args}
+	sdkPipes := withoutProtocolSelection(line.DeclaredOperations())
+	targetCmd := cmdAdjRIBInQueryRoutes
+	for _, op := range sdkPipes {
+		switch strings.ToLower(op.Name) {
+		case pipeOpPrePolicy:
+			targetCmd = cmdAdjRIBInQueryPrePolicy
+		case pipeOpStatus, pipeOpSummary:
+			targetCmd = cmdAdjRIBInQueryStatus
+		}
 	}
-	status, data, err := r.handleCommand(cmdAdjRIBInQueryRoutes, nil, "*", sdkPipes...)
+	status, data, err := r.handleCommand(targetCmd, nil, "*", sdkPipes...)
 	require.NoError(t, err, "%s handler failed", chain)
 	require.Equal(t, statusDone, status)
 
 	payload, err := json.Marshal(data)
 	require.NoError(t, err)
-	return format(string(payload))
+	rendered, _, failure := line.ApplyAnswerStep(string(payload))
+	require.Empty(t, failure, "%s answer step failed", chain)
+	return rendered
 }
 
-// TestShowAnswersRowsKeyedByPeer proves `show bgp rib | adj-rib-in | first 1 |
+// TestShowAnswersRowsKeyedByPeer proves `show rib bgp | adj-rib-in | first 1 |
 // json` keeps ONE flat `routes[]` row (`firstPeer`) and drops `secondPeer`,
 // with no `identity-key` envelope residue.
 //
@@ -134,7 +175,7 @@ func TestShowAnswersRowsKeyedByPeer(t *testing.T) {
 	declareShapes(t)
 	r := twoPeerManager(t)
 
-	answer := answerOf(t, r, "show bgp rib | adj-rib-in | first 1 | json")
+	answer := answerOf(t, r, "show rib bgp | adj-rib-in | first 1 | json")
 
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal([]byte(answer), &decoded), "the answer does not parse: %s", answer)
@@ -144,7 +185,9 @@ func TestShowAnswersRowsKeyedByPeer(t *testing.T) {
 
 	row, isRow := routes[0].(map[string]any)
 	require.True(t, isRow, "route row must be an object: %s", answer)
-	assert.Equal(t, firstPeer, row[routeKeyAddress], "`| first 1` kept the wrong peer: %s", answer)
+	attrs, ok := row[routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "route row must carry attributes: %s", answer)
+	assert.Equal(t, firstPeer, attrs[routeKeyAddress], "`| first 1` kept the wrong peer: %s", answer)
 	assert.Equal(t, firstPrefix, row[routeKeyPrefix], "`| first 1` kept the wrong prefix: %s", answer)
 	assert.NotContains(t, row, "identity-key", "flat route row must carry no identity-key: %s", answer)
 	assert.NotContains(t, answer, "identity-key", "flat route output must carry no identity-key: %s", answer)
@@ -152,7 +195,7 @@ func TestShowAnswersRowsKeyedByPeer(t *testing.T) {
 	assert.NotContains(t, answer, secondPrefix, "`| first 1` kept the second peer's routes: %s", answer)
 }
 
-// TestShowCountsThePeers proves `show bgp rib | adj-rib-in | count | json`
+// TestShowCountsThePeers proves `show rib bgp | adj-rib-in | count | json`
 // answers the number of rows rather than echoing the route rows.
 //
 // VALIDATES: Stage 3 AC-7 and AC-K2 counting over flat `routes[]`.
@@ -161,7 +204,7 @@ func TestShowCountsThePeers(t *testing.T) {
 	declareShapes(t)
 	r := twoPeerManager(t)
 
-	answer := answerOf(t, r, "show bgp rib | adj-rib-in | count | json")
+	answer := answerOf(t, r, "show rib bgp | adj-rib-in | count | json")
 
 	assert.Contains(t, answer, "2", "`| count` over two peers = %s", answer)
 	assert.NotContains(t, answer, firstPrefix, "`| count` answered the rows rather than their number: %s", answer)
@@ -171,7 +214,7 @@ func TestShowCountsThePeers(t *testing.T) {
 // an operator through each of the three renderings, which is what
 // `ai/rules/cli.md` requires of a command answering structured data.
 //
-// VALIDATES: `| json`, `| yaml` and `| table` each render `show bgp rib | adj-rib-in`.
+// VALIDATES: `| json`, `| yaml` and `| table` each render `show rib bgp | adj-rib-in`.
 // PREVENTS: a shape declaration that admits an operator on one rendering and
 // answers nothing on another.
 func TestShowRendersInEveryFormat(t *testing.T) {
@@ -180,16 +223,27 @@ func TestShowRendersInEveryFormat(t *testing.T) {
 
 	for _, format := range []string{"json", "yaml", "table"} {
 		t.Run(format, func(t *testing.T) {
-			answer := answerOf(t, r, "show bgp rib | adj-rib-in | "+format)
+			answer := answerOf(t, r, "show rib bgp | adj-rib-in | "+format)
 
-			for _, held := range []string{firstPeer, secondPeer, firstPrefix, secondPrefix} {
+			for _, held := range []string{firstPrefix, secondPrefix} {
 				assert.Contains(t, answer, held, "`| %s` does not carry %s: %s", format, held, answer)
+			}
+			if format != "table" {
+				for _, held := range []string{firstPeer, secondPeer} {
+					assert.Contains(t, answer, held, "`| %s` does not carry %s: %s", format, held, answer)
+				}
 			}
 		})
 	}
+	t.Run("table with selected address", func(t *testing.T) {
+		answer := answerOf(t, r, "show rib bgp | adj-rib-in | select prefix address | table")
+		for _, held := range []string{firstPeer, secondPeer, firstPrefix, secondPrefix} {
+			assert.Contains(t, answer, held, "`| select prefix address | table` does not carry %s: %s", held, answer)
+		}
+	})
 }
 
-// TestStatusHoldsNoRowSet proves `r.status` emits `peers[]` rows (`address`,
+// TestStatusHoldsNoRowSet proves `r.statusWithError` emits `peers[]` rows (`address`,
 // `routes`) alongside scalar `running` and `total-routes`, with no
 // `identity-key`.
 //
@@ -199,7 +253,9 @@ func TestShowRendersInEveryFormat(t *testing.T) {
 func TestStatusHoldsNoRowSet(t *testing.T) {
 	r := populatedManager(t)
 
-	envelope, isEnvelope := r.status(&adjRIBInQueryOptions{}).(map[string]any)
+	raw, err := r.statusWithError(&adjRIBInQueryOptions{})
+	require.NoError(t, err)
+	envelope, isEnvelope := raw.(map[string]any)
 	require.True(t, isEnvelope, "`request bgp adj-rib-in query-status` answers an envelope")
 
 	peers, isPeerRows := envelope["peers"].([]map[string]any)
@@ -214,7 +270,7 @@ func TestStatusHoldsNoRowSet(t *testing.T) {
 	assert.Equal(t, 1, envelope["total-routes"], "\"total-routes\" holds a scalar")
 }
 
-// TestShowMatchesInsideARow proves `show bgp rib | adj-rib-in | match <prefix>`
+// TestShowMatchesInsideARow proves `show rib bgp | adj-rib-in | match <prefix>`
 // filters flat `routes[]` rows to the peer holding that prefix.
 //
 // VALIDATES: Stage 3 AC-7 and AC-K2 `| match` over flat `routes[]`.
@@ -223,7 +279,7 @@ func TestShowMatchesInsideARow(t *testing.T) {
 	declareShapes(t)
 	r := twoPeerManager(t)
 
-	answer := answerOf(t, r, "show bgp rib | adj-rib-in | match "+secondPrefix+" | json")
+	answer := answerOf(t, r, "show rib bgp | adj-rib-in | match "+secondPrefix+" | json")
 
 	assert.Contains(t, answer, secondPeer, "`| match` dropped the peer holding the prefix: %s", answer)
 	assert.NotContains(t, answer, firstPeer, "`| match` kept the peer that does not hold it: %s", answer)

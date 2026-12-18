@@ -14,7 +14,7 @@ import (
 
 // Session identifies the exact source at the observation boundary. AS is the
 // remote AS the session negotiated, unknown while none is published, which
-// `show bgp rib | pre-policy | limit asn` selects by. A Closed message carries
+// `show rib bgp | limit asn | pre-policy` selects by. A Closed message carries
 // only Owner and Connection.
 type Session struct {
 	Address    netip.Addr

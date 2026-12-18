@@ -1,5 +1,5 @@
-# Test: show bgp rib advertised queries Adj-RIB-Out populated by user update
-# VALIDATES: show bgp rib advertised selects Adj-RIB-Out after a user-dispatched update path
+# Test: show rib bgp | advertised queries Adj-RIB-Out populated by user update
+# VALIDATES: show rib bgp | advertised selects Adj-RIB-Out after a user-dispatched update path
 # PREVENTS: advertised scope reading Adj-RIB-In or only working in unit-level seeded state
 
 # ze-peer expectations

@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md — covering, longest-match and exact reads for `show bgp rib | limit covering <address>`, `| limit longest-match <address>` and `| limit exact <prefix>`
+// Design: docs/architecture/plugin/rib-storage-design.md — covering, longest-match and exact reads for `show rib bgp | limit covering <address>`, `| limit longest-match <address>` and `| limit exact <prefix>`
 // Overview: rib_pipeline.go — iterator pipeline for RIB show commands
 // Related: storage/peerrib.go — PeerRIB.IterateCovering and PeerRIB.IterateExact, the trie reads this file selects
 package rib
@@ -232,7 +232,7 @@ func walkConflictRefusal(addr netip.Addr, pfx netip.Prefix) string {
 // the received scope answers it.
 func refuseCoveringScope(addr netip.Addr) pipelineRefusal {
 	var fix textbuf.Buffer
-	fix.Str("show bgp rib | received | limit covering ").Str(addr.String())
+	fix.Str("show rib bgp | limit covering ").Str(addr.String()).Str(" | received")
 	return refusePipeline("covering reads received routes only, not sent routes", fix.String())
 }
 
@@ -242,34 +242,34 @@ func refuseCoveringScope(addr netip.Addr) pipelineRefusal {
 // or answer the received half alone; refusing names the scope that answers it.
 func refuseExactScope(pfx netip.Prefix) pipelineRefusal {
 	var fix textbuf.Buffer
-	fix.Str("show bgp rib | received | limit exact ").Str(pfx.String())
+	fix.Str("show rib bgp | limit exact ").Str(pfx.String()).Str(" | received")
 	return refusePipeline("exact reads received routes only, not sent routes", fix.String())
 }
 
-// coveringOnBestRefusal is the refusal `show bgp rib | best` answers for
+// coveringOnBestRefusal is the refusal `show rib bgp | best` answers for
 // `| limit covering`.
 const coveringOnBestRefusal = "covering is not available with | best: " +
-	"it reads received routes, so use show bgp rib | limit covering <address>"
+	"it reads received routes, so use show rib bgp | limit covering <address>"
 
-// exactOnBestRefusal is the refusal `show bgp rib | best` answers for
+// exactOnBestRefusal is the refusal `show rib bgp | best` answers for
 // `| limit exact`.
 const exactOnBestRefusal = "exact is not available with | best: " +
-	"it reads received routes, so use show bgp rib | limit exact <prefix>"
+	"it reads received routes, so use show rib bgp | limit exact <prefix>"
 
 // refuseLongestMatchScope refuses a longest-match walk asked of the sent
 // routes, for the reason refuseCoveringScope states: the Adj-RIB-Out holds no
 // prefix trie to read the path to an address from.
 func refuseLongestMatchScope(addr netip.Addr) pipelineRefusal {
 	var fix textbuf.Buffer
-	fix.Str("show bgp rib | received | limit longest-match ").Str(addr.String())
+	fix.Str("show rib bgp | limit longest-match ").Str(addr.String()).Str(" | received")
 	return refusePipeline("longest-match reads received routes only, not sent routes", fix.String())
 }
 
-// longestMatchOnBestRefusal is the refusal `show bgp rib | best` answers for
-// `| limit longest-match`. The received rows of `show bgp rib <address>`
+// longestMatchOnBestRefusal is the refusal `show rib bgp | best` answers for
+// `| limit longest-match`. The received rows of `show rib bgp <address>`
 // already mark the winning path with `best`.
 const longestMatchOnBestRefusal = "longest-match is not available with | best: " +
-	"it reads received routes and marks the best path, so use show bgp rib | limit longest-match <address>"
+	"it reads received routes and marks the best path, so use show rib bgp | limit longest-match <address>"
 
 // convertLongestMatchAddress converts the value of `longest-match` to its
 // address. The dispatcher judged it by the key's `ip-address-no-zone` value

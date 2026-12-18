@@ -19,8 +19,9 @@ cmd=foreground:seq=1:exec=ze help ai | json
 expect=exit:code=0
 
 expect=stdout:contains="wire-method": "ze-l2tp:summary"
-expect=stdout:contains="wire-method": "ze-bgp:rib-routes"
+expect=stdout:contains="wire-method": "ze-bgp:rib-clear-in"
 expect=stdout:contains="wire-method": "ze-plugin:system-command-help"
+reject=stdout:contains="wire-method": "ze-bgp:rib-routes"
 reject=stdout:pattern="wire-method": "ze-[a-z0-9-]+-api:
 reject=stdout:pattern="wire-method": "ze-(show|set|clear|delete|generate|validate|monitor):
 reject=stdout:contains="wire-method": "ze-system:

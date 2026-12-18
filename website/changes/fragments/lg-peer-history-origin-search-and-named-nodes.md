@@ -81,7 +81,7 @@ looking glass; set `token` to restrict them.
 
 The daemon records when each received route last changed: when it was first
 learned, or when an announcement changed one of its attributes. The same route
-announced again unchanged keeps its age. `show bgp rib` answers it as `age`,
+announced again unchanged keeps its age. `show rib bgp` answers it as `age`,
 in whole seconds, on each received route. The looking glass route tables have
 a new last column, Age, written like `3m 12s`, with the exact seconds in the
 cell's `data-seconds` attribute, and the route detail shows the same. In the

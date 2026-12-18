@@ -1,6 +1,6 @@
 # Test: Tab completion after `show bgp peer | ` offers declared operations
 #       (`limit`, `history`, `session-facts`, `capabilities`, `statistics`)
-#       and not the retired `extensive` view, and Tab after `show bgp peer | limit ` and `show bgp rib | limit `
+#       and not the retired `extensive` view, and Tab after `show bgp peer | limit ` and `show rib bgp | limit `
 #       offers the registered key `peer`, and after
 #       `show bgp reject-asn | limit ` the key `name` that replaced the
 #       retired `show bgp reject-asn name <name>` leaf.

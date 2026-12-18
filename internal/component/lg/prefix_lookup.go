@@ -102,18 +102,19 @@ func parseExactPrefixLookup(text string) (prefixLookup, *opererr.Error) {
 }
 
 // appendTo writes the lookup as one source selector pipe operation,
-// " | limit <keyword> <value>", after the scope operation the caller already wrote.
+// " | limit <keyword> <value>", after cmdRIBBGP and before any view.
 func (l prefixLookup) appendTo(tb *textbuf.Buffer) {
 	tb.Str(" | limit ").Str(l.keyword).Byte(' ').Str(l.value)
 }
 
-// receivedCommand is the command that asks bgp-rib for the routes learned
-// from peers that answer the lookup: the `received` scope (cmdRIBReceived),
-// the only scope the plugin reads a source selector on.
+// receivedCommand is the canonical command that asks `show rib` for the BGP
+// routes learned from peers that answer the lookup: every `| limit` precedes
+// the `| received` view.
 func (l prefixLookup) receivedCommand() string {
 	var tb textbuf.Buffer
-	tb.Str(cmdRIBReceived)
+	tb.Str(cmdRIBBGP)
 	l.appendTo(&tb)
+	tb.Str(pipeReceived)
 	return tb.String()
 }
 

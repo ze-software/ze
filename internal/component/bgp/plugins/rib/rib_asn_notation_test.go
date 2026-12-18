@@ -80,7 +80,7 @@ func TestASPathListRendersConfiguredNotation(t *testing.T) {
 }
 
 // TestRouteMapASPathHonorsNotation proves the notation reaches the row builder
-// that `show bgp rib` answers with, not only the list type. The method builds
+// that `show rib bgp` answers with, not only the list type. The method builds
 // an Adj-RIB-Out row and marshals the whole route map.
 //
 // VALIDATES: enrichRouteMapFromRoute wraps the AS path in asPathList.

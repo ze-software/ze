@@ -743,10 +743,10 @@ status, data, err := p.DispatchCommand(ctx, "rib adjacent inbound show")
 ```
 
 Send the line an operator types, pipe chain included:
-`show bgp rib | received | first 3 | count`. The engine hands the command the
+`show rib bgp | received | first 3 | count`. The engine hands the command the
 operations it declares and runs the rest of the chain over the answer, the
 same as on every other surface. A selection word typed as an argument
-(`show bgp rib received`) is refused, with the pipe form as the fix. A pipe
+(`show rib bgp received`) is refused, with the pipe form as the fix. A pipe
 inside double quotes is an ordinary argument value.
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
 <!-- source: internal/test/fixture/plugin_fixture_16.go -- plugin16PipeFirstLast -->

@@ -464,7 +464,7 @@ func runRPKIObserver(name string) error {
 	err = plugin.Run(ctx, &sdk.Registration{
 		Sends: []rpc.MessageSendDecl{
 			{Message: "cli:show bgp rpki"},
-			{Message: "cli:show bgp rib"},
+			{Message: "cli:show rib | limit protocol bgp"},
 		},
 	})
 	if errors.Is(err, context.Canceled) {
@@ -478,7 +478,7 @@ func observeRPKI(ctx context.Context, plugin *sdk.Plugin, statusPath string) err
 	var last map[string]any
 	for time.Now().Before(deadline) {
 		_, statusData, statusErr := plugin.DispatchCommand(ctx, "show bgp rpki | status")
-		_, routesData, routesErr := plugin.DispatchCommand(ctx, "show bgp rib | adj-rib-in")
+		_, routesData, routesErr := plugin.DispatchCommand(ctx, "show rib | limit protocol bgp | adj-rib-in")
 		last = map[string]any{fieldRPKI: statusData, "adj-rib-in": routesData}
 		if statusErr == nil && routesErr == nil {
 			status, statusDecodeErr := decodeDispatchDocument(statusData)
@@ -516,10 +516,12 @@ func decodeDispatchDocument(data []byte) (any, error) {
 func collectValidationRoutes(value any, routes map[string][]map[string]any) {
 	switch current := value.(type) {
 	case map[string]any:
-		if key, ok := current["key"].(string); ok {
-			parts := strings.Split(key, ":")
-			if len(parts) >= 2 {
-				routes[parts[1]] = append(routes[parts[1]], current)
+		if attrs, ok := current["attributes"].(map[string]any); ok {
+			if key, ok := attrs["key"].(string); ok {
+				parts := strings.Split(key, ":")
+				if len(parts) >= 2 {
+					routes[parts[1]] = append(routes[parts[1]], attrs)
+				}
 			}
 		}
 		for _, child := range current {

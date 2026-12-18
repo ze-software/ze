@@ -59,12 +59,12 @@
     "rid": "RFC6811-4-1",
     "polarity": "positive",
     "unit": "test/plugin/rpki-revalidate-selected-route.ci",
-    "unit-sha": "c29b201fef27c19b",
-    "claim-sha": "c088aad44ff0a47a",
+    "unit-sha": "d24ca72a33fc3276",
+    "claim-sha": "420ad4cb82c7df37",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "48bb523d2ee3b3fd",
-    "break": "line 1057: \"r.removeLocRIB(fam, pfx)\" -\u003e \"if false { r.removeLocRIB(fam, pfx) }\"",
+    "producer-sha": "feb40008fdfa080f",
+    "break": "line 1096: \"r.removeLocRIB(fam, pfx)\" -\u003e \"if false { r.removeLocRIB(fam, pfx) }\"",
     "citation": "expect=stderr:contains=OK: VRP addition removes the retained Invalid route from BGP best and Loc-RIB while the Valid control stays selected"
   }
 ]

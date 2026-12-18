@@ -4,7 +4,7 @@
 # Service SID whose IPv6 locator has no covering route in the Loc-RIB alongside
 # a reachable lower-LOCAL_PREF runner-up, does bgp-rib exclude the SRv6 path
 # before best-path selection, advertise the reachable runner-up to a downstream
-# peer, annotate the retained SRv6 row in `show bgp rib`, report
+# peer, annotate the retained SRv6 row in `show rib bgp`, report
 # `doctor-bgp-srv6-sid-unresolvable` in `show doctor`, and increment the
 # exclusion Prometheus counter?
 #
@@ -17,7 +17,7 @@
 # VALIDATES: spec-srv6-bestpath-resolvability AC-1, AC-2 (RFC9252-5-2).
 # PREVENTS: unresolvable SRv6 Service SID winning best-path, shadowing a
 #           reachable runner-up, advertising a dark SRv6 path to peers, or
-#           omitting show bgp rib / show doctor / metric exclusion visibility.
+#           omitting show rib bgp / show doctor / metric exclusion visibility.
 option=timeout:value=60s
 
 stdin=ze-conf:terminator=EOF_CONF
@@ -95,7 +95,7 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
 expect=exit:code=0
-expect=stderr:contains=OK: srv6-bestpath-unresolvable: unresolvable SRv6 path excluded, runner-up advertised, show bgp rib and show doctor reported exclusion
+expect=stderr:contains=OK: srv6-bestpath-unresolvable: unresolvable SRv6 path excluded, runner-up advertised, show rib and show doctor reported exclusion
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error

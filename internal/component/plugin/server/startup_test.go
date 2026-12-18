@@ -1713,7 +1713,7 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 		},
 		{
 			Message: "an ordinary destination has no deciding refresh worker",
-			Fix:     "ze show bgp rib status",
+			Fix:     "ze show rib bgp status",
 		},
 	}
 	hiddenFailures := []sdk.CommandFailureDecl{

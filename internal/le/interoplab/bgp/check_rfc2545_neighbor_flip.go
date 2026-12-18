@@ -128,7 +128,7 @@ func checkRFC2545NeighborConditionFlip(ctx context.Context, check *interoplab.Ch
 		return fail(6, fmt.Errorf("initial global-only subject: %w", err))
 	}
 	if _, err := untilDecoded(ctx, func() (struct{}, error) {
-		command := zeCommand("show bgp rib | sent")
+		command := zeCommand("show rib bgp | advertised")
 		answer, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 		if err != nil {
 			return struct{}{}, err
@@ -386,25 +386,21 @@ func requireNeighborFlipRoute(output, prefix string, global, linkLocal netip.Add
 }
 
 func requireNeighborFlipRetained(output, peer string, global netip.Addr) error {
-	// zeCommand's --format json lowers to | json. The line carries | sent, so
-	// the CLI prints the routes envelope beside the chain that shaped it
+	// zeCommand's --format json lowers to | json. The line carries | advertised,
+	// so the CLI prints the routes envelope beside the chain that shaped it
 	// (decodeZePipedRows), and not the bare array a chainless line unwraps to.
-	var rows []struct {
-		Peer      string `json:"peer"`
-		Direction string `json:"direction"`
-		Family    string `json:"family"`
-		Prefix    string `json:"prefix"`
-		NextHop   string `json:"next-hop"`
-	}
-	if err := decodeZePipedRows(output, zeRIBRowsKey, zePipeSent, &rows); err != nil {
+	// An advertised row's direction is still the word `sent`.
+	rows, err := decodeZeBGPRoutes(output, zePipeAdvertised)
+	if err != nil {
 		return err
 	}
 	count := 0
-	for _, route := range rows {
-		if route.Peer != peer {
+	for index := range rows {
+		route := &rows[index]
+		if route.Attributes.Peer != peer {
 			continue
 		}
-		if route.Direction != rpc.DirectionSent.String() {
+		if route.Attributes.Direction != rpc.DirectionSent {
 			continue
 		}
 		if route.Family != "ipv6/unicast" {

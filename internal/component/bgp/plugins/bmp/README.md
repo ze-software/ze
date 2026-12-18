@@ -1,6 +1,6 @@
 # BGP BMP Plugin (`internal/component/bgp/plugins/bmp`)
 
-Owns the `bgp-bmp` plugin (gated by `ze_bgp` and `ze_bmp`): BGP Monitoring Protocol sender and receiver wire framing (RFC 7854, RFC 8671, RFC 9069), pre-policy/post-policy/Loc-RIB monitoring feeds, collector drain queues, `show bmp` command views, and runtime doctor checks. Does not own BGP session state (`internal/component/bgp/reactor/`) or Loc-RIB best-path election (`internal/component/bgp/plugins/rib/`).
+Owns the `bgp-bmp` plugin (gated by `ze_bgp` and `ze_bmp`): BGP Monitoring Protocol sender and receiver wire framing (RFC 7854, RFC 8671, RFC 9069), pre-policy/post-policy/Loc-RIB monitoring feeds, collector drain queues, `show bmp` command views, the `bmp` protocol provider on `show rib` (`show rib bmp`, `show rib | limit protocol bmp`, engine-side hidden RPC `request bmp rib provider-query`), and runtime doctor checks. Does not own BGP session state (`internal/component/bgp/reactor/`) or Loc-RIB best-path election (`internal/component/bgp/plugins/rib/`).
 
 ## Primary design document (read first)
 
@@ -27,5 +27,5 @@ Owns the `bgp-bmp` plugin (gated by `ze_bgp` and `ze_bmp`): BGP Monitoring Proto
 
 ## Packages here
 
-- `.` — `bgp-bmp` plugin runtime, BMP wire headers/messages/TLVs, sender and receiver loops, Loc-RIB monitoring, `show bmp` handlers, metrics, and doctor checks.
+- `.` — `bgp-bmp` plugin runtime, BMP wire headers/messages/TLVs, sender and receiver loops, Loc-RIB monitoring, `show bmp` handlers, the `bmp` protocol provider on `show rib`, metrics, and doctor checks.
 - `yang` — Embedded compiled YANG schema modules for BMP sender, receiver, and show commands.

@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md — a pipe operation works on the answer of the command before it
-// Overview: rib_pipeline.go — showPipeline, the unified show bgp rib pipeline
+// Overview: rib_pipeline.go — showPipeline, the unified show rib bgp pipeline
 // Related: rib_commands.go — statusWithPrefixCounts, ribSummary, bestPathStatus, the whole-table counts
 // Related: rib_status_counts.go — ribStatusCounts, the per-peer count rows
 
@@ -36,18 +36,18 @@ const (
 func (v statusView) line() string {
 	switch v {
 	case statusViewStatus:
-		return "show bgp rib | status"
+		return "show rib bgp | status"
 	case statusViewSummary:
-		return "show bgp rib | summary"
+		return "show rib bgp | summary"
 	case statusViewBest:
-		return "show bgp rib | best | status"
+		return "show rib bgp | best | status"
 	case statusViewUnspecified:
 		panic("BUG: rib status view used before it was named")
 	}
 	panic("BUG: unknown rib status view")
 }
 
-// statusPipeline answers a `show bgp rib` line holding `| status` or
+// statusPipeline answers a `show rib bgp` line holding `| status` or
 // `| summary`. Every operation works on the answer of the one before it
 // (docs/architecture/api/commands.md, Design decisions): the operations
 // before the view select the routes it counts. The view is the last
@@ -103,7 +103,7 @@ func (r *RIBManager) statusPipeline(selector string, operations []sdk.PipeOperat
 func viewNotLastRefusal(operations []sdk.PipeOperation, at int) *pipelineRefusal {
 	if at < len(operations)-1 {
 		var problem textbuf.Buffer
-		problem.Str("internal fault: show bgp rib was handed | ").Str(operations[at+1].Name).
+		problem.Str("internal fault: show rib bgp was handed | ").Str(operations[at+1].Name).
 			Str(" after | ").Str(operations[at].Name)
 		return &pipelineRefusal{reason: opererr.New(problem.String(),
 			"The dispatcher hands a command no operation typed after a view that replaces its answer, so the dispatcher and the RIB disagree.",
@@ -114,7 +114,7 @@ func viewNotLastRefusal(operations []sdk.PipeOperation, at int) *pipelineRefusal
 			continue
 		}
 		var problem textbuf.Buffer
-		problem.Str("internal fault: show bgp rib was handed | ").Str(operations[at].Name).
+		problem.Str("internal fault: show rib bgp was handed | ").Str(operations[at].Name).
 			Str(" after the terminal | ").Str(op.Name)
 		return &pipelineRefusal{reason: opererr.New(problem.String(),
 			"A terminal replaces the routes with its answer, so the dispatcher hands the command nothing after it, and the dispatcher and the RIB disagree.",
@@ -192,18 +192,21 @@ func (r *RIBManager) countSelectedRoutes(selector string, narrowing []sdk.PipeOp
 	var release func()
 	var stages []pipelineStage
 	if len(protocols) == 1 {
-		protoID, protoSelector, walk, protoStages, err := parseProtocolOperations(protocols[0], stripLimitKey(narrowing, limitKeyProtocol))
+		protoID, protoSelectors, walk, protoStages, err := parseProtocolOperations(protocols[0], stripLimitKey(narrowing, limitKeyProtocol))
 		if err != nil {
 			return &pipelineRefusal{reason: err}
 		}
-		source, release = r.newProtocolShowSource(protoID, protoSelector, walk, true)
+		if view == statusViewBest {
+			protoStages = append(protoStages, pipelineStage{kind: pipeOpBest})
+		}
+		source, release = r.newProtocolShowSource(protoID, protoSelectors, walk)
 		stages = protoStages
 	} else {
 		scope, walkSelector, walk, walkStages, refusal := r.selectRoutes(selector, narrowing, fix)
 		if refusal != nil {
 			return refusal
 		}
-		source, release = r.newShowSource(walkSelector, scope, walk, true)
+		source, release = r.newShowSource(walkSelector, statusScope(view, narrowing, scope, walk), walk)
 		stages = walkStages
 	}
 	defer release()
@@ -211,8 +214,8 @@ func (r *RIBManager) countSelectedRoutes(selector string, narrowing []sdk.PipeOp
 	current := source
 	var inspection inspectionRun
 	defer inspection.release()
-	for _, stage := range stages {
-		current = inspection.apply(stage, current)
+	for i := range stages {
+		current = inspection.apply(stages[i], current)
 	}
 	for {
 		item, more := current.Next()
@@ -232,12 +235,45 @@ func (r *RIBManager) countSelectedRoutes(selector string, narrowing []sdk.PipeOp
 	return nil
 }
 
-// statusPeer names one peer of a walked count: the owner and the address of
-// the peer whose table holds the route, its source for a received route and
-// its destination for a sent one. The owner is 0 for a protocol RIB's peer.
+// statusScope answers the scope a narrowed count walks, scope being the one
+// the parser chose for narrowing. `| status` and `| summary` report routes-in
+// and routes-out, so a line that names no scope counts both directions, as the
+// whole-table view does from the table sizes: the received default of a route
+// list would write routes-out 0 for routes that were sent.
+//
+// The parser's scope stands when the line names one, when the line reads the
+// candidates (an inspection), on a covering, longest-match or exact lookup,
+// which reads the received tries alone, and under `| best`, which counts the
+// received routes alone.
+func statusScope(view statusView, narrowing []sdk.PipeOperation, scope string, walk receivedWalk) string {
+	if view == statusViewBest {
+		return scope
+	}
+	if scope != scopeReceived {
+		return scope
+	}
+	if isLookupWalk(walk) {
+		return scope
+	}
+	for _, op := range narrowing {
+		if _, named := scopeKeywords[op.Name]; named {
+			return scope
+		}
+		if op.Name == filterLimit && len(op.Args) == 2 && strings.EqualFold(op.Args[0], filterRPKI) {
+			return scope
+		}
+	}
+	return scopeSentReceived
+}
+
+// statusPeer names one peer of a walked count: the owner and the address (or
+// composite peer key for an injected protocol RIB) of the peer whose table
+// holds the route, its source for a received route and its destination for a
+// sent one. The owner is 0 for a protocol RIB's peer.
 type statusPeer struct {
-	owner   uint64
-	address string
+	owner    uint64
+	address  string
+	injected bool
 }
 
 // statusDestination names one destination of one peer's table in one
@@ -267,14 +303,13 @@ func newStatusTally() statusTally {
 
 // add counts one selected route: a path of its peer, and a prefix of that
 // peer the first time its destination is met. A route with no stored
-// destination identity is refused, as `| totals` refuses it, rather than
-// counted as a path with no prefix.
+// destination identity is refused rather than counted as a path with no prefix.
 func (t *statusTally) add(item RouteItem) error {
 	if !item.route.IsValid() && item.nativeDestination == "" {
 		return opererr.New("cannot count distinct BGP destinations",
-			"A matching path has no stored destination identity.", "show bgp rib | count")
+			"A matching path has no stored destination identity.", "show rib bgp | count")
 	}
-	peer := statusPeer{owner: item.storeOwner, address: item.Peer}
+	peer := statusPeer{owner: item.storeOwner, address: item.Peer, injected: item.injected != ""}
 	destination := statusDestination{peer: peer, direction: item.Direction,
 		route: advertiseKey{family: item.Family, prefix: item.route, native: item.nativeDestination}}
 	_, seen := t.destinations[destination]
@@ -347,13 +382,17 @@ func (r *RIBManager) walkedStatusRows(tally *statusTally) any {
 	counts := newRIBStatusCounts(len(tally.byPeer))
 	owners := make(map[uint64]bool, len(tally.byPeer))
 	for peer, count := range tally.byPeer {
+		if peer.injected {
+			counts.addPeerKey(peer.address, count)
+			continue
+		}
 		address, err := netip.ParseAddr(peer.address)
 		if err != nil {
 			var problem textbuf.Buffer
 			problem.Str("internal fault: a counted route names the peer ").Quoted(peer.address).Str(", which is no address")
 			return pipelineRefusal{reason: opererr.New(problem.String(),
 				"Every route the RIB holds names its peer by address, so this one cannot be counted per peer.",
-				"show bgp rib | summary")}
+				"show rib bgp | summary")}
 		}
 		name := ""
 		if peer.owner != 0 {

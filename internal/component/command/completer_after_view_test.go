@@ -21,7 +21,7 @@ import (
 // VALIDATES: spec-cli-command-rationalization-families, "The completer offers
 // a command's own-named operations after a view"; docs/architecture/api/commands.md
 // Design decisions, the row on `| limit` as pre-processing.
-// PREVENTS: `show bgp rib | status | <TAB>` offering `limit`, which the line
+// PREVENTS: `show rib bgp | status | <TAB>` offering `limit`, which the line
 // then refuses, while `where`, the filter of a view's answer, is offered.
 func TestCompletionAfterAViewOffersWhatThePartitionAccepts(t *testing.T) {
 	ResetPipeFiltersForTest()

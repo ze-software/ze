@@ -23,6 +23,10 @@ const (
 	grRetentionPrefix2 = "10.47.2.0/24"
 	grRetentionPrefix3 = "10.47.3.0/24"
 
+	// grRetentionShowReceived is the line the checker reads the retained
+	// routes and their stale marks from.
+	grRetentionShowReceived = "show rib bgp | received"
+
 	grRetentionLogLinesMax = 20000
 	grRetentionSessionLog  = `"session closed"`
 )
@@ -220,7 +224,7 @@ func requireGRRetentionCleanTCPDropLogs(logs, birdAddress string) error {
 	return nil
 }
 
-// zeGRRetentionRIBStatus is the subset of Ze's `show bgp rib | status` JSON
+// zeGRRetentionRIBStatus is the subset of Ze's `show rib bgp | status` JSON
 // answer produced by statusWithPrefixCounts (plugins/rib/rib_commands.go).
 type zeGRRetentionRIBStatus struct {
 	Running     *bool `json:"running"`
@@ -236,7 +240,7 @@ type zeGRRetentionRIBStatus struct {
 	} `json:"gr-state"`
 }
 
-// grRetentionRIBStatus is Ze's decoded `show bgp rib | status` snapshot for the
+// grRetentionRIBStatus is Ze's decoded `show rib bgp | status` snapshot for the
 // BIRD peer. Pointer fields keep absent entries distinct from zero values.
 type grRetentionRIBStatus struct {
 	routesIn      int
@@ -245,7 +249,7 @@ type grRetentionRIBStatus struct {
 	grRestartTime *uint16
 }
 
-// decodeGRRetentionRIBStatus decodes `show bgp rib | status` and refuses any
+// decodeGRRetentionRIBStatus decodes `show rib bgp | status` and refuses any
 // missing required counter or non-running RIB answer.
 func decodeGRRetentionRIBStatus(output, birdAddress string) (grRetentionRIBStatus, error) {
 	var raw zeGRRetentionRIBStatus
@@ -325,34 +329,25 @@ func requireGRRetentionRIBStatus(status grRetentionRIBStatus, wantRoutes, wantSt
 	return nil
 }
 
-// zeGRRetentionReceivedRow is one route row from `show bgp rib | received`.
-type zeGRRetentionReceivedRow struct {
-	Peer       string               `json:"peer"`
-	Direction  rpc.MessageDirection `json:"direction"`
-	Prefix     string               `json:"prefix"`
-	Family     string               `json:"family"`
-	Stale      *bool                `json:"stale"`
-	StaleLevel *uint8               `json:"stale-level"`
-}
-
-// requireGRRetentionReceivedRoutes verifies that `show bgp rib | received`
+// requireGRRetentionReceivedRoutes verifies that `show rib bgp | received`
 // holds exactly wantPrefixes from birdAddress with the expected stale marking
-// (stale=true and stale-level=1 when wantStale is true; stale absent or false
-// and stale-level absent or 0 when wantStale is false), and contains none of
-// wantAbsent.
+// under `attributes` (stale=true and stale-level=1 when wantStale is true;
+// stale absent or false and stale-level absent or 0 when wantStale is false),
+// and contains none of wantAbsent.
 func requireGRRetentionReceivedRoutes(output, birdAddress string, wantPrefixes []string, wantStale bool, wantAbsent []string) error {
-	var routes []zeGRRetentionReceivedRow
-	if err := decodeZePipedRows(output, zeRIBRowsKey, zePipeReceived, &routes); err != nil {
+	routes, err := decodeZeBGPRoutes(output, zePipeReceived)
+	if err != nil {
 		return err
 	}
-	seen := make(map[string]zeGRRetentionReceivedRow, len(routes))
+	seen := make(map[string]*zeBGPRouteRow, len(routes))
 	peerRowCount := 0
-	for _, route := range routes {
-		if route.Peer != birdAddress {
+	for index := range routes {
+		route := &routes[index]
+		if route.Attributes.Peer != birdAddress {
 			continue
 		}
-		if route.Direction != rpc.DirectionReceived {
-			return fmt.Errorf("received route %s has direction %s, want %s", route.Prefix, route.Direction, rpc.DirectionReceived)
+		if route.Attributes.Direction != rpc.DirectionReceived {
+			return fmt.Errorf("received route %s has direction %s, want %s", route.Prefix, route.Attributes.Direction, rpc.DirectionReceived)
 		}
 		if route.Family != zeIPv4Unicast {
 			return fmt.Errorf("received route %s has unexpected family %q, want %s", route.Prefix, route.Family, zeIPv4Unicast)
@@ -383,11 +378,11 @@ func requireGRRetentionReceivedRoutes(output, birdAddress string, wantPrefixes [
 	return nil
 }
 
-func requireGRRetentionRowStale(route zeGRRetentionReceivedRow, wantStale bool) error {
-	isStale := route.Stale != nil && *route.Stale
+func requireGRRetentionRowStale(route *zeBGPRouteRow, wantStale bool) error {
+	isStale := route.Attributes.Stale != nil && *route.Attributes.Stale
 	staleLevel := uint8(0)
-	if route.StaleLevel != nil {
-		staleLevel = *route.StaleLevel
+	if route.Attributes.StaleLevel != nil {
+		staleLevel = *route.Attributes.StaleLevel
 	}
 	if wantStale {
 		if !isStale {

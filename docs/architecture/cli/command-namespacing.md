@@ -285,7 +285,7 @@ Apply these tests in order. The first that answers yes places the token.
 
 | Test | Register | Form |
 |------|----------|------|
-| Does it name the command's subject, sub-section, action selector (`request peer <sel> teardown`, `clear interface name <n> counters`), or computation input (`show route lookup <ip>`, `show bgp rib rpf family <afi/safi> address <ip>`)? | Command grammar | bare keyword, declared in YANG or a `CommandDecl` |
+| Does it name the command's subject, sub-section, action selector (`request peer <sel> teardown`, `clear interface name <n> counters`), or computation input (`show route lookup <ip>`, `show rib rpf family <afi/safi> address <ip>`)? | Command grammar | bare keyword, declared in YANG or a `CommandDecl` |
 | Does it narrow a display command's answer, extend its detail server-side, or render/reduce the answer? | Pipe operator | `\| limit <key> <val>`, `\| history`, `\| summary`, `\| json`, `\| count`, `\| match` |
 | Does it change how this process STARTS, before any command exists? Which config, daemon, credentials, plugins, listener or colors | Process option | `--flag` |
 

@@ -414,7 +414,7 @@ reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
 # Positive fence & S4 negative check: Loc-RIB receives BOTH routes, and collector receives edge1's route.
-cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24 198.51.100.0/24:exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24 198.51.100.0/24:exit=0
 cmd=foreground:seq=16:exec=le test fixture plugin/bus-assert-implied poll-file-contains col-b.log 203.0.113.0/24:exit=0
 cmd=foreground:seq=17:exec=le test fixture plugin/bus-assert-implied file-contains col-b.log 127.0.0.2:exit=0
 cmd=foreground:seq=18:exec=le test fixture plugin/bus-assert-implied file-not-contains col-b.log 127.0.0.3:exit=0
@@ -431,7 +431,7 @@ cmd=background:seq=25:name=daemon-c:exec=ze start s4-none.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=26:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24 198.51.100.0/24:exit=0
+cmd=foreground:seq=26:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24 198.51.100.0/24:exit=0
 cmd=foreground:seq=27:exec=le test fixture plugin/bus-assert-implied file-not-contains col-c.log 127.0.0.2:exit=0
 cmd=foreground:seq=28:exec=le test fixture plugin/bus-assert-implied file-not-contains col-c.log 127.0.0.3:exit=0
 
@@ -446,7 +446,7 @@ reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
 # Loc-RIB holds lab's route (block-level send > to), collector records lab's bgp:state and NO bgp:update.
-cmd=foreground:seq=34:exec=le test fixture daemon/await-answer-all "show bgp rib" 198.51.100.0/24:exit=0
+cmd=foreground:seq=34:exec=le test fixture daemon/await-answer-all "show rib bgp" 198.51.100.0/24:exit=0
 cmd=foreground:seq=35:exec=le test fixture plugin/bus-assert-implied poll-file-contains col-d.log '"state":"up"':exit=0
 cmd=foreground:seq=36:exec=le test fixture plugin/bus-assert-implied file-contains col-d.log 127.0.0.3:exit=0
 cmd=foreground:seq=37:exec=le test fixture plugin/bus-assert-implied file-not-contains col-d.log 198.51.100.0/24:exit=0
@@ -461,7 +461,7 @@ cmd=background:seq=42:name=daemon-e:exec=ze start s5-no-override.conf:ready=Ze r
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=43:exec=le test fixture daemon/await-answer-all "show bgp rib" 198.51.100.0/24:exit=0
+cmd=foreground:seq=43:exec=le test fixture daemon/await-answer-all "show rib bgp" 198.51.100.0/24:exit=0
 cmd=foreground:seq=44:exec=le test fixture plugin/bus-assert-implied file-not-contains col-e.log 127.0.0.3:exit=0
 
 cmd=stop:seq=45:name=daemon-e:signal=term

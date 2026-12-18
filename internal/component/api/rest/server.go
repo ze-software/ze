@@ -765,24 +765,23 @@ func (s *RESTServer) handleRIB(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "address family required")
 		return
 	}
-	// The RIB takes its selection as pipe operations, never as argument words:
-	// the family is a `| limit family <family>` filter after the reader.
-	var tb textbuf.Buffer
-	if family, isBest := strings.CutSuffix(path, "/best"); isBest {
-		if err := validatePathSegment("family", family); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		tb.Str("show bgp rib | best | limit family ")
-		command.WriteInvocationValue(&tb, family)
-	} else {
-		if err := validatePathSegment("family", path); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		tb.Str("show bgp rib | limit family ")
-		command.WriteInvocationValue(&tb, path)
+	// Canonical line: `| limit` operations precede the view (`| sent-received`
+	// preserves the documented routes-received-and-sent answer; `| best`
+	// selects best paths).
+	family := path
+	view := " | sent-received"
+	if trimmed, isBest := strings.CutSuffix(path, "/best"); isBest {
+		family = trimmed
+		view = " | best"
 	}
+	if err := validatePathSegment("family", family); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var tb textbuf.Buffer
+	tb.Str("show rib | limit protocol bgp | limit family ")
+	command.WriteInvocationValue(&tb, family)
+	tb.Str(view)
 	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 	if errors.Is(execErr, api.ErrUnauthorized) {
 		writeError(w, http.StatusForbidden, result.Error)

@@ -35,7 +35,7 @@ type monitoredRouter struct {
 // family." Empty when the OPEN advertised none, never defaulted.
 //
 // RIBPeer is the key the peer's pre-policy Adj-RIB-In routes are stored under
-// in the RIB, the one `show bgp rib | limit protocol bmp | limit peer <key>`
+// in the RIB, the one `show rib bmp | limit peer <key>`
 // matches. It is bmpPeerKey's answer, recorded at Peer Up, so a client names
 // the peer by the RIB's own key rather than rebuilding it from Router and an
 // address this struct omits.

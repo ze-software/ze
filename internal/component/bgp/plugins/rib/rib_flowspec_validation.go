@@ -45,6 +45,8 @@ type flowSpecVerdict struct {
 
 type flowSpecWinner struct {
 	key             ribevents.ValidationRoute
+	storeOwner      uint64
+	addPath         bool
 	communities     []byte
 	ipv6Communities []byte
 	change          bestChangeEntry
@@ -59,6 +61,7 @@ type flowSpecState struct {
 
 type flowSpecRoute struct {
 	key         ribevents.ValidationRoute
+	storeOwner  uint64
 	addPath     bool
 	domain      flowSpecDomain
 	destination netip.Prefix
@@ -480,7 +483,7 @@ func (r *RIBManager) reconcileFlowSpecs() {
 				if external && r.flowSpecRedirectChecked(owner, peer) {
 					target = flowSpecRedirectTarget(entry)
 				}
-				flows = append(flows, flowSpecRoute{key: key, addPath: addPath, domain: domain, destination: destination, matchable: matchable,
+				flows = append(flows, flowSpecRoute{key: key, storeOwner: owner, addPath: addPath, domain: domain, destination: destination, matchable: matchable,
 					originator: flowSpecOriginator(peer, entry), firstAS: first, localDomain: local, validPath: valid,
 					redirectTarget: target, candidate: candidate, entry: entry})
 				return true
@@ -597,7 +600,7 @@ func (r *RIBManager) reconcileFlowSpecs() {
 		}
 		change := bestChangeEntry{Action: routeaction.Add, NLRI: []byte(rule.nlri), Metric: flow.candidate.MED,
 			Priority: priority, ProtocolType: protoType, AIGP: flow.candidate.AIGP, AIGPPresent: flow.candidate.HasAIGP}
-		next.best[rule] = &flowSpecWinner{key: flow.key, communities: communities, ipv6Communities: ipv6Communities, change: change}
+		next.best[rule] = &flowSpecWinner{key: flow.key, storeOwner: flow.storeOwner, addPath: flow.addPath, communities: communities, ipv6Communities: ipv6Communities, change: change}
 		r.commitAdvertise(r.prepareFlowSpecAdvertise(flow, next.paths[flow.key].redirectRefused))
 	}
 	if previous != nil {

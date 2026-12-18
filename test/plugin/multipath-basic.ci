@@ -1,9 +1,9 @@
 # Test: multipath selects multiple equal-cost paths
 # VALIDATES: cmd-3 AC-2 -- maximum-paths=4, equal-cost paths selected in multipath set
-# PREVENTS: multipath config not wired to RIB or multipath-peers missing from output
+# PREVENTS: multipath config not wired to RIB or ecmp-paths missing from output
 
 # One real peer sends a route. The native observer injects a second route from a
-# synthetic peer with identical attributes, then verifies multipath-peers.
+# synthetic peer with identical attributes, then verifies ecmp-paths.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
@@ -12,7 +12,7 @@ option=timeout:value=20s
 # synthetically (10.0.0.99) and the one learned from THIS peer over the wire. The
 # wire path exists only while this session is up: when the peer goes away ze
 # correctly withdraws it, leaving a single-path entry and an empty
-# multipath-peers. Without linger the peer exits the instant it receives ze's
+# ecmp-paths. Without linger the peer exits the instant it receives ze's
 # End-of-RIB, so the test only passed by winning a ~500ms race (ze holds the EOR
 # behind the initial-sync barrier, peer_initial_sync.go). linger holds the session
 # open past the expectation, making the multipath assertion load-independent.

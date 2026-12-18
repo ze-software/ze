@@ -42,6 +42,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -89,8 +90,7 @@ const (
 	jsonKeyPeers     = "peers"
 	jsonKeyPeerOwner = "peer-owner"
 	jsonKeyRunning   = "running"
-	jsonKeySource    = "source"
-	// The route counts of the `show bgp rib | status` and `| summary` answers.
+	// The route counts of the `show rib bgp | status` and `| summary` answers.
 	jsonKeyRoutesIn    = "routes-in"
 	jsonKeyRoutesOut   = "routes-out"
 	jsonKeyStaleRoutes = "stale-routes"
@@ -302,7 +302,7 @@ type peerMetadata struct {
 }
 
 // peerGRState holds per-peer Graceful Restart metadata in the RIB plugin.
-// Stored when "request bgp rib mark-stale" is received so that "show bgp rib | status"
+// Stored when "request bgp rib mark-stale" is received so that "show rib bgp | status"
 // can display absolute times (when routes went stale, when they expire).
 // RFC 4724 Section 4.2: Receiving Speaker route retention.
 type peerGRState struct {
@@ -2259,13 +2259,11 @@ func commandDecls() []sdk.CommandDecl {
 	registerBuiltinCommands()
 
 	return slices.Concat([]sdk.CommandDecl{
-		// Unified RIB show with keyed | limit filters and view pipes.
-		{
-			Name:          cmdShowRIB,
-			Shape:         shapeTab,
-			AddressFields: []string{rowKeyAddress, rowKeyPeer, "best-peer", rowKeyNextHop},
-			Examples:      ribShowExamples(),
-		},
+		// BGP's table for show rib bgp and show rib bmp: the hidden plumbing
+		// command the providers forward to, answered from the declared pipe
+		// operations. It carries no operator rendering (address fields,
+		// examples): a provider line renders by its provider's hidden RPC.
+		{Name: cmdShowRIB, Shape: shapeTab},
 		{Name: "clear bgp rib in"},
 		{Name: "clear bgp rib out"},
 		{Name: ownerExcludedResendCommand, Shape: shapeMap, Failures: ownerExcludedResendFailureDecls()},
@@ -2289,59 +2287,22 @@ func commandDecls() []sdk.CommandDecl {
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
 		{Name: flowSpecGateCommand, Shape: shapeMap},
+		// Plugin-to-plugin plumbing: bgp-adj-rib-in queries BGP's recorded
+		// selection (winner and multipath siblings) for its rows in batches.
+		{Name: ribinspect.CommandQuerySelected, Shape: shapeMap},
 		// Device-local read-only source for managed fleet metric sampling.
 		{Name: cmdFleetSourceBGPRIB, Shape: shapeDoc},
 		// LLGR uses these through the engine dispatcher, not private handlers.
 		{Name: "request bgp rib attach-community"},
 		{Name: "request bgp rib delete-with-community"},
-		// Reverse Path Forwarding query: longest-prefix-match in Loc-RIB
-		{
-			Name:          "show bgp rib rpf",
-			Shape:         shapeDoc,
-			AddressFields: []string{jsonKeySource, rowKeyNextHop},
-			Examples:      ribRPFExamples(),
-		},
 		// Route injection (manual RIB manipulation)
 		{Name: "request bgp rib inject"},
 		{Name: "request bgp rib withdraw peer"},
 		// Protocol-scoped route management (BMP integration)
 		{Name: "request bgp rib withdraw protocol"},
 		{Name: "request bgp rib withdraw router"},
+		{Name: cmdInjectWireRoute, Shape: shapeMap},
 		// Zero-copy forward-handle fast path (rib-arch-6)
 		{Name: "request bgp rib fastpath"},
 	}, sourceCommandDecls())
-}
-
-func ribShowExamples() []rpc.CommandExampleDecl {
-	return []rpc.CommandExampleDecl{
-		{
-			Command: "show bgp rib | best | limit family ipv4/unicast | reason",
-			Summary: "Explain best-path selection for IPv4 unicast routes",
-		},
-		{
-			Command: "show bgp rib | limit peer edge1 | limit prefix 192.0.2.0/24",
-			Summary: "Show routes for one peer matching a prefix",
-		},
-		{
-			Command: "show bgp rib | limit exact 192.0.2.0/24 | recursive",
-			Summary: "Show route provenance, advertisements, and best-path detail for one prefix",
-		},
-		{
-			Command: "show bgp rib | status",
-			Summary: "Show RIB peer counts, route totals, and graceful restart state",
-		},
-		{
-			Command: "show bgp rib | adj-rib-in | limit peer edge1",
-			Summary: "Show raw Adj-RIB-In routes for one peer",
-		},
-	}
-}
-
-func ribRPFExamples() []rpc.CommandExampleDecl {
-	return []rpc.CommandExampleDecl{
-		{
-			Command: "show bgp rib rpf family ipv4/unicast address 192.0.2.1",
-			Summary: "Run a reverse-path forwarding lookup in the Loc-RIB",
-		},
-	}
 }

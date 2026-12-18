@@ -272,7 +272,7 @@ func (w *witnessWriter) Write(p []byte) (int, error) {
 //
 // PREVENTS:  a bounded chain over a long answer streaming anyway, which would
 //
-//	make `show bgp rib | first 10` walk a whole RIB, and `| count`
+//	make `show rib bgp | first 10` walk a whole RIB, and `| count`
 //	answering one shape on the exec channel and another everywhere else.
 func TestABoundedChainStopsTheWalkAndAnswersOneDocument(t *testing.T) {
 	t.Setenv("ze.cli.format", "text")

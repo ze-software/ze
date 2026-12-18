@@ -222,8 +222,8 @@ After applying the configuration:
 ```console
 ze cli -c "show bgp peer"
 ze cli -c "show bgp peer | limit peer member-a | capabilities"
-ze cli -c "show bgp rib | status"
-ze cli -c "show bgp rib | limit peer member-a"
+ze cli -c "show rib bgp | status"
+ze cli -c "show rib bgp | limit peer member-a"
 ze cli -c "show warnings"
 ze cli -c "show errors"
 ```

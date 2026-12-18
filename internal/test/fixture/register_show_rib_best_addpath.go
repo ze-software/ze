@@ -37,8 +37,8 @@ var bestNextHopCover = terminalCovers{label: "best path", device: deviceBestFixt
 	instance: 4271, addresses: []string{addrPeerOne}}
 
 // showRIBBestAddPath02 proves that two paths one ADD-PATH session announces for
-// one prefix are elected together, so `show bgp rib | best` answers ONE row for
-// the prefix, carrying the better path.
+// one prefix are elected together, so `show rib | limit protocol bgp | best`
+// answers ONE row for the prefix, carrying the better path.
 //
 // Method: the peer announces 10.0.0.0/24 under path id 1 with MED 50 and under
 // path id 2 with MED 10, both through next hop 10.0.0.1. The driver gives that
@@ -59,7 +59,7 @@ func showRIBBestAddPath02(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var received int
 	if !Poll(ctx, 40, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp rib | received")
+		raw, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | received")
 		if err != nil {
 			return false
 		}
@@ -72,11 +72,11 @@ func showRIBBestAddPath02(ctx context.Context, plugin *sdk.Plugin) error {
 	}) {
 		return fmt.Errorf("adj-rib-in holds %d paths for %s, want 2", received, addPathTestPrefix)
 	}
-	raw, err := requireDone02(ctx, plugin, "show bgp rib | best")
+	raw, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | best")
 	if err != nil {
 		return err
 	}
-	rows, err := addPathPrefixRows02(raw, "best-path")
+	rows, err := addPathPrefixRows02(raw, "routes")
 	if err != nil {
 		return err
 	}
@@ -85,15 +85,19 @@ func showRIBBestAddPath02(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	best := rows[0]
 	prefix, _ := best["prefix"].(string)
-	if !strings.Contains(prefix, "[pathID=2]") {
-		return fmt.Errorf("best path is %q, want path id 2: %s", prefix, text02(raw))
+	if prefix != addPathTestPrefix {
+		return fmt.Errorf("best path prefix is %q, want %q: %s", prefix, addPathTestPrefix, text02(raw))
 	}
 	attributes, _ := best["attributes"].(map[string]any)
+	pathID := int02(attributes["path-id"])
+	if pathID != 2 {
+		return fmt.Errorf("best path id is %v, want 2: %s", attributes["path-id"], text02(raw))
+	}
 	med, _ := attributes["med"].(map[string]any)
 	if int02(med["value"]) != 10 {
 		return fmt.Errorf("best path MED is %v, want 10: %s", med["value"], text02(raw))
 	}
-	fmt.Fprintln(os.Stderr, "OK best: one row for", addPathTestPrefix, "path", prefix, "med", int02(med["value"]))
+	fmt.Fprintln(os.Stderr, "OK best: one row for", addPathTestPrefix, "path-id", pathID, "med", int02(med["value"]))
 	return nil
 }
 

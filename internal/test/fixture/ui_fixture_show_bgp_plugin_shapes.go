@@ -376,11 +376,11 @@ system {
 		return fmt.Errorf("`show bgp healthcheck | count` = %v, want 0", decoded)
 	}
 
-	// AC-16: `show bgp rib | adj-rib-in` carries route rows, so the row
+	// AC-16: `show rib bgp | adj-rib-in` carries route rows, so the row
 	// operators apply. No peer is configured here, so the row set is empty and
 	// the count is zero: what this asserts is that the operator is ADMITTED.
 	ribReady, err := f.Poll(ctx, WaitAttempts(50, 100*time.Millisecond, 200), 100*time.Millisecond, func() (bool, error) {
-		result, observeErr := f.Observe(ctx, dir, cliEnv, "", "ze", "cli", "-c", "show bgp rib | adj-rib-in | count")
+		result, observeErr := f.Observe(ctx, dir, cliEnv, "", "ze", "cli", "-c", "show rib bgp | adj-rib-in | count")
 		if observeErr != nil {
 			return false, nil //nolint:nilerr // bgp-rib has not finished registering yet, so the poll continues
 		}
@@ -394,21 +394,21 @@ system {
 		return err
 	}
 	if !ribReady {
-		return errors.New("`show bgp rib | adj-rib-in | count` never became ready")
+		return errors.New("`show rib bgp | adj-rib-in | count` never became ready")
 	}
 	count, decoded, err = pluginShapesCount(answer)
 	if err != nil {
 		return err
 	}
 	if count != 0 {
-		return fmt.Errorf("`show bgp rib | adj-rib-in | count` = %v, want 0", decoded)
+		return fmt.Errorf("`show rib bgp | adj-rib-in | count` = %v, want 0", decoded)
 	}
-	answer, err = cli("show bgp rib | adj-rib-in | first 1 | json")
+	answer, err = cli("show rib bgp | adj-rib-in | first 1 | json")
 	if err != nil {
 		return err
 	}
 	if strings.Contains(answer, "cannot apply here") {
-		return fmt.Errorf("`show bgp rib | adj-rib-in | first 1` was refused: %s", answer)
+		return fmt.Errorf("`show rib bgp | adj-rib-in | first 1` was refused: %s", answer)
 	}
 
 	refusals := []struct {
@@ -421,7 +421,7 @@ system {
 		{"show bgp update-delay | first 2", pipeFirst, shapeOneDocument},
 		{"show bgp update-delay | count", pipeCount, shapeOneDocument},
 		{"show bgp decode | count", pipeCount, shapeOneDocument},
-		{"show bgp rib rpf | count", pipeCount, shapeOneDocument},
+		{"show rib rpf | count", pipeCount, shapeOneDocument},
 		{"show bgp irr check | first 1", pipeFirst, shapeOneDocument},
 		// AC-10b: address-field requirements are declared per command.
 		{"show bgp update-delay | resolve", pipeResolve, shapeIPAddress},

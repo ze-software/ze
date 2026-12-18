@@ -182,7 +182,7 @@ func TestScanCommandReportsUnquotedPipe(t *testing.T) {
 		wantPipeAt int
 		wantTokens []string
 	}{
-		{name: "no pipe", input: "show bgp rib best", wantPipeAt: noPipe, wantTokens: []string{"show", "bgp", "rib", "best"}},
+		{name: "no pipe", input: "show rib bgp best", wantPipeAt: noPipe, wantTokens: []string{"show", "rib", "bgp", "best"}},
 		{name: "empty", input: "  ", wantPipeAt: noPipe, wantTokens: nil},
 		{name: "spaced pipe", input: "show x | count", wantPipeAt: 7, wantTokens: []string{"show", "x", "|", "count"}},
 		{name: "leading space counted", input: "  show x | count", wantPipeAt: 9, wantTokens: []string{"show", "x", "|", "count"}},

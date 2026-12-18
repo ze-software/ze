@@ -1,8 +1,10 @@
 package adj_rib_in
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -14,6 +16,7 @@ import (
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -41,11 +44,34 @@ func newTestManager(t *testing.T) *AdjRIBInManager {
 	p := sdk.NewWithConn("adj-rib-in-test", pluginEnd)
 	t.Cleanup(func() { _ = p.Close() })
 	return &AdjRIBInManager{
-		plugin:         p,
-		ribIn:          make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
-		peerUp:         make(map[netip.Addr]bool),
-		pending:        make(map[compactPendingKey]*pendingRoute),
-		earlyDecisions: make(map[compactPendingKey]*earlyDecision),
+		plugin:                p,
+		ribIn:                 make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
+		peerUp:                make(map[netip.Addr]bool),
+		pending:               make(map[compactPendingKey]*pendingRoute),
+		earlyDecisions:        make(map[compactPendingKey]*earlyDecision),
+		querySelectedDispatch: staticSelectionDispatch(func(ribinspect.SelectionQuery) bool { return false }),
+	}
+}
+
+// staticSelectionDispatch answers CommandQuerySelected in-memory using lookup
+// for isolated unit tests that run AdjRIBInManager without bgp-rib.
+func staticSelectionDispatch(lookup func(ribinspect.SelectionQuery) bool) ribinspect.DispatchArgs {
+	return func(_ context.Context, cmd string, args ...string) (string, json.RawMessage, error) {
+		if cmd != ribinspect.CommandQuerySelected {
+			return statusError, nil, errors.New("unexpected command: " + cmd)
+		}
+		if len(args) != 1 {
+			return statusError, nil, errors.New("query-selected expects 1 argument")
+		}
+		ans, err := ribinspect.AnswerSelection(args[0], lookup)
+		if err != nil {
+			return statusError, nil, err
+		}
+		raw, err := json.Marshal(ans)
+		if err != nil {
+			return statusError, nil, err
+		}
+		return statusDone, raw, nil
 	}
 }
 
@@ -679,7 +705,9 @@ func TestHandleCommand_Show(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(raw), &decoded))
 	require.Len(t, decoded.Routes, 1)
-	assert.Equal(t, "10.0.0.1", decoded.Routes[0][routeKeyAddress])
+	attrs, ok := decoded.Routes[0][routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "route row must hold store fields under attributes")
+	assert.Equal(t, "10.0.0.1", attrs[routeKeyAddress])
 	assert.Equal(t, "ipv4/unicast", decoded.Routes[0][routeKeyFamily])
 }
 
@@ -726,7 +754,9 @@ func TestHandleCommand_ShowSelectorArgCompatibility(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(got), &decoded))
 	require.Len(t, decoded.Routes, 1)
-	assert.Equal(t, "10.0.0.1", decoded.Routes[0][routeKeyAddress])
+	attrs, ok := decoded.Routes[0][routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "route row must hold store fields under attributes")
+	assert.Equal(t, "10.0.0.1", attrs[routeKeyAddress])
 }
 
 // TestMultipleNLRIsPerUpdate verifies multiple NLRIs in single UPDATE are stored individually.

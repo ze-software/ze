@@ -38,9 +38,9 @@ func TestCommandHelpAndCompleteTakeTheRestOfTheLine(t *testing.T) {
 		leaf   string
 		want   string
 	}{
-		{"show help bare", cmdShowCommandHelp, []string{"show", "bgp", "rib"}, "path", "show bgp rib"},
-		{"show help keyword", cmdShowCommandHelp, []string{"path", "show", "bgp", "rib"}, "path", "show bgp rib"},
-		{"show help quoted", cmdShowCommandHelp, []string{"show bgp rib"}, "path", "show bgp rib"},
+		{"show help bare", cmdShowCommandHelp, []string{"show", "rib", "bgp"}, "path", "show rib bgp"},
+		{"show help keyword", cmdShowCommandHelp, []string{"path", "show", "rib", "bgp"}, "path", "show rib bgp"},
+		{"show help quoted", cmdShowCommandHelp, []string{"show rib bgp"}, "path", "show rib bgp"},
 		{"show complete keyword", cmdShowCommandComplete, []string{"partial", "show", "fixture"}, "partial", "show fixture"},
 		{"show complete args form", cmdShowCommandComplete, []string{"args", "show", "bgp", "partial"}, "partial", "args show bgp partial"},
 		{"system help keyword", "system command help", []string{"name", "system", "command", "help"}, "name", "system command help"},

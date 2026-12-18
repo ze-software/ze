@@ -81,7 +81,7 @@ func TestMCPCommandLister(t *testing.T) {
 	src := func() ([]commandMeta, error) {
 		return []commandMeta{
 			{
-				Name:        "show bgp rib dump",
+				Name:        "show rib bgp dump",
 				ShortHelp:   "Dump RIB",
 				Description: "One row for each prefix.\nThe best path is marked.",
 				ReadOnly:    true,
@@ -100,7 +100,7 @@ func TestMCPCommandLister(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, infos, 3)
 
-	assert.Equal(t, "show bgp rib dump", infos[0].Name)
+	assert.Equal(t, "show rib bgp dump", infos[0].Name)
 	assert.Equal(t, "Dump RIB", infos[0].ShortHelp)
 	assert.Equal(t, "One row for each prefix.\nThe best path is marked.", infos[0].Description,
 		"the explanation reaches MCP as its own field, never folded into the summary")

@@ -260,7 +260,7 @@ func TestHelpCommandJSONGrammarRoundTrips(t *testing.T) {
 // cutting a summary at the first newline.
 func TestCommandCatalogCarriesSummaryAndHelp(t *testing.T) {
 	entries := []help.CommandEntry{{
-		Path:        "show bgp rib",
+		Path:        "show rib",
 		Mode:        "read-only",
 		ShortHelp:   "Show the BGP RIB.",
 		Description: "The RIB answers per family.\nAdd a prefix to narrow it.",
@@ -473,17 +473,17 @@ func TestCatalogPipeOperations(t *testing.T) {
 	for _, entry := range entries {
 		byPath[entry.Path] = entry
 	}
-	rib, found := byPath["show bgp rib"]
-	require.True(t, found, "the catalog names no show bgp rib")
+	rib, found := byPath["show rib"]
+	require.True(t, found, "the catalog names no show rib")
 	counts := 0
 	for _, operation := range rib.PipeOperations {
-		if operation.Name != "count" {
+		if operation.Name != "count" || operation.Protocol != "bgp" {
 			continue
 		}
 		counts++
-		assert.Equal(t, command.PipeSourceOverride, operation.Source, "show bgp rib publishes count as %q", operation.Source)
+		assert.Equal(t, command.PipeSourceProvider, operation.Source, "the bgp provider publishes count as %q", operation.Source)
 	}
-	assert.Equal(t, 1, counts, "show bgp rib publishes count %d times, want once, as its override", counts)
+	assert.Equal(t, 1, counts, "the bgp provider publishes its count once")
 }
 
 // registriesHold answers whether this process's registries hold every input

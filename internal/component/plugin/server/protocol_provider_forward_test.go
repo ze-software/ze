@@ -492,3 +492,118 @@ func TestProtocolProviderAuthorizedOnCanonicalLine(t *testing.T) {
 		assert.ErrorIs(t, err, ErrUnauthorized, "the profile names no entry for the hidden command itself")
 	})
 }
+
+// TestInternalOnlyCommandRefusedForOperatorAndAllowedForPlugins proves that a
+// hidden plumbing command registered via command.RegisterInternalOnlyCommand is
+// refused with an actionable opererr pointing to its operator fix when typed
+// directly by an operator (on both builtin-proxy and plugin-command dispatch
+// paths), while plugin process dispatches (e.g. bgp-bmp's show bmp | rib via
+// DispatchCommand / DispatchCommandArgs), trusted internal RPCs, and
+// ForwardToPlugin all continue to succeed, and unauthorized profiles still
+// receive ErrUnauthorized first.
+//
+// VALIDATES: Review Gate code-6 internal-only command guard.
+// PREVENTS: direct operator invocation of internal plugin plumbing commands or
+// breaking cross-plugin dispatches such as bgp-bmp and bgp-adj-rib-in.
+func TestInternalOnlyCommandRefusedForOperatorAndAllowedForPlugins(t *testing.T) {
+	t.Cleanup(command.EmptyInternalOnlyCommandsForTest())
+
+	const (
+		builtinPlumbing = "request bgp rib test-query-routes"
+		pluginPlumbing  = "request bgp adj-rib-in test-query-routes"
+		wantFix         = "show rib bgp"
+		wantAdjFix      = "show rib bgp | adj-rib-in"
+	)
+	command.RegisterInternalOnlyCommand(builtinPlumbing, wantFix)
+	command.RegisterInternalOnlyCommand(pluginPlumbing, wantAdjFix)
+
+	t.Run("builtin proxy refused for operator and allowed for plugin and internal RPC", func(t *testing.T) {
+		d := NewDispatcher()
+		var handled atomic.Int32
+		require.NoError(t, d.RegisterWithOptions(builtinPlumbing, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			handled.Add(1)
+			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"ok": true}}, nil
+		}, "internal plumbing", RegisterOptions{Hidden: true, PluginProxy: true}))
+
+		// Direct operator dispatch is refused before the handler runs.
+		resp, err := d.Dispatch(operatorContext(), builtinPlumbing)
+		require.Error(t, err)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected *opererr.Error, got %T (%v)", err, err)
+		assert.Contains(t, refusal.Problem(), builtinPlumbing)
+		assert.Equal(t, wantFix, refusal.Fix())
+		require.NotNil(t, resp)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Zero(t, handled.Load(), "handler must not run for direct operator invocation")
+
+		// Plugin process dispatch (Sender: ProcessSender) succeeds.
+		pluginCtx := &CommandContext{
+			Username: internalPluginIdentity("bgp-bmp"),
+			Sender:   plugin.ProcessSender("bgp-bmp"),
+		}
+		resp, err = d.Dispatch(pluginCtx, builtinPlumbing)
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusDone, resp.Status)
+		assert.Equal(t, int32(1), handled.Load())
+
+		// Trusted in-process RPC (Username: internalRPCIdentity) succeeds.
+		internalCtx := &CommandContext{
+			Username: internalRPCIdentity,
+		}
+		resp, err = d.Dispatch(internalCtx, builtinPlumbing)
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusDone, resp.Status)
+		assert.Equal(t, int32(2), handled.Load())
+	})
+
+	t.Run("plugin command refused for operator and allowed for plugin and ForwardToPlugin", func(t *testing.T) {
+		d := NewDispatcher()
+		target := &forwardTarget{}
+		servePluginCommand(t, d, pluginPlumbing, true, 0, target)
+
+		resp, err := d.Dispatch(operatorContext(), pluginPlumbing)
+		require.Error(t, err)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected *opererr.Error, got %T (%v)", err, err)
+		assert.Contains(t, refusal.Problem(), pluginPlumbing)
+		assert.Equal(t, wantAdjFix, refusal.Fix())
+		require.NotNil(t, resp)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Empty(t, target.received(), "plugin must not be called for direct operator invocation")
+
+		// Plugin process dispatch succeeds.
+		pluginCtx := &CommandContext{
+			Username: internalPluginIdentity("bgp-bmp"),
+			Sender:   plugin.ProcessSender("bgp-bmp"),
+		}
+		resp, err = d.Dispatch(pluginCtx, pluginPlumbing)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(providerAnswer), answerDocument(t, resp))
+		assert.Len(t, target.received(), 1)
+
+		// Provider / internal ForwardToPlugin succeeds even with operator context.
+		resp, err = d.ForwardToPlugin(operatorContext(), pluginPlumbing, nil, "*")
+		require.NoError(t, err)
+		assert.JSONEq(t, string(providerAnswer), answerDocument(t, resp))
+		assert.Len(t, target.received(), 2)
+	})
+
+	t.Run("read-only profile still receives ErrUnauthorized before internal-only refusal", func(t *testing.T) {
+		d := NewDispatcher()
+		require.NoError(t, d.RegisterWithOptions(builtinPlumbing, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			return &plugin.Response{Status: plugin.StatusDone}, nil
+		}, "internal plumbing", RegisterOptions{Hidden: true, PluginProxy: true}))
+
+		store := authz.NewStore()
+		store.AddProfile(authz.Profile{
+			Name: "read-only",
+			Run:  authz.Section{Default: authz.Allow},
+			Edit: authz.Section{Default: authz.Deny},
+		})
+		store.AssignProfiles(forwardOperator, []string{"read-only"})
+		d.SetAuthorizer(authz.StoreAuthorizer{Store: store})
+
+		_, err := d.Dispatch(operatorContext(), builtinPlumbing)
+		assert.ErrorIs(t, err, ErrUnauthorized)
+	})
+}

@@ -1,9 +1,9 @@
 # Test: a dynamically created neighbor created by a migrated script (`rib { to disable; from enable; }`) inherits the creator's `rib to disable` (so it does not feed the RIB or restart existing peers) and receives the script's announcements and attributed withdrawals on the direct rail.
 # QUESTION: when a migrated ExaBGP config (one static converted peer `static-peer` at 127.0.0.2 and a script endpoint `creator`, both carrying `rib { to disable; from enable; }`, with no bus rule for 127.0.0.3) is running and `creator` runs `create neighbor 127.0.0.3 local-address 127.0.0.1 local-as 65000 peer-as 65000 router-id 192.0.2.254 family-allowed ipv4-unicast/ipv6-mup group-updates false api creator`:
 # (1) does `static-peer` keep its session without restarting (`tcp_connections=1`) and receive NO route from `127.0.0.3`?
-# (2) when the created peer `127.0.0.3` sends learned route 198.51.100.0/24, does `creator` receive it over JSON stdin (`updates-received == 1`) while `show bgp rib` does NOT hold 198.51.100.0/24 (proving the created peer inherited `rib to disable`)?
+# (2) when the created peer `127.0.0.3` sends learned route 198.51.100.0/24, does `creator` receive it over JSON stdin (`updates-received == 1`) while `show rib bgp` does NOT hold 198.51.100.0/24 (proving the created peer inherited `rib to disable`)?
 # (3) do `creator`'s IPv6 MUP announce + attributed withdrawal (exact 115-byte UPDATE carrying written attributes, not bare) and IPv4 announce 203.0.113.0/24 reach `127.0.0.3` on the direct rail?
-# A unit test cannot decide this because the path spans `ze exabgp migrate`, live `create neighbor` translation through `ze exabgp plugin`, dynamic peer bus-graph inheritance without restarting sibling sessions, live RIB isolation inspected via `show bgp rib`, and exact wire encoding on the created peer's TCP session.
+# A unit test cannot decide this because the path spans `ze exabgp migrate`, live `create neighbor` translation through `ze exabgp plugin`, dynamic peer bus-graph inheritance without restarting sibling sessions, live RIB isolation inspected via `show rib bgp`, and exact wire encoding on the created peer's TCP session.
 #
 # VALIDATES: spec-exabgp-origin-intake-compatibility AC-14 (C-9, design item 8).
 # PREVENTS: a script-created peer defaulting to `rib to enable` (feeding `bgp-rib`, changing converted peers' owners, and restarting running sessions) or routing the creator's announcements through origin intake instead of the direct rail.
@@ -249,7 +249,7 @@ expect=stdout:contains=OK: marker file created.done appeared
 # Confirm Ze received the created peer's UPDATE, yet bgp-rib holds NO 198.51.100.0/24.
 cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer 127.0.0.3 | json" '"updates-received": 1':exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp":exit=0
 reject=stdout:contains=198.51.100.0/24
 
 cmd=stop:seq=11:name=daemon:signal=term

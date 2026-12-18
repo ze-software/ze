@@ -264,7 +264,7 @@ func bmpIngestStreams04(ctx context.Context, p *sdk.Plugin, conn net.Conn) error
 		return fmt.Errorf("show bmp | peers did not list the streams %q of 10.0.0.1: %v", wantFeeds, value)
 	}
 	for _, key := range keys {
-		if _, _, err := pollCommand04(ctx, p, 100, "show bgp rib | limit protocol bmp | limit peer "+key,
+		if _, _, err := pollCommand04(ctx, p, 100, "show rib | limit protocol bmp | limit peer "+key,
 			func(status string, value any) bool {
 				return status == statusDone && containsPrefix04(value)
 			}); err != nil {
@@ -331,13 +331,13 @@ func bmpIngestTwoOctet04(ctx context.Context, p *sdk.Plugin, conn net.Conn) erro
 	// that held the route, and the AS_PATH is checked in it below.
 	var encoded []byte
 	var encodeErr error
-	_, _, err := pollCommand04(ctx, p, 100, "show bgp rib | limit protocol bmp | limit peer "+key,
+	_, _, err := pollCommand04(ctx, p, 100, "show rib | limit protocol bmp | limit peer "+key,
 		func(status string, value any) bool {
 			encoded, encodeErr = json.Marshal(value)
 			return status == statusDone && bytes.Contains(encoded, []byte("10.0.1.0"))
 		})
 	if encodeErr != nil {
-		return fmt.Errorf("show bgp rib answer for %s is not JSON-encodable: %w", key, encodeErr)
+		return fmt.Errorf("show rib answer for %s is not JSON-encodable: %w", key, encodeErr)
 	}
 	if err != nil {
 		return fmt.Errorf("two-octet AS route 10.0.1.0/24 not stored under %s: %w", key, err)
@@ -473,14 +473,14 @@ var bmpBestpath04 = withBMP04(func(ctx context.Context, p *sdk.Plugin, conn net.
 	if !hasRoute04(value) {
 		return errors.New("no BMP routes found")
 	}
-	_, bgpRIB, err := command04(ctx, p, "show bgp rib")
+	_, bgpRIB, err := command04(ctx, p, "show rib | limit protocol bgp | sent-received")
 	if err != nil {
 		return err
 	}
 	if containsPrefix04(bgpRIB) {
 		return errors.New("BMP route leaked into bgp rib show")
 	}
-	_, best, err := command04(ctx, p, "show bgp rib | best")
+	_, best, err := command04(ctx, p, "show rib | limit protocol bgp | best")
 	if err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 					},
 					{
 						Message: "an ordinary destination has no deciding refresh worker",
-						Fix:     "ze show bgp rib | status",
+						Fix:     "ze show rib bgp | status",
 					},
 				},
 			},

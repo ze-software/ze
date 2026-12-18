@@ -14,9 +14,9 @@ import (
 // announces before the observer enables the fast path.
 const bgpRSFastpathReplayPrefix03 = "10.20.30.0/24"
 
-// bgpRSFastpathReplay03 enables the fast path only once the peer's route is in
-// the Loc-RIB, read through `show bgp rib rpf`, which answers from the Loc-RIB
-// itself. Enable rebuilds the tracker's state from the Loc-RIB before it
+// bgpRSFastpathReplay03 enables the fast path only once the peer's route is
+// selected in bgp-rib's Loc-RIB, read through `show rib | limit protocol bgp |
+// best`. Enable rebuilds the tracker's state from the Loc-RIB before it
 // answers, so the enable answer itself must count that route.
 func bgpRSFastpathReplay03(ctx context.Context, p *sdk.Plugin) error {
 	if err := bgpRSFastpathNextHopCover03.seed(ctx, p); err != nil {
@@ -24,14 +24,30 @@ func bgpRSFastpathReplay03(ctx context.Context, p *sdk.Plugin) error {
 	}
 	var last any
 	if !Poll(ctx, 60, 200*time.Millisecond, func() bool {
-		value, err := done03(ctx, p, "show bgp rib rpf family ipv4/unicast address 10.20.30.1")
+		value, err := done03(ctx, p, "show rib | limit protocol bgp | best")
 		if err != nil {
 			last = err
 			return false
 		}
 		last = value
-		row, ok := value.(map[string]any)
-		return ok && row["matched-prefix"] == bgpRSFastpathReplayPrefix03
+		doc, ok := value.(map[string]any)
+		if !ok {
+			return false
+		}
+		if number03(doc["routes-selected"]) < 1 {
+			return false
+		}
+		routes, ok := doc["routes"].([]any)
+		if !ok {
+			return false
+		}
+		for _, raw := range routes {
+			row, ok := raw.(map[string]any)
+			if ok && row["prefix"] == bgpRSFastpathReplayPrefix03 && row["selected"] == true {
+				return true
+			}
+		}
+		return false
 	}) {
 		return fmt.Errorf("the peer's route never reached the Loc-RIB, last answer: %v", last)
 	}

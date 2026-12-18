@@ -93,11 +93,14 @@ func TestRIBDetailAddressShowsEveryPathOfLongestPrefix(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(anyToJSONStr(t, answer)), &result))
 
+			// The path's own facts and its provenance sit under the row's
+			// attributes (C-2 of spec-show-rib-5-bgp-rib).
 			longestPaths := make(map[string]map[string]any)
 			for _, row := range result.Routes {
 				if row[rowKeyPrefix] == pfx24.String() {
-					peer, _ := row[rowKeyPeer].(string)
-					longestPaths[peer] = row
+					attributes, _ := row[rowKeyAttributes].(map[string]any)
+					peer, _ := attributes[rowKeyPeer].(string)
+					longestPaths[peer] = attributes
 				}
 			}
 			require.Len(t, longestPaths, 2, "must include every path of longest covering prefix %s", pfx24)

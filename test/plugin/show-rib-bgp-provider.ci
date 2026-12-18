@@ -1,0 +1,233 @@
+# Test: show rib bgp answers BGP's table through the bgp provider of show rib
+#       (spec-show-rib-4-bgp-commands, spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through the live daemon, does a `show rib` line that selects `bgp`
+# (by the shorthand word or by `| limit protocol bgp`) reach BGP's table through
+# the provider's hidden RPC (`request bgp rib provider-query`, `forwardRibRoutes`)
+# and `bgp-rib`'s `request bgp rib query-routes`, with BGP's keys judged by their
+# kinds, BGP's views and `show rib`'s shared views answering in the unified D-3
+# envelope (including C-12 `ribrows.Totals`/`ribrows.Histogram`, C-13 `selected`,
+# C-15 `| ndjson`, `| hidden`, `| ecmp`, and AC-15 provider-declared `| table`
+# rendering and `| resolve`)? Unit tests prove the registration
+# (`TestBGPProviderRegistered`) and the forward's target
+# (`TestProviderQueryForwardsToQueryRoutes`) in isolation; only a live daemon
+# proves the dispatcher, the provider, the handler, the finisher, the renderer,
+# and `bgp-rib`'s rows meet on routes a real peer sent over BGP.
+#
+# VALIDATES: spec-show-rib-4-bgp-commands AC-1, AC-2, AC-3, AC-11, AC-12, AC-15,
+#   user story 1; spec-show-rib-5-bgp-rib C-10, C-11, C-12, C-13, C-15.
+# PREVENTS: show rib bgp reaching no provider, the shorthand and the pipe form
+#   answering differently, a BGP key accepting a value its kind refuses, a BGP
+#   view or a shared view refused on show rib bgp, a BGP row missing a core key
+#   or envelope counters, `| totals`/`| histogram` keeping old BGP shapes,
+#   `| ndjson` dropping trailing counters, or `| table`/`| resolve` falling back
+#   to bare `show rib` declarations instead of the provider's hidden command.
+#
+# Method: rib-peer-pipe-scope.ci's daemon and three-route peer. await-answer-all
+# polls show rib bgp until the three prefixes are listed.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=update:value=send-route:prefix=10.1.0.0/24:next-hop=10.0.0.1
+option=update:value=send-route:prefix=10.2.0.0/24:next-hop=10.0.0.1
+option=update:value=send-route:prefix=10.3.0.0/24:next-hop=10.0.0.1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=rib.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start rib.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-1: the shorthand and the pipe form reach the same table and return identical answers.
+cmd=foreground:seq=5:exec=ze cli -c "show rib bgp | limit peer peer1 | received | count | json":exit=0
+expect=stdout:pattern="count": ?3
+cmd=foreground:seq=6:exec=le test fixture daemon/same-answer '"count"' "show rib | limit protocol bgp | limit peer peer1 | received | count | json compact" "show rib bgp | limit peer peer1 | received | count | json compact":exit=0
+expect=stdout:contains=OK:
+
+# Story 1: the advertised scope selects; peer1 is the one iBGP peer, so ze
+# advertises it nothing.
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | limit peer peer1 | advertised | count | json":exit=0
+expect=stdout:pattern="count": ?0
+
+# AC-11, C-10, C-13: a received BGP row in show rib's unified D-3 envelope,
+# every core key and envelope counter written, BGP metadata nested under attributes.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit exact 10.1.0.0/24 | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="family":"ipv4/unicast"
+expect=stdout:contains="protocol":"bgp"
+expect=stdout:contains="selected":true
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="table":"default"
+expect=stdout:contains="distance":null
+expect=stdout:contains="interface":null
+expect=stdout:contains="metric":null
+expect=stdout:contains="route-type":null
+expect=stdout:contains="hidden":false
+expect=stdout:contains="hidden-reason":null
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="attributes":{
+expect=stdout:contains="peer":"127.0.0.1"
+expect=stdout:contains="direction":"received"
+expect=stdout:contains="best":true
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":1
+reject=stdout:contains="best-peer"
+reject=stdout:contains="best-path"
+
+# AC-12 and the shared keys: covering, longer, exact and table narrow BGP's rows.
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit covering 10.1.0.1 | count | json":exit=0
+expect=stdout:pattern="count": ?1
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit longer 10.0.0.0/8 | count | json":exit=0
+expect=stdout:pattern="count": ?3
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit table default | count | json":exit=0
+expect=stdout:pattern="count": ?3
+
+# AC-2: the C-1 keys are judged by their kinds before dispatch.
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit origin bogus":exit=1
+expect=stderr:contains=bogus
+expect=stderr:contains=fix:
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp | limit rpki maybe":exit=1
+expect=stderr:contains=maybe
+expect=stderr:contains=fix:
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp | limit stale soon":exit=1
+expect=stderr:contains=soon
+expect=stderr:contains=fix:
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp | limit family ipv4":exit=1
+expect=stderr:contains=fix: show rib bgp | limit family ipv4/unicast
+
+# AC-3, C-11: | best answers in the unified routes envelope with counters and age null.
+cmd=foreground:seq=16:exec=ze cli -c "show rib bgp | best | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="routes-total":3
+expect=stdout:contains="prefixes-total":3
+expect=stdout:contains="routes-selected":3
+expect=stdout:contains="age":null
+reject=stdout:contains="best-path"
+reject=stdout:contains="best-peer"
+cmd=foreground:seq=17:exec=ze cli -c "show rib bgp | candidates | count | json":exit=0
+expect=stdout:pattern="count": ?3
+cmd=foreground:seq=18:exec=ze cli -c "show rib bgp | sent-received | count | json":exit=0
+expect=stdout:pattern="count": ?3
+cmd=foreground:seq=19:exec=ze cli -c "show rib bgp | hidden | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="prefixes-total":0
+expect=stdout:contains="routes-selected":0
+cmd=foreground:seq=20:exec=ze cli -c "show rib bgp | ecmp | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="prefixes-total":0
+expect=stdout:contains="routes-selected":0
+cmd=foreground:seq=21:exec=ze cli -c "show rib bgp | status | json":exit=0
+expect=stdout:contains="route-counts"
+cmd=foreground:seq=22:exec=ze cli -c "show rib bgp | summary | json":exit=0
+reject=stdout:contains="10.1.0.0/24"
+
+# C-12: | totals and | histogram answer show rib's ribrows.Totals and ribrows.Histogram shapes.
+cmd=foreground:seq=23:exec=ze cli -c "show rib bgp | totals | json compact":exit=0
+expect=stdout:contains="totals":[{"family":"ipv4/unicast","prefixes-total":3,"protocol":"bgp","routes-selected":3,"routes-total":3}]
+reject=stdout:contains="prefix-count"
+reject=stdout:contains="path-count"
+cmd=foreground:seq=24:exec=ze cli -c "show rib bgp | histogram | json compact":exit=0
+expect=stdout:contains="histogram":[{"family":"ipv4/unicast","prefix-length":24,"prefixes":3}]
+reject=stdout:contains="count"
+
+# C-15: | ndjson emits one JSON object per route followed by one trailing counters object.
+cmd=foreground:seq=25:exec=ze cli -c "show rib bgp | ndjson":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains={"prefixes-total":3,"routes-selected":3,"routes-total":3}
+
+cmd=foreground:seq=26:exec=ze cli -c "show rib bgp | best | reason | json":exit=0
+expect=stdout:contains=10.1.0.0/24
+cmd=foreground:seq=27:exec=ze cli -c "show rib bgp | graph":exit=0
+
+# AC-15: provider-line | table uses BGP's column order and attribute value cells;
+# | resolve is admitted on show rib bgp through the provider's hidden command declarations.
+cmd=foreground:seq=28:exec=ze cli -c "show rib bgp | table":exit=0
+expect=stdout:contains=prefix
+expect=stdout:contains=next-hop
+expect=stdout:contains=10.1.0.0/24
+reject=stdout:contains=best-peer
+cmd=foreground:seq=29:exec=ze cli -c "show rib bgp | status | resolve | json":exit=0
+expect=stdout:contains="route-counts"
+
+# | adj-rib-in reaches bgp-adj-rib-in. | pre-policy needs the pre-policy-rib
+# retention this config does not enable; its answer through show rib bgp is
+# covered by show-rib-bgp-adj-rib-in-fixes.ci and bgp-pre-policy-received-routes.ci.
+cmd=foreground:seq=30:exec=ze cli -c "show rib bgp | adj-rib-in | count | json":exit=0
+expect=stdout:pattern="count": ?3
+reject=stderr:contains=bgp-adj-rib-in is not running
+
+cmd=stop:seq=31:name=daemon:signal=term

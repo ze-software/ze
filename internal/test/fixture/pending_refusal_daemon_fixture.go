@@ -104,7 +104,7 @@ func pendingRefusalRun(ctx context.Context, address string, filtered bool) (resu
 	if err := pendingRefusalEstablished(ctx, 1); err != nil {
 		return err
 	}
-	if err := pendingRefusalPoll(ctx, "show bgp rib | received", pendingRefusalReceived); err != nil {
+	if err := pendingRefusalPoll(ctx, "show rib bgp | received", pendingRefusalReceived); err != nil {
 		return err
 	}
 	if _, err := pendingRefusalCommand(ctx, "request quiesce"); err != nil {
@@ -347,38 +347,47 @@ func pendingRefusalEstablished(ctx context.Context, updates uint64) error {
 }
 
 func pendingRefusalReceived(data []byte) bool {
-	// The received pipe adds its operation beside the RIB producer's routes.
-	// The JSON renderer preserves both fields in the operator's answer.
+	// The protocol selector and received pipe record their operations beside
+	// the RIB producer's routes. The JSON renderer preserves both fields in
+	// the operator's answer.
 	var answer struct {
 		Pipe []struct {
 			Op  string `json:"op"`
 			Arg string `json:"arg"`
 		} `json:"pipe"`
 		Routes []struct {
-			Peer      string `json:"peer"`
-			Prefix    string `json:"prefix"`
-			Direction string `json:"direction"`
-			Family    string `json:"family"`
+			Prefix     string `json:"prefix"`
+			Family     string `json:"family"`
+			Attributes struct {
+				Peer      string `json:"peer"`
+				Direction string `json:"direction"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	// refuse-by-default: guards pendingRefusalPoll -- malformed JSON cannot satisfy the positive received-route barrier; timeout retains the last answer
 	if err := json.Unmarshal(data, &answer); err != nil {
 		return false
 	}
-	if len(answer.Pipe) != 1 {
+	if len(answer.Pipe) != 2 {
 		return false
 	}
-	if answer.Pipe[0].Op != directionReceived {
+	if answer.Pipe[0].Op != pipeLimit {
 		return false
 	}
-	if answer.Pipe[0].Arg != "" {
+	if answer.Pipe[0].Arg != "protocol bgp" {
+		return false
+	}
+	if answer.Pipe[1].Op != directionReceived {
+		return false
+	}
+	if answer.Pipe[1].Arg != "" {
 		return false
 	}
 	if len(answer.Routes) != 1 {
 		return false
 	}
 	row := answer.Routes[0]
-	if row.Peer != pendingRefusalPeer {
+	if row.Attributes.Peer != pendingRefusalPeer {
 		return false
 	}
 	if row.Prefix != prefixTestNet2 {
@@ -387,7 +396,7 @@ func pendingRefusalReceived(data []byte) bool {
 	if row.Family != familyIPv4Unicast {
 		return false
 	}
-	return row.Direction == directionReceived
+	return row.Attributes.Direction == directionReceived
 }
 
 func pendingRefusalReports(ctx context.Context, endpoint string, filtered bool) error {

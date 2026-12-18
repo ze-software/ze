@@ -64,7 +64,7 @@ templ peerRoutesContent(v peerRoutesView) {
 				for _, s := range v.Histogram {
 					<tr>
 						<td>{ s.Family }</td>
-						<td>/{ s.Length }</td>
+						<td>{ s.LengthText() }</td>
 						<td>{ formatNum(s.Count) }</td>
 					</tr>
 				}

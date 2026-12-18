@@ -888,20 +888,21 @@ registers.
 ### The leftover-word redirect
 
 A word no choice takes is often the value of another of the command's keys:
-`show bgp rib member-a` names a peer, `show bgp rib 65000` an AS number. The
+`show rib bgp member-a` names a peer, `show rib bgp 65000` an AS number. The
 command's owner declares which, beside its selector, as an ordered
 leftover-word redirect: each entry (`command.RedirectEntry`) the `limit` key
 the word is the value of, the value kind that recognises the word (looked up
 by name when the word is judged; empty, the key's own kind), and the sentence
 the refusal's why adds. The first entry whose kind takes the word, and whose
 key the command's `limit` declares with a kind that accepts it, decides the
-fix (`show bgp rib | limit peer member-a`). An entry naming no key and only a
+fix (`show rib bgp | limit peer member-a`). An entry naming no key and only a
 kind marks a mistyped form of the selector's own choices: a word it takes
 stops the search, and the fix shows the choices' forms. Ze reads no value
 kind for this: the order is the owner's, written once.
 
-A compiled-in plugin registers it from `init()` with
-`command.RegisterLeftoverRedirect`, as BGP does for `show bgp rib`. An
+A compiled-in plugin registers a command's redirect from `init()` with
+`command.RegisterLeftoverRedirect`, or on a protocol provider via
+`ProtocolProvider.Redirect` as BGP does for `show rib bgp` (`show_rib_provider.go`). An
 external plugin declares it at Stage 1 in `CommandDecl.LeftoverRedirect`
 (`leftover-redirect`), beside its `DefaultSelectorChoices`, each entry an
 `sdk.RedirectEntryDecl{Key, Kind, Why}`. Here the `limit` operation of the

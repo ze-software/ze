@@ -70,7 +70,7 @@ Files: `received_update.go`, `recent_cache.go`.
 
 ## 2. Lazy JSON Marshaling for Community Display
 
-Route enrichment for `show bgp rib | json` built, for every displayed route,
+Route enrichment for `show rib bgp | json` built, for every displayed route,
 fresh `[]string` slices with one `String()` allocation per community element.
 On a full-table query with hundreds of thousands of routes carrying 2-4
 communities each, that is millions of short-lived string allocations per

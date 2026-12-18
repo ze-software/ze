@@ -137,7 +137,7 @@ func requireRPKIHealthy() error {
 }
 
 func requireRPKITransit(validated bool) error {
-	document, err := showcaseCLI("show bgp rib | adj-rib-in | json | no-more")
+	document, err := showcaseCLI(showAdjRIBIn)
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func requireIRRState(asSet string, accepted bool) error {
 	if err := contains(outside, "accepted: false"); err != nil {
 		return err
 	}
-	document, err := showcaseCLI("show bgp rib | adj-rib-in | json | no-more")
+	document, err := showcaseCLI(showAdjRIBIn)
 	if err != nil {
 		return err
 	}

@@ -13,7 +13,7 @@
 # from PeerSettings.ProcessBindings alone, a peer with no attach block granted
 # nothing, PeerScopedProcs answered empty, and onMessageBatchReceived returned
 # with no log line. Measured on the interop scenarios' own ze.conf: `show bgp`
-# reported `updates-received 2` while `show bgp rib status` reported
+# reported `updates-received 2` while `show rib bgp | status` reported
 # `peers 0 routes-in 0`.
 #
 # PREVENTS: the derived binding being dropped, narrowed, or attached to a
@@ -28,7 +28,7 @@
 # scenario ospfv3-redist-frr asserts the LSA, against FRR.
 #
 # It took TWO defects to make this green, and the second was not the binding.
-# With the binding in place `show bgp rib status` answered `peers 1 routes-in 0`:
+# With the binding in place `show rib bgp | status` answered `peers 1 routes-in 0`:
 # the peer-to-Loc-RIB edge existed and the UPDATE was still discarded. The
 # discard was the `bgp-redistribute` ingress filter, which asked the
 # redistribution evaluator to keep a peer's route and passed an empty importing
@@ -38,7 +38,7 @@
 # and the guard against its return is
 # TestNoIngressFilterGatesAPeerRouteOnRedistributionConfig.
 #
-# The failure message carries the `show bgp rib status` answer, so a future red
+# The failure message carries the `show rib bgp | status` answer, so a future red
 # names the stage rather than the symptom: `routes-in 0` is the delivery half,
 # `routes-in 1` with an empty consumer is the orchestrator half.
 

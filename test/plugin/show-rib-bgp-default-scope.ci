@@ -1,0 +1,203 @@
+# Test: show rib bgp defaults to the received scope (not sent-received) while
+#       inspection reads and lookup provenance keep their candidates default
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon holding a received route from `peer1`
+# (`10.1.0.0/24`, community `65001:100`, AS_PATH `[65001]`) that Ze selects and
+# advertises to `peer2` (so `bgp-rib` holds both a received row and an
+# advertised row for `10.1.0.0/24`), do bare `show rib bgp` and
+# `show rib | limit protocol bgp` answer identical JSON holding ONLY the
+# received row (no advertised row), does `| advertised` answer only the
+# advertised row, does `| sent-received` answer both rows, and do
+# `| limit community-list`, `| limit as-path-list`, and
+# `| limit exact 10.1.0.0/24 | recursive` without a scope continue to answer
+# from the `candidates` scope? Unit tests check `parsePipelineOperations`
+# (`TestDefaultScopeReceived`); only a live daemon proves real eBGP reception,
+# Adj-RIB-Out advertisement, policy list binding, provenance assembly, and
+# shorthand/pipe parity over SSH.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-18, C-9, Wiring Test row 10.
+# PREVENTS: bare `show rib bgp` leaking Adj-RIB-Out advertised rows,
+#   `| sent-received` dropping either direction, or inspection/provenance reads
+#   breaking their `candidates` default.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001): announces 10.1.0.0/24 with COMMUNITY 65001:100,
+# AS_PATH [65001], MED 100, NEXT_HOP 10.0.0.1.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D02000000224001010040020602010000FDE94003040A00000180040400000064C00804FDE90064180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, AS 65002, sink): accepts Ze's advertisement of 10.1.0.0/24
+# so Adj-RIB-Out holds a selected advertised row to 127.0.0.2.
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+EOF_PEER2
+
+tmpfs=default-scope.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1";
+		}
+		encoding json;
+	}
+}
+policy {
+	community-match customers {
+		entry 65001:100 { type standard; }
+	}
+	as-path-list transit {
+		entry "^65001" {}
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --mode sink --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start default-scope.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until 10.1.0.0/24 is both received from peer1 and advertised to peer2.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | sent-received | json compact" '"direction":"received"' '"direction":"sent"' '"peer":"127.0.0.1"' '"peer":"127.0.0.2"' '"routes-total":2':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-18: bare `show rib bgp` and `show rib | limit protocol bgp` return ONLY
+# the received row (no advertised row) and produce identical JSON.
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="direction":"received"
+expect=stdout:contains="peer":"127.0.0.1"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":1
+reject=stdout:contains="direction":"sent"
+reject=stdout:contains="127.0.0.2"
+
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer '"routes-total":1' "show rib | limit protocol bgp | json compact" "show rib bgp | json compact":exit=0
+expect=stdout:contains=OK:
+
+# Explicit `| advertised` returns only the advertised row to peer2;
+# explicit `| sent-received` returns both received and advertised rows.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | advertised | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="direction":"sent"
+expect=stdout:contains="peer":"127.0.0.2"
+expect=stdout:contains="selected":true
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="direction":"received"
+reject=stdout:contains="127.0.0.1"
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | sent-received | json compact":exit=0
+expect=stdout:contains="direction":"received"
+expect=stdout:contains="direction":"sent"
+expect=stdout:contains="peer":"127.0.0.1"
+expect=stdout:contains="peer":"127.0.0.2"
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":2
+
+# AC-18: inspection reads and lookup provenance without a scope keep answering
+# the candidates scope (received candidate, never advertised).
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit community-list customers | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="peer":"127.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="direction":"sent"
+
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit as-path-list transit | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="peer":"127.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="direction":"sent"
+
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit exact 10.1.0.0/24 | recursive | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="advertised-peers":[
+expect=stdout:contains="learned-best-path":{
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="direction":"sent"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=13:name=daemon:signal=term
+cmd=stop:seq=14:name=peer2
+cmd=stop:seq=15:name=peer1

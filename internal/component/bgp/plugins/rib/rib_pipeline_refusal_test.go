@@ -7,7 +7,7 @@ import (
 )
 
 // TestPipelineParseErrorsReachCommandVerdict drives both the route and best
-// pipelines on `show bgp rib`: an invalid pipeline must be refused, not
+// pipelines on `show rib bgp`: an invalid pipeline must be refused, not
 // returned as successful data.
 // VALIDATES: spec-refuse-instead-of-defaulting AC-13, pipeline parse-error row.
 // PREVENTS: a parser diagnostic hidden in an error-shaped payload with status done.
@@ -16,8 +16,8 @@ func TestPipelineParseErrorsReachCommandVerdict(t *testing.T) {
 		name string
 		base []string
 	}{
-		{"show bgp rib", nil},
-		{"show bgp rib | best", []string{pipeOpBest}},
+		{"request bgp rib query-routes", nil},
+		{"show rib bgp | best", []string{pipeOpBest}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newTestRIBManager(t)

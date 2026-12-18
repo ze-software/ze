@@ -1,10 +1,10 @@
-# Test: the words typed after `show bgp peer` and `show bgp rib` get the
+# Test: the words typed after `show bgp peer` and `show rib` / `show rib bgp` get the
 #       ordinary answer of their grammar, and their `| limit family` and
 #       `| limit protocol` values are judged by the owner's value kinds, each
 #       refusal with its exact fix.
 #
 # QUESTION: Through a live daemon and `ze cli -c` over SSH, does the dispatcher
-# judge the words after `show bgp peer` and `show bgp rib` by the command's grammar
+# judge the words after `show bgp peer` and `show rib` / `show rib bgp` by the command's grammar
 # alone (one word the default selector's value, a lone view word its view,
 # two or more words the leftover-word refusal, a view word inside a longer line
 # the pipe-operation refusal), recognise no former spelling of either command,
@@ -14,22 +14,22 @@
 # WHY NOT A UNIT TEST: TestCanonicalLine*, TestJudgeKeyValue* and the peer and
 # rib packages' tail tests prove the judgment and the kinds over fixture
 # registrations and mock reactors. Only a daemon that linked the real
-# declarations (bgp/plugins/cmd/peer peer.go, bgp/plugins/cmd/rib rib.go), the
-# kinds the BGP subsystem registers and a configured peer, answering over SSH,
+# declarations (bgp/plugins/cmd/peer peer.go, bgp/plugins/cmd/rib show_rib_provider.go,
+# sysrib show_rib_pipes.go), the kinds registered and a configured peer, answering over SSH,
 # proves what an operator is told on the real route.
 #
 # VALIDATES: spec-cli-command-rationalization-families AC-11 (the `| limit
-#   family` and `| limit protocol` kinds on `show bgp peer` and `show bgp rib`),
+#   family` and `| limit protocol` kinds on `show bgp peer` and `show rib` / `show rib bgp`),
 #   and docs/architecture/api/commands.md, Design decisions, 2026-12-13 (a
 #   former spelling gets the ordinary refusal of the words it holds) and
 #   2026-12-14 (the peers are the subject `show bgp peer`, whose one word is
 #   the peer selector).
 # PREVENTS: a short form accepted as a family, an unregistered family on
-#   `show bgp rib` answered with no rows, a refused word copied into a fix, a
+#   `show rib bgp` answered with no rows, a refused word copied into a fix, a
 #   former spelling recognised and answered with the spelling that replaced it,
 #   and the pipe chain judged before the tail.
 #
-# Red before AC-11 at the time of writing: `show bgp rib | limit family ipv4`
+# Red before AC-11 at the time of writing: `show rib bgp | limit family ipv4`
 # answered no rows. The rest pins behaviour the code holds now.
 #
 # Method: test/plugin/rib-argument-form-refused.ci (ze init, ze start, `ze cli
@@ -92,8 +92,8 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start tail.conf:name=daemon:ready=Ze running.
 
-# State barrier: bgp-rib serves `show bgp rib` before any line is judged against it.
-cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp rib | received | count | json compact" '"count":0':timeout=30s:exit=0
+# State barrier: bgp-rib serves `show rib bgp` before any line is judged against it.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show rib bgp | received | count | json compact" '"count":0':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
 # 2026-12-13, 2026-12-14: one word is the value of the default key `peer`, so
@@ -112,39 +112,39 @@ expect=stderr:contains=unknown address family ipv4
 expect=stderr:contains=Registered address families are
 expect=stderr:contains=fix: show bgp peer | limit family ipv4/unicast
 
-# AC-11: the same on `show bgp rib`, whose `family` key declares the same kind.
+# AC-11: the same on `show rib bgp`, whose `family` key declares the same kind.
 # Red before AC-11: the RIB matched the raw string and answered no rows.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit family ipv4":exit=1
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | limit family ipv4":exit=1
 expect=stderr:contains=unknown address family ipv4
 expect=stderr:contains=Registered address families are
-expect=stderr:contains=fix: show bgp rib | limit family ipv4/unicast
+expect=stderr:contains=fix: show rib bgp | limit family ipv4/unicast
 
 # AC-11: a registered family is accepted and answers (an empty RIB counts 0).
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | limit family ipv4/unicast | count | json":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | limit family ipv4/unicast | count | json":exit=0
 expect=stdout:pattern="count": ?0
 reject=stderr:contains=unknown address family
 
-# 2026-12-13: two words after `show bgp rib` are never its default selector's
+# 2026-12-13: two words after `show rib` are never its default selector's
 # value, so `protocol bgp` gets the leftover-word refusal, and its fix names
 # the `| limit` form without making up a protocol value.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp rib protocol bgp":exit=1
-expect=stderr:contains="show bgp rib protocol bgp" holds the words protocol bgp, which show bgp rib does not take
-expect=stderr:contains=fix: show bgp rib | limit longest-match 192.0.2.1
+cmd=foreground:seq=8:exec=ze cli -c "show rib protocol bgp":exit=1
+expect=stderr:contains="show rib protocol bgp" holds the words protocol bgp, which show rib does not take
+expect=stderr:contains=fix: show rib | limit longest-match 192.0.2.1
 reject=stderr:contains=limit protocol
 reject=stderr:contains=retired
 
 # AC-11: the dispatcher refuses an unregistered `| limit protocol` value, listing
 # the registered protocols, before the line reaches the RIB.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | limit protocol foo":exit=1
+cmd=foreground:seq=9:exec=ze cli -c "show rib | limit protocol foo":exit=1
 expect=stderr:contains=unknown RIB protocol foo
 expect=stderr:pattern=Registered RIB protocols are .*bgp
-expect=stderr:contains=fix: show bgp rib | limit protocol bgp
+expect=stderr:contains=fix: show rib | limit protocol bgp
 
 # 2026-12-13: a view word typed inside a longer line gets the generic refusal
 # of a pipe operation typed as an argument, its fix the same line in pipe form.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib best status":exit=1
-expect=stderr:contains=best is a pipe operation of show bgp rib, not an argument
-expect=stderr:contains=fix: show bgp rib | best | status
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp best status":exit=1
+expect=stderr:contains=best is a pipe operation of show rib bgp, not an argument
+expect=stderr:contains=fix: show rib bgp | best | status
 reject=stderr:contains=retired
 
 # AC-11: no grammar takes `foo bar`, so the generic leftover refusal answers

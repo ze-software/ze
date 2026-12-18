@@ -22,8 +22,8 @@ const determinismRuns = 50
 // two-token command, and a first token with only depth-1 commands (metrics).
 func orderProbeCommands() []CommandInfo {
 	return []CommandInfo{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
-		{Name: "show bgp rib best", ShortHelp: "Best paths"},
+		{Name: "show rib status", ShortHelp: "RIB summary"},
+		{Name: "show rib best", ShortHelp: "Best paths"},
 		{Name: "show bgp peer list", ShortHelp: "List peers"},
 		{Name: "show bgp peer detail", ShortHelp: "Peer detail"},
 		{Name: "show config dump", ShortHelp: "Dump config"},

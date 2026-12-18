@@ -50,10 +50,10 @@ func rfc4271ProspectiveReceived(ctx context.Context, plugin *sdk.Plugin, expecte
 func checkProspectiveReceived(data json.RawMessage, expected map[string]rfc4271ProspectiveReceivedPath) error {
 	var answer struct {
 		Routes []struct {
-			Peer       string `json:"peer"`
 			Prefix     string `json:"prefix"`
+			NextHop    string `json:"next-hop"`
 			Attributes struct {
-				NextHop    string `json:"next-hop"`
+				Peer       string `json:"peer"`
 				Preference struct {
 					Value uint32 `json:"value"`
 				} `json:"local-preference"`
@@ -85,11 +85,11 @@ func checkProspectiveReceived(data json.RawMessage, expected map[string]rfc4271P
 			return fmt.Errorf("duplicate prefix %s", row.Prefix)
 		}
 		seen[row.Prefix] = true
-		if row.Peer != want.Peer {
-			return fmt.Errorf("%s came from %s, want %s", row.Prefix, row.Peer, want.Peer)
+		if row.Attributes.Peer != want.Peer {
+			return fmt.Errorf("%s came from %s, want %s", row.Prefix, row.Attributes.Peer, want.Peer)
 		}
-		if row.Attributes.NextHop != want.NextHop {
-			return fmt.Errorf("%s next hop %s, want %s", row.Prefix, row.Attributes.NextHop, want.NextHop)
+		if row.NextHop != want.NextHop {
+			return fmt.Errorf("%s next hop %s, want %s", row.Prefix, row.NextHop, want.NextHop)
 		}
 		if row.Attributes.Preference.Value != want.Preference {
 			return fmt.Errorf("%s preference %d, want %d", row.Prefix, row.Attributes.Preference.Value, want.Preference)

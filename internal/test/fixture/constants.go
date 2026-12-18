@@ -154,7 +154,6 @@ const (
 	fieldAddress             = "address"    // The peer address field in a payload.
 	fieldAnnounce            = "announce"   // The summary-format NLRI flag for a legacy announcement.
 	fieldAttributes          = "attributes" // The path-attribute object of a route row.
-	fieldBestPeer            = "best-peer"  // The peer whose path a best-path row elected.
 	fieldChecks              = "checks"
 	fieldCommand             = "command" // The field in a payload or a query.
 	fieldCommands            = "commands"
@@ -284,7 +283,7 @@ const (
 	columnRemoteAS           = "remote-as"
 	columnReceive            = "receive"    // The direction column of a paths-limit table.
 	columnSend               = "send"       // The direction column of a paths-limit table.
-	columnSource             = "source"     // The source column of a `show bgp rib rpf` row.
+	columnSource             = "source"     // The source column of a `show rib rpf` row.
 	columnState              = "state"      // The column in a rendered table.
 	columnStatistics         = "statistics" // The statistics column of a BGP peer row.
 	columnUptime             = "uptime"
@@ -302,16 +301,20 @@ const (
 	pipeOrigin               = "origin"
 	pipeResolve              = "resolve"
 	pipeStatistics           = "statistics" // The pipe operator that shows a BGP peer's statistics.
-	renderJSON               = "json"
-	renderRaw                = "raw"
-	renderTable              = "table" // The pipe operator and the answer shape.
-	renderText               = "text"
-	renderYAML               = "yaml"
-	shapeDoc                 = "doc"
-	shapeIPAddress           = "IP address"
-	shapeMap                 = "map"
-	shapeOneDocument         = "one document"
-	shapeTab                 = "tab"
+)
+
+// Render operators and answer shapes.
+const (
+	renderJSON       = "json"
+	renderRaw        = "raw"
+	renderTable      = "table" // The pipe operator and the answer shape.
+	renderText       = "text"
+	renderYAML       = "yaml"
+	shapeDoc         = "doc"
+	shapeIPAddress   = "IP address"
+	shapeMap         = "map"
+	shapeOneDocument = "one document"
+	shapeTab         = "tab"
 )
 
 // Command words and whole commands, for ze, ip, nftables and the shell.
@@ -335,8 +338,9 @@ const (
 	cmdShowBGP                   = "show bgp peer"           // The BGP peer rows, a list with no speaker figures.
 	cmdShowBGPData               = "show bgp"                // The whole BGP data: speaker figures and every peer row under "peers".
 	cmdShowHost                  = "show host"
-	cmdShowBGPRIB                = "show bgp rib"
-	cmdShowBGPRIBReceived        = "show bgp rib | received"
+	cmdShowBGPRIB                = "show rib | limit protocol bgp"
+	cmdShowBGPRIBReceived        = "show rib | limit protocol bgp | received"
+	cmdShowBGPRIBReceivedCount   = "show rib | limit protocol bgp | received | count"
 	cmdShowBGPRPKIStatus         = "show bgp rpki | status"
 	cmdShowBGPUpdateDelay        = "show bgp update-delay"
 	cmdShowNsaliasCounters       = "show nsalias counters"

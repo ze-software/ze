@@ -41,11 +41,11 @@ wait-established
 # Adj-RIB-In. le test mcp has no "poll a command until its output contains X"
 # directive, so this remains a fixed hold rather than a condition wait.
 wait 1s
-# An ORDINARY tools/call. ze_show_bgp carries `ze:task-support required`, so the
+# An ORDINARY tools/call. ze_show_rib carries `ze:task-support required`, so the
 # server returns a task handle unasked; task-call fails the run unless the reply
 # really is resultType "task" with a taskId, so the server-directed creation is
 # enforced rather than assumed.
-task-call ze_show_bgp {"action":"rib"}
+task-call ze_show_rib {"pipe":[{"name":"limit","args":["protocol","bgp"]}]}
 # AC-2 then AC-3: poll until terminal, then read the payload the terminal
 # response carries. task-result now reads `result` off tasks/get and fails if a
 # terminal task carries neither a result nor an error.
@@ -113,7 +113,7 @@ expect=exit:code=0
 # The terminal tasks/get really carried the route the peer announced, so the
 # whole chain moved real data rather than an empty envelope.
 expect=stdout:contains=10.0.0.0/24
-# `show bgp rib` answers FLAT ROWS: one envelope under `routes`, one row per
+# `show rib bgp` answers FLAT ROWS: one envelope under `routes`, one row per
 # route, each row carrying `peer` and `direction` as fields (owner ruling,
 # 2026-08-23). It answered an object keyed by direction and then by peer
 # before, which is where `adj-rib-in` came from. Asserting the row FIELD is

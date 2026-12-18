@@ -210,7 +210,7 @@ ze cli -c "show bgp peer | limit peer transit-a | capabilities"
 ze cli -c "show bgp rpki | status"
 ze cli -c "show bgp rpki | cache"
 ze cli -c "show bgp rpki | summary"
-ze cli -c "show bgp rib | best"
+ze cli -c "show rib bgp | best"
 ze cli -c "show warnings"
 ```
 

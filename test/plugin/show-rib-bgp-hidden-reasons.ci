@@ -1,0 +1,214 @@
+# Test: show rib bgp marks excluded paths with hidden=true and hidden-reason,
+#       and answers User Story 2 (`| where hidden == true | select prefix
+#       hidden-reason`) (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon holding a clean admitted route plus paths
+# excluded from best-path candidacy for four distinct reasons
+# (`validation-ineligible` via RPKI Invalid, `next-hop-unresolvable` via an
+# uncovered next hop, `next-hop-self` via a sibling session's local address,
+# and `srv6-sid-invalid` via an invalid SRv6 SID structure on VPNv4), do
+# `show rib bgp | hidden` and `show rib bgp | where hidden == true | select
+# prefix hidden-reason` return every excluded path with its exact
+# `hidden-reason` while the admitted route stays `hidden: false`,
+# `hidden-reason: null`, and no legacy `next-hop-resolvable`,
+# `srv6-sid-resolvable`, or `ineligible-reason` key appears? Unit tests seed
+# exclusions in memory (`TestHiddenReasonPerCandidacyExclusion`); only a live
+# daemon proves real RPKI validation, Loc-RIB reachability, self-next-hop
+# discovery, SRv6 TLV parsing, and generic `| where` / `| select` over SSH.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-4, C-4, Wiring Test row 9, user story 2.
+# PREVENTS: excluded paths appearing eligible (`hidden: false`), wrong or
+#   missing `hidden-reason` values, or legacy ineligibility keys leaking back
+#   into BGP rows.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001; daemon local 127.0.0.4) sends 3 routes against
+# VRP 10.0.0.0/8,24,65001:
+#   10.0.2.0/24  AS_PATH [65001], NH 10.0.0.1 (covered) -> clean admitted control
+#   10.0.3.0/24  AS_PATH [65001, 65999], NH 10.0.0.1    -> validation-ineligible
+#   10.9.0.0/24  AS_PATH [65001], NH 198.51.100.99      -> next-hop-unresolvable
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040A000001180A0002
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE9000101CF4003040A000001180A0003
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C6336463180A0900
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, iBGP AS 65000; daemon local 127.0.0.5) sends:
+#   VPN 10.0.1.0/24 RD 65000:1, SRv6 SID Structure sum 200 > 128            -> srv6-sid-invalid
+# (The `next-hop-self` route 192.168.8.0/24 with NH 127.0.0.4 — peer1's live
+# session local IP — is injected via `request bgp rib inject` below because
+# RFC 4271 Section 6.3 ingress validation drops 127.0.0.0/8 on the wire.)
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007002000000594001010040020040050400000064800E200001800C00000000000000000A00000100700E5A710000FDE8000000010A0001C028250500220001001E0020010DB800010000000000000000000000001300010006209810001030
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+tmpfs=hidden-reasons.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 127.0.0.4";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true
+			port $PORT3
+		}
+		action {
+			invalid reject;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv4/mpls-vpn { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=rtr:exec=le mock rtr --port $PORT3 --vrp 10.0.0.0/8,24,65001:ready=le mock rtr: listening on
+cmd=background:seq=2:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=3:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start hidden-reasons.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait until peer1's clean route is selected (so peer1's local
+# IP 127.0.0.4 is recorded in bgp-rib's selfNextHops), inject 192.168.8.0/24
+# pointing at 127.0.0.4, and wait until all 4 hidden reasons appear.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | best | json compact" 10.0.2.0/24 '"routes-selected":1':timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=ze cli -c "request bgp rib inject 127.0.0.2 ipv4/unicast 192.168.8.0/24 nhop 127.0.0.4":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp | hidden | json compact" validation-ineligible next-hop-unresolvable next-hop-self srv6-sid-invalid '"routes-total":4':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-4: | hidden lists exactly the 4 excluded routes with hidden=true,
+# selected=false, their exact hidden-reason, and no legacy ineligibility keys.
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | hidden | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.3.0/24"
+expect=stdout:contains="hidden-reason":"validation-ineligible"
+expect=stdout:contains="prefix":"10.9.0.0/24"
+expect=stdout:contains="hidden-reason":"next-hop-unresolvable"
+expect=stdout:contains="prefix":"192.168.8.0/24"
+expect=stdout:contains="hidden-reason":"next-hop-self"
+expect=stdout:contains="hidden-reason":"srv6-sid-invalid"
+expect=stdout:contains="hidden":true
+expect=stdout:contains="routes-total":4
+expect=stdout:contains="routes-selected":0
+reject=stdout:contains=10.0.2.0/24
+reject=stdout:contains="next-hop-resolvable"
+reject=stdout:contains="srv6-sid-resolvable"
+reject=stdout:contains="ineligible-reason"
+
+# User Story 2: `show rib bgp | where hidden == true | select prefix hidden-reason`
+# projects every excluded path and its reason while omitting the clean route.
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | where hidden == true | select prefix hidden-reason | json compact":exit=0
+expect=stdout:contains="hidden-reason":"validation-ineligible"
+expect=stdout:contains="hidden-reason":"next-hop-unresolvable"
+expect=stdout:contains="hidden-reason":"next-hop-self"
+expect=stdout:contains="hidden-reason":"srv6-sid-invalid"
+expect=stdout:contains="prefix":"10.0.3.0/24"
+expect=stdout:contains="prefix":"10.9.0.0/24"
+expect=stdout:contains="prefix":"192.168.8.0/24"
+reject=stdout:contains=10.0.2.0/24
+
+# Admitted control route carries hidden=false and hidden-reason=null.
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit exact 10.0.2.0/24 | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.2.0/24"
+expect=stdout:contains="selected":true
+expect=stdout:contains="hidden":false
+expect=stdout:contains="hidden-reason":null
+reject=stdout:contains="next-hop-resolvable"
+reject=stdout:contains="ineligible-reason"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=peer2
+cmd=stop:seq=14:name=peer1
+cmd=stop:seq=15:name=rtr

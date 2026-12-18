@@ -5,9 +5,7 @@ package rib
 
 import (
 	"net/netip"
-	"regexp"
 
-	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -62,19 +60,5 @@ func hasNonClassfulMask(item RouteItem) bool {
 		return prefix.Bits() != 24
 	default:
 		return true
-	}
-}
-
-func asPathRegexpMatch(pattern *regexp.Regexp) func(RouteItem) bool {
-	var path []byte
-	return func(item RouteItem) bool {
-		path = path[:0]
-		for i, number := range extractASPathFromItem(item) {
-			if i > 0 {
-				path = append(path, ' ')
-			}
-			path = asn.Append(path, number, asn.NotationPlain)
-		}
-		return pattern.Match(path)
 	}
 }

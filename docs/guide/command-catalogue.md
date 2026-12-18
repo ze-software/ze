@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (293)
+- [show](#show) (287)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -201,16 +201,16 @@ Answer shape: `map`
 | Error | Why | Fix |
 |-------|-----|-----|
 | The owner-excluded route replay has an invalid scope | Supply one nonzero original owner and an optional registered address family | `ze clear bgp rib out-excluding-owner owner <nonzero-owner> [family <afi/safi>]` |
-| The owner-excluded route replay could not complete: context deadline exceeded | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no captured control metadata | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no observed address | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no matching original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a live destination has no captured UP receipt | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: a retained sent route has no immutable attribute snapshot | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: an ordinary destination has no deciding refresh worker | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: the captured ordinary destination has ended | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
-| The owner-excluded route replay could not complete: the captured ordinary destination has another owner | Replay must preserve each destination's original owner and live UP receipt | `ze show bgp rib \| status` |
+| The owner-excluded route replay could not complete: context deadline exceeded | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no captured control metadata | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no observed address | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no matching original owner | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a live destination has no captured UP receipt | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: a retained sent route has no immutable attribute snapshot | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: an ordinary destination has no deciding refresh worker | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: the captured ordinary destination has ended | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
+| The owner-excluded route replay could not complete: the captured ordinary destination has another owner | Replay must preserve each destination's original owner and live UP receipt | `ze show rib bgp \| status` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected dispatcher failed fatally | The dispatcher stopped deciding output for every destination, so no refresh can settle and the bracket was left open with no EoRR. | `ze request plugin restart <configured-name>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh dispatcher has stopped | The deciding dispatcher stopped before queueing the family refresh, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
 | The owner-excluded route replay failed for \<count\> destination(s) (\<family\>): selected refresh family was not registered for this captured Session | The requested family was not negotiated in the destination's OPEN, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again. | `ze clear bgp rib out <peer> family <afi/safi>` |
@@ -4166,8 +4166,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show bgp peer` | read-only | Show the BGP peers and their sessions. |
 | `show bgp reject-asn` | read-only | Show reject-asn lists. |
 | `show bgp reject-asn known transit-free` | read-only | Print the curated transit-free ASNs as a config block. |
-| `show bgp rib` | read-only | Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB. |
-| `show bgp rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
 | `show bgp rpki` | read-only | Show RPKI validation counters, actions and RTR cache servers. |
 | `show bgp rs` | read-only | Show route server status and peer states. |
 | `show bgp update-delay` | read-only | Show the startup convergence hold and what it waits for. |
@@ -4333,13 +4331,10 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show ospf ipv6 instance` | read-only | Enumerate the active OSPFv3 address-family instances (RFC 5838 section 2). |
 | `show ospf ipv6 interface` | read-only | Show OSPFv3 (IPv6-family) interfaces and their RFC 4552 IPsec status. |
 | `show ospf ipv6 neighbor` | read-only | Show the OSPFv3 (IPv6) neighbors. |
-| `show ospf ipv6 route` | read-only | Show the OSPFv3-computed routes of every address family (RFC 5838). |
 | `show ospf ipv6 segment-routing` | read-only | Show OSPFv3 (IPv6) Segment Routing state (RFC 8666). |
 | `show ospf ipv6 spf` | read-only | Show the OSPFv3 (IPv6) per-area SPF run history. |
 | `show ospf ldp-sync` | read-only | Show OSPF LDP-IGP synchronization state (RFC 5443, RFC 6138). |
 | `show ospf neighbor` | read-only | Show OSPF neighbors. |
-| `show ospf route` | read-only | Show OSPF-computed routes. |
-| `show ospf route fast-reroute` | read-only | Show OSPF fast-reroute (LFA / TI-LFA) backups (RFC 5286). |
 | `show ospf segment-routing` | read-only | Show OSPFv2 (IPv4) Segment Routing state (RFC 8665). |
 | `show ospf spf` | read-only | Show recent OSPF SPF runs. |
 | `show ospf te-database` | read-only | Show the OSPF Traffic Engineering Database (RFC 3630 / RFC 5392). |
@@ -4386,7 +4381,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show secret encode` | read-only, offline | Encode a supplied private value in the reversible $9$ form. |
 | `show skill` | read-only, offline | Fetch one bundled agent skill narrowed with \| limit name \<name\>. |
 | `show skills` | read-only, offline | List the agent skills this binary carries. |
-| `show static` | read-only | Show static routes defined in the configuration. |
 | `show status` | read-only | Show process status, uptime, and resource usage. |
 | `show storage smart` | read-only | Show disk health via SMART data. |
 | `show subscriber` | read-only | Show subscriber sessions (narrow with \| limit id \<id\>, full detail with \| extensive). |
@@ -4658,7 +4652,7 @@ Command-specific:
 - `depth` `<value>` -- Expand nested structures and lazy peer branches up to depth N
 - `recursive` -- Expand all nested structures including lazy peer history and session facts
 
-**Subcommands:** `decode`, `encode`, `healthcheck`, `irr`, `peer`, `reject-asn`, `rib`, `rpki`, `rs`, `update-delay`
+**Subcommands:** `decode`, `encode`, `healthcheck`, `irr`, `peer`, `reject-asn`, `rpki`, `rs`, `update-delay`
 
 ### `show bgp decode`
 
@@ -4863,83 +4857,6 @@ Column orders: `curated`, `sources`, `networks`, `block`; `asn`, `name`, `contes
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
-### `show bgp rib`
-
-Inspect BGP RIB, best-path, status, and Adj-RIB-In views through pipe
-operations: \| received, \| sent (or \| advertised), \| best (with \| reason),
-\| adj-rib-in, \| pre-policy, \| status, \| summary; server-side narrowing via
-\| limit \<key\> \<value\> (peer, asn, family, prefix, exact, covering,
-longest-match, path, regexp, community, community-list, as-path-list,
-protocol); one word after the command is an address (\| limit longest-match),
-a prefix (\| limit exact) or the start of one (\| limit prefix); lazy provenance
-via \| recursive or \| depth 2 on exact, covering and longest-match lookups; and \| count, \| first,
-\| last, \| match, \| histogram, \| graph, or \| totals.
-
-Mode: read-only | Wire: `ze-bgp:rib-routes`
-Usage: `show bgp rib`
-Answer shape: `tab`
-Address fields: `address`, `peer`, `best-peer`, `next-hop`
-Column orders: `address`, `peer`, `direction`, `family`, `prefix`, `path-id`, `next-hop`, `as-path`, `origin`, `local-preference`, `med`, `community`, `attributes`; `family`, `prefix`, `best-peer`, `multipath-peers`, `attributes`; `running`, `peers`, `routes-in`, `routes-out`, `stale-routes`, `route-counts`, `route-counts-by-owner`, `gr-state`
-**Task support:** required
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `status` -- Show RIB or Adj-RIB-In status, peer counts, and graceful restart state
-- `summary` -- Show compact RIB totals without dumping routes
-- `depth` `<value>` -- Expand nested structures and route provenance up to depth N
-- `recursive` -- Expand all nested structures including route provenance
-- `match` `<value>` -- Cross-field structured match
-- `count` -- Count matching routes without serializing rows
-- `first` `<value>` -- Take first N routes
-- `last` `<value>` -- Take last N routes
-- `adj-rib-in` -- Show raw Adj-RIB-In routes from bgp-adj-rib-in
-- `advertised` -- Select advertised routes
-- `best` -- Show the winning best path for each prefix
-- `candidates` -- Select accepted and locally originated route candidates
-- `cidr-only` -- Select IPv4 unicast routes with non-classful masks
-- `graph` -- Render AS-path topology graph
-- `histogram` -- Count routes by family and prefix length
-- `limit` `<peer|asn|family|prefix|exact|covering|longest-match|path|regexp|community|community-list|as-path-list|protocol>` `<value>` -- Narrow routes by peer, peer AS, family, prefix, exact, covering, longest match, path, regexp, community, policy list, or protocol
-- `pre-policy` -- Show pre-import routes retained by bgp-adj-rib-in
-- `reason` -- Explain best-path selection (RFC 4271 Section 9.1.2)
-- `received` -- Select received routes
-- `sent` -- Select advertised routes, another spelling of advertised
-- `sent-received` -- Select received and advertised routes, the default
-- `totals` -- Count distinct destinations and individual matching paths
-
-**Examples:**
-- `show bgp rib | best | limit family ipv4/unicast | reason` -- Explain best-path selection for IPv4 unicast routes
-- `show bgp rib | limit peer edge1 | limit prefix 192.0.2.0/24` -- Show routes for one peer matching a prefix
-- `show bgp rib | limit exact 192.0.2.0/24 | recursive` -- Show route provenance, advertisements, and best-path detail for one prefix
-- `show bgp rib | status` -- Show RIB peer counts, route totals, and graceful restart state
-- `show bgp rib | adj-rib-in | limit peer edge1` -- Show raw Adj-RIB-In routes for one peer
-
-**Subcommands:** `rpf`
-
-### `show bgp rib rpf`
-
-Performs a longest-prefix-match and returns the best-path entry.
-Use this to verify RPF checks would pass for a given source.
-
-Mode: read-only | Wire: `ze-bgp:rib-rpf`
-Usage: `show bgp rib rpf family <family> address <address>`
-Answer shape: `doc`
-Address fields: `source`, `next-hop`
-Column orders: `source`, `family`, `found`, `matched-prefix`, `next-hop`, `distance`, `metric`
-
-**Arguments:**
-
-| Name | Type | Required | Values | Summary | Description |
-|------|------|----------|--------|---------|-------------|
-| `family` | `string` | yes |  | Address family, such as ipv4/unicast | Address family to look up, such as ipv4/unicast or ipv6/unicast. |
-| `address` | `union` | yes |  | Source IP address | Source IP address to check against the Loc-RIB. |
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Examples:**
-- `show bgp rib rpf family ipv4/unicast address 192.0.2.1` -- Run a reverse-path forwarding lookup in the Loc-RIB
-
 ### `show bgp rpki`
 
 Shows the RPKI validation counters, the effective origin and ASPA actions,
@@ -5023,8 +4940,9 @@ Column orders: `configured`, `holding`, `released`, `reason`, `expected-peers`, 
 BMP is an outbound feed to a collector, so a session here is Ze reporting to a
 station and never a routing peer. Without a pipe, lists the receiver sessions, the peers
 they report and the collectors this router feeds, beside their totals. Select one branch
-with '\| sessions', '\| peers', '\| collectors' or '\| rib' (the BMP-monitored routes), or a
-view with '\| status' (whether every collector is connected) or '\| summary'.
+with '\| sessions', '\| peers', '\| collectors' or '\| rib' (the BMP-monitored routes, also
+queried with 'show rib bmp'), or a view with '\| status' (whether every collector is
+connected) or '\| summary'.
 
 Mode: read-only | Wire: `ze-bgp:show-bmp`
 Usage: `show bmp`
@@ -5049,7 +4967,7 @@ Command-specific:
 - `show bmp` -- Show BMP sessions, monitored peers and collectors
 - `show bmp | status` -- Show whether every BMP collector is connected
 - `show bmp | peers` -- Show the peers BMP sessions report
-- `show bmp | rib` -- Show the routes BMP sessions report
+- `show bmp | rib` -- Show the routes BMP sessions report (same answer as show rib bmp)
 
 ### `show cache`
 
@@ -7624,7 +7542,7 @@ Command-specific:
 - `status` -- Show OSPFv2 health, role, and neighbor rollups
 - `summary` -- Show compact OSPFv2 process summary counts
 
-**Subcommands:** `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `route`, `segment-routing`, `spf`, `te-database`, `virtual-links`
+**Subcommands:** `border-routers`, `database`, `graceful-restart`, `instance`, `interface`, `ipv6`, `ldp-sync`, `neighbor`, `segment-routing`, `spf`, `te-database`, `virtual-links`
 
 ### `show ospf border-routers`
 
@@ -7736,7 +7654,7 @@ Command-specific:
 - `status` -- Show OSPFv3 running address families and neighbor totals
 - `summary` -- Show compact OSPFv3 instance and neighbor counts
 
-**Subcommands:** `database`, `graceful-restart`, `instance`, `interface`, `neighbor`, `route`, `segment-routing`, `spf`
+**Subcommands:** `database`, `graceful-restart`, `instance`, `interface`, `neighbor`, `segment-routing`, `spf`
 
 ### `show ospf ipv6 database`
 
@@ -7841,24 +7759,6 @@ Command-specific:
 - `recursive` -- Expand full OSPF details recursively
 - `limit` `<address-family|router-id|interface>` `<value>` -- Narrow neighbors by router ID or interface or address family
 
-### `show ospf ipv6 route`
-
-Lists each prefix an OSPFv3 SPF run computed, with its path type, cost,
-next-hops and area. Each row names the address-family and instance-id of the
-engine that computed it, so an IPv4-unicast instance's routes sit beside the
-IPv6-unicast ones. Narrow with \| limit address-family \<af\>.
-
-Mode: read-only | Wire: `ze-ospf:show-ospfv3-route`
-Usage: `show ospf ipv6 route`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `address-family`, `instance-id`, `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
-
 ### `show ospf ipv6 segment-routing`
 
 The configured SRGB/SRLB label ranges, the advertised SR-Algorithm,
@@ -7926,35 +7826,6 @@ Command-specific:
 - `depth` `<value>` -- Expand nested OSPF details up to depth N
 - `recursive` -- Expand full OSPF details recursively
 - `limit` `<router-id|interface>` `<value>` -- Narrow neighbors by router ID or interface
-
-### `show ospf route`
-
-Lists each prefix with its path type (intra/inter/external-1/2), cost,
-next-hops, and area.
-
-Mode: read-only | Wire: `ze-ospf:show-route`
-Usage: `show ospf route`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `fast-reroute`
-
-### `show ospf route fast-reroute`
-
-Lists each prefix's primary next-hops with their pre-computed loop-free
-backup, protection class (node/link/downstream), and TI-LFA repair label
-stack. Unprotected primaries are shown as unprotected.
-
-Mode: read-only | Wire: `ze-ospf:show-route-fast-reroute`
-Usage: `show ospf route fast-reroute`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`, `backup`
-Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf segment-routing`
 
@@ -8407,6 +8278,7 @@ Usage: `show rib`
 Answer shape: `tab`
 Address fields: `prefix`, `next-hop`
 Column orders: `prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`, `distance`, `metric`, `age`, `table`, `route-type`, `hidden`, `hidden-reason`, `ecmp-paths`
+**Task support:** required
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8417,6 +8289,33 @@ Command-specific:
 - `histogram` -- Count the prefixes by prefix length for each family
 - `limit` `<protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table>` `<value>` -- Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table
 - `totals` -- Count the rows, prefixes and selected rows by protocol and family
+
+Protocol-specific:
+- `limit` `<peer|asn|path|regexp|community|community-list|as-path-list|origin|rpki|stale>` `<value>` (protocol `bgp`) -- Keys the protocol bgp adds to \| limit
+- `received` (protocol `bgp`) -- Select received routes, the default
+- `advertised` (protocol `bgp`) -- Select advertised routes
+- `sent-received` (protocol `bgp`) -- Select received and advertised routes
+- `candidates` (protocol `bgp`) -- Select accepted and locally originated route candidates
+- `reason` (protocol `bgp`) -- Explain best-path selection (RFC 4271 Section 9.1.2)
+- `adj-rib-in` (protocol `bgp`) -- Show raw Adj-RIB-In routes from bgp-adj-rib-in
+- `pre-policy` (protocol `bgp`) -- Show pre-import routes retained by bgp-adj-rib-in
+- `status` (protocol `bgp`) -- Show RIB or Adj-RIB-In status, peer counts, and graceful restart state
+- `summary` (protocol `bgp`) -- Show compact RIB totals without dumping routes
+- `count` (protocol `bgp`) -- Count matching routes without serializing rows
+- `first` `<value>` (protocol `bgp`) -- Take first N routes
+- `last` `<value>` (protocol `bgp`) -- Take last N routes
+- `match` `<value>` (protocol `bgp`) -- Cross-field structured match
+- `depth` `<value>` (protocol `bgp`) -- Expand nested structures and route provenance up to depth N
+- `recursive` (protocol `bgp`) -- Expand all nested structures including route provenance
+- `cidr-only` (protocol `bgp`) -- Select IPv4 unicast routes with non-classful masks
+- `graph` (protocol `bgp`) -- Render AS-path topology graph
+- `limit` `<peer|asn|path|regexp|community>` `<value>` (protocol `bmp`) -- Keys the protocol bmp adds to \| limit
+- `status` (protocol `bmp`) -- Show BMP RIB status and route counts
+- `summary` (protocol `bmp`) -- Show compact BMP RIB totals without dumping routes
+- `count` (protocol `bmp`) -- Count matching BMP routes without serializing rows
+- `graph` (protocol `bmp`) -- Render AS-path topology graph
+- `fast-reroute` (protocol `ospf`) -- Show each OSPF primary next hop with the LFA or TI-LFA backup SPF computed for it (RFC 5286)
+- `skipped` (protocol `static`) -- Show the static routes the plugin could not program, each with the reason
 
 **Subcommands:** `nexthop`, `rpf`
 
@@ -8430,8 +8329,8 @@ keys or views of show rib: a word typed after it is refused.
 Mode: read-only | Wire: `ze-sysrib:show-rib-nexthop`
 Usage: `show rib nexthop`
 Answer shape: `tab`
-Address fields: `next-hop`, `direct-nh`, `dependents`
-Column orders: `next-hop`, `resolved`, `direct-nh`, `igp-metric`, `dependents`
+Address fields: `next-hop`, `direct-next-hop`, `dependents`
+Column orders: `next-hop`, `resolved`, `direct-next-hop`, `igp-metric`, `dependents`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8727,18 +8626,6 @@ Answer shape: `tab`
 Column orders: `name`, `description`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-### `show static`
-
-Lists each static route with its prefix, next-hop, and interface.
-
-Mode: read-only | Wire: `ze-static:show-static`
-Usage: `show static`
-Answer shape: `tab`
-Address fields: `prefix`, `address`
-Column orders: `prefix`, `action`, `next-hops`, `table`, `metric`, `tag`, `skipped`, `skip-reason`, `description`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show status`
 
@@ -10081,7 +9968,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*546 commands total.*
+*540 commands total.*
 
 ## Hidden commands
 
@@ -10103,7 +9990,7 @@ Owner: `bgp-adj-rib-in`
 | request bgp adj-rib-in replay routes: invalid max-msg-id \<max-msg-id\> (expected a non-negative integer) | The upper message ID cut must parse as an unsigned 64-bit integer. | `ze request bgp adj-rib-in replay routes <peer> <cursor> <max-msg-id> [family <afi/safi>]` |
 | request bgp adj-rib-in replay routes: invalid family replay cursor \<cursor\> (expected 0 or \<msg-id\>:\<store-sequence\>) | A family-scoped replay cursor must be 0 or two nonzero unsigned integers separated by a colon. | `ze request bgp adj-rib-in replay routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
 | request bgp adj-rib-in replay routes: unknown family \<afi/safi\> | The requested address family is not registered. | `ze request bgp adj-rib-in replay routes <peer> 0\|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` |
-| request bgp adj-rib-in replay routes: eligible \<afi/safi\> route from source \<source\> has no receive message ID | Family-scoped replay orders routes by ascending receive message ID and cannot order a route without one. | `ze show bgp rib \| adj-rib-in \| status` |
+| request bgp adj-rib-in replay routes: eligible \<afi/safi\> route from source \<source\> has no receive message ID | Family-scoped replay orders routes by ascending receive message ID and cannot order a route without one. | `ze show rib bgp \| adj-rib-in \| status` |
 | adj-rib-in replay source progress requires cursor zero | The source-progress projection reads committed source progress rather than resuming a route cursor. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
 | decode adj-rib-in replay sources: invalid JSON payload | The source-progress payload must be a JSON array of ReplaySource objects. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
 | adj-rib-in replay source progress batch exceeds its limit | One source-progress request may inspect at most ReplaySourceBatchMax sources at once. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
@@ -10113,7 +10000,7 @@ Owner: `bgp-adj-rib-in`
 | adj-rib-in replay source progress requires a received UPDATE ID | Each source-progress entry must carry a nonzero received message ID. | `ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>` |
 | adj-rib-in replay source progress: receive store was removed | The Adj-RIB-In store was removed and can no longer report committed source progress. | `ze show doctor` |
 | adj-rib-in replay source progress: receive store entered terminal state | The Adj-RIB-In store stopped or failed terminally and can no longer report committed source progress. | `ze request restart` |
-| adj-rib-in replay source progress names a different original address | The source-progress request named a different IP address than the live session recorded for that original peer owner. | `ze show bgp rib \| adj-rib-in \| status` |
+| adj-rib-in replay source progress names a different original address | The source-progress request named a different IP address than the live session recorded for that original peer owner. | `ze show rib bgp \| adj-rib-in \| status` |
 
 ### `request bgp rib refeed-local`
 
@@ -10135,16 +10022,16 @@ Owner: `bgp-rib`
 | request bgp rib refeed-local: destination session must be nonzero | Supply a peer IP address followed by owner \<nonzero-owner\>, session \<nonzero-session\>, and family \<afi/safi\>. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | request bgp rib refeed-local: expected keyword "family" before address family | Supply a peer IP address followed by owner \<nonzero-owner\>, session \<nonzero-session\>, and family \<afi/safi\>. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | request bgp rib refeed-local: unknown address family \<afi/safi\> | The requested address family is not registered. | `ze request bgp rib refeed-local <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
-| the captured destination session is no longer current | Direct-row refeed must preserve the destination's live captured owner and session. | `ze show bgp rib \| status` |
+| the captured destination session is no longer current | Direct-row refeed must preserve the destination's live captured owner and session. | `ze show rib bgp \| status` |
 | direct-row refeed has no bound update-route sender | The RIB process cannot issue bound rebuild requests without an engine RPC sender. | `ze request plugin restart <configured-name>` |
-| direct-row refeed did not complete before the deadline: \<cause\> | The command deadline expired before every direct row was rebuilt. | `ze show bgp rib \| status` |
+| direct-row refeed did not complete before the deadline: \<cause\> | The command deadline expired before every direct row was rebuilt. | `ze show rib bgp \| status` |
 | the captured destination session has ended | The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit peer <peer>` |
-| direct row \<prefix\> has no stored sent receipt | A bound Expected rebuild requires the row's stored sent message receipt. | `ze show bgp rib \| status` |
+| direct row \<prefix\> has no stored sent receipt | A bound Expected rebuild requires the row's stored sent message receipt. | `ze show rib bgp \| status` |
 | the captured destination session has ended: \<cause\> | The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch. | `ze show bgp peer \| limit peer <peer>` |
-| direct-row refeed request failed: \<cause\> | The bound rebuild request for \<prefix\> failed on the engine or transport. | `ze show bgp rib \| status` |
-| direct-row refeed received no bound update-route output | The bound rebuild for \<prefix\> returned no writer output. | `ze show bgp rib \| status` |
-| direct-row refeed failed for \<prefix\>: \<failure\> | The engine refused the bound rebuild for this direct row. | `ze show bgp rib \| status` |
-| direct row \<prefix\> was not rebuilt: \<warnings\> | The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current. | `ze show bgp rib \| status` |
+| direct-row refeed request failed: \<cause\> | The bound rebuild request for \<prefix\> failed on the engine or transport. | `ze show rib bgp \| status` |
+| direct-row refeed received no bound update-route output | The bound rebuild for \<prefix\> returned no writer output. | `ze show rib bgp \| status` |
+| direct-row refeed failed for \<prefix\>: \<failure\> | The engine refused the bound rebuild for this direct row. | `ze show rib bgp \| status` |
+| direct row \<prefix\> was not rebuilt: \<warnings\> | The final writer left the bound rebuild off the wire because its sent receipt was overtaken or its path is no longer current. | `ze show rib bgp \| status` |
 
 ### `request bgp rib refresh-selected`
 
@@ -10167,14 +10054,14 @@ Owner: `bgp-rib`
 | request bgp rib refresh-selected: expected keyword "family" before address family | Supply a peer IP address followed by owner \<nonzero-owner\>, session \<nonzero-session\>, and family \<afi/safi\>. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | request bgp rib refresh-selected: unknown address family \<afi/safi\> | The requested address family is not registered. | `ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>` |
 | an ordinary destination has no deciding refresh worker | Selected family refresh requires an active deciding refresh dispatcher. | `ze request plugin restart <configured-name>` |
-| the captured ordinary destination session is no longer current | Selected refresh must preserve the destination's live captured owner and session. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh dispatcher has stopped; reconnect the deciding process | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh names no admitted destination Session; use its current ordinary UP receipt | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh owner differs from its captured destination; preserve the original Peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected output to \<peer\> Session \<destination-session\> was refused because the engine retired that Session (\<cause\>); its routes leave with the Session's DOWN and its successor Session sends its own initial sync, so repeat the operation once the peer is established again | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh family was not registered for this captured Session; use a family from its OPEN | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh owner differs from the active captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
-| selected family refresh was refused: selected refresh owner differs from the queued captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show bgp rib \| status` |
+| the captured ordinary destination session is no longer current | Selected refresh must preserve the destination's live captured owner and session. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh dispatcher has stopped; reconnect the deciding process | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh names no admitted destination Session; use its current ordinary UP receipt | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh owner differs from its captured destination; preserve the original Peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected output to \<peer\> Session \<destination-session\> was refused because the engine retired that Session (\<cause\>); its routes leave with the Session's DOWN and its successor Session sends its own initial sync, so repeat the operation once the peer is established again | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh family was not registered for this captured Session; use a family from its OPEN | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh owner differs from the active captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
+| selected family refresh was refused: selected refresh owner differs from the queued captured Session; preserve the original peer owner | The deciding dispatcher could not queue a refresh for the captured destination and family. | `ze show rib bgp \| status` |
 | the selected refresh dispatcher failed fatally: \<cause\> | The dispatcher stopped deciding output for every destination, so no refresh can settle. | `ze request plugin restart <configured-name>` |
-| selected family refresh did not settle: \<cause\> | The destination refresh did not finish before the command deadline or its captured session ended. | `ze show bgp rib \| status` |
+| selected family refresh did not settle: \<cause\> | The destination refresh did not finish before the command deadline or its captured session ended. | `ze show rib bgp \| status` |

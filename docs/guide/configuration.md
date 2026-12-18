@@ -1061,7 +1061,7 @@ The leaf changes the text alone. The wire value is the same 4-octet number
 
 The notation reaches every AS number an operator reads:
 
-- `show bgp rib`
+- `show rib bgp`
 - `show bgp peer`
 - `show bgp rpki | roas` and `show bgp rpki | aspas`
 - `show bgp irr`
@@ -2067,7 +2067,7 @@ bgp {
 }
 ```
 
-Inspect retained routes with `show bgp rib | pre-policy` (`| limit peer` with any peer selector, `| limit asn`, `| limit family`, `| limit exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
+Inspect retained routes with `show rib bgp | pre-policy` (`| limit peer` with any peer selector, `| limit asn`, `| limit family`, `| limit exact`). The view requires `bgp-adj-rib-in` in-daemon and reports `coverage` and `selection-totals` alongside the retained routes.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- container pre-policy-rib -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->
 

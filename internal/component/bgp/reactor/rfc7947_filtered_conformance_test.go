@@ -44,12 +44,16 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 		})
 
 		type adjRow struct {
-			Address    string `json:"address"`
-			Family     string `json:"family"`
-			AttrHex    string `json:"attr-hex"`
-			NLRIHex    string `json:"nlri-hex"`
-			Filtered   *bool  `json:"filtered"`
-			FilterStep string `json:"filter-step"`
+			Family       string `json:"family"`
+			Hidden       bool   `json:"hidden"`
+			HiddenReason string `json:"hidden-reason"`
+			Attributes   struct {
+				Address    string `json:"address"`
+				AttrHex    string `json:"attr-hex"`
+				NLRIHex    string `json:"nlri-hex"`
+				Filtered   *bool  `json:"filtered"`
+				FilterStep string `json:"filter-step"`
+			} `json:"attributes"`
 		}
 		var answer struct {
 			Routes []adjRow `json:"routes"`
@@ -58,17 +62,19 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 		sourceAddr := f.source.peer.Settings().Address.String()
 		var rows []adjRow
 		for _, row := range answer.Routes {
-			if row.Address == sourceAddr {
+			if row.Attributes.Address == sourceAddr {
 				rows = append(rows, row)
 			}
 		}
 		require.Len(t, rows, 1)
 		assert.Equal(t, "ipv4/unicast", rows[0].Family)
-		assert.Equal(t, hex.EncodeToString(attrs), rows[0].AttrHex)
-		assert.Equal(t, hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{prefix})), rows[0].NLRIHex)
-		require.NotNil(t, rows[0].Filtered)
-		assert.True(t, *rows[0].Filtered)
-		assert.NotEmpty(t, rows[0].FilterStep)
+		assert.True(t, rows[0].Hidden)
+		assert.Equal(t, "import-policy-denied", rows[0].HiddenReason)
+		assert.Equal(t, hex.EncodeToString(attrs), rows[0].Attributes.AttrHex)
+		assert.Equal(t, hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{prefix})), rows[0].Attributes.NLRIHex)
+		require.NotNil(t, rows[0].Attributes.Filtered)
+		assert.True(t, *rows[0].Attributes.Filtered)
+		assert.NotEmpty(t, rows[0].Attributes.FilterStep)
 
 		var status struct {
 			TotalRoutes    int `json:"total-routes"`
@@ -91,11 +97,15 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 		})
 
 		type adjRow struct {
-			Address    string `json:"address"`
-			AttrHex    string `json:"attr-hex"`
-			NLRIHex    string `json:"nlri-hex"`
-			Filtered   *bool  `json:"filtered"`
-			FilterStep string `json:"filter-step"`
+			Hidden       bool   `json:"hidden"`
+			HiddenReason string `json:"hidden-reason"`
+			Attributes   struct {
+				Address    string `json:"address"`
+				AttrHex    string `json:"attr-hex"`
+				NLRIHex    string `json:"nlri-hex"`
+				Filtered   *bool  `json:"filtered"`
+				FilterStep string `json:"filter-step"`
+			} `json:"attributes"`
 		}
 		var answer struct {
 			Routes []adjRow `json:"routes"`
@@ -104,15 +114,17 @@ func TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn(t *testing.T) {
 		sourceAddr := f.source.peer.Settings().Address.String()
 		var rows []adjRow
 		for _, row := range answer.Routes {
-			if row.Address == sourceAddr {
+			if row.Attributes.Address == sourceAddr {
 				rows = append(rows, row)
 			}
 		}
 		require.Len(t, rows, 1)
-		assert.Equal(t, hex.EncodeToString(attrs), rows[0].AttrHex)
-		require.NotNil(t, rows[0].Filtered)
-		assert.True(t, *rows[0].Filtered)
-		assert.Equal(t, policyChainStepName, rows[0].FilterStep)
+		assert.True(t, rows[0].Hidden)
+		assert.Equal(t, "import-policy-denied", rows[0].HiddenReason)
+		assert.Equal(t, hex.EncodeToString(attrs), rows[0].Attributes.AttrHex)
+		require.NotNil(t, rows[0].Attributes.Filtered)
+		assert.True(t, *rows[0].Attributes.Filtered)
+		assert.Equal(t, policyChainStepName, rows[0].Attributes.FilterStep)
 
 		f.requireWithheld(t, prefix)
 	})

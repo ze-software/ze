@@ -173,7 +173,7 @@ reload config2.conf
 # system RIB's selected state carries the group (the joined row's priority).
 has show rib | limit exact 10.1.0.0/24 | ecmp => "ecmp-paths":2
 has show rib | limit exact 10.1.0.0/24 | ecmp => "priority"
-has show bgp rib | best => multipath-peers
+has show rib bgp | best => "ecmp-paths":2
 say MAXIMUM-PATHS-RELOAD: the stored prefix gained its equal-cost path at the reload
 EOF_SCRIPT
 

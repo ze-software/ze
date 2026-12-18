@@ -362,8 +362,14 @@ func (r *PeerRIB) Iterate(fn func(fam family.Family, nlriBytes []byte, entry Rou
 	}
 }
 
-// IterateSorted is like Iterate but CIDR families are visited in sorted
-// prefix order. Use for user-facing output; Iterate for internal processing.
+// sortedFamiliesMax sizes the stack buffer IterateSorted orders families in.
+// Typical BGP/BMP peers carry a handful of families (IPv4/IPv6 unicast,
+// multicast, labeled, FlowSpec); a peer with more still works at one allocation.
+const sortedFamiliesMax = 8
+
+// IterateSorted is like Iterate but families are visited in family order and
+// CIDR families are visited in sorted prefix order. Use for user-facing output;
+// Iterate for internal processing.
 //
 // fn runs with this type's read lock held, and owes it the same obligation
 // Iterate states.
@@ -371,7 +377,15 @@ func (r *PeerRIB) IterateSorted(fn func(fam family.Family, nlriBytes []byte, ent
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	for fam, rib := range r.families {
+	var buf [sortedFamiliesMax]family.Family
+	families := buf[:0]
+	for fam := range r.families {
+		families = append(families, fam)
+	}
+	slices.SortFunc(families, compareFamilies)
+
+	for _, fam := range families {
+		rib := r.families[fam]
 		shouldContinue := true
 		rib.iterateEntrySorted(func(nlriBytes []byte, entry RouteEntry) bool {
 			shouldContinue = fn(fam, nlriBytes, entry)

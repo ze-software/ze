@@ -136,13 +136,14 @@ func TestRFC2545NeighborFlipForeignRoute(t *testing.T) {
 func TestRFC2545NeighborFlipRetentionPrerequisite(t *testing.T) {
 	global := netip.MustParseAddr("fd00:1e::f")
 	const peer = "fd00:1e::3"
-	// Exact subject row captured by ed3f0b43's first native sent-RIB query.
-	// The other two native rows differ only in prefix.
-	const route = `{"as-path":{"optional":false,"partial":false,"transitive":true,"value":[65001]},"direction":"sent","family":"ipv6/unicast","next-hop":"fd00:1e::f","origin":{"optional":false,"partial":false,"transitive":true,"value":"igp"},"peer":"fd00:1e::3","prefix":"2001:db8:5642::/48"}`
-	// The document `show bgp rib | sent | json` prints: the rows under their
-	// envelope beside the chain that shaped them (decodeZePipedRows). The row
-	// was captured under the argument form, which printed the rows alone.
-	sent := func(rows string) string { return zePipedRowsDocument(zeRIBRowsKey, zePipeSent, rows) }
+	// The facts of the subject row captured by ed3f0b43's first native sent-RIB
+	// query, in the row bgp-rib writes now: the core keys at the top, the
+	// route's own facts and path attributes under `attributes` (showRow). The
+	// other two native rows differ only in prefix.
+	const route = `{"attributes":{"as-path":{"optional":false,"partial":false,"transitive":true,"value":[65001]},"direction":"sent","origin":{"optional":false,"partial":false,"transitive":true,"value":"igp"},"peer":"fd00:1e::3"},"family":"ipv6/unicast","next-hop":"fd00:1e::f","prefix":"2001:db8:5642::/48"}`
+	// The document `show rib bgp | advertised | json` prints: the rows under
+	// their envelope beside the chain that shaped them (decodeZePipedRows).
+	sent := func(rows string) string { return zePipedRowsDocument(zeRIBRowsKey, zePipeAdvertised, rows) }
 	answer := sent(`[` + route + `]`)
 	if err := requireNeighborFlipRetained(answer, peer, global); err != nil {
 		t.Fatal(err)
@@ -159,22 +160,21 @@ func TestRFC2545NeighborFlipRetentionPrerequisite(t *testing.T) {
 		"malformed":         strings.TrimSuffix(answer, "}"),
 		"no retained route": sent(`[]`),
 		"only controls":     sent(`[` + controls + `]`),
-		// The removed argument form (`show bgp rib sent`) printed this.
-		"argument form":    `[` + route + `]`,
-		"received chain":   zePipedRowsDocument(zeRIBRowsKey, zePipeReceived, `[`+route+`]`),
-		"best-path rows":   zePipedRowsDocument(zeBestPathRowsKey, zePipeSent, `[`+route+`]`),
-		"wrong owner":      strings.Replace(answer, peer, "fd00:1e::4", 1),
-		"received only":    strings.Replace(answer, `"sent"`, `"received"`, 1),
-		"wrong family":     strings.Replace(answer, `ipv6/unicast`, `ipv4/unicast`, 1),
-		"wrong prefix":     strings.Replace(answer, neighborFlipSubject, neighborFlipUniqueControl, 1),
-		"wrong next hop":   strings.Replace(answer, `"next-hop":"fd00:1e::f"`, `"next-hop":"fd00:1e::99"`, 1),
-		"missing owner":    strings.Replace(answer, `"peer":"fd00:1e::3",`, "", 1),
-		"missing next hop": strings.Replace(answer, `"next-hop":"fd00:1e::f",`, "", 1),
-		"unparseable hop":  strings.Replace(answer, `fd00:1e::f`, `not-an-address`, 1),
-		"duplicate":        sent(`[` + route + `,` + route + `]`),
-		"RPC envelope":     `{"routes":[` + route + `]}`,
-		"wrong row type":   sent(`[42]`),
-		"unrelated":        `{}`,
+		"bare array":        `[` + route + `]`,
+		"received chain":    zePipedRowsDocument(zeRIBRowsKey, zePipeReceived, `[`+route+`]`),
+		"another envelope":  zePipedRowsDocument(zePeerRowsKey, zePipeAdvertised, `[`+route+`]`),
+		"wrong owner":       strings.Replace(answer, peer, "fd00:1e::4", 1),
+		"received only":     strings.Replace(answer, `"sent"`, `"received"`, 1),
+		"wrong family":      strings.Replace(answer, `ipv6/unicast`, `ipv4/unicast`, 1),
+		"wrong prefix":      strings.Replace(answer, neighborFlipSubject, neighborFlipUniqueControl, 1),
+		"wrong next hop":    strings.Replace(answer, `"next-hop":"fd00:1e::f"`, `"next-hop":"fd00:1e::99"`, 1),
+		"missing owner":     strings.Replace(answer, `,"peer":"fd00:1e::3"`, "", 1),
+		"missing next hop":  strings.Replace(answer, `"next-hop":"fd00:1e::f",`, "", 1),
+		"unparseable hop":   strings.Replace(answer, `fd00:1e::f`, `not-an-address`, 1),
+		"duplicate":         sent(`[` + route + `,` + route + `]`),
+		"RPC envelope":      `{"routes":[` + route + `]}`,
+		"wrong row type":    sent(`[42]`),
+		"unrelated":         `{}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if requireNeighborFlipRetained(output, peer, global) == nil {

@@ -1,0 +1,209 @@
+# Test: show rib bgp | limit rpki narrows by RFC 6811 validation state and
+#       refuses outbound scopes when RPKI origin validation is enabled
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon with RPKI origin validation enabled against a
+# mock RTR cache (`bgp-rpki` + `bgp-adj-rib-in` + `bgp-rib`), does
+# `show rib bgp | limit rpki valid|invalid|not-found` query the receive store
+# for each path's RFC 6811 state, compose with `| limit origin` and `| best`,
+# and refuse outbound scopes (`| advertised`) with a living fix? (The
+# RPKI-disabled refusal runs in its own single-daemon test,
+# `show-rib-bgp-limit-rpki-disabled.ci`.) Unit tests stub
+# `ribevents.RouteValidationStateBatch` (`TestLimitRPKIFilter`); only a live
+# daemon proves RTR VRP sync, `bgp-rpki` decisions entering `bgp-adj-rib-in`,
+# and `bgp-rib`'s receive-gate state batch working end to end.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-12, AC-13 (outbound scope refusal), C-6,
+#   user story 3.
+# PREVENTS: `| limit rpki` returning an empty list on outbound scopes,
+#   misclassifying valid/invalid/not-found routes, or losing composition with
+#   `| limit origin` and `| best`.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (AS 65001) sends 4 routes against VRP 10.0.0.0/8 maxlen=24 AS=65001:
+#   10.0.1.0/24    ORIGIN=IGP, AS_PATH=[65001]        -> Valid + IGP
+#   10.0.2.0/24    ORIGIN=EGP, AS_PATH=[65001]        -> Valid + EGP
+#   10.0.3.0/24    ORIGIN=IGP, AS_PATH=[65001, 65999] -> Invalid + IGP
+#   192.168.1.0/24 ORIGIN=IGP, AS_PATH=[65001]        -> NotFound + IGP
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040A000001180A0001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010140020602010000FDE94003040A000001180A0002
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE9000101CF4003040A000001180A0003
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040A00000118C0A801
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=rpki-enabled.conf:terminator=EOF_CONF_RPKI
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true
+			port $PORT3
+		}
+		action {
+			invalid reject;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF_RPKI
+
+cmd=background:seq=1:name=rtr:exec=le mock rtr --port $PORT3 --vrp 10.0.0.0/8,24,65001:ready=le mock rtr: listening on
+cmd=background:seq=2:name=peer:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start rpki-enabled.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait until all 4 routes have received their RFC 6811 states.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki valid | json compact" 10.0.1.0/24 10.0.2.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki invalid | json compact" 10.0.3.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp | limit rpki not-found | json compact" 192.168.1.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-12: valid, invalid, not-found each return exactly their matching paths.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit rpki valid | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.1.0/24"
+expect=stdout:contains="prefix":"10.0.2.0/24"
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="prefixes-total":2
+expect=stdout:contains="routes-selected":2
+reject=stdout:contains="10.0.3.0/24"
+reject=stdout:contains="192.168.1.0/24"
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit rpki invalid | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.3.0/24"
+expect=stdout:contains="selected":false
+expect=stdout:contains="hidden":true
+expect=stdout:contains="hidden-reason":"validation-ineligible"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":0
+reject=stdout:contains="10.0.1.0/24"
+reject=stdout:contains="10.0.2.0/24"
+reject=stdout:contains="192.168.1.0/24"
+
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit rpki not-found | json compact":exit=0
+expect=stdout:contains="prefix":"192.168.1.0/24"
+expect=stdout:contains="selected":true
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":1
+reject=stdout:contains="10.0.1.0/24"
+reject=stdout:contains="10.0.2.0/24"
+reject=stdout:contains="10.0.3.0/24"
+
+# AC-12 + User Story 3: compose | limit origin with | limit rpki and | best.
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit origin igp | limit rpki valid | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.1.0/24"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.0.2.0/24"
+reject=stdout:contains="10.0.3.0/24"
+reject=stdout:contains="192.168.1.0/24"
+
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit origin igp | limit rpki invalid | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.3.0/24"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.0.1.0/24"
+
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp | limit rpki valid | best | json compact":exit=0
+expect=stdout:contains="prefix":"10.0.1.0/24"
+expect=stdout:contains="prefix":"10.0.2.0/24"
+expect=stdout:contains="routes-total":2
+reject=stdout:contains="10.0.3.0/24"
+reject=stdout:contains="192.168.1.0/24"
+
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp | limit rpki invalid | best | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="routes-selected":0
+
+# AC-13: scope refusal on | advertised (both pipe orders) names problem, why, and living fix.
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp | advertised | limit rpki valid":exit=1
+expect=stderr:contains=| limit rpki cannot narrow advertised routes
+expect=stderr:contains=fix: show rib bgp | limit rpki valid
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=16:exec=ze cli -c "show rib bgp | limit rpki valid | advertised":exit=1
+expect=stderr:contains=| limit rpki cannot narrow advertised routes
+expect=stderr:contains=fix: show rib bgp | limit rpki valid
+reject=stdout:contains="routes"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=17:name=daemon:signal=term
+cmd=stop:seq=18:name=peer
+cmd=stop:seq=19:name=rtr

@@ -84,7 +84,7 @@ func TestRIBNextHopDoctorCodesRegistered(t *testing.T) {
 	require.NotEmpty(t, unresolvable.Description)
 	require.Contains(t, unresolvable.Description, "RFC 4271")
 	require.Contains(t, unresolvable.Description, "Adj-RIB-In")
-	require.Contains(t, unresolvable.Description, "ze show bgp rib | match next-hop-unresolvable")
+	require.Contains(t, unresolvable.Description, "ze show rib bgp | match next-hop-unresolvable")
 	require.Contains(t, unresolvable.Description, "ze show rib")
 	require.NotEmpty(t, unresolvable.Examples)
 	require.Contains(t, unresolvable.RelatedCodes, codeDoctorBGPNextHopMetrics)

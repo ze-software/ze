@@ -64,7 +64,7 @@ func TestInjectAttributeDiscardRaisesDoctorCodeOncePerPeer(t *testing.T) {
 	assert.Contains(t, issue.Message, peerKey)
 	assert.Contains(t, issue.Message, "AGGREGATOR length 6")
 	assert.Contains(t, issue.Message, "attribute-discard")
-	assert.Equal(t, "ze show bgp rib | limit protocol bmp | limit peer "+peerKey, issue.Fix)
+	assert.Equal(t, "ze show rib bmp | limit peer "+peerKey, issue.Fix)
 	assertSingleCommandFix(t, issue.Fix)
 
 	require.NoError(t, r.handleInjectWireRoute("bmp", otherPeerKey, malformedAggregatorUpdate()))

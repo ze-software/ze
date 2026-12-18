@@ -22,7 +22,7 @@ const (
 )
 
 // deniedReplacementWithdraws waits for the peer's End-of-RIB and for the
-// control route in `show bgp rib | received`, then refuses an answer that
+// control route in `show rib | limit protocol bgp | received`, then refuses an answer that
 // still lists the replaced prefix: RFC 4271 Section 9 makes the denied
 // replacement withdraw the route it replaced.
 func deniedReplacementWithdraws(ctx context.Context, _ []string) error {
@@ -39,10 +39,10 @@ func deniedReplacementWithdraws(ctx context.Context, _ []string) error {
 			if readErr != nil {
 				return readErr
 			}
-			return fmt.Errorf("show bgp rib | received never listed the control %s: %.400s", deniedReplacementControl, rib)
+			return fmt.Errorf("show rib | limit protocol bgp | received never listed the control %s: %.400s", deniedReplacementControl, rib)
 		}
 		if strings.Contains(rib, `"`+deniedReplacementPrefix+`"`) {
-			return fmt.Errorf("show bgp rib | received still lists %s after its replacement was denied: %.400s", deniedReplacementPrefix, rib)
+			return fmt.Errorf("show rib | limit protocol bgp | received still lists %s after its replacement was denied: %.400s", deniedReplacementPrefix, rib)
 		}
 		writeStderrOK("OK: denied replacement withdrew " + deniedReplacementPrefix + ", control " + deniedReplacementControl + " held\n")
 		return nil

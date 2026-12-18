@@ -1,5 +1,7 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- show bmp as one structured tree with pipe views
+// Design: docs/architecture/api/commands.md -- unified show rib route row layout and nested BGP attributes
 // Related: cmd_show.go -- engine-side proxy that forwards show bmp to this plugin
+// Related: show_rib_provider.go -- bmp protocol provider on show rib sharing the same bgp-rib query
 // Related: state.go -- the session, peer and collector rows this tree carries
 // Related: bmp.go -- OnExecuteCommand hands show bmp to handleCommand
 
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -49,8 +52,10 @@ const (
 
 // bmpShowQuery is a parsed `show bmp` pipe chain.
 type bmpShowQuery struct {
-	view   bmpShowView
-	branch string
+	view        bmpShowView
+	branch      string
+	asnFilters  []string
+	peerFilters []string
 }
 
 // handleCommand answers the commands this plugin serves. `show bmp` is the only
@@ -75,7 +80,7 @@ func (bp *bmpPlugin) handleCommand(command string, _ []string, pipes []sdk.PipeO
 	case bmpViewSummary:
 		return statusDone, bmpCountsPayload(bp.showRows()), nil
 	case bmpViewBranch:
-		return bp.branchCommand(query.branch)
+		return bp.branchCommand(query)
 	case bmpViewOverview:
 		return statusDone, bmpOverviewPayload(bp.showRows()), nil
 	default:
@@ -103,8 +108,8 @@ func (bp *bmpPlugin) showRows() bmpShowRows {
 
 // branchCommand answers one branch, in the same named envelope the retired
 // subcommand of that name answered.
-func (bp *bmpPlugin) branchCommand(branch string) (string, any, error) {
-	switch branch {
+func (bp *bmpPlugin) branchCommand(query bmpShowQuery) (string, any, error) {
+	switch query.branch {
 	case branchSessions:
 		return bp.state.sessionsCommand()
 	case branchPeers:
@@ -116,19 +121,36 @@ func (bp *bmpPlugin) branchCommand(branch string) (string, any, error) {
 		return bp.state.collectorsCommand(senders)
 	case branchRIB:
 		// The BMP RIB is the BGP RIB's bmp protocol namespace, so the branch is
-		// materialized only when selected, never on the bare command.
+		// materialized only when selected, never on the bare command. It
+		// dispatches bgp-rib's query-routes command directly rather than
+		// show rib or request bmp rib provider-query so both spellings share
+		// one producer and never dispatch back to bgp-bmp.
 		if bp.plugin == nil {
 			return statusError, "", errPluginNotInitialized
 		}
+		args := []string{ribrows.KeyProtocol, protocolBMP}
+		if len(query.asnFilters) > 0 {
+			matchedKeys, err := matchBMPPeerKeys(bp.state.peerRows(), query.asnFilters, query.peerFilters)
+			if err != nil {
+				return statusError, "", err
+			}
+			for _, key := range matchedKeys {
+				args = append(args, limitKeyPeer, key)
+			}
+		} else {
+			for _, sel := range query.peerFilters {
+				args = append(args, limitKeyPeer, sel)
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), ribDispatchTimeout)
 		defer cancel()
-		status, data, err := bp.plugin.DispatchCommand(ctx, "show bgp rib | limit protocol "+protocolBMP)
+		status, data, err := bp.plugin.DispatchCommandArgs(ctx, cmdBGPRIBQueryRoutes, args, "")
 		if err != nil {
 			return statusError, "", err
 		}
 		return status, data, nil
 	}
-	panic("BUG: bmp: branch " + branch + " passed parseBMPShowPipe")
+	panic("BUG: bmp: branch " + query.branch + " passed parseBMPShowPipe")
 }
 
 func bmpCountsPayload(rows bmpShowRows) map[string]any {
@@ -178,7 +200,8 @@ func connectedCollectors(collectors []collectorStatus) int {
 
 // parseBMPShowPipe reads the declared operations of a `show bmp` chain:
 // `| status`, `| summary` and `| get <branch>` (the branch aliases expand to
-// `| get`). It refuses two views at once and a branch the tree does not hold.
+// `| get`), plus optional `| limit asn` / `| limit peer` on the `rib` branch.
+// It refuses two views at once and a branch the tree does not hold.
 func parseBMPShowPipe(pipes []sdk.PipeOperation) (bmpShowQuery, error) {
 	var query bmpShowQuery
 	for _, op := range pipes {
@@ -194,6 +217,21 @@ func parseBMPShowPipe(pipes []sdk.PipeOperation) (bmpShowQuery, error) {
 				return bmpShowQuery{}, err
 			}
 			next = bmpShowQuery{view: bmpViewBranch, branch: branch}
+		case ribrows.OperationLimit:
+			if len(op.Args) == 2 {
+				switch strings.ToLower(op.Args[0]) {
+				case limitKeyASN:
+					query.asnFilters = append(query.asnFilters, op.Args[1])
+					continue
+				case limitKeyPeer:
+					query.peerFilters = append(query.peerFilters, op.Args[1])
+					continue
+				}
+			}
+			return bmpShowQuery{}, opererr.New(
+				"show bmp | limit requires asn or peer with a value",
+				"only show bmp | rib accepts | limit asn <asn> or | limit peer <peer>",
+				"show rib bmp | limit asn 65001")
 		default:
 			var tb textbuf.Buffer
 			tb.Str("show bmp does not own the pipe operation ").Quoted(boundedBMPWord(op.Name))
@@ -207,7 +245,14 @@ func parseBMPShowPipe(pipes []sdk.PipeOperation) (bmpShowQuery, error) {
 				"| status, | summary and a branch (| sessions, | peers, | collectors, | rib) are separate views of show bmp",
 				"show bmp | status")
 		}
-		query = next
+		query.view = next.view
+		query.branch = next.branch
+	}
+	if (len(query.asnFilters) > 0 || len(query.peerFilters) > 0) && (query.view != bmpViewBranch || query.branch != branchRIB) {
+		return bmpShowQuery{}, opererr.New(
+			"show bmp | limit applies only to the rib branch",
+			"| limit asn and | limit peer narrow BMP routes on | rib or show rib bmp",
+			"show rib bmp | limit asn 65001")
 	}
 	return query, nil
 }
@@ -251,7 +296,7 @@ func commandDecls() []sdk.CommandDecl {
 				{Command: cmdShowBMP, Summary: "Show BMP sessions, monitored peers and collectors"},
 				{Command: cmdShowBMP + " | status", Summary: "Show whether every BMP collector is connected"},
 				{Command: cmdShowBMP + " | peers", Summary: "Show the peers BMP sessions report"},
-				{Command: cmdShowBMP + " | rib", Summary: "Show the routes BMP sessions report"},
+				{Command: cmdShowBMP + " | rib", Summary: "Show the routes BMP sessions report (same answer as show rib bmp)"},
 			},
 		},
 	}

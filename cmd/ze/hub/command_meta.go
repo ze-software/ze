@@ -31,7 +31,7 @@ import (
 // surface has to traverse the dispatcher or load YANG itself. Surface-specific
 // adapters convert it to api.CommandMeta / zemcp.CommandInfo.
 type commandMeta struct {
-	Name string // dispatch path, e.g. "show bgp rib rpf"
+	Name string // dispatch path, e.g. "show rib rpf"
 	// ShortHelp is the command's one-line summary, the ze:help extension of
 	// its YANG node, a plugin command's included. Every surface that shows the
 	// command on one line reads it.

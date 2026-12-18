@@ -1,4 +1,4 @@
-// Design: docs/architecture/route-selection.md -- show bgp rib and inject visibility for unresolved next hops
+// Design: docs/architecture/route-selection.md -- show rib bgp and inject visibility for unresolved next hops
 // Related: rib_pipeline.go, rib_commands.go, rib_next_hop.go
 package rib
 
@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -23,7 +22,7 @@ import (
 
 func showBGPRIBRows(t *testing.T, r *RIBManager, pipe ...string) []map[string]any {
 	t.Helper()
-	status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(pipe...)...)
+	status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(pipe...)...)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -46,15 +45,17 @@ func findRowByPrefix(t *testing.T, rows []map[string]any, prefix string) map[str
 }
 
 // TestShowBGPRIBMarksUnresolvedNextHop verifies AC-1: stored routes whose next
-// hop fails forwarding admission carry next-hop-resolvable=false and
-// ineligible-reason=next-hop-unresolvable in show bgp rib, filterable with
-// | match next-hop-unresolvable, while resolvable and no-next-hop routes omit
-// both fields and resolved routes lose both fields after a cover arrives.
+// hop fails forwarding admission carry hidden=true and
+// hidden-reason=next-hop-unresolvable in the BGP RIB's rows, filterable with
+// | match next-hop-unresolvable, while resolvable and no-next-hop routes carry
+// hidden=false and a null hidden-reason, and so does a resolved route after a
+// cover arrives.
 //
-// VALIDATES: show bgp rib marks unresolved and prospectively self-capturing
-// routes, omits exclusion fields for valid/no-NH routes, and clears them once
-// a covering route resolves the next hop.
-// PREVENTS: operators seeing routes in show bgp rib with empty show bgp rib | best
+// VALIDATES: spec-show-rib-5-bgp-rib AC-4 and C-4: the rows hide unresolved and
+// prospectively self-capturing routes with their reason, hide no valid or
+// no-NH route, stop hiding a route once a covering route resolves its next
+// hop, and write neither next-hop-resolvable nor ineligible-reason.
+// PREVENTS: operators seeing routes in show rib bgp with empty show rib bgp | best
 // and no explanation of why the route is ineligible.
 func TestShowBGPRIBMarksUnresolvedNextHop(t *testing.T) {
 	r, loc := nextHopReachabilityRIB(t)
@@ -84,28 +85,24 @@ func TestShowBGPRIBMarksUnresolvedNextHop(t *testing.T) {
 	rows := showBGPRIBRows(t, r, "received")
 
 	unresolvedRow := findRowByPrefix(t, rows, "10.80.1.0/24")
-	resolvableVal, hasResolvable := unresolvedRow["next-hop-resolvable"]
-	require.True(t, hasResolvable, "unresolved route must include next-hop-resolvable")
-	require.Equal(t, false, resolvableVal)
-	require.Equal(t, "next-hop-unresolvable", unresolvedRow["ineligible-reason"])
+	require.Equal(t, true, unresolvedRow["hidden"], "unresolved route must be hidden")
+	require.Equal(t, "next-hop-unresolvable", unresolvedRow["hidden-reason"])
 
 	selfCaptureRow := findRowByPrefix(t, rows, "10.80.4.0/24")
-	selfResolvableVal, hasSelfResolvable := selfCaptureRow["next-hop-resolvable"]
-	require.True(t, hasSelfResolvable, "prospectively self-capturing route must include next-hop-resolvable")
-	require.Equal(t, false, selfResolvableVal)
-	require.Equal(t, "next-hop-unresolvable", selfCaptureRow["ineligible-reason"])
+	require.Equal(t, true, selfCaptureRow["hidden"], "prospectively self-capturing route must be hidden")
+	require.Equal(t, "next-hop-unresolvable", selfCaptureRow["hidden-reason"])
 
 	resolvableRow := findRowByPrefix(t, rows, "10.80.2.0/24")
-	_, hasResolvable = resolvableRow["next-hop-resolvable"]
-	require.False(t, hasResolvable, "resolvable route must omit next-hop-resolvable")
-	_, hasReason := resolvableRow["ineligible-reason"]
-	require.False(t, hasReason, "resolvable route must omit ineligible-reason")
+	require.Equal(t, false, resolvableRow["hidden"], "resolvable route must not be hidden")
+	reason, hasReason := resolvableRow["hidden-reason"]
+	require.True(t, hasReason, "resolvable route must carry the hidden-reason key")
+	require.Nil(t, reason, "resolvable route states no hidden-reason")
 
 	noNHRow := findRowByPrefix(t, rows, "10.80.3.0/24")
-	_, hasResolvable = noNHRow["next-hop-resolvable"]
-	require.False(t, hasResolvable, "route without an address next hop must omit next-hop-resolvable")
-	_, hasReason = noNHRow["ineligible-reason"]
-	require.False(t, hasReason, "route without an address next hop must omit ineligible-reason")
+	require.Equal(t, false, noNHRow["hidden"], "route without an address next hop must not be hidden")
+	reason, hasReason = noNHRow["hidden-reason"]
+	require.True(t, hasReason, "route without an address next hop must carry the hidden-reason key")
+	require.Nil(t, reason, "route without an address next hop states no hidden-reason")
 
 	matchedRows := showBGPRIBRows(t, r, "received", "match", "next-hop-unresolvable")
 	require.Len(t, matchedRows, 2)
@@ -116,16 +113,25 @@ func TestShowBGPRIBMarksUnresolvedNextHop(t *testing.T) {
 
 	rowsAfter := showBGPRIBRows(t, r, "received")
 	nowResolvableRow := findRowByPrefix(t, rowsAfter, "10.80.1.0/24")
-	_, hasResolvable = nowResolvableRow["next-hop-resolvable"]
-	require.False(t, hasResolvable, "resolved route must no longer carry next-hop-resolvable")
-	_, hasReason = nowResolvableRow["ineligible-reason"]
-	require.False(t, hasReason, "resolved route must no longer carry ineligible-reason")
+	require.Equal(t, false, nowResolvableRow["hidden"], "resolved route must no longer be hidden")
+	reason, hasReason = nowResolvableRow["hidden-reason"]
+	require.True(t, hasReason, "resolved route must carry the hidden-reason key")
+	require.Nil(t, reason, "resolved route must no longer state a hidden-reason")
+
+	// The keys `hidden` and `hidden-reason` replaced are written by no row.
+	for _, answered := range [][]map[string]any{rows, matchedRows, rowsAfter} {
+		for _, row := range answered {
+			require.NotContains(t, row, "next-hop-resolvable", "row of %v", row["prefix"])
+			require.NotContains(t, row, "ineligible-reason", "row of %v", row["prefix"])
+		}
+	}
 }
 
 // TestInjectRouteWarnsOnUnresolvedNextHop verifies AC-2: injecting a route
 // with an unresolved IPv4 or IPv6 next hop retains the route in Adj-RIB-In,
-// keeps the three base keys, adds next-hop-resolvable=false and a warning, and
-// logs one WARN with doctor-bgp-next-hop-unresolvable; resolvable and
+// keeps the three base keys, adds hidden=true, hidden-reason=next-hop-unresolvable
+// (C-4 of spec-show-rib-5-bgp-rib, the marks the route's row carries) and a
+// warning, and logs one WARN with doctor-bgp-next-hop-unresolvable; resolvable and
 // no-next-hop injects return the exact 3-key response with no warning.
 //
 // VALIDATES: injectRoute warns on unresolved IPv4/IPv6 next hops while keeping
@@ -148,18 +154,15 @@ func TestInjectRouteWarnsOnUnresolvedNextHop(t *testing.T) {
 		require.Equal(t, "192.0.2.1", resp[rowKeyPeer])
 		require.Equal(t, "ipv4/unicast", resp[rowKeyFamily])
 
-		resolvableVal, hasResolvable := resp["next-hop-resolvable"]
-		require.True(t, hasResolvable, "unresolved inject must set next-hop-resolvable")
-		require.Equal(t, false, resolvableVal)
+		hidden, hasHidden := resp["hidden"]
+		require.True(t, hasHidden, "unresolved inject must say the route is hidden")
+		require.Equal(t, true, hidden)
+		require.Equal(t, "next-hop-unresolvable", resp["hidden-reason"])
 
 		warning, hasWarning := resp["warning"].(string)
 		require.True(t, hasWarning, "unresolved inject must include warning text")
 		require.Contains(t, warning, "198.51.100.55")
-		hasRemedy := strings.Contains(warning, "show rib")
-		if !hasRemedy {
-			hasRemedy = strings.Contains(warning, "show bgp rib")
-		}
-		require.True(t, hasRemedy, "warning must name show rib or show bgp rib: %q", warning)
+		require.Contains(t, warning, "show rib bgp", "warning must name show rib bgp: %q", warning)
 
 		// Route stays retained in Adj-RIB-In.
 		findRowByPrefix(t, showBGPRIBRows(t, r, "received"), "10.90.1.0/24")
@@ -182,18 +185,15 @@ func TestInjectRouteWarnsOnUnresolvedNextHop(t *testing.T) {
 		require.Equal(t, "2001:db8::1", resp[rowKeyPeer])
 		require.Equal(t, "ipv6/unicast", resp[rowKeyFamily])
 
-		resolvableVal, hasResolvable := resp["next-hop-resolvable"]
-		require.True(t, hasResolvable, "unresolved IPv6 inject must set next-hop-resolvable")
-		require.Equal(t, false, resolvableVal)
+		hidden, hasHidden := resp["hidden"]
+		require.True(t, hasHidden, "unresolved IPv6 inject must say the route is hidden")
+		require.Equal(t, true, hidden)
+		require.Equal(t, "next-hop-unresolvable", resp["hidden-reason"])
 
 		warning, hasWarning := resp["warning"].(string)
 		require.True(t, hasWarning, "unresolved IPv6 inject must include warning text")
 		require.Contains(t, warning, "2001:db8::55")
-		hasRemedy := strings.Contains(warning, "show rib")
-		if !hasRemedy {
-			hasRemedy = strings.Contains(warning, "show bgp rib")
-		}
-		require.True(t, hasRemedy, "warning must name show rib or show bgp rib: %q", warning)
+		require.Contains(t, warning, "show rib bgp", "warning must name show rib bgp: %q", warning)
 
 		findRowByPrefix(t, showBGPRIBRows(t, r, "received"), "2001:db8:90::/48")
 		require.Equal(t, 1, logs.count(t, "WARN", codeDoctorBGPNextHopUnresolvable))
@@ -255,15 +255,15 @@ func TestInjectRouteWarnsOnUnresolvedNextHop(t *testing.T) {
 }
 
 // TestShowBGPRIBUsesCachedNextHopDuringRemoteMetricOutage verifies that when
-// forked route-metrics lookups are actively failing, show bgp rib returns
+// forked route-metrics lookups are actively failing, show rib bgp returns
 // immediately from cached metric answers (fail-closed on miss) without issuing
 // blocking per-row RouteMetrics RPCs.
 //
 // VALIDATES: entryNextHopResolvedForShow uses prospectiveDistanceCached /
 // igpDistanceCached while metricFailureActive is true, preserves cached
 // resolvable answers, marks uncached rows next-hop-unresolvable, and invokes
-// zero engine RPCs during show bgp rib.
-// PREVENTS: 5s*N blocking RPC storms in show bgp rib during engine outages.
+// zero engine RPCs during show rib bgp.
+// PREVENTS: 5s*N blocking RPC storms in show rib bgp during engine outages.
 func TestShowBGPRIBUsesCachedNextHopDuringRemoteMetricOutage(t *testing.T) {
 	registerBuiltinCommands()
 
@@ -356,18 +356,18 @@ func TestShowBGPRIBUsesCachedNextHopDuringRemoteMetricOutage(t *testing.T) {
 	matchedRows := showBGPRIBRows(t, r, "received", "match", "next-hop-unresolvable")
 
 	require.Equal(t, callsBeforeShow, rpcCalls.Load(),
-		"show bgp rib must not issue RouteMetrics RPCs while metricFailureActive is true")
+		"show rib bgp must not issue RouteMetrics RPCs while metricFailureActive is true")
 
 	cachedRow := findRowByPrefix(t, rows, "10.81.1.0/24")
-	_, hasResolvable := cachedRow["next-hop-resolvable"]
-	require.False(t, hasResolvable, "cached resolvable row must stay clean during outage")
-	_, hasReason := cachedRow["ineligible-reason"]
-	require.False(t, hasReason, "cached resolvable row must omit ineligible-reason during outage")
+	require.Equal(t, false, cachedRow["hidden"], "cached resolvable row must stay clean during outage")
+	reason, hasReason := cachedRow["hidden-reason"]
+	require.True(t, hasReason, "cached resolvable row must carry the hidden-reason key during outage")
+	require.Nil(t, reason, "cached resolvable row must state no hidden-reason during outage")
 
 	for _, prefix := range []string{"10.81.2.0/24", "10.81.3.0/24"} {
 		row := findRowByPrefix(t, rows, prefix)
-		require.Equal(t, false, row["next-hop-resolvable"])
-		require.Equal(t, "next-hop-unresolvable", row["ineligible-reason"])
+		require.Equal(t, true, row["hidden"])
+		require.Equal(t, "next-hop-unresolvable", row["hidden-reason"])
 	}
 	require.Len(t, matchedRows, 2)
 }

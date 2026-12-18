@@ -243,7 +243,7 @@ show bgp peer | where uptime > 1h
 show bgp peer | get peers | where peer-state == established | sort uptime desc
 show bgp peer | match established
 show bgp peer | exclude idle | count
-show bgp rib | last 10
+show rib bgp | last 10
 ```
 
 - `| where <field> <op> <value>` keeps matching rows using `=`, `==`, `!=`,
@@ -340,7 +340,7 @@ An alias is a short name for a chain, fixed when the command registers it.
   format carry it.
 
 `| summary` and `| status` are catalog operators that a command may override
-in its handler. `show bgp peer`, `show bgp rib`, `show bgp rpki`, `show bgp rs`,
+in its handler. `show bgp peer`, `show rib bgp`, `show bgp rpki`, `show bgp rs`,
 `show bgp irr` and `show bgp healthcheck` override `| summary`. On `show bgp peer`
 the override answers the router and table aggregates plus a compact peer
 session table; on `show bgp rpki` it answers the seven validation counters
@@ -366,9 +366,9 @@ A command operation, such as `| limit`, a view like `| summary`, or an
 override of `count`, `first`, `last` or `match`, is handed to the command
 before it runs, so it stops rows being produced rather than filtering them
 afterward. The command line is never rewritten: typing one as a word of the
-command (`show bgp rib received count`) is refused with the pipe form as the
+command (`show rib bgp received count`) is refused with the pipe form as the
 fix. A command operation comes before the first generic operator:
-`show bgp rib | table | limit peer 10.0.0.1` is refused with the reordered
+`show rib bgp | table | limit peer 10.0.0.1` is refused with the reordered
 line, and `count`, `first`, `last` or `match` typed after a generic operator
 runs as the generic over the answer in hand. An override answers what its
 generic answers (`count` one object with an integer `count`, `first N` at
@@ -402,30 +402,30 @@ most N rows), so a script reads the same shape either way.
 |---------|-------------|
 | `send bgp <sel> update text <attrs> (nlri | mp <family>) <op> <prefix>` | Text-format UPDATE |
 | `send bgp <sel> update hex <hex>` | Hex-format UPDATE |
-| `show bgp rib \| received [\| limit peer <selector>] [\| limit family <family>]` | Show Adj-RIB-In |
-| `show bgp rib \| advertised [\| limit peer <selector>] [\| limit family <family>]` | Show Adj-RIB-Out |
-| `show bgp rib \| limit longest-match <address>` | Show the received paths of the most specific prefix containing the address, over every selected peer, each marked `best` or not: what `show bgp rib <address>` runs (IPv4 and IPv6 prefix families) |
-| `show bgp rib \| received \| limit covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
-| `show bgp rib \| received \| limit exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
-| `show bgp rib \| limit path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
-| `show bgp rib \| limit regexp <expression>` | Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary |
-| `show bgp rib \| cidr-only` | Show IPv4 unicast prefixes with a non-classful mask |
+| `show rib bgp [\| limit peer <selector>] [\| limit family <family>] \| received` | Show Adj-RIB-In (default scope of `show rib bgp`) |
+| `show rib bgp [\| limit peer <selector>] [\| limit family <family>] \| advertised` | Show Adj-RIB-Out |
+| `show rib bgp \| limit longest-match <address>` | Show the received paths of the most specific prefix containing the address, over every selected peer, each marked `selected` (IPv4 and IPv6 prefix families) |
+| `show rib bgp \| limit covering <address> \| received` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
+| `show rib bgp \| limit exact <prefix> \| received` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
+| `show rib bgp \| limit path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
+| `show rib bgp \| limit regexp <expression>` | Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary |
+| `show rib bgp \| cidr-only` | Show IPv4 unicast prefixes with a non-classful mask |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
-<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- request/bgp/rib/provider-query, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider, ribProviderKeys, ribProviderViews -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, longestMatchRead, convertCoveringAddress, convertLongestMatchAddress, convertExactPrefix, walkConflictRefusal, longestMatchConflict, refuseCoveringScope, refuseLongestMatchScope, refuseExactScope -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePipelineOperations (a lookup with no scope typed reads the received routes) -->
 <!-- source: internal/component/sysrib/register_route_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 
 The scope, the filters and the reducers of a RIB read are pipe operations
 typed after the command, each behind its own `|`, never words of the command
-itself: `show bgp rib received` is refused, with `show bgp rib | received` as
+itself: `show rib bgp received` is refused, with `show rib bgp | received` as
 the line to type.
 
 `limit covering` takes one address with no mask:
-`show bgp rib | received | limit covering 192.0.2.1` lists `192.0.2.0/24`, then `192.0.0.0/22`, then `0.0.0.0/0` when a
+`show rib bgp | limit covering 192.0.2.1 | received` lists `192.0.2.0/24`, then `192.0.0.0/22`, then `0.0.0.0/0` when a
 peer holds all three. It reads received routes only: with no scope typed it
-reads them, and on `sent`, `advertised` or `sent-received` it is refused with
+reads them, and on `advertised` or `sent-received` it is refused with
 the received form to type.
 
 `limit longest-match` takes one address with no mask and answers the longest
@@ -433,13 +433,13 @@ match, as `show ip bgp <address>` does on other routers: of the routes the line
 selects, only the paths of the most specific prefix containing the address,
 one prefix per address family, each row marked `best` or not. The longest
 prefix is taken over every selected peer, so with `192.0.2.0/24` held by one
-peer and `192.0.0.0/22` by another, `show bgp rib | limit longest-match
+peer and `192.0.0.0/22` by another, `show rib bgp | limit longest-match
 192.0.2.1` lists the `/24` paths alone. An address no route contains answers
 no row. Like `limit covering` it reads received routes only, and one command
 takes one of `limit covering`, `limit longest-match` and `limit exact`.
 
 `limit exact` takes one prefix with its mask and answers that prefix alone:
-`show bgp rib | received | limit exact 192.0.0.0/2` lists the routes of `192.0.0.0/2` and not
+`show rib bgp | limit exact 192.0.0.0/2 | received` lists the routes of `192.0.0.0/2` and not
 `192.0.0.0/24`. A bare address, a zone and a prefix with host bits set are refused before the
 command runs, the bare address with the `limit covering` form to type; a prefix
 with host bits set (`10.0.0.1/8`) is never masked, because Ze would then answer
@@ -450,26 +450,26 @@ prefixes that share its leading text: `limit prefix 10.0` matches `10.0.0.0/24` 
 not `10.10.0.0/16`, and `limit prefix 192.0.0.0/2` matches `192.0.0.0/24` too. Use
 `limit exact` to ask for one prefix.
 
-One word typed after `show bgp rib` is an IP form, and only an IP form. Ze
+One word typed after `show rib` is an IP form or a registered protocol name. Ze
 judges it in this order:
 
 | Typed | Runs as |
 |-------|---------|
-| An address: `show bgp rib 10.1.1.1` | `show bgp rib \| limit longest-match 10.1.1.1` |
-| A prefix: `show bgp rib 10.0.0.0/8` | `show bgp rib \| limit exact 10.0.0.0/8` |
-| The start of a prefix: `show bgp rib 10.0.`, `show bgp rib 2001:db8:` | `show bgp rib \| limit prefix 10.0.` |
+| An address: `show rib 10.1.1.1` | `show rib \| limit longest-match 10.1.1.1` |
+| A prefix: `show rib 10.0.0.0/8` | `show rib \| limit exact 10.0.0.0/8` |
+| The start of a prefix: `show rib 10.0.`, `show rib 2001:db8:` | `show rib \| limit prefix 10.0.` |
+| A registered protocol: `show rib bgp`, `show rib bmp`, `show rib ospf` | `show rib \| limit protocol bgp` |
 
 The start of a prefix is written as Ze prints prefixes: IPv4 octets from 0 to
 255 joined by dots, or IPv6 groups of one to four hex digits with at least one
 colon, with no leading zero and a mask only after a whole address. A word with
-no colon is read as IPv4, so `fe80` is refused and `fe80:` is taken. Any other
-word is refused, and the fix is the explicit `| limit` form of the key it most
-likely meant: `show bgp rib member-a` is fixed by
-`show bgp rib | limit peer member-a`, and `show bgp rib 65000` by
-`show bgp rib | limit asn 65000`. The address and prefix forms read the
-received routes, the scope that marks the best path, so `show bgp rib 10.1.1.1`
-lists the paths of the longest prefix containing `10.1.1.1` with the best one
-marked, and `show bgp rib 10.0.0.0/8` the paths of `10.0.0.0/8` alone.
+no colon is read as IPv4, so `fe80` is refused and `fe80:` is taken. Any word
+typed after `show rib bgp` is a second word and is refused with the explicit
+`| limit` form BGP's provider redirect names: `show rib bgp member-a` is fixed by
+`show rib bgp | limit peer member-a`, `show rib bgp 65000` by
+`show rib bgp | limit asn 65000`, `show rib bgp 10.1.1.1` by
+`show rib bgp | limit longest-match 10.1.1.1`, and `show rib bgp received` by
+`show rib bgp | received`.
 
 `limit asn` takes an AS number in plain or dotted form and keeps the routes
 learned from the peers whose remote AS is that number: `limit asn 65001`
@@ -505,41 +505,44 @@ ends with an AS_SET therefore ends, for `$`, with the last member of the set.
 
 ### RIB pipe operations
 
-`show bgp rib` takes its scope, filters and reducers as command operations
+`show rib bgp` takes its scope, filters and reducers as command operations
 after the pipe ([Pipe aliases and command views](#pipe-aliases-and-command-views)):
 
 | Filter | Description |
 |--------|-------------|
-| `received` / `advertised` (`sent` is another spelling) / `sent-received` | Select the Adj-RIB-In side, the Adj-RIB-Out side, or both (the default) |
+| `received` / `advertised` / `sent-received` | Select the Adj-RIB-In side (the default), the Adj-RIB-Out side, or both |
 | `candidates` | Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies |
-| `best` / `reason` | Select the winning best path for each prefix, and explain best-path selection (`\| best \| reason`) |
+| `best` / `reason` | Select the winning best path and multipath siblings for each prefix in the unified `routes` envelope (`selected: true`), and explain best-path selection (`\| best \| reason`) |
+| `hidden` / `ecmp` | Shared `show rib` views: rows excluded from candidacy with their `hidden-reason` (`\| hidden`), or selected equal-cost multipath rows with `ecmp-paths >= 2` (`\| ecmp`) |
 | `adj-rib-in` / `pre-policy` | Select raw Adj-RIB-In routes or pre-import retained routes from `bgp-adj-rib-in` |
 | `status` / `summary` | Show RIB or Adj-RIB-In status (`\| status`) or compact RIB totals (`\| summary`) |
 | `limit peer <selector>` | Narrow to routes for matching peer(s) |
 | `limit asn <asn>` | Narrow to routes learned from the peers whose remote AS is the number |
-| `limit family <afi/safi>` | Narrow by address family |
+| `limit family <afi/safi>` | Narrow by canonical address family |
+| `limit origin <igp\|egp\|incomplete>` | Narrow by BGP ORIGIN attribute |
+| `limit rpki <valid\|invalid\|not-found>` | Narrow by RPKI validation state |
+| `limit stale <gr\|llgr>` | Narrow to Graceful Restart or Long-Lived Graceful Restart stale paths |
 | `limit prefix <pattern>` | Narrow by prefix text |
-| `limit covering <address>` / `limit exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix. Combine with `\| recursive` (or `\| depth 2`) to attach route provenance, learned-path selection, and advertised peers |
+| `limit covering <address>` / `limit exact <prefix>` / `limit longer <prefix>` | Received routes whose prefix contains the address, of exactly that prefix, or more specific than that prefix. Combine with `\| recursive` (or `\| depth 2`) to attach route provenance, learned-path selection, and advertised peers |
 | `limit path <pattern>` / `limit regexp <expression>` | Narrow by AS path pattern or bounded RE2 expression over space-separated decimal ASNs |
 | `limit community <value>` | Narrow by standard community |
 | `limit community-list <name>` / `limit as-path-list <name>` | Select routes that the named Ze policy list permits. These filters read candidates by default and also take the `received` scope |
-| `limit protocol <name>` | Narrow to received routes stored for one protocol RIB (such as `bmp`) |
 | `cidr-only` | Select IPv4 unicast prefixes whose lengths differ from their natural IPv4 class masks |
-| `match <pattern>` | An override of the generic `match`, with the generic's meaning: it keeps the routes whose row holds the pattern as a case-insensitive substring of the row's values. The row is the one the command answers for the route, so every value it shows is searched (the direction on `show bgp rib`, the large and extended communities in the text the row shows) and nothing the row does not show |
+| `match <pattern>` | An override of the generic `match`, with the generic's meaning: it keeps the routes whose row holds the pattern as a case-insensitive substring of the row's values. The row is the one the command answers for the route, so every value it shows is searched (including fields under `attributes`, such as direction, large and extended communities) and nothing the row does not show |
 | `count` | Count matching routes without serializing rows, an override of the generic `count` |
 | `first <n>` / `last <n>` | Take first or last N routes, overrides of the generic `first` and `last` |
-| `totals` | Count distinct destinations and individual matching paths |
-| `histogram` | Count routes by family and prefix length |
+| `totals` | Count routes, distinct prefixes, and selected routes (`ribrows.Totals`) |
+| `histogram` | Count prefixes per prefix length (`ribrows.Histogram`) |
 | `graph` | Answer the AS-path topology as `nodes` and `edges`. The text format draws it as a box diagram and `\| json` shows the structure. More than 100 ASes is refused: narrow it with a filter first |
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider, ribProviderKeys, ribProviderViews -->
 <!-- source: internal/component/bgp/plugins/rib/rib_topology.go -- graphTerminal, renderGraphText -->
 
-`show bgp rib | limit peer 10.0.0.1 | count` counts only that peer's routes in
+`show rib bgp | limit peer 10.0.0.1 | count` counts only that peer's routes in
 the RIB iterator. It does not serialize every route and count the answer.
-`show bgp rib | limit protocol <protocol>` rejects scope words, and
-`show bgp rib | best` rejects scope words and `limit covering` /
+`show rib bmp` (or `show rib | limit protocol bmp`) queries BMP's provider, and
+`show rib bgp | best` rejects scope words and `limit covering` /
 `limit exact`, and accepts `reason`.
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider -->
 
 See [Route Injection guide](route-injection.md) for UPDATE syntax details.
 

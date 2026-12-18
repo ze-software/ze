@@ -346,9 +346,25 @@ boundary, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process
 ## CLI
 
 ```
- $ ze cli -c "show bgp rib | received"
+$ ze cli -c "show rib bgp | received"
 # Shows routes with stale flag when applicable
+
+$ ze cli -c "show rib bgp | limit stale gr"
+# Shows routes held in their conventional GR stale period (stale level 1)
+
+$ ze cli -c "show rib bgp | limit stale llgr"
+# Shows LLGR-stale routes (stale level 2+, including routes received with LLGR_STALE)
 ```
+
+`show rib bgp | limit stale <gr|llgr>` narrows BGP RIB rows to one stale bucket:
+`gr` matches routes in their conventional Graceful Restart stale period (level
+1, below the LLGR depreference threshold), and `llgr` matches Long-Lived
+Graceful Restart stale routes (level 2 and above, combining retention stale
+level with received `LLGR_STALE` on received, candidate, and `| best` rows, or
+using the Adj-RIB-Out stale level on `| advertised` rows). Fresh routes (level
+0) match neither.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_filters.go -- routeStaleMatch, itemStaleLevel -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys -->
 
 ## Long-Lived Graceful Restart (RFC 9494)
 
@@ -565,9 +581,12 @@ A refresh without the community makes it a normal route again. When the route
 is advertised, the LLGR egress decision applies to it as to a route Ze marked
 itself: withdrawn toward an EBGP neighbor without LLGR, sent with NO_EXPORT and
 LOCAL_PREF 0 toward an IBGP one. That holds on every path that advertises it,
-listed under "Readvertising a Stale Route" below. The `show bgp rib` stale
-level still shows only the retention mark.
+listed under "Readvertising a Stale Route" below. The `show rib bgp` stale
+level still shows only the retention mark, while `show rib bgp | limit stale llgr`
+matches both retention level 2+ and received `LLGR_STALE` routes via
+`AdvertisedStaleLevel`.
 <!-- source: internal/component/bgp/plugins/gr/gr_ingress.go -- LLGRIngressFilter, llgrStaleFromSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_filters.go -- routeStaleMatch -->
 
 ### Long-Lived Stale Routes in the Filter Lists
 

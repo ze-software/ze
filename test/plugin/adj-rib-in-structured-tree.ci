@@ -1,25 +1,26 @@
-# Test: Unified `show bgp rib | adj-rib-in`, `| adj-rib-in | status`, `| pre-policy`, and refusals of words `show bgp` does not take.
+# Test: Unified `show rib bgp | adj-rib-in`, `| adj-rib-in | status`, `| pre-policy`, and refusals of words `show bgp` does not take.
 #
 # QUESTION: Through a live daemon running `bgp-adj-rib-in` with two eBGP peers
-# and opt-in pre-policy retention, does `show bgp rib | adj-rib-in | json` forward
+# and opt-in pre-policy retention, does `show rib bgp | adj-rib-in | json` forward
 # to `bgp-adj-rib-in`'s hidden plumbing and return a flat `routes[]` array with
-# `address`, `peer`, and nested `attributes`, does `show bgp rib | adj-rib-in | status | json`
+# `address`, `peer`, and nested `attributes`, does `show rib bgp | adj-rib-in | status | json`
 # return a `peers[]` row array holding `address` and `routes`, does
-# `show bgp rib | pre-policy | limit peer <sel> | json` return original pre-policy
+# `show rib bgp | limit peer <sel> | pre-policy | json` return original pre-policy
 # routes, and do words `show bgp` does not take (`show bgp adj-rib-in*`) get the
 # ordinary leftover-word refusal naming no retired replacement?
 # WHY NOT A UNIT TEST: Unit tests invoke `AdjRIBInManager` or stub dispatchers
-# directly; only a live daemon proves `cmd/rib` `forwardRibRoutes` ->
+# directly; only a live daemon proves `show rib` forwarding ->
 # `ForwardToPlugin` -> `bgp-adj-rib-in` hidden `request bgp adj-rib-in query-*`
 # commands alongside real wire UPDATE capture, import filtering, and ordinary
 # leftover-word refusals over SSH.
 #
 # VALIDATES: spec-show-bgp-structured-tree User Story 4, AC-7, AC-K2, R-6;
 #   spec-cli-command-rationalization-show-bgp-peer AC-2 (ordinary refusals of
-#   words `show bgp` does not take, naming no retired replacement).
+#   words `show bgp` does not take, naming no retired replacement);
+#   spec-show-rib-4-bgp-commands; spec-show-rib-11-bgp-received.
 # PREVENTS: map-keyed `adj-rib-in` or `status` `peers` payloads surviving, broken
-#   cross-plugin forwarding from `show bgp rib` to `bgp-adj-rib-in`, broken
-#   `| pre-policy | limit peer`, or `show bgp adj-rib-in*` executing or printing
+#   cross-plugin forwarding from `show rib bgp` to `bgp-adj-rib-in`, broken
+#   `| limit peer | pre-policy`, or `show bgp adj-rib-in*` executing or printing
 #   a retired replacement spelling.
 
 option=timeout:value=120s
@@ -148,14 +149,14 @@ cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=4:exec=ze start adj-rib-in.conf:name=daemon:ready=Ze running.
 
 # State barriers: wait for both peers' Adj-RIB-In routes and complete pre-policy capture.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | adj-rib-in | json compact" '"address":"127.0.0.1"' '"address":"127.0.0.2"' 203.0.113.0/24 192.0.2.0/24:timeout=30s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | adj-rib-in | json compact" '"address":"127.0.0.1"' '"address":"127.0.0.2"' 203.0.113.0/24 192.0.2.0/24:timeout=30s:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rib | pre-policy | limit peer upstream1 | json compact" '"status":"complete"' 198.51.100.0/24 203.0.113.0/24:timeout=30s:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | limit peer upstream1 | pre-policy | json compact" '"status":"complete"' 198.51.100.0/24 203.0.113.0/24:timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-# AC-K2, AC-7: `show bgp rib | adj-rib-in | json` returns flat `routes[]` holding
+# AC-K2, AC-7: `show rib bgp | adj-rib-in | json` returns flat `routes[]` holding
 # `address`, `peer`, and nested `attributes`.
-cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | adj-rib-in | json compact":exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | adj-rib-in | json compact":exit=0
 expect=stdout:contains="routes":[
 reject=stdout:contains="adj-rib-in":{
 expect=stdout:contains="address":"127.0.0.1"
@@ -166,15 +167,15 @@ expect=stdout:contains="attributes":{
 expect=stdout:contains="prefix":"203.0.113.0/24"
 expect=stdout:contains="prefix":"192.0.2.0/24"
 
-# AC-7: `show bgp rib | adj-rib-in | limit peer upstream1 | json` narrows to upstream1.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | adj-rib-in | limit peer upstream1 | json compact":exit=0
+# AC-7: `show rib bgp | limit peer upstream1 | adj-rib-in | json` narrows to upstream1.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit peer upstream1 | adj-rib-in | json compact":exit=0
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="prefix":"203.0.113.0/24"
 reject=stdout:contains="127.0.0.2"
 reject=stdout:contains="192.0.2.0/24"
 
-# AC-7, AC-K2: `show bgp rib | adj-rib-in | status | json` returns `peers[]` row array.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | adj-rib-in | status | json compact":exit=0
+# AC-7, AC-K2: `show rib bgp | adj-rib-in | status | json` returns `peers[]` row array.
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | adj-rib-in | status | json compact":exit=0
 expect=stdout:contains="running":true
 expect=stdout:contains="peers":[
 reject=stdout:contains="peers":{
@@ -182,9 +183,9 @@ expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="address":"127.0.0.2"
 expect=stdout:contains="routes":1
 
-# AC-7: `show bgp rib | pre-policy | limit peer upstream1 | json` shows original attributes
+# AC-7: `show rib bgp | limit peer upstream1 | pre-policy | json` shows original attributes
 # of both the denied and accepted routes before import policy rewriting.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib | pre-policy | limit peer upstream1 | json compact":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit peer upstream1 | pre-policy | json compact":exit=0
 expect=stdout:contains="status":"complete"
 expect=stdout:contains="prefix":"198.51.100.0/24"
 expect=stdout:contains="med":{"optional":true,"partial":false,"transitive":false,"value":200}
@@ -199,7 +200,7 @@ cmd=foreground:seq=11:exec=ze cli -c "show bgp adj-rib-in":exit=1
 expect=stderr:contains="show bgp adj-rib-in" holds the word adj-rib-in, which show bgp does not take
 expect=stderr:contains=show bgp declares no argument or view that takes them
 expect=stderr:contains=fix: show bgp |
-reject=stderr:contains=show bgp rib | adj-rib-in
+reject=stderr:contains=show rib bgp | adj-rib-in
 reject=stderr:contains=retired
 reject=stdout:contains="routes":[
 
@@ -207,7 +208,7 @@ cmd=foreground:seq=12:exec=ze cli -c "show bgp adj-rib-in status":exit=1
 expect=stderr:contains="show bgp adj-rib-in status" holds the words adj-rib-in status, which show bgp does not take
 expect=stderr:contains=show bgp declares no argument or view that takes them
 expect=stderr:contains=fix: show bgp |
-reject=stderr:contains=show bgp rib | adj-rib-in | status
+reject=stderr:contains=show rib bgp | adj-rib-in | status
 reject=stderr:contains=retired
 reject=stdout:contains="total-routes"
 
@@ -215,7 +216,7 @@ cmd=foreground:seq=13:exec=ze cli -c "show bgp adj-rib-in pre-policy":exit=1
 expect=stderr:contains="show bgp adj-rib-in pre-policy" holds the words adj-rib-in pre-policy, which show bgp does not take
 expect=stderr:contains=show bgp declares no argument or view that takes them
 expect=stderr:contains=fix: show bgp |
-reject=stderr:contains=show bgp rib | pre-policy
+reject=stderr:contains=show rib bgp | pre-policy
 reject=stderr:contains=retired
 reject=stdout:contains="coverage":[
 

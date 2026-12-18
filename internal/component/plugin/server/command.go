@@ -1890,6 +1890,11 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		if refusal := hiddenProviderRefusal(ctx, matchedCmd.Name); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
+		// An internal plugin-only plumbing command is reached through provider
+		// forwarding or cross-plugin dispatch, never typed directly by an operator.
+		if refusal := internalOnlyCommandRefusal(ctx, matchedCmd.Name); refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
 
 		// Reject flag-shaped leftovers before the handler sees them.
 		//
@@ -2020,6 +2025,9 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 	// refused, and a line that selects a provider is forwarded to it.
 	if matchedPlugin != nil {
 		if refusal := hiddenProviderRefusal(ctx, matchedPlugin.Name); refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+		if refusal := internalOnlyCommandRefusal(ctx, matchedPlugin.Name); refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), refusal
 		}
 	}

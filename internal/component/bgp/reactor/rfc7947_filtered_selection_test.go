@@ -133,25 +133,29 @@ func (f *filteredSelectedLive) assertFiltered(t *testing.T, prefix netip.Prefix,
 	t.Helper()
 	var answer struct {
 		Routes []struct {
-			Address string `json:"address"`
-			filteredReceivedRow
-			Filtered *bool `json:"filtered"`
+			Family     string `json:"family"`
+			Attributes struct {
+				Address  string `json:"address"`
+				AttrHex  string `json:"attr-hex"`
+				NLRIHex  string `json:"nlri-hex"`
+				Filtered *bool  `json:"filtered"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
 	wantAddr := f.source.peer.Settings().Address.String()
 	wantNLRI := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{prefix}))
 	for _, row := range answer.Routes {
-		if row.Address != wantAddr || row.NLRIHex != wantNLRI {
+		if row.Attributes.Address != wantAddr || row.Attributes.NLRIHex != wantNLRI {
 			continue
 		}
-		attributesMatch := assert.Equal(t, hex.EncodeToString(attrs), row.AttrHex,
+		attributesMatch := assert.Equal(t, hex.EncodeToString(attrs), row.Attributes.AttrHex,
 			"the retained entry must describe the denied replacement, never an older accepted version")
 		assert.Equal(t, "ipv4/unicast", row.Family)
-		if !assert.NotNil(t, row.Filtered, "the receive-store answer must expose its filtered mark") {
+		if !assert.NotNil(t, row.Attributes.Filtered, "the receive-store answer must expose its filtered mark") {
 			return false
 		}
-		marked := assert.True(t, *row.Filtered, "an import-denied entry must be marked filtered")
+		marked := assert.True(t, *row.Attributes.Filtered, "an import-denied entry must be marked filtered")
 		if !attributesMatch {
 			return false
 		}

@@ -1469,13 +1469,13 @@ func (walk *observerWalk) body(body *ast.BlockStmt, bound map[string]string) {
 
 // showPeerLimitCommand reads the selector of `show bgp peer | ... | limit peer <selector>`.
 // Anchoring immediately after `show bgp peer` with `\s*\|` ensures sibling child
-// subjects (`show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`,
+// subjects (`show bgp rpki`, `show bgp rs`, `show bgp irr`,
 // `show bgp healthcheck`, `show bgp update-delay`) never match.
 var showPeerLimitCommand = regexp.MustCompile(`^show bgp peer\s*\|(?:[^|]*\|)*\s*limit\s+peer\s+(\S+)`)
 
 // showPeerAllCommand matches an unfiltered `show bgp peer` query targeting every peer.
 // Anchoring to end-of-string or a pipe boundary ensures sibling child subjects
-// (`show bgp rib`, `show bgp rpki`, `show bgp rs`, `show bgp irr`,
+// (`show bgp rpki`, `show bgp rs`, `show bgp irr`,
 // `show bgp healthcheck`, `show bgp update-delay`) never match.
 var showPeerAllCommand = regexp.MustCompile(`^show bgp peer(?:\s*\|.*)?$`)
 

@@ -19,10 +19,11 @@ import (
 //     The top-level `local-as` is the GLOBAL local AS, which is 0 when the
 //     configuration states the local AS on each peer, as the simulated
 //     network's does (internal/chaos/scenario/config.go, writeFullPeerBlock);
-//   - the rows of `show bgp rib | received`, one serializeRouteItem each
-//     (internal/component/bgp/plugins/rib/rib_pipeline.go): `peer`,
-//     `direction`, `family`, `prefix`, a bare `next-hop`, and `as-path`
-//     wrapped with its attribute flags, absent when the path is empty.
+//   - the rows of `show rib | limit protocol bgp | received`, one D-3 row each
+//     (internal/component/bgp/plugins/rib/rib_pipeline_row.go): core fields
+//     (`prefix`, `family`, `protocol`, `selected`, `next-hop`, ...) at top level
+//     and BGP metadata (`peer`, `direction`, `best`, `origin`, `as-path`,
+//     `local-preference`) under `attributes`.
 
 const (
 	traceTestLocalAS = 65000
@@ -88,9 +89,11 @@ func traceTestRow(peer, nextHop string, asPath ...uint32) string {
 
 func traceTestRowOf(prefix, peer, nextHop string, asPath ...uint32) string {
 	var sb strings.Builder
-	traceTestWrite(&sb, `{"peer":"`, peer, `","direction":"received","family":"ipv4/unicast","prefix":"`,
-		prefix, `","next-hop":"`, nextHop, `",`,
-		`"origin":{"value":"igp","optional":false,"transitive":true,"partial":false}`)
+	traceTestWrite(&sb, `{"prefix":"`, prefix, `","family":"ipv4/unicast","protocol":"bgp","selected":false,"next-hop":"`,
+		nextHop, `","interface":"","distance":20,"metric":0,"age":null,"table":"main","route-type":"ebgp",`+
+			`"hidden":false,"hidden-reason":"","ecmp-paths":1,"attributes":{"peer":"`, peer,
+		`","direction":"received","best":false,`+
+			`"origin":{"value":"igp","optional":false,"transitive":true,"partial":false}`)
 	if len(asPath) > 0 {
 		sb.WriteString(`,"as-path":{"value":[`)
 		for i, number := range asPath {
@@ -101,11 +104,11 @@ func traceTestRowOf(prefix, peer, nextHop string, asPath ...uint32) string {
 		}
 		sb.WriteString(`],"optional":false,"transitive":true,"partial":false}`)
 	}
-	sb.WriteString(`,"local-preference":{"value":100,"optional":false,"transitive":true,"partial":false}}`)
+	sb.WriteString(`,"local-preference":{"value":100,"optional":false,"transitive":true,"partial":false}}}`)
 	return sb.String()
 }
 
-// traceTestRoutes decodes a `show bgp rib | received` answer holding the rows.
+// traceTestRoutes decodes a `show rib | limit protocol bgp | received` answer holding the rows.
 func traceTestRoutes(t *testing.T, rows ...string) []any {
 	t.Helper()
 	routes := extractRoutes(parseJSON(`{"routes":[` + strings.Join(rows, ",") + `]}`))

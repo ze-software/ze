@@ -40,7 +40,7 @@ Owns the in-daemon BGP command handler packages: on-demand route announcement, r
 - `policy/yang` — Embedded compiled YANG schema for BGP policy inspection commands.
 - `raw` — Raw BGP wire message injection command handlers.
 - `raw/yang` — Embedded compiled YANG schema for BGP raw injection commands.
-- `rib` — CLI proxy handlers and pipe filter registrations forwarding RIB commands to the RIB plugins.
+- `rib` — Registers the `bgp` protocol provider on `show rib` (`request bgp rib provider-query`, forwarding to `bgp-rib`'s hidden `request bgp rib query-routes` and `bgp-adj-rib-in`'s hidden queries), its answer declarations, and CLI proxies for RIB clear/inject/withdraw/fastpath/fleet-source commands.
 - `rib/yang` — Embedded compiled YANG schema for BGP RIB commands.
 - `update` — BGP text and wire UPDATE announcement/withdrawal parsing, replay cursor control, and recovery command handlers.
 - `update/yang` — Embedded compiled YANG schema for BGP update commands.

@@ -254,14 +254,19 @@ func rfc4271NextHopUpdate(conn net.Conn, prefix, nextHop string, preference uint
 func rfc4271NextHopReceived(ctx context.Context, plugin *sdk.Plugin) error {
 	var last string
 	if Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show bgp rib | received")
+		data, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | received")
 		if err != nil {
 			last = err.Error()
 			return false
 		}
 		last = text02(data)
 		var answer struct {
-			Routes []struct{ Peer, Prefix string } `json:"routes"`
+			Routes []struct {
+				Prefix     string `json:"prefix"`
+				Attributes struct {
+					Peer string `json:"peer"`
+				} `json:"attributes"`
+			} `json:"routes"`
 		}
 		if err := decode02(data, &answer); err != nil {
 			last = err.Error()
@@ -274,7 +279,7 @@ func rfc4271NextHopReceived(ctx context.Context, plugin *sdk.Plugin) error {
 			rfc4271NextHopPeerB + " " + rfc4271NextHopSubject: false,
 			rfc4271NextHopPeerB + " " + rfc4271NextHopControl: false}
 		for _, row := range answer.Routes {
-			key := row.Peer + " " + row.Prefix
+			key := row.Attributes.Peer + " " + row.Prefix
 			if _, exists := expected[key]; !exists {
 				return false
 			}
@@ -289,39 +294,41 @@ func rfc4271NextHopReceived(ctx context.Context, plugin *sdk.Plugin) error {
 	}) {
 		return nil
 	}
-	return fmt.Errorf("show bgp rib | received did not retain all three real wire inputs: %s", last)
+	return fmt.Errorf("show rib | limit protocol bgp | received did not retain all three real wire inputs: %s", last)
 }
 
 // An empty peer requests absence of a best path, never a fallback identity.
 func rfc4271NextHopBest(ctx context.Context, plugin *sdk.Plugin, prefix, peer string) error {
 	var last string
 	if Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show bgp rib | best")
+		data, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | best")
 		if err != nil {
 			last = err.Error()
 			return false
 		}
 		last = text02(data)
 		var answer struct {
-			BestPath []struct {
-				Prefix   string `json:"prefix"`
-				BestPeer string `json:"best-peer"`
-			} `json:"best-path"`
+			Routes []struct {
+				Prefix     string `json:"prefix"`
+				Attributes struct {
+					Peer string `json:"peer"`
+				} `json:"attributes"`
+			} `json:"routes"`
 		}
 		if err := decode02(data, &answer); err != nil {
 			last = err.Error()
 			return false
 		}
-		for _, row := range answer.BestPath {
+		for _, row := range answer.Routes {
 			if row.Prefix == prefix {
-				return row.BestPeer == peer
+				return row.Attributes.Peer == peer
 			}
 		}
 		return peer == ""
 	}) {
 		return nil
 	}
-	return fmt.Errorf("show bgp rib | best: %s wanted peer %q, observed %s", prefix, peer, last)
+	return fmt.Errorf("show rib | limit protocol bgp | best: %s wanted peer %q, observed %s", prefix, peer, last)
 }
 
 func rfc4271NextHopWinner(ctx context.Context, plugin *sdk.Plugin, prefix, peer, nextHop, gateway string) error {

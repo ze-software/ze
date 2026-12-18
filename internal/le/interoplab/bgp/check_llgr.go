@@ -261,7 +261,7 @@ func llgrReceivedFence(ctx context.Context, check *interoplab.CheckContext, host
 	if host == 3 {
 		want = []llgrReceivedExpectation{{peerPrefixFence, zeIPv4Unicast, address}}
 	}
-	command := zeCommand("show bgp rib | received")
+	command := zeCommand("show rib bgp | received")
 	var lastCompleted interoplab.CommandResult
 	var lastCompletedErr error
 	var haveCompleted bool
@@ -307,23 +307,18 @@ type llgrReceivedExpectation struct {
 }
 
 func llgrReceivedRoutesPresent(output, peer string, want []llgrReceivedExpectation) (bool, error) {
-	var routes []struct {
-		Peer      string `json:"peer"`
-		Direction string `json:"direction"`
-		Prefix    string `json:"prefix"`
-		Family    string `json:"family"`
-		NextHop   string `json:"next-hop"`
-	}
-	if err := decodeZePipedRows(output, zeRIBRowsKey, zePipeReceived, &routes); err != nil {
+	routes, err := decodeZeBGPRoutes(output, zePipeReceived)
+	if err != nil {
 		return false, err
 	}
 	for _, expected := range want {
 		found := false
-		for _, route := range routes {
-			if route.Peer != peer {
+		for index := range routes {
+			route := &routes[index]
+			if route.Attributes.Peer != peer {
 				continue
 			}
-			if route.Direction != rpc.DirectionReceived.String() {
+			if route.Attributes.Direction != rpc.DirectionReceived {
 				continue
 			}
 			if route.Prefix != expected.prefix {

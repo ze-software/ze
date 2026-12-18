@@ -144,19 +144,19 @@ func lifecycleCreate(ctx context.Context, plugin *sdk.Plugin) error {
 // is in its own RIB view, in the RIB, and its best path names that peer.
 func lifecycleRoutesReachTheRIB(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, command := range []string{
-		"show bgp rib | limit peer " + lifecycleCreatedPeer + " | received",
-		cmdShowBGPRIB,
+		"show rib | limit protocol bgp | limit peer " + lifecycleCreatedPeer + " | received",
+		"show rib | limit protocol bgp | sent-received",
 	} {
 		if !lifecycleWaitText(ctx, plugin, command, func(text string) bool { return strings.Contains(text, lifecyclePrefix) }) {
 			return fmt.Errorf("%s never answered %s", command, lifecyclePrefix)
 		}
 	}
 	best := ""
-	if !lifecycleWaitText(ctx, plugin, "show bgp rib | best", func(text string) bool {
+	if !lifecycleWaitText(ctx, plugin, "show rib | limit protocol bgp | best", func(text string) bool {
 		best = text
 		return strings.Contains(text, lifecyclePrefix) && strings.Contains(text, lifecycleCreatedPeer)
 	}) {
-		return fmt.Errorf("show bgp rib | best names no path for %s from %s: %.400s", lifecyclePrefix, lifecycleCreatedPeer, best)
+		return fmt.Errorf("show rib | limit protocol bgp | best names no path for %s from %s: %.400s", lifecyclePrefix, lifecycleCreatedPeer, best)
 	}
 	fmt.Fprintln(os.Stderr, "OK: the created peer's route is in the RIB and is the best path")
 	return nil
@@ -249,7 +249,7 @@ func lifecycleCreatedPeerKept(ctx context.Context, plugin *sdk.Plugin, after str
 		}
 		time.Sleep(plugin01PollDelay)
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp rib | limit peer "+lifecycleCreatedPeer+" | received")
+	data, err := plugin01RequireDone(ctx, plugin, "show rib | limit protocol bgp | limit peer "+lifecycleCreatedPeer+" | received")
 	if err != nil {
 		return err
 	}
@@ -282,8 +282,8 @@ func lifecycleDeleteWithdraws(ctx context.Context, plugin *sdk.Plugin, events ch
 	if !lifecycleWaitGone(ctx, plugin, lifecycleCreatedPeer) {
 		return fmt.Errorf("%s is still a peer after delete bgp peer", lifecycleCreatedPeer)
 	}
-	if !lifecycleWaitText(ctx, plugin, "show bgp rib", func(text string) bool { return !strings.Contains(text, lifecyclePrefix) }) {
-		return fmt.Errorf("show bgp rib still answers %s after the peer was deleted", lifecyclePrefix)
+	if !lifecycleWaitText(ctx, plugin, "show rib | limit protocol bgp | sent-received", func(text string) bool { return !strings.Contains(text, lifecyclePrefix) }) {
+		return fmt.Errorf("show rib | limit protocol bgp | sent-received still answers %s after the peer was deleted", lifecyclePrefix)
 	}
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()

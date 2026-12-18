@@ -281,11 +281,14 @@ func TestRibCmdModule(t *testing.T) {
 
 	show := entry.Root("show")
 	require.NotNil(t, show)
-	bgp := show.Child("bgp")
-	require.NotNil(t, bgp)
-	rib := bgp.Child("rib")
-	require.NotNil(t, rib)
-	assert.Equal(t, "ze-bgp:rib-rpf", GetCommandExtension(rib.Child("rpf")))
+	// BGP's table is the bgp provider of show rib, and the RPF lookup is
+	// sysrib's show rib rpf, so ze-rib-cmd.yang declares nothing under show bgp.
+	assert.Nil(t, show.Child("bgp"), "ze-rib-cmd.yang declares nothing under show bgp")
+	fleet := show.Child("fleet")
+	require.NotNil(t, fleet)
+	source := fleet.Child("source")
+	require.NotNil(t, source)
+	assert.Equal(t, "ze-bgp:fleet-source-bgp-rib", GetCommandExtension(source.Child("bgp-rib")))
 
 	clear := entry.Root("clear")
 	require.NotNil(t, clear)
@@ -304,6 +307,14 @@ func TestRibCmdModule(t *testing.T) {
 	require.NotNil(t, ribRequest)
 	assert.Equal(t, "ze-bgp:rib-inject", GetCommandExtension(ribRequest.Child("inject")))
 	assert.Equal(t, "ze-bgp:rib-withdraw", GetCommandExtension(ribRequest.Child("withdraw").Child("peer")))
+	providerQuery := ribRequest.Child("provider-query")
+	require.NotNil(t, providerQuery, "the bgp provider's hidden RPC has its node")
+	assert.Equal(t, "ze-bgp:rib-provider-query", GetCommandExtension(providerQuery))
+	assert.Equal(t, yangBooleanTrue, extensionArgument(providerQuery.Extensions, "hidden"))
+	queryRoutes := ribRequest.Child("query-routes")
+	require.NotNil(t, queryRoutes, "bgp-rib's hidden query command has its node")
+	assert.Equal(t, "ze-bgp:rib-query-routes", GetCommandExtension(queryRoutes))
+	assert.Equal(t, yangBooleanTrue, extensionArgument(queryRoutes.Extensions, "hidden"))
 }
 
 // TestRefreshCmdModule verifies ze-refresh-cmd.yang (route refresh from route_refresh plugin).
@@ -666,6 +677,8 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/rib/yang/ze-rib-cmd.yang")
+	// show rib is declared by the system RIB; BGP's table is its bgp provider.
+	loadCmdModule(t, loader, "../../../component/sysrib/yang/ze-sysrib-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
@@ -674,20 +687,21 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 
 	show := tree.Children["show"]
 	require.NotNil(t, show)
-	bgp := show.Children["bgp"]
-	require.NotNil(t, bgp)
-	rib := bgp.Children["rib"]
+	assert.Nil(t, show.Children["bgp"], "ze-rib-cmd.yang declares nothing under show bgp: BGP's table is the bgp provider of show rib")
+
+	rib := show.Children["rib"]
 	require.NotNil(t, rib)
-	// show bgp rib is the routes command, owned by the BGP rib plugin schema.
-	assert.Equal(t, "ze-bgp:rib-routes", rib.WireMethod, "show bgp rib is the BGP-owned routes command")
-	assert.Contains(t, rib.ShortHelp, "Query routes", "show bgp rib has the routes description")
+	assert.Equal(t, "ze-sysrib:show-rib", rib.WireMethod, "show rib is the system RIB's command")
+	require.NotEmpty(t, rib.ShortHelp, "show rib has its YANG summary")
+	assert.NotContains(t, rib.ShortHelp, "\n", "a summary is one line")
 
 	rpf := rib.Children["rpf"]
 	require.NotNil(t, rpf)
-	assert.Equal(t, "ze-bgp:rib-rpf", rpf.WireMethod)
-	assert.Nil(t, rib.Children["best"], "show bgp rib best is retired in favor of `show bgp rib | best`")
-	assert.Nil(t, rib.Children["status"], "show bgp rib status is retired in favor of `show bgp rib | status`")
-	assert.Nil(t, rib.Children["protocol"], "show bgp rib protocol is retired in favor of `show bgp rib | limit protocol`")
+	assert.Equal(t, "ze-sysrib:show-rib-rpf", rpf.WireMethod, "a command node carries its command children")
+	assert.Nil(t, rib.Children["best"], "| best is a view of show rib, never a child command")
+	assert.Nil(t, rib.Children["status"], "| status is a view, never a child command")
+	assert.Nil(t, rib.Children["protocol"], "a protocol is selected with | limit protocol, never a child command")
+	assert.Nil(t, rib.Children["bgp"], "show rib bgp is provider sugar and no schema node")
 
 	clear := tree.Children["clear"]
 	require.NotNil(t, clear)
@@ -708,6 +722,19 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 	require.NotNil(t, request)
 	requestRIB := request.Children["bgp"].Children["rib"]
 	require.NotNil(t, requestRIB)
+	// The bgp provider's hidden RPC (child 4 D-1, AC-14):
+	// forwardRibRoutes answers it (child 4 D-1, AC-14).
+	providerQuery := requestRIB.Children["provider-query"]
+	require.NotNil(t, providerQuery)
+	assert.Equal(t, "ze-bgp:rib-provider-query", providerQuery.WireMethod)
+	assert.True(t, providerQuery.Hidden, "the provider's RPC is reached through show rib, never typed")
+	assert.Contains(t, providerQuery.ShortHelp, "show rib bgp", "its summary names the line it answers")
+	// bgp-rib's hidden query command, which carries the rpc the deleted node pointed at.
+	queryRoutes := requestRIB.Children["query-routes"]
+	require.NotNil(t, queryRoutes)
+	assert.Equal(t, "ze-bgp:rib-query-routes", queryRoutes.WireMethod)
+	assert.True(t, queryRoutes.Hidden)
+	require.NotEmpty(t, queryRoutes.ShortHelp)
 	assert.Equal(t, "ze-bgp:rib-inject", requestRIB.Children["inject"].WireMethod)
 	assert.Equal(t, "", requestRIB.Children["withdraw"].WireMethod, "request bgp rib withdraw groups the withdraw actions and has no WireMethod")
 	assert.Equal(t, "ze-bgp:rib-withdraw", requestRIB.Children["withdraw"].Children["peer"].WireMethod)

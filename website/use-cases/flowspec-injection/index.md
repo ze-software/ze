@@ -102,7 +102,7 @@ After injection:
 
 ```console
 ze cli -c "show bgp peer | limit peer flowspec-client | capabilities"
-ze cli -c "show bgp rib | status"
+ze cli -c "show rib bgp | status"
 ze cli -c "show warnings"
 ze cli -c "show errors"
 ```

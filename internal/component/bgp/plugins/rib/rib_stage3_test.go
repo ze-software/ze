@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md -- Stage 3 show bgp rib unification
+// Design: docs/architecture/plugin/rib-storage-design.md -- Stage 3 show rib bgp unification
 // Related: rib.go, rib_commands.go, rib_pipeline.go, rib_pipeline_detail.go, rib_status_counts.go
 package rib
 
@@ -27,12 +27,12 @@ func (m *stage3MockPTRResolver) ResolvePTR(addr string) ([]string, error) {
 }
 
 // TestShowBGPRIBRecursiveProvenance verifies lazy provenance expansion (AC-6,
-// R-8) on `show bgp rib`: plain `| limit exact` and `| limit covering` omit
+// R-8) on `show rib bgp`: plain `| limit exact` and `| limit covering` omit
 // provenance fields, while adding `| recursive` or `| depth 2` enriches
 // matching routes with `attributes-changed-at`, `source-peer-owner`,
 // `source-connection-id`, `source-router-id`, `peer-type`,
 // `advertised-peers`, and `learned-best-path` (omitting empty fields), and
-// verifies uniform `attributes` nesting across `show bgp rib` and `| best`.
+// verifies uniform `attributes` nesting across `show rib bgp` and `| best`.
 func TestShowBGPRIBRecursiveProvenance(t *testing.T) {
 	r := newTestRIBManager(t)
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
@@ -95,13 +95,14 @@ func TestShowBGPRIBRecursiveProvenance(t *testing.T) {
 	assert.Equal(t, pfxAdv.String(), plain[0][rowKeyPrefix])
 	attrsObj, ok := plain[0][rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "path attributes must be nested under attributes")
-	assert.NotEmpty(t, attrsObj["next-hop"])
+	assert.Equal(t, "10.0.0.1", plain[0]["next-hop"], "the next hop is the row's core key")
 	assert.NotNil(t, attrsObj["as-path"])
 	for _, lazyKey := range []string{
 		"attributes-changed-at", "source-peer-owner", "source-connection-id",
 		"source-router-id", "peer-type", "advertised-peers", "learned-best-path",
 	} {
-		assert.NotContains(t, plain[0], lazyKey, "plain exact lookup must omit lazy provenance key %q", lazyKey)
+		assert.NotContains(t, attrsObj, lazyKey, "plain exact lookup must omit lazy provenance key %q", lazyKey)
+		assert.NotContains(t, plain[0], lazyKey, "provenance key %q never sits beside the core keys", lazyKey)
 	}
 
 	// Exact lookup + | recursive and + | depth 2 both populate full provenance.
@@ -134,19 +135,20 @@ func TestShowBGPRIBRecursiveProvenance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := decodeRoutes(t, tc.pipes...)
 			require.Len(t, rows, 1)
-			row := rows[0]
-			assert.NotEmpty(t, row["attributes-changed-at"])
-			assert.Equal(t, float64(11), row["source-peer-owner"])
-			assert.Equal(t, float64(7), row["source-connection-id"])
-			assert.Equal(t, peer1Addr.String(), row["source-router-id"])
-			assert.Equal(t, "external", row["peer-type"])
-			advPeers, ok := row["advertised-peers"].([]any)
+			provenance, isRecord := rows[0][rowKeyAttributes].(map[string]any)
+			require.True(t, isRecord, "provenance sits under the row's attributes, got %v", rows[0])
+			assert.NotEmpty(t, provenance["attributes-changed-at"])
+			assert.Equal(t, float64(11), provenance["source-peer-owner"])
+			assert.Equal(t, float64(7), provenance["source-connection-id"])
+			assert.Equal(t, peer1Addr.String(), provenance["source-router-id"])
+			assert.Equal(t, "external", provenance["peer-type"])
+			advPeers, ok := provenance["advertised-peers"].([]any)
 			require.True(t, ok)
 			require.Len(t, advPeers, 1)
 			advEntry, ok := advPeers[0].(map[string]any)
 			require.True(t, ok)
 			assert.Equal(t, peer2Addr.String(), advEntry["peer"])
-			assert.NotNil(t, row["learned-best-path"])
+			assert.NotNil(t, provenance["learned-best-path"])
 		})
 	}
 
@@ -156,8 +158,10 @@ func TestShowBGPRIBRecursiveProvenance(t *testing.T) {
 		sdk.PipeOperation{Name: pipeOpRecursive},
 	)
 	require.Len(t, quietRows, 1)
-	assert.Equal(t, float64(11), quietRows[0]["source-peer-owner"])
-	assert.NotContains(t, quietRows[0], "advertised-peers", "empty advertised-peers must be omitted")
+	quiet, ok := quietRows[0][rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "provenance sits under the row's attributes, got %v", quietRows[0])
+	assert.Equal(t, float64(11), quiet["source-peer-owner"])
+	assert.NotContains(t, quiet, "advertised-peers", "empty advertised-peers must be omitted")
 
 	// | best also nests path attributes uniformly under attributes.
 	status, bestData, err := r.handleCommand(cmdShowRIB, "*", nil,
@@ -167,30 +171,34 @@ func TestShowBGPRIBRecursiveProvenance(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	var bestEnv struct {
-		BestPaths []map[string]any `json:"best-path"`
+		Routes []map[string]any `json:"routes"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(dataStr(t, bestData)), &bestEnv))
-	require.NotEmpty(t, bestEnv.BestPaths)
-	bestAttrs, ok := bestEnv.BestPaths[0][rowKeyAttributes].(map[string]any)
-	require.True(t, ok, "best-path rows must keep path attributes nested under attributes")
-	assert.NotEmpty(t, bestAttrs["next-hop"])
+	require.NotEmpty(t, bestEnv.Routes)
+	bestAttrs, ok := bestEnv.Routes[0][rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "best rows must keep path attributes nested under attributes")
+	assert.NotNil(t, bestAttrs["as-path"])
+	assert.Equal(t, "10.0.0.1", bestEnv.Routes[0]["next-hop"], "the next hop is the row's core key")
 }
 
-// TestShowBGPRIBStatusRowsAndResolveWiring verifies that `show bgp rib | status`
+// TestShowBGPRIBStatusRowsAndResolveWiring verifies that `show rib bgp | status`
 // emits `route-counts`, `route-counts-by-owner`, and `gr-state` as JSON row
 // arrays carrying `address`/`owner`/`peer`, that `| best | status` and
-// `| summary` work through `show bgp rib`, that retired commands are removed
-// from `commandDecls()`, and that `| resolve` walks the declared AddressFields.
+// `| summary` work through the hidden route read, that retired commands are
+// removed from `commandDecls()`, and that `| resolve` on `show rib bgp` walks
+// the address fields the bgp provider declares.
 func TestShowBGPRIBStatusRowsAndResolveWiring(t *testing.T) {
-	// Verify commandDecls removed retired commands and declared Stage 3 AddressFields.
+	// Verify commandDecls removed retired commands and declares no address field.
 	decls := commandDecls()
 	declByName := make(map[string]sdk.CommandDecl, len(decls))
 	for _, d := range decls {
 		declByName[d.Name] = d
 	}
 	showDecl, ok := declByName[cmdShowRIB]
-	require.True(t, ok, "bgp-rib must declare show bgp rib")
-	assert.Equal(t, []string{rowKeyAddress, rowKeyPeer, "best-peer", "next-hop"}, showDecl.AddressFields)
+	require.True(t, ok, "bgp-rib must declare its route read %q", cmdShowRIB)
+	// A provider line renders by the declarations of the provider's own hidden
+	// command, never by this one (AC-1 of spec-show-rib-5-bgp-rib).
+	assert.Empty(t, showDecl.AddressFields)
 	for _, retired := range []string{
 		"show bgp rib status",
 		"show bgp rib best",
@@ -279,10 +287,11 @@ func TestShowBGPRIBStatusRowsAndResolveWiring(t *testing.T) {
 	assert.Equal(t, true, summaryDoc["running"])
 	assert.Contains(t, summaryDoc, "routes-in")
 
-	// | resolve walks declared AddressFields on both | status and | best payloads.
-	command.ResetAddressFieldsForTest()
-	t.Cleanup(command.ResetAddressFieldsForTest)
-	command.RegisterAddressFields([]string{cmdShowRIB}, rowKeyAddress, rowKeyPeer, "best-peer", "next-hop")
+	// | resolve walks, on both the | status and the | best payload, the address
+	// fields the bgp provider of show rib declares on its own hidden command.
+	provider, registered := command.ProtocolProviderFor(providerCommand, providerProtocol)
+	require.True(t, registered, "%s has no provider for the protocol %s", providerCommand, providerProtocol)
+	assert.Equal(t, []string{rowKeyAddress, rowKeyPeer, "next-hop"}, command.AddressFieldsForCommand(provider.HiddenCommand))
 
 	command.SetPTRResolver(&stage3MockPTRResolver{
 		results: map[string][]string{
@@ -293,7 +302,7 @@ func TestShowBGPRIBStatusRowsAndResolveWiring(t *testing.T) {
 	})
 	t.Cleanup(func() { command.SetPTRResolver(nil) })
 
-	_, fmtStatus, errMsg := command.ProcessPipesDefaultFormatChecked(cmdShowRIB+" | resolve | json", "")
+	_, fmtStatus, errMsg := command.ProcessPipesDefaultFormatChecked("show rib | limit protocol bgp | resolve | json", "")
 	require.Empty(t, errMsg)
 	resolvedStatus := fmtStatus(statusJSON)
 	var resolvedStatusDoc struct {
@@ -307,15 +316,19 @@ func TestShowBGPRIBStatusRowsAndResolveWiring(t *testing.T) {
 	require.Len(t, resolvedStatusDoc.GRState, 1)
 	assert.Equal(t, "edge1.example.net", resolvedStatusDoc.GRState[0]["address-name"])
 
-	// | best + | resolve decorates best-peer-name and attributes.next-hop-name.
+	// | best + | resolve decorates attributes.peer-name and next-hop-name.
 	_, bestData, err := r.handleCommand(cmdShowRIB, "*", nil, sdk.PipeOperation{Name: pipeOpBest})
 	require.NoError(t, err)
 	resolvedBest := fmtStatus(dataStr(t, bestData))
-	var resolvedBestRows []map[string]any
-	require.NoError(t, json.Unmarshal([]byte(resolvedBest), &resolvedBestRows))
-	require.NotEmpty(t, resolvedBestRows)
-	assert.Equal(t, "edge1.example.net", resolvedBestRows[0]["best-peer-name"])
-	bestAttrs, ok := resolvedBestRows[0][rowKeyAttributes].(map[string]any)
+	// The stage that selects BGP is recorded beside the rows, so the answer
+	// keeps its envelope.
+	var resolvedBestDoc struct {
+		Routes []map[string]any `json:"routes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(resolvedBest), &resolvedBestDoc))
+	require.NotEmpty(t, resolvedBestDoc.Routes)
+	bestAttrs, ok := resolvedBestDoc.Routes[0][rowKeyAttributes].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "nh1.example.net", bestAttrs["next-hop-name"])
+	assert.Equal(t, "edge1.example.net", bestAttrs["peer-name"])
+	assert.Equal(t, "nh1.example.net", resolvedBestDoc.Routes[0]["next-hop-name"])
 }

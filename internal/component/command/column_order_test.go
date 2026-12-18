@@ -263,7 +263,7 @@ func declarationCases() []declarationCase {
 // one command path panic, and the report names the registry, the path and both
 // values.
 // PREVENTS: the last package to run its init() deciding what a command's answer
-// holds, which is how `show bgp rib` came to resolve to a shape neither package
+// holds, which is how a child of `show bgp` came to resolve to a shape neither package
 // can predict.
 func TestRegisterConflictPanics(t *testing.T) {
 	for _, tt := range declarationCases() {
@@ -297,8 +297,8 @@ func TestRegisterConflictPanics(t *testing.T) {
 // VALIDATES: AC-1. An EMPTY declaration is a floor rather than a claim, so a
 // non-empty declaration wins whatever the order the two are registered in.
 // PREVENTS: the empty declaration the BGP peer command plugin puts on every
-// child of `show bgp` erasing the `tab` the rib command plugin declares for
-// `show bgp rib`, which package initialization order alone decided before.
+// child of `show bgp` erasing the `tab` a sibling command plugin declares for
+// a child of `show bgp`, which package initialization order alone decided before.
 func TestRegisterEmptyThenNonEmpty(t *testing.T) {
 	for _, tt := range declarationCases() {
 		t.Run(tt.name, func(t *testing.T) {

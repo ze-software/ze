@@ -366,7 +366,7 @@ These tests run against `le mock tacacs`, which prints one stderr line per
 packet it answers. An AUTHOR line names the command it judged
 (`AUTHOR cmd="show bgp peer" reply=PASS_ADD ...`), and an ACCT line names the
 command the record carries, its `cmd` and `cmd-arg` arguments joined by
-spaces (`ACCT START seq=1 total=3 cmd="show bgp rib | count"`), so a test
+spaces (`ACCT START seq=1 total=3 cmd="show rib bgp | count"`), so a test
 asserts what Ze authorized and what it accounted.
 
 Strict fallback is covered by `TestExtractConfigStrictFallback` and

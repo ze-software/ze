@@ -1,4 +1,4 @@
-# Test: `show bgp rib best` answers ONE best path for a prefix that one ADD-PATH
+# Test: `show rib bgp | best` answers ONE best path for a prefix that one ADD-PATH
 #       session announces under two path identifiers.
 # VALIDATES: spec-bgp-addpath-best-path-per-prefix, through the real daemon. The
 #            two paths of 10.0.0.0/24 are candidates of one election, so the
@@ -18,7 +18,7 @@
 # excludes a route whose next hop does not resolve in the Loc-RIB before it
 # ranks anything (RFC 4271 Section 9.1.2, candidateNextHopResolved in
 # internal/component/bgp/plugins/rib/rib_next_hop.go). Without a route to
-# 10.0.0.1 both paths are stored, `show bgp rib | received` lists them, and the
+# 10.0.0.1 both paths are stored, `show rib bgp | received` lists them, and the
 # best table is empty. The driver installs one static 10.0.0.1/32 through a
 # device and no gateway, over the engine's route-install RPC (bestNextHopCover,
 # terminalCovers in internal/test/fixture/terminal_cover_fixture.go), and reads
@@ -105,7 +105,7 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=30s
 expect=exit:code=0
-expect=stderr:contains=OK best: one row for 10.0.0.0/24 path 10.0.0.0/24 [pathID=2] med 10
+expect=stderr:contains=OK best: one row for 10.0.0.0/24 path-id 2 med 10
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 reject=stderr:pattern=ZE-OBSERVER-FAIL

@@ -12,26 +12,44 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
-// manyRouteDispatch returns a dispatcher whose `show bgp rib | best` reply carries
-// n best paths, so pagination behavior can be exercised against a realistic list.
-// The rows are bgp-rib's best-path shape (fakeBestPathAnswer), and a spelling the
-// plugin refuses gets the plugin's refusal rather than the list.
+// manyRouteDispatch returns a dispatcher whose `show rib | limit protocol bgp | ... | best`
+// reply carries n best paths in the unified D-3 `routes` shape, so pagination
+// behavior can be exercised against a realistic list. A spelling the engine
+// refuses gets the refusal rather than the list.
 func manyRouteDispatch(n int) CommandDispatcher {
 	rows := make([]map[string]any, n)
 	for i := range rows {
 		rows[i] = map[string]any{
-			"family":    "ipv4/unicast",
-			"prefix":    fmt.Sprintf("10.%d.%d.0/24", i/256, i%256),
-			"best-peer": "10.0.0.1",
+			"prefix":        fmt.Sprintf("10.%d.%d.0/24", i/256, i%256),
+			"family":        "ipv4/unicast",
+			"protocol":      "bgp",
+			"selected":      true,
+			"next-hop":      "10.0.0.1",
+			"interface":     nil,
+			"distance":      nil,
+			"metric":        nil,
+			"age":           nil,
+			"table":         "default",
+			"route-type":    nil,
+			"hidden":        false,
+			"hidden-reason": nil,
+			"ecmp-paths":    nil,
 			"attributes": map[string]any{
-				"next-hop":         "10.0.0.1",
+				"peer":             "10.0.0.1",
+				"direction":        "received",
+				"best":             true,
 				"origin":           "igp",
 				"as-path":          []any{float64(65001)},
 				"local-preference": float64(100),
 			},
 		}
 	}
-	payload, _ := json.Marshal(map[string]any{"best-path": rows})
+	payload, _ := json.Marshal(map[string]any{
+		"routes":          rows,
+		"routes-total":    n,
+		"prefixes-total":  n,
+		"routes-selected": n,
+	})
 	body := string(payload)
 	return func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
 		answer := fakeRIBAnswer(cmd)

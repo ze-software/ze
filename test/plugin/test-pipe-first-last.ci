@@ -35,7 +35,7 @@ option=timeout:value=20s
 # announce). That close reaches ze as a peer-down, and a peer-down with
 # graceful-restart disabled DELETES the peer's Adj-RIB-In
 # (rib.go handleState -> delete(r.bgpPeers, peerAddr), RFC 4271 section 9), so
-# every `show bgp rib received` below would read an empty table. linger holds
+# every `show rib bgp | received` below would read an empty table. linger holds
 # the session open until teardown, which is what makes the five injected routes
 # observable for the length of the script.
 option=linger:value=true

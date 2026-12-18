@@ -190,8 +190,9 @@ checks syntax independently of this runtime capability.
 | Command | Description |
 |---------|-------------|
 | `ze show bmp \| sessions` | Show receiver sessions, identity, uptime and ordered `initiation-strings` |
-| `ze show bmp \| peers` | Show monitored peers, OPEN address families, ordered information strings, each peer's `rib-peer` (the key its pre-policy Adj-RIB-In routes are stored under, which `show bgp rib \| limit protocol bmp \| limit peer <key>` takes) and `rib-feeds`: each stream the router has sent routes on for the peer since its Peer Up, with the key that stream's routes are stored under |
+| `ze show bmp \| peers` | Show monitored peers, OPEN address families, ordered information strings, each peer's `rib-peer` (the key its pre-policy Adj-RIB-In routes are stored under, which `show rib bmp \| limit peer <key>` takes) and `rib-feeds`: each stream the router has sent routes on for the peer since its Peer Up, with the key that stream's routes are stored under |
 | `ze show bmp \| collectors` | Show sender collector connection status |
+| `ze show rib bmp` | Show all BMP-monitored routes (shorthand for `ze show rib \| limit protocol bmp`; identical to `ze show bmp \| rib`) |
 
 ## Protocol Details
 
@@ -601,8 +602,9 @@ and withdrawing one path must leave only the other in the reconnect snapshot.
 ## Looking Glass Integration
 
 When the BMP receiver is enabled, monitored routes are stored in the BMP RIB
-(a separate protocol namespace). These routes are visible through `show bmp | rib`
-and looking glass endpoints but never enter BGP best-path selection or the FIB.
+(a separate protocol namespace). These routes are visible through `show rib bmp`
+(`show rib | limit protocol bmp`), `show bmp | rib`, and looking glass endpoints
+but never enter BGP best-path selection or the FIB.
 
 The `route-action` leaf has one value, `monitor`, which is also the default. A
 BMP receiver is a monitoring station: RFC 7854 defines no use of the routes it
@@ -619,10 +621,11 @@ and the accepted value; delete the line or write `route-action monitor;`.
 
 | Command | Description |
 |---------|-------------|
-| `ze show bmp \| rib` | Show all BMP-monitored routes |
+| `ze show rib bmp` | Show all BMP-monitored routes (`show rib \| limit protocol bmp`) |
+| `ze show bmp \| rib` | Show all BMP-monitored routes (identical answer to `ze show rib bmp`) |
 
-BMP routes are separate from BGP routes: `ze show bgp rib` excludes
-BMP-monitored routes, and `ze show bmp | rib` excludes real BGP routes.
+BMP routes are separate from BGP routes: `ze show rib bgp` excludes
+BMP-monitored routes, and `ze show rib bmp` (and `ze show bmp | rib`) excludes real BGP routes.
 
 ### API Endpoints
 
@@ -633,7 +636,7 @@ BMP-monitored routes, and `ze show bmp | rib` excludes real BGP routes.
 
 The `{name}` parameter is a name `protocols/bmp` lists, which is the peer's
 `rib-peer` from `ze show bmp | peers`. The looking glass passes it unchanged to
-`show bgp rib | limit protocol bmp | limit peer <name>`. Its forms are the route keys below:
+`show rib | limit protocol bmp | limit peer <name>`. Its forms are the route keys below:
 `10.0.0.1:12345:192.168.1.1` for a peer on an IPv4 router,
 `[2001:db8::8]:4000:2001:db8::1` on an IPv6 router, and
 `10.0.0.1:12345:loc-rib:0:16909060` for a Loc-RIB instance, and
@@ -672,7 +675,7 @@ other looking glass frontends.
   the peer key, the verdict and the fault, at most once a minute for each peer
   key and verdict, with the count of UPDATEs left unreported in between. Its
   fix shows what was stored for that peer:
-  `ze show bgp rib | limit protocol bmp | limit peer <peer-key>`.
+  `ze show rib bmp | limit peer <peer-key>`.
 - **Streams:** that key holds the peer's pre-policy Adj-RIB-In routes (L=0,
   O=0). The router's other streams for the peer are stored under the key
   followed by the stream's name: `<key>:adj-rib-in-post-policy` (L=1, O=0),

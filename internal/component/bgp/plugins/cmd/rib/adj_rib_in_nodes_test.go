@@ -19,7 +19,7 @@ import (
 // Paths of the bgp-adj-rib-in commands whose handler reads no word, as the
 // plugin registers them and its senders dispatch them: bgp-rpki sends
 // disable-validation (rpki_reload.go), bgp-rr and bgp-rs send claim-replay
-// (rr.go, server_handlers.go), and show bgp rib forwards the three query
+// (rr.go, server_handlers.go), and the bgp provider of show rib (forwardRibRoutes) forwards the three query
 // commands (forwardRibRoutes).
 const (
 	pathDisableValidation = "request bgp adj-rib-in disable-validation"
@@ -79,7 +79,7 @@ func TestArgumentlessAdjRIBInCommandsHaveNodes(t *testing.T) {
 // word typed after it with the leftover refusal, whose fix is the command
 // alone.
 //
-// VALIDATES: the lines bgp-rpki, bgp-rr, bgp-rs and show bgp rib send today
+// VALIDATES: the lines bgp-rpki, bgp-rr, bgp-rs and the bgp provider of show rib send
 // (no word) still pass, and a stray word is refused before the plugin runs.
 // PREVENTS: a word after one of those commands reaching a handler that reads
 // none.

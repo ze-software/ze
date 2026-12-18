@@ -10,7 +10,7 @@
 # boundary keeps show rib's `| limit` keys off the children.
 #
 # VALIDATES: spec-show-rib-3-sysrib AC-7 (rpf hit and miss with the fields
-#            show bgp rib rpf answered, a non-CIDR family refused with a
+#            show rib rpf answered, a non-CIDR family refused with a
 #            problem, a why and a fix, show rib nexthop's rows as
 #            a row array, `| limit protocol` refused on show rib nexthop),
 #            user story 3.

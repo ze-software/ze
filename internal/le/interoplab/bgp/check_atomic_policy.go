@@ -102,7 +102,7 @@ func checkAtomicPolicyFRR(ctx context.Context, check *interoplab.CheckContext) (
 	if err != nil {
 		return err
 	}
-	stored := zeCommand("show bgp rib | adj-rib-in")
+	stored := zeCommand("show rib bgp | adj-rib-in")
 	last, _, err = interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: 45 * time.Second, Interval: time.Second, Description: "Ze retains the original source keys after export policy",
 	}, func(probe context.Context) (string, error) {
@@ -295,8 +295,10 @@ func requireAtomicPolicyFinal(output string) error {
 // Producer: adj_rib_in/rib_commands.go:show emits family:route keys per peer.
 func requireAtomicPolicySource(output string, source netip.Addr) error {
 	type storedRoute struct {
-		Address string `json:"address"`
-		Key     string `json:"key"`
+		Attributes struct {
+			Address string `json:"address"`
+			Key     string `json:"key"`
+		} `json:"attributes"`
 	}
 	var stored struct {
 		Routes []storedRoute `json:"routes"`
@@ -310,7 +312,7 @@ func requireAtomicPolicySource(output string, source netip.Addr) error {
 	sourceAddr := source.String()
 	var routes []storedRoute
 	for _, route := range stored.Routes {
-		if route.Address == sourceAddr {
+		if route.Attributes.Address == sourceAddr {
 			routes = append(routes, route)
 		}
 	}
@@ -325,16 +327,16 @@ func requireAtomicPolicySource(output string, source netip.Addr) error {
 		wanted[atomicPolicyPrefix(ordinal, 24)] = struct{}{}
 	}
 	for _, route := range routes {
-		separator := strings.LastIndexByte(route.Key, ':')
+		separator := strings.LastIndexByte(route.Attributes.Key, ':')
 		if separator < 0 {
 			return errors.New("retained source key in Ze has no family separator")
 		}
-		prefix, err := netip.ParsePrefix(route.Key[separator+1:])
+		prefix, err := netip.ParsePrefix(route.Attributes.Key[separator+1:])
 		if err != nil {
 			return err
 		}
 		if _, found := wanted[prefix]; !found {
-			return fmt.Errorf("source table in Ze contains an unexpected or duplicate key %q", route.Key)
+			return fmt.Errorf("source table in Ze contains an unexpected or duplicate key %q", route.Attributes.Key)
 		}
 		delete(wanted, prefix)
 	}

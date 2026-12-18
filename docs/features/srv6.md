@@ -116,8 +116,8 @@ By default Ze enforces RFC 9252 Section 5 (and Section 6 for EVPN) strictly:
 every received path carrying a valid SRv6 Service SID must resolve its
 reconstructed 128-bit Service SID in the Loc-RIB before competing in BGP
 best-path selection. Unresolvable paths stay retained in Adj-RIB-In, appear in
-`show bgp rib | match srv6-sid-unresolvable` with `"srv6-sid-resolvable": false`
-and `"ineligible-reason": "srv6-sid-unresolvable"`, raise the
+`show rib bgp | hidden` (or `show rib bgp | match srv6-sid-unresolvable`) with `"hidden": true`
+and `"hidden-reason": "srv6-sid-unresolvable"`, raise the
 `doctor-bgp-srv6-sid-unresolvable` warning in `show doctor`, and automatically
 re-enter selection when a covering IPv6 locator route appears.
 
@@ -252,7 +252,7 @@ EBGP filter: discards attr 40 unless accept-srv6-prefix-sid is set
 RIB pre-selection admission:
   |  isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family (RFC 9252 S7)
   |  candidateSRv6SIDResolved checks merged Service SID reachability in Loc-RIB / route-metrics (RFC 9252 S5/S6)
-  |    unresolvable paths stay in Adj-RIB-In (show bgp rib, show doctor) and re-elect on Loc-RIB / config changes
+  |    unresolvable paths stay in Adj-RIB-In (show rib bgp, show doctor) and re-elect on Loc-RIB / config changes
   |    srv6-sid-resolvability { ignore true; } may bypass reachability per peer or per family
   |
   v
@@ -448,7 +448,7 @@ the VPP dispatch logic.
 | NH changed: SRv6 Service TLVs removed, other TLVs kept | 2 | Implemented removal after policy and configured rewrites, including policy-only changes under `auto` or `unchanged`. Local SID allocation/rebuilding remains unimplemented |
 | Malformed Service TLV: treat-as-withdraw | 7 | Implemented: on every family, including a Service TLV whose length overruns the attribute and stray octets inside a SID Information Sub-TLV; off labeled unicast a framing error met after a Service TLV is that TLV's length disagreeing with the attribute, so treat-as-withdraw too |
 | Path ineligibility (no valid SID) | 7 | Implemented: `candidateAdmitted` excludes a path whose only SID is invalid, or whose transposition is wider than its family's label field; an unreadable attribute set is excluded too, logged once |
-| SID resolvability before best-path selection | 5, 6 | Implemented: `candidateSRv6SIDResolved` verifies merged Service SID reachability via `nextHopResolved` (`igpcost` / forked `route-metrics`) before Phase 2 ranking across unicast, VPN, and EVPN, with optional `srv6-sid-resolvability` local-policy bypass, `show bgp rib` (`srv6-sid-unresolvable`), `show doctor` (`doctor-bgp-srv6-sid-unresolvable`), and `sysrib` defense-in-depth |
+| SID resolvability before best-path selection | 5, 6 | Implemented: `candidateSRv6SIDResolved` verifies merged Service SID reachability via `nextHopResolved` (`igpcost` / forked `route-metrics`) before Phase 2 ranking across unicast, VPN, and EVPN, with optional `srv6-sid-resolvability` local-policy bypass, `show rib bgp` (`srv6-sid-unresolvable`), `show doctor` (`doctor-bgp-srv6-sid-unresolvable`), and `sysrib` defense-in-depth |
 
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- isSRv6Ineligible, srv6SIDFromResult -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- candidateSRv6SIDResolved -->

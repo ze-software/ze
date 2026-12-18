@@ -194,7 +194,7 @@
       "category": "BGP",
       "intent": "Routes received from one BGP peer",
       "ze": [
-        "show bgp rib"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -210,14 +210,15 @@
         "cisco-ios-xr": [],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Ze lists routes received from a BGP peer with show rib bgp | limit peer <peer> | received (short for show rib | limit protocol bgp | limit peer <peer> | received)."
     },
     {
       "id": "bgp-rib-out",
       "category": "BGP",
       "intent": "Routes advertised to one BGP peer",
       "ze": [
-        "show bgp rib"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -234,14 +235,14 @@
         "nokia-sros": [],
         "vyos": []
       },
-      "notes": "Ze names the peer and the view with pipes: show bgp rib | limit peer <peer> | received for the routes received from it, | advertised for the routes advertised to it."
+      "notes": "Ze names the peer and the view with pipes: show rib bgp | limit peer <peer> | received for the routes received from it, | advertised for the routes advertised to it."
     },
     {
       "id": "bgp-best-rib",
       "category": "BGP",
       "intent": "Best BGP routes",
       "ze": [
-        "show bgp rib best"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -266,14 +267,15 @@
         ],
         "nokia-sros": [],
         "vyos": []
-      }
+      },
+      "notes": "Ze lists best BGP routes with show rib bgp | best (short for show rib | limit protocol bgp | best)."
     },
     {
       "id": "bgp-route-prefix",
       "category": "BGP",
       "intent": "BGP route for a prefix",
       "ze": [
-        "show bgp rib best"
+        "show rib"
       ],
       "vendors": {
         "junos-mx": [
@@ -308,7 +310,7 @@
           }
         ]
       },
-      "notes": "Ze narrows the best RIB with command-specific pipe filters."
+      "notes": "Ze narrows BGP routes by prefix with show rib bgp | limit prefix <prefix> (add | best for the best path)."
     },
     {
       "id": "bgp-route-refresh",

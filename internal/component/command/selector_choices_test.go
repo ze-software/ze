@@ -51,7 +51,7 @@ func choicesFixture(t *testing.T) {
 // with a selector of several choices becomes the value of the first choice
 // whose kind accepts it, in its canonical spelling.
 //
-// VALIDATES: `show bgp rib 10.1.1.1` as `| limit covering` and `show bgp rib
+// VALIDATES: `show rib 10.1.1.1` as `| limit longest-match` and `show rib
 // 10.0.` as `| limit prefix`, on synthetic keys: the first choice by the key's
 // own type, the second by its own narrower kind, then the key's type.
 // PREVENTS: a word taken by a later choice when an earlier one accepts it.
@@ -70,7 +70,7 @@ func TestCanonicalLineFirstAcceptingChoice(t *testing.T) {
 // as, typed with the word, and with the usage form of the first choice when no
 // entry takes it.
 //
-// VALIDATES: `show bgp rib member-a` fixed by `| limit peer member-a`.
+// VALIDATES: `show rib bgp member-a` fixed by `| limit peer member-a`.
 // PREVENTS: a refusal that names no key, or a fix that copies a word the named
 // key's type refuses.
 func TestCanonicalLineChoiceRefusalNamesTheMeantKey(t *testing.T) {

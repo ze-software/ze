@@ -300,7 +300,7 @@ func validateRIBFIB() error {
 	var best, rib, kernel string
 	for range 100 {
 		var bestErr, ribErr error
-		best, bestErr = cli(env, "show bgp rib | best | no-more")
+		best, bestErr = cli(env, "show rib bgp | best | no-more")
 		rib, ribErr = cli(env, "show rib | best | no-more")
 		out, kernelErr := runCommand("ip", []string{"-details", ipRoute, commandShow, ipExact, prefix}, commandOptions{})
 		if hung := hungCommand(bestErr, ribErr, kernelErr); hung != nil {
@@ -316,7 +316,7 @@ func validateRIBFIB() error {
 	// what the inject answered: three reads share one expectation, so the bare
 	// message could not say which stage lost the route.
 	if err := requireAll(best, prefix); err != nil {
-		return fmt.Errorf("show bgp rib | best, after the inject answered %q: %w", inject, err)
+		return fmt.Errorf("show rib bgp | best, after the inject answered %q: %w", inject, err)
 	}
 	if err := requireAll(rib, prefix); err != nil {
 		return fmt.Errorf("show rib | best: %w", err)

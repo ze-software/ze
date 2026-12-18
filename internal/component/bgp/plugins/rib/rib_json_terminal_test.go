@@ -17,16 +17,17 @@ import (
 // spec-pipe-chain-honored-on-every-command-surface).
 //
 // METHOD: each subtest drains the source the removed terminal drained and
-// builds the document that terminal built from it: one serializeRouteItem row
-// per item, plus its peer and direction, under "routes", in source order. The
-// bare command's answer is then compared with it. On `show bgp rib` and
-// `show bgp rib | limit protocol` the two documents are equal, so `| json`, which the
+// builds the document that terminal built from it: one row per item, its peer
+// and direction written by the test from the source item
+// (removedTerminalDocument), under "routes", in source order. The command's
+// answer is then compared with it. The first subtest names `| sent-received`,
+// the scope holding both directions, because a line that names no scope reads
+// the received routes alone (C-9 of spec-show-rib-5-bgp-rib). On that scope and
+// on `| limit protocol` the two documents are equal, so `| json`, which the
 // engine applies to the bare answer, renders what the word answered. On
-// `show bgp rib | best` the terminal answered a second shape, so the comparison
-// is the same family, prefix and winning peer per row: the `routes` shape goes,
-// the routes stay.
+// `| best` the comparison is the same family, prefix and winning peer per row.
 func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
-	t.Run("show bgp rib", func(t *testing.T) {
+	t.Run("request bgp rib query-routes", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedShowRows(t, r, 3)
 		setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
@@ -35,19 +36,19 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 			},
 		})
 
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil)
+		status, payload, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(scopeSentReceived)...)
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		records, streaming := payload.(sdk.Records)
 		require.True(t, streaming, "the bare command answers a walk, got %T", payload)
 
-		source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{}, false)
+		source, release := r.newShowSource("*", scopeSentReceived, wholeTableRead{})
 		want := removedTerminalDocument(t, source, release)
 		require.Len(t, want["routes"], 4, "three received routes and one sent route were stored")
 		assert.Equal(t, want, roundTrip(t, drainShowRecords(t, records)))
 	})
 
-	t.Run("show bgp rib protocol", func(t *testing.T) {
+	t.Run("show rib bmp", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		attrBytes := concatBytes(testWireOriginIGP, testWireNextHop, testWireASPath65001)
 		peerRIB := storage.NewPeerRIB("router1:peer1")
@@ -62,14 +63,17 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 		require.NoError(t, json.Unmarshal(mustMarshal(t, payload), &bare))
 
 		r.peerMu.RLock()
-		source := newProtocolInboundSource(r, bmpProtocolID, "", wholeTableRead{})
+		source := newProtocolInboundSource(r, bmpProtocolID, nil, wholeTableRead{})
 		r.peerMu.RUnlock()
 		want := removedTerminalDocument(t, source, source.release)
 		require.Len(t, want["routes"], 2, "two protocol routes were stored")
+		want["routes-total"] = float64(2)
+		want["prefixes-total"] = float64(2)
+		want["routes-selected"] = float64(0)
 		assert.Equal(t, want, bare)
 	})
 
-	t.Run("show bgp rib | best", func(t *testing.T) {
+	t.Run("show rib bgp | best", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedBestPathFixture(t, r)
 
@@ -79,9 +83,7 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 		records, streaming := payload.(sdk.Records)
 		require.True(t, streaming, "the bare command answers a walk, got %T", payload)
 
-		r.peerMu.RLock()
 		source := newBestSource(r, "*", nil)
-		r.peerMu.RUnlock()
 		var want []bestRowIdentity
 		for {
 			item, ok := source.Next()
@@ -93,15 +95,16 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 		source.release()
 		require.Len(t, want, 2, "two prefixes were stored, so two best paths are elected")
 
-		rows, isList := drainShowRecords(t, records)[bestPathEnvelopeKey].([]any)
-		require.True(t, isList, "the bare command answers best-path rows")
+		rows, isList := drainShowRecords(t, records)[showRowsEnvelopeKey].([]any)
+		require.True(t, isList, "the bare command answers its best rows under routes")
 		got := make([]bestRowIdentity, 0, len(rows))
 		for _, raw := range rows {
 			row, isRow := raw.(map[string]any)
 			require.True(t, isRow)
 			famName, _ := row["family"].(string)
 			prefix, _ := row["prefix"].(string)
-			peer, _ := row["best-peer"].(string)
+			attributes, _ := row[rowKeyAttributes].(map[string]any)
+			peer, _ := attributes[rowKeyPeer].(string)
 			got = append(got, bestRowIdentity{family: famName, prefix: prefix, peer: peer})
 		}
 		assert.Equal(t, want, got)
@@ -118,7 +121,9 @@ type bestRowIdentity struct {
 
 // removedTerminalDocument builds, from source, the document the removed `json`
 // terminal built, then gives the source back. It is the oracle of
-// TestRIBJSONTerminalEqualsBareCommand and nothing else.
+// TestRIBJSONTerminalEqualsBareCommand and nothing else. It writes each row's
+// peer and direction itself, from the source item, so a producer that answered
+// either one wrongly differs from it.
 func removedTerminalDocument(t *testing.T, source pipelineIterator, release func()) map[string]any {
 	t.Helper()
 	defer release()
@@ -128,9 +133,11 @@ func removedTerminalDocument(t *testing.T, source pipelineIterator, release func
 		if !ok {
 			break
 		}
-		row := serializeRouteItem(item)
-		row[rowKeyPeer] = item.Peer
-		row[rowKeyDirection] = item.Direction.String()
+		row := showRow(item)
+		attributes, isRecord := row[rowKeyAttributes].(map[string]any)
+		require.True(t, isRecord, "a route row carries its attributes, got %v", row)
+		attributes["peer"] = item.Peer
+		attributes["direction"] = item.Direction.String()
 		rows = append(rows, row)
 	}
 	return roundTrip(t, map[string]any{"routes": rows})

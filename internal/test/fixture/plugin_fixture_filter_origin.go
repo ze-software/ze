@@ -205,18 +205,18 @@ func filterOriginCheck(ctx context.Context, plugin *sdk.Plugin, state *filterOri
 // filterOriginStored returns the routes the adj-rib-in plugin holds for the
 // scenario peer, one key for each.
 func filterOriginStored(ctx context.Context, plugin *sdk.Plugin) ([]string, error) {
-	data, err := fixture10Object(fixture10Call(ctx, plugin, "show bgp rib | adj-rib-in"), "adj-rib-in")
+	data, err := fixture10Object(fixture10Call(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in"), "adj-rib-in")
 	if err != nil {
 		return nil, err
 	}
 
 	var keys []string
 	for _, route := range list09(data["routes"]) {
-		row := map09(route)
-		if row[columnAddress] != addrLoopback {
-			return nil, fmt.Errorf("adj-rib-in route attributed to address %v, want %s", row[columnAddress], addrLoopback)
+		attrs := map09(map09(route)[fieldAttributes])
+		if attrs[columnAddress] != addrLoopback {
+			return nil, fmt.Errorf("adj-rib-in route attributed to address %v, want %s", attrs[columnAddress], addrLoopback)
 		}
-		keys = append(keys, fmt.Sprint(row["key"]))
+		keys = append(keys, fmt.Sprint(attrs["key"]))
 	}
 	return keys, nil
 }

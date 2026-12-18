@@ -39,7 +39,10 @@ import (
 // censusRow is one `| limit` key of the census.
 type censusRow struct {
 	command string
-	key     string
+	// protocol is the protocol provider whose key the row is, "" for the
+	// command's own key (spec-show-rib-14 D-5).
+	protocol string
+	key      string
 	// kind is the value kind the code declares for the key.
 	kind string
 	// censusKind is the kind the spec census names when it differs from kind,
@@ -167,9 +170,14 @@ func censusTable() []censusRow {
 			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
 			nowRefused: []string{"!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},
 		},
-		// BGP: show bgp rib (bgp/plugins/cmd/rib, judged in bgp/plugins/rib).
+		// BGP: the bgp provider of show rib (bgp/plugins/cmd/rib
+		// show_rib_provider.go ribProviderKeys), each key under the provider
+		// census key `show rib | limit protocol bgp | <key>` (spec-show-rib-14
+		// D-5). Until spec-show-rib-4 the first seven were keys of BGP's own
+		// RIB command; each row keeps the handler that judged it there, and
+		// its values.
 		{
-			command: "show bgp rib", key: "peer", kind: "peer-selection",
+			command: "show rib", protocol: "bgp", key: "peer", kind: "peer-selection",
 			handler:    "bgp/plugins/rib rib_pipeline.go selector.ParseDefault",
 			accepts:    []string{"*", "192.0.2.1", "192.0.2.1,192.0.2.2", "as64501", "192.0.2.*", "edge1", "!192.0.2.1", "!edge1"},
 			nowRefused: []string{"!*", "!", "!192.0.2.1,192.0.2.2", "192.0.2.1,,192.0.2.2", "a,b"},
@@ -177,86 +185,100 @@ func censusTable() []censusRow {
 		{
 			// New on 2026-12-12 (commands.md Design decisions): the routes
 			// learned from the peers whose remote AS is the number.
-			command: "show bgp rib", key: "asn", kind: "as-number",
+			command: "show rib", protocol: "bgp", key: "asn", kind: "as-number",
 			handler:   "bgp/plugins/rib rib_pipeline.go parsePipelineOperations (as<N> selector, selectsPeer PeerASN)",
 			accepts:   []string{"65001", "1.10"},
 			canonical: map[string]string{"1.10": "65546"},
 			refuses:   []string{"as65001", "foo", "4294967296"},
 		},
 		{
-			// AC-11 exception: an unregistered family answered no rows, and
-			// all-family totals under | status and | summary.
-			command: "show bgp rib", key: "family", kind: "address-family",
-			handler:    "bgp/plugins/rib rib_pipeline.go newFamilyFilter (raw string equality)",
-			accepts:    []string{"ipv4/unicast"},
-			nowRefused: []string{"ipv4", "foo"},
-		},
-		{
-			// Kind disagreement: the spec census names ip-prefix; the handler
-			// matched any text as a string prefix of the route's prefix, so the
-			// code declares route-prefix-text. A value over 255 bytes, or
-			// holding a space or a control character, is the narrowing a
-			// bounded one-word kind imposes.
-			command: "show bgp rib", key: "prefix", kind: "route-prefix-text", censusKind: "ip-prefix",
-			handler:    "bgp/plugins/rib rib_pipeline.go newPrefixFilter (strings.HasPrefix)",
-			accepts:    []string{"10.0.0.0/8", "10.0.", "10.0.0.1/8", "2001:db8:", "foo"},
-			canonical:  map[string]string{"10.0.0.1/8": "10.0.0.1/8"},
-			refuses:    []string{""},
-			nowRefused: []string{strings.Repeat("1", 256), "10.0. 1", "ctl\x01char"},
-		},
-		{
-			command: "show bgp rib", key: "exact", kind: "exact-prefix",
-			handler: "bgp/plugins/rib rib_pipeline_covering.go parseExactPrefix",
-			accepts: []string{"10.0.0.0/8", "2001:db8::/32", "::/0"},
-			refuses: []string{"10.1.2.3", "fe80::%eth0/64", "10.0.0.1/8", "10.0.0.0/33", "not-a-prefix"},
-		},
-		{
-			command: "show bgp rib", key: "covering", kind: command.ValueKindIPAddressNoZone,
-			handler: "bgp/plugins/rib rib_pipeline_covering.go parseCoveringAddress",
-			accepts: []string{"192.0.2.1", "2001:db8::1"},
-			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
-		},
-		{
-			command: "show bgp rib", key: "longest-match", kind: command.ValueKindIPAddressNoZone,
-			handler: "bgp/plugins/rib rib_pipeline_covering.go convertLongestMatchAddress",
-			accepts: []string{"192.0.2.1", "2001:db8::1"},
-			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
-		},
-		{
-			command: "show bgp rib", key: "path", kind: "rib-path-pattern",
+			command: "show rib", protocol: "bgp", key: "path", kind: "rib-path-pattern",
 			handler: "bgp/plugins/rib rib_pipeline.go validatePathPattern",
 			accepts: []string{"64501", "64501,64502", "^64501,64502$", "1.11", " 64501 , 64502"},
 			refuses: []string{"abc", "64501$,64502", "64501 $", "$"},
 		},
 		{
-			command: "show bgp rib", key: "regexp", kind: "as-path-regexp",
+			command: "show rib", protocol: "bgp", key: "regexp", kind: "as-path-regexp",
 			handler: "bgp/plugins/rib rib_pipeline_predicate.go compileASPathRegexp",
 			accepts: []string{"_64501_", "^64501 [0-9]+$"},
 			refuses: []string{strings.Repeat("1", 513), "[", "("},
 		},
 		{
-			command: "show bgp rib", key: "community", kind: "community",
+			command: "show rib", protocol: "bgp", key: "community", kind: "community",
 			handler: "bgp/plugins/rib rib_pipeline.go attribute.ParseCommunity",
 			accepts: []string{"65000:100", "4259840100", "0x0000ff01", "no-export"},
 			refuses: []string{"65536:7", "1:2:3", "0xzz", "not-a-community"},
 		},
 		{
-			command: "show bgp rib", key: "community-list", kind: command.ValueKindName,
+			command: "show rib", protocol: "bgp", key: "community-list", kind: command.ValueKindName,
 			handler: "bgp/plugins/rib rib_pipeline_policy.go bindInspectionPolicies",
 			accepts: []string{"customers", "nosuch-list"},
 			refuses: []string{""},
 		},
 		{
-			command: "show bgp rib", key: "as-path-list", kind: command.ValueKindName,
+			command: "show rib", protocol: "bgp", key: "as-path-list", kind: command.ValueKindName,
 			handler: "bgp/plugins/rib rib_pipeline_policy.go bindInspectionPolicies",
 			accepts: []string{"transit", "nosuch-list"},
 			refuses: []string{""},
 		},
 		{
-			command: "show bgp rib", key: "protocol", kind: "route-protocol",
-			handler: "bgp/plugins/rib showProtocolPipeline (redistevents.ProtocolIDOf)",
-			accepts: []string{"bgp"},
-			refuses: []string{"foo", "BGP"},
+			// New on the bgp provider (spec-show-rib-4 C-1): the ORIGIN path
+			// attribute (RFC 4271 Section 5.1.1), the parser's contract from
+			// the start; bgp-rib's narrowing is spec-show-rib-5's (C-6).
+			command: "show rib", protocol: "bgp", key: "origin", kind: "bgp-origin",
+			handler: "bgp/plugin register_rib_filter_kinds.go checkBGPOrigin (attribute.OriginFromText, exact lowercase)",
+			accepts: []string{"igp", "egp", "incomplete"},
+			refuses: []string{"IGP", "?", "foo"},
+		},
+		{
+			// New on the bgp provider (spec-show-rib-4 C-1): the RFC 6811
+			// Section 2 validation state, as attribute.OriginValidationState
+			// writes it.
+			command: "show rib", protocol: "bgp", key: "rpki", kind: "rpki-validation-state",
+			handler: "bgp/plugin register_rib_filter_kinds.go checkRPKIValidationState",
+			accepts: []string{"valid", "invalid", "not-found"},
+			refuses: []string{"VALID", "notfound", "unknown"},
+		},
+		{
+			// New on the bgp provider (spec-show-rib-4 C-1): the stale mark,
+			// gr (RFC 4724) or llgr (RFC 9494).
+			command: "show rib", protocol: "bgp", key: "stale", kind: "bgp-stale",
+			handler: "bgp/plugin register_rib_filter_kinds.go checkBGPStale",
+			accepts: []string{"gr", "llgr"},
+			refuses: []string{"GR", "stale", "true"},
+		},
+		// BMP provider keys (spec-show-rib-6): same value kinds as BGP for the
+		// five monitored-route narrowing keys forwarded to bgp-rib.
+		{
+			command: "show rib", protocol: "bmp", key: "peer", kind: "peer-selection",
+			handler:    "bgp/plugins/bmp show_rib_provider.go -> bgp/plugins/rib showProtocolPipeline",
+			accepts:    []string{"*", "192.0.2.1", "192.0.2.1,192.0.2.2", "as64501", "192.0.2.*", "edge1", "!192.0.2.1", "!edge1"},
+			nowRefused: []string{"!*", "!", "!192.0.2.1,192.0.2.2", "192.0.2.1,,192.0.2.2", "a,b"},
+		},
+		{
+			command: "show rib", protocol: "bmp", key: "asn", kind: "as-number",
+			handler:   "bgp/plugins/bmp show_rib_provider.go -> bgp/plugins/rib showProtocolPipeline",
+			accepts:   []string{"65001", "1.10"},
+			canonical: map[string]string{"1.10": "65546"},
+			refuses:   []string{"as65001", "foo", "4294967296"},
+		},
+		{
+			command: "show rib", protocol: "bmp", key: "path", kind: "rib-path-pattern",
+			handler: "bgp/plugins/bmp show_rib_provider.go -> bgp/plugins/rib showProtocolPipeline",
+			accepts: []string{"64501", "64501,64502", "^64501,64502$", "1.11", " 64501 , 64502"},
+			refuses: []string{"abc", "64501$,64502", "64501 $", "$"},
+		},
+		{
+			command: "show rib", protocol: "bmp", key: "regexp", kind: "as-path-regexp",
+			handler: "bgp/plugins/bmp show_rib_provider.go -> bgp/plugins/rib showProtocolPipeline",
+			accepts: []string{"_64501_", "^64501 [0-9]+$"},
+			refuses: []string{strings.Repeat("1", 513), "[", "("},
+		},
+		{
+			command: "show rib", protocol: "bmp", key: "community", kind: "community",
+			handler: "bgp/plugins/bmp show_rib_provider.go -> bgp/plugins/rib showProtocolPipeline",
+			accepts: []string{"65000:100", "4259840100", "0x0000ff01", "no-export"},
+			refuses: []string{"65536:7", "1:2:3", "0xzz", "not-a-community"},
 		},
 		{
 			command: "show bgp healthcheck", key: "name", kind: command.ValueKindName,
@@ -429,25 +451,35 @@ func censusTable() []censusRow {
 		{
 			// New on show rib (spec-show-rib-3-sysrib): its shared keys, each
 			// with the kind the system RIB declares, the parser's contract
-			// from the start.
+			// from the start. Before spec-show-rib-4, BGP's own RIB command
+			// judged | limit protocol in bgp/plugins/rib showProtocolPipeline
+			// (redistevents.ProtocolIDOf), with these values.
 			command: "show rib", key: "protocol", kind: "route-protocol",
 			handler: "ribrows query.go Query.addLimit (redistevents.ProtocolIDOf)",
 			accepts: []string{"bgp"},
 			refuses: []string{"foo", "BGP"},
 		},
 		{
+			// Before spec-show-rib-4, BGP's own RIB command judged | limit
+			// family in bgp/plugins/rib rib_pipeline.go newFamilyFilter (raw string
+			// equality), which answered ipv4 and foo with no rows (AC-11
+			// exception); the kind refuses both, as below.
 			command: "show rib", key: "family", kind: "address-family",
 			handler: "ribrows query.go Query.addLimit (family.LookupFamily, no shorthand)",
 			accepts: []string{"ipv4/unicast"},
 			refuses: []string{"ipv4", "foo"},
 		},
 		{
+			// Before spec-show-rib-4: bgp/plugins/rib
+			// rib_pipeline_covering.go convertLongestMatchAddress, same values.
 			command: "show rib", key: "longest-match", kind: command.ValueKindIPAddressNoZone,
 			handler: "ribrows query.go Query.addLimit (an address, no zone)",
 			accepts: []string{"192.0.2.1", "2001:db8::1"},
 			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
 		},
 		{
+			// Before spec-show-rib-4: bgp/plugins/rib
+			// rib_pipeline_covering.go parseCoveringAddress, same values.
 			command: "show rib", key: "covering", kind: command.ValueKindIPAddressNoZone,
 			handler: "ribrows query.go Query.addLimit (an address, no zone)",
 			accepts: []string{"192.0.2.1", "2001:db8::1"},
@@ -460,6 +492,8 @@ func censusTable() []censusRow {
 			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
 		},
 		{
+			// Before spec-show-rib-4: bgp/plugins/rib
+			// rib_pipeline_covering.go parseExactPrefix, same values.
 			command: "show rib", key: "exact", kind: "exact-prefix",
 			handler: "ribrows query.go Query.addLimit (netip.ParsePrefix, host bits refused)",
 			accepts: []string{"10.0.0.0/8", "2001:db8::/32", "::/0"},
@@ -473,10 +507,18 @@ func censusTable() []censusRow {
 			refuses:   []string{"10.0.0.1", "10.0.0.0/33", "foo"},
 		},
 		{
+			// Before spec-show-rib-4, BGP's own RIB command judged | limit
+			// prefix in bgp/plugins/rib rib_pipeline.go newPrefixFilter
+			// (strings.HasPrefix), which took any text; the over-long, spaced
+			// and control-character values below were its narrowing to a
+			// bounded one-word kind. The spec census of
+			// spec-cli-command-rationalization-families named ip-prefix for
+			// it; the code declared route-prefix-text, as here.
 			command: "show rib", key: "prefix", kind: "route-prefix-text",
-			handler: "ribrows query.go Query.addLimit (prefix text, matched by its start)",
-			accepts: []string{"10.0.0.0/8", "10.0.", "10.0.0.1/8", "2001:db8:", "foo"},
-			refuses: []string{"", strings.Repeat("1", 256), "10.0. 1", "ctl\x01char"},
+			handler:   "ribrows query.go Query.addLimit (prefix text, matched by its start)",
+			accepts:   []string{"10.0.0.0/8", "10.0.", "10.0.0.1/8", "2001:db8:", "foo"},
+			canonical: map[string]string{"10.0.0.1/8": "10.0.0.1/8"},
+			refuses:   []string{"", strings.Repeat("1", 256), "10.0. 1", "ctl\x01char"},
 		},
 		{
 			// The daemon's routing-table registry resolves a configured
@@ -554,7 +596,6 @@ func censusTable() []censusRow {
 		ospfAddressFamilyRow("show ospf ipv6 interface", "plugins/ospf row_limits.go parseOSPFRowLimits"),
 		ospfAddressFamilyRow("show ospf ipv6 neighbor", "plugins/ospf row_limits.go parseOSPFRowLimits"),
 		ospfAddressFamilyRow("show ospf ipv6 spf", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
-		ospfAddressFamilyRow("show ospf ipv6 route", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
 		ospfAddressFamilyRow("show ospf ipv6 graceful-restart", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
 		ospfAddressFamilyRow("show ospf ipv6 segment-routing", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
 		ospfAddressFamilyRow("show ospf ipv6 database router-information", "plugins/ospf ri_show.go selectInstances"),
@@ -907,9 +948,15 @@ func censusTable() []censusRow {
 	}
 }
 
-// censusKey is how a row and a registered key are matched.
-func censusKey(path, key string) string {
-	return path + " | " + key
+// censusKey is how a row and a registered key are matched. A protocol
+// provider's key is keyed by the provider's canonical line, `show rib | limit
+// protocol bgp | <key>`, so it never collides with the command's own key of
+// the same name (spec-show-rib-14 D-5).
+func censusKey(path, protocol, key string) string {
+	if protocol == "" {
+		return path + " | " + key
+	}
+	return path + " | limit protocol " + protocol + " | " + key
 }
 
 // registeredLimits answers every registered `| limit` key by censusKey.
@@ -917,7 +964,7 @@ func registeredLimits(t *testing.T, walk registryWalk) map[string]keyedLimit {
 	t.Helper()
 	registered := make(map[string]keyedLimit)
 	for _, limit := range walk.allLimits(t) {
-		at := censusKey(limit.command, limit.key)
+		at := censusKey(limit.command, limit.protocol, limit.key)
 		if _, held := registered[at]; held {
 			continue
 		}
@@ -929,7 +976,7 @@ func registeredLimits(t *testing.T, walk registryWalk) map[string]keyedLimit {
 // checkCensusRow asserts one row against the kind its key declares.
 func checkCensusRow(t *testing.T, row censusRow, limit keyedLimit) {
 	t.Helper()
-	at := censusKey(row.command, row.key)
+	at := censusKey(row.command, row.protocol, row.key)
 	if limit.kind != row.kind {
 		t.Fatalf("%s: the code declares kind %q, the census row holds %q", at, limit.kind, row.kind)
 	}
@@ -993,11 +1040,12 @@ func TestCensusKindsJudgeAsTheirHandlers(t *testing.T) {
 	walk := readRegistryWalk(t)
 	registered := registeredLimits(t, walk)
 	for _, row := range censusTable() {
-		t.Run(row.command+" "+row.key, func(t *testing.T) {
-			limit, found := registered[censusKey(row.command, row.key)]
+		at := censusKey(row.command, row.protocol, row.key)
+		t.Run(at, func(t *testing.T) {
+			limit, found := registered[at]
 			if !found {
 				t.Fatalf("%s: the census row names a | limit key no registration declares (handler before: %s)",
-					censusKey(row.command, row.key), row.handler)
+					at, row.handler)
 			}
 			checkCensusRow(t, row, limit)
 		})
@@ -1016,7 +1064,7 @@ func TestCensusKindsTableCoversEveryKey(t *testing.T) {
 	walk := readRegistryWalk(t)
 	rows := make(map[string]bool)
 	for _, row := range censusTable() {
-		at := censusKey(row.command, row.key)
+		at := censusKey(row.command, row.protocol, row.key)
 		if rows[at] {
 			t.Errorf("%s: the census table holds two rows", at)
 		}
@@ -1024,23 +1072,24 @@ func TestCensusKindsTableCoversEveryKey(t *testing.T) {
 	}
 	var lines []string
 	for _, limit := range walk.allLimits(t) {
-		if rows[censusKey(limit.command, limit.key)] {
+		at := censusKey(limit.command, limit.protocol, limit.key)
+		if rows[at] {
 			continue
 		}
-		if limit.inheritedFrom != "" && rows[censusKey(limit.inheritedFrom, limit.key)] {
+		if limit.inheritedFrom != "" && rows[censusKey(limit.inheritedFrom, limit.protocol, limit.key)] {
 			continue
 		}
 		kind := limit.kind
 		if kind == "" {
 			kind = "(untyped)"
 		}
-		lines = append(lines, limit.command+" | "+limit.key+" | "+kind+" | "+limit.channel.String())
+		lines = append(lines, at+" | "+kind+" | "+limit.channel.String())
 	}
 	if len(lines) == 0 {
 		return
 	}
 	slices.Sort(lines)
 	lines = slices.Compact(lines)
-	t.Errorf("%d registered | limit keys have no census row (command | key | kind | channel):\n%s",
+	t.Errorf("%d registered | limit keys have no census row (census key | kind | channel):\n%s",
 		len(lines), strings.Join(lines, "\n"))
 }

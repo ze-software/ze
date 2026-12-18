@@ -2,6 +2,7 @@ package rib
 
 import (
 	ribyang "github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
+	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -83,9 +84,15 @@ func init() {
 	// the always-on hub no longer names a BGP package (spec-feature-gate-10).
 	registry.SetRIBDumpCallback(RIBDumpBridge)
 
-	// `show bgp rib ... graph` answers the AS topology as data; its text
+	// `show rib bgp ... | graph` answers the AS topology as data; its text
 	// rendering is the box diagram, drawn wherever the pipe chain runs.
 	command.MustRegisterTextRenderer(graphAnswerKey, renderGraphText)
+
+	// Hidden internal plumbing commands are reached only through provider
+	// forwarding or authorized plugin dispatch, never typed by an operator.
+	command.RegisterInternalOnlyCommand(cmdShowRIB, operatorShowRIB)
+	command.RegisterInternalOnlyCommand(ribinspect.CommandQuerySelected, "show rib bgp | adj-rib-in")
+	command.RegisterInternalOnlyCommand(cmdInjectWireRoute, "show rib bmp")
 
 	_ = events.RegisterNamespace(ribevents.Namespace,
 		ribevents.EventCache, ribevents.EventRoute, ribevents.EventBestChange,

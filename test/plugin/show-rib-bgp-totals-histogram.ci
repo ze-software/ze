@@ -1,0 +1,187 @@
+# Test: show rib bgp | totals and | histogram answer show rib's ribrows.Totals
+#       and ribrows.Histogram shapes across multiple families and prefix lengths
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon holding routes from multiple peers across
+# IPv4 unicast (two /24s, one received from two peers, plus one /16), IPv6
+# unicast (/64), and IPv4 FlowSpec (a lengthless family), do
+# `show rib bgp | totals | json` and `show rib bgp | histogram | json` answer
+# `ribrows.Totals` (`totals[]` with `routes-total`, `prefixes-total`,
+# `routes-selected`) and `ribrows.Histogram` (`histogram[]` counting distinct
+# prefixes per `(family, prefix-length)` with `null` for lengthless families)?
+# Unit tests feed in-memory PeerRIBs (`TestBGPTotalsAnswersRibrowsTotals`,
+# `TestBGPHistogramAnswersRibrowsHistogram`); only a live daemon proves real
+# multi-family wire ingestion, FlowSpec election, and `show rib bgp` dispatch
+# produce the exact `ribrows` shapes over SSH.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-19, C-12, user story 6.
+# PREVENTS: `| totals` reverting to `prefix-count`/`path-count`, `| histogram`
+#   reverting to a family-keyed map or counting paths instead of distinct
+#   prefixes, or lengthless families (FlowSpec) writing `"unknown"` instead of
+#   JSON `null`.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, iBGP AS 65000): sends IPv4 /24 (10.1.0.0/24, 10.2.0.0/24),
+# IPv4 /16 (10.10.0.0/16), IPv6 /64 (fc00:1::/64), and IPv4 FlowSpec rule.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000140050400000064180A0200
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F0200000015400101004002004003040A00000140050400000064100A0A
+# IPv6 unicast MP_REACH: fc00:1::/64 via 2001::11.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0046020000002F40010100400200400504000000C8800E1E00020110200100000000000000000000000000110040FC00000100000000
+# IPv4 FlowSpec MP_REACH (AFI=1, SAFI=133): dst 10.1.0.0/24 proto=6 port=80.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0044020000002D4001010040020040050400000064800E1100018500000B01180A0100038106058150C010088006000000000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, iBGP AS 65000): sends a second path for 10.1.0.0/24 so
+# ipv4/unicast has 4 routes over 3 distinct prefixes (two /24, one /16).
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0100
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+tmpfs=totals-histogram.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2 2001::11";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+				ipv4/flow { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start totals-histogram.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait until all 6 routes (including peer2's duplicate 10.1.0.0/24,
+# IPv6 fc00:1::/64, and ipv4/flow) are present in bgp-rib.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | json compact" 10.1.0.0/24 10.2.0.0/24 10.10.0.0/16 10.0.0.2 fc00:1::/64 '"family":"ipv4/flow"':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-19, C-12: | totals answers ribrows.Totals, one row per family, counting
+# distinct prefixes (4 IPv4 routes over 3 prefixes, 3 selected).
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | totals | json compact":exit=0
+expect=stdout:contains="totals":[
+expect=stdout:contains={"family":"ipv4/unicast","prefixes-total":3,"protocol":"bgp","routes-selected":3,"routes-total":4}
+expect=stdout:contains={"family":"ipv6/unicast","prefixes-total":1,"protocol":"bgp","routes-selected":1,"routes-total":1}
+expect=stdout:contains={"family":"ipv4/flow","prefixes-total":1,"protocol":"bgp","routes-selected":1,"routes-total":1}
+reject=stdout:contains="prefix-count"
+reject=stdout:contains="path-count"
+
+# AC-19, C-12: | histogram answers ribrows.Histogram, counting prefixes (not
+# paths: /24 has 2 prefixes even with 3 paths) and null for lengthless ipv4/flow.
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | histogram | json compact":exit=0
+expect=stdout:contains="histogram":[
+expect=stdout:contains={"family":"ipv4/unicast","prefix-length":16,"prefixes":1}
+expect=stdout:contains={"family":"ipv4/unicast","prefix-length":24,"prefixes":2}
+expect=stdout:contains={"family":"ipv6/unicast","prefix-length":64,"prefixes":1}
+expect=stdout:contains={"family":"ipv4/flow","prefix-length":null,"prefixes":1}
+reject=stdout:contains="count"
+reject=stdout:contains="unknown"
+
+# Family narrowing flows into both | totals and | histogram.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit family ipv4/unicast | totals | json compact":exit=0
+expect=stdout:contains="totals":[{"family":"ipv4/unicast","prefixes-total":3,"protocol":"bgp","routes-selected":3,"routes-total":4}]
+reject=stdout:contains=ipv6/unicast
+reject=stdout:contains=ipv4/flow
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit family ipv4/unicast | histogram | json compact":exit=0
+expect=stdout:contains={"family":"ipv4/unicast","prefix-length":16,"prefixes":1}
+expect=stdout:contains={"family":"ipv4/unicast","prefix-length":24,"prefixes":2}
+reject=stdout:contains=ipv6/unicast
+reject=stdout:contains=ipv4/flow
+
+# Empty result answers empty lists in both views.
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit exact 198.51.100.0/24 | totals | json compact":exit=0
+expect=stdout:contains="totals":[]
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit exact 198.51.100.0/24 | histogram | json compact":exit=0
+expect=stdout:contains="histogram":[]
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=peer2
+cmd=stop:seq=14:name=peer1

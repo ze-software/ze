@@ -173,9 +173,9 @@ const homeTemplate = `        <div class="site-home">
                                         <li>Run <code>show bgp peer | limit peer 127.0.0.2</code> to inspect the session timers and BGP messages exchanged with Ze2.</li></ol>
                                     </div>
                                     <div id="lab-guide-routes" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-routes" hidden>
-                                        <ol><li>On Ze1, run <code>show bgp rib | received</code>. Find <code>198.51.100.0/24</code> from peer <code>127.0.0.2</code>.</li>
-                                        <li>Run <code>show bgp rib | advertised</code> to look in the other direction. Ze1 announces <code>192.0.2.0/24</code> to Ze2.</li>
-                                        <li>To verify delivery, select Ze2 CLI. Run <code>show bgp rib | received</code> there and find <code>192.0.2.0/24</code>.</li></ol>
+                                        <ol><li>On Ze1, run <code>show rib bgp | received</code>. Find <code>198.51.100.0/24</code> from peer <code>127.0.0.2</code>.</li>
+                                        <li>Run <code>show rib bgp | advertised</code> to look in the other direction. Ze1 announces <code>192.0.2.0/24</code> to Ze2.</li>
+                                        <li>To verify delivery, select Ze2 CLI. Run <code>show rib bgp | received</code> there and find <code>192.0.2.0/24</code>.</li></ol>
                                     </div>
                                     <div id="lab-guide-access" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-access" hidden>
                                         <ol><li>Choose Ze1 CLI or Ze2 CLI above the terminal to switch routers. Each keeps its session and scrollback. Choose Linux shell for guest commands.</li>
@@ -340,7 +340,7 @@ const homeTemplate = `        <div class="site-home">
 <span class="term-prompt">$</span> ./ze <span class="term-cmd">start</span> lab/r2/ze.conf
 
 <span class="term-comment"># inspect received routes from a third terminal</span>
-<span class="term-prompt">$</span> ZE_SSH_PASSWORD=lab ./ze <span class="term-cmd">cli</span> --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"</code></pre>
+<span class="term-prompt">$</span> ZE_SSH_PASSWORD=lab ./ze <span class="term-cmd">cli</span> --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"</code></pre>
                         </div>
                     </div>
                     <div class="terminal" aria-label="AI setup and lab prompt">

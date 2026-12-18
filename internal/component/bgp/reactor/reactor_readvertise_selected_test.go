@@ -588,7 +588,7 @@ func waitV6EoRRSince(t *testing.T, peer *lowLivePeer, from int) {
 
 func showSentRowsForPeer(t *testing.T, srv *pluginserver.Server, peerAddr string) []map[string]any {
 	t.Helper()
-	raw := fixtureRIBCommand(t, srv, "show bgp rib | sent | limit peer "+peerAddr)
+	raw := fixtureRIBCommand(t, srv, "show rib bgp | limit peer "+peerAddr+" | advertised")
 	var envelope struct {
 		Routes []map[string]any `json:"routes"`
 	}
@@ -641,7 +641,7 @@ func drainRIBEvents(t *testing.T, srv *pluginserver.Server) {
 //     DirectBridge and socket/JSON transports, with zero messages for
 //     non-candidate IPv4 unicast without RFC 8950.
 //   - Direct row (W7) carries its rebuilt post-flip next hop inside the bracket
-//     and preserves its resolved IP next hop in show bgp rib sent.
+//     and preserves its resolved IP next hop in show rib bgp | advertised.
 //   - Received ROUTE-REFRESH and clear bgp rib out controls include W7 inside
 //     their BoRR/EoRR brackets.
 //   - Without Enhanced Route Refresh negotiated, flip delivers every route of
@@ -760,21 +760,16 @@ func TestRFC2545SelectedRefreshOnFlip(t *testing.T) {
 			assert.Empty(t, lossBracket.otherFams, "no non-candidate family may emit messages on flip")
 			assertBracketMatchesAdjOut(t, f.dest.peer, lossBracket, nhGlobal, allV6Keys...)
 
-			// Verify show bgp rib sent holds the rebuilt direct row (resolved IP, never "self").
+			// Verify show rib bgp | advertised holds the rebuilt direct row (resolved IP, never "self").
 			sentRows := showSentRowsForPeer(t, f.srv, f.dest.peer.addrString)
 			foundW7Sent := false
 			for _, row := range sentRows {
 				if row["prefix"] == w7Prefix.String() {
 					foundW7Sent = true
-					// The sent row nests its path attributes, the next hop among them,
-					// under "attributes" (docs/architecture/api/commands.md, uniform
-					// route payload shape).
-					attrs, isMap := row["attributes"].(map[string]any)
-					require.True(t, isMap, "show bgp rib sent row for W7 must carry its attributes as a map, got %#v", row["attributes"])
-					assert.Equal(t, selectedFlipLocalIP, attrs["next-hop"], "show bgp rib sent must keep resolved IP next hop for W7")
+					assert.Equal(t, selectedFlipLocalIP, row["next-hop"], "show rib bgp | advertised must keep resolved IP next hop for W7")
 				}
 			}
-			assert.True(t, foundW7Sent, "W7 direct row must appear in show bgp rib sent")
+			assert.True(t, foundW7Sent, "W7 direct row must appear in show rib bgp | advertised")
 
 			// Flip back /128 -> /64 and verify W7 (and all writers) carry the 32-octet pair inside the bracket.
 			beforeGain := liveFrameCount(f.dest)

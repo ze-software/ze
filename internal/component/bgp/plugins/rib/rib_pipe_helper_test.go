@@ -7,7 +7,7 @@ import (
 // ribPipe answers the declared list the engine hands a route read for the
 // selection words, written in the order an operator types them after the
 // pipes: `ribPipe("received", "limit", "peer", "192.0.2.1", "count")` is the list of
-// `show bgp rib | received | limit peer 192.0.2.1 | count`.
+// `show rib bgp | received | limit peer 192.0.2.1 | count`.
 //
 // One operation per keyword. `limit` takes up to two argument words (`<key>
 // <value>`); any other keyword the route read takes a value for (isShowFilter,
@@ -25,7 +25,7 @@ func ribPipe(words ...string) []sdk.PipeOperation {
 				i++
 				operation.Args = append(operation.Args, words[i])
 			}
-		} else if isShowFilter(words[i]) && i+1 < len(words) {
+		} else if filterKeywords[words[i]] && i+1 < len(words) {
 			i++
 			operation.Args = []string{words[i]}
 		}

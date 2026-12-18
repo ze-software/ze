@@ -144,7 +144,7 @@ func TestParseLinuxKernelNextHops(t *testing.T) {
 }
 
 // TestZeFIBDepthParsers verifies Ze CLI JSON parsers for show rib | ecmp,
-// show rib nexthop, show bgp rib | received, show bgp rib | best | reason, and
+// show rib nexthop, show rib bgp | received, show rib bgp | best | reason, and
 // show bgp peer | limit peer <p>.
 //
 // VALIDATES: each parser accepts canonical Ze JSON and rejects missing, wrong,
@@ -194,47 +194,47 @@ func TestZeFIBDepthParsers(t *testing.T) {
 	t.Run("show rib nexthop", func(t *testing.T) {
 		// The CLI's --format json prints the next-hops envelope as its row array.
 		rows := func(row string) string { return `[` + row + `]` }
-		good := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
+		good := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
 		if err := requireZeNextHopResolved(good, nhRec, hop15, recursiveSubjectPrefix); err != nil {
 			t.Fatalf("valid show rib nexthop rejected: %v", err)
 		}
-		envelope := `{"next-hops":[{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}]}`
+		envelope := `{"next-hops":[{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":["10.200.0.0/24"]}]}`
 		if err := requireZeNextHopResolved(envelope, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("the next-hops envelope object accepted where --format json prints the row array")
 		}
 		if err := requireZeNextHopResolved(`null`, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("a JSON null accepted as the next-hop rows")
 		}
-		unresolved := rows(`{"next-hop":"10.250.0.1","resolved":false,"direct-nh":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
+		unresolved := rows(`{"next-hop":"10.250.0.1","resolved":false,"direct-next-hop":"172.30.0.15","dependents":["10.200.0.0/24"]}`)
 		if err := requireZeNextHopResolved(unresolved, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("unresolved nexthop accepted")
 		}
-		wrongDirect := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.5","dependents":["10.200.0.0/24"]}`)
+		wrongDirect := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.5","dependents":["10.200.0.0/24"]}`)
 		if err := requireZeNextHopResolved(wrongDirect, nhRec, hop15, recursiveSubjectPrefix); err == nil {
-			t.Fatal("wrong direct-nh accepted")
+			t.Fatal("wrong direct-next-hop accepted")
 		}
-		missingDep := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-nh":"172.30.0.15","dependents":["10.200.2.0/24"]}`)
+		missingDep := rows(`{"next-hop":"10.250.0.1","resolved":true,"direct-next-hop":"172.30.0.15","dependents":["10.200.2.0/24"]}`)
 		if err := requireZeNextHopResolved(missingDep, nhRec, hop15, recursiveSubjectPrefix); err == nil {
 			t.Fatal("missing dependent prefix accepted")
 		}
 	})
 
-	t.Run("show bgp rib received", func(t *testing.T) {
-		good := `{"pipe":[{"op":"received"}],"routes":[` +
-			`{"peer":"172.30.0.3","direction":"received","prefix":"10.210.0.0/24","family":"ipv4/unicast","next-hop":"10.221.0.1"},` +
-			`{"peer":"172.30.0.5","direction":"received","prefix":"10.210.0.0/24","family":"ipv4/unicast","next-hop":"10.222.0.1"}]}`
+	t.Run("show rib bgp received", func(t *testing.T) {
+		good := `{"pipe":[{"op":"limit","arg":"protocol bgp"},{"op":"received"}],"routes":[` +
+			`{"prefix":"10.210.0.0/24","family":"ipv4/unicast","next-hop":"10.221.0.1","attributes":{"peer":"172.30.0.3","direction":"received"}},` +
+			`{"prefix":"10.210.0.0/24","family":"ipv4/unicast","next-hop":"10.222.0.1","attributes":{"peer":"172.30.0.5","direction":"received"}}]}`
 		want := map[netip.Addr]netip.Addr{hop3: nhFRR, hop5: nhGoBGP}
 		if err := requireZeReceivedCandidates(good, igpCostSubjectPrefix, want); err != nil {
 			t.Fatalf("valid received candidates rejected: %v", err)
 		}
-		oneOnly := `{"pipe":[{"op":"received"}],"routes":[` +
-			`{"peer":"172.30.0.3","direction":"received","prefix":"10.210.0.0/24","family":"ipv4/unicast","next-hop":"10.221.0.1"}]}`
+		oneOnly := `{"pipe":[{"op":"limit","arg":"protocol bgp"},{"op":"received"}],"routes":[` +
+			`{"prefix":"10.210.0.0/24","family":"ipv4/unicast","next-hop":"10.221.0.1","attributes":{"peer":"172.30.0.3","direction":"received"}}]}`
 		if err := requireZeReceivedCandidates(oneOnly, igpCostSubjectPrefix, want); err == nil {
 			t.Fatal("single received candidate accepted when two were required")
 		}
 	})
 
-	t.Run("show bgp rib best reason", func(t *testing.T) {
+	t.Run("show rib bgp best reason", func(t *testing.T) {
 		good := `{"best-path-reason":[{"family":"ipv4/unicast","prefix":"10.210.0.0/24","winner-peer":"172.30.0.5",` +
 			`"candidates":["172.30.0.5","172.30.0.3"],` +
 			`"steps":[{"step":"igp-cost","incumbent":"172.30.0.3","challenger":"172.30.0.5","winner":"172.30.0.5","reason":"igp-cost 20 vs 10"}]}]}`

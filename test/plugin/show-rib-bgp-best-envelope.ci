@@ -1,0 +1,257 @@
+# Test: show rib bgp | best returns the unified D-3 routes envelope with flat
+#       ECMP member rows, | ecmp, | hidden, and | where ecmp-paths != null
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon with `bgp multipath maximum-paths 2`, two
+# equal-cost eBGP peers, a worse third peer, and a path with an unresolvable
+# next hop against the live Loc-RIB, does `show rib bgp | best | json` return
+# the unified `routes` envelope (no `best-path`, `best-peer`, or
+# `multipath-peers`) with both ECMP siblings carrying `selected: true`,
+# `ecmp-paths: 2`, `age: null`, and `routes-selected: 2`, while `| ecmp`,
+# `| hidden`, and `| best | where ecmp-paths != null` each select the exact
+# matching rows? Unit tests seed elections in memory (`TestBGPBestEnvelope`,
+# `TestMultipathMembersFlatRows`); only a live daemon proves real Loc-RIB
+# resolvability, multipath election, provider forwarding, the `show rib`
+# finisher's counters, and generic pipe filtering over SSH end to end.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-3, AC-4, C-4, C-7, C-10, C-11, C-14,
+#   user stories 1 and 5.
+# PREVENTS: `| best` keeping the old `best-path`/`best-peer`/`multipath-peers`
+#   layout, omitting envelope counters or `age: null`, dropping a multipath
+#   sibling from `| best`/`| ecmp`, or exposing an unresolvable path as eligible
+#   instead of `hidden: true` with `hidden-reason: next-hop-unresolvable`.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001): sends 10.1.0.0/24 (NH 10.0.0.1, MED 10, ECMP
+# sibling 1) and single-path 10.2.0.0/24 (NH 10.0.0.1, MED 20).
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A0000018004040000000A180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A00000180040400000014180A0200
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, AS 65001): sends equal-cost 10.1.0.0/24 (NH 10.0.0.2, MED 10,
+# ECMP sibling 2).
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A0000028004040000000A180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+# Peer3 (127.0.0.3, AS 65003): sends worse 10.1.0.0/24 (longer AS_PATH [65003,
+# 65099], NH 10.0.0.3, MED 50) and unresolvable 10.9.0.0/24 (NH 198.51.100.99).
+stdin=peer3:terminator=EOF_PEER3
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65003
+option=open:value=router-id:id=192.0.2.3
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDEB0000FE4B4003040A00000380040400000032180A0100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEB400304C63364638004040000000A180A0900
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER3
+
+tmpfs=best-envelope.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			# Resolves 10.0.0.1, 10.0.0.2, 10.0.0.3; 198.51.100.99 remains unresolvable.
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2 10.0.0.3";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	multipath {
+		maximum-paths 2;
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer3 {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.6; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=background:seq=3:name=peer3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peer3
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start best-envelope.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait for static cover, ECMP selection of both siblings, losing peer3, and hidden 10.9.0.0/24.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | best | json compact" '"ecmp-paths":2' '"next-hop":"10.0.0.1"' '"next-hop":"10.0.0.2"' 10.2.0.0/24:timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp | json compact" 10.0.0.3 10.9.0.0/24 next-hop-unresolvable:timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# AC-3, C-7, C-11: exact ECMP prefix under | best answers unified routes envelope
+# with 2 flat rows, selected: true, ecmp-paths: 2, age: null, routes-selected: 2,
+# attributes.best true on winner and false on sibling, no legacy keys.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | limit prefix 10.1.0.0/24 | best | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="next-hop":"10.0.0.2"
+expect=stdout:contains="selected":true
+expect=stdout:contains="ecmp-paths":2
+expect=stdout:contains="age":null
+expect=stdout:contains="table":"default"
+expect=stdout:contains="hidden":false
+expect=stdout:contains="hidden-reason":null
+expect=stdout:contains="best":true
+expect=stdout:contains="best":false
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":2
+reject=stdout:contains="best-path"
+reject=stdout:contains="best-peer"
+reject=stdout:contains="multipath-peers"
+reject=stdout:contains="10.0.0.3"
+
+# Whole-table | best carries both ECMP siblings for 10.1.0.0/24 plus single-path
+# 10.2.0.0/24 (ecmp-paths: null), excluding losing peer3 and unresolvable 10.9.0.0/24.
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | best | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="ecmp-paths":2
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="routes-total":3
+expect=stdout:contains="prefixes-total":2
+expect=stdout:contains="routes-selected":3
+reject=stdout:contains="best-path"
+reject=stdout:contains="10.0.0.3"
+reject=stdout:contains="10.9.0.0/24"
+
+# | ecmp selects only the 2 equal-cost member rows.
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | ecmp | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="next-hop":"10.0.0.2"
+expect=stdout:contains="selected":true
+expect=stdout:contains="ecmp-paths":2
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":2
+reject=stdout:contains="10.2.0.0/24"
+reject=stdout:contains="10.0.0.3"
+reject=stdout:contains="10.9.0.0/24"
+
+# | hidden selects only the unresolvable path with hidden-reason next-hop-unresolvable.
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | hidden | json compact":exit=0
+expect=stdout:contains="prefix":"10.9.0.0/24"
+expect=stdout:contains="next-hop":"198.51.100.99"
+expect=stdout:contains="selected":false
+expect=stdout:contains="hidden":true
+expect=stdout:contains="hidden-reason":"next-hop-unresolvable"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":0
+reject=stdout:contains="10.1.0.0/24"
+reject=stdout:contains="10.2.0.0/24"
+reject=stdout:contains="next-hop-resolvable"
+reject=stdout:contains="ineligible-reason"
+
+# User Story 5: | best | where ecmp-paths != null keeps only the ECMP members.
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | best | where ecmp-paths != null | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="next-hop":"10.0.0.2"
+reject=stdout:contains="10.2.0.0/24"
+
+# User Story 1: | best | sort metric orders by MED (10 before 20).
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp | best | sort metric | json compact":exit=0
+expect=stdout:pattern="metric":10.*"metric":20
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=14:name=daemon:signal=term
+cmd=stop:seq=15:name=peer3
+cmd=stop:seq=16:name=peer2
+cmd=stop:seq=17:name=peer1

@@ -16,11 +16,17 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// engineStepsPredicateCover supplies the terminal path before engine-steps
-// runs its commands. The predicate executor owns the assertions and shutdown.
-func engineStepsPredicateCover(ctx context.Context, _ []string) error {
+// engineStepsPredicateCover supplies terminal static host covers over the
+// engine route-install RPC so BGP next hops resolve without a kernel FIB
+// writer. When args are passed, those addresses are covered; otherwise the
+// default engine-steps test-net address is covered.
+func engineStepsPredicateCover(ctx context.Context, args []string) error {
 	const name = "predicate-cover"
-	cover := terminalCovers{label: name, device: "predicate0", instance: 4271, addresses: []string{addrTestNet1First}}
+	addresses := []string{addrTestNet1First}
+	if len(args) > 0 {
+		addresses = args
+	}
+	cover := terminalCovers{label: name, device: "predicate0", instance: 4271, addresses: addresses}
 	reg := &sdk.Registration{StartedHandler: true, Sends: []sdk.MessageSendDecl{
 		{Message: busMsgSysRIBInst},
 		{Message: "system-rib:route-metrics"},

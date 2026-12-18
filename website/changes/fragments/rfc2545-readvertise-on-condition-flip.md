@@ -31,7 +31,7 @@ VPN-IPv6, SR Policy, and BGP-LS/LS-VPN:
   cooldown into at most one trailing pass, ignoring unrelated neighbors and
   table reorders.
 - Ordinary destinations run their per-family static/default pass and direct-row
-  rebuild (preserving `next-hop self` intent while keeping `show bgp rib sent`
+  rebuild (preserving `next-hop self` intent while keeping `show rib bgp sent`
   display unchanged), wait for the selecting process to apply those sent
   events, and then complete a family refresh bracket (BoRR/EoRR when Enhanced
   Route Refresh is negotiated) covering every writer of the family, including

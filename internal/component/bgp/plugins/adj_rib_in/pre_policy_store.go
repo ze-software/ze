@@ -4,9 +4,11 @@ package adj_rib_in
 import (
 	"bytes"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/importobserve"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -15,11 +17,12 @@ import (
 )
 
 type prePolicyStore struct {
-	mu        sync.RWMutex
-	config    prePolicyConfig
-	sessions  map[uint64]*prePolicySession
-	paths     int
-	wireBytes int
+	mu               sync.RWMutex
+	config           prePolicyConfig
+	sessions         map[uint64]*prePolicySession
+	paths            int
+	wireBytes        int
+	inspectionPolicy atomic.Pointer[policy.Registry]
 }
 
 type prePolicySession struct {

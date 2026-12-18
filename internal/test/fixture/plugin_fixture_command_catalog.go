@@ -19,14 +19,15 @@ const (
 	catalogCommandIRR      = "show bgp irr"
 	catalogCommandIRRCheck = "show bgp irr check"
 	catalogCommandNTP      = "show system ntp"
-	// cmdShowBGPRIB (constants.go) and catalogCommandRibRPF are the ancestor
-	// and the child of the resolution rule this fixture reads last. The
-	// ancestor's declaration is in the REGISTRY (RegisterShape,
-	// RegisterColumns, and RegisterPipeFilters,
-	// internal/component/bgp/plugins/cmd/rib/rib.go) and the child's own
-	// shape, fields, and empty filter floor sit below it so exact-path
-	// resolution wins over the ancestor.
-	catalogCommandRibRPF = "show bgp rib rpf"
+	// catalogCommandRib and catalogCommandRibRPF are the ancestor and the
+	// child of the resolution rule this fixture reads last. sysrib declares
+	// `show rib` and its child boundary `show rib rpf` (internal/component/sysrib/register.go)
+	// and bgp-rib registers the `bgp` protocol provider on `show rib`
+	// (internal/component/bgp/plugins/cmd/rib/show_rib_provider.go); the
+	// child's own shape, fields, and empty filter floor sit below the child
+	// boundary so exact-path resolution wins over the ancestor.
+	catalogCommandRib    = "show rib"
+	catalogCommandRibRPF = "show rib rpf"
 	// catalogSourceRPKI is the plugin instance the configuration below names.
 	// commandHelp answers cmd.Process.Name() for a command the plugin registry
 	// holds, and "builtin" for one the dispatcher's own table holds
@@ -40,9 +41,11 @@ const (
 	// internal/component/plugin/server/system.go; commandEntry,
 	// internal/plugins/help/help_command.go), each entry naming its source.
 	catalogKeyOperations = "pipe-operations"
-	// An override and a command operation are what the command runs itself.
+	// An override, a command operation and a provider operation are what the
+	// command and its protocol providers run themselves.
 	catalogSourceOverride = "override"
 	catalogSourceCommand  = "command"
+	catalogSourceProvider = "provider"
 )
 
 // catalogRPKIColumns is the column ORDER `show bgp rpki` declares
@@ -60,36 +63,31 @@ var catalogRPKIColumns = []string{
 // address. Its presence is what admits `| resolve` and `| origin` there.
 var catalogAddressFieldsRPKI = []string{columnAddress}
 
-// catalogRibOrders and catalogAddressFieldsRib are the column orders and four
-// address fields `show bgp rib` declares in the registry, beside the distinct
-// `show bgp rib rpf` declaration below it.
+// catalogRibOrders and catalogAddressFieldsRib are the core column order and
+// address fields `show rib` declares (internal/component/sysrib/register.go),
+// beside the distinct `show rib rpf` declaration below it.
 var (
 	catalogRibOrders = [][]string{
 		{
-			columnAddress, fieldPeer, "direction", fieldFamily, columnPrefix, "path-id",
-			columnNextHop, fieldASPath, columnOrigin, "local-preference", fieldMED, "community", "attributes",
-		},
-		{
-			fieldFamily, columnPrefix, fieldBestPeer, "multipath-peers", "attributes",
-		},
-		{
-			"running", "peers", "routes-in", "routes-out", "stale-routes",
-			"route-counts", "route-counts-by-owner", "gr-state",
+			columnPrefix, fieldFamily, "protocol", "selected", columnNextHop,
+			argInterface, "distance", "metric", "age", "table", "route-type",
+			"hidden", "hidden-reason", "ecmp-paths",
 		},
 	}
-	catalogAddressFieldsRib    = []string{columnAddress, fieldPeer, fieldBestPeer, columnNextHop}
+	catalogAddressFieldsRib    = []string{columnPrefix, columnNextHop}
 	catalogRibRPFColumns       = []string{columnSource, fieldFamily, "found", "matched-prefix", columnNextHop, "distance", "metric"}
-	catalogAddressFieldsRibRPF = []string{columnSource, columnNextHop}
+	catalogAddressFieldsRibRPF = []string{columnSource, "matched-prefix", columnNextHop}
 )
 
 // catalogConfig starts the in-tree plugins under test and no peer. bgp-rpki
 // declares an answer shape, non-alphabetical column order, address field, and
 // pipe operations; bgp-filter-irr declares `summary` on `show bgp irr` and no
 // override on child `show bgp irr check`; ntp declares a shape (`doc`) and
-// deliberately no column order on `show system ntp`; bgp-rib declares
-// `show bgp rib` and child `show bgp rib rpf`. None of them needs a session,
-// a cache server or a peer to declare any of it: a declaration reaches the
-// daemon in the plugin's Stage 1 message at startup.
+// deliberately no column order on `show system ntp`; rib declares `show rib`
+// and child `show rib rpf`; bgp-rib registers the `bgp` protocol provider on
+// `show rib`. None of them needs a session, a cache server or a peer to declare
+// any of it: a declaration reaches the daemon in the plugin's Stage 1 message
+// at startup.
 const catalogConfig = `bgp {
     router-id 192.0.2.254
     session {
@@ -110,6 +108,9 @@ bus {
     }
     endpoint ntp {
         internal ntp
+    }
+    endpoint sysrib {
+        internal rib
     }
     endpoint rib {
         internal bgp-rib
@@ -238,7 +239,7 @@ func catalogCheckDaemon(ctx context.Context, cliEnv []string, rpkiHelp map[strin
 	}
 
 	// The exact path against its ancestor, on the channel a daemon reads.
-	ribHelp, err := catalogHelp(ctx, cliEnv, cmdShowBGPRIB)
+	ribHelp, err := catalogHelp(ctx, cliEnv, catalogCommandRib)
 	if err != nil {
 		return err
 	}
@@ -300,19 +301,19 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 		return nil, err
 	}
 
-	ribEntries, err := catalogPublished(ctx, cmdShowBGPRIB)
+	ribEntries, err := catalogPublished(ctx, catalogCommandRib)
 	if err != nil {
 		return nil, err
 	}
-	rib := ribEntries[cmdShowBGPRIB]
+	rib := ribEntries[catalogCommandRib]
 	if rib == nil {
 		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
-			cmdShowBGPRIB, cmdShowBGPRIB, catalogPaths(ribEntries))
+			catalogCommandRib, catalogCommandRib, catalogPaths(ribEntries))
 	}
 	ribRPF := ribEntries[catalogCommandRibRPF]
 	if ribRPF == nil {
 		return nil, fmt.Errorf("`ze help command %q '|' json` names no %q: %v",
-			cmdShowBGPRIB, catalogCommandRibRPF, catalogPaths(ribEntries))
+			catalogCommandRib, catalogCommandRibRPF, catalogPaths(ribEntries))
 	}
 	if err := catalogCheckExactPathWins(rib, ribRPF, "ze help command '|' json"); err != nil {
 		return nil, err
@@ -324,27 +325,31 @@ func catalogCheckClient(ctx context.Context) (map[string]map[string]any, error) 
 // declaration channels share: the longest declared path that is a prefix of the
 // command answers, whichever channel it came from.
 //
-// `show bgp rib` declares its answer shape (`tab`), three column orders, four
-// address fields, and RIB route pipe filters; `show bgp rib rpf` declares its
-// own `doc` shape, RPF column order, two RPF address fields, and empty filter
-// floor. The ancestor is asserted beside the child so the test compares both
-// rather than pinning one absence.
+// `show rib` declares its answer shape (`tab`), the fourteen core columns,
+// two address fields, its shared RIB pipe operations, and the `bgp` protocol
+// provider's operations; `show rib rpf` declares its own `doc` shape, RPF
+// column order, three RPF address fields, and empty filter floor. The ancestor
+// is asserted beside the child so the test compares both rather than pinning
+// one absence.
 func catalogCheckExactPathWins(parent, child map[string]any, surface string) error {
 	shape, _ := parent[catalogKeyShape].(string)
 	if shape != shapeTab {
-		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, cmdShowBGPRIB, shapeTab, parent)
+		return fmt.Errorf("%s reports shape %q for %q, want %s: %v", surface, shape, catalogCommandRib, shapeTab, parent)
 	}
 	orders := catalogOrders(parent[catalogKeyColumns])
 	if len(orders) != len(catalogRibOrders) {
-		return fmt.Errorf("%s reports %d column orders %v for %q, want %d orders %v", surface, len(orders), orders, cmdShowBGPRIB, len(catalogRibOrders), catalogRibOrders)
+		return fmt.Errorf("%s reports %d column orders %v for %q, want %d orders %v", surface, len(orders), orders, catalogCommandRib, len(catalogRibOrders), catalogRibOrders)
 	}
 	for i, want := range catalogRibOrders {
 		if !slices.Equal(orders[i], want) {
-			return fmt.Errorf("%s reports column order %d as %v for %q, want %v", surface, i, orders[i], cmdShowBGPRIB, want)
+			return fmt.Errorf("%s reports column order %d as %v for %q, want %v", surface, i, orders[i], catalogCommandRib, want)
 		}
 	}
 	if fields := catalogStrings(parent[catalogKeyAddress]); !slices.Equal(fields, catalogAddressFieldsRib) {
-		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, cmdShowBGPRIB, catalogAddressFieldsRib)
+		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandRib, catalogAddressFieldsRib)
+	}
+	if !catalogHasProviderOperation(parent, "bgp", directionReceived) {
+		return fmt.Errorf("%s reports no bgp provider `%s` operation on %q: %v", surface, directionReceived, catalogCommandRib, parent[catalogKeyOperations])
 	}
 
 	if shape, _ := child[catalogKeyShape].(string); shape != shapeDoc {
@@ -360,9 +365,9 @@ func catalogCheckExactPathWins(parent, child map[string]any, surface string) err
 	if fields := catalogStrings(child[catalogKeyAddress]); !slices.Equal(fields, catalogAddressFieldsRibRPF) {
 		return fmt.Errorf("%s reports address fields %v for %q, want %v", surface, fields, catalogCommandRibRPF, catalogAddressFieldsRibRPF)
 	}
-	if filters := catalogOperations(child, catalogSourceOverride, catalogSourceCommand); len(filters) != 0 {
+	if filters := catalogOperations(child, catalogSourceOverride, catalogSourceCommand, catalogSourceProvider); len(filters) != 0 {
 		return fmt.Errorf("%s gives %q the route pipe operations of %q, and its answer has no route to filter: %v",
-			surface, catalogCommandRibRPF, cmdShowBGPRIB, filters)
+			surface, catalogCommandRibRPF, catalogCommandRib, filters)
 	}
 	return nil
 }
@@ -575,4 +580,19 @@ func catalogOperations(entry map[string]any, sources ...string) []any {
 		}
 	}
 	return matched
+}
+
+// catalogHasProviderOperation answers whether entry's `pipe-operations` list
+// includes an operation from the named protocol provider.
+func catalogHasProviderOperation(entry map[string]any, protocol, name string) bool {
+	for _, raw := range catalogOperations(entry, catalogSourceProvider) {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if row["protocol"] == protocol && row[fieldName] == name {
+			return true
+		}
+	}
+	return false
 }

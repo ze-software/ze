@@ -665,7 +665,7 @@ func ownerExcludedWhyLineMatchesTag(line, causeTag string) bool {
 // declared failure; clear bgp rib out-excluding-owner groups (3) and (4) build
 // one *opererr.Error counting failed destinations with the family scope, one
 // why line per failed destination, and exact 4-rung fix precedence while group
-// (2) preserves "ze show bgp rib | status"; clear bgp rib out-excluding-owner
+// (2) preserves "ze show rib bgp | status"; clear bgp rib out-excluding-owner
 // failures surface through BuildCommandHelp; refeed-local declares neither
 // unnegotiated family nor stopped dispatcher.
 // PREVENTS: undeclared handler refusals, stale/unreachable failure
@@ -1311,7 +1311,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				require.Equal(t, statusError, st)
 				return err
 			}},
-			// Group (2): capture and selection refusals (keep HEAD wrapper + ze show bgp rib | status).
+			// Group (2): capture and selection refusals (keep HEAD wrapper + ze show rib bgp | status).
 			{name: "g2_deadline_before_capture", run: func(t *testing.T) error {
 				r := newAuxFixture(t, 702)
 				req, err := parseOwnerExcludedResend([]string{"owner", "701"})

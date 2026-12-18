@@ -64,7 +64,7 @@ func TestPrePolicyStoreOwnsOriginalPathsAndWithdraws(t *testing.T) {
 		wire[i] = 0xff // Recycled receive storage cannot rewrite retained paths.
 	}
 	store.observe(prePolicyUpdate(t, prePolicyTestPeer, prePolicyIPv4Body(first, nil, nil)))
-	view, err := store.snapshot(prePolicySelection{})
+	view, err := store.snapshot(&prePolicySelection{})
 	require.NoError(t, err)
 	require.Len(t, view.paths, 1)
 	require.Equal(t, netip.MustParsePrefix("203.0.113.0/24"), view.paths[0].prefix)
@@ -76,7 +76,7 @@ func TestPrePolicySnapshotCompletenessNeedsOpenOrRefresh(t *testing.T) {
 	eor := prePolicyUpdate(t, prePolicyTestPeer, []byte{0, 0, 0, 0})
 	store.observe(eor) // Capture was enabled after the session opened.
 	checkState := func(want string) {
-		view, err := store.snapshot(prePolicySelection{peerFilter: "edge", peerSel: selector.ParseDefault("edge"), family: family.IPv4Unicast})
+		view, err := store.snapshot(&prePolicySelection{peerFilter: "edge", peerSel: selector.ParseDefault("edge"), family: family.IPv4Unicast})
 		require.NoError(t, err)
 		require.Len(t, view.coverage, 1)
 		require.Equal(t, want, view.coverage[0]["status"])
@@ -100,13 +100,13 @@ func TestPrePolicyStoreCapAndConnectionFence(t *testing.T) {
 	store.observe(prePolicyUpdate(t, replace, []byte{0, 0, 0, 0}))
 	store.observe(prePolicyUpdate(t, old, prePolicyIPv4Body(nil, []byte{24, 192, 0, 2}, origin)))
 	store.observe(importobserve.Message{Session: old, Kind: importobserve.Closed})
-	view, err := store.snapshot(prePolicySelection{})
+	view, err := store.snapshot(&prePolicySelection{})
 	require.NoError(t, err)
 	require.Len(t, view.paths, 1)
 	require.Equal(t, "incomplete", view.coverage[0]["status"])
 	require.Equal(t, replace.Connection, view.paths[0].peer.Connection)
 	store.observe(importobserve.Message{Session: replace, Kind: importobserve.Closed})
-	view, err = store.snapshot(prePolicySelection{})
+	view, err = store.snapshot(&prePolicySelection{})
 	require.NoError(t, err)
 	require.Empty(t, view.paths)
 	require.Equal(t, "no-observed-session", view.coverage[0]["status"])
@@ -132,13 +132,13 @@ func TestPrePolicyRouteViewFiltersAndDecodes(t *testing.T) {
 	rows, ok := answer[routeKeyRoutes].([]map[string]any)
 	require.True(t, ok)
 	require.Len(t, rows, 1)
-	require.Equal(t, "192.0.2.1", rows[0][routeKeyAddress])
-	require.Equal(t, "edge", rows[0][routeKeyPeer])
 	require.Equal(t, "203.0.113.0/24", rows[0][routeKeyPrefix])
+	require.Equal(t, "192.0.2.1", rows[0][routeKeyNextHop])
 	require.Contains(t, rows[0], routeKeyAttributes)
 	rowAttrs, ok := rows[0][routeKeyAttributes].(map[string]any)
 	require.True(t, ok, "route attributes must decode as map[string]any")
-	require.Equal(t, "192.0.2.1", rowAttrs[routeKeyNextHop])
+	require.Equal(t, "192.0.2.1", rowAttrs[routeKeyAddress])
+	require.Equal(t, "edge", rowAttrs[routeKeyPeer])
 }
 
 func TestPrePolicyRouteViewRefusesUnheldPeerAndDisabledStore(t *testing.T) {
@@ -154,6 +154,6 @@ func TestPrePolicyRouteViewRefusesRepeatedPeerFilter(t *testing.T) {
 	_, err := readPrePolicySelection("", []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{routeKeyPeer, "edge"}},
 		{Name: pipeOpLimit, Args: []string{routeKeyPeer, "*"}},
-	})
+	}, nil)
 	require.ErrorContains(t, err, "use the pre-policy peer filter once")
 }

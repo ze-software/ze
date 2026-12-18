@@ -132,7 +132,7 @@ func insertGraphRoute(r *RIBManager) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 }
 
-// TestGraphTerminalViaPipeline: `show bgp rib | received | graph` answers the
+// TestGraphTerminalViaPipeline: `show rib bgp | received | graph` answers the
 // structured document through the show pipeline.
 func TestGraphTerminalViaPipeline(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -145,12 +145,13 @@ func TestGraphTerminalViaPipeline(t *testing.T) {
 	assert.Equal(t, uint32(65001), answer.Nodes[0].ASN)
 }
 
-// TestGraphTerminalViaBestPipeline: `show bgp rib | best | graph` answers the same
+// TestGraphTerminalViaBestPipeline: `show rib bgp | best | graph` answers the same
 // structured document from the best-path pipeline.
 func TestGraphTerminalViaBestPipeline(t *testing.T) {
 	r := newTestRIBManager(t)
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
 	insertGraphRoute(r)
+	r.reselectAIGPRoutes()
 
 	raw, ok := r.bestPipeline("*", ribPipe("graph")).(json.RawMessage)
 	require.True(t, ok, "best graph answers a JSON document")
@@ -187,32 +188,33 @@ func TestGraphTextRendererNamesEmptyGraph(t *testing.T) {
 }
 
 // TestOperatorSeesGraphBox: the operator's default text rendering of
-// `show bgp rib | received | graph` is the box diagram, and `| json` is the
+// `show rib bgp | received | graph` is the box diagram, and `| json` is the
 // structure.
 //
 // Method: the daemon's answer from showPipeline goes through the same pipe
-// chain the CLI applies (command.ProcessPipesDefaultFormatChecked), with the
-// renderer bgp-rib's init() registered.
+// chain the CLI applies (command.ProcessPipesDefaultFormatChecked) to the line
+// the shorthand runs as, with the renderer bgp-rib's init() registered and
+// the views the bgp provider of show rib declares.
 func TestOperatorSeesGraphBox(t *testing.T) {
 	r := newTestRIBManager(t)
 	insertGraphRoute(r)
 	raw, ok := r.showPipeline("*", ribPipe("received", "graph")).(json.RawMessage)
 	require.True(t, ok)
 
-	_, format, msg := command.ProcessPipesDefaultFormatChecked("show bgp rib | received | graph", "text")
+	_, format, msg := command.ProcessPipesDefaultFormatChecked("show rib | limit protocol bgp | received | graph", "text")
 	require.Empty(t, msg)
 	text := format(string(raw))
 	assert.Contains(t, text, "AS65001")
 	assert.Contains(t, text, "┌")
 
-	_, format, msg = command.ProcessPipesDefaultFormatChecked("show bgp rib | received | graph | json", "")
+	_, format, msg = command.ProcessPipesDefaultFormatChecked("show rib | limit protocol bgp | received | graph | json", "")
 	require.Empty(t, msg)
 	structured := format(string(raw))
 	assert.NotContains(t, structured, "┌")
 	assert.Contains(t, structured, `"asn": 65001`)
 }
 
-// TestGraphTerminalViaProtocolPipeline: `show bgp rib | limit protocol bmp | graph` (and
+// TestGraphTerminalViaProtocolPipeline: `show rib bmp | graph` (and
 // `show bmp | rib`, which relays it) answers the same structured document, a
 // JSON object an SDK marshal accepts, not box text passed off as JSON.
 //

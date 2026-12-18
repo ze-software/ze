@@ -3,7 +3,7 @@
 # Question: when retained SRv6 BGP paths (both one with a reachable runner-up
 # and a solo excluded path with no prior bestPrev entry) sit excluded in
 # Adj-RIB-In, does adding a covering IPv6 locator route in the daemon Loc-RIB
-# automatically elect and advertise both SRv6 paths (clearing show bgp rib and
+# automatically elect and advertise both SRv6 paths (clearing show rib bgp and
 # show doctor warnings) with zero new BGP UPDATEs, and does removing that cover
 # automatically fail back / withdraw them while keeping them retained?
 #

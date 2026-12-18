@@ -45,23 +45,20 @@ func TestSRv6BestPathFixtureHelpers(t *testing.T) {
 	require.True(t, foundV6)
 	require.Equal(t, byte(5), psidV6[0])
 
-	falseVal := false
-	trueVal := true
 	rows := []srv6RIBRow{
 		{
-			Peer:              srv6BestPathSRSourcePeer,
-			Prefix:            srv6BestPathSubjectPfx,
-			SRv6SIDResolvable: &falseVal,
-			IneligibleReason:  srv6BestPathIneligibleKey,
+			Prefix:       srv6BestPathSubjectPfx,
+			Hidden:       true,
+			HiddenReason: srv6BestPathIneligibleKey,
+			Attributes:   srv6RIBRowAttrs{Peer: srv6BestPathSRSourcePeer},
 		},
 		{
-			Peer:   srv6BestPathFallbackPeer,
-			Prefix: srv6BestPathSubjectPfx,
+			Prefix:     srv6BestPathSubjectPfx,
+			Attributes: srv6RIBRowAttrs{Peer: srv6BestPathFallbackPeer},
 		},
 		{
-			Peer:              "127.0.0.9",
-			Prefix:            srv6BestPathSubjectPfx,
-			SRv6SIDResolvable: &trueVal,
+			Prefix:     srv6BestPathSubjectPfx,
+			Attributes: srv6RIBRowAttrs{Peer: "127.0.0.9"},
 		},
 	}
 	require.Equal(t, 3, srv6CountPrefixRows(rows, srv6BestPathSubjectPfx))

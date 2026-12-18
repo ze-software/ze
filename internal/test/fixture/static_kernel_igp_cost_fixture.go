@@ -93,28 +93,30 @@ func igpCostAwaitBest(ctx context.Context, plugin *sdk.Plugin, wantPeer string) 
 	}) {
 		return nil
 	}
-	return fmt.Errorf("best path for %s is not from %s; show bgp rib | best: %s", igpCostPrefix, wantPeer, seen)
+	return fmt.Errorf("best path for %s is not from %s; show rib | limit protocol bgp | best: %s", igpCostPrefix, wantPeer, seen)
 }
 
 // igpCostBestPeer reads the peer that bgp-rib selected for igpCostPrefix.
 func igpCostBestPeer(ctx context.Context, plugin *sdk.Plugin) (peer, raw string) {
-	data, err := requireDone02(ctx, plugin, "show bgp rib | best")
+	data, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | best")
 	if err != nil {
 		return "", err.Error()
 	}
 	raw = text02(data)
 	var answer struct {
-		BestPath []struct {
-			Prefix   string `json:"prefix"`
-			BestPeer string `json:"best-peer"`
-		} `json:"best-path"`
+		Routes []struct {
+			Prefix     string `json:"prefix"`
+			Attributes struct {
+				Peer string `json:"peer"`
+			} `json:"attributes"`
+		} `json:"routes"`
 	}
 	if decodeErr := decode02(data, &answer); decodeErr != nil {
 		return "", raw
 	}
-	for _, row := range answer.BestPath {
+	for _, row := range answer.Routes {
 		if row.Prefix == igpCostPrefix {
-			return row.BestPeer, raw
+			return row.Attributes.Peer, raw
 		}
 	}
 	return "", raw

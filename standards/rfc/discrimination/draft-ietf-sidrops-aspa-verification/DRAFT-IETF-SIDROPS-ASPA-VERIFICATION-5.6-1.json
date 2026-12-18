@@ -3,22 +3,22 @@
     "rid": "DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetentionReceiveRecovery",
-    "unit-sha": "03ea527dcbfe97db",
+    "unit-sha": "ec63ba77b6a38876",
     "claim-sha": "5eb133c0a3fe42c8",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/bgp/plugins/adj_rib_in/rib_validation.go::applyToInstalled",
-    "producer-sha": "06651d7162aec041",
-    "break": "line 93: \"route.Ineligible = d.Ineligible\" -\u003e \"route.Ineligible = d.Ineligible; if d.Ineligible { r.removeInstalled(peerAddr, routeKey); return true }\""
+    "producer-sha": "17305eec00e667e8",
+    "break": "body of applyToInstalled replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go::TestASPARetentionReplacementWithdrawal",
-    "unit-sha": "4cb1661436be6937",
+    "unit-sha": "3b509910721a74d8",
     "claim-sha": "1a2b078bac91e59e",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/bgp/plugins/adj_rib_in/rib_validation.go::applyToInstalled",
-    "producer-sha": "06651d7162aec041",
-    "break": "line 78: \"if d.MsgID \u003c route.MsgID {\" -\u003e \"if d.MsgID != route.MsgID {\""
+    "producer-sha": "17305eec00e667e8",
+    "break": "body of applyToInstalled replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

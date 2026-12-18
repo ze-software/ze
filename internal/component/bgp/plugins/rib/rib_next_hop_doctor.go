@@ -20,8 +20,8 @@ const (
 	unresolvedNextHopDoctorName         = "bgp-rib-unresolved-next-hop"
 	unresolvedSRv6SIDDoctorName         = "bgp-rib-unresolved-srv6-sid"
 	nextHopMetricsDoctorName            = "bgp-rib-next-hop-metrics"
-	unresolvedNextHopDoctorFix          = "ze show bgp rib | match next-hop-unresolvable"
-	unresolvedSRv6SIDDoctorFix          = "ze show bgp rib | match srv6-sid-unresolvable"
+	unresolvedNextHopDoctorFix          = "ze show rib bgp | match next-hop-unresolvable"
+	unresolvedSRv6SIDDoctorFix          = "ze show rib bgp | match srv6-sid-unresolvable"
 	doctorSeverityWarning               = "warning"
 	maxTrackedUnresolvedNextHops        = 4096
 	maxUnresolvedDoctorSamples          = 5

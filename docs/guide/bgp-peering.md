@@ -426,8 +426,8 @@ ze cli -c "show bgp peer"
 ze cli -c "show bgp | summary"
 ze cli -c "show bgp peer | limit peer transit-a"
 ze cli -c "show bgp peer | limit peer transit-a | capabilities"
-ze cli -c "show bgp rib | status"
-ze cli -c "show bgp rib | pre-policy | limit peer transit-a"
+ze cli -c "show rib bgp | status"
+ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
 ```
 
 Use `show bgp peer | limit family <afi/safi>` to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use `request bgp reset all`, `request bgp reset external <afi> <safi>`, or `request bgp reset peer-group hard|soft in|out|both <group> <afi> <safi>`.

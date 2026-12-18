@@ -9,18 +9,17 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
-// The names of the value kinds of `show bgp rib`'s `| limit` keys that no
-// generic kind covers. bgp/plugins/cmd/rib names them on its `limit`
-// PipeFilter. Each accepts exactly what the RIB accepted for its key before
-// the dispatcher judged the value, and reads the same grammar the RIB
-// converts with (the prefix text is matched as typed): the AS-path grammars
-// live in internal/core/bgp/aspathmatch and the community text in
-// internal/core/bgp/attribute, core leaves both
-// this package and the RIB plugin import, because this package may not import
-// a plugin's implementation. The kinds of show bgp rib's `exact`, `prefix`,
-// `family` and `protocol` keys, and the kind its default selector judges a
-// prefix-text word by, are shared with show rib and registered by the system
-// RIB (internal/component/sysrib), which is in every build.
+// The names of the value kinds of the `| limit` keys of the bgp provider of
+// show rib that no generic kind covers. bgp/plugins/cmd/rib names them on the
+// provider's keys. Each accepts exactly what the RIB accepts for its key, and
+// reads the same grammar the RIB converts with: the AS-path grammars live in
+// internal/core/bgp/aspathmatch and the community text in
+// internal/core/bgp/attribute, core leaves both this package and the RIB
+// plugin import, because this package may not import a plugin's
+// implementation. The kinds of show rib's shared keys (`exact`, `prefix`,
+// `family`, `protocol` and the rest), and the kind its default selector judges
+// a prefix-text word by, are registered by the system RIB
+// (internal/component/sysrib), which is in every build.
 const (
 	// ValueKindRIBPathPattern is the RIB's AS-path pattern
 	// (`| limit path`, aspathmatch.ParsePattern).
@@ -33,41 +32,13 @@ const (
 	ValueKindCommunity = "community"
 )
 
-// valueKindAddressFamily names the kind of show bgp rib's `| limit family`
-// key, the redirect's family entry: the system RIB registers it, and a kind
-// is named, never imported, so this package registers no copy.
-const valueKindAddressFamily = "address-family"
-
 // ValueKindMistypedIPForm is a word written only with the characters of an IP
-// form that no IP form of show bgp rib's default selector took (`256.`,
-// `10.0.0.1/8`): the entry of BGP's leftover-word redirect that names no key,
+// form that no IP form of show rib's default selector took (`256.`,
+// `10.0.0.1/8`): the entry of the leftover-word redirect of the bgp provider of
+// show rib that names no key,
 // so the refusal's fix shows the IP forms rather than a key that would read
 // the word as a peer name (mistypedIPForm).
 const ValueKindMistypedIPForm = "mistyped-ip-form"
-
-// ribCommandShow is the command bgp/plugins/cmd/rib registers, whose default
-// selector of IP forms the leftover-word redirect below sits beside.
-const ribCommandShow = "show bgp rib"
-
-// The `| limit` keys of show bgp rib a word no IP form took is the value of,
-// in the redirect's entries. They are show bgp rib's key names, which
-// bgp/plugins/cmd/rib declares; the dispatcher uses one only when that
-// command's `| limit` declares it and its type accepts the word, and the
-// registry walk test refuses an entry whose key the command does not declare.
-const (
-	ribKeyASN       = "asn"
-	ribKeyFamily    = "family"
-	ribKeyCommunity = "community"
-	ribKeyPeer      = "peer"
-)
-
-// The sentences the entries of the leftover-word redirect give a refusal's why.
-const (
-	whyWordIsASN       = "A number that cannot begin an IP prefix is read as an AS number, and | limit asn selects the routes learned from the peers in that AS"
-	whyWordIsFamily    = "An address family selects routes with | limit family"
-	whyWordIsCommunity = "A community selects routes with | limit community"
-	whyWordIsPeer      = "A word that is not an IP address, an IP prefix or the start of one is read as a peer, and | limit peer selects the routes of the peers it names"
-)
 
 func init() {
 	command.RegisterValueKind(command.ValueKind{
@@ -95,19 +66,6 @@ func init() {
 		Form: "A mistyped IP form is written only with digits, hex letters, dots, colons and a slash, " +
 			"holds at least one dot, colon or slash, and is no IP address, IP prefix or start of one.",
 	})
-	// The order in which a word no IP form took is read as the value of
-	// another key of show bgp rib: an AS number, a registered address family,
-	// a community, a mistyped IP form (no key: the fix shows the IP forms),
-	// then any word a peer selection reads. Each entry names its kind, looked
-	// up by name when the word is judged, so whichever package registers the
-	// kind answers for it and no check is called from here.
-	command.RegisterLeftoverRedirect([]string{ribCommandShow},
-		command.RedirectEntry{Key: ribKeyASN, Kind: ValueKindASNumber, Why: whyWordIsASN},
-		command.RedirectEntry{Key: ribKeyFamily, Kind: valueKindAddressFamily, Why: whyWordIsFamily},
-		command.RedirectEntry{Key: ribKeyCommunity, Kind: ValueKindCommunity, Why: whyWordIsCommunity},
-		command.RedirectEntry{Kind: ValueKindMistypedIPForm},
-		command.RedirectEntry{Key: ribKeyPeer, Kind: ValueKindPeerSelection, Why: whyWordIsPeer},
-	)
 }
 
 // checkMistypedIPForm accepts a mistyped IP form (mistypedIPForm), as typed. A

@@ -293,7 +293,7 @@ cmd=background:seq=3:exec=ze start covered.conf:name=daemon1:ready=Ze running.
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=mrt plugin failed
 
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 198.51.100.0/24 203.0.113.0/24:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json" 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=stop:seq=5:name=daemon1:signal=term
 
@@ -305,7 +305,7 @@ cmd=background:seq=7:exec=ze start none.conf:name=daemon2:ready=Ze running.
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=mrt plugin failed
 
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 198.51.100.0/24 203.0.113.0/24:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json" 198.51.100.0/24 203.0.113.0/24:exit=0
 expect=stdout:contains=OK:
 cmd=stop:seq=9:name=daemon2:signal=term
 

@@ -223,7 +223,7 @@ func commandRequestSchema(cmd CommandMeta) map[string]any {
 }
 
 // operationID converts a command name to the key of its schema component.
-// "show bgp rib" -> "showBgpRib". A command word is lower case, so no key
+// "show rib" -> "showRib". A command word is lower case, so no key
 // collides with a fixed component such as ExecResult.
 func operationID(name string) string {
 	words := strings.Fields(name)

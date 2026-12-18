@@ -1,0 +1,138 @@
+# Test: show rib bmp works through bgp-rib even when bgp-bmp is not configured
+#       or running (spec-show-rib-6-bmp).
+#
+# QUESTION: In a live daemon whose configuration holds no `bgp bmp` or
+# `environment bmp` block (so `bgp-bmp` does not auto-load or start), after an
+# external endpoint injects `203.0.113.0/24` into `bgp-rib`'s `bmp` protocol
+# namespace via `inject-wire-route`, do `show rib bmp` and
+# `show rib | limit protocol bmp` still reach `bgp-rib` through the BMP
+# package's engine-side provider handler and answer that row in the unified D-3
+# envelope? A unit test calls `forwardBMPRIBProviderQuery` directly
+# (`TestBMPProviderQueryForwardsToRIB`); only a live daemon proves `bgp-bmp`
+# is not started while its engine-side provider registration still answers over
+# SSH for routes injected into `bgp-rib`.
+#
+# VALIDATES: spec-show-rib-6-bmp AC-12, Wiring Test row 2.
+# PREVENTS: `show rib bmp` depending on a running `bgp-bmp` plugin process and
+#   failing when routes were injected into `bgp-rib`'s `bmp` namespace without
+#   a BMP receiver/sender config block.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# No `bgp bmp` and no `environment bmp` block: bgp-bmp does not auto-load.
+tmpfs=no-bmp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint inj {
+		external {
+			run "le test fixture plugin/bus-send-op-cap-probe declared route-installed.ready remove.go inject.done";
+		}
+		encoding json;
+	}
+	endpoint collector {
+		external {
+			run "le test fixture plugin/bus-event-collector acme:alert collector.log s37-alert collector.done";
+		}
+		encoding json;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.2; connect false; }
+			local { ip 127.0.0.1; port $PORT; accept true; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start no-bmp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Drive the external probe through its barrier so it injects 203.0.113.0/24 into protocol bmp.
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file route-installed.ready:exit=0
+expect=stdout:contains=OK: marker file route-installed.ready appeared
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-touch-file remove.go:exit=0
+expect=stdout:contains=OK: wrote marker file remove.go
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file inject.done:exit=0
+expect=stdout:contains=OK: marker file inject.done appeared
+
+# Confirm bgp-bmp is NOT loaded or running.
+cmd=foreground:seq=6:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:contains="name":"bgp-rib"
+reject=stdout:contains="name":"bgp-bmp"
+
+# State barrier: wait until 203.0.113.0/24 is visible through show rib bmp.
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bmp | json compact" 203.0.113.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-12: both spellings answer the injected row in the D-3 envelope without bgp-bmp running.
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer '"203.0.113.0/24"' "show rib | limit protocol bmp | json compact" "show rib bmp | json compact":exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bmp | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="prefix":"203.0.113.0/24"
+expect=stdout:contains="family":"ipv4/unicast"
+expect=stdout:contains="protocol":"bmp"
+expect=stdout:contains="selected":false
+expect=stdout:contains="next-hop":"192.0.2.1"
+expect=stdout:contains="table":null
+expect=stdout:contains="distance":null
+expect=stdout:contains="hidden":false
+expect=stdout:contains="hidden-reason":null
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="prefixes-total":1
+expect=stdout:contains="routes-selected":0
+
+cmd=foreground:seq=10:exec=ze cli -c "show rib bmp | totals | json compact":exit=0
+expect=stdout:contains="totals":[{"family":"ipv4/unicast","prefixes-total":1,"protocol":"bmp","routes-selected":0,"routes-total":1}]
+
+cmd=foreground:seq=11:exec=ze cli -c "show rib bmp | best | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="routes-selected":0
+
+cmd=stop:seq=12:name=daemon:signal=term

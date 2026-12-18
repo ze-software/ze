@@ -57,14 +57,14 @@ func declaredCommandPaths(t testing.TB) []string {
 
 // VALIDATES: every ze:command a built-in declares still resolves when a shell
 // hands `ze` the whole path, verb included.
-// PREVENTS: the tree/argv misalignment that made `ze show bgp rib status`
-// answer `unknown command`. cli.BuildVerbCommandTree is RELATIVE to the verb
-// (`bgp rib status`) while argv is absolute (`show bgp rib status`), and
-// RunCommand walked the relative tree with the absolute words. 56 of the 63
-// `ze show` commands were unreachable, and every other verb with them; the
-// daemon and the interactive CLI resolve on a different path, so no functional
-// test saw it. Interop scenarios 05, 13 and 35 were red on the `show bgp rib
-// status` row alone.
+// PREVENTS: the tree/argv misalignment that made `ze show rib rpf` (and
+// earlier multi-word `ze show` commands) answer `unknown command`.
+// cli.BuildVerbCommandTree is RELATIVE to the verb (`rib rpf`) while argv is
+// absolute (`show rib rpf`), and RunCommand walked the relative tree with the
+// absolute words. 56 of the 63 `ze show` commands were unreachable, and every
+// other verb with them; the daemon and the interactive CLI resolve on a
+// different path, so no functional test saw it until three interop scenarios
+// went red on their RIB status query alone.
 //
 // This drives resolveCommand rather than isValidCommand: a test that strips the
 // verb itself would encode the correct alignment and pass against the defect.
@@ -821,7 +821,7 @@ func TestLocalFormatWordBecomesThePipe(t *testing.T) {
 // IT DOES NOT PROTECT THE HARNESS, AND NOTHING HERE DOES. Every scenario query
 // now goes through the native interop runner, which dispatches `ze cli -c` and
 // therefore never enters RunCommand at all. `show isis neighbor` is asked of
-// FRR's vtysh, not of ze. `show bgp rib` (the base of `show bgp rib | status`)
+// FRR's vtysh, not of ze. `show rib` (the base of `show rib bgp | status`)
 // and `show bgp` (the command the RADIUS checks in
 // internal/le/interoplab/radius/checkers.go expect the operator profile to
 // deny, and the parent of `show bgp peer`, which the session-state waits in
@@ -834,7 +834,7 @@ func TestLocalFormatWordBecomesThePipe(t *testing.T) {
 // form end to end is test/ui/cli-verb-daemon-dispatch.ci.
 func TestInteropHarnessCommandsResolve(t *testing.T) {
 	for _, path := range []string{
-		"show bgp rib",
+		"show rib",
 		"show bgp",
 		"show isis neighbor",
 	} {

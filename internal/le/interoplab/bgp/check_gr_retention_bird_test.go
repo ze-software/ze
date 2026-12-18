@@ -196,19 +196,19 @@ func grRetentionRIBStatusBranches(t *testing.T) {
 }
 
 func grRetentionReceivedRoutesBranches(t *testing.T) {
-	const staleRows = `{"pipe":[{"op":"received"}],"routes":[` +
-		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast","stale":true,"stale-level":1},` +
-		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast","stale":true,"stale-level":1},` +
-		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.3.0/24","family":"ipv4/unicast","stale":true,"stale-level":1}` +
-		`]}`
+	const chain = `{"pipe":[{"op":"limit","arg":"protocol bgp"},{"op":"received"}],"routes":[`
+	const staleRow1 = `{"prefix":"10.47.1.0/24","family":"ipv4/unicast","attributes":{"peer":"172.30.0.4","direction":"received","stale":true,"stale-level":1}}`
+	const staleRow2 = `{"prefix":"10.47.2.0/24","family":"ipv4/unicast","attributes":{"peer":"172.30.0.4","direction":"received","stale":true,"stale-level":1}}`
+	const staleRow3 = `{"prefix":"10.47.3.0/24","family":"ipv4/unicast","attributes":{"peer":"172.30.0.4","direction":"received","stale":true,"stale-level":1}}`
+	const freshRow1 = `{"prefix":"10.47.1.0/24","family":"ipv4/unicast","attributes":{"peer":"172.30.0.4","direction":"received"}}`
+	const freshRow2 = `{"prefix":"10.47.2.0/24","family":"ipv4/unicast","attributes":{"peer":"172.30.0.4","direction":"received"}}`
+	const freshRow3 = `{"prefix":"10.47.3.0/24","family":"ipv4/unicast","attributes":{"peer":"172.30.0.4","direction":"received"}}`
+	const staleRows = chain + staleRow1 + `,` + staleRow2 + `,` + staleRow3 + `]}`
 	if err := requireGRRetentionReceivedRoutes(staleRows, grRetentionTestBIRDAddr, grRetentionInitialPrefixes, true, nil); err != nil {
 		t.Fatalf("3 stale routes refused: %v", err)
 	}
 
-	const afterRows = `{"pipe":[{"op":"received"}],"routes":[` +
-		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast"},` +
-		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast"}` +
-		`]}`
+	const afterRows = chain + freshRow1 + `,` + freshRow2 + `]}`
 	if err := requireGRRetentionReceivedRoutes(afterRows, grRetentionTestBIRDAddr, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}); err != nil {
 		t.Fatalf("2 fresh routes with 3rd purged refused: %v", err)
 	}
@@ -223,10 +223,12 @@ func grRetentionReceivedRoutesBranches(t *testing.T) {
 	}{
 		{"missing stale mark during GR", strings.Replace(staleRows, `,"stale":true,"stale-level":1`, "", 1), grRetentionInitialPrefixes, true, nil, "not marked stale"},
 		{"wrong stale-level during GR", strings.Replace(staleRows, `"stale-level":1`, `"stale-level":2`, 1), grRetentionInitialPrefixes, true, nil, "stale-level=2, want 1"},
-		{"missing 3rd route during GR", `{"pipe":[{"op":"received"}],"routes":[{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast","stale":true,"stale-level":1},{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast","stale":true,"stale-level":1}]}`, grRetentionInitialPrefixes, true, nil, "missing 10.47.3.0/24"},
-		{"un-purged 3rd route after EOR", `{"pipe":[{"op":"received"}],"routes":[{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast"},{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast"},{"peer":"172.30.0.4","direction":"received","prefix":"10.47.3.0/24","family":"ipv4/unicast"}]}`, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "un-purged route 10.47.3.0/24"},
-		{"route still stale after EOR", strings.Replace(afterRows, `"family":"ipv4/unicast"}`, `"family":"ipv4/unicast","stale":true,"stale-level":1}`, 1), grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "still marked stale"},
-		{"unchained bare array rejected", `[{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast"}]`, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "not the"},
+		{"missing 3rd route during GR", chain + staleRow1 + `,` + staleRow2 + `]}`, grRetentionInitialPrefixes, true, nil, "missing 10.47.3.0/24"},
+		{"un-purged 3rd route after EOR", chain + freshRow1 + `,` + freshRow2 + `,` + freshRow3 + `]}`, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "un-purged route 10.47.3.0/24"},
+		{"route still stale after EOR", strings.Replace(afterRows, freshRow1, staleRow1, 1), grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "still marked stale"},
+		{"unchained bare array rejected", `[` + freshRow1 + `]`, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "not the"},
+		// A stale mark outside `attributes` is not read as a fresh route.
+		{"facts at the top of the row", chain + `{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast","stale":true,"stale-level":1}]}`, grRetentionAfterPrefixes, false, nil, "carries no attributes.peer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := requireGRRetentionReceivedRoutes(tc.output, grRetentionTestBIRDAddr, tc.want, tc.wantStale, tc.wantAbsent)
@@ -306,8 +308,11 @@ func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
 // projectGRRetentionPeerDetail maps the pre-migration `show bgp peer <bird> detail`
 // and `show bgp rib status` argvs and map-shaped envelopes recorded in the
 // committed BIRD lab capture onto the converted `show bgp peer | limit peer <bird>`
-// and `show bgp rib | status` argvs and row-array envelopes while
-// leaving the checked-in recording, all other answers, and the verdict unchanged.
+// and `show rib bgp | status` argvs and row-array envelopes, and the recorded
+// `show bgp rib | received` argv and rows onto `show rib bgp | received` and the
+// row bgp-rib writes now (prepending `limit protocol bgp` ahead of the recorded
+// `pipe` steps), while leaving the checked-in recording, all other answers, and
+// the verdict unchanged.
 func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 	t.Helper()
 	raw, err := os.ReadFile(recording)
@@ -324,9 +329,15 @@ func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	oldReceivedArgv := zeCommand("show bgp rib | received")
+	newReceivedArgv, err := json.Marshal(zeCommand(grRetentionShowReceived))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var projected bytes.Buffer
 	peerQueries := 0
 	ribStatusQueries := 0
+	receivedQueries := 0
 	for line := range bytes.Lines(raw) {
 		var call struct {
 			Method string   `json:"method"`
@@ -345,9 +356,16 @@ func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 			projected.Write(projectGRRetentionRIBStatusLine(t, line, newRIBArgv))
 			projected.WriteByte('\n')
 			ribStatusQueries++
+		case call.Method == "query" && call.Peer == "ze" && slices.Equal(call.Argv, oldReceivedArgv):
+			projected.Write(projectGRRetentionReceivedLine(t, line, newReceivedArgv))
+			projected.WriteByte('\n')
+			receivedQueries++
 		default:
 			projected.Write(line)
 		}
+	}
+	if receivedQueries != 3 {
+		t.Fatalf("projected %d Ze received-route queries, want all 3 recorded queries", receivedQueries)
 	}
 	if peerQueries != 3 {
 		t.Fatalf("projected %d Ze peer-detail queries, want all 3 recorded queries", peerQueries)
@@ -396,6 +414,84 @@ func projectGRRetentionPeerDetailLine(t *testing.T, line []byte, newArgv json.Ra
 	// (command.injectPipeMeta).
 	limit := []map[string]string{{"op": "limit", "arg": "peer " + grRetentionTestBIRDAddr}}
 	encodedStdout, err := json.Marshal(map[string]any{"data": rows, "pipe": limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["argv"] = newArgv
+	record["stdout"], err = json.Marshal(string(encodedStdout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+// projectGRRetentionReceivedLine moves every recorded fact of a received row to
+// where bgp-rib writes it now: the core keys of a show rib row stay at the top,
+// and every other key goes under `attributes` (showRow). It decodes the
+// recorded `pipe` chain, requires it to hold a `received` step, and prepends
+// `limit protocol bgp` ahead of those recorded steps. That limit step is the
+// one thing added, so a stale mark or scope the lab did not see stays absent.
+func projectGRRetentionReceivedLine(t *testing.T, line []byte, newArgv json.RawMessage) []byte {
+	t.Helper()
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal(line, &record); err != nil {
+		t.Fatal(err)
+	}
+	var stdout string
+	if err := json.Unmarshal(record["stdout"], &stdout); err != nil {
+		t.Fatal(err)
+	}
+	var answer struct {
+		Routes []map[string]json.RawMessage `json:"routes"`
+		Pipe   []json.RawMessage            `json:"pipe"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if len(answer.Routes) == 0 {
+		t.Fatalf("recorded received answer holds no route: %s", stdout)
+	}
+	if len(answer.Pipe) == 0 {
+		t.Fatalf("recorded received answer holds no %q chain: %s", zePipeChainKey, stdout)
+	}
+	hasReceived := false
+	for _, rawStep := range answer.Pipe {
+		var step zePipeStep
+		if err := json.Unmarshal(rawStep, &step); err != nil {
+			t.Fatalf("recorded received answer %q step %s: %v", zePipeChainKey, rawStep, err)
+		}
+		if step.names(zePipeReceived) {
+			hasReceived = true
+		}
+	}
+	if !hasReceived {
+		t.Fatalf("recorded received answer %q chain holds no %q step: %s", zePipeChainKey, zePipeReceived, stdout)
+	}
+	rows := make([]map[string]any, 0, len(answer.Routes))
+	for _, recorded := range answer.Routes {
+		attributes := make(map[string]json.RawMessage, len(recorded))
+		row := map[string]any{"attributes": attributes}
+		for key, value := range recorded {
+			if slices.Contains([]string{"prefix", "family", "next-hop", "age"}, key) {
+				row[key] = value
+				continue
+			}
+			attributes[key] = value
+		}
+		rows = append(rows, row)
+	}
+	limitStep, err := json.Marshal(zePipeStep{Op: zePipeLimit, Arg: "protocol bgp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := make([]json.RawMessage, 0, 1+len(answer.Pipe))
+	chain = append(chain, limitStep)
+	chain = append(chain, answer.Pipe...)
+	encodedStdout, err := json.Marshal(map[string]any{zeRIBRowsKey: rows, zePipeChainKey: chain})
 	if err != nil {
 		t.Fatal(err)
 	}

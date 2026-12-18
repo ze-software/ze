@@ -1753,21 +1753,25 @@ answer spans its length, so a new column cannot leave that row short.
 <!-- source: internal/component/lg/handler_ui.go -- extractPeers, peerInfoFrom, connectionsDroppedFrom, peerStreamBody -->
 <!-- source: internal/component/lg/view.go -- peerRow, connectionsDropped, peersColumns -->
 
-A route's age follows the same rule. `bgp-rib` writes `age`, the whole seconds
-since it last stored a change to the route, on each received row whose change
-time it holds, and writes no member on a sent row or a best path row.
-`routeAgeFrom` is the one reader of that member: `routeRows` calls it for the
-route tables and the route detail, and `transformRoutes` for the API, so the
-page and the API agree on which rows have an age. Its result is a `routeAge`,
-whose zero value is "the engine sent no age". A known age renders as
-`<td class="route-age" data-seconds="192">3m 12s</td>`, the last cell of a
-route row: the text comes from `formatElapsed`, which also words the Uptime
-column, and `data-seconds` holds the exact value. An unknown age renders an
-empty cell with no `data-seconds`, and no Age entry in the route detail. The
-API keeps its mandatory `age` member and adds `age_available`
-(`docs/architecture/api/birdwatcher-compat.md`, Section 6.2). The looking
-glass reads no clock for this: an age is the engine's answer at the moment of
-the query.
+A route's age follows the same rule. `bgp-rib` writes the `age` core key on
+every route row (`showRow`): whole seconds since it last stored a change to the
+route on a received row whose change time it holds, and JSON `null` on a sent
+row, a `| best` row, or any row whose change time is unrecorded (`writeRouteAge`
+leaves `age` at `null` when unknown). `routeAgeFrom` is the one reader of that
+member, treating JSON `null` (or a missing or non-whole-number value) as
+unavailable: `routeRows` calls it for the route tables and the route detail, and
+`transformRoutes` for the API, so the page and the API agree on which rows have
+an age. Its result is a `routeAge`, whose zero value is "the engine sent no
+age". A known age renders as `<td class="route-age" data-seconds="192">3m 12s</td>`,
+the last cell of a route row: the text comes from `formatElapsed`, which also
+words the Uptime column, and `data-seconds` holds the exact value. An unknown
+age renders an empty cell with no `data-seconds`, and no Age entry in the route
+detail. The API keeps its mandatory `age` member and adds `age_available`
+(`docs/architecture/api/birdwatcher-compat.md`, Section 6.2). The looking glass
+reads no clock for this: an age is the engine's answer at the moment of the
+query.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_row.go -- showRow -->
+<!-- source: internal/component/bgp/plugins/rib/rib_route_age.go -- writeRouteAge -->
 <!-- source: internal/component/lg/handler_ui.go -- routeAgeFrom, wholeNumber, routeRows -->
 <!-- source: internal/component/lg/view.go -- routeRow, routeAge -->
 <!-- source: internal/component/lg/render.go -- formatElapsed -->

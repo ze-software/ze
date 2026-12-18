@@ -668,7 +668,7 @@ A reason string reaches CLI output as data, so never put a secret in one.
 | Plugin | Purpose | Registered Bus Defaults |
 |--------|---------|-------------------------|
 | `bgp-rib` | Mandatory Route Information Base with in-memory sent-history replay on reconnect | Receives `bgp:update`, `bgp:state`, `bgp:refresh`, and sends `bgp:update`, `bgp:refresh` (auto-loaded with `bgp {}`) |
-| `bgp-adj-rib-in` | Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for `rs-client true` peers) | Receives `bgp:update-received`, `bgp:update-filtered-received`, `bgp:state` (declared via `bus { endpoint ... }`) |
+| `bgp-adj-rib-in` | Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for `rs-client true` peers, reads `policy` via `ConfigReads` for `community-list`/`as-path-list` inspection, and asks `bgp-rib` for path selection via `request bgp rib query-selected`) | Receives `bgp:update-received`, `bgp:update-filtered-received`, `bgp:state`, sends `cli:request bgp rib query-selected` (declared via `bus { endpoint ... }`) |
 | `bgp-rs` | Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the `bgp-rib`-elected route when sources contest a prefix | Receives `bgp:update-received`, `bgp:state`, `bgp:open-received`, `bgp:refresh`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
 | `bgp-rr` | Route reflector (RFC 4456) | Receives `bgp:update-received`, `bgp:state`, `bgp:open-received`, and sends `bgp:update` (declared via `bus { endpoint ... }`) |
 | `bgp-watchdog` | Deferred route announcement | Receives `bgp:state` and sends `bgp:update` (declared via `bus { endpoint ... }`) |
@@ -1320,7 +1320,7 @@ when any listed community value is present in the matching attribute type
 
 Separate from the tag/strip community plugin (`bgp-filter-community`) because
 intent differs: `community-match` supplies named pure-data sets for statement
-matching (and `show bgp rib | community-list`), while `bgp-filter-community`
+matching (and `show rib bgp | limit community-list`), while `bgp-filter-community`
 enforces ingress community hygiene and RFC 7999 agreement checks. They coexist
 in the same deployment.
 

@@ -40,6 +40,7 @@ before the command runs.";
         container rib {
             config false;
             ze:command "ze-sysrib:show-rib";
+            ze:task-support required;
             description "Lists every path a protocol offered the Loc-RIB, one row per path and per
 equal-cost next hop: the selected paths and their equal-cost members, the paths standing by
 and the paths an import chain hid, each marked selected or hidden, a hidden path with the

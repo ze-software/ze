@@ -780,16 +780,12 @@ func checkOSPFFastReroute(ctx context.Context, check *interoplab.CheckContext, t
 		}
 	}
 	if _, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 60 * time.Second, Interval: 2 * time.Second, Description: "pre-computed fast-reroute backup"}, func(probeCtx context.Context) ([]map[string]any, error) {
-		command := zeCommand("show ospf route fast-reroute")
+		command := zeCommand(zeShowRIBOSPFFastReroute)
 		output, queryErr := check.Lab.Query(probeCtx, "ze", command, queryEnvironment("ze", command))
 		if queryErr != nil {
 			return nil, queryErr
 		}
-		var rows []map[string]any
-		if jsonErr := json.Unmarshal([]byte(output), &rows); jsonErr != nil {
-			return nil, jsonErr
-		}
-		return rows, nil
+		return ospfFastRerouteRows(output)
 	}, func(rows []map[string]any) bool {
 		return fastRerouteProtected(rows, tiLFA)
 	}); err != nil {
@@ -857,27 +853,61 @@ func srProgrammedFor(state map[string]any, nodePrefix string) bool {
 	return srgbOK && sidOK
 }
 
+// zeShowRIBOSPF is Ze's OSPF route table: the ospf provider of show rib, which
+// answers the routes every OSPFv2 and OSPFv3 engine computed, one row per
+// primary next hop, each row naming its family, protocol and prefix.
+const zeShowRIBOSPF = "show rib ospf"
+
+// zeShowRIBOSPFFastReroute is Ze's OSPF route table with the backup SPF
+// computed for each primary next hop, the backup fields under the row's
+// attributes.
+const zeShowRIBOSPFFastReroute = zeShowRIBOSPF + " | fast-reroute"
+
+// ospfFastRerouteAnswer is the part of the show rib ospf | fast-reroute answer
+// the LFA checker reads. Routes is a pointer so an answer with no routes list
+// is told apart from an empty table.
+type ospfFastRerouteAnswer struct {
+	Routes *[]map[string]any `json:"routes"`
+}
+
+// ospfFastRerouteRows reads the show rib ospf | fast-reroute answer into its
+// rows, refusing output that is not that answer rather than reading it as a
+// table with no protected primary.
+func ospfFastRerouteRows(output string) ([]map[string]any, error) {
+	var answer ospfFastRerouteAnswer
+	if err := json.Unmarshal([]byte(output), &answer); err != nil {
+		return nil, errors.New("decode the " + zeShowRIBOSPFFastReroute + " answer: " + err.Error())
+	}
+	if answer.Routes == nil {
+		return nil, errors.New("the " + zeShowRIBOSPFFastReroute + " answer holds no routes list: " + strings.TrimSpace(output))
+	}
+	return *answer.Routes, nil
+}
+
+// fastRerouteProtected answers whether a row of 172.30.255.3/32, one primary
+// next hop of that route, is protected by a backup next hop, and, when
+// validateRepairLabels is set, whether every repair label of that backup is a
+// 20-bit MPLS label (RFC 3032 Section 2.1).
 func fastRerouteProtected(rows []map[string]any, validateRepairLabels bool) bool {
 	for _, row := range rows {
 		if row["prefix"] != "172.30.255.3/32" {
 			continue
 		}
-		for _, hop := range anyRows(row["next-hops"]) {
-			protected, _ := hop["protected"].(bool)
-			backup, _ := hop["backup"].(string)
-			if !protected || backup == "" {
-				continue
-			}
-			if validateRepairLabels {
-				for _, label := range anyValues(hop["repair-labels"]) {
-					number, ok := label.(float64)
-					if !ok || number < 0 || number > 0xfffff {
-						return false
-					}
+		attributes, _ := row["attributes"].(map[string]any)
+		protected, _ := attributes["protected"].(bool)
+		backup, _ := attributes["backup"].(string)
+		if !protected || backup == "" {
+			continue
+		}
+		if validateRepairLabels {
+			for _, label := range anyValues(attributes["repair-labels"]) {
+				number, ok := label.(float64)
+				if !ok || number < 0 || number > 0xfffff {
+					return false
 				}
 			}
-			return true
 		}
+		return true
 	}
 	return false
 }
@@ -1091,14 +1121,14 @@ func checkShowRIBUnderFRRLoad(ctx context.Context, check *interoplab.CheckContex
 		return err
 	}
 	if count < ribLoadRoutes {
-		return fmt.Errorf("show bgp rib dumped %d routes, expected at least %d", count, ribLoadRoutes)
+		return fmt.Errorf("show rib bgp | sent-received dumped %d routes, expected at least %d", count, ribLoadRoutes)
 	}
 	rows, err := zeRIBBestRows(ctx, check.Lab)
 	if err != nil {
 		return err
 	}
 	if rows != 50 {
-		return fmt.Errorf("show bgp rib | best | first 50 carried %d rows, expected 50", rows)
+		return fmt.Errorf("show rib bgp | best | first 50 carried %d rows, expected 50", rows)
 	}
 
 	counts, walks, err := runRIBLoad(ctx, check.Lab)
@@ -1221,7 +1251,7 @@ func setFRRRedistribution(ctx context.Context, lab interoplab.CheckerLab, enable
 }
 
 func zeRIBCount(ctx context.Context, lab interoplab.CheckerLab) (int, error) {
-	output, err := lab.Query(ctx, "ze", zeCommand("show bgp rib | count"), queryEnvironment("ze", zeCommand("show bgp rib | count")))
+	output, err := lab.Query(ctx, "ze", zeCommand("show rib bgp | sent-received | count"), queryEnvironment("ze", zeCommand("show rib bgp | sent-received | count")))
 	if err != nil {
 		return 0, err
 	}
@@ -1229,39 +1259,35 @@ func zeRIBCount(ctx context.Context, lab interoplab.CheckerLab) (int, error) {
 		Count json.Number `json:"count"`
 	}
 	if err := json.Unmarshal([]byte(output), &answer); err != nil {
-		return 0, fmt.Errorf("show bgp rib | count did not answer JSON: %w", err)
+		return 0, fmt.Errorf("show rib bgp | sent-received | count did not answer JSON: %w", err)
 	}
 	if answer.Count == "" {
-		return 0, errors.New("show bgp rib | count answered without a count field")
+		return 0, errors.New("show rib bgp | sent-received | count answered without a count field")
 	}
 	count, err := strconv.Atoi(answer.Count.String())
 	if err != nil {
-		return 0, fmt.Errorf("show bgp rib | count is not an integer: %w", err)
+		return 0, fmt.Errorf("show rib bgp | sent-received | count is not an integer: %w", err)
 	}
 	return count, nil
 }
 
 func zeRIBDocumentCount(ctx context.Context, lab interoplab.CheckerLab) (int, error) {
-	command := zeCommand("show bgp rib")
+	command := zeCommand("show rib bgp | sent-received")
 	output, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return 0, err
 	}
-	// The line carries no pipe operation, so | json unwraps bgp-rib's one-key
-	// routes envelope and prints the rows as a bare array: one row per route,
-	// from every peer (showRows, internal/component/bgp/plugins/rib).
+	// One row per route, from every peer and in both directions (showRows,
+	// internal/component/bgp/plugins/rib).
 	var rows []json.RawMessage
-	if err := json.Unmarshal([]byte(output), &rows); err != nil {
-		return 0, fmt.Errorf("show bgp rib did not answer its rows: %w", err)
-	}
-	if rows == nil {
-		return 0, errors.New("show bgp rib answered null where its rows belong")
+	if err := decodeZePipedRows(output, zeRIBRowsKey, zePipeSentReceived, &rows); err != nil {
+		return 0, fmt.Errorf("show rib bgp | sent-received did not answer its rows: %w", err)
 	}
 	return len(rows), nil
 }
 
 func zeRIBBestRows(ctx context.Context, lab interoplab.CheckerLab) (int, error) {
-	command := zeCommand("show bgp rib | best | first 50")
+	command := zeCommand("show rib bgp | best | first 50")
 	output, err := lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return 0, err
@@ -1269,12 +1295,12 @@ func zeRIBBestRows(ctx context.Context, lab interoplab.CheckerLab) (int, error) 
 	var rows []struct {
 		Prefix string `json:"prefix"`
 	}
-	if err := decodeZePipedRows(output, zeBestPathRowsKey, zePipeFirst, &rows); err != nil {
-		return 0, fmt.Errorf("show bgp rib | best | first 50 did not answer rows: %w", err)
+	if err := decodeZePipedRows(output, zeRIBRowsKey, zePipeFirst, &rows); err != nil {
+		return 0, fmt.Errorf("show rib bgp | best | first 50 did not answer rows: %w", err)
 	}
 	for _, row := range rows {
 		if row.Prefix == "" {
-			return 0, errors.New("show bgp rib | best answered a row without a prefix")
+			return 0, errors.New("show rib bgp | best answered a row without a prefix")
 		}
 	}
 	return len(rows), nil

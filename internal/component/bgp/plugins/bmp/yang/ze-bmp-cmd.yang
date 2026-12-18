@@ -4,7 +4,8 @@ module ze-bmp-cmd {
     import ze-extensions { prefix ze; }
     // Removing the BMP surface removes these command nodes together with the
     // handlers and the config schema. See ai/rules/plugin-self-containment.md.
-    description "The show bmp command tree, owned by the bgp-bmp plugin.";
+    description "The show bmp command tree and the bmp show-rib provider RPC, owned by the bgp-bmp plugin.";
+    revision 2026-12-17 { description "Add the hidden request bmp rib provider-query node for the bmp protocol provider of show rib."; }
     revision 2026-12-09 { description "Fold show bmp sessions, peers, collectors and rib into bare show bmp; each is now a pipe branch (| sessions, | peers, | collectors, | rib)."; }
     revision 2026-06-03 { description "Relocated show bmp ... out of the central show schema (plugin self-containment)."; }
 
@@ -18,9 +19,40 @@ module ze-bmp-cmd {
             description "BMP is an outbound feed to a collector, so a session here is Ze reporting to a
 station and never a routing peer. Without a pipe, lists the receiver sessions, the peers
 they report and the collectors this router feeds, beside their totals. Select one branch
-with '| sessions', '| peers', '| collectors' or '| rib' (the BMP-monitored routes), or a
-view with '| status' (whether every collector is connected) or '| summary'.";
+with '| sessions', '| peers', '| collectors' or '| rib' (the BMP-monitored routes, also
+queried with 'show rib bmp'), or a view with '| status' (whether every collector is
+connected) or '| summary'.";
             ze:help "BMP sessions, monitored peers, collectors, and routes.";
+        }
+    }
+
+    container request {
+        config false;
+
+        container bmp {
+            config false;
+            ze:hidden true;
+            description "Holds the hidden command of the bmp protocol provider of show rib; it is no command itself.";
+            ze:help "BMP protocol provider of show rib (reached through show rib).";
+
+            container rib {
+                config false;
+                ze:hidden true;
+                description "Holds the hidden provider-query command of the bmp protocol provider of show rib.";
+                ze:help "BMP RIB provider queries (reached through show rib).";
+
+                container provider-query {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:bmp-rib-provider-query";
+                    ze:task-support forbidden;
+                    description "Answers show rib bmp, which the dispatcher forwards here with the operations
+of the line. The engine-side handler forwards every received operation with | limit protocol bmp
+to bgp-rib's request bgp rib query-routes. Typed directly it is refused; show rib bmp is the
+line to type. The command takes no argument.";
+                    ze:help "BMP monitored routes for show rib bmp (reached through show rib).";
+                }
+            }
         }
     }
 }

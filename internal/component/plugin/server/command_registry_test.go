@@ -536,7 +536,7 @@ func TestValidateCommandNameRejectsMalformed(t *testing.T) {
 // PREVENTS: the tightened grammar rejecting a name that was always valid.
 func TestValidateCommandNameAcceptsShippingCommands(t *testing.T) {
 	for _, name := range []string{
-		"show bgp rib status",
+		"show rib bgp status",
 		"show class-of-service",
 		"request bgp rib inject",
 		"request bgp adj-rib-in replay",

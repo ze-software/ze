@@ -132,11 +132,10 @@ refusal rather than an empty field.
 
 `routes/table/{family}` and `routes/count/protocol/{name}` hold the same
 requirement. Before 2026-10-08 both answered 200 over an engine error. The table
-asked for `show bgp rib best <family>`, which `bgp-rib` refused because the
-family is a filter (`show bgp rib best | family <family>`), and rendered the
-refusal as an empty table. The count asked for `show bgp rib count peer <name>`,
-which `bgp-rib` refused because nothing could follow a terminal, and rendered
-the refusal as a count of 0. A count answer that carries no `count` is refused the
+asked for a spelling `bgp-rib` refused (now `show rib | limit protocol bgp | limit
+family <family> | best`) and rendered the refusal as an empty table. The count
+asked for a filter after a terminal, which `bgp-rib` refused, and rendered the
+refusal as a count of 0. A count answer that carries no `count` is refused the
 same way, and is never reported as 0.
 
 `protocols/bgp`, `protocols/short`, `protocols/bmp` and `routes/prefix` hold
@@ -160,26 +159,29 @@ transport error.
 
 `bgp-rib` stores both directions of a session: the routes the peer sent Ze
 (its Adj-RIB-In, the `received` scope) and the routes Ze sent the peer (its
-Adj-RIB-Out, the `sent` scope). A `show bgp rib` command that names no scope
-answers `sent-received`, both at once, each row carrying its `direction`.
+Adj-RIB-Out, the `advertised` scope). A `show rib | limit protocol bgp` command
+that names no scope defaults to `received`, while `| sent-received` answers both
+at once, each row carrying its `attributes.direction`.
 
 Owner decision, 2026-10-08: the looking glass shows what a peer sent Ze and
 what Ze sent it, each in its own field. So every route endpoint MUST name its
-scope and MUST NOT rely on the default.
+scope explicitly and place every `| limit` filter ahead of the view (`| received`,
+`| advertised`, `| best`) and terminal (`| count`, `| histogram`).
 
 | Surface | Scope | Command |
 |---------|-------|---------|
-| `routes/protocol/{name}`, `routes/peer/{peer}` | `received` | `show bgp rib \| received \| limit peer <address>` |
-| `routes/count/protocol/{name}` | `received` | `show bgp rib \| received \| limit peer <address> \| count` |
-| `routes/export/{name}` | `sent` | `show bgp rib \| sent \| limit peer <address>` |
-| `routes/prefix`, `routes/search`, given a prefix with its length | `received` | `show bgp rib \| received \| limit exact <prefix>` |
-| `routes/prefix`, `routes/search`, given a bare address | `received` | `show bgp rib \| received \| limit covering <address>` |
+| `routes/protocol/{name}`, `routes/peer/{peer}` | `received` | `show rib \| limit protocol bgp \| limit peer <address> \| received` |
+| `routes/count/protocol/{name}` | `received` | `show rib \| limit protocol bgp \| limit peer <address> \| received \| count` |
+| `routes/export/{name}` | `advertised` | `show rib \| limit protocol bgp \| limit peer <address> \| advertised` |
+| `routes/table/{family}` | `best` | `show rib \| limit protocol bgp \| limit family <family> \| best` |
+| `routes/prefix`, `routes/search`, given a prefix with its length | `received` | `show rib \| limit protocol bgp \| limit exact <prefix> \| received` |
+| `routes/prefix`, `routes/search`, given a bare address | `received` | `show rib \| limit protocol bgp \| limit covering <address> \| received` |
 | `routes_received` (Section 5) | none: the routes the peer sent before import policy | the peer row's `routes-received`, the peer session's count |
-| `routes_imported` (Section 5) | `received` | `route-counts[].in` of `show bgp rib \| status`, the peer row's `routes-accepted` |
-| `routes_exported` (Section 5) | `sent` | `route-counts[].out` of `show bgp rib \| status` |
-| UI peer page, its route rows, histogram and CSV download | `received` | `show bgp rib \| received \| limit peer <address>` |
-| UI peer page, sent count | `sent` | `show bgp rib \| sent \| limit peer <address> \| count` |
-| UI search, its route detail (`/lg/route/detail`), `/lg/graph` | `received` | `show bgp rib \| received \| ...` |
+| `routes_imported` (Section 5) | `received` | `route-counts[].in` of `show rib \| limit protocol bgp \| status`, the peer row's `routes-accepted` |
+| `routes_exported` (Section 5) | `advertised` | `route-counts[].out` of `show rib \| limit protocol bgp \| status` |
+| UI peer page, its route rows, received count, histogram and CSV download | `received` | `show rib \| limit protocol bgp \| limit peer <address> \| received` (`\| count`, `\| histogram`) |
+| UI peer page, sent count | `advertised` | `show rib \| limit protocol bgp \| limit peer <address> \| advertised \| count` |
+| UI search, its route detail (`/lg/route/detail`), `/lg/graph` | `received` | `show rib \| limit protocol bgp \| ... \| received` |
 
 The UI peer page shows the received count and the sent count side by side. A
 count the engine does not answer renders as an empty cell, never as `0`.
@@ -272,7 +274,7 @@ name, whose values are protocol objects.
 `protocols/bmp` keys each BMP-monitored peer by the `rib-peer` that
 `show bmp | peers` reports, the key the RIB stores that peer's routes under.
 `routes/bmp/{name}` passes the name unchanged to
-`show bgp rib | limit protocol bmp | limit peer <name>`, so every name `protocols/bmp` lists
+`show rib | limit protocol bmp | limit peer <name>`, so every name `protocols/bmp` lists
 is one `routes/bmp/{name}` answers for. The BMP plugin gives each monitored
 peer its own key, so two peers never share a name (`bmpPeerKey`). A router
 that sends a peer's post-policy or Adj-RIB-Out stream has that stream stored
@@ -338,7 +340,7 @@ Every routes endpoint MUST return an array of route objects under `routes`.
 | `age` | number | Whole seconds since the route last changed. MUST be present. See Section 6.2 |
 | `age_available` | bool | Whether `age` is a reading. See Section 6.2. This member is Ze's own and MUST NOT be expected from upstream |
 | `learnt_from` | string | Peer address. MUST be present |
-| `primary` | bool | Whether this is the best path. MUST be present. Every row of `routes/table/{family}` is `true`, because that endpoint answers only best paths. The received endpoints (`routes/protocol/{name}`, `routes/peer/{peer}`, `routes/prefix`, `routes/search`) read the `best` member of each `bgp-rib` row: `true` on the path the election recorded as its prefix's winner, `false` on every other path. A row of a family whose winner the RIB keys by wire NLRI (VPN, EVPN and the other non-CIDR families) carries no `best`, and `routes/export/{name}` rows are sent routes, which never carry one: `primary` is then `false` |
+| `primary` | bool | Whether this is the best path. MUST be present. Every route endpoint (`routes/table/{family}`, `routes/protocol/{name}`, `routes/peer/{peer}`, `routes/prefix`, `routes/search`) reads the `attributes.best` member of each unified `show rib` row: `true` on the path the election recorded as its route's winner (across every family, including CIDR, LU, VPN, EVPN, and FlowSpec), and `false` on multipath siblings, losing paths, and rows that carry no `best` (such as routes whose election could not be recorded, `routes/export/{name}` advertised routes, or BMP routes) |
 | `bgp` | object | MUST be present, as below |
 
 ### 6.1 The `bgp` member
@@ -366,14 +368,14 @@ server MUST copy the seconds the engine answered and MUST NOT compute an age
 itself.
 
 `bgp-rib` holds that time for the routes a peer sent, and writes it as the
-`age` member of each such row when it answers. It writes no `age` on a row it
+`age` member of each such row when it answers. It writes `age` as `null` on a row it
 has no reading for:
 
 | Endpoint | Rows | `age` in the engine's row |
 |----------|------|---------------------------|
 | `routes/protocol/{name}`, `routes/peer/{peer}`, `routes/prefix`, `routes/search` | Received routes | Present |
-| `routes/export/{name}` | Routes Ze sent | Absent: the time a route was sent is not recorded |
-| `routes/table/{family}` | Best paths | Absent: `bgp-rib` writes no `age` on a best path row, in the walk and under `\| json` alike. It records when the winning route last changed, not when it became best. |
+| `routes/export/{name}` | Routes Ze sent | `null`: the time a route was sent is not recorded |
+| `routes/table/{family}` | Best paths | `null`: `bgp-rib` writes `age` as `null` on a best path row, in the walk and in the collapsed document alike. It records when the winning route last changed, not when it became best. |
 
 The server MUST emit `age` on every route object, including one built from a
 row with no reading, in which case it MUST be `0`. This follows the owner
@@ -534,26 +536,23 @@ dropped every peer while the fixture stayed green.
 <!-- source: test/ui/lg-peer-table-flat-payload.ci -- peer table HTTP checks -->
 
 The same lesson applies to the RIB. `internal/component/lg/ribfake_test.go`
-answers every `show bgp rib` command with the shape `bgp-rib` produces, and it
-refuses the spellings the plugin's parser refuses. Before 2026-10-08 the fake
-answered `show bgp rib best` with `{"routes":[...]}` whatever followed it, while
-the plugin answers under `best-path`, each row naming its winner in `best-peer`
-and nesting its attributes under `attributes`. The fake answers each scope
-apart, and a command naming no scope gets both directions, as the plugin's
-default does, so a caller that forgets its scope lists a route Ze sent. The best-routes table was empty on
-every router and green in every test. `test/plugin/lg-best-table.ci` drives the
+answers every `show rib | limit protocol bgp` and `show rib | limit protocol bmp`
+command with the unified D-3 row shape (`routes` envelope with top-level core
+fields and BGP metadata under `attributes`) and `ribrows.Histogram` answers
+`bgp-rib` produces, and it refuses deleted route-table spellings and retired
+view names as well as any `| limit` after a view or terminal. The fake answers each
+scope apart (`received`, `advertised`, `sent-received`, `best`), with `received`
+as the default when no scope is named. `test/plugin/lg-best-table.ci` drives the
 real `bgp-rib` and checks the table and the count over HTTP, so it is the check
-that the fake still matches the plugin. A received or sent row nests its path
-attributes under `attributes` too, beside its `peer`, `direction`, `family` and
-`prefix`, and `extractRoutes` lifts them to the top of every row it reads
-(`liftRouteAttributes`). The fake kept those rows flat after the plugin nested
-them, so the route tables, the search, the birdwatcher endpoints and the
-next-hop graph read no next hop or AS path from the real plugin while every unit
-test stayed green; `test/plugin/lg-covering-lookup.ci`,
-`test/plugin/lg-named-next-hop.ci` and `test/plugin/lg-simulated-network.ci`
-caught it. `test/plugin/lg-received-sent.ci` drives
-a session that both sends and receives routes, and checks that each endpoint in
-Section 3.2 answers its own direction.
+that the fake still matches the plugin. Every received, advertised, and best row
+nests its BGP metadata (`peer`, `direction`, `best`, path attributes) under
+`attributes` beside the core fields (`prefix`, `family`, `protocol`, `selected`,
+`next-hop`, `age`, `ecmp-paths`), and `extractRoutes` lifts `attributes` to the
+top of every row it reads (`normalizeRouteRows`, `liftRouteAttributes`).
+`test/plugin/lg-covering-lookup.ci`, `test/plugin/lg-named-next-hop.ci` and
+`test/plugin/lg-simulated-network.ci` verify this against the real plugin.
+`test/plugin/lg-received-sent.ci` drives a session that both sends and receives
+routes, and checks that each endpoint in Section 3.2 answers its own direction.
 
 The fake parses every filter, and applies the ones a lookup test reads, each
 with the plugin's meaning: `covering`, the rows whose prefix contains the
@@ -566,7 +565,7 @@ value checked as `aspathmatch.ParsePattern` checks it
 at its start after a leading `^`, at its end before a `$` that directly
 follows the last AS number, and the whole path between both. A `$` anywhere
 else is refused, as `aspathmatch.ParsePattern` refuses it. It refuses
-`covering` and `exact` where the engine does: on `show bgp rib | best`, on every scope but `received`, together,
+`covering` and `exact` where the engine does: on `show rib | limit protocol bgp | best`, on every scope but `received`, together,
 and with a value that is not the address or the masked prefix each takes. A
 fake that accepted a keyword and returned its fixed rows would list a route
 the question excludes, and a test of the lookup would stay green over a
@@ -589,7 +588,7 @@ shows the same seconds.
 The AS path is a field of the search page only. No endpoint of Section 3
 takes one, so the end anchor adds nothing to this API.
 <!-- source: internal/component/lg/ribfake_test.go -- fakeRIBPipeline, fakeRowSelected, fakeSelectedAnswer, fakePathPatternBody, fakeMatchASPath -->
-<!-- source: internal/component/lg/handler_ui.go -- normalizeBestPathRows -->
+<!-- source: internal/component/lg/handler_ui.go -- normalizeRouteRows, liftRouteAttributes, flattenHistogram -->
 
 ## Facts
 

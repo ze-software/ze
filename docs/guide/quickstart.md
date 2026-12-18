@@ -207,11 +207,11 @@ the log files and retry the command after it is ready.
 
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp rib | received"
-ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show bgp rib | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
 ```
 <!-- source: internal/component/cli/client/main.go -- remote SSH command execution -->
-<!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show bgp rib -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProvider -->
 
 The peer list must show an established session. The r1 received RIB must contain
 `198.51.100.0/24`; r2 must contain `192.0.2.0/24`. A configured peer or an open

@@ -4,7 +4,7 @@
 # own declaration, and grStateManager.onSessionDown arms its timer on the value
 # the peer sent (internal/component/bgp/plugins/gr/gr_state.go). The bgp-gr
 # plugin passes that number to `request bgp rib mark-stale`, and markStaleCommand
-# stores it in the gr-state row `show bgp rib status` answers with
+# stores it in the gr-state row `show rib bgp | status` answers with
 # (internal/component/bgp/plugins/rib/rib_commands.go).
 #
 # PREVENTS: the mirror returning. ze-peer copied ze's own code 64 back, so the

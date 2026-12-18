@@ -17,8 +17,8 @@ func fakeCommands() CommandSource {
 	return func() ([]CommandMeta, error) {
 		return []CommandMeta{
 			{Name: "bgp summary", ShortHelp: "Show BGP summary", ReadOnly: true},
-			{Name: "show bgp rib status", ShortHelp: "Show RIB status", ReadOnly: true},
-			{Name: "show bgp rib", ShortHelp: "Show RIB routes", ReadOnly: true, Params: []ParamMeta{
+			{Name: "show rib status", ShortHelp: "Show RIB status", ReadOnly: true},
+			{Name: "show rib", ShortHelp: "Show RIB routes", ReadOnly: true, Params: []ParamMeta{
 				{Name: "family", Type: "string", ShortHelp: "Address family", Required: false},
 			}},
 			{Name: "peer list", ShortHelp: "List peers", ReadOnly: true},
@@ -72,8 +72,8 @@ func TestEngineListCommands(t *testing.T) {
 		names[cmd.Name] = true
 	}
 	assert.True(t, names["bgp summary"])
-	assert.True(t, names["show bgp rib status"])
-	assert.True(t, names["show bgp rib"])
+	assert.True(t, names["show rib status"])
+	assert.True(t, names["show rib"])
 	assert.True(t, names["peer list"])
 	assert.True(t, names["daemon reload"])
 }
@@ -83,13 +83,13 @@ func TestEngineListCommands(t *testing.T) {
 func TestEngineListCommandsWithPrefix(t *testing.T) {
 	eng := NewAPIEngine(fakeExecutor(), fakeCommands(), allowAllAuth(), nil)
 
-	cmds, err := eng.ListCommands(&ListCommandsRequest{Prefix: "show bgp rib"})
+	cmds, err := eng.ListCommands(&ListCommandsRequest{Prefix: "show rib"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Len(t, cmds, 2)
 	for _, cmd := range cmds {
-		assert.Contains(t, cmd.Name, "show bgp rib")
+		assert.Contains(t, cmd.Name, "show rib")
 	}
 }
 
@@ -98,9 +98,9 @@ func TestEngineListCommandsWithPrefix(t *testing.T) {
 func TestEngineDescribeCommand(t *testing.T) {
 	eng := NewAPIEngine(fakeExecutor(), fakeCommands(), allowAllAuth(), nil)
 
-	cmd, err := eng.DescribeCommand(&DescribeCommandRequest{Path: "show bgp rib"})
+	cmd, err := eng.DescribeCommand(&DescribeCommandRequest{Path: "show rib"})
 	require.NoError(t, err)
-	assert.Equal(t, "show bgp rib", cmd.Name)
+	assert.Equal(t, "show rib", cmd.Name)
 	assert.True(t, cmd.ReadOnly)
 	require.Len(t, cmd.Params, 1)
 	assert.Equal(t, "family", cmd.Params[0].Name)

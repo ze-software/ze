@@ -200,11 +200,11 @@ var scenarioExtras = map[string][]operation{
 		// FRR announces both prefixes in one batch, so waiting for the clean
 		// route at BIRD does not prove ze has finished with the leaked one. The
 		// delay is that settling time, and the query doubles as the proof that
-		// ze answers `show bgp rib` at all.
-		{kind: opDelayRequireContains, peer: "ze", command: zeCommand("show bgp rib"), contains: []string{pathASNCleanPrefix}, delay: 5 * time.Second},
+		// ze answers `show rib bgp | sent-received` at all.
+		{kind: opDelayRequireContains, peer: "ze", command: zeCommand(zeShowBGPRIB), contains: []string{pathASNCleanPrefix}, delay: 5 * time.Second},
 		// The import chain rejected the leaked path before the route was cached,
 		// so ze holds the clean prefix and not the leaked one.
-		{kind: opRequireAbsent, peer: "ze", command: zeCommand("show bgp rib"), absent: []string{pathASNLeakedPrefix}, proof: []string{pathASNCleanPrefix}},
+		{kind: opRequireAbsent, peer: "ze", command: zeCommand(zeShowBGPRIB), absent: []string{pathASNLeakedPrefix}, proof: []string{pathASNCleanPrefix}},
 		// And a foreign daemon downstream never saw it either. The clean prefix
 		// is the proof, because it is the route ze DID relay on the same session:
 		// a BIRD whose table is empty, or whose session never came up, cannot
@@ -236,12 +236,12 @@ var scenarioExtras = map[string][]operation{
 		// next-hop:auto and preserves RFC 1997 NO_EXPORT suppression.
 		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for " + policyStmtPrimaryPrefix + " all"}, contains: []string{policyStmtPrimaryPrefix, policyStmtBirdNextHopZe, "(65000,200)"}, timeout: 60 * time.Second},
 		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for " + policyStmtRegionalPrefix + " all"}, contains: []string{policyStmtRegionalPrefix, policyStmtBirdNextHopZe, "(65000,150)"}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | limit exact " + policyStmtPrimaryPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtPrimaryPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200}`}, timeout: 30 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | limit exact " + policyStmtRegionalPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtRegionalPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":150}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib bgp | limit exact " + policyStmtPrimaryPrefix + " | received | json compact"), contains: []string{`"prefix":"` + policyStmtPrimaryPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib bgp | limit exact " + policyStmtRegionalPrefix + " | received | json compact"), contains: []string{`"prefix":"` + policyStmtRegionalPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":150}`}, timeout: 30 * time.Second},
 		// Confirm 192.0.2.0/24 entered Ze's RIB with LP 120 and NO_EXPORT
 		// before asserting BIRD never received it, so RFC 1997 suppression is
 		// non-vacuous.
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | limit exact " + policyStmtNoExportPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtNoExportPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":120}`, `"community":{"optional":true,"partial":false,"transitive":true,"value":["no-export"]}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show rib bgp | limit exact " + policyStmtNoExportPrefix + " | received | json compact"), contains: []string{`"prefix":"` + policyStmtNoExportPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":120}`, `"community":{"optional":true,"partial":false,"transitive":true,"value":["no-export"]}`}, timeout: 30 * time.Second},
 		{kind: opBIRDRouteAbsent, argument: policyStmtDeniedPrefix, proof: []string{policyStmtPrimaryPrefix, policyStmtRegionalPrefix}},
 		{kind: opBIRDRouteAbsent, argument: policyStmtNoExportPrefix, proof: []string{policyStmtPrimaryPrefix, policyStmtRegionalPrefix}},
 	},
@@ -257,7 +257,7 @@ var scenarioExtras = map[string][]operation{
 	"bgp-srv6-frr": {
 		{kind: opRequireContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowZeNeighborJSON}, contains: []string{"ipv6Vpn", frrCapabilityNegotiated}},
 		{kind: opWaitContains, peer: peerFRR, command: []string{cmdVtysh, "-c", frrShowBGPIPv6VPN}, contains: []string{"2001:db8:customer::/48"}, timeout: 30 * time.Second},
-		{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show bgp rib | count"), minimum: map[string]int{"count": 1}, timeout: 30 * time.Second},
+		{kind: opWaitJSONFields, peer: "ze", command: zeCommand("show rib bgp | sent-received | count"), minimum: map[string]int{"count": 1}, timeout: 30 * time.Second},
 		{kind: opFRRSession, argument: zeLabAddress},
 	},
 	// GoBGP 3.31 was recorded keeping one Multiprotocol capability per AFI, so

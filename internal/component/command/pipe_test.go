@@ -1896,7 +1896,7 @@ func requireTextOrderingIsLive(t *testing.T, payload string) {
 }
 
 // VALIDATES: AC-8, R-3. An alias used on a command that owns pipe filters
-// expands and applies. `show bgp rib` is that command, and its real filter set
+// expands and applies. `show rib bgp` is that command, and its real filter set
 // is what this test registers.
 // PREVENTS: the expansion vanishing inside partitionPipeChain. The partition
 // splits a chain into the operations the command declares and the residual
@@ -1905,21 +1905,21 @@ func requireTextOrderingIsLive(t *testing.T, payload string) {
 func TestAliasSurvivesFoldFiltersOnFilteredCommand(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterPipeFilters([]string{"show bgp rib"},
+	RegisterPipeFilters([]string{"show rib bgp"},
 		PipeFilter{Name: "peer", Description: "Filter by peer", Argument: ArgText},
 		PipeFilter{Name: "prefix", Description: "Filter by prefix", Argument: ArgText},
 		PipeFilter{Name: "count", Description: "Count matching routes"},
 		PipeFilter{Name: "first", Description: "Take first N routes", Argument: ArgCount},
 	)
-	RegisterAliases([]string{"show bgp rib"}, Alias{Name: "prefixes", Expansion: "select prefix"})
+	RegisterAliases([]string{"show rib bgp"}, Alias{Name: "prefixes", Expansion: "select prefix"})
 
 	const payload = `{"routes":[{"prefix":"10.10.1.0/24","aspath":"64501 64502","origin":"igp"}]}`
 
-	command, format, errMsg := processPipesChecked("show bgp rib | peer 192.0.2.1 | prefixes | json")
+	command, format, errMsg := processPipesChecked("show rib bgp | peer 192.0.2.1 | prefixes | json")
 	if errMsg != "" {
 		t.Fatalf("the chain was refused: %s", errMsg)
 	}
-	if command != "show bgp rib" {
+	if command != "show rib bgp" {
 		t.Errorf("command = %q, want the command part unchanged: peer reaches the handler in its declared list", command)
 	}
 
@@ -1942,12 +1942,12 @@ func TestAliasSurvivesFoldFiltersOnFilteredCommand(t *testing.T) {
 func TestFoldFiltersKeepsAnInvalidOpOnAFilteredCommand(t *testing.T) {
 	resetAliasTables(t)
 
-	RegisterPipeFilters([]string{"show bgp rib"},
+	RegisterPipeFilters([]string{"show rib bgp"},
 		PipeFilter{Name: "peer", Description: "Filter by peer", Argument: ArgText},
 	)
-	RegisterAliases([]string{"show bgp rib"}, Alias{Name: "prefixes", Expansion: "select prefix"})
+	RegisterAliases([]string{"show rib bgp"}, Alias{Name: "prefixes", Expansion: "select prefix"})
 
-	_, _, errMsg := processPipesChecked("show bgp rib | peer 192.0.2.1 | prefixes wide")
+	_, _, errMsg := processPipesChecked("show rib bgp | peer 192.0.2.1 | prefixes wide")
 	if errMsg == "" {
 		t.Fatal("the refusal was dropped by the fold, so the operator sees an unfiltered answer")
 	}
@@ -1963,7 +1963,7 @@ func TestFoldFiltersKeepsAnInvalidOpOnAFilteredCommand(t *testing.T) {
 //
 // VALIDATES: AC-14 / R-3 -- the generator stops after ten rows and the
 // remaining rows are never produced.
-// PREVENTS: `show bgp rib | first 10` walking a whole RIB to throw all but ten
+// PREVENTS: `show rib bgp | first 10` walking a whole RIB to throw all but ten
 // rows away, which is the cost this protocol exists to remove.
 func TestFirstNStopsTheGenerator(t *testing.T) {
 	const (
@@ -1982,7 +1982,7 @@ func TestFirstNStopsTheGenerator(t *testing.T) {
 	}
 
 	kept := 0
-	for range applyRecordsForTest(t, "show bgp rib | first 10", rows) {
+	for range applyRecordsForTest(t, "show rib bgp | first 10", rows) {
 		kept++
 	}
 
@@ -2665,7 +2665,7 @@ func TestFoldedFiltersValidateCatalogArgumentsBeforeDispatch(t *testing.T) {
 func TestOwnedCountCannotHideInvalidDocumentFollowers(t *testing.T) {
 	ResetPipeFiltersForTest()
 	t.Cleanup(ResetPipeFiltersForTest)
-	RegisterPipeFilters([]string{"show bgp rib"},
+	RegisterPipeFilters([]string{"show rib bgp"},
 		PipeFilter{Name: "received", Description: "Select received routes"},
 		PipeFilter{Name: "advertised", Description: "Select advertised routes"},
 		PipeFilter{Name: "peer", Description: "Filter by peer", Argument: ArgText},
@@ -2701,7 +2701,7 @@ func TestOwnedCountCannotHideInvalidDocumentFollowers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			input := "show bgp rib | count | " + tt.follower
+			input := "show rib bgp | count | " + tt.follower
 			command, ops := parsePipeChain(input)
 			part := partitionPipeChain(command, ops)
 			foldedCommand, folded, meta := part.command, part.residual, part.meta
@@ -2765,11 +2765,11 @@ func TestOwnedCountCannotHideInvalidDocumentFollowers(t *testing.T) {
 		})
 	}
 
-	command, format, errMsg := processPipesChecked("show bgp rib | count | ndjson | first 1")
+	command, format, errMsg := processPipesChecked("show rib bgp | count | ndjson | first 1")
 	if errMsg != "" {
 		t.Fatalf("formatted count follower was refused: %s", errMsg)
 	}
-	if command != "show bgp rib" {
+	if command != "show rib bgp" {
 		t.Errorf("valid count changed the command part: command = %q", command)
 	}
 	result := format(`{"count":3}`)

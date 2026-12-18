@@ -68,8 +68,8 @@ func TestBMPStage4PayloadContracts(t *testing.T) {
 
 	// Bare `show bmp` carries the session, peer and collector rows beside the
 	// totals; each retired subcommand is now one branch of that tree. The RIB
-	// branch relays `show bgp rib | limit protocol bmp`, whose payload contract
-	// is that command's own.
+	// branch relays `request bgp rib query-routes | limit protocol bmp`, whose
+	// payload contract is that command's own.
 	senders := []*senderSession{{name: "col-1", address: "198.51.100.10", port: 11019}}
 	rows := bmpShowRows{sessions: st.sessionRows(), peers: st.peerRows(), collectors: collectorRows(senders)}
 	raw, err := json.Marshal(bmpOverviewPayload(rows))

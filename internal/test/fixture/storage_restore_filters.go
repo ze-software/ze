@@ -409,7 +409,7 @@ func (s restoreFilterScenario) routes(ctx context.Context, peer net.Conn, permit
 	if !Poll(ctx, 50, 150*time.Millisecond, func() bool {
 		attempt, cancel := context.WithTimeout(ctx, addressGroupCLITimeout)
 		defer cancel()
-		out, err = s.command(attempt, "show bgp rib | received")
+		out, err = s.command(attempt, "show rib bgp | received")
 		// refuse-by-default: guards Poll -- a failed or empty answer does not demonstrate import.
 		return err == nil && strings.Contains(out, permitPrefix)
 	}) {

@@ -11,11 +11,11 @@
 | Scope gaps | RFC 7854 obligations the ledger marks Partial |
 | Level | experimental |
 | Components | internal/component/bgp/plugins/bmp |
-| Real-path tests | test/plugin/bmp-sender-route-monitoring.ci, test/plugin/bmp-sender-peer-up-open.ci, test/plugin/bmp-sender-statistics.ci, test/plugin/bmp-sender-route-mirroring.ci, test/plugin/bmp-locrib.ci, test/plugin/bmp-locrib-dump-order.ci, test/plugin/bmp-locrib-forked-rib.ci, test/plugin/bmp-sessions-show.ci |
+| Real-path tests | test/plugin/bmp-sender-route-monitoring.ci, test/plugin/bmp-sender-peer-up-open.ci, test/plugin/bmp-sender-statistics.ci, test/plugin/bmp-sender-route-mirroring.ci, test/plugin/bmp-locrib.ci, test/plugin/bmp-locrib-dump-order.ci, test/plugin/bmp-locrib-forked-rib.ci, test/plugin/bmp-sessions-show.ci, test/plugin/show-rib-bmp-provider.ci, test/plugin/show-rib-bmp-provider-forked.ci, test/plugin/show-rib-bmp-without-bmp-plugin.ci, test/plugin/show-rib-bmp-shared-keys-views.ci |
 | Interop | bgp/bmp-frr, bgp/bmp-locrib-pmacct, bgp/bmp-statistics-pmacct |
 | RFCs | rfc7854 |
 | Docs | docs/guide/bmp.md |
-| Doc review | 2026-12-02: Verified Loc-RIB dump completion waits for `bgp-rib/replay-complete` (`emitReplayRequest`, `handleReplayComplete`, `closeDumpFamilies`) with connection-bound scopes and a 30-second idle deadline (`locRIBDumpIdleTimeout`); earlier 2026-11-29 review covered the 256 MiB transmit queue, socket write failures, and external receiver reload. |
+| Doc review | 2026-12-17: Verified `show rib bmp` provider registration (`bmp/show_rib_provider.go`), `\| limit asn` monitored-peer resolution across internal and forked `bgp-bmp`/`bgp-rib`, and shared `show rib` keys/views against `show-rib-bmp-provider.ci`, `show-rib-bmp-provider-forked.ci`, `show-rib-bmp-without-bmp-plugin.ci`, and `show-rib-bmp-shared-keys-views.ci`; earlier 2026-12-02 review covered Loc-RIB dump completion (`emitReplayRequest`, `handleReplayComplete`, `closeDumpFamilies`), 256 MiB transmit queue, and external receiver reload. |
 | Defect review | 2026-10-09: spec-bmp-statistics-timeout-sends-no-report closed, the statistics-timeout leaf now drives a periodic Statistics Report (internal/component/bgp/plugins/bmp/statistics.go::sendStatisticsReports); journal constant-reported-as-measured-state (Loc-RIB ORIGIN literal) taken as open |
 | Extra criteria | supported: a collector that reads slower than Ze produces leaves the producer unblocked and resets at the byte bound = test/plugin/bmp-slow-collector-reset.ci |
 

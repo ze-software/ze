@@ -181,11 +181,11 @@ cmd=foreground:seq=9:exec=le test fixture plugin/bus-assert-implied file-contain
 # Release peerC's control route 203.0.113.0/24, and wait for it to reach bgp-rib
 # and peerB's wire.
 cmd=foreground:seq=10:exec=le test fixture plugin/bus-touch-file script.got-peerA:exit=0
-cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 cmd=foreground:seq=12:exec=le test fixture plugin/bus-wait-file peerB.got-control:exit=0
 
 # bgp-rib holds peerC's control route and holds NOTHING from peerA.
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp":exit=0
 expect=stdout:contains=203.0.113.0/24
 reject=stdout:contains=10.10.0.0/24
 

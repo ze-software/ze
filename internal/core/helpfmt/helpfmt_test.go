@@ -393,7 +393,7 @@ func TestHelpFmtRendersFailuresSection(t *testing.T) {
 	withFailures.Failures = []FailureEntry{
 		{
 			Message: "an ordinary destination has no deciding refresh worker",
-			Fix:     "ze show bgp rib status",
+			Fix:     "ze show rib bgp status",
 		},
 		{
 			Message: "selected output dispatcher failed fatally",
@@ -410,7 +410,7 @@ func TestHelpFmtRendersFailuresSection(t *testing.T) {
 		"  ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]\n\n" +
 		"Failures:\n" +
 		"  an ordinary destination has no deciding refresh worker\n" +
-		"    fix: ze show bgp rib status\n" +
+		"    fix: ze show rib bgp status\n" +
 		"  selected output dispatcher failed fatally\n" +
 		"    The dispatcher stopped deciding output for every destination, so no refresh can settle.\n" +
 		"    fix: ze request plugin restart <plugin>\n\n"
@@ -423,7 +423,7 @@ func TestHelpFmtRendersFailuresSection(t *testing.T) {
 	colored := colorBuf.String()
 	assert.Contains(t, colored, styleHeader+"Failures:"+colorReset)
 	assert.Contains(t, colored, "  "+styleError+"an ordinary destination has no deciding refresh worker"+colorReset)
-	assert.Contains(t, colored, "    "+styleHint+"fix:"+colorReset+" ze show bgp rib status")
+	assert.Contains(t, colored, "    "+styleHint+"fix:"+colorReset+" ze show rib bgp status")
 	assert.Contains(t, colored, "    "+styleHint+"fix:"+colorReset+" ze request plugin restart "+styleArg+"<plugin>"+colorReset)
 
 	// Wrapping at Page.Width keeps every failure line within the column budget.

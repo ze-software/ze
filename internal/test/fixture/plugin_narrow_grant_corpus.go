@@ -21,7 +21,7 @@ func init() {
 func redistExplicitSourceGrantDriver(ctx context.Context, _ []string) error {
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
-			{Message: "cli:show bgp rib"},
+			{Message: "cli:show rib | limit protocol bgp"},
 			{Message: busMsgShowBGP},
 			{Message: busMsgShowEventDelivery},
 		},
@@ -82,6 +82,22 @@ type redistExplicitSourceProcess struct {
 func redistExplicitSourceGrantServes(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := redistChainOperatorStateGrantServes(ctx, plugin); err != nil {
 		return err
+	}
+	var ribCount struct {
+		Count *int `json:"count"`
+	}
+	ribStatus, err := Dispatch(ctx, plugin, "show rib | limit protocol bgp | sent-received | count", &ribCount)
+	if err != nil {
+		return fmt.Errorf("narrow BGP show rib grant refused: %w", err)
+	}
+	if ribStatus != statusDone {
+		return fmt.Errorf("narrow BGP show rib grant: status=%q count=%v, want done with count", ribStatus, ribCount.Count)
+	}
+	if ribCount.Count == nil {
+		return fmt.Errorf("narrow BGP show rib grant: status=%q count=%v, want done with count", ribStatus, ribCount.Count)
+	}
+	if err := busExpectCLIUndeclared(ctx, plugin, "show rib | limit protocol static | count", "redist-explicit-attach-test"); err != nil {
+		return fmt.Errorf("narrow BGP show rib grant did not refuse static protocol line: %w", err)
 	}
 	var delivery redistExplicitSourceDelivery
 	status, err := Dispatch(ctx, plugin, "show event delivery", &delivery)

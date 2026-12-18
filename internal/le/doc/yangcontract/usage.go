@@ -36,8 +36,8 @@ import (
 //
 // Three rather than one, because the word in front of the grammar is the
 // cheapest thing to change: `show system sockets` writes "Filters: [tcp|udp]
-// [state <STATE>] [port <N>]" and the `bgp rib` RPCs write "Syntax: show bgp
-// rib [scope] [filters...]". Each states an invocation form, which is what
+// [state <STATE>] [port <N>]" and a RIB RPC might write "Syntax: show rib
+// bgp [filters...]". Each states an invocation form, which is what
 // ai/rules/cli.md refuses a description, whatever it is called.
 //
 // "Example:" is deliberately absent. `ze-fib-p4-conf.yang` writes "Example:

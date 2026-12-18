@@ -64,8 +64,10 @@ func structuredFilteredEvent(t *testing.T, ctxID bgpctx.ContextID, peer string, 
 
 func statusMap(t *testing.T, r *AdjRIBInManager) map[string]any {
 	t.Helper()
-	m, ok := r.status(&adjRIBInQueryOptions{}).(map[string]any)
-	require.True(t, ok, "status must return map[string]any")
+	raw, err := r.statusWithError(&adjRIBInQueryOptions{})
+	require.NoError(t, err)
+	m, ok := raw.(map[string]any)
+	require.True(t, ok, "statusWithError must return map[string]any")
 	return m
 }
 
@@ -116,9 +118,12 @@ func TestAdjRIBInFilteredLifecycleAndViews(t *testing.T) {
 
 	// AC-8: show distinguishes filtered vs accepted in json, yaml, and table pipes over flat routes[].
 	for _, pipe := range []string{"| json", "| yaml", "| table"} {
-		rendered := answerOf(t, r, "show bgp rib | adj-rib-in "+pipe)
-		assert.Contains(t, rendered, "filtered")
-		assert.Contains(t, rendered, "loop")
+		rendered := answerOf(t, r, "show rib bgp | adj-rib-in "+pipe)
+		assert.Contains(t, rendered, hiddenReasonImportPolicyDenied)
+		if pipe != "| table" {
+			assert.Contains(t, rendered, "filtered")
+			assert.Contains(t, rendered, "loop")
+		}
 		if pipe == "| json" {
 			var doc struct {
 				Routes []map[string]any `json:"routes"`
@@ -127,6 +132,9 @@ func TestAdjRIBInFilteredLifecycleAndViews(t *testing.T) {
 			require.Len(t, doc.Routes, 3)
 		}
 	}
+	renderedTable := answerOf(t, r, "show rib bgp | adj-rib-in | select prefix hidden hidden-reason filtered filter-step | table")
+	assert.Contains(t, renderedTable, "filtered")
+	assert.Contains(t, renderedTable, "loop")
 
 	// AC-4 + cursor advance: buildReplayRoutes skips filtered entry and advances cursor past it.
 	dest := netip.MustParseAddr("10.0.0.99")
@@ -379,7 +387,9 @@ func TestAdjRIBInSuspendForRevalidationKeepsImportFiltered(t *testing.T) {
 	assert.Equal(t, 1, pendingCount, "only accepted route moves to pending")
 	assert.Equal(t, float64(1), gv.values[peer].val, "filtered gauge must stay 1 across RPKI refresh")
 
-	st, ok := r.status(&adjRIBInQueryOptions{}).(map[string]any)
+	rawStatus, err := r.statusWithError(&adjRIBInQueryOptions{})
+	require.NoError(t, err)
+	st, ok := rawStatus.(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, 1, st["total-routes"], "import-filtered route stays visible in Adj-RIB-In")
 	assert.Equal(t, 1, st["filtered-routes"])

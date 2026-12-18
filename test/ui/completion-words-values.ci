@@ -1,10 +1,15 @@
-# Test: ze completion words -- ValueHints include families for rib node
-# VALIDATES: AC-2 -- rib node shows address families via ValueHints
+# Test: ze completion words -- show rib offers its child commands (rpf, nexthop)
+#       and show rib rpf offers its keyword-only leaves (family, address);
+#       address families are offered only at `| limit family`, never positionally.
+# VALIDATES: spec-show-rib-4-bgp-commands / spec-show-rib-14 AC-5
 
-cmd=foreground:seq=1:exec=ze completion words show bgp rib
+cmd=foreground:seq=1:exec=ze completion words show rib
 expect=exit:code=0
-expect=stdout:contains=ipv4/unicast
-expect=stdout:contains=ipv6/unicast
-expect=stdout:contains=ipv4/mpls-vpn
-expect=stdout:contains=l2vpn/evpn
 expect=stdout:contains=rpf
+expect=stdout:contains=nexthop
+reject=stdout:contains=ipv4/unicast
+
+cmd=foreground:seq=2:exec=ze completion words show rib rpf
+expect=exit:code=0
+expect=stdout:contains=family
+expect=stdout:contains=address

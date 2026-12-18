@@ -64,7 +64,7 @@ type UIResourceInfo struct {
 
 // CommandInfo describes a registered command for MCP tool generation.
 type CommandInfo struct {
-	Name string // Dispatch path, e.g. "show bgp rib rpf", "show config dump"
+	Name string // Dispatch path, e.g. "show rib rpf", "show config dump"
 	// ShortHelp is the one-line summary of the command, from its YANG
 	// ze:help extension. It is what the action enum offers, one line for
 	// each action a model can pick.
@@ -115,7 +115,7 @@ type CommandLister func() ([]CommandInfo, error)
 
 // toolGroup is a set of related commands sharing a prefix.
 type toolGroup struct {
-	prefix      string           // e.g. "show bgp rib", "show config"
+	prefix      string           // e.g. "show rib", "show config"
 	actions     []action         // subcommands within the group
 	taskSupport TaskSupportLevel // highest declared across actions
 	uiResource  *UIResourceInfo  // from any action with a UI bundle
@@ -163,7 +163,7 @@ func newAction(cmd CommandInfo, prefix string) action {
 }
 
 // groupCommands groups commands by their natural prefix.
-// Commands like "show bgp rib", "show bgp rib rpf" group under "show bgp".
+// Commands like "show rib", "show rib rpf" group under "show rib".
 // Commands like "show config dump", "show config diff" group under "show config".
 //
 // Grouping rule: find the longest shared prefix among at least 2 commands,
@@ -274,7 +274,7 @@ func sortActions(actions []action) {
 }
 
 // toolName converts a command prefix to an MCP tool name.
-// "show bgp rib" -> "ze_show_bgp_rib", "show config" -> "ze_show_config".
+// "show rib" -> "ze_show_rib", "show config" -> "ze_show_config".
 func toolName(prefix string) string {
 	r := strings.NewReplacer(" ", "_", "-", "_")
 	var tb textbuf.Buffer
@@ -1244,7 +1244,7 @@ var handcraftedTools = []map[string]any{
 			schemaKeyProperties: map[string]any{
 				elicitFieldCommand: map[string]any{
 					schemaKeyType:        elicitTypeString,
-					schemaKeyDescription: "The ze command to execute (e.g., 'show bgp', 'show bgp rib').",
+					schemaKeyDescription: "The ze command to execute (e.g., 'show bgp', 'show rib bgp').",
 				},
 			},
 		},

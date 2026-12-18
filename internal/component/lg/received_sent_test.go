@@ -11,10 +11,10 @@ import (
 )
 
 // The fake answers each bgp-rib scope apart (ribfake_test.go): the `received`
-// rows hold 10.0.0.0/24 and count 100, the `sent` rows hold 192.0.2.0/24 and
-// count 50, and a command with no scope keyword answers both, as the plugin's
-// default `sent-received` scope does. These tests ask what each surface shows
-// a peer that both sent Ze routes and was sent routes by Ze.
+// rows hold 10.0.0.0/24 and count 100, the `advertised` rows hold 192.0.2.0/24
+// and count 50, and `sent-received` answers both (default when no scope view is
+// given is `received`). These tests ask what each surface shows for a peer that
+// both sent Ze routes and was sent routes by Ze.
 
 // receivedPrefix and sentPrefix are the one route the fake holds in each scope.
 const (
@@ -36,9 +36,8 @@ func routeNetworks(env map[string]any) []string {
 // TestAPIRoutesLearnedFromAPeerAreOnlyTheReceived proves routes/protocol/{name}
 // and routes/peer/{peer} list what the peer sent Ze, and nothing Ze sent it.
 //
-// Both asked `show bgp rib peer <name>` with no scope, which bgp-rib answers
-// with its Adj-RIB-In and Adj-RIB-Out together, so a route Ze sent the peer was
-// listed as learned from it.
+// Both ask `show rib | limit protocol bgp | limit peer <name> | received` so a
+// route Ze advertised to the peer is never listed as learned from it.
 //
 // VALIDATES: the received route is listed, the sent route is not.
 // PREVENTS: a route Ze advertised reading as one the peer advertised.

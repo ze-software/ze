@@ -4,6 +4,7 @@ module ze-rib-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
+    revision 2026-12-17 { description "show bgp rib and show bgp rib rpf are deleted: BGP's table is the bgp provider of show rib (show rib bgp, show rib | limit protocol bgp), and the RPF lookup is show rib rpf. request bgp rib provider-query, the hidden RPC of the bgp provider, gains its node, as does request bgp rib query-routes, the hidden command bgp-rib answers with BGP's table, which carries the rpc ze-rib-api:query-routes, and request bgp rib query-selected, the hidden JSON batch command bgp-rib answers for bgp-adj-rib-in. The descriptions of the hidden Adj-RIB-In queries name show rib bgp."; }
     revision 2026-12-13 { description "Keep the interface zone of IPv6 link-local peers in hidden replay requests."; }
     revision 2026-12-12 { description "The descriptions of request bgp adj-rib-in query-pre-policy, eligibility and batch-validate, and of request bgp rib refresh-selected, carry the facts the bgp-adj-rib-in and bgp-rib plugins declared for these commands, now that the command node is the one source of a command's help: which paths pre-policy holds and the bgp pre-policy-rib config that retains them, what eligibility is judged for, the 256 decisions a batch holds at most, and that the refreshed session is an ordinary one."; }
     revision 2026-12-11 { description "request bgp rib inject, withdraw, withdraw protocol, withdraw router, mark-stale, purge-stale, retain-routes, release-routes, attach-community, delete-with-community, the six source commands, recovery, drain-replay, reconcile-export-local, refeed-local, refresh-selected and flowspec-gate, and request bgp adj-rib-in replay, replay routes, replay path, accept-routes, reject-routes, revalidate, enable-validation, eligibility and batch-validate, declare the words their handlers read, in the order the handlers read them, so the dispatcher judges every word and refuses one left over. The plugin commands withdraw-protocol, withdraw-router, replay-routes and replay-path are renamed to their node paths withdraw protocol, withdraw router, replay routes and replay path, because their left word is a sibling command. clear bgp rib out declares its family ze:keyword-only, as its handler reads it only after the keyword family, so a bare family after the selector is refused as a word the command does not take. The plugin commands withdraw and replay are renamed withdraw peer and replay peer, so the keyword peer types the address in the position where their sibling commands put an action keyword (CLI grammar R6 and R11), and eligibility names its JSON word query, as a leaf named after the verb request would be read as the value typed after that verb. The nodes of the plugin-to-plugin commands request bgp rib source, request bgp adj-rib-in replay routes, replay path and eligibility carry ze:hidden, as their plugins declare those commands hidden, so no operator help, completion or catalog lists them. request bgp adj-rib-in disable-validation, and the hidden claim-replay, query-routes, query-pre-policy and query-status, gain the nodes they lacked, each declaring no leaf, so every command bgp-adj-rib-in serves has its node and a word typed after one of them is refused."; }
@@ -100,52 +101,6 @@ module ze-rib-cmd {
 
     container show {
         config false;
-
-        container bgp {
-            config false;
-            ze:help "BGP data, peers, sessions, RIB, and protocol tools.";
-
-            container rib {
-                config false;
-                ze:command "ze-bgp:rib-routes";
-                ze:rpc "ze-rib-api:show";
-                ze:task-support required;
-                description "Inspect BGP RIB, best-path, status, and Adj-RIB-In views through pipe
-operations: | received, | sent (or | advertised), | best (with | reason),
-| adj-rib-in, | pre-policy, | status, | summary; server-side narrowing via
-| limit <key> <value> (peer, asn, family, prefix, exact, covering,
-longest-match, path, regexp, community, community-list, as-path-list,
-protocol); one word after the command is an address (| limit longest-match),
-a prefix (| limit exact) or the start of one (| limit prefix); lazy provenance
-via | recursive or | depth 2 on exact, covering and longest-match lookups; and | count, | first,
-| last, | match, | histogram, | graph, or | totals.";
-                ze:help "Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB.";
-
-                container rpf {
-                    config false;
-                    ze:command "ze-bgp:rib-rpf";
-                    description "Performs a longest-prefix-match and returns the best-path entry.
-Use this to verify RPF checks would pass for a given source.";
-                    ze:help "Reverse-path forwarding lookup in the Loc-RIB.";
-
-                    leaf family {
-                        type zt:address-family;
-                        mandatory true;
-                        ze:keyword-only;
-                        description "Address family to look up, such as ipv4/unicast or ipv6/unicast.";
-                        ze:help "Address family, such as ipv4/unicast";
-                    }
-
-                    leaf address {
-                        type zt:ip-address;
-                        mandatory true;
-                        ze:keyword-only;
-                        description "Source IP address to check against the Loc-RIB.";
-                        ze:help "Source IP address";
-                    }
-                }
-            }
-        }
 
         container fleet {
             config false;
@@ -852,6 +807,83 @@ family, or, after the prefix keyword, for the keys listed only.";
                     }
                 }
 
+                container query-selected {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-query-selected";
+                    ze:task-support forbidden;
+                    description "Answers whether each queried received path is currently in BGP's selection (winner or multipath sibling), for bgp-adj-rib-in. The query is one JSON word.";
+                    ze:help "Answer BGP selection state for a batch of received paths.";
+
+                    leaf query {
+                        type string { length "1..16777216"; }
+                        mandatory true;
+                        description "The JSON selection query batch, as one word.";
+                        ze:help "Selection query batch";
+                    }
+                }
+
+                container provider-query {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-provider-query";
+                    ze:task-support forbidden;
+                    description "Answers show rib bgp, which the dispatcher forwards here with the operations
+of the line: the Adj-RIB-In views (| adj-rib-in, | pre-policy and their | status) from
+bgp-adj-rib-in, every other line from bgp-rib's request bgp rib query-routes. Typed directly
+it is refused; show rib bgp is the line to type. The command takes no argument.";
+                    ze:help "BGP routes for show rib bgp (reached through show rib).";
+                }
+
+                container query-routes {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-query-routes";
+                    ze:rpc "ze-rib-api:query-routes";
+                    ze:task-support forbidden;
+                    description "Answers BGP's own table for show rib bgp, from bgp-rib, by the operations of
+the line: the scope, the | limit keys and the views. request bgp rib provider-query forwards
+every line but the Adj-RIB-In views here. Internal callers such as bgp-bmp may pass the
+optional keyword leaf protocol to read a non-BGP protocol namespace.";
+                    ze:help "Query BGP's table for show rib bgp.";
+
+                    leaf protocol {
+                        type string;
+                        ze:keyword-only;
+                        description "Optional protocol namespace filter for internal callers such as bgp-bmp.";
+                        ze:help "Protocol namespace (e.g. bmp).";
+                    }
+                }
+
+                container wire-inject {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-wire-inject";
+                    ze:task-support forbidden;
+                    description "Internal wire-level protocol route injection forwarded by the engine when
+bgp-rib runs forked (such as BMP Route Monitoring). Never typed by an operator.";
+                    ze:help "Internal cross-process wire route injection for bgp-rib.";
+
+                    leaf protocol {
+                        type string { length "1..64"; }
+                        mandatory true;
+                        description "Protocol namespace name (such as bmp).";
+                        ze:help "Protocol name";
+                    }
+                    leaf peer-key {
+                        type string { length "1..512"; }
+                        mandatory true;
+                        description "Protocol-scoped peer or feed key.";
+                        ze:help "Peer key";
+                    }
+                    leaf update-body {
+                        type string { length "1..16777216"; }
+                        mandatory true;
+                        description "Base64-encoded BGP UPDATE body.";
+                        ze:help "Base64 UPDATE body";
+                    }
+                }
+
                 container fastpath {
                     config false;
                     ze:command "ze-bgp:rib-fastpath";
@@ -1183,10 +1215,10 @@ is refused.";
                     ze:hidden true;
                     ze:command "ze-bgp:adj-rib-in-query-routes";
                     ze:task-support forbidden;
-                    description "Answers the stored Adj-RIB-In routes for show bgp rib | adj-rib-in. The peer
+                    description "Answers the stored Adj-RIB-In routes for show rib bgp | adj-rib-in. The peer
 comes with the request's peer selector; the command takes no argument: a word typed after
 it is refused.";
-                    ze:help "Query stored Adj-RIB-In routes for show bgp rib | adj-rib-in.";
+                    ze:help "Query stored Adj-RIB-In routes for show rib bgp | adj-rib-in.";
                 }
 
                 container query-pre-policy {
@@ -1194,12 +1226,12 @@ it is refused.";
                     ze:hidden true;
                     ze:command "ze-bgp:adj-rib-in-query-pre-policy";
                     ze:task-support forbidden;
-                    description "Answers the received routes retained before import policy for show bgp rib |
+                    description "Answers the received routes retained before import policy for show rib bgp |
 pre-policy: each path as it arrived, before an import policy accepted, changed or
 rejected it. Configure bgp pre-policy-rib to retain a peer and family. The peer comes
 with the request's peer selector; the command takes no argument: a word typed after it
 is refused.";
-                    ze:help "Query routes retained before import policy for show bgp rib | pre-policy.";
+                    ze:help "Query routes retained before import policy for show rib bgp | pre-policy.";
                 }
 
                 container query-status {
@@ -1207,10 +1239,10 @@ is refused.";
                     ze:hidden true;
                     ze:command "ze-bgp:adj-rib-in-query-status";
                     ze:task-support forbidden;
-                    description "Answers the Adj-RIB-In status and per-peer route counts for show bgp rib |
+                    description "Answers the Adj-RIB-In status and per-peer route counts for show rib bgp |
 adj-rib-in | status. The peer comes with the request's peer selector; the command takes no
 argument: a word typed after it is refused.";
-                    ze:help "Query Adj-RIB-In status for show bgp rib | adj-rib-in | status.";
+                    ze:help "Query Adj-RIB-In status for show rib bgp | adj-rib-in | status.";
                 }
 
                 container eligibility {

@@ -56,7 +56,7 @@ func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if updates != 1 {
 		return fmt.Errorf("public egress sent %d route updates, want exactly the public-OTC control", updates)
 	}
-	status, adj, err := plugin14DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	status, adj, err := plugin14DispatchMap(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status")
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 
 func plugin01AdjRIBInQuery(ctx context.Context, plugin *sdk.Plugin) error {
 	if !plugin01TotalRoutes(ctx, plugin, 40) {
-		data, status, err := plugin01DispatchMap(ctx, plugin, "show bgp rib | adj-rib-in | status")
+		data, status, err := plugin01DispatchMap(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status")
 		if err != nil {
 			return fmt.Errorf("adj-rib-in stored no inbound route: status=%q data=%v error=%w", status, data, err)
 		}
@@ -20,7 +20,7 @@ func plugin01AdjRIBInQuery(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin01WaitEORAndQuiesce(ctx, plugin); err != nil {
 		return err
 	}
-	if _, err := plugin01RequireDone(ctx, plugin, "show bgp rib | received"); err != nil {
+	if _, err := plugin01RequireDone(ctx, plugin, "show rib | limit protocol bgp | received"); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: adj-rib-in query returned done")

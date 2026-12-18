@@ -1,8 +1,8 @@
-// VALIDATES: `show bgp rib rpf` and `request bgp rib fastpath` declare their
-// arguments in the model, so the generated usage line states them and the
-// dispatcher refuses a value the model does not admit, while the former
-// `show bgp rib protocol` is removed from the model; the word `protocol` after
-// `show bgp rib` is judged by the dispatcher (tail_judgment_test.go).
+// VALIDATES: `request bgp rib fastpath` declares its argument in the model, so
+// the generated usage line states it and the dispatcher refuses a value the
+// model does not admit, while the former `show bgp rib protocol` is removed
+// from the model and `show bgp rib rpf` is deleted with its wire method (its
+// arguments are show rib rpf's, judged in internal/component/sysrib).
 // PREVENTS: a grammar spelled in the summary sentence, where `<address>` is
 // inline HTML under CommonMark and vanishes from the published reference
 // (plan/journal/command-takes-an-untyped-positional-value.md, 2026-09-15).
@@ -38,19 +38,20 @@ func ribLoader(t *testing.T) *configyang.Resolved {
 	return schema
 }
 
-// TestProtocolAndFastpathStateTheirArguments pins the generated usage lines
-// for `show bgp rib rpf` (`ze-bgp:rib-rpf`) and `request bgp rib fastpath`
-// (`ze-bgp:rib-fastpath`), proves each wire method reaches a registered
-// handler, and confirms retired `ze-bgp:rib-protocol` is absent.
+// TestProtocolAndFastpathStateTheirArguments pins the generated usage line
+// for `request bgp rib fastpath` (`ze-bgp:rib-fastpath`), proves its wire
+// method reaches a registered handler, and confirms the retired
+// `ze-bgp:rib-protocol` and the deleted `ze-bgp:rib-rpf` are absent.
 func TestProtocolAndFastpathStateTheirArguments(t *testing.T) {
 	registered := map[string]bool{}
 	for _, reg := range pluginserver.AllBuiltinRPCs() {
 		registered[reg.WireMethod] = true
 	}
-	for _, method := range []string{"ze-bgp:rib-rpf", "ze-bgp:rib-fastpath"} {
+	for _, method := range []string{"ze-bgp:rib-fastpath"} {
 		assert.True(t, registered[method], "%s is not registered, so a command the model declares reaches no handler", method)
 	}
 	assert.False(t, registered["ze-bgp:rib-protocol"], "retired ze-bgp:rib-protocol must not remain registered")
+	assert.False(t, registered["ze-bgp:rib-rpf"], "show bgp rib rpf is deleted")
 
 	root := configyang.BuildCommandTree(ribLoader(t))
 	assert.Nil(t, command.FindNode(root, []string{"show", "bgp", "rib", "protocol"}),
@@ -60,7 +61,6 @@ func TestProtocolAndFastpathStateTheirArguments(t *testing.T) {
 		path string
 		want string
 	}{
-		{cmdRibRPF, "show bgp rib rpf family <family> address <address>"},
 		{cmdRibFastpath, "request bgp rib fastpath <enable|disable|status>"},
 	}
 	for _, c := range cases {
@@ -72,14 +72,13 @@ func TestProtocolAndFastpathStateTheirArguments(t *testing.T) {
 	}
 }
 
-// TestProtocolAndFastpathDispatchTheDeclaredValues dispatches `show bgp rib
-// rpf` and `request bgp rib fastpath` with values the model admits and values
-// it does not, through the argument definitions the model produces.
+// TestProtocolAndFastpathDispatchTheDeclaredValues dispatches `request bgp
+// rib fastpath` with a value the model admits and one it does not, through
+// the argument definitions the model produces.
 //
-// `show bgp rib rpf` declares mandatory keyword-only `family` and `address`
-// leaves (AC-8), so positional arguments, undeclared `source`, and missing
-// leaves are refused before any handler runs. The fastpath action is a closed
-// set, so a word outside it is refused by name before any handler runs.
+// The fastpath action is a closed set, so a word outside it is refused by name
+// before any handler runs. The dispatch cases of show rib rpf's keyword-only
+// leaves are TestShowRIBRPFLeavesAreKeywordOnly (internal/component/sysrib).
 func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 	argDefs := configyang.PathToArgDefs(ribLoader(t))
 
@@ -90,32 +89,6 @@ func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 		wantValues map[string]string
 		wantErr    string
 	}{
-		{
-			path:       cmdRibRPF,
-			input:      cmdRibRPF + " family ipv4/unicast address 192.0.2.1",
-			args:       []string{rpfFamilyLeaf, "ipv4/unicast", rpfAddressLeaf, "192.0.2.1"},
-			wantValues: map[string]string{rpfFamilyLeaf: "ipv4/unicast", rpfAddressLeaf: "192.0.2.1"},
-		},
-		{
-			path:    cmdRibRPF,
-			input:   cmdRibRPF + " family ipv4/unicast",
-			wantErr: "required argument missing: address",
-		},
-		{
-			path:    cmdRibRPF,
-			input:   cmdRibRPF,
-			wantErr: "required argument missing: family",
-		},
-		{
-			path:    cmdRibRPF,
-			input:   cmdRibRPF + " ipv4/unicast 192.0.2.1",
-			wantErr: "ipv4/unicast",
-		},
-		{
-			path:    cmdRibRPF,
-			input:   cmdRibRPF + " family ipv4/unicast source 192.0.2.1",
-			wantErr: "source",
-		},
 		{
 			path:  cmdRibFastpath,
 			input: cmdRibFastpath + " enable",

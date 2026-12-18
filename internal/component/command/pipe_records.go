@@ -17,7 +17,7 @@
 //
 // Cancellation falls out of the shape. Ranging the returned sequence pulls from
 // the records the daemon produces, so a consumer that stops ranging stops the
-// walk. That is what makes `show bgp rib | first 10` cost ten rows rather than
+// walk. That is what makes `show rib bgp | first 10` cost ten rows rather than
 // a whole RIB.
 
 package command

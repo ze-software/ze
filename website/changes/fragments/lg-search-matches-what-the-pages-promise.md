@@ -32,8 +32,8 @@ anywhere in the path, with an optional leading `^` that anchors the run at the
 start. Any other pattern character is refused with a message that names the
 value and the form the field takes.
 
-The CLI gains the same two lookups: `show bgp rib received covering <address>`
-and `show bgp rib received exact <prefix>`. `prefix <text>` keeps its text
+The CLI gains the same two lookups: `show rib bgp received covering <address>`
+and `show rib bgp received exact <prefix>`. `prefix <text>` keeps its text
 match, partial form included.
 
 When the engine cannot answer, the looking glass pages and the birdwatcher

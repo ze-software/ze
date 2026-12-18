@@ -225,13 +225,13 @@ cmd=background:seq=6:exec=ze start prefix-list-group.conf:name=daemon:ready=Ze r
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
 
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp rib | received | limit peer 127.0.0.1 | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d00::/25 2001:d80::/26:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp | limit peer 127.0.0.1 | received | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d00::/25 2001:d80::/26:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp rib | received | limit peer 127.0.0.2 | json" 203.0.113.0/24 2001:db8:c::/48:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show rib bgp | limit peer 127.0.0.2 | received | json" 203.0.113.0/24 2001:db8:c::/48:exit=0
 expect=stdout:contains=OK:
 
 # AC-1: peer-bounded accepts /24, /25, /26 in both families and rejects /27 and outside /25.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | limit peer 127.0.0.1 | json":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit peer 127.0.0.1 | received | json":exit=0
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/24"
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/25"
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.128/26"
@@ -244,7 +244,7 @@ reject=stdout:contains=2001:dc0::/27
 reject=stdout:contains=2001:e00::/25
 
 # AC-2: peer-exact matches exact /24 and /48 only, rejecting /25 and /49.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib | received | limit peer 127.0.0.2 | json":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit peer 127.0.0.2 | received | json":exit=0
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/24"
 expect=stdout:pattern="prefix":\s*"2001:db8:c::/48"
 reject=stdout:contains=203.0.113.0/25

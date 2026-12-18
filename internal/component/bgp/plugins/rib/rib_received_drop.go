@@ -17,7 +17,7 @@ const (
 	receivedDropDoctorName             = "bgp-rib-received-update-dropped"
 	// receivedDropFix is what an operator runs to see the dropped UPDATE's
 	// effect: the routes it carried are absent from the RIB.
-	receivedDropFix = "ze show bgp rib"
+	receivedDropFix = "ze show rib bgp"
 	// receivedDropLogInterval bounds the WARN to one line per reason per
 	// interval: the drop can repeat once per UPDATE, and the count in the doctor
 	// finding carries every occurrence.

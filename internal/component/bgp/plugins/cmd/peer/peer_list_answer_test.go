@@ -224,13 +224,13 @@ func TestConfiguredStaticPeerWithoutSessionIsARow(t *testing.T) {
 // VALIDATES: defect (5) of AC-4: the RIB figures of a selection are asked for
 // the selected peers alone, and bare `show bgp` asks for every peer.
 // PREVENTS: `show bgp peer edge1` reading the RIB figures of every peer.
-// Red before the fix: fetchRIBSummary built `show bgp rib | status` with no
-// peer narrowing whatever the selection.
+// Red before the fix: fetchRIBSummary built `show rib | limit protocol bgp |
+// status` with no peer narrowing whatever the selection.
 func TestRIBStatusLineFollowsTheSelection(t *testing.T) {
 	selected := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}
-	assert.Equal(t, "show bgp rib | limit peer 192.0.2.1,2001:db8::1 | limit family ipv4/unicast | status",
+	assert.Equal(t, "show rib | limit protocol bgp | limit peer 192.0.2.1,2001:db8::1 | limit family ipv4/unicast | status",
 		ribStatusLine("ipv4/unicast", selected))
-	assert.Equal(t, "show bgp rib | status", ribStatusLine("", nil))
+	assert.Equal(t, "show rib | limit protocol bgp | status", ribStatusLine("", nil))
 	assert.False(t, strings.Contains(ribStatusLine("", nil), "limit peer"))
 }
 

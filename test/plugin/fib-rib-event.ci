@@ -7,7 +7,7 @@
 # 4. Verify best path updates
 #
 # VALIDATES: AC-1 -- BGP RIB publishes best-change events on best path change
-# VALIDATES: AC-17 -- ze show bgp rib shows best routes per prefix
+# VALIDATES: AC-17 -- ze show rib bgp shows best routes per prefix
 # PREVENTS: Best-path tracking not wired into production path
 
 # ze-peer expectations

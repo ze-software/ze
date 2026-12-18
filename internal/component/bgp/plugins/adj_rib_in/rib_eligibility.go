@@ -24,6 +24,8 @@ import (
 // frames, and a live engine acknowledging each one in turn is never cut off.
 const validationEmitTimeout = 30 * time.Second
 
+var errValidationNotEnabled = errors.New("origin validation is not enabled")
+
 // validationRouteKey is the store key of the route a selection query names:
 // the prefix for a family keyed by CIDR, and the family's route identity,
 // decoded from route.NLRI the way routeKeyFromNLRI decodes a received NLRI,
@@ -161,6 +163,116 @@ func (route *RawRoute) validationSourceMatches(key ribevents.ValidationRoute) bo
 		return false
 	}
 	return route.ConnectionID == key.ConnectionID
+}
+
+// generationMatches reports whether a stored route's message ID satisfies a
+// query's requested generation (zero matches any generation).
+func generationMatches(got, want uint64) bool {
+	if want == 0 {
+		return true
+	}
+	return got == want
+}
+
+// mapValidationState converts an adj_rib_in ValidationState byte into the
+// typed ribevents vocabulary.
+func mapValidationState(state uint8) ribevents.RouteValidationState {
+	switch state {
+	case ValidationNotValidated:
+		return ribevents.ValidationStateNotValidated
+	case ValidationValid:
+		return ribevents.ValidationStateValid
+	case ValidationNotFound:
+		return ribevents.ValidationStateNotFound
+	case ValidationInvalid:
+		return ribevents.ValidationStateInvalid
+	case ValidationPending:
+		return ribevents.ValidationStatePending
+	default:
+		return ribevents.ValidationStateUnavailable
+	}
+}
+
+// validationStateReadyLocked verifies under r.mu.RLock that the receive store
+// is live and has origin validation enabled.
+func (r *AdjRIBInManager) validationStateReadyLocked() error {
+	if r.terminal != nil {
+		return &ribevents.ValidationStateError{
+			Kind:  ribevents.ValidationStateFailureStoreStopped,
+			Cause: r.terminal,
+		}
+	}
+	if !r.validationEnabled {
+		return &ribevents.ValidationStateError{
+			Kind:  ribevents.ValidationStateFailureDisabled,
+			Cause: errValidationNotEnabled,
+		}
+	}
+	return nil
+}
+
+// validationStateReady verifies that the receive store is live and has origin
+// validation enabled before answering a validation-state batch.
+func (r *AdjRIBInManager) validationStateReady() error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.validationStateReadyLocked()
+}
+
+// routeValidationState returns the RFC 6811 validation state stored for the
+// requested received route and generation, or ValidationStateUnavailable when
+// no matching pending or installed route of that generation exists. A stopped
+// store or disabled validation returns a typed ValidationStateError instead of
+// a state word.
+func (r *AdjRIBInManager) routeValidationState(key ribevents.ValidationRoute, msgID uint64) (ribevents.RouteValidationState, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if err := r.validationStateReadyLocked(); err != nil {
+		return ribevents.ValidationStateUnspecified, err
+	}
+	return r.routeValidationStateLocked(key, msgID), nil
+}
+
+// routeValidationStateLocked resolves the stored RFC 6811 validation state for
+// key and msgID under r.mu.RLock. Any missing route, unrecorded provenance, or
+// generation mismatch returns ValidationStateUnavailable so the caller refuses
+// the query rather than defaulting.
+func (r *AdjRIBInManager) routeValidationStateLocked(key ribevents.ValidationRoute, msgID uint64) ribevents.RouteValidationState {
+	if key.PeerOwner == 0 {
+		return ribevents.ValidationStateUnavailable
+	}
+	if key.ConnectionID == 0 {
+		return ribevents.ValidationStateUnavailable
+	}
+	// refuse-by-default: guards ribevents.RouteValidationStateBatch -- an unkeyable route returns ValidationStateUnavailable so the state batch refuses the query
+	rk, named := validationRouteKey(key)
+	if !named {
+		return ribevents.ValidationStateUnavailable
+	}
+	peer := receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID)
+	if pending := r.pending[pendingKey(peer, rk)]; pending != nil {
+		if pending.route.validationSourceMatches(key) && generationMatches(pending.route.MsgID, msgID) {
+			return ribevents.ValidationStatePending
+		}
+		return ribevents.ValidationStateUnavailable
+	}
+	// refuse-by-default: guards ribevents.RouteValidationStateBatch -- a peer with no installed routes returns ValidationStateUnavailable so the state batch refuses the query
+	routes := r.ribIn[peer]
+	if routes == nil {
+		return ribevents.ValidationStateUnavailable
+	}
+	// refuse-by-default: guards ribevents.RouteValidationStateBatch -- a missing installed route returns ValidationStateUnavailable so the state batch refuses the query
+	route, ok := routes.Get(rk)
+	if !ok {
+		return ribevents.ValidationStateUnavailable
+	}
+	if !route.validationSourceMatches(key) {
+		return ribevents.ValidationStateUnavailable
+	}
+	if !generationMatches(route.MsgID, msgID) {
+		return ribevents.ValidationStateUnavailable
+	}
+	return mapValidationState(route.ValidationState)
 }
 
 // noteValidationChange MUST run under mu. The caller MUST finish with a
@@ -455,9 +567,10 @@ func (r *AdjRIBInManager) emitValidationChunk(frameTimeout time.Duration, event 
 	return nil
 }
 
-// eligibilityCommand answers ribevents.EligibilityRequest from routeEligible
-// and routePresent, for a process this store's lookup cannot reach in memory.
-// The validation-gate announcement names it, so no reader names this plugin.
+// eligibilityCommand answers ribevents.EligibilityRequest from routeEligible,
+// routePresent, and routeValidationState, for a process this store's lookup
+// cannot reach in memory. The validation-gate announcement names it, so no
+// reader names this plugin.
 const eligibilityCommand = "request bgp adj-rib-in eligibility"
 
 // eligibilityAnswerCommand serves eligibilityCommand: one argument, the
@@ -466,7 +579,10 @@ func (r *AdjRIBInManager) eligibilityAnswerCommand(args []string) (string, any, 
 	if len(args) != 1 {
 		return statusError, "", errors.New(eligibilityCommand + " requires one argument: the JSON eligibility request")
 	}
-	answer, err := ribevents.AnswerEligibility(args[0], r.routeEligible, r.routePresent, r.eligibilityProgress)
+	answer, err := ribevents.AnswerEligibility(args[0], r.routeEligible, r.routePresent, r.eligibilityProgress, ribevents.EligibilityStateProvider{
+		Lookup: r.routeValidationState,
+		Check:  r.validationStateReady,
+	})
 	if err != nil {
 		return statusError, "", fmt.Errorf("%s: %w", eligibilityCommand, err)
 	}

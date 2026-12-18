@@ -1,0 +1,268 @@
+# Test: show rib bmp and show bmp | rib answer identically when bgp-bmp and
+#       bgp-rib run forked in separate processes (spec-show-rib-6-bmp).
+#
+# QUESTION: When both `bgp-bmp` and `bgp-rib` run as separate forked processes
+# (`process separate`), do `show rib bmp`, `show rib | limit protocol bmp`, and
+# `show bmp | rib` still forward across process boundaries (engine -> forked
+# `bgp-rib` via `ForwardToPlugin`, and forked `bgp-bmp` -> forked `bgp-rib` via
+# `DispatchCommand` under the `cli:request bgp rib query-routes` bus send grant)
+# and answer the exact same unified D-3 envelope, shared keys, and views as in
+# process (`show-rib-bmp-provider.ci`)? Unit tests run in process; only a live
+# daemon proves TLS/RPC forwarding and Stage 1 send authorization across real
+# forked processes.
+#
+# VALIDATES: spec-show-rib-6-bmp AC-7, AC-11, Wiring Test row 3;
+#   spec-show-rib-5-bgp-rib AC-10.
+# PREVENTS: `show rib bmp` or `show bmp | rib` failing across forked process
+#   boundaries or missing the `cli:request bgp rib query-routes` bus send grant.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=bmp-provider-forked.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	bmp {
+		enabled true;
+		server default {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		process separate;
+	}
+	endpoint bgp-bmp {
+		internal bgp-bmp;
+		process separate;
+	}
+}
+bgp {
+	router-id 1.2.3.5;
+	session { asn { local 65000; } }
+}
+EOF_CONF
+
+tmpfs=bmp-feeder.py:mode=755:terminator=EOF_FEEDER
+#!/usr/bin/env python3
+import ipaddress
+import socket
+import struct
+import sys
+import time
+
+
+def bmp_msg(msg_type, payload):
+    return struct.pack("!BIB", 3, 6 + len(payload), msg_type) + payload
+
+
+def bmp_initiation():
+    name = b"bmp-router-forked"
+    desc = b"ze-functional-test"
+    payload = (
+        struct.pack("!HH", 2, len(name)) + name
+        + struct.pack("!HH", 1, len(desc)) + desc
+    )
+    return bmp_msg(4, payload)
+
+
+def bgp_open(asn, bgp_id):
+    return (
+        b"\xff" * 16
+        + struct.pack("!HBBHH", 29, 1, 4, asn, 90)
+        + socket.inet_aton(bgp_id)
+        + b"\x00"
+    )
+
+
+def peer_header(peer_ip, peer_as, bgp_id, flags=0):
+    addr16 = b"\x00" * 10 + b"\xff\xff" + socket.inet_aton(peer_ip)
+    return (
+        struct.pack("!BB8s", 0, flags, b"\x00" * 8)
+        + addr16
+        + struct.pack("!I", peer_as)
+        + socket.inet_aton(bgp_id)
+        + struct.pack("!II", int(time.time()), 0)
+    )
+
+
+def bmp_peer_up(ph, local_asn, remote_asn, bgp_id):
+    local16 = b"\x00" * 10 + b"\xff\xff" + socket.inet_aton("10.0.0.100")
+    payload = ph + local16 + struct.pack("!HH", 179, 54321) + bgp_open(local_asn, "1.2.3.5") + bgp_open(remote_asn, bgp_id)
+    return bmp_msg(3, payload)
+
+
+def bgp_ipv4_update(as_path, next_hop, prefix, med=None, communities=None):
+    attrs = bytearray([0x40, 1, 1, 0])  # ORIGIN IGP
+    seg = bytes([2, len(as_path)]) + b"".join(struct.pack("!I", a) for a in as_path)
+    attrs += bytes([0x40, 2, len(seg)]) + seg
+    attrs += bytes([0x40, 3, 4]) + socket.inet_aton(next_hop)
+    if med is not None:
+        attrs += bytes([0x80, 4, 4]) + struct.pack("!I", med)
+    if communities:
+        cbytes = b"".join(struct.pack("!I", c) for c in communities)
+        attrs += bytes([0xC0, 8, len(cbytes)]) + cbytes
+    net = ipaddress.IPv4Network(prefix)
+    nbytes = (net.prefixlen + 7) // 8
+    nlri = bytes([net.prefixlen]) + net.network_address.packed[:nbytes]
+    body = struct.pack("!HH", 0, len(attrs)) + bytes(attrs) + nlri
+    return b"\xff" * 16 + struct.pack("!HB", 19 + len(body), 2) + body
+
+
+def bgp_ipv6_update(as_path, next_hop, prefix):
+    attrs = bytearray([0x40, 1, 1, 0])  # ORIGIN IGP
+    seg = bytes([2, len(as_path)]) + b"".join(struct.pack("!I", a) for a in as_path)
+    attrs += bytes([0x40, 2, len(seg)]) + seg
+    net = ipaddress.IPv6Network(prefix)
+    nbytes = (net.prefixlen + 7) // 8
+    nlri = bytes([net.prefixlen]) + net.network_address.packed[:nbytes]
+    nh = ipaddress.IPv6Address(next_hop).packed
+    mp_reach = struct.pack("!HBB", 2, 1, 16) + nh + b"\x00" + nlri
+    attrs += bytes([0x80, 14, len(mp_reach)]) + mp_reach
+    body = struct.pack("!HH", 0, len(attrs)) + bytes(attrs)
+    return b"\xff" * 16 + struct.pack("!HB", 19 + len(body), 2) + body
+
+
+port = int(sys.argv[1])
+sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+sock.settimeout(None)
+
+ph_a_pre = peer_header("10.0.0.1", 65001, "1.2.3.4", flags=0x00)
+ph_a_post = peer_header("10.0.0.1", 65001, "1.2.3.4", flags=0x40)
+ph_b_pre = peer_header("10.0.0.2", 65002, "1.2.3.5", flags=0x00)
+
+frames = [
+    bmp_initiation(),
+    bmp_peer_up(ph_a_pre, 65000, 65001, "1.2.3.4"),
+    bmp_msg(0, ph_a_pre + bgp_ipv4_update([65001, 65100], "192.0.2.1", "10.1.0.0/24", med=10, communities=[(65001 << 16) | 100])),
+    bmp_msg(0, ph_a_pre + bgp_ipv4_update([65001], "192.0.2.1", "10.1.1.0/24", med=20)),
+    bmp_msg(0, ph_a_pre + bgp_ipv6_update([65001], "2001:db8::1", "2001:db8:1::/48")),
+    bmp_msg(0, ph_a_post + bgp_ipv4_update([65001, 65100], "192.0.2.1", "10.1.0.0/24", med=10, communities=[(65001 << 16) | 100])),
+    bmp_peer_up(ph_b_pre, 65000, 65002, "1.2.3.5"),
+    bmp_msg(0, ph_b_pre + bgp_ipv4_update([65002], "192.0.2.2", "10.2.0.0/24", communities=[(65002 << 16) | 200])),
+]
+sock.sendall(b"".join(frames))
+print("BMP-FEEDER: sent", file=sys.stderr, flush=True)
+while sock.recv(1024):
+    pass
+EOF_FEEDER
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start bmp-provider-forked.conf:name=daemon:ready=Ze running.
+cmd=background:seq=3:name=feeder:exec=python3 bmp-feeder.py $PORT3:ready=BMP-FEEDER: sent
+
+# State barrier: wait until all 5 routes cross forked bgp-bmp -> forked bgp-rib.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bmp | json compact" 10.1.0.0/24 10.1.1.0/24 10.2.0.0/24 2001:db8:1::/48 '"routes-total":5':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# Verify both bgp-rib and bgp-bmp truly run in separate OS processes.
+cmd=foreground:seq=5:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"bgp-rib"[^}]*"process-mode":"external"
+expect=stdout:pattern="name":"bgp-bmp"[^}]*"process-mode":"external"
+
+# AC-7: show rib bmp and show rib | limit protocol bmp return identical D-3
+# envelopes, and show bmp | rib crosses the forked bgp-bmp -> engine -> bgp-rib
+# boundary under cli:request bgp rib query-routes and answers the same 5 routes.
+cmd=foreground:seq=6:exec=le test fixture daemon/same-answer '"routes-total":5' "show rib | limit protocol bmp | json compact" "show rib bmp | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=ze cli -c "show bmp | rib | json compact":exit=0
+expect=stdout:contains="routes-total":5
+expect=stdout:contains="prefixes-total":4
+expect=stdout:contains="routes-selected":0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="prefix":"10.1.1.0/24"
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="prefix":"2001:db8:1::/48"
+
+# Row contract across forked processes.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bmp | limit exact 10.1.1.0/24 | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.1.0/24"
+expect=stdout:contains="protocol":"bmp"
+expect=stdout:contains="selected":false
+expect=stdout:contains="next-hop":"192.0.2.1"
+expect=stdout:contains="table":null
+expect=stdout:contains="hidden":false
+expect=stdout:contains="hidden-reason":null
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":0
+
+# Shared keys and views across forked processes.
+cmd=foreground:seq=9:exec=ze cli -c "show rib bmp | limit longer 10.1.0.0/23 | json compact":exit=0
+expect=stdout:contains="routes-total":3
+reject=stdout:contains=10.2.0.0/24
+
+cmd=foreground:seq=10:exec=ze cli -c "show rib bmp | limit next-hop 192.0.2.2 | json compact":exit=0
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="routes-total":1
+
+cmd=foreground:seq=11:exec=ze cli -c "show rib bmp | limit table default | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+
+cmd=foreground:seq=12:exec=ze cli -c "show rib bmp | totals | json compact":exit=0
+expect=stdout:contains={"family":"ipv4/unicast","prefixes-total":3,"protocol":"bmp","routes-selected":0,"routes-total":4}
+expect=stdout:contains={"family":"ipv6/unicast","prefixes-total":1,"protocol":"bmp","routes-selected":0,"routes-total":1}
+
+cmd=foreground:seq=13:exec=ze cli -c "show rib bmp | histogram | json compact":exit=0
+expect=stdout:contains={"family":"ipv4/unicast","prefix-length":24,"prefixes":3}
+expect=stdout:contains={"family":"ipv6/unicast","prefix-length":48,"prefixes":1}
+
+cmd=foreground:seq=14:exec=ze cli -c "show rib bmp | count | json compact":exit=0
+expect=stdout:contains="count":5
+
+cmd=foreground:seq=15:exec=ze cli -c "show rib bmp | status | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="routes-in":5
+
+cmd=foreground:seq=16:exec=ze cli -c "show rib bmp | summary | json compact":exit=0
+expect=stdout:contains="running":true
+expect=stdout:contains="routes-in":5
+
+cmd=foreground:seq=17:exec=ze cli -c "show rib bmp | best | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+
+cmd=foreground:seq=18:exec=ze cli -c "show rib bmp | hidden | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+
+cmd=foreground:seq=19:exec=ze cli -c "show rib bmp | ecmp | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+
+cmd=foreground:seq=20:exec=ze cli -c "show rib bmp | advertised":exit=1
+expect=stderr:contains=bgp
+reject=stdout:contains="routes"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=21:name=daemon:signal=term
+cmd=stop:seq=22:name=feeder

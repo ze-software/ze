@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -363,12 +364,17 @@ func TestBuildPipelineFilterKeywordNoValue(t *testing.T) {
 	}
 }
 
-// --- Phase 4: Unified show bgp rib / show bgp rib best ---
+// --- Phase 4: Unified show rib bgp / show rib bgp | best ---
 
-// TestShowPipelineBothDirections verifies default scope returns both directions.
+// TestShowPipelineBothDirections verifies `| sent-received` counts the rows of
+// both directions, and a line that names no scope the received rows alone.
 //
-// VALIDATES: show bgp rib (no scope) returns both adj-rib-in and adj-rib-out routes.
-// PREVENTS: Default scope only returning one direction.
+// VALIDATES: sent-received reads both adj-rib-in and adj-rib-out routes; a bare
+// show rib bgp reads the received ones (C-9 of spec-show-rib-5-bgp-rib), seen
+// in the rows themselves, where TestDefaultScopeReceived reads the scope word
+// parsePipelineOperations resolves.
+// PREVENTS: sent-received returning one direction, or the default returning the
+// advertised rows too.
 func TestShowPipelineBothDirections(t *testing.T) {
 	r := newTestRIBManager(t)
 
@@ -391,17 +397,30 @@ func TestShowPipelineBothDirections(t *testing.T) {
 		},
 	})
 
-	result := r.showPipeline("*", ribPipe("count"))
+	result := r.showPipeline("*", ribPipe(scopeSentReceived, "count"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	count, ok := parsed["count"]
 	require.True(t, ok, "expected count key")
 	assert.Equal(t, float64(2), count, "expected 2 routes (1 in + 1 out)")
+
+	// The same tables with no scope typed: the received route alone.
+	records, streaming := r.showPipeline("*", nil).(sdk.Records)
+	require.True(t, streaming, "a line with no operation must answer its rows")
+	rows, ok := drainShowRecords(t, records)[showRowsEnvelopeKey].([]any)
+	require.True(t, ok, "expected a routes array")
+	require.Len(t, rows, 1, "the default scope must keep only the received route")
+	row, ok := rows[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "10.0.0.0/24", row[rowKeyPrefix])
+	attributes, ok := row[rowKeyAttributes].(map[string]any)
+	require.True(t, ok, "a received row must nest attributes")
+	assert.Equal(t, "received", attributes[rowKeyDirection])
 }
 
 // TestShowPipelineReceivedScope verifies received scope returns only inbound.
 //
-// VALIDATES: show bgp rib | received returns only adj-rib-in routes.
+// VALIDATES: show rib bgp | received returns only adj-rib-in routes.
 // PREVENTS: Outbound routes leaking into received scope.
 func TestShowPipelineReceivedScope(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -463,9 +482,17 @@ func TestShowRIBTotalsCountsPrefixesAndPaths(t *testing.T) {
 			result := r.showPipeline("*", ribPipe(tc.scope, "limit", "prefix", tc.prefix, "totals"))
 			_, _, err := commandAnswer(result)
 			require.NoError(t, err)
-			var totals map[string]int
+			var totals ribrows.Totals
 			require.NoError(t, json.Unmarshal(mustMarshal(t, result), &totals))
-			require.Equal(t, map[string]int{"prefix-count": tc.prefixes, "path-count": tc.paths}, totals)
+			if tc.paths == 0 {
+				require.Empty(t, totals.Totals)
+				return
+			}
+			require.Len(t, totals.Totals, 1)
+			assert.Equal(t, family.IPv4Unicast, totals.Totals[0].Family)
+			assert.Equal(t, protocolNameBGP, totals.Totals[0].Protocol)
+			assert.Equal(t, tc.prefixes, totals.Totals[0].PrefixesTotal)
+			assert.Equal(t, tc.paths, totals.Totals[0].RoutesTotal)
 		})
 	}
 }
@@ -487,12 +514,18 @@ func TestShowRIBTotalsCountOneFlowSpecRuleAcrossDirections(t *testing.T) {
 	result := r.showPipeline("*", ribPipe("sent-received", "limit", "family", fam.String(), "totals"))
 	_, _, err := commandAnswer(result)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"prefix-count":1,"path-count":2}`, string(mustMarshal(t, result)))
+	var totals ribrows.Totals
+	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &totals))
+	require.Len(t, totals.Totals, 1)
+	assert.Equal(t, fam, totals.Totals[0].Family)
+	assert.Equal(t, protocolNameBGP, totals.Totals[0].Protocol)
+	assert.Equal(t, 1, totals.Totals[0].PrefixesTotal)
+	assert.Equal(t, 2, totals.Totals[0].RoutesTotal)
 }
 
 // TestShowPipelineSentScope verifies sent scope returns only outbound.
 //
-// VALIDATES: show bgp rib | sent returns only adj-rib-out routes.
+// VALIDATES: show rib bgp | advertised returns only adj-rib-out routes.
 // PREVENTS: Inbound routes leaking into sent scope.
 func TestShowPipelineSentScope(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -515,7 +548,7 @@ func TestShowPipelineSentScope(t *testing.T) {
 		},
 	})
 
-	result := r.showPipeline("*", ribPipe("sent", "count"))
+	result := r.showPipeline("*", ribPipe("advertised", "count"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	count := parsed["count"]
@@ -524,7 +557,7 @@ func TestShowPipelineSentScope(t *testing.T) {
 
 // TestShowPipelineAdvertisedScope verifies advertised is the user-facing Adj-RIB-Out scope.
 //
-// VALIDATES: show bgp rib | advertised selects adj-rib-out routes.
+// VALIDATES: show rib bgp | advertised selects adj-rib-out routes.
 // PREVENTS: operators needing the internal "sent" name for advertised routes.
 func TestShowPipelineAdvertisedScope(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -565,7 +598,7 @@ func TestShowPipelineRejectsConflictingDirection(t *testing.T) {
 
 // TestShowPipelinePeerFilter verifies peer pipe filter constrains generation.
 //
-// VALIDATES: show bgp rib | received | limit peer <selector> filters at source selection.
+// VALIDATES: show rib bgp | received | limit peer <selector> filters at source selection.
 // PREVENTS: limit peer pipe filter being treated as a generic text pipe.
 func TestShowPipelinePeerFilter(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -589,7 +622,7 @@ func TestShowPipelinePeerFilter(t *testing.T) {
 }
 
 // TestRIBLimitPeerNarrowsRoutes verifies `| limit peer <sel>` narrows routes in
-// both `show bgp rib` and `show bgp rib best`, refuses unknown limit keys and
+// both `show rib bgp` and `show rib bgp | best`, refuses unknown limit keys and
 // wrong arity, and refuses the retired bare `| peer <sel>` form.
 //
 // VALIDATES: `limit peer <sel>` replaces `peer <sel>` in RIB pipeline parsing.
@@ -622,6 +655,7 @@ func TestRIBLimitPeerNarrowsRoutes(t *testing.T) {
 			Reason:             rpc.ReasonAttached,
 		})
 	}
+	r.reselectAIGPRoutes()
 
 	gotShow := r.showPipeline("*", ribPipe("received", "limit", "peer", "192.0.2.1", "count"))
 	var parsed map[string]any
@@ -683,17 +717,17 @@ func TestShowPipelineComposed(t *testing.T) {
 	})
 
 	// limit path 64501 limit community 65000:100 count -> should match only first route
-	result := r.showPipeline("*", ribPipe("sent", "limit", "path", "64501", "limit", "community", "65000:100", "count"))
+	result := r.showPipeline("*", ribPipe("advertised", "limit", "path", "64501", "limit", "community", "65000:100", "count"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 	count := parsed["count"]
 	assert.Equal(t, float64(1), count, "expected 1 route matching path 64501 AND community 65000:100")
 }
 
-// TestHandleCommandRibShow verifies unified show bgp rib via handleCommand.
+// TestHandleCommandRibShow verifies unified show rib bgp via handleCommand.
 //
-// VALIDATES: "show bgp rib" is dispatched through handleCommand.
-// PREVENTS: show bgp rib not being wired into the command handler.
+// VALIDATES: "request bgp rib query-routes" is dispatched through handleCommand.
+// PREVENTS: show rib bgp not being wired into the command handler.
 func TestHandleCommandRibShow(t *testing.T) {
 	r := newTestRIBManager(t)
 
@@ -705,7 +739,7 @@ func TestHandleCommandRibShow(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peerRIB
 
-	status, data, err := r.handleCommand("show bgp rib", "*", nil)
+	status, data, err := r.handleCommand("request bgp rib query-routes", "*", nil)
 	assert.Equal(t, statusDone, status)
 	assert.NoError(t, err)
 	assert.NotEmpty(t, data)
@@ -714,9 +748,9 @@ func TestHandleCommandRibShow(t *testing.T) {
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &parsed))
 }
 
-// TestHandleCommandRibShowCount verifies show bgp rib with count terminal.
+// TestHandleCommandRibShowCount verifies show rib bgp with count terminal.
 //
-// VALIDATES: "show bgp rib" with count arg returns count without serializing routes.
+// VALIDATES: "request bgp rib query-routes" with count arg returns count without serializing routes.
 // PREVENTS: count terminal still building full JSON output.
 func TestHandleCommandRibShowCount(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -729,7 +763,7 @@ func TestHandleCommandRibShowCount(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peerRIB
 
-	status, data, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("count")...)
+	status, data, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe("count")...)
 	assert.Equal(t, statusDone, status)
 	assert.NoError(t, err)
 
@@ -743,36 +777,41 @@ func TestHandleCommandRibShowCount(t *testing.T) {
 // TestHandleCommandOldCommandsError verifies old commands return errors.
 //
 // VALIDATES: Old commands (bgp rib show in, bgp rib show out) return errors;
-// `show bgp rib best` runs as `| best` through the dispatcher, and an argument
-// word handed straight to the plugin is refused; truly unknown commands return
-// Go errors.
+// `show rib best` runs as `| best` through the dispatcher, `show rib bgp best`
+// is refused there with `show rib bgp | best` as its fix, and an argument word
+// handed straight to the plugin is refused naming `show rib bgp`; truly unknown
+// commands return Go errors.
 // PREVENTS: Old commands silently working after migration, or a word on the
 // command path answering an unselected route list.
 func TestHandleCommandOldCommandsError(t *testing.T) {
 	r := newTestRIBManager(t)
 
-	// Pipeline-parsed old keywords: routed through "show bgp rib" with args,
+	// Pipeline-parsed old keywords: routed through "request bgp rib query-routes" with args,
 	// parsePipelineOperations returns an "unknown keyword" refusal.
 	for _, keyword := range []string{"in", "out"} {
-		status, data, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(keyword)...)
+		status, data, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(keyword)...)
 		require.Error(t, err, "pipeline error for %q", keyword)
 		assert.Equal(t, statusError, status, "pipeline error status for %q", keyword)
 		assert.Empty(t, data)
 		assert.Contains(t, err.Error(), "unknown keyword: "+keyword)
 	}
 
-	// The operator's `show bgp rib best` runs as its view: the dispatcher's
-	// line reader rewrites the lone view word into `| best` (AC-9), so the
-	// word never reaches this plugin.
-	assert.Equal(t, "show bgp rib | best", dispatcherCanonical(t, "show bgp rib best"))
+	// The operator's `show rib best` runs as its view: the dispatcher's line
+	// reader rewrites the lone view word into `| best` (AC-9). After the one
+	// word that selects BGP a second word is never run: it is refused with the
+	// pipe form as the fix. So the word never reaches this plugin.
+	assert.Equal(t, "show rib | best", dispatcherCanonical(t, "show rib best"))
+	assert.Equal(t, "show rib bgp | best", dispatcherRefusal(t, "show rib bgp best").Fix())
 
 	// A caller that skipped the line reader and hands the word as an argument
-	// is still refused, never answered with an unselected route list.
+	// is still refused, never answered with an unselected route list. The
+	// refusal names the line an operator types, never the hidden command.
 	status, data, err := r.handleCommand(cmdShowRIB, "*", []string{"best"})
-	require.Error(t, err, "an argument word on show bgp rib must be refused")
+	require.Error(t, err, "an argument word on the route read must be refused")
 	assert.Equal(t, statusError, status)
 	assert.Empty(t, data)
-	assert.Contains(t, err.Error(), "show bgp rib takes its selection after a pipe, and was given the argument best")
+	assert.Contains(t, err.Error(), "show rib bgp takes its selection after a pipe, and was given the argument best")
+	assert.NotContains(t, err.Error(), cmdShowRIB, "the hidden command is no line to type")
 
 	// Truly unknown or retired commands: fall through to default case in handleCommand.
 	for _, cmd := range []string{"bgp rib adjacent inbound show", "bgp rib adjacent outbound show", "show bgp rib best"} {
@@ -894,7 +933,7 @@ func TestFilterMatchCrossField(t *testing.T) {
 // extended community, in the text the route row shows, and not on a
 // neighboring value; the two byte lists write each whole value of the pool
 // bytes and leave a trailing partial value out.
-// PREVENTS: `show bgp rib | received | match <a:b:c>` counting zero for a route
+// PREVENTS: `show rib bgp | received | match <a:b:c>` counting zero for a route
 // that carries the large community, as before the row showed it.
 func TestMatchPoolCommunities(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -1115,14 +1154,15 @@ func TestBestPipeline_WithFilter(t *testing.T) {
 	peerRIB2.Insert(fam, attr2, nlri2)
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 	r.bgpPeers[2] = peerRIB2
+	r.reselectAIGPRoutes()
 
 	// Best pipeline with community filter: should only return the route with 65000:100
 	result := r.bestPipeline("*", ribPipe("limit", "community", "65000:100"))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 
-	bestPath, ok := parsed["best-path"].([]any)
-	require.True(t, ok, "expected best-path array")
+	bestPath, ok := parsed["routes"].([]any)
+	require.True(t, ok, "expected a routes array")
 	require.Len(t, bestPath, 1, "expected 1 best-path result matching community 65000:100")
 
 	entry, ok := bestPath[0].(map[string]any)
@@ -1149,6 +1189,7 @@ func TestBestPipeline_CountTerminal(t *testing.T) {
 	peerRIB.Insert(fam, attrBytes, nlri2)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peerRIB
+	r.reselectAIGPRoutes()
 
 	result := r.bestPipeline("*", ribPipe("count"))
 	var parsed map[string]any
@@ -1161,7 +1202,7 @@ func TestBestPipeline_CountTerminal(t *testing.T) {
 
 // TestBestPipeline_Empty verifies best-path pipeline with empty RIB returns empty array.
 //
-// VALIDATES: bestPipeline with no routes returns {"best-path":[]} not {"best-path":null}.
+// VALIDATES: bestPipeline with no routes returns {"routes":[]} not {"routes":null}.
 // PREVENTS: nil slice marshaling to JSON null instead of empty array.
 func TestBestPipeline_Empty(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -1171,12 +1212,12 @@ func TestBestPipeline_Empty(t *testing.T) {
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 
-	bestPath, ok := parsed["best-path"]
-	require.True(t, ok, "expected best-path key")
+	routes, ok := parsed["routes"]
+	require.True(t, ok, "expected routes key")
 	// Must be empty array, not null
-	arr, ok := bestPath.([]any)
-	require.True(t, ok, "best-path must be an array, not null; got %T", bestPath)
-	assert.Empty(t, arr, "expected empty best-path array")
+	arr, ok := routes.([]any)
+	require.True(t, ok, "routes must be an array, not null; got %T", routes)
+	assert.Empty(t, arr, "expected empty routes array")
 }
 
 // --- Helpers ---
@@ -1267,7 +1308,7 @@ func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 
-	source, release := r.newShowSource("*", scopeReceived, wholeTableRead{}, false)
+	source, release := r.newShowSource("*", scopeReceived, wholeTableRead{})
 	defer release()
 	var inspection inspectionRun
 	defer inspection.release()
@@ -1276,9 +1317,11 @@ func TestShowRIBLastKeepsAttributesUntilRendered(t *testing.T) {
 	require.True(t, more)
 	require.Equal(t, "203.0.113.0/24", item.Prefix)
 	require.True(t, first.Remove(fam, firstNLRI))
-	attrs, ok := showRow(item)[rowKeyAttributes].(map[string]any)
+	row := showRow(item)
+	attrs, ok := row[rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "route row must nest path attributes under attributes")
-	require.Contains(t, attrs, "next-hop")
+	require.Contains(t, attrs, "origin")
+	require.Equal(t, "10.0.0.1", row["next-hop"])
 }
 
 // TestShowRibLastHugeN verifies that a huge N does not preallocate: the lazy
@@ -1415,7 +1458,7 @@ func TestPipeMetadataServerSide(t *testing.T) {
 	assert.Contains(t, result, `"count":2`)
 }
 
-// --- Spec: bounded show bgp rib dump ---
+// --- Spec: bounded show rib bgp dump ---
 
 // TestShowOutboundSourceLazy verifies that the outbound source does not
 // materialize the entire table at construction. After newOutboundSource,
@@ -1458,14 +1501,14 @@ func TestShowOutboundSourceLazy(t *testing.T) {
 	assert.Equal(t, 3, count, "lazy source should yield all 3 routes")
 }
 
-// TestShowJSONContractIsFlatRows pins the shape `show bgp rib` answers with:
+// TestShowJSONContractIsFlatRows pins the shape `show rib bgp` answers with:
 // ONE envelope, one row per route, each row carrying `peer` and `direction` as
 // FIELDS, with kebab-case attribute keys.
 //
 // The shape CHANGED here, deliberately. It was a top-level `adj-rib-in` and
 // `adj-rib-out` pair of maps keyed by peer, and this test asserted that was
 // unchanged. Owner ruling, 2026-08-23: flat rows, taken knowing the payload
-// changes, because `show bgp rib | peer 10.0.0.1 | direction in | summary`
+// changes, because `show rib bgp | limit peer 10.0.0.1 | received | summary`
 // cannot be expressed against two levels of envelope. A row operator has
 // nothing to act on until whose-and-which-way are fields.
 //
@@ -1494,12 +1537,13 @@ func TestShowJSONContractIsFlatRows(t *testing.T) {
 		},
 	})
 
-	result := r.showPipeline("*", nil)
+	result := r.showPipeline("*", ribPipe(scopeSentReceived))
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
 
 	// One envelope, one row per route. Each row says whose it is and which way
-	// it went, as FIELDS, which is what a row operator can select on.
+	// it went, as FIELDS under its attributes (C-2 of spec-show-rib-5-bgp-rib),
+	// which is what a row operator can select on.
 	rows, ok := parsed["routes"].([]any)
 	require.True(t, ok, "expected a routes list, got %v", parsed)
 	require.Len(t, rows, 2, "one received route and one sent route")
@@ -1508,19 +1552,21 @@ func TestShowJSONContractIsFlatRows(t *testing.T) {
 	for _, raw := range rows {
 		row, isRow := raw.(map[string]any)
 		require.True(t, isRow, "every element is a route row")
-		direction, hasDirection := row["direction"].(string)
+		rowAttrs, isRecord := row[rowKeyAttributes].(map[string]any)
+		require.True(t, isRecord, "every row carries its attributes: %v", row)
+		direction, hasDirection := rowAttrs["direction"].(string)
 		require.True(t, hasDirection, "every row names its direction: %v", row)
-		require.Contains(t, row, "peer", "every row names its peer: %v", row)
+		require.Contains(t, rowAttrs, "peer", "every row names its peer: %v", row)
+		assert.Equal(t, "10.0.0.1", row["next-hop"], "every row carries its core next-hop: %v", row)
 		byDirection[direction] = row
 	}
 
 	route := byDirection[rpc.DirectionReceived.String()]
 	require.NotNil(t, route, "no received row among %v", rows)
-	assert.Equal(t, "192.0.2.1", route["peer"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
 	attrs, ok := route[rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "received route must nest path attributes under attributes")
-	assert.Contains(t, attrs, "next-hop")
+	assert.Equal(t, "192.0.2.1", attrs["peer"])
 	assert.Contains(t, attrs, "origin")
 	assert.Contains(t, attrs, "as-path")
 	assert.Contains(t, attrs, "community")
@@ -1529,7 +1575,7 @@ func TestShowJSONContractIsFlatRows(t *testing.T) {
 
 	outRoute := byDirection[rpc.DirectionSent.String()]
 	require.NotNil(t, outRoute, "no sent row among %v", rows)
-	assert.Equal(t, "192.0.2.2", outRoute["peer"])
+	assert.Equal(t, "192.0.2.2", attrVal(outRoute, "peer"))
 	assert.Equal(t, "172.16.0.0/24", outRoute["prefix"])
 
 	// The two halves are no longer separated by an envelope key, so nothing
@@ -1605,8 +1651,16 @@ func TestShowPipesUnchanged(t *testing.T) {
 			name: "histogram",
 			args: []string{"received", "histogram"},
 			checkJSON: func(t *testing.T, parsed map[string]any) {
-				assert.Contains(t, parsed, "histogram")
-				assert.Contains(t, parsed, "count")
+				raw, err := json.Marshal(parsed)
+				require.NoError(t, err)
+				var hist ribrows.Histogram
+				require.NoError(t, json.Unmarshal(raw, &hist))
+				require.NotEmpty(t, hist.Histogram)
+				total := 0
+				for _, row := range hist.Histogram {
+					total += row.Prefixes
+				}
+				assert.Equal(t, 2, total)
 			},
 		},
 		{
@@ -1640,8 +1694,8 @@ func TestShowPipesUnchanged(t *testing.T) {
 				for _, raw := range rows {
 					row, isRow := raw.(map[string]any)
 					require.True(t, isRow)
-					assert.Contains(t, row, "peer")
-					assert.Contains(t, row, "direction")
+					assert.Contains(t, row[rowKeyAttributes], "peer")
+					assert.Contains(t, row[rowKeyAttributes], "direction")
 				}
 			},
 		},
@@ -1731,7 +1785,7 @@ func BenchmarkShowLargeTable(b *testing.B) {
 		b.ResetTimer()
 		b.ReportAllocs()
 		for b.Loop() {
-			_ = r.showPipeline("*", ribPipe("sent", "count"))
+			_ = r.showPipeline("*", ribPipe("advertised", "count"))
 		}
 	})
 }
@@ -1761,6 +1815,7 @@ func TestShowPipelineConcurrentChurn(t *testing.T) {
 		r.peerMeta[owner] = &peerMetadata{Address: peer}
 		r.bgpPeers[owner] = peerRIB
 	}
+	r.reselectAIGPRoutes()
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -1798,7 +1853,7 @@ func TestShowPipelineConcurrentChurn(t *testing.T) {
 	wg.Wait()
 }
 
-// TestShowRowsAreDeterministic pins the row ORDER of `show bgp rib`.
+// TestShowRowsAreDeterministic pins the row ORDER of `show rib bgp`.
 //
 // It is not cosmetic and it is not free. The sources walk `r.bgpPeers`, which
 // is a map, so rows arrive in Go's map order and that differs between runs. The
@@ -1807,7 +1862,7 @@ func TestShowPipelineConcurrentChurn(t *testing.T) {
 // anybody arranging it. A flat list has no such accident.
 //
 // VALIDATES: an answer a test can assert and a reader can diff.
-// PREVENTS: `show bgp rib` reordering itself between identical runs, which
+// PREVENTS: `show rib bgp` reordering itself between identical runs, which
 // would make every downstream assertion flaky for a reason nothing names.
 func TestShowRowsAreDeterministic(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -1854,13 +1909,14 @@ func TestShowRowsAreDeterministic(t *testing.T) {
 	}
 }
 
-// showRowKeys answers one sortable key per row of `show bgp rib`.
+// showRowKeys answers one sortable key per row of `| sent-received`, the scope
+// that holds both directions.
 func showRowKeys(t *testing.T, r *RIBManager) []string {
 	t.Helper()
 	// The walk STREAMS, so the rows are drained from the generator rather than
 	// read out of a document (spec-record-answers-3-zero-alloc AC-4).
-	records, streaming := r.showPipeline("*", nil).(sdk.Records)
-	require.True(t, streaming, "show bgp rib must answer with a walk")
+	records, streaming := r.showPipeline("*", ribPipe(scopeSentReceived)).(sdk.Records)
+	require.True(t, streaming, "show rib bgp must answer with a walk")
 
 	rows, ok := drainShowRecords(t, records)["routes"].([]any)
 	require.True(t, ok, "expected a routes list")
@@ -1869,8 +1925,8 @@ func showRowKeys(t *testing.T, r *RIBManager) []string {
 	for _, raw := range rows {
 		row, isRow := raw.(map[string]any)
 		require.True(t, isRow)
-		peer, _ := row["peer"].(string)
-		direction, _ := row["direction"].(string)
+		peer, _ := attrVal(row, "peer").(string)
+		direction, _ := attrVal(row, "direction").(string)
 		famName, _ := row["family"].(string)
 		prefix, _ := row["prefix"].(string)
 		var key textbuf.Buffer
@@ -1944,7 +2000,7 @@ func TestMatchASPathEndAnchor(t *testing.T) {
 // VALIDATES: validatePathPattern and matchASPath accept exactly the same
 // patterns that carry a $; the grammar's reason names the end anchor and no
 // part of the pattern; the dispatcher refuses a misplaced $ on
-// `show bgp rib` and `show bgp rib | best` with that reason as its why, and
+// `show rib bgp` and `show rib bgp | best` with that reason as its why, and
 // both pipeline parsers refuse it as an internal fault that names the pattern.
 // PREVENTS: a pattern that validates and then matches nothing, which reads
 // as "no route has that path", and a refused pattern that matches everything.
@@ -1990,7 +2046,7 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 		problem := validatePathPattern(pattern)
 		assert.Equal(t, pathEndAnchorReason, problem, "validatePathPattern(%q) must refuse the anchor", pattern)
 		_, _, _, _, ribProblem := parsePipelineOperations(ribPipe("limit", filterPath, pattern))
-		assert.Equal(t, limitValueFault(filterPath, pattern), ribProblem, "show bgp rib | limit path %q", pattern)
+		assert.Equal(t, limitValueFault(filterPath, pattern), ribProblem, "show rib bgp | limit path %q", pattern)
 		assert.Contains(t, ribProblem, pattern, "the RIB's refusal of %q must name the pattern", pattern)
 		for _, asPath := range paths {
 			assert.False(t, matchASPath(asPath, pattern), "matchASPath(%v, %q) must match nothing", asPath, pattern)
@@ -2004,11 +2060,11 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 
 	// The command parsers are where an operator meets the validator.
 	_, _, _, stages, problem := parsePipelineOperations(ribPipe("limit", "path", "^65010,65001$"))
-	require.Empty(t, problem, "show bgp rib must accept an anchored pattern")
+	require.Empty(t, problem, "show rib bgp must accept an anchored pattern")
 	require.Len(t, stages, 1)
 	assert.Equal(t, "^65010,65001$", stages[0].arg)
 	_, bestStages, problem := parseBestPipelineOperations(ribPipe("limit", "path", "65001$"))
-	require.Empty(t, problem, "show bgp rib | best must accept an anchored pattern")
+	require.Empty(t, problem, "show rib bgp | best must accept an anchored pattern")
 	require.Len(t, bestStages, 1)
 	assert.Equal(t, "65001$", bestStages[0].arg)
 
@@ -2019,8 +2075,8 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 	// rib-path-pattern kind refuses it, and the why is the reason its check
 	// gave, which states where $ goes.
 	for _, tc := range []struct{ line, fix string }{
-		{"show bgp rib | limit path 65001$,65002", "show bgp rib | limit path 64501,64502"},
-		{"show bgp rib | best | limit path 65001$,65002", "show bgp rib | best | limit path 64501,64502"},
+		{"show rib bgp | limit path 65001$,65002", "show rib bgp | limit path 64501,64502"},
+		{"show rib bgp | best | limit path 65001$,65002", "show rib bgp | best | limit path 64501,64502"},
 	} {
 		refusal := dispatcherRefusal(t, tc.line)
 		assert.Equal(t, "invalid AS-path pattern in | limit path", refusal.Problem(), "%q", tc.line)
@@ -2031,9 +2087,9 @@ func TestValidatePathPatternEndAnchor(t *testing.T) {
 	// Handed past the dispatcher, both parsers still refuse it, as the
 	// internal fault it then is, never as a second operator refusal.
 	_, _, _, _, problem = parsePipelineOperations(ribPipe("limit", "path", "65001$,65002"))
-	assert.Equal(t, limitValueFault(filterPath, "65001$,65002"), problem, "show bgp rib must refuse a misplaced anchor")
+	assert.Equal(t, limitValueFault(filterPath, "65001$,65002"), problem, "show rib bgp must refuse a misplaced anchor")
 	_, _, problem = parseBestPipelineOperations(ribPipe("limit", "path", "65001$,65002"))
-	assert.Equal(t, limitValueFault(filterPath, "65001$,65002"), problem, "show bgp rib | best must refuse a misplaced anchor")
+	assert.Equal(t, limitValueFault(filterPath, "65001$,65002"), problem, "show rib bgp | best must refuse a misplaced anchor")
 }
 
 // TestParsePipelineValidatesASPathAlias checks that `limit path` validates
@@ -2059,29 +2115,29 @@ func TestParsePipelineValidatesASPathAlias(t *testing.T) {
 	why := ribPathPatternWhy(t)
 	assert.Contains(t, why, "AS numbers separated by commas", "the kind's sentence states what the elements are")
 	for _, tc := range []struct{ line, why, fix string }{
-		{"show bgp rib | limit path peer", pathInvalidASNReason, "show bgp rib | limit path 64501,64502"},
-		{"show bgp rib | best | limit path peer", pathInvalidASNReason, "show bgp rib | best | limit path 64501,64502"},
-		{"show bgp rib | limit path 65001$$", pathEndAnchorReason, "show bgp rib | limit path 64501,64502"},
-		{"show bgp rib | best | limit path 65001$$", pathEndAnchorReason, "show bgp rib | best | limit path 64501,64502"},
+		{"show rib bgp | limit path peer", pathInvalidASNReason, "show rib bgp | limit path 64501,64502"},
+		{"show rib bgp | best | limit path peer", pathInvalidASNReason, "show rib bgp | best | limit path 64501,64502"},
+		{"show rib bgp | limit path 65001$$", pathEndAnchorReason, "show rib bgp | limit path 64501,64502"},
+		{"show rib bgp | best | limit path 65001$$", pathEndAnchorReason, "show rib bgp | best | limit path 64501,64502"},
 	} {
 		refusal := dispatcherRefusal(t, tc.line)
 		assert.Equal(t, "invalid AS-path pattern in | limit path", refusal.Problem(), "%q", tc.line)
 		assert.Equal(t, tc.why, refusal.Why(), "%q", tc.line)
 		assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
 	}
-	assert.Equal(t, "show bgp rib | limit path 65001$", dispatcherCanonical(t, "show bgp rib | limit path 65001$"))
+	assert.Equal(t, "show rib | limit protocol bgp | limit path 65001$", dispatcherCanonical(t, "show rib bgp | limit path 65001$"))
 
 	// Handed past the dispatcher, both parsers refuse the same values as the
 	// internal fault they then are, never as a second operator refusal.
 	for _, value := range []string{"peer", "65001$$"} {
 		_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", filterPath, value))
-		assert.Equal(t, limitValueFault(filterPath, value), problem, "show bgp rib | limit path %s", value)
+		assert.Equal(t, limitValueFault(filterPath, value), problem, "show rib bgp | limit path %s", value)
 		_, _, problem = parseBestPipelineOperations(ribPipe("limit", filterPath, value))
-		assert.Equal(t, limitValueFault(filterPath, value), problem, "show bgp rib | best | limit path %s", value)
+		assert.Equal(t, limitValueFault(filterPath, value), problem, "show rib bgp | best | limit path %s", value)
 	}
 
 	_, _, _, _, problem := parsePipelineOperations(ribPipe("limit", filterPath, "65001$"))
-	assert.Empty(t, problem, "show bgp rib limit path 65001$")
+	assert.Empty(t, problem, "show rib bgp | limit path 65001$")
 
 	// Retired bare `aspath` is refused with guidance to `| limit path`.
 	bareAsPath := []sdk.PipeOperation{{Name: "aspath", Args: []string{"65001$"}}}
@@ -2106,7 +2162,7 @@ func TestParsePipelineValidatesASPathAlias(t *testing.T) {
 // reaches the routes of a stored RIB, by counting one stored route whose AS
 // path is [65001] under anchored patterns that name its origin and another.
 //
-// VALIDATES: `show bgp rib | received | limit path 65001$ | count` counts the route AS
+// VALIDATES: `show rib bgp | received | limit path 65001$ | count` counts the route AS
 // 65001 originates; a misplaced anchor is refused by the key's kind at the
 // dispatcher, and as an internal-fault pipeline refusal when handed past it.
 // PREVENTS: the anchor being accepted by the parser and then ignored, or
@@ -2130,15 +2186,15 @@ func TestShowPipelinePathEndAnchor(t *testing.T) {
 		result := r.showPipeline("*", ribPipe("received", "limit", "path", pattern, "count"))
 		var parsed map[string]any
 		require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed), "pattern %q", pattern)
-		assert.Equal(t, want, parsed["count"], "show bgp rib | received | limit path %s | count", pattern)
+		assert.Equal(t, want, parsed["count"], "show rib bgp | received | limit path %s | count", pattern)
 	}
 
 	// The operator's line is refused by the key's kind before it reaches the
 	// RIB, with the reason its check gave: the end anchor out of place.
-	operatorRefusal := dispatcherRefusal(t, "show bgp rib | received | limit path 65001$$ | count")
+	operatorRefusal := dispatcherRefusal(t, "show rib bgp | received | limit path 65001$$ | count")
 	assert.Equal(t, "invalid AS-path pattern in | limit path", operatorRefusal.Problem())
 	assert.Equal(t, pathEndAnchorReason, operatorRefusal.Why())
-	assert.Equal(t, "show bgp rib | received | limit path 64501,64502", operatorRefusal.Fix())
+	assert.Equal(t, "show rib bgp | received | limit path 64501,64502", operatorRefusal.Fix())
 
 	// Handed past the dispatcher, the stored routes are still not read: the
 	// pipeline refuses it as the internal fault it then is.

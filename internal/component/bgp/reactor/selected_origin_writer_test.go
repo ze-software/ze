@@ -5,9 +5,11 @@ package reactor
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -15,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -116,4 +119,38 @@ func TestSelectedOriginWriterUsesIssuedBuild(t *testing.T) {
 	f.store.mu.Unlock()
 	require.NotNil(t, record)
 	require.Zero(t, active, "the final receipt must release its actual origin write lease")
+}
+
+// TestSelectedOriginNativeMismatchFix proves the refusal of a selected local
+// route whose native NLRI differs from its original admission preserves its
+// problem and why and names `ze show rib bgp` as its fix.
+//
+// VALIDATES: Spec 11 AC-8.
+// PREVENTS: the selected-origin refusal pointing operators at a retired
+// command spelling.
+func TestSelectedOriginNativeMismatchFix(t *testing.T) {
+	f := newSelectedOriginFixture(t, false)
+	route, _ := f.issue(t, selectedOriginBuildInput(), 1)
+	f.store.mu.Lock()
+	key := f.store.receipts[route.OriginReceipt].build.key
+	f.store.mu.Unlock()
+
+	snapshot := f.peer.selectedOwnerSnapshot()
+	require.NotNil(t, snapshot)
+
+	route.KeyNLRI = []byte{24, 198, 18, 99}
+	work := selectedWrite{
+		output:             selectedOutput{owner: f.owner, key: key, revision: route.Revision},
+		session:            f.peer.session,
+		destinationSession: f.peer.session.initialReplay.Load(),
+		snapshot:           snapshot,
+		route:              route,
+	}
+	_, err := f.api.selectOrigin(t.Context(), f.peer, &work, family.IPv4Unicast, key)
+	require.Error(t, err)
+	opErr, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "must return *opererr.Error, got %T (%v)", err, err)
+	assert.Equal(t, "The selected local route differs from its original admission.", opErr.Problem())
+	assert.Equal(t, "The original native path must be selected before it can be advertised.", opErr.Why())
+	assert.Equal(t, "ze show rib bgp", opErr.Fix())
 }

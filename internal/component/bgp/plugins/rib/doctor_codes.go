@@ -71,7 +71,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"(or would become unresolvable if installed). Per RFC 4271 Section 9.1.2, these routes are excluded from " +
 			"Phase 2 best-path selection while remaining retained in Adj-RIB-In so they enter selection automatically " +
 			"once a covering route resolves the next hop. Inspect excluded routes with " +
-			"ze show bgp rib | match next-hop-unresolvable and check interior reachability with ze show rib.",
+			"ze show rib bgp | match next-hop-unresolvable and check interior reachability with ze show rib.",
 		Examples: []string{
 			unresolvedNextHopDoctorFix,
 			"ze show rib",
@@ -86,7 +86,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"(or would become unresolvable if installed). Per RFC 9252 Sections 5 and 6, these routes are excluded from " +
 			"Phase 2 best-path selection while remaining retained in Adj-RIB-In so they enter selection automatically " +
 			"once a covering IPv6 locator route resolves the Service SID. Inspect excluded routes with " +
-			"ze show bgp rib | match srv6-sid-unresolvable and check IPv6 locator reachability with ze show rib.",
+			"ze show rib bgp | match srv6-sid-unresolvable and check IPv6 locator reachability with ze show rib.",
 		Examples: []string{
 			unresolvedSRv6SIDDoctorFix,
 			"ze show rib",
@@ -100,7 +100,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The BGP RIB received UPDATE messages from a peer that it could not store: the event carried no parsed " +
 			"UPDATE or no negotiated peer AS, or its path attributes could not be read after the session layer accepted them. The routes those " +
 			"UPDATEs carried are missing from best-path selection. This is a Ze defect: report the log line, which names " +
-			"the peer and the reason, and check which routes are missing with ze show bgp rib.",
+			"the peer and the reason, and check which routes are missing with ze show rib bgp.",
 		Examples: []string{receivedDropFix, exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPReceivedUpdateDropped},
 	},
 	{
@@ -132,7 +132,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP best-change tracker table overflowed",
 		Description: "The BGP RIB's best-change previous-state interner reached its capacity for peers, next hops, or metrics, " +
 			"so subsequent best-path changes cannot accurately track prior state for consumers. Remedy: inspect RIB scale with " +
-			"`ze show bgp rib` and restart `bgp-rib` to clear the latched overflow.",
+			"`ze show rib bgp` and restart `bgp-rib` to clear the latched overflow.",
 		Examples: []string{exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPBestChangeUntracked},
 	},
 	{
@@ -148,7 +148,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP routes excluded because NEXT_HOP is this router's own address",
 		Description: "One or more Adj-RIB-In candidate routes carry this speaker's own local address as NEXT_HOP and were " +
 			"excluded from best-path selection per RFC 4271 Section 6.3. This exclusion is expected protocol behavior, and " +
-			"explains why the affected routes are not selected. Remedy: inspect received routes with `ze show bgp rib` if the " +
+			"explains why the affected routes are not selected. Remedy: inspect received routes with `ze show rib bgp` if the " +
 			"peer is advertising this router's own address unexpectedly.",
 		Examples: []string{exampleShowDoctor, exampleShowDiagPrefix + codeDoctorBGPNextHopSelfExcluded},
 	},
@@ -168,7 +168,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"UPDATE named (treat-as-withdraw), or did not store the UPDATE (session-reset). The event names the monitored " +
 			"peer key, the protocol, the verdict and the fault, and is raised at most once a minute for each peer and " +
 			"verdict, with a count of the UPDATEs not reported in between. Inspect what was stored for that peer with " +
-			"ze show bgp rib | limit protocol bmp | limit peer <peer-key>, and report the fault to the operator of the " +
+			"ze show rib bmp | limit peer <peer-key>, and report the fault to the operator of the " +
 			"monitored router.",
 		Examples: []string{exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPInjectedUpdateMalformed},
 	},

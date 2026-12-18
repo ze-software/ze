@@ -4,6 +4,7 @@ package rib
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // minimalAttrs is a valid attribute set with ORIGIN(IGP) + AS_PATH(empty) + NEXT_HOP(10.0.0.1).
@@ -289,10 +291,10 @@ func TestInjectWireRouteUnknownProtocol(t *testing.T) {
 	}
 }
 
-// TestBGPShowExcludesBMP verifies the inbound show pipeline (show bgp rib)
+// TestBGPShowExcludesBMP verifies the inbound show pipeline (show rib bgp)
 // does not include BMP protocol routes.
 //
-// VALIDATES: AC-10 — show bgp rib excludes BMP routes.
+// VALIDATES: AC-10 — show rib bgp excludes BMP routes.
 func TestBGPShowExcludesBMP(t *testing.T) {
 	r := newTestRIBManager(t)
 	ipv4Uni := family.Family{AFI: 1, SAFI: 1}
@@ -314,5 +316,131 @@ func TestBGPShowExcludesBMP(t *testing.T) {
 	ribIn := receivedRowsByPeer(t, parsed)
 	require.NotEmpty(t, ribIn, "the answer carries received routes")
 	assert.Contains(t, ribIn, "10.0.0.1", "BGP peer should be present")
-	assert.NotContains(t, ribIn, "router1:peer1", "BMP peer must not appear in show bgp rib")
+	assert.NotContains(t, ribIn, "router1:peer1", "BMP peer must not appear in show rib bgp")
+}
+
+// TestShowProtocolPipelineMultiplePeerSelectorsUnion proves that a protocol RIB
+// query carrying multiple `| limit peer <key>` operations (as produced when
+// `show rib bmp | limit asn <ASN>` resolves several peers and pre-/post-policy
+// feeds sharing an AS) unions routes across all listed peer keys and excludes
+// other peers across rows, `| count`, `| totals`, `| histogram`, and `| status`.
+//
+// VALIDATES: code-1 — multi-peer union on protocol RIB queries and empty
+// sentinel behavior.
+// PREVENTS: duplicate-peer refusal or dropped feeds when multiple BMP peer
+// keys belong to the same remote AS.
+func TestShowProtocolPipelineMultiplePeerSelectorsUnion(t *testing.T) {
+	r := newTestRIBManager(t)
+	ipv4Uni := family.IPv4Unicast
+	attrBytes := []byte{0x40, 0x01, 0x01, 0x00}
+
+	bmpPeers := r.ribInPool[bmpProtocolID]
+	// AS 65001 peer 1 pre-policy + post-policy feeds, plus AS 65001 peer 2.
+	bmpPeers["192.0.2.1:11019:10.0.0.1"] = storage.NewPeerRIB("192.0.2.1:11019:10.0.0.1")
+	bmpPeers["192.0.2.1:11019:10.0.0.1"].Insert(ipv4Uni, attrBytes, []byte{24, 10, 1, 0})
+	bmpPeers["192.0.2.1:11019:10.0.0.1:adj-rib-in-post-policy"] = storage.NewPeerRIB("192.0.2.1:11019:10.0.0.1:adj-rib-in-post-policy")
+	bmpPeers["192.0.2.1:11019:10.0.0.1:adj-rib-in-post-policy"].Insert(ipv4Uni, attrBytes, []byte{24, 10, 2, 0})
+	bmpPeers["192.0.2.1:11019:10.0.0.2"] = storage.NewPeerRIB("192.0.2.1:11019:10.0.0.2")
+	bmpPeers["192.0.2.1:11019:10.0.0.2"].Insert(ipv4Uni, attrBytes, []byte{24, 10, 3, 0})
+	// AS 65002 peer (must be excluded).
+	bmpPeers["192.0.2.1:11019:10.0.0.9"] = storage.NewPeerRIB("192.0.2.1:11019:10.0.0.9")
+	bmpPeers["192.0.2.1:11019:10.0.0.9"].Insert(ipv4Uni, attrBytes, []byte{24, 10, 9, 0})
+
+	multiPeerOps := []sdk.PipeOperation{
+		{Name: filterLimit, Args: []string{rowKeyPeer, "192.0.2.1:11019:10.0.0.1"}},
+		{Name: filterLimit, Args: []string{rowKeyPeer, "192.0.2.1:11019:10.0.0.1:adj-rib-in-post-policy"}},
+		{Name: filterLimit, Args: []string{rowKeyPeer, "192.0.2.1:11019:10.0.0.2"}},
+	}
+
+	status, result, err := r.showProtocolPipeline("bmp", multiPeerOps)
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+
+	var parsed map[string]any
+	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
+	ribIn := receivedRowsByPeer(t, parsed)
+	assert.Contains(t, ribIn, "192.0.2.1:11019:10.0.0.1")
+	assert.Contains(t, ribIn, "192.0.2.1:11019:10.0.0.1:adj-rib-in-post-policy")
+	assert.Contains(t, ribIn, "192.0.2.1:11019:10.0.0.2")
+	assert.NotContains(t, ribIn, "192.0.2.1:11019:10.0.0.9")
+
+	// Count terminal reflects the union of all 3 matching peer keys.
+	countOps := append(append([]sdk.PipeOperation(nil), multiPeerOps...), sdk.PipeOperation{Name: terminalCount})
+	status, countResult, err := r.showProtocolPipeline("bmp", countOps)
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+	countMap, ok := countResult.(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, 3, countMap[jsonKeyCount])
+
+	// Status view through showPipeline also respects multiple protocol peer keys.
+	statusOps := append([]sdk.PipeOperation{{Name: filterLimit, Args: []string{limitKeyProtocol, "bmp"}}}, multiPeerOps...)
+	statusOps = append(statusOps, sdk.PipeOperation{Name: pipeOpStatus})
+	statusAns, ok := r.showPipeline("*", statusOps).(map[string]any)
+	require.True(t, ok, "expected status map, got %T", statusAns)
+	assert.Equal(t, 3, statusAns[jsonKeyRoutesIn])
+	assert.Equal(t, 3, statusAns[jsonKeyPeers])
+
+	// Unmatchable sentinel returns empty routes and 0 count cleanly.
+	emptyOps := []sdk.PipeOperation{{Name: filterLimit, Args: []string{rowKeyPeer, "\x00bmp-no-matching-peer"}}}
+	status, emptyResult, err := r.showProtocolPipeline("bmp", emptyOps)
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+	var emptyParsed map[string]any
+	require.NoError(t, json.Unmarshal(mustMarshal(t, emptyResult), &emptyParsed))
+	assert.Empty(t, emptyParsed["routes"])
+	assert.Equal(t, float64(0), emptyParsed["routes-total"])
+}
+
+type failingPipelineIter struct {
+	run *inspectionRun
+	err error
+}
+
+func (f *failingPipelineIter) Next() (RouteItem, bool) {
+	f.run.err = f.err
+	return RouteItem{}, false
+}
+
+func (f *failingPipelineIter) Meta() PipelineMeta {
+	return PipelineMeta{Refusal: f.run.err}
+}
+
+// TestShowProtocolPipelineSurfacesErrors proves that runProtocolPipelineStages
+// (called by showProtocolPipeline) surfaces inspection.err and terminal/document
+// refusals on every branch instead of silently returning statusDone with empty
+// or partial JSON.
+//
+// VALIDATES: code-7 — showProtocolPipeline checks inspection.err and
+// meta.Refusal on document, provenance, and terminal branches.
+// PREVENTS: silent error dropping on protocol RIB queries.
+func TestShowProtocolPipelineSurfacesErrors(t *testing.T) {
+	r := newTestRIBManager(t)
+	sentinel := errors.New("inspection filter failed mid-walk")
+
+	t.Run("document branch surfaces inspection error", func(t *testing.T) {
+		var run inspectionRun
+		src := &failingPipelineIter{run: &run, err: sentinel}
+		status, _, err := r.runProtocolPipelineStages(src, &run, wholeTableRead{}, nil, false)
+		assert.Equal(t, statusError, status)
+		require.ErrorIs(t, err, sentinel)
+	})
+
+	t.Run("provenance branch surfaces inspection error", func(t *testing.T) {
+		var run inspectionRun
+		src := &failingPipelineIter{run: &run, err: sentinel}
+		walk := exactRead{prefix: netip.MustParsePrefix("10.0.0.0/24")}
+		status, _, err := r.runProtocolPipelineStages(src, &run, walk, nil, true)
+		assert.Equal(t, statusError, status)
+		require.ErrorIs(t, err, sentinel)
+	})
+
+	t.Run("terminal branch surfaces inspection error", func(t *testing.T) {
+		var run inspectionRun
+		src := &failingPipelineIter{run: &run, err: sentinel}
+		stages := []pipelineStage{{kind: terminalCount, terminal: true}}
+		status, _, err := r.runProtocolPipelineStages(src, &run, wholeTableRead{}, stages, false)
+		assert.Equal(t, statusError, status)
+		require.ErrorIs(t, err, sentinel)
+	})
 }

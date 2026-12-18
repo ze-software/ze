@@ -7,7 +7,7 @@
 # PREVENTS: a command accepting an operator and answering something plausible.
 #   Twenty-three of the twenty-six `show bgp` paths declared nothing, so
 #   validateDeclaredShape returned at `if !declared` and every operator was
-#   accepted until the answer was in hand. `show bgp rib status | count` then
+#   accepted until the answer was in hand. `show rib bgp | status | count` then
 #   answered the peer count on a router with no restarting peer and was refused
 #   on the same router a graceful restart later, because the shape was derived
 #   from a payload whose row sets change with the peer state.

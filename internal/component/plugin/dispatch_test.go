@@ -2293,7 +2293,7 @@ func benchmarkPeerRows(rows int) iter.Seq[rpc.RowRecord] {
 // the transport's log.
 // PREVENTS: WriteAnswer returning before any line, so the transport sent
 // nothing for the id and the caller waited until its own timeout (the
-// rib-graph functional tests hung 20 s on `show bgp rib ... graph`).
+// rib-graph functional tests hung 20 s on `show rib bgp | graph`).
 func TestWriteAnswerRefusedPayloadStillAnswers(t *testing.T) {
 	var wire bytes.Buffer
 	err := WriteAnswer(&wire, 9, NewResponse(StatusDone, RawJSON(`"AS64501\n"`)))

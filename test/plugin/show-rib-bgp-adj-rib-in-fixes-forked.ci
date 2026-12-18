@@ -1,0 +1,236 @@
+# Test: show rib bgp | adj-rib-in answers identically when bgp-adj-rib-in and
+#       bgp-rib run forked in separate processes (spec-show-rib-11-bgp-received).
+#
+# QUESTION: When both `bgp-adj-rib-in` and `bgp-rib` run as separate forked
+# processes (`process separate`), does `show rib bgp | adj-rib-in` still cross
+# the process boundary via `cli:request bgp rib query-selected` to populate
+# `selected` accurately (true on winner, false on loser), does `ConfigReads:
+# policy` still deliver `community-match` and `as-path-list` definitions to
+# forked `bgp-adj-rib-in`, and do the refusals and living fixes match in process
+# (`show-rib-bgp-adj-rib-in-fixes.ci`)? (`| pre-policy` requires in-process
+# `bgp-adj-rib-in` for `bgp pre-policy-rib` retention and is proved in
+# `show-rib-bgp-adj-rib-in-fixes.ci`.) Unit tests call both plugins in one
+# process; only a live daemon proves Stage 1
+# `cli:request bgp rib query-selected` send authorization, 16 MiB `leaf query`
+# RPC marshaling, and `ConfigReads: policy` delivery across real forked OS
+# processes.
+#
+# VALIDATES: spec-show-rib-11-bgp-received AC-7, AC-17, AC-19.
+# PREVENTS: `request bgp rib query-selected` failing across forked processes
+#   (missing `cli:request bgp rib query-selected` grant or positional leaf
+#   truncation), forked `bgp-adj-rib-in` dropping `ConfigReads: policy`, or
+#   forked refusal texts diverging from in-process behavior.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001): denied 198.51.100.0/24 and accepted winning 10.1.0.0/24.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A000001800404000000C818C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D02000000224001010040020602010000FDE94003040A00000180040400000064C00804FDE90064180A0100
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, AS 65002): losing 10.1.0.0/24 and winning 10.2.0.0/24.
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDEA0000FE4B4003040A000002800404000000C8180A0100
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEA4003040A00000280040400000032180A0200
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+tmpfs=adj-rib-in-fixes-forked.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+routing-table {
+	table blue {
+		id 171
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		process separate;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		process separate;
+	}
+	endpoint bgp-filter-prefix {
+		internal bgp-filter-prefix;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2";
+		}
+		encoding json;
+	}
+}
+policy {
+	as-path-list transit {
+		entry "^65001" {}
+	}
+	community-match customers {
+		entry 65001:100 { type standard; }
+	}
+	statement SCREEN {
+		rule deny-bad {
+			when { prefix 198.51.100.0/24; }
+			action deny;
+		}
+		default accept;
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ SCREEN ]; final accept; }
+			export { final deny; }
+		}
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start adj-rib-in-fixes-forked.conf:name=daemon:ready=Ze running.
+
+# State barrier: wait for forked Adj-RIB-In + forked bgp-rib selection.
+# (bgp pre-policy-rib requires in-process bgp-adj-rib-in and is proved in show-rib-bgp-adj-rib-in-fixes.ci.)
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | adj-rib-in | json compact" 10.1.0.0/24 10.2.0.0/24 '"next-hop":"10.0.0.1"' '"next-hop":"10.0.0.2"' '"routes-selected":2':timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+# Verify both bgp-rib and bgp-adj-rib-in truly run in separate OS processes.
+cmd=foreground:seq=7:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"bgp-rib"[^}]*"process-mode":"external"
+expect=stdout:pattern="name":"adj-rib-in"[^}]*"process-mode":"external"
+
+# AC-7, AC-1: `| first 0` refused and `| first 10` succeeds across forked processes.
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | adj-rib-in | first 0":exit=1
+expect=stderr:contains=first requires a positive number
+reject=stderr:contains=show bgp rib
+
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | adj-rib-in | first 10 | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="prefix":"10.2.0.0/24"
+
+# AC-7, AC-17: forked bgp-adj-rib-in queries forked bgp-rib via cli:request bgp rib query-selected.
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit table default | adj-rib-in | json compact":exit=0
+expect=stdout:contains="protocol":"bgp"
+expect=stdout:contains="table":"default"
+expect=stdout:contains="selected":true
+expect=stdout:contains="selected":false
+expect=stdout:contains="routes-total":3
+expect=stdout:contains="prefixes-total":2
+expect=stdout:contains="routes-selected":2
+
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit peer peer1 | limit exact 10.1.0.0/24 | adj-rib-in | json compact":exit=0
+expect=stdout:contains="selected":true
+expect=stdout:contains="routes-selected":1
+
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit peer peer2 | limit exact 10.1.0.0/24 | adj-rib-in | json compact":exit=0
+expect=stdout:contains="selected":false
+expect=stdout:contains="routes-selected":0
+
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp | limit table blue | adj-rib-in | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+
+# AC-19: forked bgp-adj-rib-in receives policy lists via ConfigReads: policy.
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp | limit community-list customers | adj-rib-in | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.2.0.0/24"
+
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp | limit as-path-list transit | adj-rib-in | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.2.0.0/24"
+
+# AC-7, AC-16, AC-6: forked refusals match in-process.
+cmd=foreground:seq=17:exec=ze cli -c "show rib bgp | limit stale gr | adj-rib-in":exit=1
+expect=stderr:contains=| limit stale cannot narrow show rib bgp | adj-rib-in
+expect=stderr:contains=fix: ze show rib bgp | limit stale gr | received
+reject=stderr:contains=show bgp rib
+
+cmd=foreground:seq=18:exec=ze cli -c "show rib bgp | adj-rib-in | peer peer1":exit=1
+expect=stderr:contains=show rib declares no pipe operation named peer
+expect=stderr:contains=fix: show command help "show rib"
+reject=stderr:contains=moved under
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=19:name=daemon:signal=term
+cmd=stop:seq=20:name=peer2
+cmd=stop:seq=21:name=peer1

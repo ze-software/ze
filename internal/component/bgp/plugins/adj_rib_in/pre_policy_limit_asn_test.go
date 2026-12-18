@@ -44,7 +44,7 @@ func asnPrePolicyStore(t *testing.T) *prePolicyStore {
 }
 
 // prePolicyQueried answers the prefixes of the rows and the coverage entries
-// `show bgp rib | pre-policy` answers for the operations, or its refusal.
+// `show rib bgp | pre-policy` answers for the operations, or its refusal.
 func prePolicyQueried(t *testing.T, store *prePolicyStore, limits ...sdk.PipeOperation) ([]string, []map[string]any, error) {
 	t.Helper()
 	pipes := append([]sdk.PipeOperation{{Name: pipeOpPrePolicy}}, limits...)
@@ -77,8 +77,8 @@ func prePolicyPrefixes(t *testing.T, store *prePolicyStore, limits ...sdk.PipeOp
 	return prefixes
 }
 
-// TestPrePolicyLimitASNSelectsThePeersOfThatAS proves `show bgp rib |
-// pre-policy | limit asn <N>` answers the original routes of the sessions
+// TestPrePolicyLimitASNSelectsThePeersOfThatAS proves `show rib bgp |
+// limit asn <N> | pre-policy` answers the original routes of the sessions
 // whose negotiated remote AS is N, as the received-route view and the RIB do,
 // and that `| limit peer as<N>` and `!as<N>` select by the same AS.
 //
@@ -130,13 +130,14 @@ func TestPrePolicyLimitASNRefusals(t *testing.T) {
 			_, _, err := prePolicyQueried(t, store, tc.limits...)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
-			assert.Contains(t, err.Error(), "fix: ze show bgp rib | pre-policy | limit")
+			assert.Contains(t, err.Error(), "fix: ze show rib bgp | limit")
+			assert.Contains(t, err.Error(), "| pre-policy")
 		})
 	}
 }
 
-// TestPrePolicyLimitPeerSelectorForms proves `show bgp rib | pre-policy |
-// limit peer` takes every peer selector form the received-route view takes:
+// TestPrePolicyLimitPeerSelectorForms proves `show rib bgp | limit peer <sel>
+// | pre-policy` takes every peer selector form the received-route view takes:
 // a glob, a list, a `!` exclusion, a name compared exactly (another case is
 // another peer's name, as in the RIB and the config), and the address of a
 // peer watched by its name; and that a watched peer with no session keeps its

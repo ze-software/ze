@@ -141,7 +141,7 @@ command=show bgp peer | limit peer peerA | json compact
 expect=output:matches=established:timeout=15
 command=show bgp peer | limit peer peerB | json compact
 expect=output:matches=established:timeout=15
-command=show bgp rib | best | json compact
+command=show rib bgp | best | json compact
 expect=output:contains="value":111:timeout=15
 command=show bgp peer | limit peer peerB | json compact
 expect=output:contains="updates-sent":2:timeout=15
@@ -156,7 +156,7 @@ expect=output:contains="updates-sent":3:timeout=15
 # re-selected MED 222 while peerB still received no overwrite (updates-sent stays 3).
 command=send bgp 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 192.0.2.0/24
 expect=output:json=announced=1:timeout=5
-command=show bgp rib | best | json compact
+command=show rib bgp | best | json compact
 expect=output:contains="value":222:timeout=15
 command=show bgp peer | limit peer peerB | json compact
 expect=output:contains="updates-sent":3:timeout=5

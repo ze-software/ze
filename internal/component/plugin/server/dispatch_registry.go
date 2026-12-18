@@ -16,6 +16,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -257,11 +258,11 @@ var engineOps = []engineOp{
 				if err := checkEngineOpBusSend(s, proc, busMsgBGPRaw); err != nil {
 					return err
 				}
-				fn := rpc.GetRouteInjector()
-				if fn == nil {
-					return errors.New("inject-wire-route: no route injector registered")
+				ctx := s.Context()
+				if ctx == nil {
+					ctx = context.Background()
 				}
-				return fn(protocol, peerKey, updateBody)
+				return s.injectWireRoute(ctx, protocol, peerKey, updateBody)
 			})
 		},
 	},
@@ -662,14 +663,46 @@ func (s *Server) opInjectWireRoute(ctx context.Context, proc *process.Process, p
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid inject-wire-route params: ").Err(err).String()}
 	}
-	fn := rpc.GetRouteInjector()
-	if fn == nil {
-		return nil, &rpc.RPCCallError{Message: "inject-wire-route: no route injector registered"}
-	}
-	if err := fn(input.Protocol, input.PeerKey, input.UpdateBody); err != nil {
+	if err := s.injectWireRoute(ctx, input.Protocol, input.PeerKey, input.UpdateBody); err != nil {
 		return nil, &rpc.RPCCallError{Message: err.Error()}
 	}
 	return nil, nil //nolint:nilnil // no result payload; (nil,nil) is success-with-no-content
+}
+
+// injectWireRoute delivers a protocol wire UPDATE to bgp-rib, using the
+// in-process callback when bgp-rib runs internally and forwarding over the
+// hidden plugin command when bgp-rib runs in a forked process.
+func (s *Server) injectWireRoute(ctx context.Context, protocol, peerKey string, updateBody []byte) error {
+	if fn := rpc.GetRouteInjector(); fn != nil {
+		return fn(protocol, peerKey, updateBody)
+	}
+	if s.dispatcher != nil {
+		cmdCtx := &CommandContext{
+			Server:         s,
+			RequestContext: ctx,
+			Sender:         plugin.ProcessSender("engine"),
+		}
+		resp, err := s.dispatcher.ForwardToPlugin(
+			cmdCtx,
+			"request bgp rib wire-inject",
+			[]string{protocol, peerKey, base64.StdEncoding.EncodeToString(updateBody)},
+			"*",
+		)
+		if err != nil {
+			if errors.Is(err, ErrUnknownCommand) {
+				return errors.New("inject-wire-route: no route injector registered")
+			}
+			return err
+		}
+		if resp != nil && resp.Status != plugin.StatusDone {
+			if resp.Error != "" {
+				return errors.New(resp.Error)
+			}
+			return errors.New("inject-wire-route: plugin refused route injection")
+		}
+		return nil
+	}
+	return errors.New("inject-wire-route: no route injector registered")
 }
 
 // opBatchValidate applies the existing batch RPC through its registered

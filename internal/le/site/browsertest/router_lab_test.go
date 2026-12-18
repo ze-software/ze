@@ -111,7 +111,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		        (!sizes.open || sizes.innerText.includes('Ze configurations')) &&
 		        before.height > 0 && before.bottom <= frame.top + 1 && introduction.textContent.includes('Ze1 and Ze2 as separate processes in one VM') && introduction.textContent.includes('opens Ze1’s CLI') &&
 		        after.height > 0 && after.top >= frame.bottom - 1 && explanation.textContent.includes('return to the Linux shell') &&
-		        ['show bgp', 'show bgp rib | received', '198.51.100.0/24', 'exit'].every(command =>
+		        ['show bgp', 'show rib bgp | received', '198.51.100.0/24', 'exit'].every(command =>
 		            Array.from(explanation.querySelectorAll('code')).some(example => example.textContent === command)) &&
 		        (innerWidth > 1180 ? frame.left >= copy.right - 1 : frame.top >= copy.bottom - 1);
 		})()`))
@@ -158,7 +158,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		}
 		for _, tab := range []struct{ name, content string }{
 			{"network", "127.0.0.1:2200"}, {"peers", "show bgp peer | limit peer 127.0.0.2"},
-			{"routes", "show bgp rib | advertised"}, {"access", "127.0.0.1:2222"}, {"host", "vm.connect(2200)"},
+			{"routes", "show rib bgp | advertised"}, {"access", "127.0.0.1:2222"}, {"host", "vm.connect(2200)"},
 		} {
 			if _, err := chromedp.Run(ctx, chromedp.Click(chromedp.CSS("#lab-tab-"+tab.name))); err != nil {
 				t.Fatal(err)

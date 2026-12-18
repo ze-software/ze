@@ -522,9 +522,9 @@ declare writes no key, and neither is derived from the other.
 
 Every generated tool also takes an optional `pipe` argument: an ordered list
 of pipe operations applied to the answer, each `{"name": ..., "args": [...]}`.
-`{"action": "rib", "pipe": [{"name": "received"}, {"name": "count"}]}` on
-`ze_show_bgp` answers what `ze_execute` answers for
-`show bgp rib | received | count`. A name that is not one of the command's
+`{"pipe": [{"name": "limit", "args": ["protocol", "bgp"]}, {"name": "received"}, {"name": "count"}]}` on
+`ze_show_rib` answers what `ze_execute` answers for
+`show rib bgp | received | count`. A name that is not one of the command's
 pipe operations is refused with the valid list.
 <!-- source: internal/component/mcp/tools.go -- generatedCommand -->
 

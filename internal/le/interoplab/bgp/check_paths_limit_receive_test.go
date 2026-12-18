@@ -2,7 +2,6 @@ package bgp
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -15,25 +14,38 @@ import (
 // offered path reached a verdict.
 func TestPathsLimitReceivePredicates(t *testing.T) {
 	const bird = "172.30.0.4"
-	rows := func(held, other int, extra ...map[string]string) string {
-		var routes []map[string]string
-		// The row shape bgp-rib answers for an ADD-PATH session, read off the
-		// first live run: the path identifier follows the prefix.
+	route := func(peer, direction, prefix string, pathID int) map[string]any {
+		return map[string]any{
+			"prefix": prefix,
+			"family": zeIPv4Unicast,
+			"attributes": map[string]any{
+				"peer":      peer,
+				"direction": direction,
+				"add-path":  true,
+				"path-id":   pathID,
+			},
+		}
+	}
+	rows := func(held, other int, extra ...map[string]any) string {
+		var routes []map[string]any
+		// The row bgp-rib answers for an ADD-PATH session: bare prefix at the
+		// top level, with peer, direction, add-path, and path-id under
+		// `attributes` (showRow).
 		for index := range held {
-			routes = append(routes, map[string]string{"peer": bird, "direction": "received", "prefix": pathsLimitReceivePrefix + " [pathID=" + strconv.Itoa(index+1) + "]", "family": zeIPv4Unicast})
+			routes = append(routes, route(bird, "received", pathsLimitReceivePrefix, index+1))
 		}
 		for index := range other {
-			routes = append(routes, map[string]string{"peer": bird, "direction": "received", "prefix": pathsLimitReceiveOtherPrefix + " [pathID=" + strconv.Itoa(index+1) + "]", "family": zeIPv4Unicast})
+			routes = append(routes, route(bird, "received", pathsLimitReceiveOtherPrefix, index+1))
 		}
 		routes = append(routes, extra...)
 		if routes == nil {
-			routes = []map[string]string{}
+			routes = []map[string]any{}
 		}
 		data, err := json.Marshal(routes)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The document `show bgp rib | received | json` prints: the rows
+		// The document `show rib bgp | received | json` prints: the rows
 		// under their envelope beside the chain (decodeZePipedRows).
 		return zePipedRowsDocument(zeRIBRowsKey, zePipeReceived, string(data))
 	}
@@ -99,8 +111,8 @@ func TestPathsLimitReceivePredicates(t *testing.T) {
 		}
 	})
 	t.Run("other sessions and families are not counted", func(t *testing.T) {
-		foreign := map[string]string{"peer": "172.30.0.3", "direction": "received", "prefix": pathsLimitReceivePrefix, "family": zeIPv4Unicast}
-		sent := map[string]string{"peer": bird, "direction": "sent", "prefix": pathsLimitReceivePrefix, "family": zeIPv4Unicast}
+		foreign := route("172.30.0.3", "received", pathsLimitReceivePrefix, 1)
+		sent := route(bird, "sent", pathsLimitReceivePrefix, 1)
 		observation := observe(t, rows(2, 1, foreign, sent), metrics(refused("172.30.0.3", "5"), refused(bird, "2")))
 		if err := requirePathsLimitReceive(observation); err != nil {
 			t.Fatalf("another session's rows or counter leaked in: %v (%+v)", err, observation)

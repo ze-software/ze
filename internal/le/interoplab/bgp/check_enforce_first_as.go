@@ -33,7 +33,7 @@ const (
 
 // enforceFirstASReceivedCommand asks Ze's RIB for one received prefix.
 func enforceFirstASReceivedCommand(prefix string) []string {
-	return zeCommand("show bgp rib | received | limit exact " + prefix + " | json compact")
+	return zeCommand("show rib bgp | limit exact " + prefix + " | received | json compact")
 }
 
 // enforceFirstASRelayOperations returns the steps both scenarios share: the
@@ -68,7 +68,7 @@ func enforceFirstASDefaultOperations() []operation {
 	return append(enforceFirstASRelayOperations(),
 		operation{kind: opWaitLogContains, peer: "ze", contains: []string{enforceFirstASVerdict}, timeout: 60 * time.Second},
 		operation{kind: opWaitContains, peer: "ze", command: enforceFirstASReceivedCommand(enforceFirstASControlPrefix), contains: []string{`"prefix":"` + enforceFirstASControlPrefix + `"`, enforceFirstASControlPath}, timeout: 60 * time.Second},
-		operation{kind: opRequireAbsent, peer: "ze", command: zeCommand("show bgp rib | received"), absent: []string{enforceFirstASRelayedPrefix}, proof: []string{enforceFirstASControlPrefix}},
+		operation{kind: opRequireAbsent, peer: "ze", command: zeCommand("show rib bgp | received"), absent: []string{enforceFirstASRelayedPrefix}, proof: []string{enforceFirstASControlPrefix}},
 		operation{kind: opFRRSession, argument: zeLabAddress},
 	)
 }

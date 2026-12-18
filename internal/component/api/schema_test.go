@@ -45,7 +45,7 @@ func TestOpenAPISchemaValid(t *testing.T) {
 func TestOpenAPIPublishesEachCommandRequestBody(t *testing.T) {
 	commands := []CommandMeta{
 		{Name: "bgp summary", ShortHelp: "Show BGP summary", ReadOnly: true},
-		{Name: "show bgp rib", ShortHelp: "Show routes", ReadOnly: true, Params: []ParamMeta{
+		{Name: "show rib", ShortHelp: "Show routes", ReadOnly: true, Params: []ParamMeta{
 			{Name: "limit", Type: "uint32", ShortHelp: "Max results", Required: true},
 		}},
 	}
@@ -72,13 +72,13 @@ func TestOpenAPIPublishesEachCommandRequestBody(t *testing.T) {
 	assert.Equal(t, []any{"command"}, summary["required"],
 		"params is not required when no parameter is")
 
-	rib, ok := schemas["showBgpRib"].(map[string]any)
+	rib, ok := schemas["showRib"].(map[string]any)
 	require.True(t, ok)
 	ribProps, ok := rib["properties"].(map[string]any)
 	require.True(t, ok)
 	ribCommand, ok := ribProps["command"].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "show bgp rib", ribCommand["const"])
+	assert.Equal(t, "show rib", ribCommand["const"])
 	params, ok := ribProps["params"].(map[string]any)
 	require.True(t, ok)
 	paramProps, ok := params["properties"].(map[string]any)
@@ -158,7 +158,7 @@ func TestOpenAPICommandSchemaCarriesSummaryAndDescription(t *testing.T) {
 // PREVENTS: lost or mistyped parameters.
 func TestCommandSchemaMatchesYANG(t *testing.T) {
 	cmd := CommandMeta{
-		Name: "show bgp rib",
+		Name: "show rib",
 		Params: []ParamMeta{
 			{Name: "family", Type: "string", ShortHelp: "Address family", Required: false},
 			{Name: "limit", Type: "uint32", ShortHelp: "Max results", Required: true},
@@ -205,7 +205,8 @@ func TestCommandSchemaNoParams(t *testing.T) {
 // VALIDATES: operationID converts command names to camelCase.
 // PREVENTS: invalid OpenAPI operationId values.
 func TestOperationID(t *testing.T) {
-	assert.Equal(t, "showBgpRib", operationID("show bgp rib"))
+	assert.Equal(t, "showRib", operationID("show rib"))
+	assert.Equal(t, "showRibRpf", operationID("show rib rpf"))
 	assert.Equal(t, "bgpSummary", operationID("bgp summary"))
 	assert.Equal(t, "daemonReload", operationID("daemon reload"))
 	assert.Equal(t, "peer", operationID("peer"))

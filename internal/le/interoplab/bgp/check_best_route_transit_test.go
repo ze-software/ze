@@ -118,11 +118,17 @@ func TestBestRouteTransitSourcePopulationRequiresBothOriginals(t *testing.T) {
 // real export exclusion from missing input or selection of another route.
 func TestBestRouteTransitExcludedRouteRequiresItsSelectedSource(t *testing.T) {
 	source := netip.MustParseAddr("172.30.0.3")
-	const rows = `[{"family":"ipv4/unicast","prefix":"10.245.2.0/24","best-peer":"172.30.0.3"}]`
-	// The document `show bgp rib | best | limit prefix <p> | json` prints: the rows
-	// under their envelope beside the chain (decodeZePipedRows).
-	selected := func(rows string) string { return zePipedRowsDocument(zeBestPathRowsKey, zePipeLimit, rows) }
+	const rows = `[{"family":"ipv4/unicast","prefix":"10.245.2.0/24","attributes":{"peer":"172.30.0.3","direction":"received","best":true}}]`
+	// The document `show rib bgp | limit prefix <p> | best | json` prints: the
+	// rows, one per member path, under their envelope beside the chain, whose
+	// first limit selects BGP (decodeZePipedRows).
+	selected := func(rows string) string {
+		return `{"routes":` + rows + `,"pipe":[{"op":"limit","arg":"protocol bgp"},{"op":"limit","arg":"prefix 10.245.2.0/24"},{"op":"best"}]}`
+	}
 	good := selected(rows)
+	// A multipath sibling is a selected row of its own and is not the winner.
+	sibling := strings.Replace(strings.Replace(rows, "172.30.0.3", "172.30.0.14", 1), `"best":true`, `"best":false`, 1)
+	withSibling := selected(strings.TrimSuffix(rows, "]") + "," + strings.TrimPrefix(sibling, "["))
 	for _, question := range []struct {
 		output string
 		valid  bool
@@ -130,12 +136,17 @@ func TestBestRouteTransitExcludedRouteRequiresItsSelectedSource(t *testing.T) {
 		{good, true}, {"{}", false}, {strings.Replace(good, "10.245.2.0/24", "10.245.0.0/24", 1), false}, {strings.Replace(good, "172.30.0.3", "172.30.0.14", 1), false},
 		{selected("[]"), false}, {"null", false}, {"[", false}, {selected("[null]"), false},
 		{selected(strings.TrimSuffix(rows, "]") + "," + strings.TrimPrefix(rows, "[")), false},
-		// The handler's envelope with no chain, and the bare rows the removed
-		// argument form (`show bgp rib best prefix <p>`) printed.
-		{`{"best-path":` + rows + `}`, false}, {rows, false},
-		{zePipedRowsDocument(zeBestPathRowsKey, zePipeFirst, rows), false},
-		{selected(`[{"best-peer":"172.30.0.3"}]`), false}, {selected(`[{"prefix":"10.245.2.0/24"}]`), false},
+		// The handler's envelope with no chain, and the bare rows.
+		{`{"routes":` + rows + `}`, false}, {rows, false},
+		{zePipedRowsDocument(zeRIBRowsKey, zePipeFirst, rows), false},
+		// A row with no prefix, and one with no peer.
+		{strings.Replace(good, `"prefix":"10.245.2.0/24",`, "", 1), false}, {strings.Replace(good, `"peer":"172.30.0.3",`, "", 1), false},
 		{strings.Replace(good, "172.30.0.3", "not-an-address", 1), false},
+		// The limit that selects BGP is no proof the prefix limit ran.
+		{strings.Replace(good, `{"op":"limit","arg":"prefix 10.245.2.0/24"},`, "", 1), false},
+		// The sibling names another source and changes no verdict; alone, it is
+		// no winner; and a row that does not say whether it won is refused.
+		{withSibling, true}, {selected(sibling), false}, {strings.Replace(good, `,"best":true`, "", 1), false},
 	} {
 		if err := requireBestRouteTransitSelected(question.output, source); (err == nil) != question.valid {
 			t.Fatalf("selected verdict=%v,valid=%t", err, question.valid)

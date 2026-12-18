@@ -221,7 +221,7 @@ as sufficient proof:
 ze start ze.conf
 ze cli -c "show bgp peer"
 ze cli -c "show bgp peer | limit peer transit-a"
-ze cli -c "show bgp rib | status"
+ze cli -c "show rib bgp | status"
 ze cli -c "show warnings"
 ze cli -c "show errors"
 ```

@@ -281,7 +281,7 @@ func fixture10WaitEOR(ctx context.Context, plugin *sdk.Plugin, selector string, 
 
 func fixture10WaitAdjRIBIn(ctx context.Context, plugin *sdk.Plugin) error {
 	if !Poll(ctx, 60, fixture10PollDelay, func() bool {
-		data, err := fixture10Object(fixture10Call(ctx, plugin, "show bgp rib | adj-rib-in | status"), "adj-rib-in status")
+		data, err := fixture10Object(fixture10Call(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status"), "adj-rib-in status")
 		return err == nil && fixture10Number(data["total-routes"]) >= 1
 	}) {
 		return fmt.Errorf("adj-rib-in never reported the received route")
@@ -508,13 +508,13 @@ func fixture10MRTUpdates(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func fixture10BestPaths(reply fixture10Reply) ([]any, error) {
-	data, err := fixture10Object(reply, "show bgp rib | best")
+	data, err := fixture10Object(reply, "show rib | limit protocol bgp | best")
 	if err != nil {
 		return nil, err
 	}
-	rows, ok := data["best-path"].([]any)
+	rows, ok := data["routes"].([]any)
 	if !ok {
-		return nil, fmt.Errorf("best-path is %T", data["best-path"])
+		return nil, fmt.Errorf("routes is %T", data["routes"])
 	}
 	return rows, nil
 }
@@ -528,8 +528,18 @@ func fixture10FindPrefix(rows []any, prefix string) map[string]any {
 	return nil
 }
 
+func fixture10PrefixRows(rows []any, prefix string) []map[string]any {
+	var matched []map[string]any
+	for _, raw := range rows {
+		if row, ok := raw.(map[string]any); ok && row["prefix"] == prefix {
+			matched = append(matched, row)
+		}
+	}
+	return matched
+}
+
 var multipathNextHopCovers10 = terminalCovers{label: "multipath", device: deviceBestFixture,
-	instance: 4271, addresses: []string{"10.0.0.1", "10.0.0.2"}}
+	instance: 4271, addresses: []string{addrPeerOne, addrPeerTwo}}
 
 func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer1", 40); err != nil {
@@ -542,20 +552,19 @@ func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := inject.requireDone("rib inject"); err != nil {
 		return err
 	}
-	var found map[string]any
+	var matched []map[string]any
 	if !Poll(ctx, 60, fixture10PollDelay, func() bool {
-		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show bgp rib | best"))
+		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show rib | limit protocol bgp | best"))
 		if err != nil {
 			return false
 		}
-		found = fixture10FindPrefix(rows, "10.1.0.0/24")
-		peers, ok := found["multipath-peers"].([]any)
-		return ok && len(peers) == 1
+		matched = fixture10PrefixRows(rows, "10.1.0.0/24")
+		return len(matched) == 2
 	}) {
 		return fmt.Errorf("10.1.0.0/24 never formed a two-path multipath entry")
 	}
-	peers, _ := found["multipath-peers"].([]any)
-	fmt.Fprintf(os.Stderr, "OK: multipath: best=%v, siblings=%v\n", found["best-peer"], peers)
+	bestPeer, siblings := fixture06BestPeers(matched)
+	fmt.Fprintln(os.Stderr, "OK: multipath: best=", bestPeer, "siblings=", siblings)
 	return fixture10WaitEOR(ctx, plugin, "peer1", 40)
 }
 
@@ -630,7 +639,7 @@ func fixture10NextHopMode(ctx context.Context, plugin *sdk.Plugin, mode string) 
 		return fmt.Errorf("peer detail does not show export-policy %s: %.300s", wantRef, text)
 	}
 	if !Poll(ctx, 60, fixture10PollDelay, func() bool {
-		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show bgp rib | best"))
+		rows, err := fixture10BestPaths(fixture10Call(ctx, plugin, "show rib | limit protocol bgp | best"))
 		return err == nil && fixture10FindPrefix(rows, "10.1.0.0/24") != nil
 	}) {
 		return fmt.Errorf("route 10.1.0.0/24 not in RIB")

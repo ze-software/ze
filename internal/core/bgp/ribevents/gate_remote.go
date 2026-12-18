@@ -1,5 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- the receive gate across the process boundary
 // Related: validation.go -- the in-process lookup this file reaches when it runs in another process
+// Related: validation_state.go -- RouteValidationState, RouteValidationStateBatch, askGateStateOwner
 package ribevents
 
 import (
@@ -11,25 +12,32 @@ import (
 )
 
 // EligibilityQuery is one question to the receive gate: RouteEligible for the
-// route and msgID, or RoutePresent for the route when Present is set.
+// route and msgID, RoutePresent for the route when Present is set, or the
+// RFC 6811 validation state for the route and msgID when State is set.
 type EligibilityQuery struct {
 	AfterMsgID uint64          `json:"after-msg-id,omitempty"`
 	Route      ValidationRoute `json:"route"`
 	MsgID      uint64          `json:"msg-id,omitempty"`
 	Present    bool            `json:"present,omitempty"`
+	State      bool            `json:"state,omitempty"`
 }
 
 // EligibilityRequest is the one argument of the gate owner's eligibility
-// command (ValidationGateState.Command), as compact JSON.
+// command (ValidationGateState.Command), as compact JSON. Setting State marks
+// the request as a validation-state query even when Queries is empty, so the
+// gate owner runs its state readiness check and fails closed.
 type EligibilityRequest struct {
 	Queries []EligibilityQuery `json:"queries"`
+	State   bool               `json:"state,omitempty"`
 }
 
 // EligibilityAnswer is the data the eligibility command answers: one answer
-// per query, in query order.
+// per query, in query order (Answers for eligibility/present queries, States
+// for State queries).
 type EligibilityAnswer struct {
-	Pending bool   `json:"pending,omitempty"`
-	Answers []bool `json:"answers,omitempty"`
+	Pending bool     `json:"pending,omitempty"`
+	Answers []bool   `json:"answers,omitempty"`
+	States  []string `json:"states,omitempty"`
 }
 
 // EligibilityBatchMax bounds the queries one eligibility command carries. A
@@ -69,6 +77,9 @@ func remoteValidation(command string) *validationProvider {
 	provider := &validationProvider{announced: true, command: command}
 	provider.batch = func(queries []EligibilityQuery, answers []bool) {
 		askGateOwner(command, queries, answers)
+	}
+	provider.stateBatch = func(queries []EligibilityQuery, timeout time.Duration) ([]RouteValidationState, error) {
+		return askGateStateOwner(command, timeout, queries)
 	}
 	provider.eligible = func(route ValidationRoute, msgID uint64) bool {
 		answers := []bool{false}
@@ -131,6 +142,9 @@ func askGateChunk(dispatch GateDispatch, command string, queries []EligibilityQu
 	if answer.Pending {
 		return errors.New("eligibility original source has not finished its required UPDATEs; retry the current query within its request context")
 	}
+	if len(answer.States) != 0 {
+		return errors.New("the eligibility command answered validation states for an eligibility query")
+	}
 	if len(answer.Answers) != len(queries) {
 		return errors.New("the eligibility command answered a different number of verdicts than it was asked")
 	}
@@ -152,20 +166,50 @@ func logRemoteRefusal(command string, err error) {
 		"fix", "check that the plugin serving "+command+" is running and answers")
 }
 
-// AnswerEligibility is the gate owner's side of the eligibility command: it
-// decodes request (one EligibilityRequest), answers each query from the
-// owner's own lookup, and refuses a request above EligibilityBatchMax.
 // EligibilityProgress reads only the original source's committed processing
 // position. False means known lag; an error means the original is unknown.
 type EligibilityProgress func(ValidationRoute, uint64) (bool, error)
 
-func AnswerEligibility(request string, eligible ValidationLookup, present func(ValidationRoute) bool, progress EligibilityProgress) (EligibilityAnswer, error) {
+// EligibilityStateProvider supplies the validation-state callbacks for
+// AnswerEligibility. Check, when non-nil, runs before any query loop on a
+// state request (including an empty Queries list with State set).
+type EligibilityStateProvider struct {
+	Lookup ValidationStateLookup
+	Check  func() error
+}
+
+// AnswerEligibility is the gate owner's side of the eligibility command: it
+// decodes request (one EligibilityRequest), answers each query from the
+// owner's own lookup, and refuses a request above EligibilityBatchMax.
+// The optional state provider answers requests with State set.
+func AnswerEligibility(request string, eligible ValidationLookup, present func(ValidationRoute) bool, progress EligibilityProgress, state ...EligibilityStateProvider) (EligibilityAnswer, error) {
 	var input EligibilityRequest
 	if err := json.Unmarshal([]byte(request), &input); err != nil {
 		return EligibilityAnswer{}, err
 	}
 	if len(input.Queries) > EligibilityBatchMax {
 		return EligibilityAnswer{}, errors.New("eligibility request carries more queries than EligibilityBatchMax")
+	}
+	wantState, err := classifyEligibilityRequest(input)
+	if err != nil {
+		return EligibilityAnswer{}, err
+	}
+	var stateProvider EligibilityStateProvider
+	if wantState {
+		if len(state) > 1 {
+			return EligibilityAnswer{}, errors.New("eligibility answer accepts at most one state provider")
+		}
+		if len(state) == 1 {
+			stateProvider = state[0]
+		}
+		if stateProvider.Check != nil {
+			if err := stateProvider.Check(); err != nil {
+				return EligibilityAnswer{}, err
+			}
+		}
+		if stateProvider.Lookup == nil {
+			return EligibilityAnswer{}, errors.New("eligibility provider has no validation state lookup")
+		}
 	}
 	pending := false
 	for _, query := range input.Queries {
@@ -190,10 +234,31 @@ func AnswerEligibility(request string, eligible ValidationLookup, present func(V
 	if pending {
 		return EligibilityAnswer{Pending: true}, nil
 	}
+	if wantState {
+		return answerEligibilityStates(input.Queries, stateProvider.Lookup)
+	}
 	provider := validationProvider{eligible: eligible, present: present}
 	answer := EligibilityAnswer{Answers: make([]bool, len(input.Queries))}
 	provider.answerEach(input.Queries, answer.Answers)
 	return answer, nil
+}
+
+// answerEligibilityStates evaluates one state-query batch against the gate
+// owner's ValidationStateLookup and encodes each state as its wire word.
+func answerEligibilityStates(queries []EligibilityQuery, stateFn ValidationStateLookup) (EligibilityAnswer, error) {
+	states := make([]string, len(queries))
+	for i, query := range queries {
+		st, err := stateFn(query.Route, query.MsgID)
+		if err != nil {
+			return EligibilityAnswer{}, err
+		}
+		word, err := st.wireWord()
+		if err != nil {
+			return EligibilityAnswer{}, err
+		}
+		states[i] = word
+	}
+	return EligibilityAnswer{States: states}, nil
 }
 
 // LookupEligibilityRequest carries an original-source cold-read floor through
@@ -201,6 +266,10 @@ func AnswerEligibility(request string, eligible ValidationLookup, present func(V
 // unanswered and the caller owns retries within its existing finite context.
 func LookupEligibilityRequest(ctx context.Context, input EligibilityRequest) (EligibilityAnswer, error) {
 	if err := ctx.Err(); err != nil {
+		return EligibilityAnswer{}, err
+	}
+	wantState, err := classifyEligibilityRequest(input)
+	if err != nil {
 		return EligibilityAnswer{}, err
 	}
 	provider := validationLookup.Load()
@@ -212,7 +281,10 @@ func LookupEligibilityRequest(ctx context.Context, input EligibilityRequest) (El
 		return EligibilityAnswer{}, err
 	}
 	if !provider.announced {
-		return AnswerEligibility(string(raw), provider.eligible, provider.present, provider.progress)
+		return AnswerEligibility(string(raw), provider.eligible, provider.present, provider.progress, EligibilityStateProvider{
+			Lookup: provider.state,
+			Check:  provider.stateCheck,
+		})
 	}
 	if provider.command == "" {
 		return EligibilityAnswer{}, errors.New("receive validation owner has no command; restore its announced eligibility command before replay")
@@ -236,7 +308,27 @@ func LookupEligibilityRequest(ctx context.Context, input EligibilityRequest) (El
 		if len(answer.Answers) != 0 {
 			return EligibilityAnswer{}, errors.New("pending eligibility answer carries verdicts; retry the complete original-source request")
 		}
+		if len(answer.States) != 0 {
+			return EligibilityAnswer{}, errors.New("pending eligibility answer carries validation states; retry the complete original-source request")
+		}
 		return answer, nil
+	}
+	if wantState {
+		if len(answer.Answers) != 0 {
+			return EligibilityAnswer{}, errors.New("eligibility command returned verdicts for a validation state request; inspect its owning plugin")
+		}
+		if len(answer.States) != len(input.Queries) {
+			return EligibilityAnswer{}, errors.New("eligibility command returned an incomplete validation state answer; retry its whole request")
+		}
+		for _, word := range answer.States {
+			if _, ok := parseRouteValidationState(word); !ok {
+				return EligibilityAnswer{}, errors.New("eligibility command returned an unknown validation state word; inspect its owning plugin")
+			}
+		}
+		return answer, nil
+	}
+	if len(answer.States) != 0 {
+		return EligibilityAnswer{}, errors.New("eligibility command returned validation states for an eligibility request; inspect its owning plugin")
 	}
 	if len(answer.Answers) != len(input.Queries) {
 		return EligibilityAnswer{}, errors.New("eligibility command returned an incomplete answer; retry its whole request")

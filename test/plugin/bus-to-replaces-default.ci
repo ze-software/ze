@@ -9,7 +9,7 @@
 # `show config running` prints `to none`, and combining `to [ none /bus/endpoint/collector ]`
 # is refused at validate? A unit test cannot decide this because it spans live BGP peer
 # UPDATE intake, compiled delivery graph dispatch to auto-loaded `bgp-rib` and external
-# `collector`, live `show bgp rib`, and `| implied` rendering.
+# `collector`, live `show rib bgp`, and `| implied` rendering.
 #
 # VALIDATES: spec-explicit-plugin-and-attach-config S2, S3 / AC-2, AC-23.
 # PREVENTS: `send > to` merging with rather than replacing registered defaults, `to none`
@@ -313,10 +313,10 @@ cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file edge1-s2.up:exit=
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file lab-s2.up:exit=0
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-assert-implied poll-file-contains s2-collector.log 203.0.113.0/24:exit=0
 cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied poll-file-contains s2-collector.log 198.51.100.0/24:exit=0
-cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 
 # Loc-RIB must hold edge1's route and NOT lab's route.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp":exit=0
 expect=stdout:contains=203.0.113.0/24
 reject=stdout:contains=198.51.100.0/24
 
@@ -338,7 +338,7 @@ cmd=background:seq=18:name=daemon2:exec=ze start s2-control.conf:ready=Ze runnin
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24 198.51.100.0/24:exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24 198.51.100.0/24:exit=0
 
 cmd=stop:seq=20:name=daemon2:signal=term
 cmd=stop:seq=21:name=edge1-ctl
@@ -356,12 +356,12 @@ cmd=foreground:seq=27:exec=le test fixture plugin/bus-wait-file lab-s3.up:exit=0
 # Causal fences: Ze received lab's UPDATE on the wire, and edge1's route reached both collector and Loc-RIB.
 cmd=foreground:seq=28:exec=le test fixture daemon/await-answer-all "show bgp peer | limit peer lab | json" '"updates-received": 1':exit=0
 cmd=foreground:seq=29:exec=le test fixture plugin/bus-assert-implied poll-file-contains s3-collector.log 203.0.113.0/24:exit=0
-cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 
 # Neither collector nor Loc-RIB holds anything from lab.
 cmd=foreground:seq=31:exec=le test fixture plugin/bus-assert-implied file-not-contains s3-collector.log 127.0.0.3:exit=0
 cmd=foreground:seq=32:exec=le test fixture plugin/bus-assert-implied file-not-contains s3-collector.log 198.51.100.0/24:exit=0
-cmd=foreground:seq=33:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=33:exec=ze cli -c "show rib bgp":exit=0
 expect=stdout:contains=203.0.113.0/24
 reject=stdout:contains=198.51.100.0/24
 

@@ -32,7 +32,7 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 		return rpc.SelectedRouteResult{}, errAdjOutProvenance
 	}
 	if !bytes.Equal(value.native, work.route.KeyNLRI) {
-		return rpc.SelectedRouteResult{}, opererr.New("The selected local route differs from its original admission.", "The original native path must be selected before it can be advertised.", "ze show bgp rib")
+		return rpc.SelectedRouteResult{}, opererr.New("The selected local route differs from its original admission.", "The original native path must be selected before it can be advertised.", "ze show rib bgp")
 	}
 	kind, err := work.snapshot.ExportKind(work.output.owner, false)
 	if err != nil {

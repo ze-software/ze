@@ -2,7 +2,7 @@
 // Overview: rib.go — RIB plugin core types and event handlers
 // Related: rib_attr_format.go — attribute formatting (asPathLength, firstASInPath shared concern)
 // Related: rib_commands.go — extractCandidate, gatherCandidatesLocked
-// Related: rib_pipeline_best.go — best-path pipeline for show bgp rib | best
+// Related: rib_pipeline_best.go — best-path pipeline for show rib bgp | best
 // RFC: standards/rfc/short/rfc4271.md -- Section 9.1.2.2 decision process
 // Related: rib_bestchange.go — best-path change tracking and Bus publishing
 //
@@ -201,7 +201,9 @@ func SelectBest(candidates []*Candidate) *Candidate {
 // configured maximum.
 //
 // The returned primary is the exact same Candidate that SelectBest would
-// return -- multipath siblings are the OTHER equal-cost paths. FIB/ECMP
+// return -- multipath siblings are the OTHER equal-cost paths, taken in
+// deterministic decision-process order (compareAfterMED) so a set capped at
+// maxPaths does not depend on candidate or map iteration order. FIB/ECMP
 // consumers should program `append([]*Candidate{primary}, siblings...)` as
 // the full path set.
 //
@@ -217,6 +219,13 @@ func SelectBest(candidates []*Candidate) *Candidate {
 // Returns nil primary if candidates is empty. The caller MUST own the slice as
 // scratch, with the same pointer-retention contract as SelectBest.
 func SelectMultipath(candidates []*Candidate, maxPaths uint32, relaxASPath bool) (primary *Candidate, siblings []*Candidate) {
+	return selectMultipathInto(candidates, maxPaths, relaxASPath, nil)
+}
+
+// selectMultipathInto is SelectMultipath appending the selected siblings into
+// out so hot-path elections can pass a stack-backed slice and avoid a heap
+// allocation when the multipath set fits on the stack.
+func selectMultipathInto(candidates []*Candidate, maxPaths uint32, relaxASPath bool, out []*Candidate) (primary *Candidate, siblings []*Candidate) {
 	// RFC 4271 Section 9.1.2.2: only whole-set MED survivors can be siblings.
 	primary, eligible := selectBestCandidates(candidates, nil)
 	if primary == nil || maxPaths <= 1 {
@@ -228,22 +237,38 @@ func SelectMultipath(candidates []*Candidate, maxPaths uint32, relaxASPath bool)
 	if capacity <= 0 {
 		return primary, nil
 	}
-	siblings = make([]*Candidate, 0, capacity)
-	for _, c := range candidates[:eligible] {
-		if c == primary {
-			continue
-		}
-		if multipathEqual(primary, c, relaxASPath) {
-			siblings = append(siblings, c)
-			if len(siblings) == capacity {
-				break
-			}
+	// Place primary at index 0 and partition all equal-cost siblings into
+	// candidates[1:matched] using swaps so every pointer stays in candidates
+	// for releaseCandidates.
+	for i := range eligible {
+		if candidates[i] == primary {
+			candidates[0], candidates[i] = candidates[i], candidates[0]
+			break
 		}
 	}
-	if len(siblings) == 0 {
+	matched := 1
+	for i := 1; i < eligible; i++ {
+		if multipathEqual(primary, candidates[i], relaxASPath) {
+			candidates[matched], candidates[i] = candidates[i], candidates[matched]
+			matched++
+		}
+	}
+	matchCount := matched - 1
+	if matchCount == 0 {
 		return primary, nil
 	}
-	return primary, siblings
+	if matchCount > 1 {
+		slices.SortFunc(candidates[1:matched], compareCandidateAfterMED)
+	}
+	take := min(matchCount, capacity)
+	return primary, append(out[:0], candidates[1:1+take]...)
+}
+
+// compareCandidateAfterMED orders two MED survivors by the post-MED decision
+// process steps so multipath sibling truncation is deterministic.
+func compareCandidateAfterMED(a, b *Candidate) int {
+	result, _ := compareAfterMED(a, b)
+	return result
 }
 
 // multipathEqual reports whether a and b tie through all "non-tiebreaker"

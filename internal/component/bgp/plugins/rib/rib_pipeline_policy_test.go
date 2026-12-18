@@ -87,7 +87,7 @@ func TestNamedRouteInspectionRefusesUnknownListsAndWrongScopes(t *testing.T) {
 	refusal := requireOperatorError(t, requirePipelineRefusal(t, unknown).reason)
 	require.Equal(t, `no community-match named "unknown"`, refusal.Problem())
 	require.Equal(t, "No community-match is configured under policy.", refusal.Why())
-	require.Equal(t, "show bgp rib | candidates", refusal.Fix())
+	require.Equal(t, "ze show rib bgp | candidates", refusal.Fix())
 
 	advertised := r.showPipeline("*", ribPipe("advertised", "limit", "as-path-list", "transit"))
 	require.ErrorContains(t, requirePipelineRefusal(t, advertised).reason, "requires the candidates or received route scope")
@@ -106,7 +106,7 @@ func TestNamedRouteInspectionRefusesUnknownListsAndWrongScopes(t *testing.T) {
 	require.Equal(t, `no as-path-list named "nope"`, refusal.Problem())
 	require.Equal(t, "The configured as-path-list names are peering, transit.", refusal.Why(),
 		"only as-path-list names are listed, never the community-match ones")
-	require.Equal(t, "show bgp rib | received | limit as-path-list peering", refusal.Fix())
+	require.Equal(t, "ze show rib bgp | limit as-path-list peering | received", refusal.Fix())
 }
 
 // requirePipelineRefusal answers got as the pipeline refusal it must be,

@@ -704,8 +704,8 @@ func normalizeCommandSegments(command string) (string, []string) {
 }
 
 // commandMatchesPrefix reports whether prefix is the command itself or an
-// ancestor path of it. The word boundary stops "show bgp rib" from matching
-// "show bgp ribbon".
+// ancestor path of it. The word boundary stops "show rib" from matching
+// "show ribbon".
 func commandMatchesPrefix(command, prefix string) bool {
 	if command == prefix {
 		return true

@@ -40,7 +40,7 @@ const (
 	fibDepthGoBGPMED          = "med"
 	fibDepthZeShowRIBECMP     = "show rib | ecmp"
 	fibDepthZeShowRIBNextHop  = "show rib nexthop"
-	fibDepthZeShowRIBReceived = "show bgp rib | received"
+	fibDepthZeShowRIBReceived = "show rib bgp | received"
 	fibDepthWaitBudget        = 90 * time.Second
 )
 

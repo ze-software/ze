@@ -1,10 +1,10 @@
-# Test: `show bgp rib best` answers with a walk, and the answer an operator
+# Test: `show rib bgp | best` answers with a walk, and the answer an operator
 #       reads is the answer the command produced before it did.
 #
 # VALIDATES: AC-8 of spec-record-answers-3-zero-alloc, through the real daemon.
 #            The best-path pipeline hands its rows over one at a time now, and
-#            the document a bounded walk collapses to is still the object under
-#            "best-path" that every consumer of this command reads. It also
+#            the document a bounded walk collapses to is the unified D-3 object
+#            under "routes" that every consumer of this command reads. It also
 #            validates that a bound folded into the command bounds the WALK:
 #            `first 2` produces two rows and not two of twelve.
 # PREVENTS:  the conversion changing the payload. The rows travel as records and

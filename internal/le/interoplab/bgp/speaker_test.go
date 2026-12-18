@@ -84,9 +84,9 @@ func TestDispatchDocumentAcceptsObjectAndEncodedObject(t *testing.T) {
 }
 
 const rpkiRetainedObservation = `{"status":"ok","detail":{"rpki":{"sessions":1,"vrp-count-ipv4":171},"adj-rib-in":{"routes":[
-	{"address":"172.30.0.3","family":"ipv4/unicast","key":"ipv4/unicast:9.43.0.0/24","validation-state":1,"ineligible":false},
-	{"address":"172.30.0.3","family":"ipv4/unicast","key":"ipv4/unicast:10.43.0.0/24","validation-state":3,"ineligible":true},
-	{"address":"172.30.0.3","family":"ipv4/unicast","key":"ipv4/unicast:11.43.0.0/24","validation-state":2,"ineligible":false}
+	{"family":"ipv4/unicast","prefix":"9.43.0.0/24","attributes":{"address":"172.30.0.3","key":"ipv4/unicast:9.43.0.0/24","validation-state":1,"ineligible":false}},
+	{"family":"ipv4/unicast","prefix":"10.43.0.0/24","attributes":{"address":"172.30.0.3","key":"ipv4/unicast:10.43.0.0/24","validation-state":3,"ineligible":true}},
+	{"family":"ipv4/unicast","prefix":"11.43.0.0/24","attributes":{"address":"172.30.0.3","key":"ipv4/unicast:11.43.0.0/24","validation-state":2,"ineligible":false}}
 ]}}}`
 
 // An observer verdict cannot hide a missing or eligible Invalid path.
@@ -102,23 +102,27 @@ func TestRPKIResultRequiresRetainedIneligibleInvalid(t *testing.T) {
 			adjRIBIn["routes"] = []any{routes[0], routes[2]}
 		}},
 		{"invalid eligible", func(t *testing.T, _ map[string]any, routes []any) {
-			jsonObject(t, routes[1])["ineligible"] = false
+			jsonObject(t, jsonObject(t, routes[1])["attributes"])["ineligible"] = false
 		}},
 		{"invalid state lost", func(t *testing.T, _ map[string]any, routes []any) {
-			jsonObject(t, routes[1])["validation-state"] = float64(0)
+			jsonObject(t, jsonObject(t, routes[1])["attributes"])["validation-state"] = float64(0)
 		}},
 		{"valid ineligible", func(t *testing.T, _ map[string]any, routes []any) {
-			jsonObject(t, routes[0])["ineligible"] = true
+			jsonObject(t, jsonObject(t, routes[0])["attributes"])["ineligible"] = true
 		}},
 		{"notfound ineligible", func(t *testing.T, _ map[string]any, routes []any) {
-			jsonObject(t, routes[2])["ineligible"] = true
+			jsonObject(t, jsonObject(t, routes[2])["attributes"])["ineligible"] = true
 		}},
 		{"eligibility missing", func(t *testing.T, _ map[string]any, routes []any) {
-			delete(jsonObject(t, routes[0]), "ineligible")
+			delete(jsonObject(t, jsonObject(t, routes[0])["attributes"]), "ineligible")
 		}},
 		{"eligible invalid sibling", func(_ *testing.T, adjRIBIn map[string]any, routes []any) {
 			adjRIBIn["routes"] = append(routes, map[string]any{
-				"address": "172.30.0.3", "key": "ipv4/unicast:10.43.0.0/24:1", "validation-state": float64(3), "ineligible": false,
+				"family": "ipv4/unicast",
+				"prefix": "10.43.0.0/24",
+				"attributes": map[string]any{
+					"address": "172.30.0.3", "key": "ipv4/unicast:10.43.0.0/24:1", "validation-state": float64(3), "ineligible": false,
+				},
 			})
 		}},
 	} {

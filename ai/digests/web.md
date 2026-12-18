@@ -170,7 +170,7 @@ unmarshal it back into a `map[string]any` for template rendering.
     `aspath_pattern.go`, which writes the engine's comma grammar;
     `isValidCommunity`/`isValidFamily` in `handler_ui.go` and
     `handler_api.go`), builds a
-    `show bgp rib ...` pipeline string, and calls `s.query(cmd)`
+    `show rib | limit protocol bgp ...` pipeline string, and calls `s.query(cmd)`
     (`internal/component/lg/server.go`) → `s.dispatch(cmd)` (step 2's
     closure) → `parseJSON` (`internal/component/lg/handler_api.go`) →
     `extractRoutes` (`handler_ui.go`) → `routeRows` (`handler_ui.go`, which
@@ -179,7 +179,7 @@ unmarshal it back into a `map[string]any` for template rendering.
     (`internal/component/lg/handler_api.go` on) follow the same
     query→parseJSON→transform*→`writeJSON` shape, skipping templates.
     `GET /lg/graph` → `handleGraph` (`internal/component/lg/handler_graph.go`)
-    dispatches `show bgp rib prefix <prefix>`, builds a graph via `buildGraph`
+    dispatches `show rib | limit protocol bgp | limit exact <prefix> | received`, builds a graph via `buildGraph`
     (`internal/component/lg/graph.go`, delegating to the shared
     `internal/graph` package) or `buildNextHopGraph`
     (`internal/component/lg/graph_nexthop.go`), lays it out

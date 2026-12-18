@@ -20,7 +20,7 @@
 #
 # POSITIVE CONTROL: the peer announces 0.0.0.0/32 FIRST, alone, which is one
 # prefix against a maximum of 2 and so must be installed. The observer waits for
-# `show bgp rib received count` to reach 1 BEFORE it believes anything about the
+# `show rib bgp | received count` to reach 1 BEFORE it believes anything about the
 # routes that follow. Without it, a RIB plugin that never started, a dispatch
 # that never worked and a correctly dropped UPDATE all look identical: zero.
 #
@@ -46,7 +46,7 @@
 # `nil, false` instead of `nil, true`, built into a real binary with the runner's
 # own tags (runner.TestBuildTags) and run through
 # `LE_TEST_NO_BUILD=1 ZE_BIN=<mutant>`. The mutant FAILS this test in 20.0s with
-# `show bgp rib received count=4, maximum is 2`; the clean binary passes in
+# `show rib bgp | received count=4, maximum is 2`; the clean binary passes in
 # 5.7 to 6.1 seconds over three consecutive runs.
 #
 # The tags matter: a mutant built with a hand-written tag list PASSED, and the

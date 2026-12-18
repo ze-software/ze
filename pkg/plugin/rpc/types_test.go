@@ -590,15 +590,15 @@ func TestCommandDeclFailuresRoundTripAndOmitEmpty(t *testing.T) {
 					},
 					{
 						Message: "an ordinary destination has no deciding refresh worker",
-						Fix:     "ze show bgp rib status",
+						Fix:     "ze show rib bgp status",
 					},
 				},
 			},
 			{
-				Name: "show bgp rib status",
+				Name: "show rib bgp status",
 			},
 			{
-				Name:     "show bgp rib summary",
+				Name:     "show rib bgp summary",
 				Failures: []CommandFailureDecl{},
 			},
 		},
@@ -634,7 +634,7 @@ func TestCommandDeclFailuresRoundTripAndOmitEmpty(t *testing.T) {
 	secondFailure, ok := rawFailures[1].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "an ordinary destination has no deciding refresh worker", secondFailure["message"])
-	assert.Equal(t, "ze show bgp rib status", secondFailure["fix"])
+	assert.Equal(t, "ze show rib bgp status", secondFailure["fix"])
 	assert.NotContains(t, secondFailure, "why", "empty Why must be omitted from wire JSON")
 
 	secondCmd, ok := commands[1].(map[string]any)

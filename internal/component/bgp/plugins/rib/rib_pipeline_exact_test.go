@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md -- exact read for `show bgp rib | received | exact <prefix>`
+// Design: docs/architecture/plugin/rib-storage-design.md -- exact read for `show rib bgp | received | limit exact <prefix>`
 // Related: rib_pipeline_covering_test.go -- the covering tests whose fixtures these reuse
 package rib
 
@@ -15,7 +15,7 @@ import (
 )
 
 // TestPipelineExactKeyword proves `exact` parses into an exact walk from the
-// CLI grammar, reaches the received source through `show bgp rib`, composes
+// CLI grammar, reaches the received source through `show rib bgp`, composes
 // with a terminal, and refuses every value that is not a masked prefix with a
 // message naming the value and a form that works.
 //
@@ -48,7 +48,7 @@ func TestPipelineExactKeyword(t *testing.T) {
 	t.Run("answers through the handler with a terminal", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received", "limit", "exact", "10.0.0.0/8", "count")...)
+		status, payload, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe("received", "limit", "exact", "10.0.0.0/8", "count")...)
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		var parsed map[string]any
@@ -98,7 +98,7 @@ func TestPipelineExactKeyword(t *testing.T) {
 			}
 
 			r := newTestRIBManager(t)
-			status, _, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(bad.args...)...)
+			status, _, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(bad.args...)...)
 			assert.Equal(t, statusError, status)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), errMsg, "the handler answers the parser's reason")
@@ -198,13 +198,26 @@ func TestExactListsEveryAddPathPath(t *testing.T) {
 	r.bgpPeers[2] = plainPeer
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 
-	got := coveringRowKeys(t, r, "received", "limit", "exact", "10.1.0.0/16")
-	require.Len(t, got, 3, "two paths from the ADD-PATH peer and one from the plain peer: %v", got)
-	assert.ElementsMatch(t, []string{
-		"192.0.2.1 10.1.0.0/16 [pathID=1]",
-		"192.0.2.1 10.1.0.0/16 [pathID=2]",
-	}, got[:2], "both paths of the ADD-PATH peer, in peer order")
-	assert.Equal(t, "192.0.2.2 10.1.0.0/16", got[2])
+	rows := showFactsRows(t, r, "received", "limit", "exact", "10.1.0.0/16")
+	require.Len(t, rows, 3, "two paths from the ADD-PATH peer and one from the plain peer: %v", rows)
+	var addPathIDs []float64
+	for _, row := range rows[:2] {
+		assert.Equal(t, "10.1.0.0/16", row[rowKeyPrefix], "bare prefix without [pathID=N]")
+		attrs, ok := row[rowKeyAttributes].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "192.0.2.1", attrs[rowKeyPeer])
+		assert.Equal(t, true, attrs["add-path"])
+		pathID, ok := attrs["path-id"].(float64)
+		require.True(t, ok)
+		addPathIDs = append(addPathIDs, pathID)
+	}
+	assert.ElementsMatch(t, []float64{1, 2}, addPathIDs, "both paths of the ADD-PATH peer, in peer order")
+	assert.Equal(t, "10.1.0.0/16", rows[2][rowKeyPrefix])
+	plainAttrs, ok := rows[2][rowKeyAttributes].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "192.0.2.2", plainAttrs[rowKeyPeer])
+	assert.NotContains(t, plainAttrs, "add-path")
+	assert.NotContains(t, plainAttrs, "path-id")
 }
 
 // TestExactIPv6 proves an IPv6 prefix answers that IPv6 prefix alone, never a
@@ -251,23 +264,23 @@ func TestExactRefusedOnSentScope(t *testing.T) {
 	assert.Equal(t, scopeReceived, scope)
 
 	for _, args := range [][]string{
-		{"sent", "limit", "exact", "10.0.0.0/8"},
 		{"advertised", "limit", "exact", "10.0.0.0/8"},
 		{"sent-received", "limit", "exact", "10.0.0.0/8"},
-		{"limit", "exact", "10.0.0.0/8", "sent"},
+		{"limit", "exact", "10.0.0.0/8", "advertised"},
+		{"limit", "exact", "10.0.0.0/8", "sent-received"},
 	} {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, data, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(args...)...)
+		status, data, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(args...)...)
 		assert.Equal(t, statusError, status, "%v", args)
 		require.Error(t, err, "%v", args)
 		assert.Contains(t, err.Error(), "exact reads received routes only", "%v", args)
-		assert.Contains(t, err.Error(), "show bgp rib | received | limit exact 10.0.0.0/8", "%v: the fix names the received form", args)
+		assert.Contains(t, err.Error(), "show rib bgp | limit exact 10.0.0.0/8 | received", "%v: the fix names the received form", args)
 		assert.Equal(t, "", data, "%v: a refusal carries no rows", args)
 	}
 }
 
-// TestExactRefusedOnBestScope proves `show bgp rib | best` refuses exact with a
+// TestExactRefusedOnBestScope proves `show rib bgp | best` refuses exact with a
 // message naming the scope that takes it.
 //
 // VALIDATES: the best-scope decision, the same as covering's.
@@ -280,7 +293,7 @@ func TestExactRefusedOnBestScope(t *testing.T) {
 	assert.Equal(t, statusError, status)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exact is not available with | best")
-	assert.Contains(t, err.Error(), "show bgp rib | limit exact")
+	assert.Contains(t, err.Error(), "show rib bgp | limit exact")
 }
 
 // TestExactAndCoveringTogetherRefused proves one command naming both exact and
@@ -309,7 +322,7 @@ func TestExactAndCoveringTogetherRefused(t *testing.T) {
 
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, _, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(args...)...)
+		status, _, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(args...)...)
 		assert.Equal(t, statusError, status, "%v", args)
 		require.Error(t, err, "%v", args)
 		assert.Contains(t, err.Error(), errMsg, "%v: the handler answers the parser's reason", args)
@@ -319,7 +332,7 @@ func TestExactAndCoveringTogetherRefused(t *testing.T) {
 // TestExactOnProtocolPipeline proves the protocol pipeline, which holds
 // received routes only, answers exact from the same trie read.
 //
-// VALIDATES: `show bgp rib | limit protocol <name> | limit exact <prefix>` reaches
+// VALIDATES: `show rib <name> | limit exact <prefix>` reaches
 // protocolInboundSource with the exact walk.
 // PREVENTS: the keyword parsed and then ignored on the one other caller of
 // parsePipelineOperations, answering every route of the protocol.

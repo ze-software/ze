@@ -6,6 +6,7 @@
 package rib
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +31,24 @@ var (
 	errWithdrawProtocolRequiresProtocolPeerKey    = errors.New("withdraw protocol requires <protocol> <peer-key>")
 	errWithdrawRouterRequiresProtocolRouterPrefix = errors.New("withdraw router requires <protocol> <router-prefix>")
 	errInjectWireRouteBGPProtocol                 = errors.New("inject-wire-route rejected: protocol \"bgp\" must use the BGP UPDATE path, not protocol injection")
+	errInjectWireRouteCommandArgs                 = errors.New("inject-wire-route requires <protocol> <peer-key> <base64-update-body>")
 )
+
+// injectWireRouteCommand decodes the cross-process wire-route injection command
+// sent by the engine when bgp-rib runs forked (`opInjectWireRoute`).
+func (r *RIBManager) injectWireRouteCommand(args []string) (string, any, error) {
+	if len(args) != 3 {
+		return statusError, "", errInjectWireRouteCommandArgs
+	}
+	body, err := base64.StdEncoding.DecodeString(args[2])
+	if err != nil {
+		return statusError, "", fmt.Errorf("inject-wire-route: invalid base64 body: %w", err)
+	}
+	if err := r.handleInjectWireRoute(args[0], args[1], body); err != nil {
+		return statusError, "", err
+	}
+	return statusDone, map[string]any{"injected": true}, nil
+}
 
 // handleInjectWireRoute stores BGP UPDATE routes under a named protocol's
 // namespace in the two-level ribInPool. Used by BMP Route Monitoring to
@@ -301,12 +319,12 @@ func registerInjectCommands() {
 }
 
 // showProtocolPipeline runs the show pipeline filtered to a single protocol's
-// peers, reached through `show bgp rib | limit protocol <proto>`. The
+// peers, reached through `show rib <proto>` (`| limit protocol <proto>`). The
 // dispatcher judged protocol by the key's `route-protocol` value kind, which
 // reads the same registry (bgp/plugins/cmd/rib), so a protocol this process
 // does not hold is an internal fault naming it, never an operator refusal.
 func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.PipeOperation) (string, any, error) {
-	protoID, selector, walk, stages, err := parseProtocolOperations(protocol, operations)
+	protoID, selectors, walk, stages, err := parseProtocolOperations(protocol, operations)
 	if err != nil {
 		return statusError, "", err
 	}
@@ -314,40 +332,53 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 	depthVal, recursive := command.PipeDepth(cmdOps)
 	expandProvenance := recursive || depthVal >= 2
 
-	r.peerMu.RLock()
-	empty := len(r.ribInPool[protoID]) == 0
-	if protoID == bgpProtocolID {
-		empty = empty && len(r.bgpPeers) == 0
-	}
-	r.peerMu.RUnlock()
-
-	if empty {
-		if hasTerminal(stages) && stages[len(stages)-1].kind == terminalCount {
-			return statusDone, map[string]any{jsonKeyCount: 0}, nil
-		}
-		return statusDone, json.RawMessage(`{"routes":[]}`), nil
-	}
-
-	source, release := r.newProtocolShowSource(protoID, selector, walk, false)
+	source, release := r.newProtocolShowSource(protoID, selectors, walk)
 	defer release()
 
-	current := source
 	var inspection inspectionRun
 	defer inspection.release()
-	for _, stage := range stages {
-		current = inspection.apply(stage, current)
+	return r.runProtocolPipelineStages(source, &inspection, walk, stages, expandProvenance)
+}
+
+// runProtocolPipelineStages wires stages onto source under inspection and
+// drains the protocol pipeline, surfacing both inspection errors and terminal
+// or document refusals on every branch.
+func (r *RIBManager) runProtocolPipelineStages(
+	source pipelineIterator,
+	inspection *inspectionRun,
+	walk receivedWalk,
+	stages []pipelineStage,
+	expandProvenance bool,
+) (string, any, error) {
+	current := source
+	for i := range stages {
+		current = inspection.apply(stages[i], current)
 	}
 
 	if !hasTerminal(stages) && expandProvenance && isLookupWalk(walk) {
-		return statusDone, r.enrichRouteProvenance(current), nil
+		answer := r.enrichRouteProvenance(current)
+		if inspection.err != nil {
+			return statusError, "", inspection.err
+		}
+		return statusDone, answer, nil
 	}
 
 	if !hasTerminal(stages) {
 		jt := newRoutesDocument(current)
-		return statusDone, json.RawMessage(jt.Meta().JSON), nil
+		meta := jt.Meta()
+		if inspection.err != nil {
+			return statusError, "", inspection.err
+		}
+		if meta.Refusal != nil {
+			return statusError, "", meta.Refusal
+		}
+		return statusDone, json.RawMessage(meta.JSON), nil
 	}
 
 	meta := current.Meta()
+	if inspection.err != nil {
+		return statusError, "", inspection.err
+	}
 	if meta.Refusal != nil {
 		return statusError, "", meta.Refusal
 	}
@@ -359,12 +390,13 @@ func (r *RIBManager) showProtocolPipeline(protocol string, operations []sdk.Pipe
 
 // parseProtocolOperations reads the operations of a `| limit protocol` line,
 // its protocol key already taken out: the protocol RIB, then the peer
-// selector, received walk and stages the rest select. The operations are read
+// selectors, received walk and stages the rest select. The operations are read
 // before the RIB is, so a refused line is refused on an empty RIB too. A
-// protocol RIB holds received routes only, so a scope, `| totals` and an
-// inspection policy are refused, and a covering, longest-match or exact walk applies to it as
-// it stands.
-func parseProtocolOperations(protocol string, operations []sdk.PipeOperation) (redistevents.ProtocolID, string, receivedWalk, []pipelineStage, error) {
+// protocol RIB takes every shared `| limit` key and shared view of show rib
+// (C-8, AC-17), and supports multiple `| limit peer <key>` ops (union when a
+// provider resolves an AS to several monitored peer keys/feeds); it holds
+// received routes only, so a scope and an inspection policy are refused.
+func parseProtocolOperations(protocol string, operations []sdk.PipeOperation) (redistevents.ProtocolID, []string, receivedWalk, []pipelineStage, error) {
 	protoID, ok := redistevents.ProtocolIDOf(protocol)
 	if !ok {
 		if len(protocol) > limitEchoMax {
@@ -372,45 +404,71 @@ func parseProtocolOperations(protocol string, operations []sdk.PipeOperation) (r
 		}
 		var problem textbuf.Buffer
 		problem.Str("internal fault: the RIB process holds no protocol ").Quoted(protocol)
-		return 0, "", nil, nil, opererr.New(problem.String(),
+		return 0, nil, nil, nil, opererr.New(problem.String(),
 			"The dispatcher accepted it as a protocol the daemon registers, so the RIB process runs with another protocol registry.",
 			"ze show plugin list",
 		)
 	}
+	var peerSelectors []string
+	var rest []sdk.PipeOperation
+	if len(operations) > 0 {
+		rest = make([]sdk.PipeOperation, 0, len(operations))
+	}
 	for _, operation := range operations {
 		if _, isScope := scopeKeywords[operation.Name]; isScope {
-			return 0, "", nil, nil, refuseProtocolScope(protocol, operation.Name)
-		}
-		if operation.Name == terminalTotals {
-			return 0, "", nil, nil, errors.New("totals is not available with | limit protocol; run show bgp rib | totals")
+			return 0, nil, nil, nil, refuseProtocolScope(protocol, operation.Name)
 		}
 		if strings.EqualFold(operation.Name, filterLimit) && len(operation.Args) >= 1 {
 			key := strings.ToLower(operation.Args[0])
 			if isInspectionPolicy(key) {
-				return 0, "", nil, nil, fmt.Errorf("limit %s is not available with | limit protocol", key)
+				return 0, nil, nil, nil, fmt.Errorf("limit %s is not available with | limit protocol", key)
+			}
+			if key == filterRPKI {
+				return 0, nil, nil, nil, opererr.New(
+					"| limit rpki is not available with | limit protocol",
+					"The RFC 6811 validation state belongs to BGP received paths, not to an injected protocol RIB.",
+					rpkiFixLine(operations, false),
+				)
+			}
+			if protoID != bgpProtocolID && key == rowKeyPeer {
+				_, value, problem := parseLimitOperation(operation)
+				if problem != "" {
+					return 0, nil, nil, nil, errors.New(problem)
+				}
+				peerSelectors = append(peerSelectors, value)
+				continue
 			}
 		}
+		rest = append(rest, operation)
 	}
-	_, selector, walk, stages, errMsg := parsePipelineOperations(operations)
+	_, singleSelector, walk, stages, errMsg := parsePipelineOperations(rest)
 	if errMsg != "" {
-		return 0, "", nil, nil, errors.New(errMsg)
+		return 0, nil, nil, nil, errors.New(errMsg)
 	}
-	return protoID, selector, walk, stages, nil
+	if singleSelector != "" {
+		if len(peerSelectors) > 0 {
+			return 0, nil, nil, nil, errors.New("duplicate peer filter: | limit asn and | limit peer both select peers, so a line takes one of them")
+		}
+		peerSelectors = []string{singleSelector}
+	}
+	return protoID, peerSelectors, walk, stages, nil
 }
 
 // newProtocolShowSource builds the source of a protocol RIB's received routes
 // and reports the release it owes. peerMu is held for construction alone, for
-// the reason newShowSource states. countDestinations asks the BGP source to
-// name each non-CIDR route's destination, as newShowSource does.
-func (r *RIBManager) newProtocolShowSource(protoID redistevents.ProtocolID, selector string, walk receivedWalk, countDestinations bool) (pipelineIterator, func()) {
+// the reason newShowSource states.
+func (r *RIBManager) newProtocolShowSource(protoID redistevents.ProtocolID, selectors []string, walk receivedWalk) (pipelineIterator, func()) {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
 	if protoID == bgpProtocolID {
-		src := newInboundSource(r, selector, walk)
-		src.countDestinations = countDestinations
+		sel := ""
+		if len(selectors) > 0 {
+			sel = selectors[0]
+		}
+		src := newInboundSource(r, sel, walk)
 		return src, src.release
 	}
-	src := newProtocolInboundSource(r, protoID, selector, walk)
+	src := newProtocolInboundSource(r, protoID, selectors, walk)
 	return src, src.release
 }
 
@@ -418,8 +476,8 @@ func (r *RIBManager) newProtocolShowSource(protoID redistevents.ProtocolID, sele
 // A protocol RIB holds received routes only, so a scope would be ignored.
 func refuseProtocolScope(protocol, scope string) error {
 	var problem, fix textbuf.Buffer
-	problem.Str("show bgp rib | limit protocol ").Str(protocol).Str(" takes no scope, and was given ").Str(scope)
-	fix.Str("show bgp rib | limit protocol ").Str(protocol).Str(" | count")
+	problem.Str("show rib ").Str(protocol).Str(" takes no scope, and was given ").Str(scope)
+	fix.Str("show rib ").Str(protocol)
 	return opererr.New(problem.String(), "A protocol RIB holds received routes only, so a scope selects nothing.", fix.String())
 }
 

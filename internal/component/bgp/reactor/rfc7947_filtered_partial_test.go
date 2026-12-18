@@ -32,16 +32,28 @@ func partialRows(t *testing.T, f *filteredReceivedLive, source *lowLivePeer) []p
 	t.Helper()
 	var answer struct {
 		Routes []struct {
-			Address string `json:"address"`
-			partialFilteredRow
+			Family     string `json:"family"`
+			Attributes struct {
+				Address    string `json:"address"`
+				AttrHex    string `json:"attr-hex"`
+				NLRIHex    string `json:"nlri-hex"`
+				Filtered   bool   `json:"filtered"`
+				FilterStep string `json:"filter-step"`
+			} `json:"attributes"`
 		} `json:"routes"`
 	}
 	require.NoError(t, json.Unmarshal(f.command(t, "request bgp adj-rib-in query-routes"), &answer))
 	addr := source.peer.Settings().Address.String()
 	var rows []partialFilteredRow
 	for _, row := range answer.Routes {
-		if row.Address == addr {
-			rows = append(rows, row.partialFilteredRow)
+		if row.Attributes.Address == addr {
+			rows = append(rows, partialFilteredRow{
+				Family:     row.Family,
+				AttrHex:    row.Attributes.AttrHex,
+				NLRIHex:    row.Attributes.NLRIHex,
+				Filtered:   row.Attributes.Filtered,
+				FilterStep: row.Attributes.FilterStep,
+			})
 		}
 	}
 	return rows

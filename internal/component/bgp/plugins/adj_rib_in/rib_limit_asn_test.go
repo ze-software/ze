@@ -83,9 +83,9 @@ func queriedPrefixes(t *testing.T, r *AdjRIBInManager, limits ...sdk.PipeOperati
 	return prefixes
 }
 
-// TestAdjRIBInLimitASNSelectsThePeersOfThatAS proves `show bgp rib |
-// adj-rib-in | limit asn <N>` answers the routes received from the peers whose
-// remote AS is N, the set `show bgp rib | limit asn <N>` answers in the RIB,
+// TestAdjRIBInLimitASNSelectsThePeersOfThatAS proves `show rib bgp |
+// limit asn <N> | adj-rib-in` answers the routes received from the peers whose
+// remote AS is N, the set `show rib bgp | limit asn <N>` answers in the RIB,
 // and that the status view counts the same set.
 //
 // VALIDATES: parseAdjRIBInQueryPipes reads `| limit asn` as `as<N>`
@@ -149,7 +149,8 @@ func TestAdjRIBInLimitASNRefusals(t *testing.T) {
 			_, _, err := r.handleCommand(cmdAdjRIBInQueryRoutes, nil, "*", pipes...)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
-			assert.Contains(t, err.Error(), "fix: ze show bgp rib | adj-rib-in | limit")
+			assert.Contains(t, err.Error(), "fix: ze show rib bgp | limit")
+			assert.Contains(t, err.Error(), "| adj-rib-in")
 		})
 	}
 }

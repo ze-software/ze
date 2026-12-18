@@ -6,9 +6,9 @@
 // RFC: standards/rfc/short/rfc9494.md — the Long-Lived Stale Time and its per-family timer
 //
 // Two observers for the graceful-restart facts ze-peer states about itself.
-// Each one reads `show bgp rib | status`, whose `gr-state` array is written by
-// markStaleCommand (internal/component/bgp/plugins/rib/rib_commands.go) from the
-// argument the bgp-gr plugin dispatched, and that argument is the Restart Time
+// Each one reads `show rib | limit protocol bgp | status`, whose `gr-state`
+// array is written by markStaleCommand (internal/component/bgp/plugins/rib/rib_commands.go)
+// from the argument the bgp-gr plugin dispatched, and that argument is the Restart Time
 // the PEER advertised. So the payload names the peer's own number, and a
 // mirrored capability would show ze's instead.
 //
@@ -78,7 +78,7 @@ func grStateRow(result commandResult13, peerAddr string) map[string]any {
 // awaitGRState polls until the peer has a gr-state row, which is the observable
 // proof that the bgp-gr plugin dispatched `mark-stale` for it.
 func awaitGRState(ctx context.Context, plugin *sdk.Plugin, peerAddr string) (map[string]any, error) {
-	result := pollCommand13(ctx, plugin, "show bgp rib | status", grSenderFactsAttempts, grSenderFactsDelay,
+	result := pollCommand13(ctx, plugin, "show rib | limit protocol bgp | status", grSenderFactsAttempts, grSenderFactsDelay,
 		func(result commandResult13) bool {
 			return done13(result) && grStateRow(result, peerAddr) != nil
 		})
@@ -86,8 +86,8 @@ func awaitGRState(ctx context.Context, plugin *sdk.Plugin, peerAddr string) (map
 	// error line races the daemon shutdown and is often lost (ci-format.md, "The
 	// sentinel is written where the scenario fails"). This line goes out before
 	// the assertion, so a reader always sees what the RIB answered.
-	fmt.Fprintln(os.Stderr, "gr-sender-facts: show bgp rib | status =", result.status, string(result.raw))
-	if err := requireDone13("show bgp rib | status", result); err != nil {
+	fmt.Fprintln(os.Stderr, "gr-sender-facts: show rib | limit protocol bgp | status =", result.status, string(result.raw))
+	if err := requireDone13("show rib | limit protocol bgp | status", result); err != nil {
 		return nil, err
 	}
 	row := grStateRow(result, peerAddr)

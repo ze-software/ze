@@ -26,7 +26,7 @@ func TestFailureRegistryExactPathNoInheritance(t *testing.T) {
 	ResetFailuresForTest()
 	t.Cleanup(ResetFailuresForTest)
 
-	const ribCmd = "show bgp rib"
+	const ribCmd = "show rib bgp"
 
 	parentFailure := CommandFailure{
 		Message: "selected output dispatcher failed fatally",
@@ -35,10 +35,10 @@ func TestFailureRegistryExactPathNoInheritance(t *testing.T) {
 	}
 	siblingFailure := CommandFailure{
 		Message: "an ordinary destination has no deciding refresh worker",
-		Fix:     "ze show bgp rib status",
+		Fix:     "ze show rib bgp status",
 	}
 
-	RegisterFailures([]string{"  Show   BGP  Rib "}, parentFailure)
+	RegisterFailures([]string{"  Show   Rib  Bgp "}, parentFailure)
 
 	// Exact path hits (normalized case and spacing).
 	got := FailuresForCommand(ribCmd)
@@ -54,7 +54,7 @@ func TestFailureRegistryExactPathNoInheritance(t *testing.T) {
 	}
 
 	// Child command must NOT inherit parent's failures.
-	if child := FailuresForCommand("show bgp rib status"); child != nil {
+	if child := FailuresForCommand("show rib bgp status"); child != nil {
 		t.Errorf("child command inherited parent failures: %+v, want nil", child)
 	}
 
@@ -112,7 +112,7 @@ func TestPluginFailuresRegisterWithdrawAndRollback(t *testing.T) {
 	f1 := rpc.CommandFailureDecl{
 		Message: "rib snapshot unavailable",
 		Why:     "The RIB worker is still rebuilding its index.",
-		Fix:     "ze show bgp rib status",
+		Fix:     "ze show rib bgp status",
 	}
 	f2 := rpc.CommandFailureDecl{
 		Message: "target owner not found",

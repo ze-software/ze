@@ -77,9 +77,9 @@ func rpkiUnversionedAfterWithdraw(ctx context.Context, plugin *sdk.Plugin) error
 	}
 
 	// The re-announced route MUST still be pending (absent from installed
-	// show bgp rib | adj-rib-in) rather than promoted as Valid by the old verdict.
-	ribBefore := command13(ctx, plugin, "show bgp rib | adj-rib-in")
-	if err := requireDone13("show bgp rib | adj-rib-in before fresh verdict", ribBefore); err != nil {
+	// show rib | limit protocol bgp | adj-rib-in) rather than promoted as Valid by the old verdict.
+	ribBefore := command13(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in")
+	if err := requireDone13("show rib | limit protocol bgp | adj-rib-in before fresh verdict", ribBefore); err != nil {
 		return err
 	}
 	if err := checkPrefixNotInstalled(ribBefore.object()); err != nil {
@@ -97,8 +97,8 @@ func rpkiUnversionedAfterWithdraw(ctx context.Context, plugin *sdk.Plugin) error
 		return err
 	}
 
-	ribAfter := command13(ctx, plugin, "show bgp rib | adj-rib-in")
-	if err := requireDone13("show bgp rib | adj-rib-in after fresh verdict", ribAfter); err != nil {
+	ribAfter := command13(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in")
+	if err := requireDone13("show rib | limit protocol bgp | adj-rib-in after fresh verdict", ribAfter); err != nil {
 		return err
 	}
 	if err := checkPrefixInstalledWithState(ribAfter.object(), 2); err != nil {
@@ -159,7 +159,7 @@ func checkUnversionedAppliedAnswer(answer map[string]any) error {
 }
 
 // rpkiUnversionedFindRoute locates one route for rpkiUnversionedPeerAddr in a
-// show bgp rib | adj-rib-in payload.
+// show rib | limit protocol bgp | adj-rib-in payload and returns its attributes.
 func rpkiUnversionedFindRoute(rib map[string]any, prefix string) (map[string]any, bool) {
 	rows, ok := rib["routes"].([]any)
 	if !ok {
@@ -171,16 +171,20 @@ func rpkiUnversionedFindRoute(rib map[string]any, prefix string) (map[string]any
 		if !isMap {
 			continue
 		}
-		if row[columnAddress] == rpkiUnversionedPeerAddr && row["key"] == wantKey {
-			return row, true
+		attrs, isAttrs := row[fieldAttributes].(map[string]any)
+		if !isAttrs {
+			continue
+		}
+		if attrs[columnAddress] == rpkiUnversionedPeerAddr && attrs["key"] == wantKey {
+			return attrs, true
 		}
 	}
 	return nil, false
 }
 
 // checkPrefixNotInstalled verifies rpkiUnversionedPrefix is absent from
-// installed show bgp rib | adj-rib-in rows (i.e. still pending, not promoted
-// from an old verdict).
+// installed show rib | limit protocol bgp | adj-rib-in rows (i.e. still
+// pending, not promoted from an old verdict).
 func checkPrefixNotInstalled(rib map[string]any) error {
 	if route, found := rpkiUnversionedFindRoute(rib, rpkiUnversionedPrefix); found {
 		return fmt.Errorf("re-announced %s was already installed (validation-state=%v) instead of staying pending: %v",
@@ -190,7 +194,7 @@ func checkPrefixNotInstalled(rib map[string]any) error {
 }
 
 // checkPrefixInstalledWithState verifies rpkiUnversionedPrefix is present in
-// show bgp rib | adj-rib-in with the expected validation-state.
+// show rib | limit protocol bgp | adj-rib-in with the expected validation-state.
 func checkPrefixInstalledWithState(rib map[string]any, wantState int) error {
 	route, found := rpkiUnversionedFindRoute(rib, rpkiUnversionedPrefix)
 	if !found {

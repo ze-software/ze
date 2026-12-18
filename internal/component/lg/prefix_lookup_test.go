@@ -89,12 +89,13 @@ func TestParsePrefixLookup(t *testing.T) {
 }
 
 // TestPrefixLookupReceivedCommand proves the command the API and the graph
-// send: the received scope, then the one filter the field became.
+// send: canonical `show rib | limit protocol bgp`, the lookup limit, then the
+// received view.
 func TestPrefixLookupReceivedCommand(t *testing.T) {
 	for input, want := range map[string]string{
-		"10.1.2.3":   "show bgp rib | received | limit covering 10.1.2.3",
-		"10.0.0.0/8": "show bgp rib | received | limit exact 10.0.0.0/8",
-		"10.0.0.1/8": "show bgp rib | received | limit exact 10.0.0.0/8",
+		"10.1.2.3":   "show rib | limit protocol bgp | limit covering 10.1.2.3 | received",
+		"10.0.0.0/8": "show rib | limit protocol bgp | limit exact 10.0.0.0/8 | received",
+		"10.0.0.1/8": "show rib | limit protocol bgp | limit exact 10.0.0.0/8 | received",
 	} {
 		lookup, err := parsePrefixLookup(input)
 		if err != nil {
@@ -181,12 +182,12 @@ func lookupRequest(t *testing.T, target, form string) (*httptest.ResponseRecorde
 	return rec, commands
 }
 
-// ribCommands keeps the `show bgp rib` commands of a recorded request, the
+// ribCommands keeps the `show rib` commands of a recorded request, the
 // ones a prefix lookup is carried by.
 func ribCommands(commands []string) []string {
 	var rib []string
 	for _, cmd := range commands {
-		if strings.HasPrefix(cmd, "show bgp rib ") {
+		if strings.HasPrefix(cmd, "show rib ") {
 			rib = append(rib, cmd)
 		}
 	}

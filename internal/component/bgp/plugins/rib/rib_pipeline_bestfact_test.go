@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// bestFactRows answers the received rows of `show bgp rib` as decoded maps,
+// bestFactRows answers the received rows of `show rib bgp` as decoded maps,
 // through the streaming path or, with terminal set, the buffered document
 // (routesDocument).
 func bestFactRows(t *testing.T, r *RIBManager, terminal bool) []map[string]any {
@@ -32,9 +32,9 @@ func bestFactRowsDecoded(r *RIBManager, terminal bool) ([]map[string]any, error)
 	if terminal {
 		// The buffered form: the one document a terminal-less read builds
 		// when it answers the whole selection at once (routesDocument, which
-		// `show bgp rib | limit protocol` answers). The `json` word that reached it
-		// on `show bgp rib` is gone (D-7).
-		source, release := r.newShowSource("*", scopeReceived, wholeTableRead{}, false)
+		// `show rib <protocol>` answers). The `json` word that reached it
+		// on `show rib bgp` is gone (D-7).
+		source, release := r.newShowSource("*", scopeReceived, wholeTableRead{})
 		answer = []byte(newRoutesDocument(source).Meta().JSON)
 		release()
 	} else {
@@ -75,13 +75,14 @@ func bestFactRIB(t testing.TB) (*RIBManager, family.Family, []byte) {
 }
 
 // TestShowRIBRowsSayWhichPathWon pins the `best` member of a received row of
-// `show bgp rib`: true on the path the election recorded as the winner, false
+// `show rib bgp`: true on the path the election recorded as the winner, false
 // on every other path of the prefix. The looking glass reads it as
 // birdwatcher's `primary`, which reported false on every row before rows
 // carried it. Method: two peers announce one prefix, the election runs, and
 // both the streaming answer and the buffered document are read.
 //
-// VALIDATES: a received row carries `best`, true on the recorded winner only.
+// VALIDATES: a received row carries `best` under its attributes, true on the
+// recorded winner only, and the core `selected` key says the same of it.
 // PREVENTS: the looking glass reporting `primary: false` on every path.
 func TestShowRIBRowsSayWhichPathWon(t *testing.T) {
 	r, fam, prefix := bestFactRIB(t)
@@ -93,9 +94,11 @@ func TestShowRIBRowsSayWhichPathWon(t *testing.T) {
 		rows := bestFactRows(t, r, terminal)
 		require.Len(t, rows, 2, "terminal=%v", terminal)
 		for _, row := range rows {
-			best, ok := row["best"].(bool)
-			require.True(t, ok, "terminal=%v: row of %v carries no best member: %v", terminal, row["peer"], row)
-			assert.Equal(t, row["peer"] == winner, best, "terminal=%v: row of %v", terminal, row["peer"])
+			peer := attrVal(row, "peer")
+			best, ok := attrVal(row, "best").(bool)
+			require.True(t, ok, "terminal=%v: row of %v carries no best member: %v", terminal, peer, row)
+			assert.Equal(t, peer == winner, best, "terminal=%v: row of %v", terminal, peer)
+			assert.Equal(t, best, row["selected"], "terminal=%v: selected of %v", terminal, peer)
 		}
 	}
 }

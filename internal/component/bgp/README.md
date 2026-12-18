@@ -57,6 +57,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `redistribute` — Bridges BGP RIB best-path changes with the generic redistribution subsystem.
 - `retention` — Pre-DOWN family retention verdicts and passive validation lifetime cleanup for Graceful Restart.
 - `rib` — Engine-side RIB helper types and wire commit utilities.
+- `ribinspect` — Configured-list inspection filters (`community-list`, `as-path-list`) and the `request bgp rib query-selected` batching client shared by `bgp-rib` and `bgp-adj-rib-in`.
 - `route` — Text-format BGP route parser producing wire-ready attributes and NLRI.
 - `server` — BGP event dispatcher and plugin codec RPC handlers for the plugin server.
 - `textparse` — Zero-allocation tokenizer and keyword resolver for BGP text commands.

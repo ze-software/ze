@@ -4,7 +4,7 @@
 // dispatcher refused would meet here
 //
 // limit_value_dispatch_test.go links the declarations the dispatcher judges a
-// `show bgp rib` line with, so this package's tests can assert the refusal an
+// `show rib bgp` line with, so this package's tests can assert the refusal an
 // operator meets for a `| limit` value, which the key's value kind owns.
 
 package rib
@@ -15,21 +15,34 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	// The BGP value kinds the `| limit` keys of show bgp rib name.
+	// The BGP value kinds the `| limit` keys of show rib bgp name.
 	bgpplugin "github.com/ze-software/ze/internal/component/bgp/plugin"
-	// The RIB command plugin declares show bgp rib's pipe filters, key kinds,
-	// default selector from init().
+	// The RIB command plugin registers the bgp provider of show rib from
+	// init(): its keys with their kinds, its views, and the declarations its
+	// answer renders by.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib"
 	"github.com/ze-software/ze/internal/component/command"
+
+	// show rib, opened to providers, with its shared keys, views and default
+	// selector, and the kinds they name.
+	_ "github.com/ze-software/ze/internal/component/sysrib"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
+// providerCommand and providerProtocol are the command and the protocol the
+// line operatorShowRIB selects BGP's table by, as the bgp provider is
+// registered (bgp/plugins/cmd/rib, show_rib_provider.go).
+const (
+	providerCommand  = "show rib"
+	providerProtocol = "bgp"
+)
+
 // dispatcherCanonical judges line as the dispatcher's line reader does
-// (command.CanonicalLine), with show bgp rib recorded as the dispatcher
-// records it when the command registers, and answers the line that runs.
+// (command.CanonicalLine), with show rib recorded as the dispatcher records
+// it when the command registers, and answers the line that runs.
 func dispatcherCanonical(t *testing.T, line string) string {
 	t.Helper()
-	require.NoError(t, command.RegisterCommandPath(cmdShowRIB))
+	require.NoError(t, command.RegisterCommandPath(providerCommand))
 	canonical, err := command.CanonicalLine(line)
 	require.NoError(t, err, "%q", line)
 	return canonical
@@ -68,7 +81,7 @@ func ribPathPatternWhy(t *testing.T) string {
 // operator refusal it must get, failing when the line is accepted.
 func dispatcherRefusal(t *testing.T, line string) *opererr.Error {
 	t.Helper()
-	require.NoError(t, command.RegisterCommandPath(cmdShowRIB))
+	require.NoError(t, command.RegisterCommandPath(providerCommand))
 	_, err := command.CanonicalLine(line)
 	var refusal *opererr.Error
 	require.True(t, errors.As(err, &refusal), "%q: want an operator refusal, got %v", line, err)

@@ -11,10 +11,10 @@
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-27 (SSH) and
 #   the security negative of the Goal Validation table. User story 10.
 # PREVENTS: the authorizer judging a line nobody typed: today SSH folds
-#   `show bgp rib | count` into `show bgp rib count` before isAuthorized, so a
+#   `show rib bgp | count` into `show rib bgp count` before isAuthorized, so a
 #   policy written against what operators type never sees the chain.
 #
-# Red today: the authorizer receives `show bgp rib count`, which holds no
+# Red today: the authorizer receives `show rib bgp count`, which holds no
 #   "| count", so the mock passes it and the count is printed.
 #
 # Owed before promotion: the REST and gRPC rows of AC-27 and the read-only
@@ -79,19 +79,19 @@ bus {
 EOF_CONF
 
 cmd=background:seq=1:exec=le mock tacacs --port $PORT --key ze-mock-key --user admin:testpass:15 --author-deny "| count":name=tacacs:ready=le mock tacacs: listening on
-expect=stderr:pattern=AUTHOR cmd="show bgp rib \| count \| json" reply=FAIL
-expect=stderr:pattern=AUTHOR cmd="show bgp rib" reply=PASS_ADD
-reject=stderr:pattern=AUTHOR cmd="show bgp rib count"
+expect=stderr:pattern=AUTHOR cmd="show rib \| limit protocol bgp \| count \| json" reply=FAIL
+expect=stderr:pattern=AUTHOR cmd="show rib \| limit protocol bgp" reply=PASS_ADD
+reject=stderr:pattern=AUTHOR cmd="show rib bgp count"
 
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start aaa.conf:name=daemon:ready=Ze running.
 
 # The command alone is allowed: the policy denies the chain, not the command.
-cmd=foreground:seq=4:exec=ze cli -c "show bgp rib":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show rib bgp":exit=0
 reject=stderr:contains=restricted by access control
 
 # The chain is denied: the permission-denied answer, and no count.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | count | json":exit=1
+cmd=foreground:seq=5:exec=ze cli -c "show rib bgp | count | json":exit=1
 expect=stderr:contains=command restricted by access control
 reject=stdout:contains=count
 

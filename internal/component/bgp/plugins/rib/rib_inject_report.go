@@ -105,7 +105,7 @@ func (r *RIBManager) reportInjectedUpdateMalformed(protocol, peerKey string, ver
 		return
 	}
 	var fixBuf textbuf.Buffer
-	fix := fixBuf.Str(fixShowBGPRIB).Str(" | limit protocol ").Str(protocol).Str(" | limit peer ").Str(peerKey).String()
+	fix := fixBuf.Str("ze show rib ").Str(protocol).Str(" | limit peer ").Str(peerKey).String()
 	var msgBuf textbuf.Buffer
 	msgBuf.Str("bgp-rib: monitored peer ").Str(peerKey).Str(" (").Str(protocol).
 		Str(") sent a malformed UPDATE: ").Str(description).

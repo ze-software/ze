@@ -129,7 +129,7 @@ func p05TotalRoutes(value any) float64 {
 }
 
 func p05WaitTotalRoute(ctx context.Context, plugin *sdk.Plugin) error {
-	_, value, err := p05PollCommand(ctx, plugin, "show bgp rib | adj-rib-in | status", 50, func(status string, value any) bool {
+	_, value, err := p05PollCommand(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status", 50, func(status string, value any) bool {
 		return status == statusDone && p05TotalRoutes(value) >= 1
 	})
 	if err != nil {
@@ -157,10 +157,10 @@ func p05CommunityBlackhole(ctx context.Context, args []string) error {
 		if err := p05WaitTotalRoute(ctx, plugin); err != nil {
 			return err
 		}
-		if err := p05RequireOneRoute(ctx, plugin, "show bgp rib | received | limit community 65535:666 | count", "65535:666"); err != nil {
+		if err := p05RequireOneRoute(ctx, plugin, "show rib | limit protocol bgp | limit community 65535:666 | received | count", "65535:666"); err != nil {
 			return fmt.Errorf("BLACKHOLE must survive ingress: %w", err)
 		}
-		if err := p05RequireOneRoute(ctx, plugin, "show bgp rib | received | limit community 65535:65281 | count", "65535:65281"); err != nil {
+		if err := p05RequireOneRoute(ctx, plugin, "show rib | limit protocol bgp | limit community 65535:65281 | received | count", "65535:65281"); err != nil {
 			return fmt.Errorf("the RFC 7999 Section 3.2 guard must add NO_EXPORT: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: BLACKHOLE survived and NO_EXPORT was added")
@@ -174,7 +174,7 @@ func p05CommunityCumulative(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, community := range []string{"65000:1", "65000:2"} {
-			if err := p05RequireOneRoute(ctx, plugin, "show bgp rib | received | limit community "+community+" | count", community); err != nil {
+			if err := p05RequireOneRoute(ctx, plugin, "show rib | limit protocol bgp | limit community "+community+" | received | count", community); err != nil {
 				return fmt.Errorf("cumulative community %s absent: %w", community, err)
 			}
 		}
@@ -247,7 +247,7 @@ func p05CommunityPriority(ctx context.Context, args []string) error {
 		if err := p05WaitTotalRoute(ctx, plugin); err != nil {
 			return err
 		}
-		if err := p05RequireOneRoute(ctx, plugin, "show bgp rib | received | limit community 65000:300 | count", "65000:300"); err != nil {
+		if err := p05RequireOneRoute(ctx, plugin, "show rib | limit protocol bgp | limit community 65000:300 | received | count", "65000:300"); err != nil {
 			return fmt.Errorf("priority-mark 65000:300 absent: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: both filters active, priority ordering correct")
@@ -260,7 +260,7 @@ func p05CommunityRelationTag(ctx context.Context, args []string) error {
 		if err := p05WaitTotalRoute(ctx, plugin); err != nil {
 			return err
 		}
-		if err := p05RequireOneRoute(ctx, plugin, "show bgp rib | received | match 65000:3:4 | count", "65000:3:4"); err != nil {
+		if err := p05RequireOneRoute(ctx, plugin, "show rib | limit protocol bgp | received | match 65000:3:4 | count", "65000:3:4"); err != nil {
 			return fmt.Errorf("relation tag 65000:3:4 absent: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: relation community 65000:3:4 written on ingress")
@@ -312,7 +312,7 @@ func p05CommunityScrubOwnGA(ctx context.Context, args []string) error {
 	return p05Observe(ctx, args, "test-scrub", func(ctx context.Context, plugin *sdk.Plugin) error {
 		var barrierErr error
 		reached := Poll(ctx, 50, 200*time.Millisecond, func() bool {
-			count, err := p05Count(ctx, plugin, "show bgp rib | received | limit prefix 10.0.0.0/24 | count", "10.0.0.0/24")
+			count, err := p05Count(ctx, plugin, "show rib | limit protocol bgp | limit prefix 10.0.0.0/24 | received | count", "10.0.0.0/24")
 			if err != nil {
 				barrierErr = err
 				return true
@@ -335,7 +335,7 @@ func p05CommunityScrubOwnGA(ctx context.Context, args []string) error {
 			{"65000:99", 0, "65000:99 is our own number outside the keep-list and must be removed"},
 		}
 		for _, check := range checks {
-			count, err := p05Count(ctx, plugin, "show bgp rib | received | limit community "+check.community+" | count", check.community)
+			count, err := p05Count(ctx, plugin, "show rib | limit protocol bgp | limit community "+check.community+" | received | count", check.community)
 			if err != nil {
 				return err
 			}
@@ -397,7 +397,7 @@ func p05RelayObserve(ctx context.Context, args []string, release ObserverScenari
 		if err != nil || !p05DestGotRoute(status, value) {
 			return fmt.Errorf("dest peer was never sent the re-advertised route: %v", value)
 		}
-		queryStatus, totalValue, _, queryErr := p05Dispatch(ctx, plugin, "show bgp rib | adj-rib-in | status")
+		queryStatus, totalValue, _, queryErr := p05Dispatch(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status")
 		if queryErr != nil || queryStatus != statusDone {
 			return fmt.Errorf("adj-rib-in query failed: status=%s: %w", queryStatus, queryErr)
 		}
@@ -418,7 +418,7 @@ func p05CommunityTag(ctx context.Context, args []string) error {
 		if err := p05WaitTotalRoute(ctx, plugin); err != nil {
 			return err
 		}
-		if err := p05RequireOneRoute(ctx, plugin, "show bgp rib | received | limit community 65000:100 | count", "65000:100"); err != nil {
+		if err := p05RequireOneRoute(ctx, plugin, "show rib | limit protocol bgp | limit community 65000:100 | received | count", "65000:100"); err != nil {
 			return fmt.Errorf("community tag missing: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: community 65000:100 tagged on ingress")
@@ -457,7 +457,7 @@ func p05ConfigAdjRIB(ctx context.Context, args []string) error {
 		if status, _, err := plugin.DispatchCommand(ctx, "request quiesce"); err != nil || status != statusDone {
 			return fmt.Errorf("quiesce barrier did not settle: status=%q: %w", status, err)
 		}
-		if _, err := p05RequireStatus(ctx, plugin, "show bgp rib | received", "done"); err != nil {
+		if _, err := p05RequireStatus(ctx, plugin, "show rib | limit protocol bgp | received", "done"); err != nil {
 			return fmt.Errorf("rib show-in: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: adj-rib-in query dispatched")

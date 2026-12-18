@@ -104,7 +104,7 @@ func encodedAnswer(t *testing.T, data any) string {
 
 // VALIDATES: spec-show-rib-3-sysrib AC-7 and AC-9 for show rib rpf: through
 // the system RIB's command handler, in each placement, the lookup answers the
-// fields show bgp rib rpf answered (source, family, found, matched-prefix,
+// RPF lookup fields (source, family, found, matched-prefix,
 // next-hop, distance, metric) from the consumer's own reader, a hit with the
 // covering prefix's selected path and a miss with every lookup field null, and
 // both placements answer the same JSON; each column of the one order show rib
@@ -488,8 +488,8 @@ func TestShowRIBNexthopDeclaresItsRowKeys(t *testing.T) {
 // path has no gateway (the connected path, which forwards out of its
 // interface) answers found true with all seven keys, the matched prefix, its
 // distance and metric, and next-hop JSON null, the same JSON from both.
-// PREVENTS: a path with no gateway written as next-hop "" (show bgp rib rpf's
-// answer) or as the invalid address's text, or read as a miss.
+// PREVENTS: a path with no gateway written as next-hop "" or as the invalid
+// address's text, or read as a miss.
 func TestShowRIBRPFNoGatewayAnswersNullNextHop(t *testing.T) {
 	const address = "198.51.100.5"
 	connected := netip.MustParsePrefix(rpfTestConnected)
@@ -531,10 +531,9 @@ func rpfMulticastEntry(prefix, nextHop string) rpc.RouteViewEntry {
 	return entry
 }
 
-// VALIDATES: spec-show-rib-3-sysrib AC-7 for the multicast families, the
-// carrier that replaces show bgp rib rpf's multicast tests: through the system
-// RIB's command handler, in each placement, an ipv4/multicast lookup answers
-// the longest of two covering multicast prefixes with its gateway, an
+// VALIDATES: spec-show-rib-3-sysrib AC-7 for the multicast families: through
+// the system RIB's command handler, in each placement, an ipv4/multicast lookup
+// answers the longest of two covering multicast prefixes with its gateway, an
 // ipv6/multicast lookup answers its covering prefix with its gateway, and an
 // ipv4/multicast address no multicast prefix covers answers found false with
 // every lookup field null; both placements answer the same JSON.

@@ -171,12 +171,12 @@ system {
 		return fmt.Errorf("tab after `show bgp peer | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
 	}
 
-	afterRIBLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp rib | limit ", fieldPeer)
+	afterRIBLimit, err := displayFillTabAfter(ctx, cliEnv, "show rib bgp | limit ", fieldPeer)
 	if err != nil {
 		return err
 	}
 	if !strings.Contains(afterRIBLimit, fieldPeer) {
-		return fmt.Errorf("tab after `show bgp rib | limit ` did not offer %q:\n%s", fieldPeer, afterRIBLimit)
+		return fmt.Errorf("tab after `show rib bgp | limit ` did not offer %q:\n%s", fieldPeer, afterRIBLimit)
 	}
 
 	// show bgp reject-asn names one list through `| limit name <name>` since its

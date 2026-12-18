@@ -69,7 +69,7 @@ func TestQuiesceFailureProjectsLargeDestinationSet(t *testing.T) {
 	cancel()
 	require.Error(t, err)
 	require.ErrorContains(t, err, "destination "+held[0].String()+" Session 1")
-	require.ErrorContains(t, err, "fix: ze show bgp rib | status")
+	require.ErrorContains(t, err, "fix: ze show rib bgp | status")
 	require.NotContains(t, err.Error(), "event settlement failure exceeds")
 	shown := 0
 	for i, peer := range held {

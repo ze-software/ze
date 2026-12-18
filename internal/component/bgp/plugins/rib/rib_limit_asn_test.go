@@ -51,7 +51,7 @@ func pipelineCount(t *testing.T, r *RIBManager, ops []sdk.PipeOperation) float64
 	return count
 }
 
-// TestRIBLimitASNSelectsThePeersOfThatAS proves `show bgp rib | limit asn <N>`
+// TestRIBLimitASNSelectsThePeersOfThatAS proves `show rib bgp | limit asn <N>`
 // keeps the routes learned from the peers whose remote AS is N and no other,
 // on the received scope, the default scope and `| best`, with `| count`.
 //

@@ -1,0 +1,82 @@
+# Test: show rib bgp | limit rpki refuses when RPKI origin validation is
+#       disabled instead of answering an empty routes list
+#       (spec-show-rib-5-bgp-rib).
+#
+# QUESTION: Through a live daemon running `bgp-rib` and `bgp-adj-rib-in` with
+# no `bgp { rpki { } }` origin validation configured, does
+# `show rib bgp | limit rpki valid` refuse the whole answer naming the problem
+# (`no path carries an RFC 6811 validation state`), why (`Origin validation is
+# not enabled.`), and the fix (`bgp { rpki { } }`), emitting no `routes` list?
+# Unit tests stub `ribevents.ValidationEnabled` (`TestLimitRPKIFilter`); only a
+# live daemon proves an unconfigured RPKI setup reaches `rpkiDisabledRefusal`
+# over SSH with exit code 1.
+#
+# VALIDATES: spec-show-rib-5-bgp-rib AC-13 (RPKI-disabled refusal), C-6.
+# PREVENTS: `| limit rpki` silently answering `{"routes":[]}` when origin
+#   validation is disabled.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=rpki-disabled.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start rpki-disabled.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer '"routes"' "show rib bgp | json compact":timeout=30s:exit=0
+
+# AC-13: RPKI origin validation disabled -> refusal naming bgp { rpki { } }, no routes list.
+cmd=foreground:seq=4:exec=ze cli -c "show rib bgp | limit rpki valid":exit=1
+expect=stderr:contains=no path carries an RFC 6811 validation state
+expect=stderr:contains=Origin validation is not enabled.
+expect=stderr:contains=bgp { rpki { } }
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=5:exec=ze cli -c "show rib bgp | limit rpki invalid | best":exit=1
+expect=stderr:contains=no path carries an RFC 6811 validation state
+expect=stderr:contains=Origin validation is not enabled.
+expect=stderr:contains=bgp { rpki { } }
+reject=stdout:contains="routes"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=6:name=daemon:signal=term

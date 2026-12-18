@@ -1,4 +1,4 @@
-# QUESTION: When a peer replaces a route Ze's import policy accepted with a version the policy rejects (another AS_PATH), does the running daemon withdraw the earlier route, so `show bgp rib | received` no longer lists the prefix?
+# QUESTION: When a peer replaces a route Ze's import policy accepted with a version the policy rejects (another AS_PATH), does the running daemon withdraw the earlier route, so `show rib bgp | received` no longer lists the prefix?
 # A unit test cannot decide config resolution of an as-path-list import filter on an ordinary peer through the policy chain, the receive path, the bgp-rib plugin and the CLI answer together.
 # RFC 4271 Section 9: the rejected replacement still replaced the older route in Adj-RIB-In.
 # Discriminating revert: gate the withdrawal half of enqueueFilteredIngress (reactor_notify.go) on retain again, and the fixture reports 10.0.1.0/24 still listed.

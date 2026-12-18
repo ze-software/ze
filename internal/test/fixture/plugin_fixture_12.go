@@ -413,7 +413,7 @@ func p12EmitOnWire(ctx context.Context, plugin *sdk.Plugin, command string, peer
 }
 
 func p12RouteTotal(ctx context.Context, plugin *sdk.Plugin) (int, bool) {
-	status, data, err := p12DispatchObject(ctx, plugin, "show bgp rib | adj-rib-in | status")
+	status, data, err := p12DispatchObject(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status")
 	if err != nil || status != statusDone {
 		return 0, false
 	}

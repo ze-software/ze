@@ -2,7 +2,7 @@
 # GR-capable peer terminates its session with a BGP NOTIFICATION (AC-11,
 # negative twin of gr-retained-count-on-tcp-loss.ci).
 #
-# RFC requirement: RFC4724-4.2-3 negative -- RFC 4724 Section 4: "It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message." After the same GR-capable peer announces 10.87.1.0/24, 10.87.2.0/24 and 10.87.3.0/24, sends End-of-RIB, and terminates the session with a BGP NOTIFICATION, show bgp rib status reports routes-in=0, route-counts[127.0.0.1].in=0, stale-routes=0 and no gr-state row, and show bgp rib | received | count returns 0.
+# RFC requirement: RFC4724-4.2-3 negative -- RFC 4724 Section 4: "It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message." After the same GR-capable peer announces 10.87.1.0/24, 10.87.2.0/24 and 10.87.3.0/24, sends End-of-RIB, and terminates the session with a BGP NOTIFICATION, show rib bgp | status reports routes-in=0, route-counts[127.0.0.1].in=0, stale-routes=0 and no gr-state row, and show rib bgp | received | count returns 0.
 #
 # One question: when the same GR-capable peer that advertised ipv4/unicast GR
 # closes its session with a BGP NOTIFICATION instead of a TCP drop, does Ze

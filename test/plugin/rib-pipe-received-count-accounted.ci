@@ -1,14 +1,14 @@
-# Test: `show bgp rib | received | count` over SSH counts, and accounting holds the typed line
+# Test: `show rib bgp | received | count` over SSH counts, and accounting holds the canonical line
 #
 # The one question: does an operator's piped RIB line over SSH reach the RIB
 # with its declared operations (`received`, `count`), print the count, and
-# leave a TACACS+ accounting START record holding the line as typed? The
+# leave a TACACS+ accounting START record holding the canonical line? The
 # partition's unit tests prove the split and TestDispatchHandsDeclaredOperations
 # ToHandler the carrier; only a daemon proves SSH, the dispatcher, the forked
 # RIB and the TACACS+ client agree on the same line.
 #
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-1, user story 1.
-# PREVENTS: the chain folded into arguments (`show bgp rib received count`)
+# PREVENTS: the chain folded into arguments (`show rib bgp received count`)
 #   before dispatch, so the RIB reads a grammar nobody typed and accounting
 #   records a line nobody typed.
 #
@@ -20,7 +20,7 @@
 # get a new test"). The spec row should name this file.
 #
 # Red today: execMiddleware folds the chain, so the record is
-#   `show bgp rib received count` and the line is answered by the RIB's
+#   `show rib bgp received count` and the line is answered by the RIB's
 #   argument grammar.
 #
 # Method: rib-peer-pipe-scope.ci's peer, routes and wait, with
@@ -109,16 +109,16 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le mock tacacs --port $PORT3 --key ze-mock-key --user admin:testpass:15:name=tacacs:ready=le mock tacacs: listening on
-expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="show bgp rib \| received \| count \| json"
-reject=stderr:pattern=ACCT START .*cmd="show bgp rib received count
+expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="show rib \| limit protocol bgp \| received \| count \| json"
+reject=stderr:pattern=ACCT START .*cmd="show rib bgp received count
 
 cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=4:exec=ze start rib.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.1.0.0/24 10.2.0.0/24 10.3.0.0/24 10.4.0.0/24 10.5.0.0/24:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
-cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | received | count | json":exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | received | count | json":exit=0
 expect=stdout:pattern="count": ?5
 
 cmd=stop:seq=7:name=daemon:signal=term

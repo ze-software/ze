@@ -409,7 +409,7 @@ cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied poll-file-co
 cmd=foreground:seq=9:exec=le test fixture plugin/bus-sighup-reload reload1-edge1.conf running.conf r1.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload reload1-edge1.conf applied
 cmd=foreground:seq=10:exec=ze cli -c "request peer * refresh ipv4/unicast":exit=0
-cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.2.0.0/24 10.12.0.0/24:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.2.0.0/24 10.12.0.0/24:exit=0
 cmd=foreground:seq=12:exec=le test fixture plugin/bus-assert-implied poll-file-contains col.log 10.2.0.0/24:exit=0
 cmd=foreground:seq=13:exec=le test fixture plugin/bus-assert-implied file-not-contains col.log 10.12.0.0/24:exit=0
 
@@ -417,7 +417,7 @@ cmd=foreground:seq=13:exec=le test fixture plugin/bus-assert-implied file-not-co
 cmd=foreground:seq=14:exec=le test fixture plugin/bus-sighup-reload reload2-lab.conf running.conf r2.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload reload2-lab.conf applied
 cmd=foreground:seq=15:exec=ze cli -c "request peer * refresh ipv4/unicast":exit=0
-cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.3.0.0/24 10.13.0.0/24:exit=0
+cmd=foreground:seq=16:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.3.0.0/24 10.13.0.0/24:exit=0
 cmd=foreground:seq=17:exec=le test fixture plugin/bus-assert-implied poll-file-contains col.log 10.13.0.0/24:exit=0
 cmd=foreground:seq=18:exec=le test fixture plugin/bus-assert-implied file-not-contains col.log 10.3.0.0/24:exit=0
 

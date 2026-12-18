@@ -349,7 +349,7 @@ func TestEarlyDecisionBufferHoldsNoUnversionedEntry(t *testing.T) {
 }
 
 // TestAdjRIBInStatusCountsDroppedDecisions verifies `request bgp adj-rib-in
-// query-status` (backing `show bgp rib | adj-rib-in | status`) exposes the
+// query-status` (backing `show rib bgp | adj-rib-in | status`) exposes the
 // running dropped validation decision count alongside the `peers[]` row array
 // across all entry points and does not count applied or versioned-early
 // decisions.

@@ -53,13 +53,13 @@ func matchWords(words ...string) []sdk.PipeOperation {
 	return []sdk.PipeOperation{{Name: filterMatch, Args: words}}
 }
 
-// TestRIBOverridesKeepGenericMeaning holds each operation `show bgp rib`
+// TestRIBOverridesKeepGenericMeaning holds each operation `show rib bgp`
 // declares under a generic's name (`count`, `first`, `last`, `match`) to the
 // generic's meaning (AC-17 of spec-pipe-chain-honored-on-every-command-surface):
 // over the same rows, the override answers what the generic answers.
 //
 // METHOD: one table holds three received routes on two peers and one sent
-// route, with every field a row shows. The bare `show bgp rib` answer is taken
+// route, with every field a row shows. The bare `show rib bgp` answer is taken
 // once; each case runs the generic chain over that answer through the command
 // package's own formatter, and the RIB's override through the handler
 // (compareOverridesWithGeneric). The two documents must be equal, and each
@@ -72,21 +72,26 @@ func matchWords(words ...string) []sdk.PipeOperation {
 // (`received`, `sent`). Two more name what only the row holds and no single
 // route field does: the flag booleans beside an attribute's value (`true
 // false false 100` is the MED's flags then its value), and a text that spans
-// two values (`received ipv4/unicast`, the direction then the family, which
-// follow each other in sorted key order on all three received rows once path
-// attributes live under `"attributes"`).
+// two values (`192.0.2.1 ipv4/unicast`, the peer that ends the row's
+// `attributes` then the family, which follow each other in sorted key order
+// because the null `distance` and `ecmp-paths` between them show no text). Two
+// received rows are from 192.0.2.1.
 //
-// MUTATION: make showRow leave rowKeyDirection out of the row the match stage
-// searches (build the showRowJSON row from serializeRouteItem and the peer
-// alone) and the `received`, `sent`, `RECEIVED` and spanning cases go red: the
-// generic keeps three, one, three and three rows, the override none. Make
-// matchFilter.matches compare the pattern with item.Prefix, item.Peer and the
-// family alone, as a field list would, and every attribute case goes red.
+// MUTATION: make showRowJSON, the row the match stage searches, delete
+// rowKeyDirection from the row's attributes before it encodes them, and the
+// `received`, `sent` and `RECEIVED` cases go red: the generic keeps three, one
+// and three rows, the override none. Make it delete rowKeyPeer instead and the
+// peer and spanning cases go red. Make matchFilter.matches compare the pattern
+// with item.Prefix, item.Peer and the family alone, as a field list would, and
+// every attribute case goes red.
 func TestRIBOverridesKeepGenericMeaning(t *testing.T) {
 	r := newTestRIBManager(t)
 	seedOverrideMeaningRows(t, r)
 
-	compareOverridesWithGeneric(t, r, cmdShowRIB, nil, showRowsEnvelopeKey, 4, []overrideCase{
+	// The fixture holds received and sent rows, and a line that names no scope
+	// reads the received ones alone, so the table names both directions.
+	compareOverridesWithGeneric(t, r, cmdShowRIB, ribPipe(scopeSentReceived), showRowsEnvelopeKey, 4, []overrideCase{
+		{"text spanning two values", "| match 192.0.2.1 ipv4/unicast", matchWords("192.0.2.1", "ipv4/unicast"), 2, false},
 		{"count", "| count", ribPipe("count"), 4, true},
 		{"first", "| first 2", ribPipe("first", "2"), 2, false},
 		{"last", "| last 2", ribPipe("last", "2"), 2, false},
@@ -110,30 +115,28 @@ func TestRIBOverridesKeepGenericMeaning(t *testing.T) {
 		{"direction sent", "| match sent", ribPipe("match", "sent"), 1, false},
 		{"case-insensitive", "| match RECEIVED", ribPipe("match", "RECEIVED"), 3, false},
 		{"attribute flags then value", "| match true false false 100", matchWords("true", "false", "false", "100"), 1, false},
-		{"text spanning two values", "| match received ipv4/unicast", matchWords("received", "ipv4/unicast"), 3, false},
 		{"no row", "| match absent-value", ribPipe("match", "absent-value"), 0, false},
 	})
 }
 
-// TestRIBBestOverridesKeepGenericMeaning holds the operations `show bgp rib |
-// best` declares under a generic's name to the generic's meaning, over the
-// best-path rows: the command declares the same names as `show bgp rib` and
-// answers another row (bestResult: family, prefix, best-peer and the
-// attributes under one key, with no direction).
+// TestRIBBestOverridesKeepGenericMeaning holds the operations `| best`
+// declares under a generic's name to the generic's meaning, over the best
+// rows. They are the one BGP row every other view answers (showRow).
 //
 // METHOD: the table of TestRIBOverridesKeepGenericMeaning gives three best
-// paths, one per received prefix, once their next hop resolves. The bare `show bgp rib | best` answer is taken
-// once and each case is compared as there (compareOverridesWithGeneric).
+// paths, one per received prefix, once their next hop resolves. The bare
+// `| best` answer is taken once and each case is compared as there
+// (compareOverridesWithGeneric).
 //
-// The `direction` case is the one that tells the two rows apart: a best path
-// is a received route, and its row does not say so, so the generic keeps no
-// row for `received` and neither may the override.
+// The `direction` case holds a best row to saying what it is: a best path is a
+// received route, and its row carries `direction` received under `attributes`,
+// so the generic keeps all three rows for `received` and so must the override.
 //
-// MUTATION: make parseBestPipelineOperations set stage.row to showRowJSON, the
-// row of the other command, and the `direction` case goes red (the generic
-// keeps no row, the override three), and so does `best peer then family`
-// (the generic keeps one row, the override none: in that row the family
-// stands before the peer).
+// MUTATION: make showRowJSON, the row the match stage searches, delete
+// rowKeyDirection from the row's attributes before it encodes them, and the
+// `direction` case goes red: the generic keeps three rows, the override none.
+// Make it delete rowKeyPeer instead and `best peer` and `best peer then
+// family` go red.
 func TestRIBBestOverridesKeepGenericMeaning(t *testing.T) {
 	r := newTestRIBManager(t)
 	// A best path is elected among the candidates whose next hop resolves
@@ -144,8 +147,9 @@ func TestRIBBestOverridesKeepGenericMeaning(t *testing.T) {
 	// MUST NOT run in parallel (electionFixtureLocRIB).
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
 	seedOverrideMeaningRows(t, r)
+	r.reselectAIGPRoutes()
 
-	compareOverridesWithGeneric(t, r, cmdShowRIB, ribPipe(pipeOpBest), bestPathEnvelopeKey, 3, []overrideCase{
+	compareOverridesWithGeneric(t, r, cmdShowRIB, ribPipe(pipeOpBest), showRowsEnvelopeKey, 3, []overrideCase{
 		{"count", "| count", ribPipe("count"), 3, true},
 		{"first", "| first 2", ribPipe("first", "2"), 2, false},
 		{"last", "| last 2", ribPipe("last", "2"), 2, false},
@@ -156,7 +160,7 @@ func TestRIBBestOverridesKeepGenericMeaning(t *testing.T) {
 		{"community", "| match 65000:100", ribPipe("match", "65000:100"), 1, false},
 		{"large community", "| match 65010:7:8", ribPipe("match", "65010:7:8"), 1, false},
 		{"extended community", "| match 0002fdf300000009", ribPipe("match", "0002fdf300000009"), 1, false},
-		{"direction", "| match received", ribPipe("match", "received"), 0, false},
+		{"direction", "| match received", ribPipe("match", "received"), 3, false},
 		{"attribute flags then value", "| match true false false 100", matchWords("true", "false", "false", "100"), 1, false},
 		{"best peer then family", "| match 192.0.2.3 ipv4/unicast", matchWords("192.0.2.3", "ipv4/unicast"), 1, false},
 		{"no row", "| match absent-value", ribPipe("match", "absent-value"), 0, false},

@@ -132,38 +132,42 @@ func incomingPreopenStored(ctx context.Context, plugin *sdk.Plugin, want bool) e
 // separate Loc-RIB view. A missing source is an empty table; a malformed table
 // or row is an error and cannot satisfy the legitimate-withdrawal assertion.
 func incomingPreopenStoredKeys(ctx context.Context, plugin *sdk.Plugin) ([]string, error) {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp rib | adj-rib-in")
+	data, err := plugin01RequireDone(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in")
 	if err != nil {
 		return nil, err
 	}
 	rawRoutes, present := data["routes"]
 	if !present {
-		return nil, errors.New("show bgp rib | adj-rib-in did not return routes")
+		return nil, errors.New("show rib | limit protocol bgp | adj-rib-in did not return routes")
 	}
 	rows, ok := rawRoutes.([]any)
 	if !ok {
-		return nil, errors.New("show bgp rib | adj-rib-in did not return routes as rows")
+		return nil, errors.New("show rib | limit protocol bgp | adj-rib-in did not return routes as rows")
 	}
 	keys := make([]string, 0, len(rows))
 	for _, value := range rows {
 		row, ok := value.(map[string]any)
 		if !ok {
-			return nil, errors.New("show bgp rib | adj-rib-in returned a route that is not an object")
+			return nil, errors.New("show rib | limit protocol bgp | adj-rib-in returned a route that is not an object")
 		}
-		address, ok := row[fieldAddress].(string)
+		attrs, ok := row[fieldAttributes].(map[string]any)
 		if !ok {
-			return nil, errors.New("show bgp rib | adj-rib-in returned a route without a textual address")
+			return nil, errors.New("show rib | limit protocol bgp | adj-rib-in returned a route without attributes")
+		}
+		address, ok := attrs[fieldAddress].(string)
+		if !ok {
+			return nil, errors.New("show rib | limit protocol bgp | adj-rib-in returned a route without a textual address")
 		}
 		if address != roleIncomingSource {
 			continue
 		}
 		fam, ok := row["family"].(string)
 		if !ok {
-			return nil, errors.New("show bgp rib | adj-rib-in returned a source route without a textual family")
+			return nil, errors.New("show rib | limit protocol bgp | adj-rib-in returned a source route without a textual family")
 		}
 		prefix, ok := row["prefix"].(string)
 		if !ok {
-			return nil, errors.New("show bgp rib | adj-rib-in returned a source route without a textual prefix")
+			return nil, errors.New("show rib | limit protocol bgp | adj-rib-in returned a source route without a textual prefix")
 		}
 		keys = append(keys, fam+":"+prefix)
 	}

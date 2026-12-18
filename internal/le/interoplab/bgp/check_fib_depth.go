@@ -27,7 +27,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// zeBestPathDecision holds the parsed verdict from `show bgp rib | best | limit prefix <p> | reason`.
+// zeBestPathDecision holds the parsed verdict from `show rib bgp | limit prefix <p> | best | reason`.
 type zeBestPathDecision struct {
 	Winner     netip.Addr
 	Candidates []netip.Addr
@@ -506,7 +506,7 @@ func waitZeECMPGroup(ctx context.Context, lab interoplab.CheckerLab, prefix stri
 	return nil
 }
 
-func waitZeNextHopResolved(ctx context.Context, lab interoplab.CheckerLab, nextHop, directNH netip.Addr, dependent string) error {
+func waitZeNextHopResolved(ctx context.Context, lab interoplab.CheckerLab, nextHop, directNextHop netip.Addr, dependent string) error {
 	argv := zeCommand(fibDepthZeShowRIBNextHop)
 	var lastOutput string
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -518,7 +518,7 @@ func waitZeNextHopResolved(ctx context.Context, lab interoplab.CheckerLab, nextH
 		lastOutput = output
 		return output, queryErr
 	}, func(output string) bool {
-		return requireZeNextHopResolved(output, nextHop, directNH, dependent) == nil
+		return requireZeNextHopResolved(output, nextHop, directNextHop, dependent) == nil
 	})
 	if err != nil {
 		return interoplab.WithSearchedOutput(err, lastOutput)
@@ -548,7 +548,7 @@ func waitZeReceivedCandidates(ctx context.Context, lab interoplab.CheckerLab, pr
 
 func waitZeBestPathReason(ctx context.Context, lab interoplab.CheckerLab, prefix string, wantWinner netip.Addr, wantStep string, wantCandidates []netip.Addr) error {
 	var cmd textbuf.Buffer
-	cmd.Str("show bgp rib | best | limit prefix ").Str(prefix).Str(" | reason")
+	cmd.Str("show rib bgp | limit prefix ").Str(prefix).Str(" | best | reason")
 	argv := zeCommand(cmd.String())
 	var lastOutput string
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -863,7 +863,7 @@ func requireZeECMPGroup(output, prefix string, allowedHops []netip.Addr) error {
 }
 
 // requireZeNextHopResolved verifies that Ze's `show rib nexthop` answer tracks
-// nextHop as resolved to directNH with dependent in its dependents list.
+// nextHop as resolved to directNextHop with dependent in its dependents list.
 //
 // The system RIB answers `{"next-hops": [...]}`, but zeCommand asks the CLI for
 // `--format json`, which the client sends as `| json` (commandWithFormat), and
@@ -872,7 +872,7 @@ func requireZeECMPGroup(output, prefix string, allowedHops []netip.Addr) error {
 // array of next-hop rows. Any other shape, the envelope object included, is
 // refused by name: the CLI does not print it, so accepting it would hide a
 // change in how the CLI renders the answer.
-func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, dependent string) error {
+func requireZeNextHopResolved(output string, nextHop, directNextHop netip.Addr, dependent string) error {
 	wantDependent, err := netip.ParsePrefix(dependent)
 	if err != nil {
 		return fmt.Errorf("invalid expected dependent prefix %q: %w", dependent, err)
@@ -882,10 +882,10 @@ func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, depen
 			"--format json prints the next-hops envelope as that array")
 	}
 	var rows []struct {
-		NextHop    string   `json:"next-hop"`
-		Resolved   bool     `json:"resolved"`
-		DirectNH   string   `json:"direct-nh"`
-		Dependents []string `json:"dependents"`
+		NextHop       string   `json:"next-hop"`
+		Resolved      bool     `json:"resolved"`
+		DirectNextHop string   `json:"direct-next-hop"`
+		Dependents    []string `json:"dependents"`
 	}
 	if err := json.Unmarshal([]byte(output), &rows); err != nil {
 		return fmt.Errorf("decode ze show rib nexthop JSON as an array of next-hop rows: %w", err)
@@ -901,12 +901,12 @@ func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, depen
 		if !row.Resolved {
 			return fmt.Errorf("ze show rib nexthop reports %s unresolved", nextHop)
 		}
-		gotDirect, directErr := netip.ParseAddr(row.DirectNH)
+		gotDirect, directErr := netip.ParseAddr(row.DirectNextHop)
 		if directErr != nil {
-			return fmt.Errorf("invalid ze direct-nh %q for %s: %w", row.DirectNH, nextHop, directErr)
+			return fmt.Errorf("invalid ze direct-next-hop %q for %s: %w", row.DirectNextHop, nextHop, directErr)
 		}
-		if gotDirect != directNH {
-			return fmt.Errorf("ze show rib nexthop resolves %s to %s, want %s", nextHop, gotDirect, directNH)
+		if gotDirect != directNextHop {
+			return fmt.Errorf("ze show rib nexthop resolves %s to %s, want %s", nextHop, gotDirect, directNextHop)
 		}
 		for _, dep := range row.Dependents {
 			gotDep, depErr := netip.ParsePrefix(dep)
@@ -919,23 +919,18 @@ func requireZeNextHopResolved(output string, nextHop, directNH netip.Addr, depen
 	return fmt.Errorf("ze show rib nexthop does not track %s", nextHop)
 }
 
-// requireZeReceivedCandidates verifies that Ze's `show bgp rib | received`
+// requireZeReceivedCandidates verifies that Ze's `show rib bgp | received`
 // piped JSON document holds every expected (peer -> nextHop) IPv4 unicast
 // candidate for prefix.
 func requireZeReceivedCandidates(output, prefix string, want map[netip.Addr]netip.Addr) error {
-	var routes []struct {
-		Peer      string               `json:"peer"`
-		Direction rpc.MessageDirection `json:"direction"`
-		Prefix    string               `json:"prefix"`
-		Family    string               `json:"family"`
-		NextHop   string               `json:"next-hop"`
-	}
-	if err := decodeZePipedRows(output, zeRIBRowsKey, zePipeReceived, &routes); err != nil {
+	routes, err := decodeZeBGPRoutes(output, zePipeReceived)
+	if err != nil {
 		return err
 	}
 	found := make(map[netip.Addr]netip.Addr, len(want))
-	for _, route := range routes {
-		if route.Direction != rpc.DirectionReceived {
+	for index := range routes {
+		route := &routes[index]
+		if route.Attributes.Direction != rpc.DirectionReceived {
 			continue
 		}
 		if route.Family != zeIPv4Unicast {
@@ -944,7 +939,7 @@ func requireZeReceivedCandidates(output, prefix string, want map[netip.Addr]neti
 		if route.Prefix != prefix {
 			continue
 		}
-		peerAddr, peerErr := netip.ParseAddr(route.Peer)
+		peerAddr, peerErr := netip.ParseAddr(route.Attributes.Peer)
 		if peerErr != nil {
 			continue
 		}
@@ -966,7 +961,7 @@ func requireZeReceivedCandidates(output, prefix string, want map[netip.Addr]neti
 	return nil
 }
 
-// parseZeBestPathReason decodes Ze's `show bgp rib | best | limit prefix <p> | reason`
+// parseZeBestPathReason decodes Ze's `show rib bgp | limit prefix <p> | best | reason`
 // JSON response and extracts the winning peer, sorted candidate peer set, and
 // deciding step for prefix.
 func parseZeBestPathReason(output, prefix string) (zeBestPathDecision, error) {

@@ -7,14 +7,14 @@ import (
 	adjribin "github.com/ze-software/ze/internal/component/bgp/plugins/adj_rib_in"
 )
 
-// rpkiDemoAnswerPassing carries the rows of the `show bgp rib | adj-rib-in |
-// no-more | json` answer a live ze daemon gave for the demo config and routes
-// on 2026-10-08, keeping only the fields the check reads: the Invalid route is
-// held and marked ineligible.
+// rpkiDemoAnswerPassing carries the rows of the `show rib bgp | adj-rib-in |
+// no-more | json` answer a live ze daemon gave for the demo config and routes,
+// keeping only the fields the check reads: the Invalid route is held and marked
+// ineligible.
 const rpkiDemoAnswerPassing = `{"routes": [
- {"address": "127.0.0.2", "key": "ipv4/unicast:9.43.0.0/24", "validation-state": 1, "ineligible": false},
- {"address": "127.0.0.2", "key": "ipv4/unicast:10.43.0.0/24", "validation-state": 3, "ineligible": true},
- {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 2, "ineligible": false}]}`
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:9.43.0.0/24", "validation-state": 1, "ineligible": false}},
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:10.43.0.0/24", "validation-state": 3, "ineligible": true}},
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 2, "ineligible": false}}]}`
 
 // TestCheckRPKIDemoAdjRIBIn proves the rpki demo check accepts the answer the
 // daemon gives and refuses each way that answer can be wrong. Method: one
@@ -38,8 +38,8 @@ func TestCheckRPKIDemoAdjRIBIn(t *testing.T) {
 			// The demo's former expectation, which the daemon no longer gives.
 			name: "invalid dropped",
 			answer: `{"routes": [
- {"address": "127.0.0.2", "key": "ipv4/unicast:9.43.0.0/24", "validation-state": 1, "ineligible": false},
- {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 2, "ineligible": false}]}`,
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:9.43.0.0/24", "validation-state": 1, "ineligible": false}},
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 2, "ineligible": false}}]}`,
 			refusal: "holds no ipv4/unicast:10.43.0.0/24",
 		},
 		{
@@ -51,7 +51,7 @@ func TestCheckRPKIDemoAdjRIBIn(t *testing.T) {
 		{
 			name: "extra route",
 			answer: strings.Replace(rpkiDemoAnswerPassing, `]}`,
-				`, {"address": "127.0.0.2", "key": "ipv4/unicast:12.43.0.0/24", "validation-state": 2}]}`, 1),
+				`, {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:12.43.0.0/24", "validation-state": 2}}]}`, 1),
 			refusal: "holds 4 routes, expected 3",
 		},
 		{name: "not json", answer: "adj-rib-in:", refusal: "is not JSON"},
@@ -81,7 +81,7 @@ func TestCheckRPKIDemoAdjRIBInReadsOnePeer(t *testing.T) {
 		t.Errorf("another peer's rows stood in for transit: %v", err)
 	}
 	shared := strings.Replace(rpkiDemoAnswerPassing, `]}`,
-		`, {"address": "127.0.0.4", "key": "ipv4/unicast:10.0.0.0/24", "validation-state": 0, "ineligible": false}]}`, 1)
+		`, {"attributes": {"address": "127.0.0.4", "key": "ipv4/unicast:10.0.0.0/24", "validation-state": 0, "ineligible": false}}]}`, 1)
 	if err := checkRPKIDemoAdjRIBIn(shared, true); err != nil {
 		t.Errorf("the customer's route was counted against transit: %v", err)
 	}
@@ -95,9 +95,9 @@ func TestCheckRPKIDemoAdjRIBInReadsOnePeer(t *testing.T) {
 // the "ineligible early" case red.
 func TestCheckRPKIDemoAdjRIBInBeforeCommit(t *testing.T) {
 	const unvalidated = `{"routes": [
- {"address": "127.0.0.2", "key": "ipv4/unicast:9.43.0.0/24", "validation-state": 0, "ineligible": false},
- {"address": "127.0.0.2", "key": "ipv4/unicast:10.43.0.0/24", "validation-state": 0, "ineligible": false},
- {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 0, "ineligible": false}]}`
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:9.43.0.0/24", "validation-state": 0, "ineligible": false}},
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:10.43.0.0/24", "validation-state": 0, "ineligible": false}},
+ {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 0, "ineligible": false}}]}`
 	if err := checkRPKIDemoAdjRIBIn(unvalidated, false); err != nil {
 		t.Fatalf("unvalidated transit rows were refused before the commit: %v", err)
 	}
@@ -119,13 +119,13 @@ func TestCheckRPKIDemoAdjRIBInBeforeCommit(t *testing.T) {
 		{
 			name: "route missing",
 			answer: strings.Replace(unvalidated,
-				",\n"+` {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 0, "ineligible": false}`, "", 1),
+				",\n"+` {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:11.43.0.0/24", "validation-state": 0, "ineligible": false}}`, "", 1),
 			refusal: "holds no ipv4/unicast:11.43.0.0/24",
 		},
 		{
 			name: "extra route",
 			answer: strings.Replace(unvalidated, `]}`,
-				`, {"address": "127.0.0.2", "key": "ipv4/unicast:12.43.0.0/24", "validation-state": 0}]}`, 1),
+				`, {"attributes": {"address": "127.0.0.2", "key": "ipv4/unicast:12.43.0.0/24", "validation-state": 0}}]}`, 1),
 			refusal: "holds 4 routes, expected 3",
 		},
 	}

@@ -113,7 +113,7 @@ func TestProfileRegexMatch(t *testing.T) {
 		{"regex matches", "peer 10.0.0.1 show", Allow},
 		{"regex matches wildcard", "peer * show", Allow},
 		{"regex no match", "peer 10.0.0.1 list", Deny},
-		{"regex no match different", "show bgp rib", Deny},
+		{"regex no match different", "show rib bgp", Deny},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1441,7 +1441,7 @@ func TestPluginAuthorizeCommandArgsIgnoresSyntheticPeerPrefix(t *testing.T) {
 		}
 		return aaa.PluginCommandProfile{
 			Endpoint:        endpoint,
-			AllowedPrefixes: []string{"show bgp rib"},
+			AllowedPrefixes: []string{"show rib bgp"},
 		}, true
 	})
 	t.Cleanup(func() { aaa.SetPluginCommandProfileLookup(nil) })
@@ -1450,7 +1450,7 @@ func TestPluginAuthorizeCommandArgsIgnoresSyntheticPeerPrefix(t *testing.T) {
 	auth := StoreAuthorizer{Store: store}
 	pluginUser := aaa.ReservedInternalPluginPrefix + "bgp-rib-caller"
 
-	if !auth.AuthorizeCommandArgs(pluginUser, "", "show bgp rib", []string{"summary"}, "10.0.0.1", false) {
+	if !auth.AuthorizeCommandArgs(pluginUser, "", "show rib bgp", []string{"summary"}, "10.0.0.1", false) {
 		t.Fatal("StoreAuthorizer.AuthorizeCommandArgs denied peer-scoped plugin command that matches its bus profile")
 	}
 	if auth.AuthorizeCommandArgs(pluginUser, "", "clear bgp rib in", []string{"10.0.0.1"}, "10.0.0.1", false) {
@@ -1458,7 +1458,7 @@ func TestPluginAuthorizeCommandArgsIgnoresSyntheticPeerPrefix(t *testing.T) {
 	}
 
 	bound := auth.BindProfiles(nil).(aaa.CommandArgsAuthorizer)
-	if !bound.AuthorizeCommandArgs(pluginUser, "", "show bgp rib", []string{"summary"}, "10.0.0.1", false) {
+	if !bound.AuthorizeCommandArgs(pluginUser, "", "show rib bgp", []string{"summary"}, "10.0.0.1", false) {
 		t.Fatal("boundStoreAuthorizer.AuthorizeCommandArgs denied peer-scoped plugin command that matches its bus profile")
 	}
 }

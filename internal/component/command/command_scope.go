@@ -37,7 +37,7 @@ type DefaultSelector struct {
 // SelectorChoice is one `| limit` key a word typed after a command may be the
 // value of, and the value kind that judges whether the word is meant for it.
 // Kind empty judges the word by the key's own type. A Kind of its own is
-// narrower than the key's type: `show bgp rib` takes as its prefix-text key
+// narrower than the key's type: `show rib` takes as its prefix-text key
 // only a word that can begin an IP prefix (`10.0.`), while `| limit prefix`
 // typed in full takes any text. An external plugin declares the same choice as
 // rpc.SelectorChoiceDecl (declaredSelector converts it).
@@ -53,8 +53,8 @@ func SelectByKey(key string) DefaultSelector {
 }
 
 // SelectByFirstAccepting is the default selector that makes the word the value
-// of the first choice, in the order given, whose kind accepts it: `show bgp
-// rib 10.1.1.1` runs as `| limit longest-match 10.1.1.1` and `show bgp rib
+// of the first choice, in the order given, whose kind accepts it: `show rib
+// 10.1.1.1` runs as `| limit longest-match 10.1.1.1` and `show rib
 // 10.0.0.0/8` as `| limit exact 10.0.0.0/8`. A word no choice accepts is
 // refused, and the refusal's fix types the word for the key a redirect the
 // command's owner registers beside the selector (RegisterLeftoverRedirect), or

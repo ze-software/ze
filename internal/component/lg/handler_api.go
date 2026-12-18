@@ -63,32 +63,32 @@ const (
 	cmdShowBMPPeers = "show bmp | peers"
 )
 
-// The route reads the looking glass sends bgp-rib. A route read takes its
-// selection as the pipe operations the plugin declares (a scope, `limit peer`,
-// the filters, one terminal), never as words on the command path: the plugin
-// refuses a word there (refuseRouteReadArguments,
-// internal/component/bgp/plugins/rib/rib_commands.go). With no scope
-// operation the plugin answers `sent-received`, its Adj-RIB-In and Adj-RIB-Out
-// together (parsePipelineOperations, rib_pipeline.go), and a route Ze sent a
-// peer would read as learned from it, so a read of the routes learned from
-// peers names `received`. Every value written after one of these is checked
-// first to hold no space, quote or '|', so it stays one operation's value.
+// The route reads the looking glass sends `show rib`. Every BGP and BMP route
+// read uses the canonical `show rib | limit protocol <p>` prefix, places every
+// `| limit` operation before the view (`| received`, `| advertised`, `| best`),
+// and puts any terminal (`| count`, `| histogram`) last: the dispatcher refuses
+// a `| limit` after a view and anything after a terminal. Every value written
+// after one of these is checked first to hold no space, quote or '|', so it
+// stays one operation's value.
 const (
-	// cmdRIBReceived reads the routes learned from peers.
-	cmdRIBReceived = "show bgp rib | received"
-	// cmdRIBSent reads the routes Ze sent its peers.
-	cmdRIBSent = "show bgp rib | sent"
-	// cmdRIBBestFamily reads the best path of each prefix of one family: the
-	// best-path walk takes the family as a `| limit family` operation, the
-	// family written after this.
-	cmdRIBBestFamily = "show bgp rib | best | limit family "
+	// cmdRIBBGP is the canonical BGP RIB provider prefix. Every `| limit`
+	// operation comes after it and before the view (`| received`,
+	// `| advertised`, `| best`) and terminal (`| count`, `| histogram`).
+	cmdRIBBGP = "show rib | limit protocol bgp"
 	// cmdRIBBMPPeer reads the routes one BMP-monitored peer holds, its key
 	// written after this (monitoredPeer.RIBPeer, bgp/plugins/bmp/state.go).
-	cmdRIBBMPPeer = "show bgp rib | limit protocol bmp | limit peer "
+	cmdRIBBMPPeer = "show rib | limit protocol bmp | limit peer "
 	// pipePeer selects the peer whose address is written after it.
 	pipePeer = " | limit peer "
+	// pipeFamily selects the address family written after it.
+	pipeFamily = " | limit family "
+	// pipeReceived, pipeAdvertised and pipeBest are the BGP RIB views.
+	// Each follows every `| limit` operation and precedes any terminal.
+	pipeReceived   = " | received"
+	pipeAdvertised = " | advertised"
+	pipeBest       = " | best"
 	// pipeCount and pipeHistogram are the terminals: each ends the line,
-	// because the plugin refuses an operation after a terminal.
+	// because the dispatcher refuses an operation after a terminal.
 	pipeCount     = " | count"
 	pipeHistogram = " | histogram"
 )
@@ -212,15 +212,15 @@ func (s *LGServer) handleAPIProtocolsShort(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, transformProtocolsShort(zeData))
 }
 
-// serveRoutesForPeer runs "show bgp rib | received | limit peer <peer>" and writes the
+// serveRoutesForPeer runs
+// "show rib | limit protocol bgp | limit peer <peer> | received" and writes the
 // birdwatcher routes envelope, applying pagination when the client requested
 // it. Shared by the protocol/{name} and peer/{peer} endpoints: peer/{peer}
 // passes its address through, protocol/{name} passes the address
 // protocolSession resolved its name to.
 //
 // Both endpoints answer the routes learned from the session, so the query names
-// bgp-rib's `received` scope (cmdRIBReceived). routes/export/{name} answers
-// the `sent` scope.
+// bgp-rib's `received` view. routes/export/{name} answers the `advertised` view.
 func (s *LGServer) serveRoutesForPeer(w http.ResponseWriter, r *http.Request, peer string) {
 	limit, offset, present, ok := parsePagination(w, r)
 	if !ok {
@@ -228,7 +228,7 @@ func (s *LGServer) serveRoutesForPeer(w http.ResponseWriter, r *http.Request, pe
 	}
 
 	var tb textbuf.Buffer
-	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBReceived).Str(pipePeer).Str(peer).String())
+	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBBGP).Str(pipePeer).Str(peer).Str(pipeReceived).String())
 	if !ok {
 		return
 	}
@@ -353,11 +353,10 @@ func (s *LGServer) handleAPIRoutesTable(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// bgp-rib's best-path walk is selected with `| best` and narrowed with
-	// `| limit family <family>`: positional words after `show bgp rib` are
-	// refused.
+	// Narrow by `| limit family <family>` before `| best`: `| limit` is
+	// pre-processing and must precede every view.
 	var tb textbuf.Buffer
-	zeData, ok := s.engineAnswer(r.Context(), w, tb.Str(cmdRIBBestFamily).Str(fam).String())
+	zeData, ok := s.engineAnswer(r.Context(), w, tb.Str(cmdRIBBGP).Str(pipeFamily).Str(fam).Str(pipeBest).String())
 	if !ok {
 		return
 	}
@@ -541,8 +540,8 @@ func (s *LGServer) handleAPIRoutesFiltered(w http.ResponseWriter, _ *http.Reques
 	writeJSON(w, result)
 }
 
-// handleAPIRoutesExport returns the routes Ze sent a peer: bgp-rib's `sent`
-// scope, its Adj-RIB-Out for that peer.
+// handleAPIRoutesExport returns the routes Ze sent a peer: bgp-rib's
+// `advertised` view, its Adj-RIB-Out for that peer.
 func (s *LGServer) handleAPIRoutesExport(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
@@ -561,7 +560,7 @@ func (s *LGServer) handleAPIRoutesExport(w http.ResponseWriter, r *http.Request)
 	}
 
 	var tb textbuf.Buffer
-	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBSent).Str(pipePeer).Str(address).String())
+	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeAdvertised).String())
 	if !ok {
 		return
 	}
@@ -598,10 +597,10 @@ func (s *LGServer) handleAPIRoutesCount(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// `count` is a terminal, and bgp-rib refuses an operation after a terminal
-	// (parsePipelineOperations), so the scope and the peer selector come first.
+	// Every `| limit` precedes the view (`| received`), and the `| count`
+	// terminal comes last.
 	var tb textbuf.Buffer
-	command := tb.Str(cmdRIBReceived).Str(pipePeer).Str(address).Str(pipeCount).String()
+	command := tb.Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeReceived).Str(pipeCount).String()
 	zeData, ok := s.engineAnswer(r.Context(), w, command)
 	if !ok {
 		return
@@ -999,19 +998,21 @@ func transformRoutes(ze map[string]any, peerName string) map[string]any {
 		// The age is read once, by the reader the route table uses, so the
 		// page and the API agree on which rows have one.
 		age := routeAgeFrom(route)
+		med := routeMEDNum(route)
 
 		bwRoute := map[string]any{
 			"network":       getStr(route, "prefix"),
 			"gateway":       getStr(route, "next-hop"),
-			"metric":        getNum(route, "med"),
+			"metric":        med,
 			"interface":     "",
 			"from_protocol": peerName,
 			// `age` is mandatory in the contract, so a row with no reading
 			// still carries the member, as 0, and age_available says that
-			// zero is a placeholder. bgp-rib writes no `age` on a sent row or
-			// a best path row. This is the trade Section 7.2 of
-			// docs/architecture/api/birdwatcher-compat.md records for the
-			// route counts, applied to the age in its Section 6.2.
+			// zero is a placeholder. bgp-rib writes `age` as `null` on an
+			// advertised row and on a best path row. This is the trade
+			// Section 7.2 of docs/architecture/api/birdwatcher-compat.md
+			// records for the route counts, applied to the age in its
+			// Section 6.2.
 			"age":           age.seconds,
 			"age_available": age.known,
 			"learnt_from":   getStr(route, "peer-address"),
@@ -1028,7 +1029,7 @@ func transformRoutes(ze map[string]any, peerName string) map[string]any {
 				"as_path":           asPathNumbers(getVal(route, "as-path")),
 				"next_hop":          getStr(route, "next-hop"),
 				"local_pref":        getNum(route, "local-preference"),
-				"med":               getNum(route, "med"),
+				"med":               med,
 				"communities":       transformCommunities(getVal(route, "community")),
 				"large_communities": transformLargeCommunities(getVal(route, "large-community")),
 				"ext_communities":   getVal(route, "extended-community"),
@@ -1264,6 +1265,26 @@ func routeCountsAvailable(m map[string]any) bool {
 	}
 	_, received := numValue(m, "routes-received")
 	return received
+}
+
+// routeMEDNum reads the route's MED from the lifted `med` attribute or, when
+// absent, the core `metric` key of a unified `show rib` row, returning 0 when
+// neither carries a number.
+func routeMEDNum(route map[string]any) float64 {
+	if med, ok := numValue(route, "med"); ok {
+		return med
+	}
+	return getNum(route, "metric")
+}
+
+// routeMEDText formats the route's MED for the browser table and CSV export,
+// reading the lifted `med` attribute or the core `metric` key and returning ""
+// when neither carries a value.
+func routeMEDText(route map[string]any) string {
+	if med := getStr(route, "med"); med != "" {
+		return med
+	}
+	return getStr(route, "metric")
 }
 
 // getNum extracts a numeric value from a map, returning 0 when the key is

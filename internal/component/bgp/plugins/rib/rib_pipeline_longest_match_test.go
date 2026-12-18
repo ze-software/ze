@@ -39,7 +39,7 @@ func longestMatchRIB(t *testing.T) *RIBManager {
 	return r
 }
 
-// longestMatchRows runs `show bgp rib` with args through the real handler and
+// longestMatchRows runs `show rib bgp` with args through the real handler and
 // answers its route rows decoded.
 func longestMatchRows(t *testing.T, r *RIBManager, args ...string) []map[string]any {
 	t.Helper()
@@ -56,7 +56,7 @@ func longestMatchRows(t *testing.T, r *RIBManager, args ...string) []map[string]
 }
 
 // TestLongestMatchAnswersOnlyTheMostSpecificPrefix proves `| limit
-// longest-match <address>`, which `show bgp rib <address>` runs as, answers the
+// longest-match <address>`, which `show rib bgp <address>` runs as, answers the
 // paths of the most specific prefix containing the address and nothing else:
 // both peers' paths of 10.1.0.0/16, none of 10.0.0.0/8, each row saying
 // whether it is the best path, true on the elected path only.
@@ -72,8 +72,8 @@ func TestLongestMatchAnswersOnlyTheMostSpecificPrefix(t *testing.T) {
 	winners := 0
 	for _, row := range rows {
 		assert.Equal(t, "10.1.0.0/16", row["prefix"], "only the longest prefix answers: %v", row)
-		best, marked := row["best"].(bool)
-		require.True(t, marked, "row of %v carries no best member: %v", row["peer"], row)
+		best, marked := attrVal(row, "best").(bool)
+		require.True(t, marked, "row of %v carries no best member: %v", attrVal(row, "peer"), row)
 		if best {
 			winners++
 		}
@@ -84,7 +84,7 @@ func TestLongestMatchAnswersOnlyTheMostSpecificPrefix(t *testing.T) {
 	assert.Equal(t, 2, count, "a terminal counts the same selection the walk streams")
 }
 
-// longestMatchCount answers the `| count` of a `show bgp rib` line.
+// longestMatchCount answers the `| count` of a `show rib bgp` line.
 func longestMatchCount(t *testing.T, r *RIBManager, args ...string) int {
 	t.Helper()
 	status, payload, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(args...)...)
@@ -140,7 +140,7 @@ func TestLongestMatchWithNoCoveringRouteAnswersNoRow(t *testing.T) {
 // <prefix>`, answers the paths of that prefix alone with the best marked, and
 // not its more specific 10.1.0.0/16.
 //
-// VALIDATES: `show bgp rib <prefix>` is an exact match on the received paths.
+// VALIDATES: `show rib bgp <prefix>` is an exact match on the received paths.
 // PREVENTS: the prefix form answering a longest match or more specifics.
 func TestExactAnswersThatPrefixWithBestMarked(t *testing.T) {
 	r := longestMatchRIB(t)
@@ -148,8 +148,8 @@ func TestExactAnswersThatPrefixWithBestMarked(t *testing.T) {
 	require.Len(t, rows, 2, "%v", rows)
 	for _, row := range rows {
 		assert.Equal(t, "10.0.0.0/8", row["prefix"], "%v", row)
-		_, marked := row["best"].(bool)
-		assert.True(t, marked, "row of %v carries no best member: %v", row["peer"], row)
+		_, marked := attrVal(row, "best").(bool)
+		assert.True(t, marked, "row of %v carries no best member: %v", attrVal(row, "peer"), row)
 	}
 }
 
@@ -167,8 +167,8 @@ func TestLongestMatchRefusals(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"sent", "limit", "longest-match", "10.1.2.3"},
-			[]string{"longest-match reads received routes only", "show bgp rib | received | limit longest-match 10.1.2.3"}},
+		{[]string{"advertised", "limit", "longest-match", "10.1.2.3"},
+			[]string{"longest-match reads received routes only", "show rib bgp | limit longest-match 10.1.2.3 | received"}},
 		{[]string{"sent-received", "limit", "longest-match", "10.1.2.3"},
 			[]string{"longest-match reads received routes only"}},
 		{[]string{"best", "limit", "longest-match", "10.1.2.3"},

@@ -216,7 +216,7 @@ placements:
   reads the bounded per-RIB `unresolvedNextHopTracker`
   (`maxTrackedUnresolvedNextHops = 4096`), reports the count and bounded sample
   of routes currently excluded from Phase 2 by an unresolvable next hop with
-  fix `ze show bgp rib | match next-hop-unresolvable`, and clears automatically
+  fix `ze show rib bgp | match next-hop-unresolvable`, and clears automatically
   on resolution, withdrawal, or peer teardown. Its code metadata is registered
   in `doctor_codes.go`.
 - `bgp-rib-next-hop-metrics` (`doctor-bgp-next-hop-metrics`, warning): reads
@@ -260,7 +260,7 @@ plugin's process:
 | Check | Plugin | Reports | Code |
 |-------|--------|---------|------|
 | `bgp-rib-selected-output` | `bgp-rib` | a failed selected-route capture, source authorization, or destination output in that RIB process (error) | `doctor-bgp-selected-output` |
-| `bgp-rib-unresolved-next-hop` | `bgp-rib` | stored BGP routes currently excluded from Phase 2 best-path selection by an unresolvable next hop, with excluded count, bounded sample, and `ze show bgp rib \| match next-hop-unresolvable` as fix (warning) | `doctor-bgp-next-hop-unresolvable` |
+| `bgp-rib-unresolved-next-hop` | `bgp-rib` | stored BGP routes currently excluded from Phase 2 best-path selection by an unresolvable next hop, with excluded count, bounded sample, and `ze show rib bgp \| match next-hop-unresolvable` as fix (warning) | `doctor-bgp-next-hop-unresolvable` |
 | `bgp-rib-unresolved-srv6-sid` | `bgp-rib` | stored BGP routes currently excluded from Phase 2 by an unresolvable SRv6 Service SID (warning) | `doctor-bgp-srv6-sid-unresolvable` |
 | `bgp-rib-next-hop-metrics` | `bgp-rib` | an active forked engine `route-metrics` lookup failure leaving affected next hops fail-closed until recovery (warning) | `doctor-bgp-next-hop-metrics` |
 | `bgp-rib-received-update-dropped` | `bgp-rib` | received UPDATEs dropped before storage, grouped by drop reason (warning) | `doctor-bgp-received-update-dropped` |

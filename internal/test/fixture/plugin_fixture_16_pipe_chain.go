@@ -25,7 +25,7 @@ const plugin16RIBRoutesSettled = 5
 //
 // Goal: every assertion the .ci relies on returns an error when it fails, so
 // the fixture exits non-zero. Method: wait on the RIB's state through the bare
-// `show bgp rib` (no chain, whose answer the change leaves alone), then send
+// `show rib | limit protocol bgp | sent-received`, then send
 // each piped line once and judge its answer.
 func plugin16DispatchPipeChainApplied(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin16WaitRIBRoutes(ctx, p); err != nil {
@@ -33,7 +33,7 @@ func plugin16DispatchPipeChainApplied(ctx context.Context, p *sdk.Plugin) error 
 	}
 
 	// AC-2: the declared chain, applied by the RIB.
-	const declared = "show bgp rib | received | count"
+	const declared = "show rib | limit protocol bgp | received | count"
 	if err := plugin16ExpectCount(ctx, p, declared, plugin16RIBRoutesSettled); err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func plugin16DispatchPipeChainApplied(ctx context.Context, p *sdk.Plugin) error 
 	// plugin16Dispatch: that helper decodes a string answer again as JSON, so
 	// the rendered text "5" would come back as a number. Data that is not one
 	// JSON string fails the decode here.
-	const formatted = "show bgp rib | received | count | text"
+	const formatted = "show rib | limit protocol bgp | received | count | text"
 	var text string
 	status, err := Dispatch(ctx, p, formatted, &text)
 	if err != nil {
@@ -92,13 +92,13 @@ func plugin16ExpectCount(ctx context.Context, p *sdk.Plugin, line string, want i
 	return nil
 }
 
-// plugin16WaitRIBRoutes polls the bare `show bgp rib` until it lists every
-// route the peer sent. The bare command carries no chain, so its rows under
-// `routes` (showRows) are the barrier on the RIB's state, never on time.
+// plugin16WaitRIBRoutes polls `show rib | limit protocol bgp | sent-received`
+// until it lists every route the peer sent. Its rows under `routes` (showRows)
+// are the barrier on the RIB's state, never on time.
 func plugin16WaitRIBRoutes(ctx context.Context, p *sdk.Plugin) error {
 	var last any
 	settled := Poll(ctx, 40, 100*time.Millisecond, func() bool {
-		r := plugin16Dispatch(ctx, p, "show bgp rib")
+		r := plugin16Dispatch(ctx, p, "show rib | limit protocol bgp | sent-received")
 		last = r.data
 		if r.err != nil {
 			return false

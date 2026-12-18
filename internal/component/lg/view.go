@@ -130,8 +130,9 @@ type routeRow struct {
 	NextHopName string
 
 	// Age is how long ago bgp-rib last stored a change to the route, as the
-	// row's `age` member says it. A row with no reading (a sent route, a best
-	// path row) holds the zero value, which renders an empty cell.
+	// row's `age` member says it. A row with no reading (an advertised route
+	// or a best path row, whose `age` is `null`) holds the zero value, which
+	// renders an empty cell.
 	Age routeAge
 }
 
@@ -168,11 +169,21 @@ func (a routeAge) Seconds() string {
 }
 
 // histogramRow is one line of the prefix-length histogram a large peer gets
-// instead of its route list.
+// instead of its route list. Length is the decimal prefix length, or "" for a
+// family whose routes carry no prefix length (prefix-length is JSON null).
 type histogramRow struct {
 	Family string
 	Length string
 	Count  string
+}
+
+// LengthText renders the prefix length as "/N", or "" when the family carries
+// no prefix length (such as EVPN or FlowSpec).
+func (h histogramRow) LengthText() string {
+	if h.Length == "" {
+		return ""
+	}
+	return "/" + h.Length
 }
 
 // peerInfoRow is the peer header above a peer's routes. It carries the same
@@ -233,7 +244,7 @@ type peerRoutesView struct {
 	// case, so only the template capture reaches the nil branch today.
 	Peer *peerInfoRow
 	// RoutesReceived counts the routes the peer sent Ze (bgp-rib's `received`
-	// scope) and RoutesSent the routes Ze sent the peer (its `sent` scope).
+	// view) and RoutesSent the routes Ze sent the peer (its `advertised` view).
 	// A count the engine could not answer is the empty string, rendered as an
 	// empty cell, never as a zero.
 	RoutesReceived string

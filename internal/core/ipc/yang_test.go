@@ -230,8 +230,8 @@ func TestYANGSystemAPIRPCs(t *testing.T) {
 
 // TestYANGRibAPIRPCs verifies RIB API module contains expected RPCs.
 //
-// VALIDATES: RIB RPCs (show, clear-in, clear-out) are defined, and the
-// retired best, best-status and status are not.
+// VALIDATES: RIB RPCs (query-routes, clear-in, clear-out) are defined, and the
+// retired show, best, best-status and status are not.
 // PREVENTS: Missing RPC definitions breaking RIB query dispatch, and a retired
 // RPC left published with no command node or handler behind it.
 func TestYANGRibAPIRPCs(t *testing.T) {
@@ -241,12 +241,12 @@ func TestYANGRibAPIRPCs(t *testing.T) {
 	require.True(t, held)
 
 	expectedRPCs := []string{
-		"show", "clear-in", "clear-out",
+		"query-routes", "clear-in", "clear-out",
 	}
-	// show bgp rib folded its best, best-status and status views into the
-	// show rpc as the | best and | status pipe operations, so their standalone
-	// declarations are gone.
-	retiredRPCs := []string{"best", "best-status", "status"}
+	// BGP's RIB query renamed show to query-routes (request bgp rib query-routes)
+	// and folded its best, best-status and status views into pipe operations, so
+	// those standalone declarations are gone.
+	retiredRPCs := []string{"show", "best", "best-status", "status"}
 
 	rpcNames := make(map[string]bool)
 	for _, r := range mod.RPCs {

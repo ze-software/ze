@@ -19,7 +19,7 @@ import (
 var testWireLocalPref200 = []byte{0x40, 0x05, 0x04, 0x00, 0x00, 0x00, 0xC8}
 
 // TestBestPipelineReason_LocalPrefWinner drives the full bestPipeline path
-// for `show bgp rib | best | reason` with two candidates for the same prefix
+// for `show rib bgp | best | reason` with two candidates for the same prefix
 // on different peers. The higher-LOCAL_PREF peer must win and the JSON
 // must name the deciding step.
 //
@@ -48,6 +48,7 @@ func TestBestPipelineReason_LocalPrefWinner(t *testing.T) {
 	peerB.Insert(fam, attrB, nlriBytes)
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 	r.bgpPeers[2] = peerB
+	r.reselectAIGPRoutes()
 
 	result := r.bestPipeline("*", ribPipe("reason"))
 
@@ -99,6 +100,7 @@ func TestBestPipelineReason_SingleCandidate(t *testing.T) {
 	peerA.Insert(fam, attrA, nlriBytes)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peerA
+	r.reselectAIGPRoutes()
 
 	result := r.bestPipeline("*", ribPipe("reason"))
 
@@ -137,6 +139,7 @@ func TestBestPipelineReason_WithPrefixFilter(t *testing.T) {
 	peer.Insert(fam, attr, nlri2)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = peer
+	r.reselectAIGPRoutes()
 
 	result := r.bestPipeline("*", ribPipe("limit", "prefix", "10.0.0.0/24", "reason"))
 
@@ -168,13 +171,15 @@ func TestBestPipelineReason_UnknownKeyword(t *testing.T) {
 	assert.Contains(t, err.Error(), "reasons")
 }
 
-// TestBestPipeline_MultipathPeersInOutput verifies that the best-path JSON
-// terminal includes MultipathPeers in its output when two peers advertise
-// the same prefix with byte-identical AS_PATH and bgp/multipath/maximum-paths
-// is > 1.
+// TestBestPipeline_MultipathPeersInOutput verifies that `| best` answers one
+// row per member path, the winner and its multipath sibling, when two peers
+// advertise the same prefix with byte-identical AS_PATH and
+// bgp/multipath/maximum-paths is > 1.
 //
 // VALIDATES: cmd-3 phase 3 wiring -- SelectMultipath is invoked by the
-// bestSource and the sibling peer lands in the JSON "multipath-peers" field.
+// bestSource, and the sibling is a row of its own: selected, `attributes.best`
+// false, its peer under `attributes` and the group's size in `ecmp-paths`
+// (AC-3 of spec-show-rib-5-bgp-rib).
 // PREVENTS: The ECMP set being silently dropped on the CLI query path even
 // when the algorithm is correct.
 func TestBestPipeline_MultipathPeersInOutput(t *testing.T) {
@@ -198,32 +203,49 @@ func TestBestPipeline_MultipathPeersInOutput(t *testing.T) {
 	peerB.Insert(fam, attrBytes, nlriBytes)
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 	r.bgpPeers[2] = peerB
+	r.reselectAIGPRoutes()
 
 	result := r.bestPipeline("*", nil)
 
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
-	entries, ok := parsed["best-path"].([]any)
-	require.True(t, ok, "expected best-path array")
-	require.Len(t, entries, 1)
+	rows, ok := parsed["routes"].([]any)
+	require.True(t, ok, "expected a routes array")
+	require.Len(t, rows, 2, "one row per member path: the winner and its sibling")
 
-	entry, ok := entries[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "192.0.2.1", entry["best-peer"], "lower peer address is primary")
-	mp, ok := entry["multipath-peers"].([]any)
-	require.True(t, ok, "multipath-peers must be present when maximumPaths>1 and siblings exist")
-	require.Len(t, mp, 1)
-	assert.Equal(t, "192.0.2.2", mp[0])
+	for i, member := range []struct {
+		peer string
+		best bool
+	}{
+		{"192.0.2.1", true}, // the lower peer address is primary
+		{"192.0.2.2", false},
+	} {
+		row, isRow := rows[i].(map[string]any)
+		require.True(t, isRow)
+		assert.Equal(t, "10.0.0.0/24", row["prefix"])
+		attributes, isRecord := row["attributes"].(map[string]any)
+		require.True(t, isRecord, "row %d carries its attributes, got %v", i, row)
+		assert.Equal(t, member.peer, attributes["peer"], "row %d", i)
+		assert.Equal(t, member.best, attributes["best"], "row of %s", member.peer)
+		assert.Equal(t, true, row["selected"], "row of %s", member.peer)
+		assert.Equal(t, float64(2), row["ecmp-paths"], "row of %s", member.peer)
+		assert.Equal(t, "10.0.0.1", row["next-hop"], "row of %s", member.peer)
+		for _, fields := range []map[string]any{row, attributes} {
+			assert.NotContains(t, fields, "best-peer", "row of %s", member.peer)
+			assert.NotContains(t, fields, "multipath-peers", "row of %s", member.peer)
+		}
+	}
 }
 
 // TestBestPipeline_MultipathDisabledDefaults verifies that with the default
-// maximumPaths=1 the JSON output does not include a multipath-peers field
-// even when several candidates would tie.
+// maximumPaths=1 a prefix several candidates would tie on answers its winner
+// alone, with ecmp-paths null.
 //
 // VALIDATES: cmd-3 phase 3 default behavior -- zero ECMP when multipath is
-// off. Guards against accidental ECMP activation on existing deployments.
-// PREVENTS: multipath-peers field leaking into the output when the config
-// has no bgp/multipath block.
+// off (AC-3 and C-7 of spec-show-rib-5-bgp-rib). Guards against accidental
+// ECMP activation on existing deployments.
+// PREVENTS: a sibling row or an equal-cost count leaking into the output when
+// the config has no bgp/multipath block.
 func TestBestPipeline_MultipathDisabledDefaults(t *testing.T) {
 	r := newTestRIBManager(t)
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
@@ -243,16 +265,22 @@ func TestBestPipeline_MultipathDisabledDefaults(t *testing.T) {
 	peerB.Insert(fam, attrBytes, nlriBytes)
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 	r.bgpPeers[2] = peerB
+	r.reselectAIGPRoutes()
 
 	result := r.bestPipeline("*", nil)
 
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
-	entries, _ := parsed["best-path"].([]any)
-	require.Len(t, entries, 1)
-	entry, _ := entries[0].(map[string]any)
-	_, has := entry["multipath-peers"]
-	assert.False(t, has, "multipath-peers must be absent when maximumPaths=1")
+	rows, _ := parsed["routes"].([]any)
+	require.Len(t, rows, 1, "the winner alone answers when maximumPaths=1")
+	row, _ := rows[0].(map[string]any)
+	attributes, _ := row["attributes"].(map[string]any)
+	assert.Equal(t, "192.0.2.1", attributes["peer"], "lower peer address is the winner")
+	ecmpPaths, has := row["ecmp-paths"]
+	require.True(t, has, "the row carries the ecmp-paths key")
+	assert.Nil(t, ecmpPaths, "ecmp-paths must be null when maximumPaths=1")
+	assert.NotContains(t, row, "multipath-peers")
+	assert.NotContains(t, attributes, "multipath-peers")
 }
 
 // TestBestPipelineLockReduced verifies that bestPipeline produces unchanged
@@ -284,14 +312,15 @@ func TestBestPipelineLockReduced(t *testing.T) {
 	// Second prefix on peer A only
 	nlri2 := []byte{24, 172, 16, 0} // 172.16.0.0/24
 	peerA.Insert(fam, attrA, nlri2)
+	r.reselectAIGPRoutes()
 
 	// Default JSON terminal
 	result := r.bestPipeline("*", nil)
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
-	entries, ok := parsed["best-path"].([]any)
-	require.True(t, ok, "expected best-path array")
-	require.Len(t, entries, 2, "expected 2 best-path entries (one per prefix)")
+	entries, ok := parsed["routes"].([]any)
+	require.True(t, ok, "expected a routes array")
+	require.Len(t, entries, 2, "expected 2 best rows (one per prefix)")
 
 	// Count terminal
 	result = r.bestPipeline("*", ribPipe("count"))
@@ -309,4 +338,123 @@ func TestBestPipelineLockReduced(t *testing.T) {
 	reasons, ok := parsed["best-path-reason"].([]any)
 	require.True(t, ok, "expected best-path-reason array")
 	assert.Len(t, reasons, 2)
+}
+
+// TestBestPipelineLimitPeerExcludesOtherWinners proves that `| limit peer <P> | best`
+// and `| limit asn <N> | best` emit only winning or multipath-sibling rows
+// owned by the selected peer(s), never routes won by another peer merely
+// because the selected peer also advertised the same prefix.
+//
+// VALIDATES: newBestSource Phase 3 filters every recorded winner and multipath
+// sibling against sel for both `| limit peer` and `| limit asn`.
+// PREVENTS: `show rib bgp | limit peer <loser> | best` or `| limit asn <N> | best`
+// returning winners or ECMP siblings belonging to other peers.
+func TestBestPipelineLimitPeerExcludesOtherWinners(t *testing.T) {
+	r := newTestRIBManager(t)
+	electionFixtureLocRIB(t, r, netip.MustParseAddr("10.0.0.1"))
+	r.maximumPaths.Store(4)
+
+	fam := family.IPv4Unicast
+	// Prefix 1: 10.1.0.0/24 — Peer B (AS 65002, LP 200) beats Peer A (AS 65001, LP 100).
+	nlri1 := []byte{24, 10, 1, 0}
+	// Prefix 2: 10.2.0.0/24 — Peer A (AS 65001) and Peer C (AS 65003) tie as ECMP siblings (LP 100);
+	// Peer B (AS 65002, LP 50) loses.
+	nlri2 := []byte{24, 10, 2, 0}
+	// Prefix 3: 10.3.0.0/24 — Peer A (AS 65001) alone wins.
+	nlri3 := []byte{24, 10, 3, 0}
+
+	attrLP50 := concatBytes(testWireOriginIGP, testWireASPath65001, testWireNextHop, []byte{0x40, 0x05, 0x04, 0x00, 0x00, 0x00, 0x32})
+	attrLP100 := concatBytes(testWireOriginIGP, testWireASPath65001, testWireNextHop, testWireLocalPref100)
+	attrLP200 := concatBytes(testWireOriginIGP, testWireASPath65001, testWireNextHop, testWireLocalPref200)
+
+	peerA := storage.NewPeerRIB("192.0.2.1")
+	peerA.Insert(fam, attrLP100, nlri1)
+	peerA.Insert(fam, attrLP100, nlri2)
+	peerA.Insert(fam, attrLP100, nlri3)
+	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1"), PeerASN: 65001}
+	r.bgpPeers[1] = peerA
+
+	peerB := storage.NewPeerRIB("192.0.2.2")
+	peerB.Insert(fam, attrLP200, nlri1)
+	peerB.Insert(fam, attrLP50, nlri2)
+	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2"), PeerASN: 65002}
+	r.bgpPeers[2] = peerB
+
+	peerC := storage.NewPeerRIB("192.0.2.3")
+	peerC.Insert(fam, attrLP100, nlri2)
+	r.peerMeta[3] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.3"), PeerASN: 65003}
+	r.bgpPeers[3] = peerC
+
+	r.reselectAIGPRoutes()
+
+	decodeRows := func(t *testing.T, result any) []map[string]any {
+		t.Helper()
+		var parsed map[string]any
+		require.NoError(t, json.Unmarshal(mustMarshal(t, result), &parsed))
+		raw, ok := parsed["routes"].([]any)
+		require.True(t, ok, "expected routes array, got %v", parsed)
+		rows := make([]map[string]any, 0, len(raw))
+		for _, item := range raw {
+			row, isMap := item.(map[string]any)
+			require.True(t, isMap)
+			rows = append(rows, row)
+		}
+		return rows
+	}
+
+	rowPeer := func(t *testing.T, row map[string]any) string {
+		t.Helper()
+		attrs, ok := row["attributes"].(map[string]any)
+		require.True(t, ok)
+		peer, _ := attrs["peer"].(string)
+		return peer
+	}
+
+	t.Run("limit peer excludes prefix won by another peer and excludes other ECMP sibling", func(t *testing.T) {
+		rowsA := decodeRows(t, r.bestPipeline("*", ribPipe("limit", "peer", "192.0.2.1")))
+		require.Len(t, rowsA, 2, "Peer A must see only 10.2.0.0/24 (ECMP member) and 10.3.0.0/24 (sole winner), never 10.1.0.0/24 won by Peer B")
+		prefixes := make([]string, 0, len(rowsA))
+		for _, row := range rowsA {
+			assert.Equal(t, "192.0.2.1", rowPeer(t, row), "every emitted row must belong to Peer A")
+			pfx, ok := row["prefix"].(string)
+			require.True(t, ok, "row prefix must be a string")
+			prefixes = append(prefixes, pfx)
+		}
+		assert.Equal(t, []string{"10.2.0.0/24", "10.3.0.0/24"}, prefixes)
+	})
+
+	t.Run("limit peer on ECMP sibling emits only sibling row and excludes winner", func(t *testing.T) {
+		rowsC := decodeRows(t, r.bestPipeline("*", ribPipe("limit", "peer", "192.0.2.3")))
+		require.Len(t, rowsC, 1, "Peer C must see only its own ECMP member row for 10.2.0.0/24")
+		assert.Equal(t, "10.2.0.0/24", rowsC[0]["prefix"])
+		assert.Equal(t, "192.0.2.3", rowPeer(t, rowsC[0]))
+		assert.Equal(t, float64(2), rowsC[0]["ecmp-paths"])
+	})
+
+	t.Run("limit peer on loser of ECMP prefix excludes both ECMP members", func(t *testing.T) {
+		rowsB := decodeRows(t, r.bestPipeline("*", ribPipe("limit", "peer", "192.0.2.2")))
+		require.Len(t, rowsB, 1, "Peer B must see only 10.1.0.0/24, never 10.2.0.0/24 won by Peer A/C")
+		assert.Equal(t, "10.1.0.0/24", rowsB[0]["prefix"])
+		assert.Equal(t, "192.0.2.2", rowPeer(t, rowsB[0]))
+	})
+
+	t.Run("limit asn excludes winners and siblings from other ASes", func(t *testing.T) {
+		rowsAS65001 := decodeRows(t, r.bestPipeline("*", ribPipe("limit", "asn", "65001")))
+		require.Len(t, rowsAS65001, 2)
+		for _, row := range rowsAS65001 {
+			assert.Equal(t, "192.0.2.1", rowPeer(t, row))
+		}
+		assert.Equal(t, "10.2.0.0/24", rowsAS65001[0]["prefix"])
+		assert.Equal(t, "10.3.0.0/24", rowsAS65001[1]["prefix"])
+
+		rowsAS65002 := decodeRows(t, r.bestPipeline("*", ribPipe("limit", "asn", "65002")))
+		require.Len(t, rowsAS65002, 1)
+		assert.Equal(t, "10.1.0.0/24", rowsAS65002[0]["prefix"])
+		assert.Equal(t, "192.0.2.2", rowPeer(t, rowsAS65002[0]))
+
+		rowsAS65003 := decodeRows(t, r.bestPipeline("*", ribPipe("limit", "asn", "65003")))
+		require.Len(t, rowsAS65003, 1)
+		assert.Equal(t, "10.2.0.0/24", rowsAS65003[0]["prefix"])
+		assert.Equal(t, "192.0.2.3", rowPeer(t, rowsAS65003[0]))
+	})
 }

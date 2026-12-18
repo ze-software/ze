@@ -47,7 +47,7 @@ func TestANetnsHelperOfADroppedTestRunsAsTheTestUser(t *testing.T) {
 	for _, argv := range [][]string{
 		{"python3", "check-pre-connect.py"},
 		{"./run-exabgp.sh", "2496"},
-		{binNameLE, "test", "fixture", "daemon/await-answer-all", "show bgp rib"},
+		{binNameLE, "test", "fixture", "daemon/await-answer-all", "show rib bgp"},
 		{binNamePeer, "--port", "1790"},
 		{"ip", "link", "set", "lo", "up"},
 		{binNameZe, "start", "running.conf"},

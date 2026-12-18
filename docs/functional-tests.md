@@ -4458,8 +4458,8 @@ Six UI functional tests cover operational display narrowing through `| limit <ke
 | `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer \| limit peer <sel> \| raw` narrows server-side before serialization so the wire payload contains only matched peers |
 | `test/ui/limit-then-shape-chains.ci` | Chained `\| limit peer <sel>` composes with `\| extensive`, `\| capabilities`, `\| statistics`, and residual `\| json`, and refuses declared pipes placed after residual formatting |
 | `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers `limit`/`extensive`/view pipes after `\|` and registered YANG key names after `\| limit ` (`peer`/`family` on BGP, `name`/`type` on `show interface`) |
-| `test/ui/limit-class-k-and-rib.ci` | `show bgp rib \| limit peer <sel>` across the `bgp-rib` bus and Class K commands (`show bfd profile`, `show env get`, `show skill`, `show interface`) narrow by registered key and refuse unknown keys |
-| `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show bgp rib \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
+| `test/ui/limit-class-k-and-rib.ci` | `show rib bgp \| limit peer <sel>` across the `bgp-rib` bus and Class K commands (`show bfd profile`, `show env get`, `show skill`, `show interface`) narrow by registered key and refuse unknown keys |
+| `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show rib bgp \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, validateKeyedDeclaredArgument -->
 <!-- source: internal/component/command/completer.go -- completePipeForCommand, completePipeArg, completePipeKeys -->
 <!-- source: internal/test/fixture/register_ui_limit_completes_after_pipe.go -- limitCompletesAfterPipe -->

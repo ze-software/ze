@@ -123,11 +123,11 @@ reject=stderr:pattern=fatal error
 # Wait for peer establishment and all five accepted routes in the BGP RIB.
 cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp" established:exit=0
 expect=stdout:contains=OK:
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d80::/26:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib bgp | received | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d80::/26:exit=0
 expect=stdout:contains=OK:
 
 # Verify accepted prefixes are stored and every non-matching prefix or next hop was rejected.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | received | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show rib bgp | received | json":exit=0
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/24"
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/25"
 expect=stdout:pattern="prefix":\s*"203\.0\.113\.128/26"

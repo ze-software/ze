@@ -1,8 +1,8 @@
 # Test: `| select` and `| fill` apply to a command that owns pipe filters.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
-# VALIDATES: spec-cli-order-pipe AC-9. `show bgp rib` registers eleven pipe
-#            filters of its own, and foldFilters splits a chain into the ones it
+# VALIDATES: spec-cli-order-pipe AC-9. `show rib bgp` registers pipe
+#            operations of its own, and foldFilters splits a chain into the ones it
 #            folds into server arguments and the ones the client still runs. That
 #            switch has NO default arm, so an operator kind named nowhere in it
 #            reaches neither side and nothing reports the loss. This file drives

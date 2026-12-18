@@ -49,39 +49,38 @@ func TestWordsShowProducesOutput(t *testing.T) {
 
 func TestWordsDeepPath(t *testing.T) {
 	var buf bytes.Buffer
-	code := writeWords(&buf, []string{"show", "bgp", "rib", "rpf"})
+	code := writeWords(&buf, []string{"show", "rib", "rpf"})
 	if code != 0 {
 		t.Fatalf("expected exit 0, got %d", code)
 	}
 
 	output := buf.String()
 	if output == "" {
-		t.Fatal("expected non-empty output for 'show bgp rib rpf' keywords")
+		t.Fatal("expected non-empty output for 'show rib rpf' keywords")
 	}
 	for _, want := range []string{"family\t", "address\t"} {
 		if !strings.Contains(output, want) {
-			t.Errorf("expected %q in show bgp rib rpf completions, got: %s", want, output)
+			t.Errorf("expected %q in show rib rpf completions, got: %s", want, output)
 		}
 	}
 
-	// Verify the show bgp subjects are offered and retired subcommands stay
+	// Verify the show bgp subjects are offered and deleted subcommands stay
 	// absent. The BGP peers are their own subject, `show bgp peer`
 	// (docs/architecture/api/commands.md, Design decisions, the 2026-12-14
-	// rows), so `peer` is a child of `show bgp` beside `rib`.
+	// rows), and BGP's table moved to `show rib bgp`, so `show bgp` offers
+	// `peer` and no `rib`.
 	buf.Reset()
 	code = writeWords(&buf, []string{"show", "bgp"})
 	if code != 0 {
 		t.Fatalf("expected exit 0 for 'show bgp', got %d", code)
 	}
 	bgpOut := buf.String()
-	for _, subject := range []string{"rib\t", "peer\t"} {
-		if !strings.Contains(bgpOut, subject) {
-			t.Errorf("expected subject %q in show bgp subcommands, got: %s", subject, bgpOut)
-		}
+	if !strings.Contains(bgpOut, "peer\t") {
+		t.Errorf("expected subject %q in show bgp subcommands, got: %s", "peer\t", bgpOut)
 	}
-	for _, retired := range []string{"family\t", "health\t"} {
-		if strings.Contains(bgpOut, retired) {
-			t.Errorf("retired subcommand %q must not appear in show bgp completions, got: %s", retired, bgpOut)
+	for _, absent := range []string{"rib\t", "family\t", "health\t"} {
+		if strings.Contains(bgpOut, absent) {
+			t.Errorf("deleted subcommand %q must not appear in show bgp completions, got: %s", absent, bgpOut)
 		}
 	}
 
@@ -132,19 +131,18 @@ func TestWordsUnknownContext(t *testing.T) {
 }
 
 // TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily asks where the address
-// families are offered for `show bgp rib`: at the value position of its
-// `| limit family` key, from the address-family value kind, and never as a
-// positional word after the command.
+// families are offered for `show rib` / `show rib bgp`: at the value position
+// of `| limit family`, from the address-family value kind, and never as a
+// positional word after `show rib`.
 //
-// VALIDATES: AC-12 (spec-cli-command-rationalization-families): Tab after
-// `show bgp rib | limit family ` offers the registered family names
-// (ipv4/mpls-vpn, l2vpn/evpn), filtered by the typed prefix, to the
-// interactive line over the `show` verb tree (the tree `ze completion words`
-// builds; a shell has no pipe stage, the bar being its own metacharacter);
-// `ze completion words show bgp rib` keeps its surviving child `rpf`, offers
-// no retired subcommand, and offers no family, because a word after `show bgp
-// rib` is the value of its default `| limit prefix` key, which a family name
-// is not.
+// VALIDATES: spec-show-rib-14 AC-5: Tab after `show rib bgp | limit family `
+// offers the registered family names (ipv4/mpls-vpn, l2vpn/evpn), filtered by
+// the typed prefix, to the interactive line over the `show` verb tree (the
+// tree `ze completion words` builds; a shell has no pipe stage, the bar being
+// its own metacharacter); `ze completion words show rib` keeps its surviving
+// child `rpf`, offers no view as a subcommand, and offers no family, because a
+// word after `show rib` is its default selector (IP form or protocol), which a
+// family name is not.
 // PREVENTS: a positional family hint beside the `| limit family` value
 // completion (a word the command refuses), and a family that the registry
 // holds missing from the value position.
@@ -159,24 +157,24 @@ func TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	code := writeWords(&buf, []string{"show", "bgp", "rib"})
+	code := writeWords(&buf, []string{"show", "rib"})
 	if code != 0 {
 		t.Fatalf("expected exit 0, got %d", code)
 	}
 	output := buf.String()
 
-	// Surviving static child should be present, and retired subcommands absent.
+	// Surviving static child should be present, and views absent as subcommands.
 	if !strings.Contains(output, "rpf\t") {
-		t.Error("show bgp rib output missing static child 'rpf'")
+		t.Error("show rib output missing static child 'rpf'")
 	}
 	for _, retired := range []string{"best\t", "status\t", "protocol\t"} {
 		if strings.Contains(output, retired) {
-			t.Errorf("show bgp rib output must not include retired subcommand %q", retired)
+			t.Errorf("show rib output must not include view %q as a subcommand", retired)
 		}
 	}
 	for _, name := range families {
 		if strings.Contains(output, name+"\t") {
-			t.Errorf("show bgp rib offers the family %q as a positional word", name)
+			t.Errorf("show rib offers the family %q as a positional word", name)
 		}
 	}
 
@@ -186,29 +184,29 @@ func TestWordsShowBGPRibOffersFamiliesOnlyAtLimitFamily(t *testing.T) {
 	}
 	completer := command.NewTreeCompleter(tree)
 	offered := make(map[string]string)
-	for _, s := range completer.Complete("show bgp rib | limit family ") {
+	for _, s := range completer.Complete("show rib bgp | limit family ") {
 		offered[s.Text] = s.Type
 	}
 	for _, name := range families {
 		kind, found := offered[name]
 		if !found {
-			t.Errorf("show bgp rib | limit family <TAB> does not offer %q; offered %v", name, offered)
+			t.Errorf("show rib bgp | limit family <TAB> does not offer %q; offered %v", name, offered)
 			continue
 		}
 		if kind != command.SuggestionValue {
-			t.Errorf("show bgp rib | limit family <TAB> offers %q as %q, want %q", name, kind, command.SuggestionValue)
+			t.Errorf("show rib bgp | limit family <TAB> offers %q as %q, want %q", name, kind, command.SuggestionValue)
 		}
 	}
 
 	var narrowed []string
-	for _, s := range completer.Complete("show bgp rib | limit family l2vpn/") {
+	for _, s := range completer.Complete("show rib bgp | limit family l2vpn/") {
 		narrowed = append(narrowed, s.Text)
 	}
 	if !slices.Contains(narrowed, "l2vpn/evpn") {
-		t.Errorf("show bgp rib | limit family l2vpn/<TAB> = %v; want l2vpn/evpn", narrowed)
+		t.Errorf("show rib bgp | limit family l2vpn/<TAB> = %v; want l2vpn/evpn", narrowed)
 	}
 	if slices.Contains(narrowed, "ipv4/mpls-vpn") {
-		t.Errorf("show bgp rib | limit family l2vpn/<TAB> = %v; the typed prefix must filter out ipv4/mpls-vpn", narrowed)
+		t.Errorf("show rib bgp | limit family l2vpn/<TAB> = %v; the typed prefix must filter out ipv4/mpls-vpn", narrowed)
 	}
 }
 

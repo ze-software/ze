@@ -359,9 +359,9 @@ func rfc8212PolicyBest(ctx context.Context, plugin *sdk.Plugin, prefix string, p
 	var result struct {
 		Paths []struct {
 			Prefix string `json:"prefix"`
-		} `json:"best-path"`
+		} `json:"routes"`
 	}
-	status, err := Dispatch(ctx, plugin, "show bgp rib | best | limit prefix "+prefix, &result)
+	status, err := Dispatch(ctx, plugin, "show rib | limit protocol bgp | limit prefix "+prefix+" | best", &result)
 	if err != nil {
 		return err
 	}

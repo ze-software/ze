@@ -6,6 +6,7 @@
 package lg
 
 import (
+	"cmp"
 	"compress/gzip"
 	"context"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,11 +138,10 @@ func (s *LGServer) handleUISearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Build the route read with every provided filter as a pipe operation,
-	// over the routes learned from peers: bgp-rib's `received` scope
-	// (cmdRIBReceived).
+	// Build the canonical route read: every `| limit` precedes the `| received`
+	// view so the query reads only routes learned from peers.
 	var tb textbuf.Buffer
-	tb.Str(cmdRIBReceived)
+	tb.Str(cmdRIBBGP)
 	if prefix != "" {
 		lookup.appendTo(&tb)
 	}
@@ -151,8 +152,9 @@ func (s *LGServer) handleUISearch(w http.ResponseWriter, r *http.Request) {
 		tb.Str(" | limit community ").Str(community)
 	}
 	if fam != "" {
-		tb.Str(" | limit family ").Str(fam)
+		tb.Str(pipeFamily).Str(fam)
 	}
+	tb.Str(pipeReceived)
 
 	zeData, failure := s.askCtx(r.Context(), tb.String())
 	if failure != nil && failure.permissionDenied {
@@ -220,8 +222,9 @@ const maxDisplayRoutes = 1024
 // Ze, beside the count of routes it sent and the count Ze sent it. Individual
 // routes are only shown when the received count is <= maxDisplayRoutes.
 //
-// Every query of the routes the peer sent names bgp-rib's `received` scope
-// (cmdRIBReceived), and the count of the routes Ze sent it the `sent` scope.
+// Every query of the routes the peer sent names bgp-rib's `received` view, and
+// the count of the routes Ze sent it names the `advertised` view, with every
+// `| limit` before the view and any terminal last.
 func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 	address := r.PathValue("address")
 	if address == "" {
@@ -256,29 +259,36 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 		names.done()
 	}
 
-	// Get the prefix-length histogram (fast, constant memory).
+	// Get the prefix-length histogram (ribrows.Histogram rows, fast, constant
+	// memory). Every `| limit` comes before `| received`, and the terminal
+	// `| histogram` comes last.
 	var tb textbuf.Buffer
-	// `histogram` is a view that replaces the routes with its answer, and the
-	// dispatcher's partition refuses an operation of the RIB's own name typed
-	// after it (lateOperationRefusal), so the peer selector comes first.
-	zeData, failure := s.askCtx(ctx, tb.Str(cmdRIBReceived).Str(pipePeer).Str(address).Str(pipeHistogram).String())
+	zeData, failure := s.askCtx(ctx, tb.Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeReceived).Str(pipeHistogram).String())
 	if failure != nil && failure.permissionDenied {
 		http.Error(w, engineRefusal(failure).Error(), http.StatusForbidden)
 		return
 	}
 
-	totalCount := 0
 	var histogram []histogramRow
-
 	if failure == nil {
-		totalCount = getInt(zeData, "count")
 		histogram = flattenHistogram(zeData)
 	}
 
-	// The routes Ze sent the peer, counted beside the routes it sent Ze. A
-	// refused count leaves RoutesSent empty, which the page shows as unknown,
-	// never as 0 (ribCount).
-	sentData, _ := s.askCtx(ctx, tb.Reset().Str(cmdRIBSent).Str(pipePeer).Str(address).Str(pipeCount).String())
+	// Count the routes the peer sent Ze and the routes Ze sent the peer side
+	// by side. `| histogram` carries per-length prefix rows and no top-level
+	// `count`, so received routes are counted with `| received | count`. A
+	// refused count leaves its cell empty, never as 0 (ribCount).
+	receivedData, receivedFailure := s.askCtx(ctx, tb.Reset().Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeReceived).Str(pipeCount).String())
+	if receivedFailure != nil && receivedFailure.permissionDenied {
+		http.Error(w, engineRefusal(receivedFailure).Error(), http.StatusForbidden)
+		return
+	}
+	totalCount := 0
+	if receivedFailure == nil {
+		totalCount = getInt(receivedData, "count")
+	}
+
+	sentData, _ := s.askCtx(ctx, tb.Reset().Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeAdvertised).Str(pipeCount).String())
 
 	v := peerRoutesView{
 		Title:          tb.Reset().Str("Routes from ").Str(address).String(),
@@ -286,7 +296,7 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 		Page:           pgPeerRoutesPage,
 		Address:        address,
 		Peer:           peerInfoFrom(peerInfo),
-		RoutesReceived: ribCount(zeData),
+		RoutesReceived: ribCount(receivedData),
 		RoutesSent:     ribCount(sentData),
 		Histogram:      histogram,
 		Error:          failure.message(),
@@ -294,7 +304,7 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 
 	// For small route tables, also fetch individual routes.
 	if totalCount > 0 && totalCount <= maxDisplayRoutes {
-		routeData, routeFailure := s.askCtx(ctx, tb.Reset().Str(cmdRIBReceived).Str(pipePeer).Str(address).String())
+		routeData, routeFailure := s.askCtx(ctx, tb.Reset().Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeReceived).String())
 		if routeFailure != nil && routeFailure.permissionDenied {
 			http.Error(w, engineRefusal(routeFailure).Error(), http.StatusForbidden)
 			return
@@ -327,8 +337,8 @@ func (s *LGServer) handleUIPeerDownload(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var tb2 textbuf.Buffer
-	// The routes the peer sent Ze, as the page lists them: `received` scope.
-	zeData, failure := s.askCtx(r.Context(), tb2.Str(cmdRIBReceived).Str(pipePeer).Str(address).String())
+	// The routes the peer sent Ze, as the page lists them: `received` view.
+	zeData, failure := s.askCtx(r.Context(), tb2.Str(cmdRIBBGP).Str(pipePeer).Str(address).Str(pipeReceived).String())
 	if failure != nil {
 		http.Error(w, engineRefusal(failure).Error(), failure.status)
 		return
@@ -358,54 +368,80 @@ func (s *LGServer) handleUIPeerDownload(w http.ResponseWriter, r *http.Request) 
 			csvQuote(formatASPathPlain(rm)),
 			getStr(rm, "origin"),
 			getStr(rm, "local-preference"),
-			getStr(rm, "med"),
+			routeMEDText(rm),
 		); err != nil {
 			return
 		}
 	}
 }
 
-// flattenHistogram converts the nested histogram JSON into a flat
-// sorted list of rows the histogram table renders.
+// histogramEntry pairs a rendered histogramRow with its parsed prefix length
+// so flattenHistogram sorts numeric lengths ascending and places null lengths
+// (families without a prefix length, such as EVPN or FlowSpec) last.
+type histogramEntry struct {
+	row       histogramRow
+	hasLength bool
+	bits      uint64
+}
+
+// flattenHistogram reads the `ribrows.Histogram` answer
+// (`{"histogram": [{"family": "...", "prefix-length": <int|null>, "prefixes": <int>}]}`)
+// into a sorted slice of rows the peer page histogram table renders.
 func flattenHistogram(ze map[string]any) []histogramRow {
-	histogram, _ := ze["histogram"].(map[string]any)
-	if histogram == nil {
+	rawRows, _ := ze["histogram"].([]any)
+	if len(rawRows) == 0 {
 		return nil
 	}
 
-	var rows []histogramRow
-	for fam, byLen := range histogram {
-		lenMap, ok := byLen.(map[string]any)
+	var lenBuf textbuf.Buffer
+	entries := make([]histogramEntry, 0, len(rawRows))
+	for _, item := range rawRows {
+		row, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
-		for length, count := range lenMap {
-			rows = append(rows, histogramRow{
-				Family: fam,
-				Length: length,
-				Count:  scalarString(count),
-			})
+		var length string
+		bits, hasLength := wholeNumber(row, "prefix-length")
+		if hasLength {
+			length = lenBuf.Reset().Uint(bits).String()
 		}
+		entries = append(entries, histogramEntry{
+			row: histogramRow{
+				Family: getStr(row, "family"),
+				Length: length,
+				Count:  scalarString(row["prefixes"]),
+			},
+			hasLength: hasLength,
+			bits:      bits,
+		})
 	}
 
-	// Sort by family, then numerically by prefix length.
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].Family != rows[j].Family {
-			return rows[i].Family < rows[j].Family
+	// Sort by family, then ascending prefix length with null lengths last,
+	// matching ribrows.HistogramCounter.Histogram.
+	slices.SortFunc(entries, func(a, b histogramEntry) int {
+		if c := cmp.Compare(a.row.Family, b.row.Family); c != 0 {
+			return c
 		}
-		li, _ := strconv.Atoi(rows[i].Length)
-		lj, _ := strconv.Atoi(rows[j].Length)
-
-		return li < lj
+		if a.hasLength != b.hasLength {
+			if a.hasLength {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.bits, b.bits)
 	})
 
+	rows := make([]histogramRow, len(entries))
+	for i := range entries {
+		rows[i] = entries[i].row
+	}
 	return rows
 }
 
-// ribCount reads the count a bgp-rib `count` or `histogram` terminal answers,
-// as the string the page renders. An answer that is missing (ask refused it)
-// or carries no number is the empty string, so the page shows an empty cell
-// and never a zero the engine did not send.
+// ribCount reads the count a `| count` terminal answers, as the string the
+// page renders. An answer that is missing (ask refused it) or carries no
+// number is the empty string, so the page shows an empty cell and never a zero
+// the engine did not send.
 func ribCount(zeData map[string]any) string {
 	if zeData == nil {
 		return ""
@@ -465,13 +501,13 @@ func connectionsDroppedFrom(peer map[string]any) connectionsDropped {
 	return connectionsDropped{count: count, known: true}
 }
 
-// fieldAge is the member of a `show bgp rib` row that holds the whole seconds
+// fieldAge is the core member of a `show rib` row that holds the whole seconds
 // since the route last changed (bgp/plugins/rib/rib_route_age.go,
 // writeRouteAge). bgp-rib writes it on a received row whose change time it
-// holds, and writes no member otherwise: a sent row and a best path row carry
-// none. For a best path row, bgp-rib records when the winning route last
-// changed, not when it became best, so it writes no age there, in the walk and
-// under `| json` alike.
+// holds, and writes `null` otherwise: advertised rows and best path rows carry
+// `age: null`. For a best path row, bgp-rib records when the winning route last
+// changed, not when it became best, so it writes `age` as `null` there, in the
+// walk and in the collapsed document alike.
 const fieldAge = "age"
 
 // routeAgeFrom reads a route's age from its RIB row. A row with no `age`
@@ -538,7 +574,7 @@ func routeRows(routes []any) []routeRow {
 			ASPath:              scalarList(rm["as-path"]),
 			Origin:              getStr(rm, "origin"),
 			LocalPreference:     getStr(rm, "local-preference"),
-			MED:                 getStr(rm, "med"),
+			MED:                 routeMEDText(rm),
 			PeerAddress:         getStr(rm, "peer-address"),
 			Best:                getBool(rm, "best"),
 			Communities:         scalarList(rm["community"]),
@@ -920,35 +956,32 @@ func (s *LGServer) extractBMPPeers(ctx context.Context, ze map[string]any) []bmp
 	return result
 }
 
+// routeAttrsKey is the nested object of a unified `show rib` row holding
+// BGP route metadata (`peer`, `direction`, `best`, `path-id`, `add-path`,
+// stale marks) and path attributes (bgp/plugins/rib/rib_pipeline_row.go).
+const routeAttrsKey = "attributes"
+
 // extractRoutes converts Ze route data into a slice of route maps.
-// The RIB pipeline returns {"adj-rib-in": {"peer": [routes...]}, "adj-rib-out": {"peer": [routes...]}}.
-// Legacy formats use "routes" or "prefixes" as top-level keys.
+// Every `show rib` provider answers the unified envelope under `routes`, with
+// core keys at the top of each row and protocol metadata and path attributes
+// under `attributes`. Legacy `prefixes` and grouped `adj-rib-in`/`adj-rib-out`
+// shapes remain for non-RIB producers that still answer them.
 func extractRoutes(ze map[string]any) []any {
 	if ze == nil {
 		return nil
 	}
 
-	// Flat route list. `show bgp rib` answers this shape: one envelope under
-	// `routes`, one row per route, each row carrying `peer` and `direction` as
-	// fields (owner ruling, 2026-08-23).
-	//
-	// The rows are normalized exactly as the grouped shape's were. Returning
-	// them untouched is what this branch used to do, and when `show bgp rib`
-	// started answering `routes` that silently became the path every RIB answer
-	// took: the attributes stayed wrapped and no row carried `peer-address`, so
-	// the graph found nothing to draw and reported "No routes found".
+	// Unified `show rib` route list: one envelope under `routes`, one flat row
+	// per path across received, advertised, best and BMP views.
 	if routes, _ := ze["routes"].([]any); routes != nil {
 		return normalizeRouteRows(routes, "", true)
 	}
 	if routes, _ := ze["prefixes"].([]any); routes != nil {
 		return normalizeRouteRows(routes, "", true)
 	}
-	if rows, _ := ze[bestPathEnvelopeKey].([]any); rows != nil {
-		return normalizeBestPathRows(rows)
-	}
 
 	// Grouped format: adj-rib-in/adj-rib-out keyed by peer. Kept for producers
-	// that still answer it; `show bgp rib` no longer does.
+	// that still answer it; `show rib` does not.
 	var result []any
 	for _, ribKey := range []string{"adj-rib-in", "adj-rib-out"} {
 		rib, _ := ze[ribKey].(map[string]any)
@@ -961,22 +994,23 @@ func extractRoutes(ze map[string]any) []any {
 	return result
 }
 
-// normalizeRouteRows gives every route row the two things the looking glass
-// reads: a `peer-address`, and its attributes at the top of the row, unwrapped.
+// normalizeRouteRows gives every route row the shape the looking glass pages,
+// graphs and birdwatcher handlers read: its `attributes` lifted to the top of
+// the row and unwrapped, and `peer-address` populated from the peer key.
 //
-// `show bgp rib` nests a row's path attributes (next hop, AS path, origin and
-// the rest) under `attributes` (serializeRouteItem,
-// internal/component/bgp/plugins/rib/rib_pipeline.go), as the best-path answer
-// does; liftRouteAttributes brings them to the top, where every page and
-// endpoint reads them.
+// `show rib bgp` and `show rib bmp` place core keys (`prefix`, `family`,
+// `protocol`, `selected`, `next-hop`, `metric`, `age`, `table`, `hidden`,
+// `hidden-reason`, `ecmp-paths`) at the top of each row and BGP route facts
+// (`peer`, `direction`, `best`, `path-id`, `add-path`, stale marks) alongside
+// path attributes under `attributes` (showRow,
+// internal/component/bgp/plugins/rib/rib_pipeline_row.go). Lifting and
+// unwrapping first brings `peer`, `best`, `as-path`, `origin`, `med` and
+// communities to the top before `peer-address` reads `peer`.
 //
 // peer is the key the row was grouped under, for the grouped shape. A flat row
-// names its own peer in a `peer` field and passes "" here.
-// keepUnknown preserves each branch's prior contract. The flat `routes` and
-// `prefixes` branches returned their elements untouched, including bare strings
-// -- `prefixes` is a list of prefix strings for some producers -- so an element
-// this cannot normalize passes through. The grouped branch always skipped a
-// non-record, so it still does.
+// names its own peer in `attributes.peer` (or top-level `peer`) and passes "".
+// keepUnknown preserves each branch's prior contract: non-record entries pass
+// through on flat `routes`/`prefixes` lists and are skipped on grouped maps.
 func normalizeRouteRows(routes []any, peer string, keepUnknown bool) []any {
 	out := make([]any, 0, len(routes))
 	for _, r := range routes {
@@ -987,6 +1021,8 @@ func normalizeRouteRows(routes []any, peer string, keepUnknown bool) []any {
 			}
 			continue
 		}
+		liftRouteAttributes(rm)
+		unwrapRouteAttrs(rm)
 		if _, has := rm["peer-address"]; !has {
 			if peer != "" {
 				rm["peer-address"] = peer
@@ -994,64 +1030,26 @@ func normalizeRouteRows(routes []any, peer string, keepUnknown bool) []any {
 				rm["peer-address"] = own
 			}
 		}
-		liftRouteAttributes(rm)
-		unwrapRouteAttrs(rm)
 		out = append(out, rm)
 	}
 	return out
 }
 
 // liftRouteAttributes moves the members of a row's `attributes` record to the
-// top of the row and removes the record. A row field is never overwritten by
-// an attribute of the same name. A row with no `attributes` record is left as
-// it is.
+// top of the row and removes the record. A non-nil top-level core key is never
+// overwritten by an attribute of the same name. A row with no `attributes`
+// record is left as it is.
 func liftRouteAttributes(rm map[string]any) {
-	attrs, nested := rm[bestPathAttrsKey].(map[string]any)
+	attrs, nested := rm[routeAttrsKey].(map[string]any)
 	if !nested {
 		return
 	}
-	delete(rm, bestPathAttrsKey)
+	delete(rm, routeAttrsKey)
 	for k, v := range attrs {
-		if _, has := rm[k]; !has {
+		if existing, has := rm[k]; !has || existing == nil {
 			rm[k] = v
 		}
 	}
-}
-
-// The best-path answer `show bgp rib | best` gives, one bestResult row per prefix
-// (internal/component/bgp/plugins/rib/rib_pipeline_best.go). The looking glass
-// cannot import the plugin, so these copy its JSON keys, and
-// test/plugin/lg-best-table.ci is the check that the copy still matches.
-const (
-	bestPathEnvelopeKey = "best-path"
-	bestPathPeerKey     = "best-peer"
-	bestPathAttrsKey    = "attributes"
-)
-
-// normalizeBestPathRows gives every best-path row the shape the route table
-// reads: its attributes lifted to the top of the row and unwrapped, its winning
-// peer as `peer-address`, and `best` set, because every row of this answer is
-// the best path for its prefix. A row field is never overwritten by an
-// attribute of the same name.
-//
-// A non-record element is skipped, because a best-path answer holds records
-// only and a route table cannot render anything else.
-func normalizeBestPathRows(rows []any) []any {
-	out := make([]any, 0, len(rows))
-	for _, r := range rows {
-		rm, ok := r.(map[string]any)
-		if !ok {
-			continue
-		}
-		liftRouteAttributes(rm)
-		if peer, isString := rm[bestPathPeerKey].(string); isString && peer != "" {
-			rm["peer-address"] = peer
-		}
-		rm["best"] = true
-		unwrapRouteAttrs(rm)
-		out = append(out, rm)
-	}
-	return out
 }
 
 // findPeer finds a specific peer in the summary data by address.

@@ -40,7 +40,8 @@ func concatBytes(slices ...[]byte) []byte {
 }
 
 // requireRowsBelongTo asserts every row names the peer it was selected for, and
-// says which way it went.
+// says which way it went, both under its `attributes` (C-2 of
+// spec-show-rib-5-bgp-rib). A row with no attributes fails.
 //
 // The two-level envelope made this true by construction: a route sat UNDER its
 // peer's key, so it could not belong to another. Flat rows carry the peer as a
@@ -51,13 +52,15 @@ func requireRowsBelongTo(t *testing.T, rows []any, peer string) {
 	for _, raw := range rows {
 		row, isRow := raw.(map[string]any)
 		require.True(t, isRow, "every element is a route row")
-		require.Equal(t, peer, row["peer"], "a row selected for %s belongs to another peer", peer)
-		require.Contains(t, row, "direction", "every row says which way it went")
+		attributes, isRecord := row[rowKeyAttributes].(map[string]any)
+		require.True(t, isRecord, "every row carries its own facts under attributes, got %v", row)
+		require.Equal(t, peer, attributes["peer"], "a row selected for %s belongs to another peer", peer)
+		require.Contains(t, attributes, "direction", "every row says which way it went")
 	}
 }
 
 // receivedRowsByPeer rebuilds the peer-keyed view of the RECEIVED half from the
-// flat rows `show bgp rib` answers with.
+// flat rows `show rib bgp` answers with.
 //
 // Received only, because that is the half every caller navigates this way. A
 // direction parameter that never takes its second value is a branch no test
@@ -68,7 +71,8 @@ func requireRowsBelongTo(t *testing.T, rows []any, peer string) {
 // of them keeps navigating by peer and keeps asserting exactly what it asserted
 // before. The product does not build this map: the shape it answers is one row
 // per route with `peer` and `direction` as fields (owner ruling, 2026-08-23),
-// because a row operator has nothing to select on until they are fields.
+// under the row's `attributes` (C-2 of spec-show-rib-5-bgp-rib), because a row
+// operator has nothing to select on until they are fields.
 func receivedRowsByPeer(t *testing.T, parsed map[string]any) map[string][]any {
 	t.Helper()
 
@@ -80,17 +84,18 @@ func receivedRowsByPeer(t *testing.T, parsed map[string]any) map[string][]any {
 	byPeer := make(map[string][]any)
 	for _, raw := range rows {
 		row, isRow := raw.(map[string]any)
-		if !isRow || row["direction"] != wantDirection {
+		if !isRow || attrVal(row, "direction") != wantDirection {
 			continue
 		}
-		peer, _ := row["peer"].(string)
+		peer, _ := attrVal(row, "peer").(string)
 		byPeer[peer] = append(byPeer[peer], row)
 	}
 	return byPeer
 }
 
 // requirePeerRoutes answers every received route the named peer holds. The
-// current show result has flat rows, selected by peer and direction fields.
+// current show result has flat rows, selected by the peer and direction under
+// their attributes.
 func requirePeerRoutes(t *testing.T, jsonStr, peerAddr string) []any {
 	t.Helper()
 	var result map[string]any
@@ -108,7 +113,7 @@ func requirePeerRoutes(t *testing.T, jsonStr, peerAddr string) []any {
 		if !isRow {
 			continue
 		}
-		if row["peer"] == peerAddr && row["direction"] == wantDirection {
+		if attrVal(row, "peer") == peerAddr && attrVal(row, "direction") == wantDirection {
 			peerRoutes = append(peerRoutes, row)
 		}
 	}
@@ -160,8 +165,9 @@ func attrSlice(t *testing.T, route map[string]any, key string) []any {
 
 // requireFirstRoute answers the first route a peer holds in one direction.
 //
-// `show bgp rib` answers FLAT ROWS: one envelope, one row per route, each row
-// carrying `peer` and `direction` as fields (owner ruling, 2026-08-23). It used
+// `show rib bgp` answers FLAT ROWS: one envelope, one row per route, each row
+// carrying `peer` and `direction` as fields (owner ruling, 2026-08-23), under
+// its `attributes` (C-2 of spec-show-rib-5-bgp-rib). It used
 // to answer an object keyed by direction and then by peer, which is why this
 // helper still takes the old top-level key: every caller names the direction it
 // means in those terms, and translating here keeps each test asserting the same
@@ -185,7 +191,7 @@ func requireFirstRoute(t *testing.T, jsonStr, topKey, peerAddr string) map[strin
 		if !isRow {
 			continue
 		}
-		if row["peer"] == peerAddr && row["direction"] == wantDirection {
+		if attrVal(row, "peer") == peerAddr && attrVal(row, "direction") == wantDirection {
 			return row
 		}
 	}
@@ -194,9 +200,9 @@ func requireFirstRoute(t *testing.T, jsonStr, topKey, peerAddr string) map[strin
 	return nil
 }
 
-// TestInboundShowWithAttributes verifies enriched show bgp rib | received returns attributes.
+// TestInboundShowWithAttributes verifies enriched show rib bgp | received returns attributes.
 //
-// VALIDATES: AC-6 — show bgp rib | received returns origin, as-path, med, local-pref, communities.
+// VALIDATES: AC-6 — show rib bgp | received returns origin, as-path, med, local-pref, communities.
 // PREVENTS: Show command returning only family/prefix/next-hop without path attributes.
 func TestInboundShowWithAttributes(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -223,7 +229,7 @@ func TestInboundShowWithAttributes(t *testing.T) {
 
 	assert.Equal(t, family.IPv4Unicast.String(), route["family"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
-	assert.Equal(t, "10.0.0.1", attrVal(route, "next-hop"))
+	assert.Equal(t, "10.0.0.1", route["next-hop"])
 	assert.Equal(t, "igp", attrVal(route, "origin"))
 	assert.Equal(t, float64(100), attrVal(route, "med"))
 	assert.Equal(t, float64(100), attrVal(route, "local-preference"))
@@ -260,7 +266,7 @@ func TestInboundShowMinimalAttributes(t *testing.T) {
 	attrs, ok := route[rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "route must nest path attributes under attributes")
 	assert.Equal(t, "igp", attrVal(route, "origin"))
-	assert.Equal(t, "10.0.0.1", attrVal(route, "next-hop"))
+	assert.Equal(t, "10.0.0.1", route["next-hop"])
 
 	// Optional attributes should be absent
 	_, hasMED := attrs["med"]
@@ -271,9 +277,9 @@ func TestInboundShowMinimalAttributes(t *testing.T) {
 	assert.False(t, hasCom, "communities should be absent when not in route")
 }
 
-// TestOutboundShowWithAttributes verifies enriched show bgp rib | sent returns attributes.
+// TestOutboundShowWithAttributes verifies enriched show rib bgp | advertised returns attributes.
 //
-// VALIDATES: AC-7 — show bgp rib | sent returns origin, as-path, med, local-pref, communities.
+// VALIDATES: AC-7 — show rib bgp | advertised returns origin, as-path, med, local-pref, communities.
 // PREVENTS: Outbound show missing path attributes for route replay verification.
 func TestOutboundShowWithAttributes(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -297,11 +303,11 @@ func TestOutboundShowWithAttributes(t *testing.T) {
 		},
 	})
 
-	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("sent"))), "adj-rib-out", "192.0.2.1")
+	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("advertised"))), "adj-rib-out", "192.0.2.1")
 
 	assert.Equal(t, family.IPv4Unicast.String(), route["family"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
-	assert.Equal(t, "10.0.0.1", attrVal(route, "next-hop"))
+	assert.Equal(t, "10.0.0.1", route["next-hop"])
 	assert.Equal(t, "igp", attrVal(route, "origin"))
 	assert.Equal(t, float64(100), attrVal(route, "med"))
 	assert.Equal(t, float64(200), attrVal(route, "local-preference"))
@@ -323,7 +329,7 @@ func TestOutboundShowWithAttributes(t *testing.T) {
 // TestRibStatusEmitsPerPeerRouteCounts verifies status() reports per-peer
 // Adj-RIB-In and Adj-RIB-Out sizes, not only the global sums.
 //
-// VALIDATES: AC-6 — show bgp rib | status carries a route-counts map keyed by peer
+// VALIDATES: AC-6 — show rib bgp | status carries a route-counts map keyed by peer
 // address with {in, out}. summary.go merges this into the per-peer summary rows.
 // PREVENTS: the birdwatcher routes_* fields staying 0 because the RIB only
 // exposed global route totals.
@@ -455,7 +461,7 @@ func TestRibStatusFamilyScopedRouteCounts(t *testing.T) {
 
 // TestInboundShowFamilyFilter verifies family filter restricts results.
 //
-// VALIDATES: AC-6 — show bgp rib | received with family filter returns only matching family.
+// VALIDATES: AC-6 — show rib bgp | received with family filter returns only matching family.
 // PREVENTS: Family filter being ignored, all families returned.
 func TestInboundShowFamilyFilter(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -489,7 +495,7 @@ func TestInboundShowFamilyFilter(t *testing.T) {
 
 // TestInboundShowPrefixFilter verifies prefix filter restricts results.
 //
-// VALIDATES: AC-7 — show bgp rib | received with prefix filter returns only matching prefix.
+// VALIDATES: AC-7 — show rib bgp | received with prefix filter returns only matching prefix.
 // PREVENTS: Prefix filter being ignored, all prefixes returned.
 func TestInboundShowPrefixFilter(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -531,14 +537,14 @@ func TestOutboundShowMinimalAttributes(t *testing.T) {
 		},
 	})
 
-	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("sent"))), "adj-rib-out", "192.0.2.2")
+	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("advertised"))), "adj-rib-out", "192.0.2.2")
 
-	// Only family, prefix, and attributes.next-hop should be present
+	// The route holds a family, a prefix and a next hop, and no optional attribute.
 	assert.Equal(t, family.IPv4Unicast.String(), route["family"])
 	assert.Equal(t, "10.0.0.0/24", route["prefix"])
+	assert.Equal(t, "10.0.0.1", route["next-hop"])
 	attrs, ok := route[rowKeyAttributes].(map[string]any)
 	require.True(t, ok, "route must nest path attributes under attributes")
-	assert.Equal(t, "10.0.0.1", attrs["next-hop"])
 
 	_, hasOrigin := attrs["origin"]
 	assert.False(t, hasOrigin, "origin should be absent when empty")
@@ -578,7 +584,7 @@ func TestInjectAcceptsNexthopAlias(t *testing.T) {
 	assert.Equal(t, "done", status)
 
 	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received"))), "adj-rib-in", "10.0.0.1")
-	assert.Equal(t, "10.0.0.2", attrVal(route, "next-hop"))
+	assert.Equal(t, "10.0.0.2", route["next-hop"])
 }
 
 // TestInjectRFC5549ExtendedNextHop verifies that injecting an IPv4 unicast prefix
@@ -629,28 +635,30 @@ func TestInjectIPv6NextHopNativeFamily(t *testing.T) {
 	assert.Equal(t, "2001:db8::2", nh.String(), "stored MP_REACH must carry the IPv6 next-hop")
 }
 
-// requireFirstBestPath runs the best-path pipeline and returns the first entry's
-// rendered attribute map. The two tests below assert what an OPERATOR sees, not
-// what the storage helper returns: TestInjectRFC5549ExtendedNextHop above proves
-// the bytes are stored, and passed for months while `show bgp rib | best` rendered
-// no next-hop at all.
+// requireFirstBestPathAttrs runs the best-path pipeline and returns the one row
+// it answers, whose path attributes MUST be rendered. The three tests below
+// assert what an OPERATOR sees, not what the storage helper returns:
+// TestInjectRFC5549ExtendedNextHop above proves the bytes are stored, and passed
+// for months while `show rib bgp | best` rendered no next-hop at all. They read
+// the row's core `next-hop`, the one place the row writes it (AC-4 of
+// spec-show-rib-5-bgp-rib).
 func requireFirstBestPathAttrs(t *testing.T, r *RIBManager) map[string]any {
 	t.Helper()
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, r.bestPipeline("*", nil)), &parsed))
 
-	bestPath, ok := parsed["best-path"].([]any)
-	require.True(t, ok, "expected best-path array")
-	require.Len(t, bestPath, 1, "expected exactly one best path")
+	bestRows, ok := parsed["routes"].([]any)
+	require.True(t, ok, "expected a routes array")
+	require.Len(t, bestRows, 1, "expected exactly one best path")
 
-	entry, ok := bestPath[0].(map[string]any)
-	require.True(t, ok, "expected best-path entry map")
-	attrs, ok := entry["attributes"].(map[string]any)
+	row, ok := bestRows[0].(map[string]any)
+	require.True(t, ok, "expected a best row map")
+	_, ok = row["attributes"].(map[string]any)
 	require.True(t, ok, "expected rendered attributes")
-	return attrs
+	return row
 }
 
-// TestBestShowRendersExtendedNextHop verifies `show bgp rib | best` renders an
+// TestBestShowRendersExtendedNextHop verifies `show rib bgp | best` renders an
 // RFC 5549 extended next-hop.
 //
 // VALIDATES: enrichRouteMapFromEntry recovers an IPv6 next-hop from the stored
@@ -669,8 +677,8 @@ func TestBestShowRendersExtendedNextHop(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "done", status)
 
-	attrs := requireFirstBestPathAttrs(t, r)
-	assert.Equal(t, "2001:db8::1", attrs["next-hop"], "best show must render the extended next-hop")
+	row := requireFirstBestPathAttrs(t, r)
+	assert.Equal(t, "2001:db8::1", row["next-hop"], "best show must render the extended next-hop")
 }
 
 // TestBestShowRendersNativeIPv6NextHop verifies the same recovery for ordinary
@@ -679,7 +687,7 @@ func TestBestShowRendersExtendedNextHop(t *testing.T) {
 // VALIDATES: the MP_REACH fallback is not RFC-5549-specific; a native IPv6 route
 // renders its next-hop too.
 // PREVENTS: fixing only the cross-family case and leaving every ipv6/unicast
-// route in `show bgp rib | best` with no next-hop.
+// route in `show rib bgp | best` with no next-hop.
 func TestBestShowRendersNativeIPv6NextHop(t *testing.T) {
 	r := newTestRIBManager(t)
 	electionFixtureLocRIB(t, r, netip.MustParseAddr("2001:db8::2"))
@@ -690,8 +698,8 @@ func TestBestShowRendersNativeIPv6NextHop(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "done", status)
 
-	attrs := requireFirstBestPathAttrs(t, r)
-	assert.Equal(t, "2001:db8::2", attrs["next-hop"], "best show must render the IPv6 next-hop")
+	row := requireFirstBestPathAttrs(t, r)
+	assert.Equal(t, "2001:db8::2", row["next-hop"], "best show must render the IPv6 next-hop")
 }
 
 // TestBestShowRendersLegacyNextHop pins the primary branch the MP_REACH fallback
@@ -709,17 +717,17 @@ func TestBestShowRendersLegacyNextHop(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "done", status)
 
-	attrs := requireFirstBestPathAttrs(t, r)
-	assert.Equal(t, "10.0.0.2", attrs["next-hop"], "best show must still render the legacy NEXT_HOP")
+	row := requireFirstBestPathAttrs(t, r)
+	assert.Equal(t, "10.0.0.2", row["next-hop"], "best show must still render the legacy NEXT_HOP")
 }
 
 // TestReceivedShowRendersExtendedNextHop covers the second caller of
 // enrichRouteMapFromEntry: the general show pipeline behind
-// `show bgp rib | received` (rib_pipeline.go), not just the best-path terminal.
+// `show rib bgp | received` (rib_pipeline.go), not just the best-path terminal.
 //
 // VALIDATES: the received view renders an MP_REACH next-hop too.
 // PREVENTS: fixing only the best-path terminal, which docs/guide/route-injection.md
-// documented as the split ("show bgp rib | received currently renders only the
+// documented as the split ("show rib bgp | received currently renders only the
 // legacy IPv4 NEXT_HOP attribute, so it omits MP next hops").
 func TestReceivedShowRendersExtendedNextHop(t *testing.T) {
 	r := newTestRIBManager(t)
@@ -731,7 +739,7 @@ func TestReceivedShowRendersExtendedNextHop(t *testing.T) {
 	require.Equal(t, "done", status)
 
 	route := requireFirstRoute(t, anyToJSONStr(t, r.showPipeline("*", ribPipe("received"))), "adj-rib-in", "10.0.0.1")
-	assert.Equal(t, "2001:db8::1", attrVal(route, "next-hop"), "received show must render the extended next-hop")
+	assert.Equal(t, "2001:db8::1", route["next-hop"], "received show must render the extended next-hop")
 }
 
 // TestWithdrawUsesProtocolSlot verifies request bgp rib withdraw removes its synthetic BGP protocol entry.

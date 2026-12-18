@@ -70,6 +70,12 @@ func (c ribStatusCounts) add(owner uint64, address netip.Addr, peerName string, 
 	}
 }
 
+// addPeerKey records a count under a composite peer key (for injected protocol
+// RIBs such as BMP, whose peer keys include the monitored router identity).
+func (c ribStatusCounts) addPeerKey(peerKey string, count ribStatusCount) {
+	c.byAddress[peerKey] = c.byAddress[peerKey].plus(count)
+}
+
 func (c ribStatusCounts) encodeAddressRows(distinct bool) []map[string]any {
 	addrs := make([]string, 0, len(c.byAddress))
 	for addr := range c.byAddress {

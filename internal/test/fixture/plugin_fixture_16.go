@@ -626,14 +626,14 @@ func plugin16WarningsFilter(ctx context.Context, p *sdk.Plugin) error {
 func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 	var settled map[string]any
 	if !Poll(ctx, 40, 100*time.Millisecond, func() bool {
-		r := plugin16Dispatch(ctx, p, "show bgp rib | received | count")
+		r := plugin16Dispatch(ctx, p, "show rib | limit protocol bgp | received | count")
 		settled, _ = r.data.(map[string]any)
 		count, ok := plugin16Number(settled["count"])
 		return r.status == statusDone && ok && count == 5
 	}) {
 		return fmt.Errorf("adj-rib-in never reached 5 routes, last=%v", settled)
 	}
-	first, err := plugin16DoneMap(ctx, p, "show bgp rib | received | first 3", "first 3")
+	first, err := plugin16DoneMap(ctx, p, "show rib | limit protocol bgp | received | first 3", "first 3")
 	if err != nil {
 		return err
 	}
@@ -647,10 +647,11 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 		if !ok {
 			return fmt.Errorf("first 3 carries a non-route row: %v", value)
 		}
-		if row["direction"] != directionReceived {
+		attrs, _ := row[fieldAttributes].(map[string]any)
+		if attrs["direction"] != directionReceived {
 			continue
 		}
-		if _, ok := row["peer"].(string); !ok {
+		if _, ok := attrs["peer"].(string); !ok {
 			return fmt.Errorf("first 3 route carries no peer: %v", row)
 		}
 		prefix, _ := row["prefix"].(string)
@@ -665,7 +666,7 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 		command string
 		want    int64
 		label   string
-	}{{"show bgp rib | received | first 3 | count", 3, "first 3 count"}, {"show bgp rib | received | last 2 | count", 2, "last 2 count"}} {
+	}{{"show rib | limit protocol bgp | received | first 3 | count", 3, "first 3 count"}, {"show rib | limit protocol bgp | received | last 2 | count", 2, "last 2 count"}} {
 		data, err := plugin16DoneMap(ctx, p, check.command, check.label)
 		if err != nil {
 			return err

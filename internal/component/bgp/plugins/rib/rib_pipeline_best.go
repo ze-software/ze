@@ -1,6 +1,8 @@
-// Design: docs/architecture/plugin/rib-storage-design.md — best-path pipeline for show bgp rib | best,
+// Design: docs/architecture/plugin/rib-storage-design.md — best-path pipeline for show rib bgp | best,
 //
 //	and the retained read that lets its walk write with no lock held
+//
+// Design: docs/architecture/api/commands.md — unified show rib route row layout and nested BGP attributes
 //
 // Overview: rib.go — RIB plugin core types and event handlers
 // Related: rib_pipeline.go — iterator pipeline for show commands (scope, filters, terminals)
@@ -9,17 +11,19 @@
 package rib
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"iter"
 	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
-	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
-	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/rib/store"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -42,12 +46,51 @@ type bestEntry struct {
 	nlri    []byte           // the key of the winning route inside that RIB
 }
 
-// bestSource iterates over best-path results (one winner per prefix).
-// Gathers unique (family, nlri) keys across matching peers, selects best per prefix,
-// and yields the winning RouteItem with pool entry from the best peer.
+// bestFault names one route whose best-path election could not be recorded
+// because the best-path interner table was full (C-13, AC-20). `| best`
+// answers a rejected row for each such route rather than silently omitting it.
+type bestFault struct {
+	fam    family.Family
+	prefix string
+}
+
+// json encodes the rejected row carrying the doctor code logged when the
+// election could not be recorded.
+func (f bestFault) json() string {
+	var tb textbuf.Buffer
+	tb.Str(`{"code":`).Quoted(codeDoctorBGPBestChangeUntracked).
+		Str(`,"family":`).Quoted(f.fam.String()).
+		Str(`,"prefix":`).Quoted(f.prefix).
+		Str(`,"message":"best-path election could not be recorded because the best-path interner table is full"}`)
+	return tb.String()
+}
+
+// matchesStages reports whether f survives any family or prefix filter on the
+// `| best` line so an unrelated unrecorded route is not reported under a
+// narrowed query.
+func (f bestFault) matchesStages(stages []pipelineStage) bool {
+	for i := range stages {
+		switch stages[i].kind {
+		case rowKeyFamily:
+			if f.fam != stages[i].family {
+				return false
+			}
+		case rowKeyPrefix:
+			if !strings.HasPrefix(f.prefix, stages[i].arg) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// bestSource iterates over the recorded best-path selections (winner and any
+// recorded multipath siblings per route).
 //
-// Construction reads the peer-keyed maps, so the caller MUST hold at least
-// RLock on RIBManager for newBestSource. The DRAIN needs no such lock: Next
+// Construction takes and releases peerMu around the peer-map reads and reads
+// each route's recorded selection from its bestPrev shard with no peerMu or
+// PeerRIB lock held (R-14). Therefore the caller MUST NOT hold peerMu or any
+// PeerRIB lock when calling newBestSource. The DRAIN needs no such lock: Next
 // re-resolves each item's pool entry and retains it.
 //
 // The reference covers the item Next LAST handed over and nothing else, because
@@ -61,6 +104,7 @@ type bestEntry struct {
 // the last reference does not outlive the walk.
 type bestSource struct {
 	entries []bestEntry
+	faults  []bestFault
 	idx     int
 	count   int
 
@@ -74,25 +118,28 @@ type bestSource struct {
 // bestRouteKey builds the lookup key used by the reason terminal's
 // candidates-by-prefix map. Must match the key format used by newBestSource
 // when populating that map.
-func bestRouteKey(familyS, prefixS string) string {
+func bestRouteKey(familyName, prefix string) string {
 	var tb textbuf.Buffer
-	return tb.Str(familyS).Byte('|').Str(prefixS).String()
+	return tb.Str(familyName).Byte('|').Str(prefix).String()
 }
 
-// newBestSource builds the per-prefix best-path item list. When
-// stashCandidates is non-nil, the full candidate slice for every yielded
-// item is written into it keyed by bestRouteKey(family, prefix). This lets
-// the "reason" terminal re-run the decision process with narration without
-// re-querying gatherCandidatesLocked under a second lock acquisition.
+// newBestSource builds the per-route best-path item list from BGP's recorded
+// elections (bestPrevStore for CIDR and non-CIDR routes, flowSpecState.best
+// for FlowSpec) without re-running elections during the walk (C-13, C-14).
+//
+// Caller MUST NOT hold r.peerMu or any PeerRIB lock (R-14): Phase 1 collects
+// unique BGP routes under peerMu.RLock and releases it, Phase 2 reads each
+// route's recorded selection from its bestPrev shard with no peer lock held,
+// and Phase 3 resolves each member's PeerRIB (and, when stashCandidates is
+// non-nil for `| reason`, gathers the route's candidates) under peerMu.RLock.
 func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string][]*Candidate) *bestSource {
 	sel := selector.ParseDefault(selectorStr)
-	// Collect all unique (family, nlriKey) across matching peers.
 	type routeKey struct {
-		fam     family.Family
-		nlriKey string
-		addPath bool // nlriKey leads with a path identifier
-		familyS string
-		prefixS string
+		fam        family.Family
+		nlriKey    string
+		addPath    bool // nlriKey leads with a path identifier
+		familyName string
+		prefix     string
 	}
 	// electionKey names one election: a CIDR route by its parsed, masked
 	// prefix, every other route by its route key (routeIdentity). Keying a CIDR
@@ -106,8 +153,9 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 	}
 	seen := make(map[electionKey]routeKey)
 
-	// Caller bestPipeline holds r.peerMu.RLock across this function; the
-	// bgpPeers / ribInPool iterations below are protected by that outer lock.
+	// Phase 1: collect unique BGP routes across matching peers under peerMu.RLock,
+	// then release peerMu before reading any bestPrev shard (R-14).
+	r.peerMu.RLock()
 	collect := func(peerRIB *storage.PeerRIB) {
 		// Read the ADD-PATH flags before the iteration, for the reason
 		// PeerRIB.IsAddPath states: asking inside the callback takes the read
@@ -119,7 +167,7 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 			pStr := formatNLRIAsPrefix(fam, nlriBytes, addPath[fam])
 			// One election per route: every path id of a prefix or of a
 			// non-CIDR route key, from every peer in either ADD-PATH mode,
-			// lands on one key, so the route answers with one best (RFC 8277
+			// lands on one key, so the route answers with one selection (RFC 8277
 			// Section 3.1, RFC 7911 Section 2).
 			key := electionKey{fam: fam}
 			if storage.IsCIDRFamily(fam) {
@@ -128,8 +176,7 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 					return true
 				}
 				key.pfx = pfx.Masked()
-			}
-			if !storage.IsCIDRFamily(fam) {
+			} else {
 				var scratch [nlrisplit.PrefixKeyScratchSize]byte
 				identity, ok := routeIdentity(fam, nlriBytes, addPath[fam], false, scratch[:])
 				if !ok {
@@ -138,7 +185,7 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 				key.route = string(identity)
 			}
 			if _, ok := seen[key]; !ok {
-				seen[key] = routeKey{fam: fam, nlriKey: string(nlriBytes), addPath: addPath[fam], familyS: fStr, prefixS: pStr}
+				seen[key] = routeKey{fam: fam, nlriKey: string(nlriBytes), addPath: addPath[fam], familyName: fStr, prefix: pStr}
 			}
 			return true
 		})
@@ -149,99 +196,183 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 		}
 		collect(peerRIB)
 	}
-	for _, protoPeers := range r.ribInPool {
-		for peer, peerRIB := range protoPeers {
-			if !sel.MatchesPeerKey(peer) {
-				continue
-			}
-			collect(peerRIB)
-		}
-	}
-
-	// Snapshot the multipath config once per call. The atomic fields are
-	// written only at Stage 2 and at a reload apply, so a single
-	// load is race-free and cheap.
-	multipathMax := r.maximumPaths.Load()
-	relaxASPath := r.relaxASPath.Load()
-
-	// For each unique prefix, gather candidates and select best (plus any
-	// multipath siblings when bgp/multipath/maximum-paths > 1).
-	var entries []bestEntry
-	for _, rk := range seen {
-		// bestPipeline holds r.peerMu.RLock across this call; use the
-		// Locked variant to avoid a recursive RLock that would deadlock
-		// against a pending writer (Go sync.RWMutex docs). Inspection
-		// enforces forwarding resolvability without recording side effects.
-		candidates := r.gatherCandidatesForLocked(rk.fam, []byte(rk.nlriKey), rk.addPath, candidateAdmissionInspect)
-		best, siblings := SelectMultipath(candidates, multipathMax, relaxASPath)
-		// Selection's AS_PATH identity comparisons are the last pooled read.
-		// Items and the reason stash keep extracted values only; Next obtains
-		// its own retained entry when a row is actually pulled.
-		releaseCandidates(candidates)
-		if best == nil {
+	for peer, peerRIB := range r.ribInPool[bgpProtocolID] {
+		if !sel.MatchesPeerKey(peer) {
 			continue
 		}
-		// The winner's own key: the prefix may have been first seen under
-		// another path or another peer's framing, and the row names the path
-		// that won. Cold path (one per prefix of a show), so the key is owned.
-		winnerNLRI := []byte(rk.nlriKey)
-		if storage.IsCIDRFamily(rk.fam) {
-			if _, pfx, ok := parsePrevKey(rk.fam, winnerNLRI, rk.addPath); ok {
-				winnerNLRI = candidateNLRI(best, pfx, make([]byte, cidrKeyOctetsMax))
-				rk.prefixS = formatNLRIAsPrefix(rk.fam, winnerNLRI, best.AddPath)
+		collect(peerRIB)
+	}
+	r.peerMu.RUnlock()
+
+	// Phase 2: read each route's recorded selection with NO peerMu held (R-14).
+	type resolvedRoute struct {
+		rk       routeKey
+		key      electionKey
+		winner   recordedMember
+		siblings []recordedMember
+	}
+	resolved := make([]resolvedRoute, 0, len(seen))
+	var faults []bestFault
+	flowState := r.flowSpec.Load()
+
+	for key, rk := range seen {
+		if ribevents.IsFlowSpec(rk.fam) {
+			if flowState == nil {
+				continue
 			}
-		} else {
-			winnerNLRI = framedRouteNLRI(nil, best.Route, best.PathID, best.AddPath)
-			rk.prefixS = formatNLRIAsPrefix(rk.fam, winnerNLRI, best.AddPath)
-		}
-
-		item := RouteItem{
-			Peer:      best.PeerAddr,
-			Family:    rk.fam,
-			Prefix:    rk.prefixS,
-			Direction: rpc.DirectionReceived,
-		}
-
-		// Record where the winning peer's pool entry is, rather than the entry
-		// itself. Next resolves and retains it when the item is pulled, so the
-		// attributes a row is built from are read under a reference and never
-		// from a handle this construction happened to see.
-		// Caller bestPipeline holds r.peerMu.RLock; this bgpPeers read is
-		// protected by that outer lock.
-		peerRIB := r.bgpPeers[best.storeOwner]
-		if best.origin == candidateOriginManual {
-			peerRIB = r.ribInPool[bgpProtocolID][best.PeerAddr]
-		}
-
-		// Populate MultipathPeers with sibling peer addresses so the output
-		// terminal can render the full ECMP set. nil when multipath is off.
-		if len(siblings) > 0 {
-			peers := make([]string, len(siblings))
-			for i, s := range siblings {
-				peers[i] = s.PeerAddr
+			winner := flowState.best[flowSpecRule{family: rk.fam, nlri: key.route}]
+			if winner == nil {
+				continue
 			}
-			item.MultipathPeers = peers
+			resolved = append(resolved, resolvedRoute{
+				rk:  rk,
+				key: key,
+				winner: recordedMember{
+					owner:   winner.storeOwner,
+					peer:    winner.key.Peer.String(),
+					pathID:  winner.key.PathID,
+					addPath: winner.addPath,
+					route:   winner.key.NLRI,
+				},
+			})
+			continue
 		}
-
-		// Stash candidates for the reason terminal if requested. The map is
-		// keyed by the same (familyS, prefixS) pair that the terminal can
-		// reconstruct from RouteItem at drain time.
-		if stashCandidates != nil {
-			stashCandidates[bestRouteKey(rk.familyS, rk.prefixS)] = candidates
+		rec := r.lookupRecordedSelection(rk.fam, storage.IsCIDRFamily(rk.fam), key.pfx, key.route)
+		if rec.unrecorded {
+			faults = append(faults, bestFault{fam: rk.fam, prefix: rk.prefix})
+			continue
 		}
-
-		entries = append(entries, bestEntry{item: item, peerRIB: peerRIB, nlri: winnerNLRI})
+		if !rec.recorded {
+			continue
+		}
+		resolved = append(resolved, resolvedRoute{
+			rk:       rk,
+			key:      key,
+			winner:   rec.winner,
+			siblings: rec.siblings,
+		})
 	}
 
-	// Sort by family then prefix for stable output.
-	sort.Slice(entries, func(i, j int) bool {
+	// Phase 3: resolve each recorded member's PeerRIB under peerMu.RLock,
+	// filtering winners and multipath siblings against sel so `| limit peer`
+	// and `| limit asn` never emit routes won by another peer, and gather
+	// candidates when the `| reason` terminal asked for them.
+	entries := make([]bestEntry, 0, len(resolved))
+	r.peerMu.RLock()
+	matchesMember := func(member recordedMember) bool {
+		if member.owner != 0 {
+			return r.selectsPeer(sel, member.owner)
+		}
+		return sel.MatchesPeerKey(member.peer)
+	}
+	for i := range resolved {
+		rr := &resolved[i]
+		// One row per matching member path of the recorded selection: the
+		// winner, then each multipath sibling in recorded decision order,
+		// every one selected, and each carrying the size of the equal-cost set
+		// when there is one (AC-3).
+		ecmpPaths := 0
+		if len(rr.siblings) > 0 {
+			ecmpPaths = 1 + len(rr.siblings)
+		}
+		var matchedPrefix string
+		if matchesMember(rr.winner) {
+			winner := r.bestRecordedEntry(rr.rk.fam, rr.key.pfx, rr.key.route, rr.winner, bestFactBest, ecmpPaths)
+			entries = append(entries, winner)
+			matchedPrefix = winner.item.Prefix
+		}
+		for _, sibling := range rr.siblings {
+			if !matchesMember(sibling) {
+				continue
+			}
+			entry := r.bestRecordedEntry(rr.rk.fam, rr.key.pfx, rr.key.route, sibling, bestFactNotBest, ecmpPaths)
+			entries = append(entries, entry)
+			if matchedPrefix == "" {
+				matchedPrefix = entry.item.Prefix
+			}
+		}
+		if stashCandidates != nil && matchedPrefix != "" {
+			candidates := r.gatherCandidatesForLocked(rr.rk.fam, []byte(rr.rk.nlriKey), rr.rk.addPath, candidateAdmissionInspect)
+			releaseCandidates(candidates)
+			stashCandidates[bestRouteKey(rr.rk.familyName, matchedPrefix)] = candidates
+		}
+	}
+	r.peerMu.RUnlock()
+
+	// Sort by family then prefix for stable output. The sort is stable so a
+	// prefix's winner stays ahead of its siblings, in recorded decision order.
+	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].item.Family != entries[j].item.Family {
 			return family.FamilyLess(entries[i].item.Family, entries[j].item.Family)
 		}
 		return entries[i].item.Prefix < entries[j].item.Prefix
 	})
+	sort.Slice(faults, func(i, j int) bool {
+		if faults[i].fam != faults[j].fam {
+			return family.FamilyLess(faults[i].fam, faults[j].fam)
+		}
+		return faults[i].prefix < faults[j].prefix
+	})
 
-	return &bestSource{entries: entries}
+	return &bestSource{entries: entries, faults: faults}
+}
+
+// bestRecordedEntry builds one bestEntry from a recorded selection member
+// (winner or multipath sibling), keyed by its own NLRI in its own peer's RIB.
+// Preserves pathID and addPath on the RouteItem so ADD-PATH `| best` rows carry
+// `path-id` and `add-path` under `attributes` (AC-3).
+//
+// Caller MUST hold r.peerMu.RLock: the bgpPeers and ribInPool reads below are
+// protected by it.
+func (r *RIBManager) bestRecordedEntry(
+	fam family.Family, pfx netip.Prefix, routeKey string, member recordedMember,
+	fact bestFact, ecmpPaths int,
+) bestEntry {
+	var nlri []byte
+	var prefix string
+	if storage.IsCIDRFamily(fam) {
+		buf := make([]byte, cidrKeyOctetsMax)
+		head := 0
+		if member.addPath {
+			binary.BigEndian.PutUint32(buf, member.pathID)
+			head = 4
+		}
+		tail := store.PrefixToNLRIInto(pfx, buf[head:])
+		if tail == nil {
+			panic("BUG: bestRecordedEntry: a parsed prefix does not fit cidrKeyOctetsMax")
+		}
+		nlri = buf[:head+len(tail)]
+		prefix = formatNLRIAsPrefix(fam, nlri, member.addPath)
+	} else {
+		nlri = framedRouteNLRI(nil, member.route, member.pathID, member.addPath)
+		prefix = formatNLRIAsPrefix(fam, nlri, member.addPath)
+	}
+
+	// Record where the member's pool entry is, rather than the entry itself.
+	// Next resolves and retains it when the item is pulled, so the attributes
+	// a row is built from are read under a reference and never from a handle
+	// this construction happened to see.
+	var peerRIB *storage.PeerRIB
+	if member.owner == 0 {
+		peerRIB = r.ribInPool[bgpProtocolID][member.peer]
+	} else {
+		peerRIB = r.bgpPeers[member.owner]
+	}
+	item := RouteItem{
+		Peer:              member.peer,
+		Family:            fam,
+		Prefix:            prefix,
+		Direction:         rpc.DirectionReceived,
+		Best:              fact,
+		selected:          selectionSelected,
+		ecmpPaths:         ecmpPaths,
+		route:             pfx,
+		pathID:            member.pathID,
+		addPath:           member.addPath,
+		storeOwner:        member.owner,
+		nativeDestination: routeKey,
+	}
+	return bestEntry{item: item, peerRIB: peerRIB, nlri: nlri}
 }
 
 // Next resolves the item's pool entry and RETAINS it, so every consumer
@@ -258,11 +389,13 @@ func newBestSource(r *RIBManager, selectorStr string, stashCandidates map[string
 // price of not holding a lock across the answer, and it is a state only a
 // concurrent withdrawal reaches.
 //
-// A best row carries no `age`, in the walk and in a terminal's answer alike.
-// The RIB records when the winning route's attributes last changed and never
-// when that route became the best one, and a reader of a best row would take one
-// number for the second. So Next takes no reading of the route clock, and
-// writeRouteAge then writes nothing for the item.
+// A best row writes `age` null, in the walk and in a terminal's answer alike
+// (C-11 of spec-show-rib-5-bgp-rib). The RIB records when the winning route's
+// attributes last changed and never when that route became the best one, and
+// a reader of a best row would take one number for the second. So Next takes
+// no reading of the route clock, writeRouteAge then writes nothing for the
+// item, and the row keeps the null showRow wrote. The path's age stays on its
+// received row.
 func (s *bestSource) Next() (RouteItem, bool) {
 	s.release()
 	if s.idx >= len(s.entries) {
@@ -278,8 +411,8 @@ func (s *bestSource) Next() (RouteItem, bool) {
 			s.held, s.heldValid = held, true
 			item.HasInEntry = true
 			item.InEntry = held
-			// The guard that keeps `age` off a best row: with no reading the
-			// row has no age to write (RouteTime.AgeAt).
+			// The guard that keeps a best row's `age` null: with no reading
+			// the row has no age to write (RouteTime.AgeAt).
 			item.readAt = storage.RouteTimeUnrecorded
 		}
 	}
@@ -303,15 +436,9 @@ func (s *bestSource) Meta() PipelineMeta {
 
 // --- Best-path pipeline builder ---
 
-// bestPathEnvelopeKey is the envelope the best-path rows are answered under. It
-// is the key the whole-document form carried, so a walk that ends inside the
-// buffering window collapses to the object this command has always produced
-// (CollapseRecords, pkg/plugin/rpc/collapse.go).
-const bestPathEnvelopeKey = "best-path"
-
 // bestPipeline builds and executes a pipeline from best-path source, with the
 // filter and terminal stages the engine declared for the line
-// (parseBestPipelineOperations). Called by handleCommand for "show bgp rib | best".
+// (parseBestPipelineOperations). Called by handleCommand for "show rib bgp | best".
 //
 // With no terminal stage the answer is the WALK: the rows are handed over one at
 // a time, so a table of a million best paths reaches the operator without the
@@ -319,21 +446,29 @@ const bestPathEnvelopeKey = "best-path"
 // held (bestPathRows).
 //
 // A terminal stage folds the walk into one number or one document here, so those
-// answers are built before the answer opens and the read lock spans the drain.
-// Either way the pool entry each row reads is retained by bestSource.Next and
-// given back by source.release, which the deferred call below owes on every way
-// out.
+// answers are built before the answer opens. newBestSource takes and drops
+// peerMu around its peer-map phases (never holding peerMu across a bestPrev
+// shard read lock, R-14), and the pool entry each row reads is retained by
+// bestSource.Next and given back by source.release, which the deferred call
+// below owes on every way out.
 func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperation) any {
 	pipeSelector, stages, errMsg := parseBestPipelineOperations(operations)
 	if errMsg != "" {
-		return refusePipeline(errMsg, "show bgp rib | best | count")
+		return refusePipeline(errMsg, "show rib bgp | best | count")
+	}
+	if err := validateRPKIStages(scopeReceived, operations, stages); err != nil {
+		return pipelineRefusal{reason: err}
 	}
 	if pipeSelector != "" {
 		selector = pipeSelector
 	}
 
 	if !hasTerminal(stages) {
-		return sdk.Records{Key: bestPathEnvelopeKey, Rows: r.bestPathRows(selector, stages)}
+		if hasRPKIFilter(stages) {
+			source := newBestSource(r, selector, nil)
+			return r.collectRPKIRows(source, source.release, stages, source.faults)
+		}
+		return sdk.Records{Key: showRowsEnvelopeKey, Rows: r.bestPathRows(selector, stages)}
 	}
 
 	var candidatesByKey map[string][]*Candidate
@@ -341,24 +476,34 @@ func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperatio
 		candidatesByKey = make(map[string][]*Candidate)
 	}
 
-	// A terminal builds its whole answer here, so the read lock spans the drain
-	// as it always has: nothing is written to a transport under it.
-	r.peerMu.RLock()
-	defer r.peerMu.RUnlock()
+	// A terminal builds its whole answer here. newBestSource takes and drops
+	// peerMu around its peer-map phases so it never holds peerMu across a
+	// bestPrev shard lock (R-14); the drain resolves retained entries directly.
 	source := newBestSource(r, selector, candidatesByKey)
 	defer source.release()
 
-	current, releaseStages := applyBestStages(source, stages)
-	defer releaseStages()
+	var inspection inspectionRun
+	defer inspection.release()
+	current := applyBestStagesTo(source, stages, &inspection)
 
 	// Reason terminal: drive a specialized drain that consults the stash.
 	if hasReasonTerminal(stages) {
 		rt := newBestReasonTerminal(current, candidatesByKey)
-		return json.RawMessage(rt.Meta().JSON)
+		meta := rt.Meta()
+		if inspection.err != nil {
+			return pipelineRefusal{reason: inspection.err}
+		}
+		if meta.Refusal != nil {
+			return pipelineRefusal{reason: meta.Refusal}
+		}
+		return json.RawMessage(meta.JSON)
 	}
 
 	// Execute terminal — drain it and return metadata
 	meta := current.Meta()
+	if inspection.err != nil {
+		return pipelineRefusal{reason: inspection.err}
+	}
 	if meta.Refusal != nil {
 		return pipelineRefusal{reason: meta.Refusal}
 	}
@@ -370,16 +515,16 @@ func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperatio
 	return map[string]any{jsonKeyCount: meta.Count}
 }
 
-// bestPathRows is the walk `show bgp rib | best` answers with when no terminal
+// bestPathRows is the walk `show rib bgp | best` answers with when no terminal
 // folds it into something else.
 //
-// WHERE THE LOCK BOUNDARY IS. peerMu is taken to read the peer-keyed maps the
-// item list is built from and given back before the first row is handed over.
-// The answer writer appends each row and writes its line INSIDE the yield below
+// WHERE THE LOCK BOUNDARY IS. newBestSource takes and drops peerMu around its
+// peer-map phases (and reads bestPrev shards with no peerMu held, R-14), so it
+// returns with no lock held before the first row is handed over. The answer
+// writer appends each row and writes its line INSIDE the yield below
 // (WriteRecordAnswer, pkg/plugin/rpc/answer_write.go), so a lock held across
 // that yield would be a lock held across a socket write. This function holds
-// none: peerMu is given back on the line after it is taken, and the storage lock
-// is taken and given back inside bestSource.Next.
+// none: the storage lock is taken and given back inside bestSource.Next.
 //
 // WHAT CROSSES THE BOUNDARY. Bytes, and nothing else. Each row is encoded into a
 // buffer this walk owns and the writer copies it into the line it is building,
@@ -394,22 +539,25 @@ func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperatio
 // which is how `| first 10` bounds a read of a million best paths.
 func (r *RIBManager) bestPathRows(selectorStr string, stages []pipelineStage) iter.Seq[rpc.RowRecord] {
 	return func(yield func(rpc.RowRecord) bool) {
-		r.peerMu.RLock()
 		source := newBestSource(r, selectorStr, nil)
-		r.peerMu.RUnlock()
-
 		defer source.release()
 
-		current, releaseStages := applyBestStages(source, stages)
-		defer releaseStages()
+		var inspection inspectionRun
+		defer inspection.release()
+		current := applyBestStagesTo(source, stages, &inspection)
 
-		row := newBestRowWriter()
-		for {
-			item, ok := current.Next()
-			if !ok {
-				return
+		// A policy stage that could not judge a path ends the walk with a
+		// rejected row after the rows it kept, as on the scoped walk.
+		if !streamRows(current, func() error { return inspection.err }, yield) {
+			return
+		}
+		// Any route whose election could not be recorded is reported as a
+		// rejected row rather than silently omitted (C-13, AC-20).
+		for _, fault := range source.faults {
+			if !fault.matchesStages(stages) {
+				continue
 			}
-			if !yield(row.record(item)) {
+			if !yield(rpc.RowRecord{Fault: rpc.RawRow(fault.json())}) {
 				return
 			}
 		}
@@ -423,8 +571,8 @@ func (r *RIBManager) bestPathRows(selectorStr string, stages []pipelineStage) it
 // reference covers the item last handed over and nothing else. A stage that
 // HOLDS items past that pull therefore needs a reference of its own, and `last
 // N` is the one stage that holds them: lastFilter.drain pulls the whole walk
-// into a ring and emits from it afterwards. Without this, every row `show bgp
-// rib best last N` produces but the final one is encoded from handles the RIB
+// into a ring and emits from it afterwards. Without this, every row `show rib
+// bgp | best | last N` produces but the final one is encoded from handles the RIB
 // may already have released, and in a release build a released slot is
 // re-interned with other bytes (PeerRIB.LookupRetained).
 //
@@ -433,15 +581,22 @@ func (r *RIBManager) bestPathRows(selectorStr string, stages []pipelineStage) it
 // references affordable where retaining the whole walk would not be.
 // The stage run owns the references buffered by each last filter.
 func applyBestStages(source *bestSource, stages []pipelineStage) (pipelineIterator, func()) {
+	inspection := &inspectionRun{}
+	return applyBestStagesTo(source, stages, inspection), inspection.release
+}
+
+// applyBestStagesTo builds the stage chain over a bestSource in run, which
+// then holds the references the chain owes and the error a policy stage met.
+// The caller MUST call run.release on every way out.
+func applyBestStagesTo(source *bestSource, stages []pipelineStage, run *inspectionRun) pipelineIterator {
 	var current pipelineIterator = source
-	var inspection inspectionRun
-	for _, stage := range stages {
-		if stage.kind == bestTerminalReason {
+	for i := range stages {
+		if stages[i].kind == bestTerminalReason {
 			continue
 		}
-		current = inspection.apply(stage, current)
+		current = run.apply(stages[i], current)
 	}
-	return current, inspection.release
+	return current
 }
 
 // bestTerminalReason is the keyword that activates the cmd-9 "reason"
@@ -452,8 +607,8 @@ const bestTerminalReason = "reason"
 
 // hasReasonTerminal reports whether any stage is the reason terminal.
 func hasReasonTerminal(stages []pipelineStage) bool {
-	for _, s := range stages {
-		if s.terminal && s.kind == bestTerminalReason {
+	for i := range stages {
+		if stages[i].terminal && stages[i].kind == bestTerminalReason {
 			return true
 		}
 	}
@@ -461,7 +616,7 @@ func hasReasonTerminal(stages []pipelineStage) bool {
 }
 
 // parseBestPipelineOperations reads the operations the engine declared for
-// `show bgp rib | best` (no scope: keyed `| limit` filters, reducers, and
+// `show rib bgp | best` (no scope: keyed `| limit` filters, reducers, and
 // optional `| reason` terminal). A terminal is the last operation the
 // dispatcher hands, so one handed after it is an internal fault
 // (afterTerminalProblem).
@@ -511,7 +666,7 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 		if problem := retiredFilterRefusal(keyword); problem != "" {
 			return "", nil, problem
 		}
-		if keyword != filterLimit && keyword != filterCIDROnly && !filterKeywords[keyword] {
+		if keyword != filterLimit && keyword != filterCIDROnly && !narrowingViewKeywords[keyword] && !filterKeywords[keyword] {
 			var tb textbuf.Buffer
 			return "", nil, tb.Str("unknown keyword: ").Str(keyword).String()
 		}
@@ -542,17 +697,18 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 			case filterLongestMatch:
 				return "", nil, longestMatchOnBestRefusal
 			case limitKeyProtocol:
-				return "", nil, "limit protocol is not available with | best; use show bgp rib | limit protocol <proto>"
+				return "", nil, "limit protocol is not available with | best; use show rib <proto>"
 			case filterCommunityList, filterASPathList:
 				var tb textbuf.Buffer
-				return "", nil, tb.Str("limit ").Str(key).Str(" is not available with | best; use show bgp rib | limit ").
+				return "", nil, tb.Str("limit ").Str(key).Str(" is not available with | best; use show rib bgp | limit ").
 					Str(key).Str(" <name>").String()
-			case rowKeyFamily, rowKeyPrefix, filterPath, filterRegexp, filterCommunity:
+			case rowKeyFamily, rowKeyPrefix, filterLonger, rowKeyNextHop, rowKeyTable,
+				filterPath, filterRegexp, filterCommunity, filterOrigin, filterRPKI, filterStale:
 				stage, stageErr := buildValueFilterStage(key, value)
 				if stageErr != "" {
 					return "", nil, stageErr
 				}
-				stage.row = bestRowJSON
+				stage.row = showRowJSON
 				stages = append(stages, stage)
 			default:
 				var tb textbuf.Buffer
@@ -565,7 +721,7 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 		if problem != "" {
 			return "", nil, problem
 		}
-		stage.row = bestRowJSON
+		stage.row = showRowJSON
 		stages = append(stages, stage)
 	}
 	return selector, stages, ""
@@ -630,19 +786,31 @@ func (rt *bestReasonTerminal) drain() {
 	rt.drained = true
 
 	entries := make([]reasonEntry, 0)
+	// The walk hands one item per member path, so a prefix with multipath
+	// siblings arrives more than once; its decision is explained once.
+	explained := make(map[string]bool)
 	for {
 		item, ok := rt.upstream.Next()
 		if !ok {
 			break
 		}
-		candidates := rt.candidatesByKey[bestRouteKey(item.Family.String(), item.Prefix)]
+		key := bestRouteKey(item.Family.String(), item.Prefix)
+		if explained[key] {
+			continue
+		}
+		explained[key] = true
+		candidates := rt.candidatesByKey[key]
 		if entry := explainBestCandidates(item.Family, item.Prefix, candidates); entry != nil {
 			entries = append(entries, *entry)
 		}
 	}
 
 	rt.meta.Count = len(entries)
-	data, _ := json.Marshal(map[string]any{"best-path-reason": entries})
+	data, err := json.Marshal(map[string]any{"best-path-reason": entries})
+	if err != nil {
+		rt.meta.Refusal = err
+		return
+	}
 	rt.meta.JSON = string(data)
 }
 
@@ -671,133 +839,4 @@ func explainBestCandidates(fam family.Family, prefix string, candidates []*Candi
 		}
 	}
 	return entry
-}
-
-// --- Best-path row ---
-
-// bestResult is one row of the best-path answer. The field ORDER is the order
-// the bytes carry, so moving a field here moves it in every answer this command
-// produces, on the wire and in the document a bounded walk collapses to.
-type bestResult struct {
-	Family         string   `json:"family"`
-	Prefix         string   `json:"prefix"`
-	BestPeer       string   `json:"best-peer"`
-	MultipathPeers []string `json:"multipath-peers,omitempty"` // cmd-3: ECMP siblings (primary excluded)
-	// Stale and StaleLevel are the best path's graceful-restart marks: route
-	// metadata, so they sit on the row beside the prefix and never inside
-	// Attrs, as on a `show bgp rib` row (writeStaleFact). Both are omitted
-	// for a fresh route.
-	Stale      bool           `json:"stale,omitempty"`
-	StaleLevel uint8          `json:"stale-level,omitempty"`
-	Attrs      map[string]any `json:"attributes,omitempty"`
-}
-
-// bestRowCapacity is the room one encoded best-path row is given before the
-// buffer has to grow. A row carries two addresses, a prefix and the handful of
-// attributes enrichRouteMapFromEntry renders, so 512 bytes holds a common one
-// and the buffer keeps whatever width the widest row of the walk grew it to.
-const bestRowCapacity = 512
-
-// bestRowWriter builds one best-path row at a time and hands its bytes to the
-// answer writer.
-//
-// ONE writer serves a whole walk. The writer appends a row into its own buffer
-// before the yield that carried it returns and keeps no reference to it
-// (rpc.Row), so this buffer is refilled in place for every row and a walk of a
-// million rows allocates no row.
-type bestRowWriter struct {
-	buf     []byte
-	result  bestResult
-	encoder *json.Encoder
-}
-
-func newBestRowWriter() *bestRowWriter {
-	w := &bestRowWriter{buf: make([]byte, 0, bestRowCapacity)}
-	w.encoder = json.NewEncoder(w)
-	return w
-}
-
-// Write is how the row's encoder reaches the buffer the row is read from. It
-// satisfies io.Writer for that one use and is not part of the row contract.
-func (w *bestRowWriter) Write(p []byte) (int, error) {
-	w.buf = append(w.buf, p...)
-	return len(p), nil
-}
-
-// AppendTo appends the row built by the last record call. It is rpc.Row, the
-// contract the answer writer takes every row through.
-func (w *bestRowWriter) AppendTo(buf []byte) []byte {
-	return append(buf, w.buf...)
-}
-
-// record builds the row for item and reports it as the record the walk yields.
-//
-// The value is encoded through one json.Encoder rather than marshaled into a
-// slice of its own, so the row's bytes land in the buffer this writer owns.
-// Encoder and Marshal write the same bytes for the same value, which is what
-// keeps a streamed row and the document a bounded walk collapses to identical.
-//
-// A value that cannot be encoded is reported as a REJECTED row rather than
-// ending the answer, for the reason a row too wide for one line is: refusing one
-// row must not cost the operator the rows around it. The cause goes to the log,
-// because a fault payload reaches an operator.
-func (w *bestRowWriter) record(item RouteItem) rpc.RowRecord {
-	w.result = bestResultFor(item)
-	w.buf = w.buf[:0]
-	if err := w.encoder.Encode(&w.result); err != nil {
-		var issues *issuequeue.Queue
-		if mgr := activeManager.Load(); mgr != nil {
-			issues = mgr.issues
-		}
-		msg := textbuf.New().Str("bgp-rib: best-path row could not be encoded for ").
-			Str(item.Family.String()).Byte(' ').Str(item.Prefix).Str(": ").Err(err).String()
-		reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, item.Prefix, msg, fixShowErrors)
-		logger().Warn("best-path row could not be encoded",
-			"code", diagnostic.CodeDoctorInternalDefect,
-			"family", item.Family.String(), "prefix", item.Prefix, "error", err, issuequeue.Outcome(reportErr))
-		var tb textbuf.Buffer
-		tb.Str(`{"message":"best-path row could not be encoded","family":`).
-			Quoted(item.Family.String()).
-			Str(`,"prefix":`).
-			Quoted(item.Prefix).
-			Byte('}')
-		return rpc.RowRecord{Fault: rpc.RawRow(tb.String())}
-	}
-	// Encode ends the value with a newline; a record line is the value alone.
-	w.buf = w.buf[:len(w.buf)-1]
-	return rpc.RowRecord{Item: w}
-}
-
-// bestResultFor is the value one best-path item renders to. It reads the item's
-// pool entry, so it MUST run while that entry is retained (bestSource.Next).
-// It writes no age: a best row carries none on any answer
-// (bestSource.Next says why).
-func bestResultFor(item RouteItem) bestResult {
-	br := bestResult{
-		Family:         item.Family.String(),
-		Prefix:         item.Prefix,
-		BestPeer:       item.Peer,
-		MultipathPeers: item.MultipathPeers,
-	}
-	if !item.HasInEntry {
-		return br
-	}
-	if item.InEntry.StaleLevel > storage.StaleLevelFresh {
-		br.Stale = true
-		br.StaleLevel = item.InEntry.StaleLevel
-	}
-	attrs := make(map[string]any)
-	enrichRouteMapFromEntry(attrs, item.InEntry)
-	if len(attrs) > 0 {
-		br.Attrs = attrs
-	}
-	return br
-}
-
-// bestRowJSON is the rowEncoder of `show bgp rib | best`: the bytes
-// bestRowWriter.record writes for the item, without its line end. The match
-// stage searches them, so `| match` keeps a best path by what its row shows.
-func bestRowJSON(item RouteItem) ([]byte, error) {
-	result := bestResultFor(item)
-	return json.Marshal(&result)
 }

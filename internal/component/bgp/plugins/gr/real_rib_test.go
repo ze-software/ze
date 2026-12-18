@@ -153,9 +153,9 @@ func (r *realGRRIB) routes(prefix string) []map[string]any {
 	var data struct {
 		Routes []map[string]any `json:"routes"`
 	}
-	raw, err := r.engine.ExecutePeerPipe(r.ctx, "show bgp rib", nil, "*", []rpc.PipeOperation{
-		{Name: "received"},
+	raw, err := r.engine.ExecutePeerPipe(r.ctx, "request bgp rib query-routes", nil, "*", []rpc.PipeOperation{
 		{Name: "limit", Args: []string{"prefix", prefix}},
+		{Name: "received"},
 	})
 	require.NoError(r.t, err)
 	require.NoError(r.t, json.Unmarshal(raw, &data))
@@ -166,10 +166,14 @@ func (r *realGRRIB) requireStale(prefix string, level int) {
 	r.t.Helper()
 	routes := r.routes(prefix)
 	require.Len(r.t, routes, 1, prefix)
-	// The stale level is route metadata, so it sits on the route row and never
-	// under the row's path attributes.
-	require.Equal(r.t, float64(level), routes[0]["stale-level"], prefix)
-	require.Equal(r.t, true, routes[0]["stale"], prefix)
+	// Under the unified show rib row (spec-show-rib-5 C-2), BGP's stale marks
+	// sit under attributes beside the path attributes, never at the top level.
+	require.NotContains(r.t, routes[0], "stale-level", prefix)
+	require.NotContains(r.t, routes[0], "stale", prefix)
+	attrs, ok := routes[0]["attributes"].(map[string]any)
+	require.True(r.t, ok, "%s: route row missing attributes map", prefix)
+	require.Equal(r.t, float64(level), attrs["stale-level"], prefix)
+	require.Equal(r.t, true, attrs["stale"], prefix)
 }
 
 const grReceivedAttrs = "40010100400200400304c0000201"

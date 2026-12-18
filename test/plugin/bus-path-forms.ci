@@ -433,7 +433,7 @@ cmd=background:seq=6:name=d1:exec=ze start f1-group.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
 cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied poll-file-contains f1.log 10.0.3.0/24:exit=0
 cmd=foreground:seq=9:exec=le test fixture plugin/bus-assert-implied poll-file-contains f1.log 10.0.4.0/24:exit=0
 cmd=foreground:seq=10:exec=le test fixture plugin/bus-assert-implied file-not-contains f1.log 127.0.0.2:exit=0
@@ -456,7 +456,7 @@ cmd=background:seq=22:name=d2:exec=ze start f2-grouped-peer.conf:ready=Ze runnin
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
 cmd=foreground:seq=24:exec=le test fixture plugin/bus-assert-implied poll-file-contains f2.log 10.0.3.0/24:exit=0
 cmd=foreground:seq=25:exec=le test fixture plugin/bus-assert-implied file-not-contains f2.log 127.0.0.2:exit=0
 cmd=foreground:seq=26:exec=le test fixture plugin/bus-assert-implied file-not-contains f2.log 127.0.0.3:exit=0
@@ -479,7 +479,7 @@ cmd=background:seq=38:name=d3:exec=ze start f3-ip.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=39:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
+cmd=foreground:seq=39:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
 cmd=foreground:seq=40:exec=le test fixture plugin/bus-assert-implied poll-file-contains f3.log 10.0.1.0/24:exit=0
 cmd=foreground:seq=41:exec=le test fixture plugin/bus-assert-implied file-not-contains f3.log 127.0.0.3:exit=0
 cmd=foreground:seq=42:exec=le test fixture plugin/bus-assert-implied file-not-contains f3.log 127.0.0.4:exit=0
@@ -502,7 +502,7 @@ cmd=background:seq=54:name=d4:exec=ze start f4-peer.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=55:exec=le test fixture daemon/await-answer-all "show bgp rib" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
+cmd=foreground:seq=55:exec=le test fixture daemon/await-answer-all "show rib bgp" 10.0.1.0/24 10.0.2.0/24 10.0.3.0/24 10.0.4.0/24:exit=0
 cmd=foreground:seq=56:exec=le test fixture plugin/bus-assert-implied poll-file-contains f4.log 10.0.1.0/24:exit=0
 cmd=foreground:seq=57:exec=le test fixture plugin/bus-assert-implied file-not-contains f4.log 127.0.0.3:exit=0
 cmd=foreground:seq=58:exec=le test fixture plugin/bus-assert-implied file-not-contains f4.log 127.0.0.4:exit=0

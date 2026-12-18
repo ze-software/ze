@@ -26,6 +26,7 @@ ze-bgp:adj-rib-in-revalidate
 ze-bgp:announce-blackhole
 ze-bgp:announce-flowspec
 ze-bgp:announce-unicast
+ze-bgp:bmp-rib-provider-query
 ze-bgp:cache-expire
 ze-bgp:cache-forward
 ze-bgp:cache-list
@@ -73,7 +74,10 @@ ze-bgp:rib-fastpath
 ze-bgp:rib-flowspec-gate
 ze-bgp:rib-inject
 ze-bgp:rib-mark-stale
+ze-bgp:rib-provider-query
 ze-bgp:rib-purge-stale
+ze-bgp:rib-query-routes
+ze-bgp:rib-query-selected
 ze-bgp:rib-reconcile-export-local
 ze-bgp:rib-recovery
 ze-bgp:rib-refeed-local
@@ -81,14 +85,13 @@ ze-bgp:rib-refresh-selected
 ze-bgp:rib-release-routes
 ze-bgp:rib-replay-destination
 ze-bgp:rib-retain-routes
-ze-bgp:rib-routes
-ze-bgp:rib-rpf
 ze-bgp:rib-source-attach-community
 ze-bgp:rib-source-delete-with-community
 ze-bgp:rib-source-mark-stale
 ze-bgp:rib-source-purge-stale
 ze-bgp:rib-source-release-routes
 ze-bgp:rib-source-retain-routes
+ze-bgp:rib-wire-inject
 ze-bgp:rib-withdraw
 ze-bgp:rib-withdraw-protocol
 ze-bgp:rib-withdraw-router

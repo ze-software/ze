@@ -165,7 +165,7 @@ reject=stderr:pattern=panic
 
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file edge1-lim.up:exit=0
 # Causal fence: edge1's UPDATE reached Loc-RIB.
-cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 
 # acme records bgp:state only, NO bgp:update.
 cmd=foreground:seq=6:exec=le test fixture plugin/bus-assert-implied poll-file-contains acme-lim.log '"state":"up"':exit=0

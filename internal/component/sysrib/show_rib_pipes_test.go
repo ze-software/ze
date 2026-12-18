@@ -127,8 +127,7 @@ func TestShowRibDefaultSelectorRegistered(t *testing.T) {
 // `show rib rpf` reads as the child command, unchanged.
 //
 // VALIDATES: the child-first order of the 2026-12-09 rows of
-// docs/architecture/api/commands.md on show rib, which `show bgp rib rpf`
-// held before spec-show-rib-4-bgp-commands deleted it.
+// docs/architecture/api/commands.md on show rib.
 // PREVENTS: show rib's selector shadowing its child command, rewriting
 // `show rib rpf` into a `| limit` stage.
 func TestShowRibChildWinsItsWord(t *testing.T) {

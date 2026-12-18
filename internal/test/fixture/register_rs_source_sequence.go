@@ -180,7 +180,7 @@ func rsSourceSequenceWaitRetained(ctx context.Context, plugin *sdk.Plugin, addre
 		if up {
 			return false
 		}
-		status := command13(ctx, plugin, "show bgp rib | status")
+		status := command13(ctx, plugin, "show rib | limit protocol bgp | status")
 		if !done13(status) {
 			return false
 		}
@@ -247,7 +247,7 @@ func rsSourceSequenceWaitSent(ctx context.Context, plugin *sdk.Plugin, client st
 func rsSourceSequenceWaitReceived(ctx context.Context, plugin *sdk.Plugin, address string, want bool) bool {
 	quoted := strconv.Quote(address)
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp rib | received")
+		result := command13(ctx, plugin, cmdShowBGPRIBReceived)
 		if !done13(result) {
 			return false
 		}

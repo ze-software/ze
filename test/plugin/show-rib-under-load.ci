@@ -1,4 +1,4 @@
-# Test: `show bgp rib` walks the adj-rib-in while a real peer is still feeding
+# Test: `show rib bgp` walks the adj-rib-in while a real peer is still feeding
 #       it, and every walk answers.
 #
 # VALIDATES: AC-5 of spec-record-answers-3-zero-alloc, through the real daemon.
@@ -19,7 +19,7 @@
 # command for one plugin to that plugin's single event loop
 # (Plugin.bridgeEventLoop, pkg/plugin/sdk/sdk_dispatch.go, "callbacks are
 # processed serially"), so two commands to bgp-rib never overlap and a fixture
-# built on `request bgp rib withdraw peer` beside `show bgp rib` measures nothing.
+# built on `request bgp rib withdraw peer` beside `show rib bgp` measures nothing.
 # The UPDATE path is a different goroutine: handleReceivedStructured takes
 # peerMu for its phase 1 and gives it back BEFORE phase 2 inserts or removes
 # anything (rib_structured.go), so a walk holding peerMu.RLock does not hold
@@ -27,7 +27,7 @@
 # the one an operator reaches by running a dump on a peer that is still sending.
 #
 # WHAT THIS FILE DOES NOT MEASURE, deliberately: the engine's answer queue.
-# `show bgp rib` answers with ONE document whatever the table size --
+# `show rib bgp` answers with ONE document whatever the table size --
 # showPipeline returns a json.RawMessage (rib_pipeline.go) -- so its answer is a
 # head, one record and a terminator, three lines. The queue holds 256 lines for a
 # consumer that has not been scheduled yet (answerQueueDepth,
@@ -53,7 +53,7 @@
 # DISCRIMINATION. Reverting the deadlock fix in inboundSource -- reading the
 # ADD-PATH flag with peerRIB.IsAddPath from inside the IterateSorted callback
 # instead of AddPathFamilies before the walk -- reddens this test on every run,
-# with `show bgp rib count did not answer within 20s ... the walk is wedged
+# with `show rib bgp count did not answer within 20s ... the walk is wedged
 # against the UPDATE path`.
 
 # The peer feeds the whole table as one burst of UPDATEs and then holds the

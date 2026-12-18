@@ -338,8 +338,8 @@ func checkMUPRSPeersReady(doc map[string]any, wantPeers int) error {
 func verifyMUPAdjRIBIn(ctx context.Context, plugin *sdk.Plugin, keepHex, absentHex []string) error {
 	var lastErr error
 	ok := Poll(ctx, 40, 100*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, "show bgp rib | adj-rib-in")
-		if err := requireDone13("show bgp rib | adj-rib-in", result); err != nil {
+		result := command13(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in")
+		if err := requireDone13("show rib | limit protocol bgp | adj-rib-in", result); err != nil {
 			lastErr = err
 			return false
 		}
@@ -354,14 +354,14 @@ func verifyMUPAdjRIBIn(ctx context.Context, plugin *sdk.Plugin, keepHex, absentH
 		if lastErr != nil {
 			return lastErr
 		}
-		return errors.New("show bgp rib | adj-rib-in did not settle before timeout")
+		return errors.New("show rib | limit protocol bgp | adj-rib-in did not settle before timeout")
 	}
 	return nil
 }
 
 func checkMUPAdjRIBInData(doc map[string]any, keepHex, absentHex []string) error {
 	if doc == nil {
-		return errors.New("show bgp rib | adj-rib-in returned empty JSON object")
+		return errors.New("show rib | limit protocol bgp | adj-rib-in returned empty JSON object")
 	}
 	rows, _ := doc["routes"].([]any)
 	present := make(map[string]struct{}, len(rows))
@@ -370,7 +370,11 @@ func checkMUPAdjRIBInData(doc map[string]any, keepHex, absentHex []string) error
 		if !ok {
 			continue
 		}
-		if nlri, _ := row["nlri-hex"].(string); nlri != "" {
+		attrs, ok := row[fieldAttributes].(map[string]any)
+		if !ok {
+			continue
+		}
+		if nlri, _ := attrs["nlri-hex"].(string); nlri != "" {
 			present[strings.ToLower(nlri)] = struct{}{}
 		}
 	}

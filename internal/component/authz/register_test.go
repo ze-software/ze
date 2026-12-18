@@ -62,14 +62,14 @@ func TestStoreAuthorizerAuthorizeCommandArgsPeerScoped(t *testing.T) {
 		Name: "ops",
 		Run: Section{
 			Default: Deny,
-			Entries: []Entry{{Number: 10, Action: Allow, Match: "^peer show bgp rib$", Regex: true}},
+			Entries: []Entry{{Number: 10, Action: Allow, Match: "^peer show rib bgp$", Regex: true}},
 		},
 	})
 	store.AssignProfiles("operator", []string{"ops"})
 
 	auth := StoreAuthorizer{Store: store}
-	assert.True(t, auth.AuthorizeCommandArgs("operator", "", "show bgp rib", nil, "10.0.0.1", true))
-	assert.False(t, auth.AuthorizeCommandArgs("operator", "", "show bgp rib", nil, "", true))
+	assert.True(t, auth.AuthorizeCommandArgs("operator", "", "show rib bgp", nil, "10.0.0.1", true))
+	assert.False(t, auth.AuthorizeCommandArgs("operator", "", "show rib bgp", nil, "", true))
 }
 
 // TestStoreAuthorizerNilStoreAllowsAll pins the "no authorization configured"
@@ -85,7 +85,7 @@ func TestStoreAuthorizerNilStoreAllowsAll(t *testing.T) {
 	auth := StoreAuthorizer{Store: nil}
 	assert.True(t, auth.Authorize("anyone", "", "restart", true))
 	assert.True(t, auth.Authorize("", "", "router bgp", false))
-	assert.True(t, auth.AuthorizeCommandArgs("anyone", "", "show bgp rib", nil, "10.0.0.1", true))
+	assert.True(t, auth.AuthorizeCommandArgs("anyone", "", "show rib bgp", nil, "10.0.0.1", true))
 }
 
 // VALIDATES: StoreAuthorizer.AuthorizeLocalScope evaluates mixed device rules

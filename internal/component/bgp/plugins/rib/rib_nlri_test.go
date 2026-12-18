@@ -12,31 +12,26 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// TestFormatNLRIAsPrefixKeepsAPathIdentifierOfZero pins the operator-visible RIB
-// text for an ADD-PATH route whose Path Identifier is zero.
+// TestFormatNLRIAsPrefixKeepsAPathIdentifierOfZero verifies that
+// formatNLRIAsPrefix strips the 4-octet RFC 7911 Path Identifier (zero or
+// non-zero) and answers the bare prefix alone, leaving path-id and add-path
+// under row attributes (spec-show-rib-5-bgp-rib AC-4, C-2).
 //
-// RFC 7911 Section 3 gives the Path Identifier four octets and reserves no
-// value, so zero is an identifier a peer can legitimately send. The function
-// wrote `ap && pathID != 0`, and ap is the negotiated layout these octets were
-// read under: the fact it needed was already in the function, and the value
-// test threw it away. A peer sending identifier zero was shown as a route that
-// carried none, beside a peer's route that really carried none.
-//
-// VALIDATES: the negotiated flag alone decides the [pathID=N] clause, so zero
-// is rendered and a non-ADD-PATH route stays a bare prefix.
-// PREVENTS: `show ... rib` collapsing an ADD-PATH path of identifier zero onto
-// a plain route.
+// VALIDATES: ADD-PATH zero, non-zero, and plain wire NLRIs all format to the
+// bare CIDR prefix without a [pathID=N] suffix.
+// PREVENTS: a [pathID=N] suffix leaking into core prefix and splitting
+// prefixes-total across paths of one prefix.
 func TestFormatNLRIAsPrefixKeepsAPathIdentifierOfZero(t *testing.T) {
 	fam, ok := parseFamily("ipv4/unicast")
 	require.True(t, ok)
 
 	// [00 00 00 00][18 0a 00 00] = Path Identifier 0, then 10.0.0.0/24.
 	addPathZero := []byte{0, 0, 0, 0, 24, 10, 0, 0}
-	assert.Equal(t, "10.0.0.0/24 [pathID=0]", formatNLRIAsPrefix(fam, addPathZero, true))
+	assert.Equal(t, "10.0.0.0/24", formatNLRIAsPrefix(fam, addPathZero, true))
 
 	// [00 00 00 07][18 0a 00 00] = Path Identifier 7, then 10.0.0.0/24.
 	addPathSeven := []byte{0, 0, 0, 7, 24, 10, 0, 0}
-	assert.Equal(t, "10.0.0.0/24 [pathID=7]", formatNLRIAsPrefix(fam, addPathSeven, true))
+	assert.Equal(t, "10.0.0.0/24", formatNLRIAsPrefix(fam, addPathSeven, true))
 
 	// The same prefix with no ADD-PATH carries no identifier and gets no clause.
 	plain := []byte{24, 10, 0, 0}
@@ -47,14 +42,16 @@ func TestFormatNLRIAsPrefixKeepsAPathIdentifierOfZero(t *testing.T) {
 // TestFormatNLRIAsPrefixIPv6AddPathZero holds the same fact for IPv6, whose
 // prefix bytes are read by the other arm of wireToPrefix.
 //
-// VALIDATES: an IPv6 ADD-PATH route with identifier zero keeps its clause.
-// PREVENTS: the repair landing on the IPv4 arm alone.
+// VALIDATES: an IPv6 ADD-PATH route with identifier zero strips the 4-octet
+// path identifier and answers the bare IPv6 prefix.
+// PREVENTS: the IPv6 arm retaining a [pathID=N] suffix or misreading the
+// prefix length octet.
 func TestFormatNLRIAsPrefixIPv6AddPathZero(t *testing.T) {
 	fam := family.IPv6Unicast
 
 	// [00 00 00 00][20 20 01 0d b8] = Path Identifier 0, then 2001:db8::/32.
 	wire := []byte{0, 0, 0, 0, 32, 0x20, 0x01, 0x0d, 0xb8}
-	assert.Equal(t, "2001:db8::/32 [pathID=0]", formatNLRIAsPrefix(fam, wire, true))
+	assert.Equal(t, "2001:db8::/32", formatNLRIAsPrefix(fam, wire, true))
 }
 
 func makeVPNTestNLRI(labels []uint32, rd [8]byte, prefixBits uint8, prefixOctets []byte) []byte {
@@ -133,23 +130,24 @@ func TestFormatNLRIAsPrefixVPN(t *testing.T) {
 	v4MultiLabel := makeVPNTestNLRI([]uint32{100, 200}, rdType0, 24, []byte{10, 2, 0})
 	assert.Equal(t, "65001:100 10.2.0.0/24", formatNLRIAsPrefix(ipv4VPNFam, v4MultiLabel, false))
 
-	// ADD-PATH with zero and non-zero path identifiers.
+	// ADD-PATH with zero and non-zero path identifiers strips the 4-octet header
+	// and answers the bare RD-prefixed VPN prefix.
 	v4AddPathZero := append([]byte{0, 0, 0, 0}, v4Wire...)
-	assert.Equal(t, "65001:100 10.0.0.0/24 [pathID=0]", formatNLRIAsPrefix(ipv4VPNFam, v4AddPathZero, true))
+	assert.Equal(t, "65001:100 10.0.0.0/24", formatNLRIAsPrefix(ipv4VPNFam, v4AddPathZero, true))
 	v6AddPathSeven := append([]byte{0, 0, 0, 7}, v6Wire...)
-	assert.Equal(t, "65001:100 2001:db8::/48 [pathID=7]", formatNLRIAsPrefix(ipv6VPNFam, v6AddPathSeven, true))
+	assert.Equal(t, "65001:100 2001:db8::/48", formatNLRIAsPrefix(ipv6VPNFam, v6AddPathSeven, true))
 
 	// Truncated VPN NLRI falls back to hex encoding rather than misparsing.
 	truncated := []byte{112, 0x00, 0x06, 0x41, 0x00, 0x00}
 	assert.Equal(t, "hex:700006410000", formatNLRIAsPrefix(ipv4VPNFam, truncated, false))
 }
 
-// TestShowBGPRIBBestFormatsVPNRoute is the wiring test proving `show bgp rib | best`
+// TestShowBGPRIBBestFormatsVPNRoute is the wiring test proving `show rib bgp | best`
 // renders IPv4 VPN and IPv6 VPN routes as "<RD> <prefix>" while keeping IPv4
 // and IPv6 unicast prefixes unchanged.
 //
 // VALIDATES: spec-bgp-one-off-defects-2-bgp-plugins AC-7 & Wiring Test table.
-// PREVENTS: `show bgp rib | best` displaying VPN routes as bogus /112 IPv4 prefixes.
+// PREVENTS: `show rib bgp | best` displaying VPN routes as bogus /112 IPv4 prefixes.
 func TestShowBGPRIBBestFormatsVPNRoute(t *testing.T) {
 	r := newTestRIBManager(t)
 	nhV4 := netip.MustParseAddr("10.0.0.1")
@@ -184,7 +182,7 @@ func TestShowBGPRIBBestFormatsVPNRoute(t *testing.T) {
 
 	var decoded map[string][]map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, payload), &decoded))
-	rows := decoded["best-path"]
+	rows := decoded["routes"]
 	require.Len(t, rows, 4)
 
 	gotByFamily := make(map[string]string, len(rows))
@@ -198,4 +196,38 @@ func TestShowBGPRIBBestFormatsVPNRoute(t *testing.T) {
 	assert.Equal(t, "65001:100 2001:db8::/48", gotByFamily["ipv6/mpls-vpn"])
 	assert.Equal(t, "198.51.100.0/24", gotByFamily["ipv4/unicast"])
 	assert.Equal(t, "2001:db8:2::/48", gotByFamily["ipv6/unicast"])
+}
+
+// TestFormatNLRIAsPrefixStripsAddPathIDOnMalformedFallback verifies that when
+// a CIDR or VPN wire NLRI received under ADD-PATH fails to decode and falls
+// back to hex rendering, formatNLRIAsPrefix strips the 4-octet Path Identifier
+// before formatting so two paths of the same malformed route produce the same
+// prefix string.
+//
+// VALIDATES: RFC 7911 Section 3 Path Identifier stripping on malformed CIDR and
+// VPN fallback paths in formatNLRIAsPrefix.
+// PREVENTS: malformed ADD-PATH CIDR/VPN routes leaking their 4-octet Path ID
+// into the `hex:` fallback prefix.
+func TestFormatNLRIAsPrefixStripsAddPathIDOnMalformedFallback(t *testing.T) {
+	ipv4VPNFam := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIVPN}
+
+	// Malformed IPv4 unicast NLRI (prefix length 40 > 32) under two ADD-PATH IDs.
+	malformedCIDR := []byte{40, 10, 0, 0, 1}
+	cidrPath1 := append([]byte{0x00, 0x00, 0x00, 0x01}, malformedCIDR...)
+	cidrPath2 := append([]byte{0x00, 0x00, 0x00, 0x09}, malformedCIDR...)
+	assert.Equal(t, "hex:280a000001", formatNLRIAsPrefix(family.IPv4Unicast, cidrPath1, true))
+	assert.Equal(t, formatNLRIAsPrefix(family.IPv4Unicast, cidrPath1, true),
+		formatNLRIAsPrefix(family.IPv4Unicast, cidrPath2, true))
+
+	// Truncated IPv4 VPN NLRI under two ADD-PATH IDs.
+	malformedVPN := []byte{112, 0x00, 0x06, 0x41, 0x00, 0x00}
+	vpnPath1 := append([]byte{0x00, 0x00, 0x00, 0x07}, malformedVPN...)
+	vpnPath2 := append([]byte{0x00, 0x00, 0x00, 0x42}, malformedVPN...)
+	assert.Equal(t, "hex:700006410000", formatNLRIAsPrefix(ipv4VPNFam, vpnPath1, true))
+	assert.Equal(t, formatNLRIAsPrefix(ipv4VPNFam, vpnPath1, true),
+		formatNLRIAsPrefix(ipv4VPNFam, vpnPath2, true))
+
+	// Shorter than 4 octets under ADD-PATH cannot strip 4 bytes and falls back safely.
+	short := []byte{0x01, 0x02}
+	assert.Equal(t, "hex:0102", formatNLRIAsPrefix(family.IPv4Unicast, short, true))
 }

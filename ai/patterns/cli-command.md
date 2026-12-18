@@ -71,7 +71,7 @@ Do not expose a user-facing `selector` keyword on any command.
 
 #### Peer Selector Mechanism
 
-- **Display peer commands** (`show bgp peer`, `show bgp rib`, `show policy chain`, `show policy test`) take no selector on the command path. They declare `limit` with `Keys: []string{"peer"}` via `command.RegisterPipeFilters`; `partitionPipeChain` delivers `PipeOperation{Name: "limit", Args: ["peer", "<sel>"]}` in `ValidatedArgs.PipeOperations()` (and `rpc.ExecuteCommandInput.Pipe` for plugins), and handlers pass `<sel>` to `peersel.ParseDefault`.
+- **Display peer commands** (`show bgp peer`, `show rib bgp`, `show policy chain`, `show policy test`) take no selector on the command path. They declare `limit` with `Keys: []string{"peer"}` via `command.RegisterPipeFilters`; `partitionPipeChain` delivers `PipeOperation{Name: "limit", Args: ["peer", "<sel>"]}` in `ValidatedArgs.PipeOperations()` (and `rpc.ExecuteCommandInput.Pipe` for plugins), and handlers pass `<sel>` to `peersel.ParseDefault`.
 - **Action peer commands** (`request peer <sel> ...`, `delete bgp peer <sel>`, `update bgp peer <sel> ...`, `clear bgp rib ... <sel>`, `send bgp <sel> ...`) declare or inherit a mandatory YANG `leaf selector` and set `RequiresSelector: true` on `RPCRegistration` so the dispatcher rejects any invocation without an explicit peer selector before the handler runs.
 
 ```
@@ -80,7 +80,7 @@ show bgp peer                                       # every peer's row, with eve
 show bgp peer | limit peer edge1                    # edge1's row alone
 show bgp peer | limit peer edge1 | capabilities     # negotiated capabilities for edge1
 show bgp peer | limit peer edge1 | history          # FSM transition history for edge1
-show bgp rib | limit peer 10.0.0.1                  # RIB routes for 10.0.0.1
+show rib bgp | limit peer 10.0.0.1                  # RIB routes for 10.0.0.1
 
 # Action commands (mandatory positional selector before the pipe):
 request peer 192.168.1.1 teardown 2
@@ -111,7 +111,7 @@ show bgp peer | limit peer <sel>
 show bgp peer | limit peer <sel> | capabilities
 show bgp peer | limit peer <sel> | statistics
 show bgp peer | limit peer <sel> | history
-show bgp rib | limit peer <sel>
+show rib bgp | limit peer <sel>
 show policy chain [import|export] | limit peer <sel>
 show policy test <import|export> update <hex> | limit peer <sel>
 show bgp warnings                show bgp decode              show bgp encode

@@ -204,7 +204,7 @@ func apiRIBInject02(ctx context.Context, plugin *sdk.Plugin) error {
 	if !strings.Contains(text02(data), "192.168.1.0/24") {
 		return fmt.Errorf("inject response missing prefix: %s", text02(data))
 	}
-	data, err = requireDone02(ctx, plugin, "show bgp rib | received")
+	data, err = requireDone02(ctx, plugin, "show rib | limit protocol bgp | received")
 	if err != nil {
 		return err
 	}
@@ -230,10 +230,10 @@ func apiRIBOutShow02(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := apiRIBReady02(ctx, plugin); err != nil {
 		return err
 	}
-	if _, err := requireDone02(ctx, plugin, "show bgp rib | sent"); err != nil {
+	if _, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | advertised"); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "OK: show bgp rib | sent dispatched")
+	fmt.Fprintln(os.Stderr, "OK: show rib | limit protocol bgp | advertised dispatched")
 	return nil
 }
 
@@ -251,7 +251,7 @@ func apiRIBWithdraw02(ctx context.Context, plugin *sdk.Plugin) error {
 	if !strings.Contains(text02(data), `"existed":true`) {
 		return fmt.Errorf("withdraw should report existed=true: %s", text02(data))
 	}
-	data, err = requireDone02(ctx, plugin, "show bgp rib | received")
+	data, err = requireDone02(ctx, plugin, "show rib | limit protocol bgp | received")
 	if err != nil {
 		return err
 	}
@@ -505,7 +505,7 @@ func adjRIBRouteObserver02(ctx context.Context, plugin *sdk.Plugin) error {
 		return errors.New("peer1 initial-sync EOR never reached the wire")
 	}
 	if Poll(ctx, 20, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp rib | adj-rib-in | status")
+		raw, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | adj-rib-in | status")
 		if err != nil {
 			return false
 		}
@@ -750,7 +750,7 @@ func bestpathReason02(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var chosen map[string]any
 	if !Poll(ctx, 20, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp rib | best | reason")
+		raw, err := requireDone02(ctx, plugin, "show rib | limit protocol bgp | best | reason")
 		if err != nil {
 			return false
 		}

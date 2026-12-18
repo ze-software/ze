@@ -194,7 +194,7 @@ func busBurstObserverDriver(ctx context.Context, args []string) error {
 
 // busReadRIBReceivedCountCLI queries the daemon's received BGP RIB count via `ze cli`.
 func busReadRIBReceivedCountCLI(ctx context.Context) (int, error) {
-	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "cli", "-c", "show bgp rib | received | count | json")
+	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "cli", "-c", "show rib bgp | received | count | json")
 	if err != nil {
 		return -1, fmt.Errorf("run ze cli: %w", err)
 	}

@@ -1,4 +1,4 @@
-// Design: docs/architecture/plugin/rib-storage-design.md -- covering read for `show bgp rib | received | covering <address>`
+// Design: docs/architecture/plugin/rib-storage-design.md -- covering read for `show rib bgp | received | limit covering <address>`
 package rib
 
 import (
@@ -41,15 +41,15 @@ func seedCoveringPeers(r *RIBManager) {
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 }
 
-// coveringRowKeys runs `show bgp rib` with args through the real handler and
+// coveringRowKeys runs `show rib bgp` with args through the real handler and
 // answers "peer prefix" for each streamed row, in the order they came.
 func coveringRowKeys(t *testing.T, r *RIBManager, args ...string) []string {
 	t.Helper()
-	status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(args...)...)
+	status, payload, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(args...)...)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	records, streaming := payload.(sdk.Records)
-	require.True(t, streaming, "show bgp rib with no terminal answers a walk, got %T", payload)
+	require.True(t, streaming, "show rib bgp with no terminal answers a walk, got %T", payload)
 
 	rows, ok := drainShowRecords(t, records)["routes"].([]any)
 	require.True(t, ok, "expected a routes list")
@@ -57,7 +57,7 @@ func coveringRowKeys(t *testing.T, r *RIBManager, args ...string) []string {
 	for _, raw := range rows {
 		row, isRow := raw.(map[string]any)
 		require.True(t, isRow)
-		peer, _ := row["peer"].(string)
+		peer, _ := attrVal(row, "peer").(string)
 		prefix, _ := row["prefix"].(string)
 		keys = append(keys, peer+" "+prefix)
 	}
@@ -77,11 +77,11 @@ func drainSource(src pipelineIterator) []RouteItem {
 }
 
 // TestPipelineCoveringKeyword proves `covering` parses into a covering walk
-// from the CLI grammar, reaches the received source through `show bgp rib`,
+// from the CLI grammar, reaches the received source through `show rib bgp`,
 // composes with a terminal, and refuses every value that is not a bare
 // address with a message naming the value and a form that works.
 //
-// VALIDATES: AC-12, and the wiring row `show bgp rib | received | covering` from
+// VALIDATES: AC-12, and the wiring row `show rib bgp | received | limit covering` from
 // the CLI to parsePipelineOperations.
 // PREVENTS: the keyword answered `unknown keyword`, a mask silently dropped so
 // `covering 10.0.0.0/8` answers a different question, or a refusal that names
@@ -105,7 +105,7 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 	t.Run("answers through the handler with a terminal", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe("received", "limit", "covering", "10.1.2.3", "count")...)
+		status, payload, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe("received", "limit", "covering", "10.1.2.3", "count")...)
 		require.NoError(t, err)
 		require.Equal(t, statusDone, status)
 		var parsed map[string]any
@@ -155,7 +155,7 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 			}
 
 			r := newTestRIBManager(t)
-			status, _, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(bad.args...)...)
+			status, _, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(bad.args...)...)
 			assert.Equal(t, statusError, status)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), errMsg, "the handler answers the parser's reason")
@@ -178,23 +178,23 @@ func TestCoveringRefusedOnSentScope(t *testing.T) {
 	assert.Equal(t, scopeReceived, scope)
 
 	for _, args := range [][]string{
-		{"sent", "limit", "covering", "10.1.2.3"},
 		{"advertised", "limit", "covering", "10.1.2.3"},
 		{"sent-received", "limit", "covering", "10.1.2.3"},
-		{"limit", "covering", "10.1.2.3", "sent"},
+		{"limit", "covering", "10.1.2.3", "advertised"},
+		{"limit", "covering", "10.1.2.3", "sent-received"},
 	} {
 		r := newTestRIBManager(t)
 		seedCoveringPeers(r)
-		status, data, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(args...)...)
+		status, data, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(args...)...)
 		assert.Equal(t, statusError, status, "%v", args)
 		require.Error(t, err, "%v", args)
 		assert.Contains(t, err.Error(), "covering reads received routes only", "%v", args)
-		assert.Contains(t, err.Error(), "show bgp rib | received | limit covering 10.1.2.3", "%v: the fix names the received form", args)
+		assert.Contains(t, err.Error(), "show rib bgp | limit covering 10.1.2.3 | received", "%v: the fix names the received form", args)
 		assert.Equal(t, "", data, "%v: a refusal carries no rows", args)
 	}
 }
 
-// TestCoveringRefusedOnBestScope proves `show bgp rib | best` refuses covering
+// TestCoveringRefusedOnBestScope proves `show rib bgp | best` refuses covering
 // with a message naming the scope that takes it.
 //
 // VALIDATES: the best-scope decision recorded in the spec's census row.
@@ -207,7 +207,7 @@ func TestCoveringRefusedOnBestScope(t *testing.T) {
 	assert.Equal(t, statusError, status)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "covering is not available with | best")
-	assert.Contains(t, err.Error(), "show bgp rib | limit covering")
+	assert.Contains(t, err.Error(), "show rib bgp | limit covering")
 }
 
 // TestCoveringReadsOnlyThePath proves the covering read visits the trie entries
@@ -253,7 +253,7 @@ func TestCoveringReadsOnlyThePath(t *testing.T) {
 // contains the address, grouped by peer in peer order, most specific prefix
 // first within each peer, and nothing that does not contain it.
 //
-// VALIDATES: AC-1 through the real `show bgp rib` handler.
+// VALIDATES: AC-1 through the real `show rib bgp` handler.
 // PREVENTS: a covering answer in trie or insertion order, one that misses a
 // less specific route, or one that lets 192.0.2.0/24 in.
 func TestCoveringOrdersMostSpecificFirst(t *testing.T) {
@@ -365,19 +365,32 @@ func TestCoveringListsEveryAddPathPath(t *testing.T) {
 	r.bgpPeers[1] = peerRIB
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
-	got := coveringRowKeys(t, r, "received", "limit", "covering", "10.1.2.3")
-	require.Len(t, got, 3, "two paths of 10.1.0.0/16 and one of 10.0.0.0/8: %v", got)
-	assert.ElementsMatch(t, []string{
-		"192.0.2.1 10.1.0.0/16 [pathID=1]",
-		"192.0.2.1 10.1.0.0/16 [pathID=2]",
-	}, got[:2], "both paths of the most specific prefix come first")
-	assert.Equal(t, "192.0.2.1 10.0.0.0/8 [pathID=1]", got[2])
+	rows := showFactsRows(t, r, "received", "limit", "covering", "10.1.2.3")
+	require.Len(t, rows, 3, "two paths of 10.1.0.0/16 and one of 10.0.0.0/8: %v", rows)
+	var slash16PathIDs []float64
+	for _, row := range rows[:2] {
+		assert.Equal(t, "10.1.0.0/16", row[rowKeyPrefix], "most specific prefix comes first without [pathID=N]")
+		attrs, ok := row[rowKeyAttributes].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "192.0.2.1", attrs[rowKeyPeer])
+		assert.Equal(t, true, attrs["add-path"])
+		pathID, ok := attrs["path-id"].(float64)
+		require.True(t, ok)
+		slash16PathIDs = append(slash16PathIDs, pathID)
+	}
+	assert.ElementsMatch(t, []float64{1, 2}, slash16PathIDs, "both ADD-PATH path IDs of 10.1.0.0/16")
+	assert.Equal(t, "10.0.0.0/8", rows[2][rowKeyPrefix])
+	attrsLast, ok := rows[2][rowKeyAttributes].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "192.0.2.1", attrsLast[rowKeyPeer])
+	assert.Equal(t, true, attrsLast["add-path"])
+	assert.Equal(t, float64(1), attrsLast["path-id"])
 }
 
 // TestCoveringOnProtocolPipeline proves the protocol pipeline, which holds
 // received routes only, answers covering from the same trie read.
 //
-// VALIDATES: `show bgp rib | limit protocol <name> | limit covering <address>` reaches
+// VALIDATES: `show rib <name> | limit covering <address>` reaches
 // protocolInboundSource with the covering walk.
 // PREVENTS: the keyword parsed and then ignored on the one other caller of
 // parsePipelineOperations, answering every route of the protocol.
@@ -400,7 +413,7 @@ func TestCoveringOnProtocolPipeline(t *testing.T) {
 // TestPrefixTextFilterUnchanged proves the `prefix` filter keeps its text
 // meaning, partial form included, on both scopes.
 //
-// VALIDATES: AC-11, `show bgp rib | sent | prefix 10.0 | count` and its received
+// VALIDATES: AC-11, `show rib bgp | advertised | limit prefix 10.0 | count` and its received
 // twin count what a text prefix match counts.
 // PREVENTS: the covering work changing `prefix` into a containment test,
 // which would count 10.10.0.0/16 and drop the documented partial form.
@@ -424,8 +437,8 @@ func TestPrefixTextFilterUnchanged(t *testing.T) {
 		},
 	})
 
-	for _, scope := range []string{"sent", "received"} {
-		status, payload, err := r.handleCommand("show bgp rib", "*", nil, ribPipe(scope, "limit", "prefix", "10.0", "count")...)
+	for _, scope := range []string{"advertised", "received"} {
+		status, payload, err := r.handleCommand("request bgp rib query-routes", "*", nil, ribPipe(scope, "limit", "prefix", "10.0", "count")...)
 		require.NoError(t, err, scope)
 		require.Equal(t, statusDone, status, scope)
 		var parsed map[string]any

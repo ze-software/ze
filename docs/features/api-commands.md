@@ -40,8 +40,8 @@ NLRI operations: `add`, `del`, `eor` per address family.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp rib \| received [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-In |
-| `show bgp rib \| sent [\| limit peer <selector>] [\| family <family>]` | Show Adj-RIB-Out |
+| `show rib bgp [\| limit peer <selector>] [\| limit family <family>] \| received` | Show Adj-RIB-In |
+| `show rib bgp [\| limit peer <selector>] [\| limit family <family>] \| advertised` | Show Adj-RIB-Out |
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
 | `request bgp rib inject <peer> <family> <prefix> [attrs...]` | Insert route into Adj-RIB-In (no live session needed) |

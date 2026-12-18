@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- draft-ietf-bess-mup-safi Section 3.3.6 Direct Segment Discovery against GoBGP v4.11.0.
 // Related: check_special.go -- registry entry for bgp-mup-dsd-gobgp.
-// Related: check_rfc7947_filtered.go -- adjRIBInShowEnvelope decoded for show bgp rib | adj-rib-in.
+// Related: check_rfc7947_filtered.go -- adjRIBInShowEnvelope decoded for show rib bgp | adj-rib-in.
 // RFC: standards/rfc/short/draft-ietf-bess-mup-safi.md -- Section 3.3.6, Direct Segment Discovery with SRv6 Prefix-SID and unresolved IGP locator keep-and-warn.
 package bgp
 
@@ -49,11 +49,11 @@ type showWarningEntry struct {
 func requireMUPDSDAdjRIBIn(raw, gobgpAddress string) error {
 	var env adjRIBInShowEnvelope
 	if err := json.Unmarshal([]byte(raw), &env); err != nil {
-		return fmt.Errorf("decode show bgp rib | adj-rib-in: %w", err)
+		return fmt.Errorf("decode show rib bgp | adj-rib-in: %w", err)
 	}
 	var rows []adjRIBInShowRoute
 	for _, row := range env.Routes {
-		if row.Address == gobgpAddress {
+		if row.Attributes.Address == gobgpAddress {
 			rows = append(rows, row)
 		}
 	}
@@ -62,12 +62,12 @@ func requireMUPDSDAdjRIBIn(raw, gobgpAddress string) error {
 	}
 	var sawControl, sawDSD bool
 	for _, row := range rows {
-		nlri := strings.ToLower(row.NLRIHex)
+		nlri := strings.ToLower(row.Attributes.NLRIHex)
 		switch {
 		case row.Family == zeIPv4Unicast && nlri == mupDSDControlNLRIHex:
 			sawControl = true
 		case row.Family == mupDSDFamily && nlri == mupDSDNLRIHex:
-			if row.Filtered != nil && *row.Filtered {
+			if row.Attributes.Filtered != nil && *row.Attributes.Filtered {
 				return fmt.Errorf("DSD route %s from %s unexpectedly marked filtered", nlri, gobgpAddress)
 			}
 			sawDSD = true
@@ -182,7 +182,7 @@ func checkMUPDSDGoBGP(ctx context.Context, check *interoplab.CheckContext) error
 	}
 
 	// Assertion 4: Ze stores both the control prefix and the live GoBGP DSD NLRI in bgp-adj-rib-in.
-	showAdj := zeCommand("show bgp rib | adj-rib-in")
+	showAdj := zeCommand("show rib bgp | adj-rib-in")
 	lastAdj, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout:     45 * time.Second,
 		Interval:    time.Second,

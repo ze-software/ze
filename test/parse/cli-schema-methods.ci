@@ -44,8 +44,11 @@ expect=stdout:contains=ze-plugin:system-daemon-status
 # RPCs from ze-plugin-api
 expect=stdout:contains=ze-plugin:session-ping
 # RPCs from ze-rib-api, published under the BGP handler's methods
-expect=stdout:contains=ze-bgp:rib-routes
-# rib-best was retired by 2cb19200b4: best paths are the `| best` view of rib-routes.
+expect=stdout:contains=ze-bgp:rib-clear-in
+# rib-routes and rib-rpf were retired into show rib / show rib rpf.
+reject=stdout:contains=ze-bgp:rib-routes
+reject=stdout:contains=ze-bgp:rib-rpf
+# rib-best was retired by 2cb19200b4: best paths are the `| best` view.
 reject=stdout:contains=ze-bgp:rib-best
 reject=stdout:contains=ze-rib:show
 

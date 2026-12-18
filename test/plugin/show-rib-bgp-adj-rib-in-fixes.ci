@@ -1,0 +1,321 @@
+# Test: show rib bgp | adj-rib-in and | pre-policy answer D-3 rows with
+#       bgp-rib selection, policy-list filtering via ConfigReads, shared
+#       | limit keys, living fixes, and generic refusals for former bare filter
+#       ops (spec-show-rib-11-bgp-received).
+#
+# QUESTION: Through a live daemon running `bgp-adj-rib-in`, `bgp-rib`, and
+# configured `policy` lists (`community-match`, `as-path-list`, and an import
+# filter denying one prefix), do `show rib bgp | adj-rib-in` and
+# `show rib bgp | pre-policy` answer D-3 `routes` envelopes with `selected`
+# queried from `bgp-rib` on `| adj-rib-in` and `selected: null`, `hidden: null`,
+# `hidden-reason: null`, `routes-selected: null` on `| pre-policy`, honor
+# `| limit table`, `| limit longer`, `| limit next-hop`,
+# `| limit community-list`, and `| limit as-path-list` via `ConfigReads: policy`,
+# refuse `| first 0` while `| first 10` succeeds, emit living `ze show rib bgp`
+# fixes on `bgp-adj-rib-in` refusals (`| limit stale`, pre-policy `| limit rpki`,
+# duplicate peer), and give the generic undeclared-operation refusal for former
+# bare filter ops (`| peer`)? Unit tests drive `handleCommand` with stub
+# dispatchers (`TestAdjRIBInSelectedFromBGPRib`, `TestAdjRIBInReadsPolicyLists`);
+# only a live daemon proves real wire ingestion, `ConfigReads: policy` delivery,
+# `request bgp rib query-selected` dispatch, and CLI pipe partition end to end.
+#
+# VALIDATES: spec-show-rib-11-bgp-received AC-1, AC-3, AC-5, AC-6, AC-12,
+#   AC-13, AC-15, AC-16, AC-17, AC-19, user story 1.
+# PREVENTS: `| adj-rib-in` omitting `bgp-rib` selection (`selected` false on a
+#   winner), `| pre-policy` writing `false` instead of `null` for
+#   `selected`/`hidden`/`hidden-reason`/`routes-selected`, `bgp-adj-rib-in`
+#   missing `policy` lists, stale `show bgp rib` refusal fixes, or former bare
+#   filter ops printing a "moved under | limit" hint.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer1 (127.0.0.1, AS 65001): sends denied 198.51.100.0/24 (MED 200) and
+# accepted 10.1.0.0/24 (MED 100, community 65001:100 -> matches customers &
+# transit, wins best path over peer2's longer AS_PATH).
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A000001800404000000C818C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D02000000224001010040020602010000FDE94003040A00000180040400000064C00804FDE90064180A0100
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER1
+
+# Peer2 (127.0.0.2, AS 65002): sends worse 10.1.0.0/24 (AS_PATH [65002, 65099],
+# MED 200 -> selected: false in bgp-rib) and unique 10.2.0.0/24 (AS_PATH [65002],
+# MED 50 -> selected: true in bgp-rib).
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDEA0000FE4B4003040A000002800404000000C8180A0100
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEA4003040A00000280040400000032180A0200
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER2
+
+tmpfs=adj-rib-in-fixes.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+routing-table {
+	table blue {
+		id 171
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint bgp-filter-prefix {
+		internal bgp-filter-prefix;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint next-hop-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover 10.0.0.1 10.0.0.2";
+		}
+		encoding json;
+	}
+}
+policy {
+	as-path-list transit {
+		entry "^65001" {}
+	}
+	community-match customers {
+		entry 65001:100 { type standard; }
+	}
+	statement SCREEN {
+		rule deny-bad {
+			when { prefix 198.51.100.0/24; }
+			action deny;
+		}
+		default accept;
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	pre-policy-rib {
+		peer peer1 { family [ ipv4/unicast ]; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ SCREEN ]; final accept; }
+			export { final deny; }
+		}
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peer1
+cmd=background:seq=2:name=peer2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start adj-rib-in-fixes.conf:name=daemon:ready=Ze running.
+
+# State barriers: wait until both Adj-RIB-In (with bgp-rib selection converged)
+# and complete pre-policy capture hold all expected routes.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib bgp | adj-rib-in | json compact" 10.1.0.0/24 10.2.0.0/24 '"next-hop":"10.0.0.1"' '"next-hop":"10.0.0.2"' '"routes-selected":2':timeout=40s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show rib bgp | limit peer peer1 | pre-policy | json compact" '"status":"complete"' 198.51.100.0/24 10.1.0.0/24:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# Story 1, AC-1, AC-3: `| first 0` is refused, and `show rib bgp | adj-rib-in | first 10` succeeds.
+cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | adj-rib-in | first 0":exit=1
+expect=stderr:contains=first requires a positive number
+reject=stderr:contains=show bgp rib
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | adj-rib-in | first 10 | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="prefix":"10.2.0.0/24"
+
+# AC-5, AC-12, AC-17: `| limit table default | adj-rib-in` answers D-3 rows with
+# `selected` queried from bgp-rib (winner true, loser false, unique true).
+cmd=foreground:seq=9:exec=ze cli -c "show rib bgp | limit table default | adj-rib-in | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="protocol":"bgp"
+expect=stdout:contains="table":"default"
+expect=stdout:contains="selected":true
+expect=stdout:contains="selected":false
+expect=stdout:contains="distance":null
+expect=stdout:contains="interface":null
+expect=stdout:contains="age":null
+expect=stdout:contains="route-type":null
+expect=stdout:contains="ecmp-paths":null
+expect=stdout:contains="hidden":false
+expect=stdout:contains="hidden-reason":null
+expect=stdout:contains="attributes":{
+expect=stdout:contains="routes-total":3
+expect=stdout:contains="prefixes-total":2
+expect=stdout:contains="routes-selected":2
+
+# Exact winner vs loser check via | limit peer: peer1's 10.1.0.0/24 is selected,
+# peer2's 10.1.0.0/24 is unselected.
+cmd=foreground:seq=10:exec=ze cli -c "show rib bgp | limit peer peer1 | limit exact 10.1.0.0/24 | adj-rib-in | json compact":exit=0
+expect=stdout:contains="selected":true
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":1
+
+cmd=foreground:seq=11:exec=ze cli -c "show rib bgp | limit peer peer2 | limit exact 10.1.0.0/24 | adj-rib-in | json compact":exit=0
+expect=stdout:contains="selected":false
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":0
+
+# AC-5: another configured table returns empty routes; unknown table refused by kind.
+cmd=foreground:seq=12:exec=ze cli -c "show rib bgp | limit table blue | adj-rib-in | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-total":0
+expect=stdout:contains="routes-selected":0
+
+cmd=foreground:seq=13:exec=ze cli -c "show rib bgp | limit table nosuch | adj-rib-in":exit=1
+expect=stderr:contains=unknown routing table nosuch
+reject=stdout:contains="routes"
+
+# AC-15: shared | limit longer and | limit next-hop narrow | adj-rib-in.
+cmd=foreground:seq=14:exec=ze cli -c "show rib bgp | limit longer 10.2.0.0/24 | adj-rib-in | json compact":exit=0
+expect=stdout:contains="prefix":"10.2.0.0/24"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.1.0.0/24"
+
+cmd=foreground:seq=15:exec=ze cli -c "show rib bgp | limit next-hop 10.0.0.1 | adj-rib-in | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.0.0.2"
+
+# AC-16, AC-19: | limit community-list and | limit as-path-list work via ConfigReads: policy.
+cmd=foreground:seq=16:exec=ze cli -c "show rib bgp | limit community-list customers | adj-rib-in | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.2.0.0/24"
+reject=stdout:contains="10.0.0.2"
+
+cmd=foreground:seq=17:exec=ze cli -c "show rib bgp | limit as-path-list transit | adj-rib-in | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="next-hop":"10.0.0.1"
+expect=stdout:contains="routes-total":1
+reject=stdout:contains="10.2.0.0/24"
+reject=stdout:contains="10.0.0.2"
+
+# AC-13: | pre-policy returns D-3 rows with selected: null, hidden: null,
+# hidden-reason: null, routes-selected: null (never false) on both denied and accepted paths.
+cmd=foreground:seq=18:exec=ze cli -c "show rib bgp | limit table default | limit peer peer1 | pre-policy | json compact":exit=0
+expect=stdout:contains="routes":[
+expect=stdout:contains="prefix":"198.51.100.0/24"
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="protocol":"bgp"
+expect=stdout:contains="table":"default"
+expect=stdout:contains="selected":null
+expect=stdout:contains="hidden":null
+expect=stdout:contains="hidden-reason":null
+expect=stdout:contains="routes-total":2
+expect=stdout:contains="prefixes-total":2
+expect=stdout:contains="routes-selected":null
+expect=stdout:contains="coverage":
+expect=stdout:contains="selection-totals":
+reject=stdout:contains="selected":false
+reject=stdout:contains="selected":true
+reject=stdout:contains="hidden":false
+reject=stdout:contains="hidden":true
+
+# AC-16, AC-19: policy lists also narrow | pre-policy.
+cmd=foreground:seq=19:exec=ze cli -c "show rib bgp | limit peer peer1 | limit community-list customers | pre-policy | json compact":exit=0
+expect=stdout:contains="prefix":"10.1.0.0/24"
+expect=stdout:contains="routes-total":1
+expect=stdout:contains="routes-selected":null
+reject=stdout:contains="198.51.100.0/24"
+
+# AC-1, AC-3, AC-16: missing-fact refusals emit living `ze show rib bgp ... | received` fixes that execute.
+cmd=foreground:seq=20:exec=ze cli -c "show rib bgp | limit stale gr | adj-rib-in":exit=1
+expect=stderr:contains=| limit stale cannot narrow show rib bgp | adj-rib-in
+expect=stderr:contains=fix: ze show rib bgp | limit stale gr | received
+reject=stderr:contains=show bgp rib
+reject=stdout:contains="routes"
+
+cmd=foreground:seq=21:exec=ze cli -c "show rib bgp | limit stale gr | received | json compact":exit=0
+expect=stdout:contains="routes":[]
+
+cmd=foreground:seq=22:exec=ze cli -c "show rib bgp | limit peer peer1 | limit rpki valid | pre-policy":exit=1
+expect=stderr:contains=| limit rpki cannot narrow show rib bgp | pre-policy
+expect=stderr:contains=fix: ze show rib bgp | limit peer peer1 | limit rpki valid | received
+reject=stderr:contains=show bgp rib
+reject=stdout:contains="routes"
+
+# AC-6 (C-2): former bare filter op gets the generic undeclared-operation refusal,
+# never saying it "moved under | limit".
+cmd=foreground:seq=23:exec=ze cli -c "show rib bgp | adj-rib-in | peer peer1":exit=1
+expect=stderr:contains=show rib declares no pipe operation named peer
+expect=stderr:contains=fix: show command help "show rib"
+reject=stderr:contains=moved under
+reject=stdout:contains="routes"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=24:name=daemon:signal=term
+cmd=stop:seq=25:name=peer2
+cmd=stop:seq=26:name=peer1

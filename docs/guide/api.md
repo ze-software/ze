@@ -159,7 +159,7 @@ and a `false` `flag`, are omitted. `read-only` and `required` are always sent.
 
 ```json
 {
-  "name": "show bgp rib",
+  "name": "show rib",
   "short-help": "Show routes",
   "read-only": true,
   "params": [{"name": "family", "type": "string", "required": false}]
@@ -171,18 +171,18 @@ and a `false` `flag`, are omitted. `read-only` and `required` are always sent.
 POST `/api/v1/execute` body:
 ```json
 {
-  "command": "show bgp rib",
+  "command": "show rib",
   "params": {"family": "ipv4/unicast"}
 }
 ```
 
 The optional `pipe` list applies pipe operations to the answer, in order, as
 if typed after the command. This body answers what
-`show bgp rib | received | count` answers:
+`show rib bgp | received | count` answers:
 ```json
 {
-  "command": "show bgp rib",
-  "pipe": [{"name": "received"}, {"name": "count"}]
+  "command": "show rib",
+  "pipe": [{"name": "limit", "args": ["protocol", "bgp"]}, {"name": "received"}, {"name": "count"}]
 }
 ```
 Each element holds a `name` and an optional `args` array, one word per
@@ -213,8 +213,8 @@ selector value.
 | `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name}` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
 | `POST` | `/api/v1/peers/{name}/refresh/{family}` | `request peer {name} refresh family {family}` |
-| `GET` | `/api/v1/rib/{family}` | `show bgp rib \| limit family {family}` |
-| `GET` | `/api/v1/rib/{family}/best` | `show bgp rib \| best \| limit family {family}` |
+| `GET` | `/api/v1/rib/{family}` | `show rib \| limit protocol bgp \| limit family {family} \| sent-received` |
+| `GET` | `/api/v1/rib/{family}/best` | `show rib \| limit protocol bgp \| limit family {family} \| best` |
 | `GET` | `/api/v1/system/version` | `show version` |
 | `GET` | `/api/v1/system/status` | `show status` |
 | `POST` | `/api/v1/system/reload` | `request reload` |
@@ -327,7 +327,7 @@ Bearer authentication policy as the API when auth is configured.
 Every path the document publishes is a route the server answers. A command
 has no path of its own: every command runs through `POST /api/v1/execute`, so
 the document publishes each command as a schema under `components.schemas`,
-keyed by its camel-case name (`show bgp rib` is `showBgpRib`). That schema is
+keyed by its camel-case name (`show rib` is `showRib`). That schema is
 the request body that runs the command: `command` fixed to the command's
 name, its parameters under `params`, and the optional `pipe` list.
 
@@ -421,8 +421,8 @@ stub.Execute(CommandRequest(command='show bgp peer'), metadata=metadata)
 `Execute` and `Stream` both apply it:
 
 ```python
-stub.Execute(CommandRequest(command='show bgp rib',
-    pipe=[PipeOperation(name='received'), PipeOperation(name='count')]), metadata=metadata)
+stub.Execute(CommandRequest(command='show rib',
+    pipe=[PipeOperation(name='limit', args=['protocol', 'bgp']), PipeOperation(name='received'), PipeOperation(name='count')]), metadata=metadata)
 ```
 <!-- source: api/proto/ze.proto -- CommandRequest, PipeOperation -->
 

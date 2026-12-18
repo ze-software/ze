@@ -14,9 +14,12 @@ import (
 // with the wire methods the YANG declares, and that no other RPC claims to be one.
 //
 // VALIDATES: init() registers exactly the RIB proxy RPCs listed below. A proxy
-// RPC is one that forwards to the bgp-rib plugin, so it carries a
-// PluginCommand; an RPC under the same "ze-bgp:rib-" prefix answered by
-// another package (rib-clear-advertised, cmd/peer) is not one.
+// RPC shares its name with the bgp-rib plugin command it forwards to, so it
+// carries that command as its PluginCommand; an RPC under the same
+// "ze-bgp:rib-" prefix answered by another package (rib-clear-advertised,
+// cmd/peer), and the bgp provider's request bgp rib provider-query, which
+// routes each line to one of several plugin commands under their own names,
+// are not proxies.
 // PREVENTS: Misspelled wire methods or CLI commands silently breaking dispatch,
 // and a proxy RPC added or dropped without this list noticing.
 func TestRibProxyRPCRegistration(t *testing.T) {
@@ -34,13 +37,13 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, []string{
-		"ze-bgp:rib-routes",
+		"ze-bgp:rib-query-routes",
 		"ze-bgp:rib-clear-in",
 		"ze-bgp:rib-clear-out",
 		"ze-bgp:rib-clear-out-excluding-owner",
 		"ze-bgp:rib-replay-destination",
-		"ze-bgp:rib-rpf",
 		"ze-bgp:rib-inject",
+		"ze-bgp:rib-wire-inject",
 		"ze-bgp:rib-withdraw",
 		"ze-bgp:rib-fastpath",
 		"ze-bgp:rib-mark-stale",
@@ -63,6 +66,7 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 		"ze-bgp:rib-refeed-local",
 		"ze-bgp:rib-refresh-selected",
 		"ze-bgp:rib-flowspec-gate",
+		"ze-bgp:rib-query-selected",
 	}, found, "RIB proxy RPCs")
 }
 
@@ -75,7 +79,6 @@ func TestRibProxyHandlersNonNil(t *testing.T) {
 		"routes":   forwardRibRoutes,
 		"clearIn":  forwardRibClearIn,
 		"clearOut": forwardRibClearOut,
-		"rpf":      forwardRibRPF,
 	}
 	for name, h := range handlers {
 		assert.NotNil(t, h, "handler %s must not be nil", name)

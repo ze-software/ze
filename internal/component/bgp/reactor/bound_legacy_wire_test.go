@@ -240,7 +240,7 @@ func newBoundLegacyWireRIBFixture(t *testing.T, socket, holdSecondClose, withRIB
 	if withRIB {
 		require.NoError(t, fixture.rib.DrainEventsApplied(work))
 		for _, peer := range fixture.peers {
-			require.Equal(t, 1, fixture.ribCount(t, "sent", peer.settings.Name), "the final writer's actual SENT event populated this exact RIB destination")
+			require.Equal(t, 1, fixture.ribCount(t, "advertised", peer.settings.Name), "the final writer's actual SENT event populated this exact RIB destination")
 		}
 	}
 	return fixture
@@ -256,7 +256,10 @@ func (fixture *boundLegacyWireFixture) deliverRIBUp(t *testing.T, peer *Peer, se
 
 func (fixture *boundLegacyWireFixture) ribCount(t *testing.T, direction, name string) int {
 	t.Helper()
-	output, err := fixture.rib.Conn().SendExecuteCommand(fixture.work, &rpc.ExecuteCommandInput{Serial: "bound-rib-count", Command: "show bgp rib", Args: []string{direction, "peer", name, "count"}, Peer: "*"})
+	output, err := fixture.rib.Conn().SendExecuteCommand(fixture.work, &rpc.ExecuteCommandInput{
+		Serial: "bound-rib-count", Command: "request bgp rib query-routes", Peer: "*",
+		Pipe: []rpc.PipeOperation{{Name: "limit", Args: []string{"peer", name}}, {Name: direction}, {Name: "count"}},
+	})
 	require.NoError(t, err)
 	require.Equal(t, rpc.StatusDone, output.Status, string(output.Data))
 	var answer struct {

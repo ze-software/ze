@@ -4,19 +4,19 @@
 #            command that declares both, each rendered whole
 # PREVENTS: one authored string published twice, or a long explanation cut to
 #           make a summary, which is the guess this spec deletes
-# NOTE: `rpf` selects exactly one catalog entry, `show bgp rib rpf`, so every
+# NOTE: `rpf` selects exactly one catalog entry, `show rib rpf`, so every
 #       assertion below is about that one entry. The exec string is split on
 #       whitespace by the runner, so the selector cannot be a quoted path.
 
 cmd=foreground:seq=1:exec=ze help command rpf | json
 expect=exit:code=0
 
-expect=stdout:contains="path": "show bgp rib rpf"
+expect=stdout:contains="path": "show rib rpf"
 
 # The summary, whole, under `short-help`.
 expect=stdout:contains="short-help": "Reverse-path forwarding lookup in the Loc-RIB."
 
 # The long explanation, whole, under `description`. It is a second declaration,
-# not the summary again, and the line break its author wrote survives as \n
+# not the summary again, and the line breaks its author wrote survive as \n
 # inside the JSON string.
-expect=stdout:contains="description": "Performs a longest-prefix-match and returns the best-path entry.\nUse this to verify RPF checks would pass for a given source."
+expect=stdout:contains="description": "Finds the selected Loc-RIB route a reverse-path forwarding check of the\naddress uses: the most specific prefix of the family with a selectable path covering the\naddress, with its next hop, distance and metric, or found false when no route covers it.\nThe family is an IPv4 or IPv6 unicast or multicast family. The system RIB answers from its\nown view of the Loc-RIB, internal or forked. The command takes none of the | limit keys or\nviews of show rib."

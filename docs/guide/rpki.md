@@ -482,8 +482,21 @@ Query RPKI status through the ze CLI:
 | `show bgp rpki \| summary` | Show validation statistics without cache server rows |
 | `show bgp rpki \| aspas` | Materialize ASPA entries (narrow with `\| limit asn <customer-asn>`) |
 | `request bgp rpki validate <prefix> <origin-asn>` | Validate one prefix against the ROA cache |
+| `show rib bgp \| limit rpki <valid\|invalid\|not-found>` | Narrow BGP RIB routes by their RFC 6811 origin-validation state |
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommandWithPipes, statusCommand, cacheCommand, summaryCommand, validateCommand -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand, roasViewCommand, aspasViewCommand -->
+
+`show rib bgp | limit rpki <valid|invalid|not-found>` narrows received,
+candidate, and `| best` BGP routes by their RFC 6811 origin-validation state
+against the receive store (`bgp-adj-rib-in`). It accepts only the three RFC 6811
+states (`valid`, `invalid`, `not-found`). It is refused when RPKI origin
+validation is disabled (even when the RIB is empty), when applied to
+`| advertised` or `| sent-received` scopes (because origin validation belongs to
+received paths rather than Adj-RIB-Out copies), or when the receive store cannot
+answer the validation state (stopped, unserved, or unavailable) rather than
+returning an empty or partial route list.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_filters.go -- rpkiFilter, validateRPKIStages, rpkiDisabledRefusal -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/show_rib_provider.go -- ribProviderKeys -->
 
 A `| limit` narrows every VRP and ASPA counter of the answer, because
 `| limit` narrows the data before the command answers: the counters of

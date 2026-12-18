@@ -64,15 +64,9 @@ func mockDispatch() CommandDispatcher {
 			// monitors no peer. Without this arm the protocols/bmp golden
 			// captured a refusal of a command the daemon serves.
 			out = `{"peers":[]}`
-		case strings.HasPrefix(cmd, "show bgp rib | limit protocol bmp | limit peer "):
-			// The rows showProtocolPipeline (bgp/plugins/rib/rib_inject.go)
-			// answers for one BMP-monitored peer. Ahead of the generic arm
-			// below so BMP peer keys bypass the fixed peer selector check while
-			// retired forms such as `show bgp rib protocol bmp ...` still fail.
-			out = fakeRouteRowsAnswer
-		case cmd == "show bgp rib", strings.HasPrefix(cmd, "show bgp rib "):
-			// The answers bgp-rib produces, and the spellings it refuses
-			// (ribfake_test.go).
+		case cmd == "show rib", strings.HasPrefix(cmd, "show rib "):
+			// The answers `show rib` and its `bgp`/`bmp` providers produce,
+			// and the spellings they refuse (ribfake_test.go).
 			out = fakeRIBAnswer(cmd)
 		default:
 			// The daemon refuses a command it does not serve by returning an

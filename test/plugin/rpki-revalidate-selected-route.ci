@@ -1,8 +1,11 @@
-# Question: does adding a VRP remove an already-selected Invalid route from the real Loc-RIB while a Valid control stays selected?
-# A unit over validateCh or the received table cannot prove daemon selection, Loc-RIB publication and the selected system view.
-# RFC requirement: RFC6811-4-1 positive -- after a covering VRP is added, an explicitly rejected Invalid route ceases to be selected in BGP best, authoritative Loc-RIB candidates and the selected system view; its received bytes remain intact and a Valid control stays selected.
+# Question: does adding a VRP remove an already-selected Invalid route from the real Loc-RIB and from what the system RIB forwards, while a Valid control stays selected?
+# A unit over validateCh or the received table cannot prove daemon selection, Loc-RIB publication and the system RIB's forwarding output.
+# RFC requirement: RFC6811-4-1 positive -- after a covering VRP is added, an explicitly rejected Invalid route ceases to be selected in BGP best and in the authoritative Loc-RIB (show rib and its | best view), and is withdrawn from the system RIB's forwarding output as fib-dummy holds it (show fib dummy); its received bytes remain intact and a Valid control stays selected, and held in show fib dummy.
 # Mapping deletion and whole-requirement conformance remain unproven by this addition-only tag.
 # Real connected reachability comes from the namespace's address and the daemon's connected plugin, never an injected RIB path.
+# `fib { dummy { } }` holds, without programming any dataplane, every route the system RIB publishes to its FIB writers, and the
+# observer reads it through `show fib dummy`. Every `show rib` row comes from the Loc-RIB candidate scan, so only this read catches a
+# system-RIB winner left in forwarding after the Loc-RIB dropped the subject.
 option=needs-linux:caps=net-admin
 option=netns-link:name=zerpkisel:address=10.0.0.254/24
 option=timeout:value=90s
@@ -46,6 +49,9 @@ bus {
 }
 interface { backend kernel; }
 connected { }
+fib {
+	dummy { }
+}
 bgp {
 	rpki {
 		cache-server 127.0.0.1 {

@@ -135,12 +135,14 @@ func stateChangedString(p *plugin.PeerInfo) string {
 	return p.LastStateChange.Format(time.RFC3339)
 }
 
-// cmdRibShow is the bgp-rib plugin's unified inspection command. Kept as a
+// ribStatusCommand is the canonical line that selects BGP's table on show rib,
+// the bgp provider bgp/plugins/cmd/rib registers. Kept as a
 // string constant, not an import: cmd/peer reaches the RIB plugin's per-peer
-// route counts by runtime dispatch (`show bgp rib | status`, narrowed by
+// route counts by runtime dispatch (`show rib | limit protocol bgp | status`,
+// narrowed by
 // `| limit peer` and `| limit family`), preserving plugin self-containment,
 // exactly as cmd/rib does. See ai/rules/plugins.md.
-const cmdRibShow = "show bgp rib"
+const ribStatusCommand = "show rib | limit protocol bgp"
 
 // ribRouteCount is a peer's Adj-RIB-In (in) and Adj-RIB-Out (out) size.
 type ribRouteCount struct {
@@ -151,7 +153,7 @@ type ribRouteCount struct {
 }
 
 // ribRouteCountRow is one Stage 3 row emitted under `route-counts` (address)
-// or `route-counts-by-owner` (owner) by `show bgp rib | status`.
+// or `route-counts-by-owner` (owner) by `show rib | limit protocol bgp | status`.
 type ribRouteCountRow struct {
 	Address          string `json:"address"`
 	Owner            string `json:"owner"`
@@ -178,7 +180,8 @@ type ribSummary struct {
 	TableVersion       *uint64
 }
 
-// ribStatusLine is the line fetchRIBSummary dispatches: `show bgp rib`,
+// ribStatusLine is the line fetchRIBSummary dispatches: `show rib | limit
+// protocol bgp`, the canonical line authorization judges,
 // narrowed to the selected peers' addresses when selected is non-nil and to
 // famFilter when it is non-empty, then `| status`. A nil selected asks for
 // every peer: bare `show bgp` covers every configured peer. A selection asks
@@ -186,7 +189,7 @@ type ribSummary struct {
 // answer shows and of no other.
 func ribStatusLine(famFilter string, selected []netip.Addr) string {
 	var line textbuf.Buffer
-	line.Str(cmdRibShow)
+	line.Str(ribStatusCommand)
 	if selected != nil {
 		line.Str(" | limit peer ")
 		for i, addr := range selected {

@@ -8,26 +8,26 @@ func TestMUPDSDAdjRIBIn(t *testing.T) {
 	t.Parallel()
 	const peer = "172.30.0.5"
 	valid := `{"routes":[` +
-		`{"address":"172.30.0.5","family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false},` +
-		`{"address":"172.30.0.5","family":"ipv4/mup","nlri-hex":"0100020C0000FDEA00000064C0000201","filtered":false}` +
+		`{"family":"ipv4/unicast","attributes":{"address":"172.30.0.5","nlri-hex":"180a1400","filtered":false}},` +
+		`{"family":"ipv4/mup","attributes":{"address":"172.30.0.5","nlri-hex":"0100020C0000FDEA00000064C0000201","filtered":false}}` +
 		`]}`
 	if err := requireMUPDSDAdjRIBIn(valid, peer); err != nil {
 		t.Fatalf("valid Adj-RIB-In rejected: %v", err)
 	}
 
-	missingDSD := `{"routes":[{"address":"172.30.0.5","family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false}]}`
+	missingDSD := `{"routes":[{"family":"ipv4/unicast","attributes":{"address":"172.30.0.5","nlri-hex":"180a1400","filtered":false}}]}`
 	if err := requireMUPDSDAdjRIBIn(missingDSD, peer); err == nil {
 		t.Fatal("missing DSD route unexpectedly accepted")
 	}
 
-	missingControl := `{"routes":[{"address":"172.30.0.5","family":"ipv4/mup","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":false}]}`
+	missingControl := `{"routes":[{"family":"ipv4/mup","attributes":{"address":"172.30.0.5","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":false}}]}`
 	if err := requireMUPDSDAdjRIBIn(missingControl, peer); err == nil {
 		t.Fatal("missing control route unexpectedly accepted")
 	}
 
 	filteredDSD := `{"routes":[` +
-		`{"address":"172.30.0.5","family":"ipv4/unicast","nlri-hex":"180a1400","filtered":false},` +
-		`{"address":"172.30.0.5","family":"ipv4/mup","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":true}` +
+		`{"family":"ipv4/unicast","attributes":{"address":"172.30.0.5","nlri-hex":"180a1400","filtered":false}},` +
+		`{"family":"ipv4/mup","attributes":{"address":"172.30.0.5","nlri-hex":"0100020c0000fdea00000064c0000201","filtered":true}}` +
 		`]}`
 	if err := requireMUPDSDAdjRIBIn(filteredDSD, peer); err == nil {
 		t.Fatal("filtered DSD route unexpectedly accepted")

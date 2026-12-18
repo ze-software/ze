@@ -77,22 +77,22 @@ has show bgp peer 127.0.0.1 | json => "routes-received":10
 route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 192.0.2.0/24
 await-file stage-refreshed
 has show bgp peer 127.0.0.1 | json => "routes-received":7
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.0.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.1.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.2.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.3.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.4.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.5.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.6.0/24
-lacks show bgp rib | received | limit peer 127.0.0.1 => 10.0.7.0/24
-lacks show bgp rib | received | limit peer 127.0.0.1 => 10.0.8.0/24
-lacks show bgp rib | received | limit peer 127.0.0.1 => 10.0.9.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.0.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.1.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.2.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.3.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.4.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.5.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.6.0/24
+lacks show rib bgp | limit peer 127.0.0.1 | received => 10.0.7.0/24
+lacks show rib bgp | limit peer 127.0.0.1 | received => 10.0.8.0/24
+lacks show rib bgp | limit peer 127.0.0.1 | received => 10.0.9.0/24
 
 # Stage 2: 3 new routes bring the family to its maximum, and the session stays up.
 route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
 await-file stage-full
 has show bgp peer 127.0.0.1 | json => "routes-received":10
-has show bgp rib | received | limit peer 127.0.0.1 => 10.0.12.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 10.0.12.0/24
 has show bgp peer 127.0.0.1 | json => "state":"established"
 say ENHANCED-REFRESH-EORR: routes-received followed the EoRR purge
 EOF_SCRIPT

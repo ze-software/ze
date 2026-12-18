@@ -92,8 +92,8 @@ tmpfs=stages.script:terminator=EOF_SCRIPT
 cover 1.1.1.1
 await-file b-initial
 has show bgp peer | limit peer 127.0.0.3 => "state":"established"
-has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.128/25
+has show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.128/25
 
 # Stage 2: SIGHUP editing ONLY policy address-group customers (unchanged prefix-list and bgp).
 reload config2.conf
@@ -103,25 +103,25 @@ has show system reload | status => "last-outcome":"applied"
 await-file b-reconciled
 
 # 2b: Already-imported routes retain their prior import decision until their next UPDATE.
-has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.128/25
+has show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.128/25
 has show bgp peer | limit peer 127.0.0.1 => "eor-sent":1,
 
 # 2c: Trigger peer-a's next UPDATE; re-announced 203.0.113.0/24 is denied, 192.0.2.0/24 is accepted,
 #     and un-resent 203.0.113.128/25 still retains its prior import decision.
 route 127.0.0.1 update text nhop 127.0.0.4 nlri add 198.18.0.0/24
 await-file b-new-accepted
-has show bgp rib | received | limit peer 127.0.0.1 => 192.0.2.0/24
-lacks show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.0/24
-has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.128/25
+has show rib bgp | limit peer 127.0.0.1 | received => 192.0.2.0/24
+lacks show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.0/24
+has show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.128/25
 
 # Stage 3: Invalid group-only SIGHUP fails and rolls back preserving previous policy and all sessions.
 reload config3-invalid.conf
 has show system reload | status => "last-outcome":"failed"
 route 127.0.0.1 update text nhop 127.0.0.4 nlri add 198.18.1.0/24
 await-file b-after-rollback
-has show bgp rib | received | limit peer 127.0.0.1 => 192.0.2.128/25
-lacks show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.64/26
+has show rib bgp | limit peer 127.0.0.1 | received => 192.0.2.128/25
+lacks show rib bgp | limit peer 127.0.0.1 | received => 203.0.113.64/26
 has show bgp peer | limit peer 127.0.0.1 => "connections-established":1,
 has show bgp peer | limit peer 127.0.0.1 => "connections-dropped":0,
 has show bgp peer | limit peer 127.0.0.2 => "connections-established":1,

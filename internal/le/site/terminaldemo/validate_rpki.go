@@ -18,10 +18,19 @@ const (
 	rpkiDemoStateInvalid  = 3
 )
 
-// rpkiDemoRoute is one Adj-RIB-In row of the rpki demo: the route key, the
+// showAdjRIBIn reads the Adj-RIB-In of every lab peer. bgp-adj-rib-in answers it
+// in the unified show rib row shape (queryRoutes, internal/component/bgp/plugins/adj_rib_in),
+// with the store's address, key and validation facts under attributes.
+const showAdjRIBIn = "show rib bgp | adj-rib-in | json | no-more"
+
+// rpkiDemoRoute is one Adj-RIB-In row of the rpki demo: the store's route key,
 // RFC 6811 state bgp-rpki gave it, and whether that state made the path
-// ineligible for the decision process.
+// ineligible for the decision process, carried under attributes.
 type rpkiDemoRoute struct {
+	Attributes rpkiDemoRouteAttrs `json:"attributes"`
+}
+
+type rpkiDemoRouteAttrs struct {
 	Address         string `json:"address"`
 	Key             string `json:"key"`
 	ValidationState int    `json:"validation-state"`
@@ -32,13 +41,13 @@ type rpkiDemoRoute struct {
 // (`invalid reject`, `not-found accept`) produce for the three prefixes the
 // peer announces in demos/terminal/showcase-lab/transit.msg. `reject` keeps the Invalid
 // route in Adj-RIB-In and marks it ineligible; it does not drop it.
-var rpkiDemoRoutesExpected = []rpkiDemoRoute{
+var rpkiDemoRoutesExpected = []rpkiDemoRouteAttrs{
 	{Key: "ipv4/unicast:9.43.0.0/24", ValidationState: rpkiDemoStateValid, Ineligible: false},
 	{Key: "ipv4/unicast:10.43.0.0/24", ValidationState: rpkiDemoStateInvalid, Ineligible: true},
 	{Key: "ipv4/unicast:11.43.0.0/24", ValidationState: rpkiDemoStateNotFound, Ineligible: false},
 }
 
-// checkRPKIDemoAdjRIBIn judges the JSON answer of `show bgp rib | adj-rib-in`
+// checkRPKIDemoAdjRIBIn judges the JSON answer of showAdjRIBIn
 // for the transit peer (loopbackPeerAddress) of the shared lab, whose other
 // peers hold routes of their own. It reads that peer's rows alone and
 // answers nil only when that peer holds exactly the expected routes. Once
@@ -53,14 +62,14 @@ func checkRPKIDemoAdjRIBIn(document string, validated bool) error {
 	if err := json.Unmarshal([]byte(document), &answer); err != nil {
 		return fmt.Errorf("validation failed: adj-rib-in answer is not JSON: %w\n%s", err, document)
 	}
-	var routes []rpkiDemoRoute
-	held := make(map[string]rpkiDemoRoute, len(answer.Routes))
+	var routes []rpkiDemoRouteAttrs
+	held := make(map[string]rpkiDemoRouteAttrs, len(answer.Routes))
 	for _, route := range answer.Routes {
-		if route.Address != peer {
+		if route.Attributes.Address != peer {
 			continue
 		}
-		routes = append(routes, route)
-		held[route.Key] = route
+		routes = append(routes, route.Attributes)
+		held[route.Attributes.Key] = route.Attributes
 	}
 	for _, expected := range rpkiDemoRoutesExpected {
 		route, found := held[expected.Key]

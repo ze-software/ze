@@ -414,7 +414,7 @@ func TestLiveLocalAuthorizerNilStoreAllows(t *testing.T) {
 
 	authorizer := liveLocalAuthorizer{}
 	assert.True(t, authorizer.Authorize("alice", "", "show version", true))
-	assert.True(t, authorizer.AuthorizeCommandArgs("alice", "", "show bgp rib", nil, "192.0.2.1", true))
+	assert.True(t, authorizer.AuthorizeCommandArgs("alice", "", "show rib bgp", nil, "192.0.2.1", true))
 }
 
 // VALIDATES: a local authentication result keeps its resolved profiles instead

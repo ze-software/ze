@@ -81,7 +81,7 @@ cmd=foreground:seq=3:exec=ze cli -c 'show command help path "show fixture failur
 expect=stdout:pattern="command": ?"show fixture failure declared"
 expect=stdout:contains="failures"
 expect=stdout:pattern=\{\s*"fix": ?"ze request plugin restart bgp-rib",\s*"message": ?"selected output dispatcher failed fatally",\s*"why": ?"The dispatcher stopped deciding output for every destination\."\s*\}
-expect=stdout:pattern=\{\s*"fix": ?"ze show bgp rib \| status",\s*"message": ?"an ordinary destination has no deciding refresh worker"\s*\}
+expect=stdout:pattern=\{\s*"fix": ?"ze show rib bgp \| status",\s*"message": ?"an ordinary destination has no deciding refresh worker"\s*\}
 
 # AC-2: hidden command answers exact `show command help` lookup with its declared failure.
 cmd=foreground:seq=4:exec=ze cli -c 'show command help path "show fixture failure hidden" | json':exit=0

@@ -1,7 +1,7 @@
 // Design: docs/guide/graceful-restart.md -- releasing the retained GR cycle once all families complete
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.2, Procedures for the Receiving Speaker
 // Overview: gr.go -- handleEOREvent and handleStructuredState dispatch release-routes on cycle completion
-// Related: real_rib_test.go -- the registered RIB engine these tests inspect via show bgp rib | status
+// Related: real_rib_test.go -- the registered RIB engine these tests inspect via request bgp rib query-routes | status
 // Related: rfc9494_llgr_consecutive_rib_test.go -- shared real-RIB freshness assertions and route fixtures
 
 package gr
@@ -21,7 +21,7 @@ import (
 // realRIBStatus queries the real RIB engine's status view and decodes the JSON map.
 func realRIBStatus(t *testing.T, rib *realGRRIB) map[string]any {
 	t.Helper()
-	raw, err := rib.engine.ExecutePeerPipe(rib.ctx, "show bgp rib", nil, "*", []rpc.PipeOperation{{Name: "status"}})
+	raw, err := rib.engine.ExecutePeerPipe(rib.ctx, "request bgp rib query-routes", nil, "*", []rpc.PipeOperation{{Name: "status"}})
 	require.NoError(t, err)
 	var status map[string]any
 	require.NoError(t, json.Unmarshal(raw, &status))

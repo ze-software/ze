@@ -567,7 +567,7 @@ claim that none exists anywhere.
 **The tool surface is two handcrafted tools plus one per command.** `ze_execute`
 dispatches a raw command, and `ze_reference` returns the machine-readable AI
 reference. Beside those, Ze generates one typed tool for every command in the
-registry, named from the command path (`show bgp rib` becomes `ze_show_bgp_rib`).
+registry, named from the command path (`show bgp peer` becomes `ze_show_bgp_peer`).
 A plugin that registers a command therefore adds its own tool with no MCP code.
 <!-- source: internal/component/mcp/tools.go -- handcraftedNames, toolName, generateTools -->
 

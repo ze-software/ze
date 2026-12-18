@@ -206,7 +206,7 @@ func setUpRedirectProviders(t *testing.T) {
 		SelectorChoice{Key: "prefix", Kind: "test-fragment"}, SelectorChoice{Key: "protocol"}))
 	RegisterLeftoverRedirect([]string{testProviderCommand}, RedirectEntry{Key: "table", Kind: "test-vrf", Why: "a vrf- word names a table"})
 	RegisterProtocolProvider(ProtocolProvider{
-		Command: testProviderCommand, Protocol: "bgp", HiddenCommand: "show bgp rib",
+		Command: testProviderCommand, Protocol: "bgp", HiddenCommand: "request bgp rib provider-query",
 		Keys:  []ProviderKey{{Key: "peer", Kind: ValueKindName}, {Key: "asn", Kind: "test-asn"}, {Key: "community", Kind: "test-community"}},
 		Views: []PipeFilter{{Name: "received", Argument: ArgNone}, {Name: "advertised", Argument: ArgNone}},
 		Redirect: []RedirectEntry{

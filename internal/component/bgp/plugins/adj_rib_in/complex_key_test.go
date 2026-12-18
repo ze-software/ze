@@ -181,8 +181,10 @@ func TestShowAndRevalidateNameNLRIKeyedRoutes(t *testing.T) {
 	shownRoutes, ok := shown[routeKeyRoutes].([]map[string]any)
 	require.True(t, ok)
 	require.Len(t, shownRoutes, 1)
-	assert.Equal(t, source.String(), shownRoutes[0][routeKeyAddress])
-	assert.Equal(t, ipv4VPN.String()+":"+identity, shownRoutes[0]["key"])
+	shownAttrs, ok := shownRoutes[0][routeKeyAttributes].(map[string]any)
+	require.True(t, ok, "route row must hold store fields under attributes")
+	assert.Equal(t, source.String(), shownAttrs[routeKeyAddress])
+	assert.Equal(t, ipv4VPN.String()+":"+identity, shownAttrs["key"])
 
 	status, data, err := r.revalidateCommand([]string{ipv4VPN.String(), identity})
 	require.NoError(t, err)
@@ -251,8 +253,10 @@ func TestAddPathIdentifierZeroIsAnIdentifier(t *testing.T) {
 	require.Len(t, shownRoutes, 2)
 	byAddr := make(map[string][]map[string]any, 2)
 	for _, row := range shownRoutes {
-		addr, _ := row[routeKeyAddress].(string)
-		byAddr[addr] = append(byAddr[addr], row)
+		attrs, ok := row[routeKeyAttributes].(map[string]any)
+		require.True(t, ok, "route row must hold store fields under attributes")
+		addr, _ := attrs[routeKeyAddress].(string)
+		byAddr[addr] = append(byAddr[addr], attrs)
 	}
 	require.Len(t, byAddr[withAddPath.String()], 1)
 	require.Len(t, byAddr[withoutAddPath.String()], 1)

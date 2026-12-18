@@ -627,7 +627,7 @@ cmd=background:seq=29:name=d-s8-1:exec=ze start s8-all.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 cmd=foreground:seq=31:exec=le test fixture plugin/bus-assert-implied poll-file-contains s8-all.log '"state":"up"':exit=0
 cmd=foreground:seq=32:exec=le test fixture plugin/bus-assert-implied poll-file-contains s8-all.log 203.0.113.0/24:exit=0
 
@@ -640,7 +640,7 @@ cmd=background:seq=36:name=d-s8-2:exec=ze start s8-state.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=37:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=37:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 cmd=foreground:seq=38:exec=le test fixture plugin/bus-assert-implied poll-file-contains s8-state.log '"state":"up"':exit=0
 cmd=foreground:seq=39:exec=le test fixture plugin/bus-assert-implied file-not-contains s8-state.log 203.0.113.0/24:exit=0
 cmd=foreground:seq=40:exec=le test fixture plugin/bus-assert-implied file-not-contains s8-state.log '"type":"update"':exit=0
@@ -654,7 +654,7 @@ cmd=background:seq=44:name=d-s8-3:exec=ze start s8-none.conf:ready=Ze running.
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=45:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=45:exec=le test fixture daemon/await-answer-all "show rib bgp" 203.0.113.0/24:exit=0
 cmd=foreground:seq=46:exec=le test fixture plugin/bus-assert-implied file-not-contains s8-none.log 127.0.0.2:exit=0
 cmd=foreground:seq=47:exec=le test fixture plugin/bus-assert-implied file-not-contains s8-none.log 203.0.113.0/24:exit=0
 

@@ -468,25 +468,27 @@ func TestRecoveryParserRetainsNativeAddPathAndPrunesSent(t *testing.T) {
 		t.Helper()
 		require.NoError(t, command.Process.DrainEventsApplied(ctx))
 		output, err := command.Process.Conn().SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
-			Serial: "parser-recovery-sent", Command: "show bgp rib", Peer: "*",
-			Pipe: []rpc.PipeOperation{{Name: "sent"}, {Name: "limit", Args: []string{"peer", destination.peer.Settings().Address.String()}}},
+			Serial: "parser-recovery-sent", Command: "request bgp rib query-routes", Peer: "*",
+			Pipe: []rpc.PipeOperation{{Name: "limit", Args: []string{"peer", destination.peer.Settings().Address.String()}}, {Name: "advertised"}},
 		})
 		require.NoError(t, err)
 		require.NotNil(t, output)
 		require.Equal(t, rpc.StatusDone, output.Status, string(output.Data))
 		var document struct {
 			Routes []struct {
-				Peer      string `json:"peer"`
-				Direction string `json:"direction"`
-				Family    string `json:"family"`
-				Prefix    string `json:"prefix"`
+				Family     string `json:"family"`
+				Prefix     string `json:"prefix"`
+				Attributes struct {
+					Peer      string `json:"peer"`
+					Direction string `json:"direction"`
+				} `json:"attributes"`
 			} `json:"routes"`
 		}
 		require.NoError(t, json.Unmarshal(output.Data, &document))
 		var got []string
 		for _, route := range document.Routes {
-			require.Equal(t, destination.peer.Settings().Address.String(), route.Peer)
-			require.Equal(t, "sent", route.Direction)
+			require.Equal(t, destination.peer.Settings().Address.String(), route.Attributes.Peer)
+			require.Equal(t, "sent", route.Attributes.Direction)
 			require.Equal(t, family.IPv4Unicast.String(), route.Family)
 			got = append(got, route.Prefix)
 		}

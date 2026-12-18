@@ -3,7 +3,7 @@
     "rid": "RFC7947-2.1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go::TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn",
-    "unit-sha": "defd70119be2d50e",
+    "unit-sha": "74c5b069dd30cb32",
     "claim-sha": "32308c062bf4395a",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::enqueueFilteredIngress",
