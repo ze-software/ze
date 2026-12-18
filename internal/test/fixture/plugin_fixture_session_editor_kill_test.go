@@ -50,6 +50,43 @@ func TestSessionEditorKillDrainsTerminal(t *testing.T) {
 	}
 }
 
+// TestSessionEditorKillEndsAChildThatIgnoresHangup kills a client whose child
+// holds the terminal and ignores SIGHUP, as every process does when the test
+// run was started under nohup. The method is a shell that ignores SIGHUP and
+// forks the writer: the command after the writer keeps a shell from replacing
+// itself with it, so the writer outlives a kill of the shell alone.
+//
+// VALIDATES: the kill ends every process that holds the client's terminal.
+// PREVENTS: a kill that reads the orphan's output until the PTY read deadline,
+// a red that appears only where the run ignores SIGHUP.
+func TestSessionEditorKillEndsAChildThatIgnoresHangup(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "trap '' HUP; yes 'a status line redrawn every poll'; exit 3")
+	terminal, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatalf("start under a PTY: %v", err)
+	}
+	defer terminal.Close() //nolint:errcheck // test teardown
+
+	// The writer's first line says it is running: the shell prints nothing.
+	if _, err := readPTYUntil04(terminal, nil, false, "a status line redrawn every poll"); err != nil {
+		t.Fatalf("the writer never started: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go sessionEditorKillWorker(cmd, terminal, done)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("kill: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("kill did not return: a child of the killed client still writes to its terminal")
+	}
+	if cmd.ProcessState == nil {
+		t.Fatal("kill returned before the client was reaped")
+	}
+}
+
 // sessionEditorKillWorker runs the kill and hands its answer to done, so the
 // test can bound a kill that never returns.
 func sessionEditorKillWorker(cmd *exec.Cmd, terminal *os.File, done chan<- error) {

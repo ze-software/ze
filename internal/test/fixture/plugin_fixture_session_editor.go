@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -874,8 +875,17 @@ func sessionEditorHoldRead(ctx context.Context, command, needle string, want boo
 	}
 }
 
-// killSessionEditor kills the client, reads its terminal to the end, and reaps
-// it. The read is what lets it exit: a script that only sends and polls the
+// killSessionEditor kills the client and every process of its group, reads its
+// terminal to the end, and reaps it. pty.Start makes the client the leader of
+// its own session, so its process group is the one a child it forked is in.
+//
+// The group matters because the drain ends only when no process holds the
+// terminal. The kernel sends SIGHUP to that group when the leader dies, but a
+// process that inherited an ignored SIGHUP (every one started under nohup)
+// survives it and goes on writing, so a kill of the client alone leaves the
+// drain reading until its deadline.
+//
+// The read is what lets the client exit: a script that only sends and polls the
 // daemon leaves the client's output unread, and a process whose controlling
 // terminal holds unread output waits on its exit for that output to drain, so
 // a bare Kill then Wait never returns. It answers what the drain read.
@@ -883,6 +893,11 @@ func killSessionEditor(cmd *exec.Cmd, terminal *os.File) (string, error) {
 	// A client that already exited still has to be drained and reaped, so a
 	// failed Kill is answered only after both.
 	killErr := cmd.Process.Kill()
+	// Only an unreaped client still owns its number: after a Wait the group the
+	// number names can be another program's.
+	if cmd.ProcessState == nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) //nolint:errcheck // a group with no live process left refuses the signal, which is the state asked for
+	}
 	tail, _ := readPTYUntil04(terminal, nil, true) //nolint:errcheck // the drain ends at EOF or its deadline; Wait below is the answer
 	_ = cmd.Wait()                                 //nolint:errcheck // a killed client exits with the signal, which is the point
 	return tail, killErr
