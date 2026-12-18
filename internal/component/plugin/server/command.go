@@ -1197,7 +1197,9 @@ func (d *Dispatcher) isCommandPath(lowerPath []byte, depth int) bool {
 // The words after consumed may differ between the two: the reader judges them
 // and rewrites a view word or a default-selector value into its pipe stage,
 // but it never rewrites the words that name a builtin, so consumed still
-// counts them on the line as read.
+// counts them on the line as read. placeSelector alone changes them: it moves
+// the selector among them, or adds it, and then updates selectors and consumed
+// with the line.
 type lineMatch struct {
 	cmd       *Command
 	selectors map[string]string
@@ -1578,9 +1580,11 @@ func (d *Dispatcher) isAuthorizedCommandArgs(ctx *CommandContext, command string
 // `show demo name <name> detail` and for positional selector slots that
 // appear before a later action token.
 //
-// The line is accounted and authorized as read (command.ReadDispatchLineWith): as
-// typed, or in its pipe form when a word after the command was rewritten into
-// a pipe stage; a line the reader refuses is accounted as typed. The operations the command
+// The line is accounted and authorized as read: as typed, but in its pipe form
+// when a word after the command was rewritten into a pipe stage
+// (command.ReadDispatchLineWith), and with the command's mandatory selector in
+// the place its usage shows when it was typed elsewhere (placeSelector). A line
+// either step refuses is accounted as typed. The operations the command
 // declares reach its handler as a list (CommandContext.PipeOperations and
 // command.ValidatedArgs.PipeOperations). The residual chain runs over the
 // answer, through the same ApplyPipes the operator surfaces run, unless the
@@ -1617,15 +1621,20 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 		return resolved, nil
 	})
 	if err == nil {
+		// The selector moves to the place the command's usage shows, so one
+		// entry of an authorization profile covers every spelling of it.
+		err = placeSelector(ctx, &line, &match)
+	}
+	if err == nil {
 		// Accounting, authorization, audit and every refusal below name the
-		// line that runs, the rewritten pipe form included.
+		// line that runs: the rewritten pipe form and the moved selector.
 		input = line.Text()
 	}
 	// RFC 8907 Section 8.3: "TACACS+ client devices MUST be configured to
 	// send an accounting start packet for every command entered, irrespective
 	// of how the commands were authorized." Resolution and authorization
-	// failures are entered commands too, and so is a line the reader refused,
-	// which is accounted as typed.
+	// failures are entered commands too, and so is a line the reader or
+	// placeSelector refused, which is accounted as typed.
 	if strings.TrimSpace(input) != "" {
 		defer d.BeginAccounting(ctx, input)()
 	}
@@ -1843,10 +1852,9 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 
 		applyExtractedSelectors(ctx, selectors)
 
-		explicitSelector := false
-		if _, ok := selectors[selectorLeaf]; ok {
-			explicitSelector = true
-		}
+		// An empty value names no peer, and CommandContext.PeerSelector reads
+		// an empty peer as every peer, so it is no explicit selector.
+		explicitSelector := selectors[selectorLeaf] != ""
 		// One guard per input: the selector guard speaks only when the selector
 		// is the fault. When the held argErr names a fault of its own (a keyword
 		// with no value, a value its leaf refuses, a word no leaf takes), that
@@ -2051,9 +2059,10 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 // selectorAwaited reports whether the selector guard answers for cmd's line:
 // cmd requires a selector, and none was typed inside its path (selectors, as
 // matchCommandTokens bound them) or given out of band (ctx.Peer). Dispatch
-// reads it twice, so the two agree: the line reader is told the selector leaf
-// is guarded (CommandResolution.GuardedLeaf), and dispatchLine adopts a lone
-// spare token as the selector only under it.
+// reads it three times, so the three agree: the line reader is told the
+// selector leaf is guarded (CommandResolution.GuardedLeaf),
+// placeSelector places a selector typed after the command, and dispatchLine
+// adopts a lone spare token as the selector only under it.
 func selectorAwaited(cmd *Command, selectors map[string]string, ctx *CommandContext) bool {
 	if !cmd.RequiresSelector {
 		return false

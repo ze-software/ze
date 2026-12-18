@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-18 {
+        description "peer-selector holds 1 to 1024 characters, so an empty selector is refused.";
+    }
+
     revision 2026-12-12 {
         description "Add address for prefixes and bare hosts. Match command-info to the rows of system command list.";
     }
@@ -388,8 +392,11 @@ module ze-types {
     }
 
     typedef peer-selector {
-        type string;
-        description "Peer address, peer name, '*' for all, or comma-separated list";
+        type string {
+            length "1..1024";
+        }
+        description "Peer address, peer name, '*' for all, or comma-separated list. An empty value is
+            refused, because a command would read it as every peer.";
     }
 
     typedef encoding-mode {

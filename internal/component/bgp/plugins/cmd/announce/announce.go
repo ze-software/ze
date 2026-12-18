@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,8 @@ const (
 	kwTag       = "tag"
 	kwFor       = "for"
 	kwSelector  = "selector"
+	kwPrefix    = "prefix"
+	kwKey       = "key"
 	kwValue     = "value"
 	kwFamily    = "family"
 	kwNextHop   = "next-hop"
@@ -144,7 +147,8 @@ func announceRegistry(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *R
 
 // handleAnnounceUnicastCmd answers `send bgp <selector> unicast <prefix> ...`.
 func handleAnnounceUnicastCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	// MCP, REST, gRPC and the web form write the prefix after its keyword.
+	args := ctx.ArgsOrSelector(validated.Tokens(), kwPrefix)
 	bgpReactor, reg, errResp, err := announceRegistry(ctx)
 	if err != nil {
 		return errResp, err
@@ -154,7 +158,8 @@ func handleAnnounceUnicastCmd(ctx *pluginserver.CommandContext, validated comman
 
 // handleAnnounceBlackholeCmd answers `send bgp <selector> blackhole <prefix> ...`.
 func handleAnnounceBlackholeCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	// MCP, REST, gRPC and the web form write the prefix after its keyword.
+	args := ctx.ArgsOrSelector(validated.Tokens(), kwPrefix)
 	bgpReactor, reg, errResp, err := announceRegistry(ctx)
 	if err != nil {
 		return errResp, err
@@ -638,12 +643,26 @@ func withdrawRegistry(ctx *pluginserver.CommandContext) (*Registry, *plugin.Resp
 
 // handleWithdrawTag answers `send bgp <selector> withdraw tag <key> [value <value>]`.
 func handleWithdrawTag(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
 	reg, errResp, err := withdrawRegistry(ctx)
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawByTag(reg, ctx.PeerSelector(), args)
+	return withdrawByTag(reg, ctx.PeerSelector(), withdrawTagWords(validated))
+}
+
+// withdrawTagWords answers the tag key the line gives, then the tag value when it
+// gives one. Each is typed bare, the key first, or after its own keyword. MCP,
+// REST, gRPC and the web form write every named parameter after its keyword
+// (command.WriteInvocation), so they send `withdraw tag key maint value a`.
+func withdrawTagWords(validated command.ValidatedArgs) []string {
+	words := validated.PositionalTokens()
+	if value, keyed := validated.Keyed(kwValue); keyed {
+		words = append(words, value)
+	}
+	if key, keyed := validated.Keyed(kwKey); keyed {
+		words = slices.Insert(words, 0, key)
+	}
+	return words
 }
 
 // handleWithdrawID answers `send bgp <selector> withdraw id <id>`.
@@ -676,6 +695,9 @@ func handleWithdrawAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs
 	return withdrawEvery(reg, ctx.PeerSelector())
 }
 
+// withdrawByTag withdraws the announcements made to peer under args: the tag key,
+// then the tag value. A key of `*` is every tagged announcement, and an absent
+// value, or `*`, is every value of the key.
 func withdrawByTag(reg *Registry, peer string, args []string) (*plugin.Response, error) {
 	if len(args) < 1 {
 		return nil, errors.New("withdraw tag requires <key> [<value|*>]")
@@ -693,18 +715,9 @@ func withdrawByTag(reg *Registry, peer string, args []string) (*plugin.Response,
 		}, nil
 	}
 
-	// The value is optional, so the model declares it as an optional leaf and
-	// the generated line reads `send bgp <selector> withdraw tag <key> [value <value>]`. The
-	// framework binds an optional leaf from its keyword or from a bare
-	// positional and passes both through unchanged (command.ValidateArgs), so
-	// the keyword is dropped here rather than read as the value itself.
-	rest := args[1:]
-	if len(rest) >= 2 && strings.EqualFold(rest[0], kwValue) {
-		rest = rest[1:]
-	}
 	value := "*"
-	if len(rest) >= 1 {
-		value = rest[0]
+	if len(args) >= 2 {
+		value = args[1]
 	}
 
 	var n int

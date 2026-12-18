@@ -1009,6 +1009,132 @@ func keywordIsValueAt(path string, args []string, at int, def *ArgDef, defs []Ar
 	return openLeafAccepts(args[at], defs, bound, def.name)
 }
 
+// LeafWord is a value typed after a command, as TakeLeafValue found it.
+type LeafWord struct {
+	// Value is the word typed.
+	Value string
+	// Keyed is true when the value follows the leaf's keyword, and false when
+	// it is the one bare word of the line. Which leaf a bare word fills is
+	// ValidateArgs's answer (ValidatedArgs.Positional), never this one's.
+	Keyed bool
+	// At is the index of the first word taken: the keyword, or the bare word.
+	At int
+	// Repeated is true when the leaf's keyword is typed again after the value:
+	// as a second pair, or as the first word of the rest-of-line text. The line
+	// then gives the leaf two values.
+	Repeated bool
+	// Rest is the other words, in the order typed, without the repeated pair.
+	Rest []string
+}
+
+// TakeLeafValue answers the value words, typed after the command at path, can
+// give leaf: the one after leaf's keyword, else the one bare word of the line
+// when it holds exactly one. held names the leaves the route already bound, as
+// ValidateArgs takes them. found is false when there is neither.
+//
+// It reads the words as ValidateArgs binds them: in the order typed, a keyword
+// taking the word after it (a flag takes none), a word spelled like a keyword
+// in a value position left a bare value (keywordIsValueAt), and the words of a
+// rest-of-line leaf never read (restStart). The words a modifier group claims
+// are the group's (ModifierClaims.claimAt), as the tail judgment reads them, so
+// `tag selector edge1` gives the tag and no selector. found is false too for a
+// line whose last word is a keyword with no value, which ValidateArgs refuses,
+// and for a command of positional-only leaves, whose order is its grammar. The
+// value is not judged here.
+//
+// A line that types the leaf's keyword again gives it two values: the first is
+// answered with Repeated set. A rest-of-line text that starts with that keyword
+// is read so, because its writer gave the first value after the command too.
+// Behind the text's own keyword, or after another word of the text, the keyword
+// is a word of the text.
+//
+// The daemon dispatcher calls it to write a command's mandatory selector in the
+// place the command's own form gives it. words is not changed.
+func TakeLeafValue(path string, words []string, defs []ArgDef, held map[string]string, leaf string) (word LeafWord, found bool) {
+	var restLeaf *ArgDef
+	for i := range defs {
+		if defs[i].positionalOnly {
+			return LeafWord{}, false
+		}
+		if defs[i].rest {
+			restLeaf = &defs[i]
+		}
+	}
+	bound := make(map[string]bool, len(defs))
+	for name := range held {
+		bound[name] = true
+	}
+	read := words
+	if restLeaf != nil && !bound[restLeaf.name] {
+		defByName := make(map[string]*ArgDef, len(defs))
+		for i := range defs {
+			defByName[defs[i].name] = &defs[i]
+		}
+		if start, _ := restStart(words, defs, defByName, bound, restLeaf); start >= 0 {
+			read = words[:start]
+		}
+	}
+	groups, err := tailModifierClaims(path)
+	// refuse-by-default: guards ValidateCommandArgs -- it reads the same groups when the line is validated, so it answers this error and the line never runs.
+	if err != nil {
+		return LeafWord{}, false
+	}
+	claimed := make([]bool, len(read))
+	keyedAt, bare, bareAt := -1, 0, 0
+	for i := 0; i < len(read); i++ {
+		def := argDefNamed(defs, read[i])
+		if def == nil {
+			if last, isGroup := groups.claimAt(read, i, claimed); isGroup {
+				i = last
+				continue
+			}
+			bare, bareAt = bare+1, i
+			continue
+		}
+		if keywordIsValueAt(path, read, i, def, defs, bound) {
+			bare, bareAt = bare+1, i
+			continue
+		}
+		if def.kind == ArgFlag {
+			bound[def.name] = true
+			continue
+		}
+		if def.name == leaf && keyedAt >= 0 {
+			return repeatedLeafWord(words, keyedAt, 2, i), true
+		}
+		if i+1 >= len(read) {
+			return LeafWord{}, false
+		}
+		if def.name == leaf {
+			keyedAt = i
+		}
+		bound[def.name] = true
+		i++
+	}
+	at, span := keyedAt, 2
+	if keyedAt < 0 {
+		if bare != 1 {
+			return LeafWord{}, false
+		}
+		at, span = bareAt, 1
+	}
+	if len(read) < len(words) && keywordOf(words[len(read)]) == leaf {
+		return repeatedLeafWord(words, at, span, len(read)), true
+	}
+	return LeafWord{Value: words[at+span-1], Keyed: span == 2, At: at, Rest: slices.Concat(words[:at], words[at+span:])}, true
+}
+
+// repeatedLeafWord answers the value typed at words[at], over span words (its
+// keyword and the value, or a bare value alone), on a line that types the leaf's
+// keyword again at index again, which is after it.
+func repeatedLeafWord(words []string, at, span, again int) LeafWord {
+	after := min(again+2, len(words))
+	return LeafWord{
+		Value: words[at+span-1], Keyed: span == 2, At: at, Repeated: true,
+		Rest: slices.Concat(words[:at], words[at+span:again], words[after:]),
+	}
+}
+
 // startsKeywordOnlyPair reports whether words start with a keyword that
 // must introduce its own value, as in `instance web` on a volume delete.
 func startsKeywordOnlyPair(words []string, defs []ArgDef) bool {

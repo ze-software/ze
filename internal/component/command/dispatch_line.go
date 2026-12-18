@@ -10,6 +10,7 @@ package command
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -17,10 +18,9 @@ import (
 
 // DispatchLine is a typed line as the dispatcher reads it, scanned once.
 //
-// text is the line as read (CanonicalLine). words is its command part decoded
-// into words. chain is each operation of its pipe chain, its decoded words,
-// name first, before any alias is expanded, for accounting and authorization.
-// part
+// text is the line as read (Text). words is its command part decoded into
+// words. chain is each operation of its pipe chain, its decoded words, name
+// first, before any alias is expanded, for accounting and authorization. part
 // is the partition of the expanded chain for the command part, and style is
 // the command's display settings for the answer step.
 //
@@ -217,8 +217,10 @@ func TypedLineTokens(input string) ([]string, error) {
 }
 
 // Text answers the line as read (CanonicalLine): the line as typed, or its
-// pipe form when a word after the command was rewritten. Accounting,
-// authorization and every refusal name this line.
+// pipe form when a word after the command was rewritten. On the line
+// WithCommandWords answered, its command part is the words given there, so a
+// selector the dispatcher moved is in its place. Accounting, authorization and
+// every refusal after them name this line.
 func (l *DispatchLine) Text() string {
 	return l.text
 }
@@ -228,9 +230,36 @@ func (l *DispatchLine) Command() string {
 	return l.part.command
 }
 
+// WithCommandWords answers the line with words as its command part and the pipe
+// chain it already holds. Every word is written in the invocation grammar
+// and the line is scanned again, so each field of the answer (Text, Words,
+// TypedTokens, the partition) describes the line it names. words MUST name the
+// same command: they are not judged again. The dispatcher calls it when it
+// moves a selector to the place the command's usage shows.
+func (l *DispatchLine) WithCommandWords(words []string) (DispatchLine, error) {
+	var tb textbuf.Buffer
+	writeLineWords(&tb, words)
+	for _, operation := range l.chain {
+		writePipeStage(&tb, operation)
+	}
+	line, _, err := scanDispatchLine(tb.String())
+	return line, err
+}
+
 // Words answers a copy of the command part's decoded words.
 func (l *DispatchLine) Words() []string {
 	return append([]string(nil), l.words...)
+}
+
+// LeadingWords answers a copy of the first count words of the command part, and
+// false when the command part holds fewer. It is for a caller that judges the
+// words naming the command and not the words after them, which a route line
+// holds by the hundred.
+func (l *DispatchLine) LeadingWords(count int) ([]string, bool) {
+	if count > len(l.words) {
+		return nil, false
+	}
+	return slices.Clone(l.words[:count]), true
 }
 
 // TypedTokens answers the tokens of the line as read (Text): the command

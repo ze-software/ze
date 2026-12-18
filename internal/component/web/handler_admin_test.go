@@ -631,10 +631,9 @@ func TestAdminExecuteAppendsPostedArguments(t *testing.T) {
 // command below `bgp` shares: the handler dispatches
 // `send bgp 10.0.0.1 withdraw all` and the handler sees the selector.
 // PREVENTS: the keyword form `send bgp withdraw all selector 10.0.0.1`, which
-// command.ValidateArgs accepts and Dispatch still refuses with "requires a
-// selector", because only matchCommandTokens binds an anchored value and it
-// reads the bare token after the anchor (anchoredDef). A stub dispatcher
-// cannot see that refusal, so this test runs the dispatcher itself.
+// is not the form the command's usage line shows, and a value written where
+// matchCommandTokens does not bind it (anchoredDef). A stub dispatcher binds
+// nothing, so this test runs the dispatcher itself.
 func TestAdminExecuteBindsAnAnchoredValueThroughTheDispatcher(t *testing.T) {
 	renderer, err := NewRenderer()
 	require.NoError(t, err)

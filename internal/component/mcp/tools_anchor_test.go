@@ -25,10 +25,9 @@ import (
 // VALIDATES: the call dispatches `peer 192.0.2.9 announce unicast prefix
 // 198.51.100.0/24`, and the handler sees the selector.
 // PREVENTS: the keyword form `peer announce unicast selector 192.0.2.9 ...`,
-// which command.ValidateArgs accepts and Dispatch still refuses with "requires
-// a selector", because only matchCommandTokens binds an anchored value and it
-// reads the bare token after the anchor (anchoredDef). A stub dispatcher
-// cannot see that refusal, so this test runs the dispatcher itself.
+// which is not the form the command's usage line shows, and a value written
+// where matchCommandTokens does not bind it (anchoredDef). A stub dispatcher
+// binds nothing, so this test runs the dispatcher itself.
 func TestDispatchGeneratedBindsAnAnchoredValueThroughTheDispatcher(t *testing.T) {
 	const name = "peer announce unicast"
 	selector := commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"}))

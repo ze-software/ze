@@ -64,22 +64,17 @@ wait 1s
 # prints the whole JSON-RPC result, so the shape is asserted directly below --
 # a 200 carrying resultType "complete", with no taskId anywhere.
 #
-# call-sync cannot be used here, and not because the gate is weaker: it routes
-# through extractText, which turns a TOOL-level isError into a client error and
-# aborts the run. `clear bgp rib in` returns exactly that, because the
-# dispatcher wants a positional selector ("requires a selector (* for all
-# peers)") that the generated tool has no way to supply -- its command path
-# contains no `peer` keyword, so actionAcceptsPeer (internal/component/mcp/
-# tools.go) refuses the `peer` argument, and there is no other channel for it.
-# That is a pre-existing gap in the generated-tool selector surface, unrelated
-# to tasks and unchanged by this phase; the command was equally un-invokable
-# before it. What matters for AC-12 is that the server DISPATCHED the call and
-# answered inline, which the assertions below prove.
-probe tools/call {"name":"ze_clear_bgp","arguments":{"action":"rib in"}}
-# REQUIRED, same run: ze_show_bgp is taskSupport "required" and MUST come back
+# call-sync prints only the text of the answer, so it could not show that shape.
+#
+# The command takes a mandatory selector, the `selector` leaf of its YANG node,
+# which the generated tool carries as a typed parameter. `*` names every peer,
+# so the command runs and wipes the Adj-RIB-In: a refusal for a missing selector
+# would be answered inline too, and would say nothing of a command that ran.
+probe tools/call {"name":"ze_clear_bgp","arguments":{"action":"rib in","selector":"*"}}
+# REQUIRED, same run: ze_show_rib is taskSupport "required" and MUST come back
 # as a task. This is what proves the forbidden result above is the annotation
 # being honoured rather than task creation being broken everywhere.
-task-call ze_show_bgp {"action":"rib"}
+task-call ze_show_rib {"pipe":[{"name":"limit","args":["protocol","bgp"]}]}
 task-wait $LAST completed
 # task-wait prints nothing on success; task-get is what puts the terminal state
 # on stdout for the assertion below.
@@ -87,6 +82,12 @@ task-get $LAST
 EOF_MCP
 
 stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+
 bgp {
 	peer peer1 {
 		connection {
@@ -152,6 +153,9 @@ expect=stdout:pattern=probe status=200 code=ok
 # ParseKVPairs, internal/test/ci/ciformat.go, was made boundary-aware so an
 # ordinary colon stays in the value. pattern= remains the clearer choice here.)
 expect=stdout:pattern="resultType":"complete"
+# The forbidden command RAN: a command the dispatcher or its plugin refused is
+# answered inline too, as a tool result that carries isError true.
+reject=stdout:pattern="isError":true
 # The required tool DID produce a task and it ran to completion. task-call fails
 # the client unless the reply really is resultType "task" with a taskId, so
 # reaching this line means task creation works -- which is what stops the

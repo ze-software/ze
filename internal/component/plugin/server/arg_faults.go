@@ -99,7 +99,8 @@ func restateArgumentFaults(matchedCmd *Command, faults *command.ArgumentFaults, 
 		placedToken = adopted
 	default:
 		// No selector is held or missing: the command declares none, or the
-		// operator typed it by keyword among the tokens written after the path.
+		// operator typed it by keyword with a value its leaf refuses, which
+		// stays among the tokens written after the path (placeSelector).
 		head.Str(matchedCmd.Name)
 	}
 	return faults.RestatedForLine(func(fault error) error {

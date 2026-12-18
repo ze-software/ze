@@ -136,8 +136,18 @@ structure requires non-prefix patterns.
 ## What string gets matched
 
 The authorization check receives the **line as the dispatcher reads it**:
-the words typed, every argument and pipe operation included, with two
-rewrites. A word that a command's default selector takes is written in its
+the words typed, every argument and pipe operation included, with three
+rewrites. On a command whose usage shows a mandatory `<selector>`, the selector
+is written in that place, however it was typed:
+
+| Typed | Matched as |
+|-------|------------|
+| `clear bgp rib in selector 192.0.2.9` (the form MCP, REST, gRPC and the web admin form can send) | `clear bgp rib in 192.0.2.9` |
+| `clear bgp rib out family ipv4/unicast 192.0.2.9` | `clear bgp rib out 192.0.2.9 family ipv4/unicast` |
+| `clear 192.0.2.9 bgp rib in` | `clear bgp rib in 192.0.2.9` |
+| `request peer pause 192.0.2.9` | `request peer 192.0.2.9 pause` |
+
+A word that a command's default selector takes is written in its
 pipe form, so `show l2tp session 7` is matched as `show l2tp session | limit
 id 7`. On a command its owner opens to protocol providers (`show rib` is the
 command built for this), the one word that selects a protocol is written as
@@ -147,6 +157,43 @@ family ipv4/unicast | limit protocol bgp` are both matched as `show rib |
 limit protocol bgp | limit family ipv4/unicast`. An entry that matches `show
 rib | limit protocol bgp` therefore governs every spelling of that line.
 
+**An entry on the words after the selector matches no line.** The last row above
+is why: with the selector written in its place, no line begins with `request
+peer pause`. An entry whose `match` is `request peer pause`, allow or deny,
+therefore never applies, and neither does `send bgp withdraw` or `update bgp
+peer prefix`. Write the selector's place into it:
+
+| Intended for | Entry that applies |
+|--------------|--------------------|
+| allow `request peer pause` on every peer | `regex true`, `match "(?i)^request peer [^ \"]+ pause( \|$)"` |
+| deny `request peer pause` on every peer | `regex true`, `match "(?i)^request peer .+ pause( \|$)"` |
+| `request peer pause` with the selector 192.0.2.9 | `match "request peer 192.0.2.9 pause"` |
+| every `request peer` command with the selector 192.0.2.9 | `match "request peer 192.0.2.9"` |
+
+The dispatcher runs a command typed in any case, so a line can hold `REQUEST
+peer 192.0.2.9 PAUSE`. A regular expression that begins with `(?i)` matches it,
+as a prefix entry does.
+
+The two regular expressions differ because a selector that holds a space is
+written in quotes in the line. The deny form covers such a selector. The allow
+form matches no quote, so it leaves every quoted selector to the default action.
+The deny form also refuses another command whose text holds the word, such as
+`request peer edge1 disable will pause soon`.
+
+A line that types another value between the words of the command (`request
+192.0.2.9 peer ipv4/unicast refresh`), or the selector twice, is refused before
+authorization.
+
+**An entry compares the text of the selector and never works out which peers it
+names.** An entry that denies `clear bgp rib out 192.0.2.9` does not match the
+same command typed with `*`, with the pattern `192.0.2.*`, with a list such as
+`192.0.2.7,192.0.2.9`, with the exclusion `!192.0.2.7`, with that peer's name,
+with its port (`192.0.2.9:179`), or with a space inside quotes (`" 192.0.2.9"`),
+and each of those also acts on 192.0.2.9. To confine a user to some peers,
+set `default-action deny` in the `edit` section and write one `allow` entry for
+each selector the user may type. A `deny` entry on one peer in a section that
+allows everything else does not confine anybody.
+
 The provider that answers such a line is reached through its hidden command,
 which is not authorized again, so it needs no entry of its own. An operator
 who types the hidden command is refused, with the line that selects the
@@ -155,6 +202,7 @@ as a `| limit` value of the wrong type, is refused before authorization.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatch -->
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector -->
 
 For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends `"peer"` to the command

@@ -23,9 +23,8 @@ import (
 // name as its Anchor, and matchCommandTokens binds it from the bare token that
 // follows that keyword (anchoredDef): `send bgp <selector> withdraw all` reads
 // the selector after `bgp`, so the value is written there, with no keyword in
-// front of it. A keyword form after the command would pass ValidateArgs
-// and still leave the selector unbound, and every command that requires one
-// would answer "requires a selector" for the one value the client supplied.
+// front of it. That is the form the command's usage line shows. An anchored
+// value that is not the dispatcher's selector binds nowhere else.
 // A nonflag own leaf whose name is a path keyword also follows that keyword
 // bare, matching the dispatcher's explicit id/name selector binding. A named
 // anchor takes precedence over the own name. A positional-only leaf

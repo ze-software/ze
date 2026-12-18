@@ -118,6 +118,13 @@ The three forms are `withdraw tag <key> [value <value>]`, `withdraw id <id>`
 and `withdraw all`, each typed after `send bgp <selector>`. Bare positional
 arguments were rejected for clarity.
 
+The tag key, the tag value and the announced prefix are each read typed bare or
+after their own keyword. MCP, REST, gRPC and the web form write every named
+parameter after its keyword, so `withdraw tag key maint` withdraws the key
+`maint`, and `unicast prefix 192.0.2.0/24` announces that prefix.
+<!-- source: internal/component/bgp/plugins/cmd/announce/announce.go -- withdrawTagWords, handleAnnounceUnicastCmd, handleAnnounceBlackholeCmd -->
+<!-- test: internal/component/bgp/plugins/cmd/announce/named_parameters_test.go TestWithdrawTagReadsANamedKey -->
+
 They were one command until 2026-08-29, with the three forms behind a keyword
 switch on `args[0]`. That put the grammar in a handler and in a description,
 where no completion could offer it and no generated usage line could render it.

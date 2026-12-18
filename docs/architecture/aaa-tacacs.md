@@ -198,7 +198,11 @@ authorization only: the handler's arguments never hold a chain token, and the
 local fallback judges the same tokens.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
 
-The line as read differs from the line as typed in two ways. A word that the
+The line as read differs from the line as typed in three ways. On a command
+whose usage shows a mandatory `<selector>`, the selector arrives in that place
+with no keyword, however it was typed: `clear bgp rib in selector 192.0.2.9` and
+`clear 192.0.2.9 bgp rib in` both arrive as `clear bgp rib in 192.0.2.9`, and
+`request peer pause 192.0.2.9` as `request peer 192.0.2.9 pause`. A word that the
 command's default selector takes arrives as its pipe stage (`show l2tp session
 7` as `show l2tp session | limit id 7`). On a command open to protocol
 providers, the word that selects a protocol arrives as `| limit protocol <p>`,
@@ -209,6 +213,7 @@ forwarded to the provider's hidden command, which is not authorized again, and
 an operator who types that hidden command is refused.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
 Command values use Go quoted-string escapes without surrounding quotes:

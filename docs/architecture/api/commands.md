@@ -3467,6 +3467,70 @@ no word after the command, so `request peer edge1 pause extra` is refused for
 selector included (`request peer edge1 pause`); for a plugin or
 subsystem command, and on every reader that holds no dispatcher, the leaves
 are the ones the model declares for the path (`command.RegisterArgDefSource`).
+
+A mandatory `selector` leaf has one place on the line, the one its usage shows,
+and the binder takes its value in three other spellings. `Dispatch` moves the
+value to its place once the line is read, before accounting and authorization
+(`placeSelector`):
+
+| Spelling | Typed | Read as |
+|----------|-------|---------|
+| After its keyword | `clear bgp rib in selector *` | `clear bgp rib in *` |
+| After its keyword, for a leaf anchored in the path | `request peer teardown 2 selector edge1` | `request peer edge1 teardown 2` |
+| Bare, after another pair | `clear bgp rib out family ipv4/unicast edge1` | `clear bgp rib out edge1 family ipv4/unicast` |
+| Bare, after a command it is anchored in | `request peer pause edge1` | `request peer edge1 pause` |
+| Between two other words of the path | `clear edge1 bgp rib in` | `clear bgp rib in edge1` |
+
+An authorization entry is compared with the text of the line, so an entry that
+names a peer, or the words in front of the selector, covers every spelling. An
+entry on the command's words alone covers none of them where the selector stands
+among those words: the line reads `request peer edge1 pause` however it was
+typed, and an entry `request peer pause` never matches it. The
+leaf decides and not `RequiresSelector`: `request bgp rib release-routes` is
+registered with no selector guard and its selector is placed too. The handler
+reads the same arguments for a selector moved there as for one typed inside the
+path.
+
+Two lines are refused instead, before authorization, and accounted as typed:
+
+| Refused | Typed | Why |
+|---------|-------|-----|
+| A second value between two words of the path, for a leaf that no word of the path names and the model anchors to none (`refuseStrayPathValue`) | `request edge1 peer ipv4/unicast refresh`, `send bgp edge1 withdraw junk tag *` | The matcher fills the leaf by guess (`command.ImplicitInvocationArg`), and an entry on `request peer edge1 refresh` does not match the text. The value is not moved: a handler that reads the words after the command would act on other words than the line shows. The fix types it after the command, behind its keyword |
+| The selector given twice after the command (`refuseSelectorTwice`) | `clear bgp rib in selector edge1 selector edge2`, `request peer disable selector edge1 selector edge2` | Ze does not choose between two peers. A free text (`ze:rest-of-line`) that starts with the keyword counts as the second one when the first value was typed after the command too |
+
+With the selector in its own place, every word of a free text is text, as the
+leaf's description says: `request peer edge1 disable selector edge2` disables
+edge1 with the message `selector edge2`. Behind the text's own keyword the same
+holds for every spelling (`disable selector edge1 message selector edge2`).
+
+The line stays as typed when its words give no selector: the keyword with no
+value, a value the leaf refuses, or several bare words. Nothing runs: the
+selector guard refuses such a line before authorization, the binder after it. A word a modifier group
+claims is the group's, so `send bgp unicast 192.0.2.0/24 tag selector edge1`
+gives a tag and no selector. An empty value is refused wherever it is typed, on
+a command that requires a selector and on every `zt:peer-selector` leaf (length
+1 to 1024), because an empty peer reads as every peer. On a command that requires
+a selector, a peer the caller gave out of band (`CommandContext.Peer`) is not
+replaced by one typed after the command. One typed inside the command replaces it
+(`applyExtractedSelectors`).
+
+A command that declares no `selector` leaf is neither moved nor refused.
+`command.ImplicitInvocationArg` binds its lone
+mandatory string leaf between two path words as well, and that line is
+authorized as typed: `request bgp-rib plugin restart` runs `request plugin
+restart` on bgp-rib, and an entry that denies `request plugin restart` does not
+match it. The model does not say where such a value belongs, because the same
+binding is the documented form of `create interface <name> address <prefix>`.
+<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placeInlineSelector, selectorWordIndex, pathValues, refuseStrayPathValue, refuseSelectorTwice -->
+<!-- source: internal/component/command/argbind.go -- TakeLeafValue -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- peer-selector -->
+<!-- source: internal/component/command/dispatch_line.go -- DispatchLine.WithCommandWords -->
+<!-- source: internal/component/command/invocation_match.go -- ImplicitInvocationArg -->
+<!-- test: internal/component/plugin/server/selector_spellings_test.go TestSelectorSpellingsGetOneVerdict -->
+<!-- test: internal/component/plugin/server/selector_spellings_test.go TestEmptySelectorSpellingsAreRefused -->
+<!-- test: internal/component/plugin/server/selector_refusals_test.go TestPathValueOfAnotherLeafIsRefused -->
+<!-- test: internal/component/plugin/server/selector_refusals_test.go TestSelectorGivenTwiceIsRefused -->
+
 The stream route reads with the
 same resolver (`Dispatcher.ReadStreamLine`), and so do the daemon's SSH
 formatters: the hub hands the SSH server the dispatcher's resolver
@@ -4377,7 +4441,10 @@ selector leaf). The dispatcher binds the bare token after the anchor
 keyword to the leaf anchored there (`anchoredDef`, `plugin/server/command.go`),
 and a surface that builds a command from a name-to-value map writes the value
 at that same place through `command.WriteInvocation` (`arguments.go`), which
-the web admin form and the MCP tool call share. It reads only a name, an
+the web admin form, the MCP tool call and the engine under REST and gRPC share.
+A leaf the command itself declares has no anchor, so its value follows the
+command after its keyword: the selector of `clear bgp rib in` is written
+`selector *`, and the dispatcher moves it to its place. `WriteInvocation` reads only a name, an
 anchor and whether the argument is a flag (`command.InvocationArg`): the web
 form projects the node's definitions with `command.InvocationArgs`, and the MCP
 server builds the input from its lister, which carries no type. A positional token after the
